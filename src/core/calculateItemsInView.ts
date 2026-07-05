@@ -609,27 +609,15 @@ export function calculateItemsInView(
                 ? prepareMVCP(ctx, dataChanged, mvcpAdjustmentSource)
                 : undefined;
 
-        if (!reusePositions) {
-            if (dataChanged) resetLayoutCachesForDataChange(state);
-            // Start at the earliest invalidated position instead of recalculating from index 0.
-            const startIndex =
-                forceFullItemPositions || dataChanged
-                    ? 0
-                    : (positionRecalculationStartIndex ?? state.startBuffered ?? 0);
-            const optimizeForVisibleWindow =
-                !forceFullItemPositions &&
-                !dataChanged &&
-                numColumns > 1 &&
-                positionRecalculationStartIndex !== undefined;
-            updateItemPositions(ctx, dataChanged, {
-                doMVCP,
-                // A changed size shifts every following position. The scrolling early-exit
-                // would leave the untouched suffix in the old coordinate space.
-                forceFullUpdate: !!forceFullItemPositions || positionRecalculationStartIndex !== undefined,
-                optimizeForVisibleWindow,
-                scrollBottomBuffered,
-                scrollVelocity: speed,
-                startIndex,
+        const shouldReconcilePrefixDataChange =
+            !forceFullItemPositions &&
+            !!dataChanged &&
+            !state.isFirst &&
+            numColumns === 1 &&
+            state.props.hasReliableKeyExtractor;
+        if (dataChanged) {
+            resetLayoutCachesForDataChange(state, {
+                includePrefixMeasurements: !shouldReconcilePrefixDataChange,
             });
         }
 
@@ -642,12 +630,6 @@ export function calculateItemsInView(
 
         const shouldMaterializePrefixRange =
             !forceFullItemPositions && (!dataChanged || state.isFirst) && numColumns === 1;
-        const shouldReconcilePrefixDataChange =
-            !forceFullItemPositions &&
-            !!dataChanged &&
-            !state.isFirst &&
-            numColumns === 1 &&
-            state.props.hasReliableKeyExtractor;
         let layoutEngine = createLayoutEngine(ctx);
         let prefixMaterializedRange = shouldMaterializePrefixRange
             ? reconcileLayoutEngineOffsetRange(ctx, layoutEngine, scrollTopBuffered, scrollBottomBuffered)
@@ -665,7 +647,6 @@ export function calculateItemsInView(
                     scrollTopBuffered,
                     scrollBottomBuffered,
                 );
-                layoutEngine.syncTotalSize();
             }
         }
 
