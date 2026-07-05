@@ -2,6 +2,7 @@ import { calculateItemsInView, type PreparedRange } from "@/core/calculateItemsI
 import { invalidateFixedItemSizes } from "@/core/containerItemMetadata";
 import { doMaintainScrollAtEnd } from "@/core/doMaintainScrollAtEnd";
 import { shouldMaintainScrollAtEndOnDataChange } from "@/core/shouldMaintainScrollAtEndOnDataChange";
+import { clearPrefixLayoutStoreMeasurements } from "@/core/prefixLayoutStoreLifecycle";
 import type { StateContext } from "@/state/state";
 import { checkThresholds } from "@/utils/checkThresholds";
 import { getId } from "@/utils/getId";
@@ -28,6 +29,7 @@ export function checkResetContainers(
         for (const key in state.averageSizes) {
             delete state.averageSizes[key];
         }
+        clearPrefixLayoutStoreMeasurements(ctx);
         state.positionRecalculationStartIndex = 0;
         state.scrollForNextCalculateItemsInView = undefined;
     }

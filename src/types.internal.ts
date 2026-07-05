@@ -2,6 +2,7 @@ import type { Key } from "react";
 import * as React from "react";
 
 import type { ScheduledWork } from "@/core/ScheduledWork";
+import type { PrefixLayoutStore } from "@/core/PrefixLayoutStore";
 import type { ScrollAdjustHandler } from "@/core/ScrollAdjustHandler";
 import type { StateContext } from "@/state/state";
 import type {
@@ -303,6 +304,7 @@ export interface InternalState {
     pendingTotalSize?: number;
     pendingScrollResolve?: ScrollResolve | undefined;
     runPendingScrollToEnd?: () => void;
+    layoutStore?: PrefixLayoutStore;
     positions: Array<number | undefined>;
     positionsAreCurrent?: boolean;
     containerSyncAdjust?: number;
