@@ -6,6 +6,10 @@ import { getItemSpaceOffset, getStartOffsetAdjustment } from "@/core/getStartOff
 import { resolveInitialScrollOffset } from "@/core/initialScroll";
 import { handleInitialScrollLayoutReady } from "@/core/initialScrollLifecycle";
 import { prepareMVCP } from "@/core/mvcp";
+import {
+    materializePrefixLayoutStoreOffsetRange,
+    syncPrefixLayoutStoreTotalSize,
+} from "@/core/prefixLayoutStoreLifecycle";
 import { resetLayoutCachesForDataChange } from "@/core/resetLayoutCachesForDataChange";
 import { scheduleContainerLayout } from "@/core/scheduleContainerLayout";
 import { syncMountedContainer } from "@/core/syncMountedContainer";
@@ -416,6 +420,10 @@ export function calculateItemsInView(
             return;
         }
 
+        if (dataChanged && state.isFirst) {
+            syncPrefixLayoutStoreTotalSize(ctx);
+        }
+
         // Native RTL rows are positioned within the item extent, before the container minimum.
         const includeContentContainerMinSize = Platform.OS === "web" || !isHorizontalRTL(state);
         let totalSize = getContentSize(ctx, includeContentContainerMinSize);
@@ -619,6 +627,32 @@ export function calculateItemsInView(
                 startIndex,
             });
         }
+
+        // Update all positions upfront so we can assume they're correct
+        // Start at the earliest invalidated position instead of recalculating from index 0.
+        const startIndex =
+            forceFullItemPositions || dataChanged ? 0 : (positionRecalculationStartIndex ?? state.startBuffered ?? 0);
+        const optimizeForVisibleWindow =
+            !forceFullItemPositions && !dataChanged && numColumns > 1 && positionRecalculationStartIndex !== undefined;
+
+        const prefixMaterializedRange =
+            dataChanged && state.isFirst && !forceFullItemPositions
+                ? materializePrefixLayoutStoreOffsetRange(ctx, scrollTopBuffered, scrollBottomBuffered)
+                : undefined;
+
+        if (prefixMaterializedRange) {
+            syncPrefixLayoutStoreTotalSize(ctx);
+        } else {
+            updateItemPositions(ctx, dataChanged, {
+                doMVCP,
+                // Size changes must update the entire legacy position suffix.
+                forceFullUpdate: !!forceFullItemPositions || positionRecalculationStartIndex !== undefined,
+                optimizeForVisibleWindow,
+                scrollBottomBuffered,
+                scrollVelocity: speed,
+                startIndex,
+            });
+        }
         // Advance the position snapshot for later pending renders and the eventual commit.
         if (state.previousIndexByKey) {
             state.previousIndexByKey = indexByKey;
@@ -705,6 +739,7 @@ export function calculateItemsInView(
         let endBuffered: number | null = null;
 
         let loopStart: number =
+            prefixMaterializedRange?.start ??
             (suppressInitialScrollSideEffects ? bootstrapInitialScrollState?.targetIndexSeed : undefined) ??
             (!dataChanged && startBufferedIdOrig ? indexByKey.get(startBufferedIdOrig) || 0 : 0);
 
@@ -713,9 +748,12 @@ export function calculateItemsInView(
         // when scrolling at the end of a long list.
         for (let i = loopStart; i >= 0; i--) {
             const id = idCache[i] ?? getId(state, i);
-            const top = positions[i]!;
+            const top = positions[i];
+            if (top === undefined && prefixMaterializedRange) {
+                break;
+            }
             const size = sizes.get(id) ?? getItemSize(ctx, id, i, data[i]);
-            const bottom = top + size;
+            const bottom = top! + size;
 
             if (bottom > scrollTopBuffered) {
                 loopStart = i;
@@ -759,13 +797,16 @@ export function calculateItemsInView(
         const dataLength = data!.length;
         for (let i = Math.max(0, loopStart); i < dataLength && (!foundEnd || i <= maxIndexRendered); i++) {
             const id = idCache[i] ?? getId(state, i);
+            const top = positions[i];
+            if (top === undefined && prefixMaterializedRange) {
+                break;
+            }
             const size = sizes.get(id) ?? getItemSize(ctx, id, i, data[i]);
-            const top = positions[i]!;
 
             if (!foundEnd) {
-                trackVisibleRange(visibleRange, i, top, size, scroll, scrollBottom);
+                trackVisibleRange(visibleRange, i, top!, size, scroll, scrollBottom);
 
-                if (startBuffered === null && top + size > scrollTopBuffered) {
+                if (startBuffered === null && top! + size > scrollTopBuffered) {
                     startBuffered = i;
                     startBufferedId = id;
                     if (scrollTopBuffered < 0) {
@@ -775,12 +816,12 @@ export function calculateItemsInView(
                     }
                 }
                 if (startBuffered !== null) {
-                    if (top <= scrollBottomBuffered) {
+                    if (top! <= scrollBottomBuffered) {
                         endBuffered = i;
                         if (scrollBottomBuffered > totalSize) {
                             nextBottom = null;
                         } else {
-                            nextBottom = top + size;
+                            nextBottom = top! + size;
                         }
                     } else {
                         foundEnd = true;
