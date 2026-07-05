@@ -14,6 +14,7 @@ import { ListComponent } from "@/components/ListComponent";
 import { useDevChecks } from "@/components/useDevChecks";
 import { ENABLE_DEBUG_VIEW } from "@/constants";
 import { IsNewArchitecture } from "@/constants-platform";
+import { clearArrayLayoutCache } from "@/core/ArrayLayoutEngine";
 import { resetAdaptiveRender } from "@/core/adaptiveRender";
 import {
     cancelBootstrapInitialScrollFrame,
@@ -743,11 +744,10 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         renderState.lastBatchingAction = Date.now();
         if (!keyExtractorProp && !isFirstLocal && didDataChangeLocal) {
             // If we have no keyExtractor then we have no guarantees about previous item sizes so we have to reset
-            renderState.sizes.clear();
-            if (prepared) renderState.sizesKnown.clear();
-            renderState.positions.length = 0;
-            renderState.totalSize = 0;
-            set$(renderCtx, "totalSize", 0);
+            refState.current.sizes.clear();
+            clearArrayLayoutCache(refState.current);
+            refState.current.totalSize = 0;
+            set$(ctx, "totalSize", 0);
         }
     }
 
