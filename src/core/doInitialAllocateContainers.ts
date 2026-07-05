@@ -72,7 +72,25 @@ export function allocateInitialContainerPool(ctx: StateContext) {
         }
 
         set$(ctx, "numContainers", numContainers);
-        set$(ctx, "numContainersPooled", getInitialContainerPoolSize(data.length, numContainers, windowTarget));
+        set$(
+            ctx,
+            "numContainersPooled",
+            isSparePoolPending(state) ? numContainers : getInitialContainerPoolSize(data.length, numContainers),
+        );
+
+        if (!IsNewArchitecture || state.lastLayout || state.hasEstimatedInitialLayout) {
+            if (state.initialScroll && !state.hasEstimatedInitialLayout) {
+                requestAnimationFrame(() => {
+                    // immediate render causes issues with initial index position
+                    calculateItemsInView(ctx, { initialLayout: true });
+                });
+            } else {
+                calculateItemsInView(ctx, {
+                    dataChanged: state.didDataChange || state.didColumnsChange,
+                    initialLayout: true,
+                });
+            }
+        }
 
         return true;
     }
