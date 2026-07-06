@@ -6,7 +6,6 @@ import { getItemSpaceOffset, getStartOffsetAdjustment } from "@/core/getStartOff
 import { resolveInitialScrollOffset } from "@/core/initialScroll";
 import { handleInitialScrollLayoutReady } from "@/core/initialScrollLifecycle";
 import { createLayoutEngine, type LayoutEngine } from "@/core/LayoutEngine";
-import { getLayoutOffset, getLayoutSize } from "@/core/layoutAccessors";
 import { reconcileLayoutEngineOffsetRange, reconcileLayoutEngineRange } from "@/core/layoutEngineRange";
 import { prepareMVCP } from "@/core/mvcp";
 import {
@@ -70,10 +69,10 @@ function scheduleRenderRangeProjectionSettle(ctx: StateContext) {
     state.scheduledWork.timeout(settle, RENDER_RANGE_PROJECTION_SETTLE_DELAY, key);
 }
 
-function findCurrentStickyIndex(ctx: StateContext, stickyArray: number[], scroll: number): number {
+function findCurrentStickyIndex(layoutEngine: LayoutEngine, stickyArray: number[], scroll: number): number {
     for (let i = stickyArray.length - 1; i >= 0; i--) {
         const stickyIndex = stickyArray[i];
-        const stickyPos = getLayoutOffset(ctx, stickyIndex);
+        const stickyPos = layoutEngine.getOffset(stickyIndex);
         if (stickyPos !== undefined && scroll >= stickyPos) {
             return i;
         }
@@ -134,6 +133,7 @@ function handleStickyActivation(
 
 function handleStickyRecycling(
     ctx: StateContext,
+    layoutEngine: LayoutEngine,
     stickyArray: number[],
     scroll: number,
     drawDistance: number,
@@ -166,12 +166,12 @@ function handleStickyRecycling(
         let shouldRecycle = false;
 
         if (nextIndex) {
-            const nextPos = getLayoutOffset(ctx, nextIndex);
+            const nextPos = layoutEngine.getOffset(nextIndex);
             shouldRecycle = nextPos !== undefined && scroll > nextPos + drawDistance * 2;
         } else {
             const currentId = state.idCache[itemIndex] ?? getId(state, itemIndex);
             if (currentId) {
-                const currentPos = getLayoutOffset(ctx, itemIndex);
+                const currentPos = layoutEngine.getOffset(itemIndex);
                 const currentSize =
                     state.sizes.get(currentId) ?? getItemSize(ctx, currentId, itemIndex, state.props.data[itemIndex]);
                 shouldRecycle = currentPos !== undefined && scroll > currentPos + currentSize + drawDistance * 3;
@@ -371,6 +371,8 @@ function finishRange(
 
 function updateVisibleRangeForCachedRange(
     ctx: StateContext,
+    layoutEngine: LayoutEngine,
+    viewabilityConfigCallbackPairs: InternalState["viewabilityConfigCallbackPairs"],
     scrollLength: number,
     viewability: InternalState["viewabilityConfigCallbackPairs"],
     scroll: number,
@@ -397,9 +399,9 @@ function updateVisibleRangeForCachedRange(
 
     for (let i = startBuffered; i <= endBuffered && i < data.length; i++) {
         const id = idCache[i] ?? getId(state, i);
-        const top = getLayoutOffset(ctx, i);
+        const top = layoutEngine.getOffset(i);
         if (top !== undefined) {
-            const size = getLayoutSize(ctx, i) ?? sizes.get(id) ?? getItemSize(ctx, id, i, data[i]);
+            const size = layoutEngine.getSize(i) ?? sizes.get(id) ?? getItemSize(ctx, id, i, data[i]);
             const didPassVisibleEnd = trackVisibleRange(visibleRange, i, top, size, scroll, scrollBottom);
             if (didPassVisibleEnd) {
                 break;
@@ -558,10 +560,13 @@ export function calculateItemsInView(
             set$(ctx, "debugComputedScroll", scroll);
         }
 
+        let layoutEngine = createLayoutEngine(ctx);
         const previousStickyIndex = peek$(ctx, "activeStickyIndex");
         const resolveStickyState = () => {
             const currentStickyIdx =
-                stickyHeaderIndicesArr.length > 0 ? findCurrentStickyIndex(ctx, stickyHeaderIndicesArr, scroll) : -1;
+                stickyHeaderIndicesArr.length > 0
+                    ? findCurrentStickyIndex(layoutEngine, stickyHeaderIndicesArr, scroll)
+                    : -1;
             const nextActiveStickyIndex = currentStickyIdx >= 0 ? stickyHeaderIndicesArr[currentStickyIdx] : -1;
             // The prepared index is already visible, but its callback belongs to the first committed layout.
             const beforeFill = state.stickyIndexBeforePreparedFill;
@@ -666,7 +671,14 @@ export function calculateItemsInView(
             ) {
                 // On web, MVCP anchor lock still needs a pass even inside the cached range window.
                 if (Platform.OS !== "web" || !isInMVCPActiveMode(state)) {
-                    updateVisibleRangeForCachedRange(ctx, scrollLength, viewability, scroll, scrollBottom);
+                    updateVisibleRangeForCachedRange(
+                        ctx,
+                        layoutEngine,
+                        viewabilityConfigCallbackPairs,
+                        scrollLength,
+                        scroll,
+                        scrollBottom,
+                    );
                     stickyState?.finishCalculateItemsInView?.();
                     return;
                 }
@@ -711,7 +723,6 @@ export function calculateItemsInView(
 
         const shouldMaterializePrefixRange =
             !forceFullItemPositions && (!didDataChange || state.isFirst || isInitialLayout) && numColumns === 1;
-        let layoutEngine = createLayoutEngine(ctx);
         let prefixMaterializedRange = shouldMaterializePrefixRange
             ? reconcileLayoutEngineOffsetRange(ctx, layoutEngine, scrollTopBuffered, scrollBottomBuffered)
             : undefined;
@@ -1159,6 +1170,7 @@ export function calculateItemsInView(
         if (hasStickyContainers) {
             handleStickyRecycling(
                 ctx,
+                layoutEngine,
                 stickyHeaderIndicesArr,
                 scroll,
                 drawDistance,
