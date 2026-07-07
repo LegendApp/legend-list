@@ -180,7 +180,7 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         maintainScrollAtEnd = false,
         maintainScrollAtEndThreshold = 0.1,
         maintainVisibleContentPosition: maintainVisibleContentPositionProp,
-        numColumns: numColumnsProp = 1,
+        numColumns: numColumnsPropRaw = 1,
         overrideItemLayout,
         onEndReached,
         onEndReachedThreshold = 0.5,
@@ -219,6 +219,7 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         viewabilityConfigCallbackPairs,
         ...rest
     } = props;
+    const numColumnsProp = normalizeNumColumnsProp(numColumnsPropRaw);
 
     const animatedPropsInternal = (props as any).animatedPropsInternal as StylesAsSharedValue<LooseScrollViewProps>;
     const {
@@ -1275,15 +1276,14 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
     );
 });
 
-// This sibling commits before any row refs or effects.
-function PublishPreparedFill({
-    prepared,
-    finish,
-}: {
-    prepared: ReturnType<typeof createPreparedFill>;
-    finish: () => void;
-}) {
-    React.useInsertionEffect(() => prepared.publish(), [prepared]);
-    useLayoutEffect(() => prepared.finish(finish), [prepared, finish]);
-    return null;
+function normalizeNumColumnsProp(numColumns: number | undefined) {
+    let normalizedNumColumns = numColumns ?? 1;
+    if (!Number.isInteger(normalizedNumColumns) || normalizedNumColumns < 1) {
+        warnDevOnce(
+            "invalid-numColumns",
+            `numColumns must be a positive integer. Received ${numColumns}; using 1 instead.`,
+        );
+        normalizedNumColumns = 1;
+    }
+    return normalizedNumColumns;
 }
