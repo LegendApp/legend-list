@@ -237,6 +237,22 @@ function getIdsInVisibleRange(state: InternalState, range: VisibleRangeState) {
     return idsInView;
 }
 
+function getVisibleLoopItemSize(
+    ctx: StateContext,
+    state: InternalState,
+    layout: LayoutAccess,
+    index: number,
+    id: string,
+    preferKnownOrFixedSize: boolean,
+) {
+    return (
+        (preferKnownOrFixedSize ? getKnownOrFixedItemSize(ctx, index) : undefined) ??
+        layout.getSize(index) ??
+        state.sizes.get(id) ??
+        getItemSize(ctx, id, index, state.props.data[index])
+    );
+}
+
 function reconcilePrefixPinnedIndices(
     ctx: StateContext,
     options: {
@@ -351,7 +367,6 @@ function updateVisibleRangeForCachedRange(
         endBuffered,
         idCache,
         props: { data },
-        sizes,
         startBuffered,
     } = state;
 
@@ -369,7 +384,7 @@ function updateVisibleRangeForCachedRange(
         const id = idCache[i] ?? getId(state, i);
         const top = layout.getOffset(i);
         if (top !== undefined) {
-            const size = layout.getSize(i) ?? sizes.get(id) ?? getItemSize(ctx, id, i, data[i]);
+            const size = getVisibleLoopItemSize(ctx, state, layout, i, id, false);
             const didPassVisibleEnd = trackVisibleRange(visibleRange, i, top, size, scroll, scrollBottom);
             if (didPassVisibleEnd) {
                 break;
@@ -383,9 +398,19 @@ function updateVisibleRangeForCachedRange(
         idsInView: getIdsInVisibleRange(state, visibleRange),
     });
 
-    visibleRange.startBuffered = startBuffered;
-    visibleRange.endBuffered = endBuffered;
-    finishRange(ctx, visibleRange, scrollLength, viewability);
+    maybeEmitFirstVisibleItemChanged(state, visibleRange.startNoBuffer);
+
+    if (viewabilityConfigCallbackPairs) {
+        updateViewableItems(
+            ctx,
+            viewabilityConfigCallbackPairs,
+            scrollLength,
+            visibleRange.startNoBuffer ?? 0,
+            visibleRange.endNoBuffer ?? -1,
+            startBuffered,
+            endBuffered,
+        );
+    }
 }
 
 export function schedulePendingDataChangeLayout(ctx: StateContext) {
@@ -440,7 +465,6 @@ export function calculateItemsInView(
             props: { alwaysRenderIndicesArr, alwaysRenderIndicesSet, getItemType, keyExtractor, onStickyHeaderChange },
             scrollForNextCalculateItemsInView,
             scrollLength,
-            sizes,
             startBufferedId: startBufferedIdOrig,
             viewabilityConfigCallbackPairs: viewability,
         } = state;
@@ -825,11 +849,14 @@ export function calculateItemsInView(
             if (top === undefined) {
                 break;
             }
-            const size =
-                (isInitialLayout && hasActiveInitialScroll(state) ? getKnownOrFixedItemSize(ctx, i) : undefined) ??
-                layout.getSize(i) ??
-                sizes.get(id) ??
-                getItemSize(ctx, id, i, data[i]);
+            const size = getVisibleLoopItemSize(
+                ctx,
+                state,
+                layout,
+                i,
+                id,
+                isInitialLayout && hasActiveInitialScroll(state),
+            );
             const bottom = top + size;
 
             if (bottom > scrollTopBuffered) {
@@ -880,32 +907,34 @@ export function calculateItemsInView(
             if (top === undefined) {
                 continue;
             }
-            const size =
-                (isInitialLayout && hasActiveInitialScroll(state) ? getKnownOrFixedItemSize(ctx, i) : undefined) ??
-                layout.getSize(i) ??
-                sizes.get(id) ??
-                getItemSize(ctx, id, i, data[i]);
+            const size = getVisibleLoopItemSize(
+                ctx,
+                state,
+                layout,
+                i,
+                id,
+                isInitialLayout && hasActiveInitialScroll(state),
+            );
 
             if (!foundEnd) {
-                const resolvedTop = top;
-                trackVisibleRange(visibleRange, i, resolvedTop, size, scroll, scrollBottom);
+                trackVisibleRange(visibleRange, i, top, size, scroll, scrollBottom);
 
-                if (startBuffered === null && resolvedTop + size > scrollTopBuffered) {
+                if (startBuffered === null && top + size > scrollTopBuffered) {
                     startBuffered = i;
                     startBufferedId = id;
                     if (scrollTopBuffered < 0) {
                         nextTop = null;
                     } else {
-                        nextTop = resolvedTop;
+                        nextTop = top;
                     }
                 }
                 if (startBuffered !== null) {
-                    if (resolvedTop <= scrollBottomBuffered) {
+                    if (top <= scrollBottomBuffered) {
                         endBuffered = i;
                         if (scrollBottomBuffered > totalSize) {
                             nextBottom = null;
                         } else {
-                            nextBottom = resolvedTop + size;
+                            nextBottom = top + size;
                         }
                     } else {
                         foundEnd = true;
@@ -1230,7 +1259,38 @@ export function calculateItemsInView(
             return;
         }
 
-        finishRange(ctx, visibleRange, scrollLength, viewability, phase, finishSticky);
+        if (suppressInitialScrollSideEffects) {
+            evaluateBootstrapInitialScroll(ctx);
+            return;
+        }
+
+        maybeEmitFirstVisibleItemChanged(state, visibleRange.startNoBuffer);
+
+        if (!queuedInitialLayout && !state.didContainersLayout) {
+            const isInitialLayoutReady = hasActiveInitialScroll(state)
+                ? checkAllSizesKnown(state, state.startBuffered, state.endBuffered)
+                : checkAllSizesKnown(state, state.startNoBuffer, state.endNoBuffer) ||
+                  checkAllSizesKnown(state, state.startBuffered, state.endBuffered);
+            if (isInitialLayoutReady) {
+                setDidLayout(ctx);
+                handleInitialScrollLayoutReady(ctx);
+            }
+        }
+
+        // A calculated empty range must clear reported rows and pending dwell.
+        if (viewabilityConfigCallbackPairs) {
+            updateViewableItems(
+                ctx,
+                viewabilityConfigCallbackPairs,
+                scrollLength,
+                visibleRange.startNoBuffer ?? 0,
+                visibleRange.endNoBuffer ?? -1,
+                startBuffered ?? visibleRange.startNoBuffer ?? 0,
+                endBuffered ?? visibleRange.endNoBuffer ?? -1,
+            );
+        }
+
+        stickyState?.finishCalculateItemsInView?.();
     });
     return result;
 }
