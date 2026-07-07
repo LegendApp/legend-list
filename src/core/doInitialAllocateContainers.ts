@@ -3,9 +3,8 @@ import { IsNewArchitecture } from "@/constants-platform";
 import { calculateItemsInView } from "@/core/calculateItemsInView";
 import { peek$, type StateContext, set$ } from "@/state/state";
 import { getInitialContainerPoolSize } from "@/utils/containerPool";
-import { getEffectiveDrawDistance, INITIAL_DRAW_DISTANCE } from "@/utils/getEffectiveDrawDistance";
-
-const WINDOW_RESERVE_MULTIPLIER = 1.2;
+import { getEffectiveDrawDistance, isSparePoolPending } from "@/utils/getEffectiveDrawDistance";
+import { getFixedItemLayoutSize } from "@/utils/getItemSize";
 
 export function doInitialAllocateContainers(ctx: StateContext): boolean | undefined {
     if (!allocateInitialContainerPool(ctx)) return;
@@ -30,7 +29,7 @@ export function allocateInitialContainerPool(ctx: StateContext) {
     const state = ctx.state;
     const {
         scrollLength,
-        props: { data, drawDistance, getFixedItemSize, getItemType, numColumns, estimatedItemSize },
+        props: { data, getFixedItemSize, numColumns, estimatedItemSize },
     } = state;
 
     const hasContainers = peek$(ctx, "numContainers");
@@ -43,8 +42,7 @@ export function allocateInitialContainerPool(ctx: StateContext) {
             for (let i = 0; i < num; i++) {
                 const item = data[i];
                 if (item !== undefined) {
-                    const itemType = getItemType?.(item, i) ?? "";
-                    totalSize += (getFixedItemSize(item, i, itemType) ?? estimatedItemSize)! + ctx.scrollAxisGap;
+                    totalSize += getFixedItemLayoutSize(ctx, i, item) ?? estimatedItemSize! + ctx.scrollAxisGap;
                 }
             }
             averageItemSize = totalSize / num;
