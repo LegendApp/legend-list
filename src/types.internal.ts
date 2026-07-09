@@ -2,6 +2,7 @@ import type { Key } from "react";
 import * as React from "react";
 
 import type { ScheduledWork } from "@/core/ScheduledWork";
+import type { IndexedData } from "@/core/IndexedData";
 import type { LayoutStoreRuntime } from "@/core/LayoutStoreRuntime";
 import type { ScrollAdjustHandler } from "@/core/ScrollAdjustHandler";
 import type { StateContext } from "@/state/state";
@@ -10,9 +11,9 @@ import type {
     AnchoredEndSpaceConfig,
     Insets,
     LayoutRectangle,
+    LegendListDataSource,
     LegendListPropsBase,
     LegendListRef,
-    LegendListRenderItemProps,
     NativeScrollEvent,
     NativeSyntheticEvent,
     ScrollIndexWithOffsetAndContentOffset,
@@ -71,7 +72,7 @@ export interface MaintainScrollAtEndNormalized {
 export interface ThresholdSnapshot {
     scroll: number;
     contentSize: number;
-    data: readonly unknown[];
+    data: readonly unknown[] | undefined;
     dataLength?: number;
     didRearmForData?: boolean;
     isRequestPending?: boolean;
@@ -151,10 +152,11 @@ type InternalInitialScrollSession = OffsetInitialScrollSession | BootstrapOwnedI
 
 type LegendListPropsInternal = LegendListPropsBase<any, Record<string, any>, string | undefined> & {
     data: readonly any[];
-    renderItem: (props: LegendListRenderItemProps<any, string | undefined>) => React.ReactNode;
+    renderItem: (props: any) => React.ReactNode;
 };
 
 export interface ContainerItemMetadata {
+    dataSource?: LegendListPropsInternal["dataSource"];
     data: readonly any[];
     dataChangeEpoch: number;
     didResolveFixedItemSize?: boolean;
@@ -236,6 +238,7 @@ export interface InternalState {
     hasHadNonEmptyData: boolean;
     hasScrolled?: boolean;
     idCache: string[];
+    indexedData?: IndexedData<any>;
     idsInView: string[];
     ignoreScrollFromMVCP?: { lt?: number; gt?: number };
     ignoreScrollFromMVCPIgnored?: boolean;
@@ -368,6 +371,7 @@ export interface InternalState {
         alwaysRenderIndicesSet: Set<number>;
         contentInset: Insets | undefined;
         data: readonly any[];
+        dataSource?: LegendListDataSource<any>;
         dataKey: Key | undefined;
         dataVersion: Key | undefined;
         drawDistance: number;
