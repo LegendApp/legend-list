@@ -1090,7 +1090,7 @@ export function calculateItemsInView(
             set$(ctx, "containerLayoutEpoch", (peek$(ctx, "containerLayoutEpoch") ?? 0) + 1);
         }
 
-        if (Platform.OS === "web" && didChangePositions) {
+        if (didChangePositions) {
             set$(ctx, "lastPositionUpdate", Date.now());
         }
 
