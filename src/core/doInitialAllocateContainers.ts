@@ -52,19 +52,15 @@ export function allocateInitialContainerPool(ctx: StateContext) {
         } else {
             averageItemSize = estimatedItemSize! + ctx.scrollAxisGap;
         }
-        const countForDistance = (distance: number) =>
-            Math.max(1, Math.ceil(((scrollLength + distance * 2) / averageItemSize) * numColumns));
-        const numContainers = countForDistance(getEffectiveDrawDistance(ctx));
-        let windowTarget = 0;
-        if (drawDistance > INITIAL_DRAW_DISTANCE) {
-            // Top prewarming includes the entire row starting at the buffered endpoint.
-            const end = scrollLength + drawDistance * 2 + (estimatedItemSize ?? 0);
-            const prewarmCount = (Math.floor(end / averageItemSize) + 1) * numColumns;
-            windowTarget = Math.max(
-                prewarmCount,
-                Math.ceil(countForDistance(drawDistance) * WINDOW_RESERVE_MULTIPLIER),
-            );
+        // An all-zero fixed-size sample must not turn allocation into an infinite loop.
+        // Continue with a finite estimate until the visible range is measured.
+        if (!(averageItemSize > 0)) {
+            averageItemSize = (estimatedItemSize! > 0 ? estimatedItemSize! : 100) + ctx.scrollAxisGap;
         }
+        const numContainers = Math.max(
+            1,
+            Math.ceil(((scrollLength + drawDistance * 2) / averageItemSize!) * numColumns),
+        );
 
         for (let i = 0; i < numContainers; i++) {
             set$(ctx, `containerPosition${i}`, POSITION_OUT_OF_VIEW);
