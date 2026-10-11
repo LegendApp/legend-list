@@ -257,6 +257,9 @@ function getVisibleLoopItemSize(
     id: string,
     preferKnownOrFixedSize: boolean,
 ) {
+    if (!state.didContainersLayout && state.props.getFixedItemSize && getDataItem(state, index) !== undefined) {
+        preferKnownOrFixedSize = true;
+    }
     return (
         (preferKnownOrFixedSize ? getKnownOrFixedItemSize(ctx, index) : undefined) ??
         getLayoutSizeForStore(layout, index) ??
@@ -511,7 +514,7 @@ export function calculateItemsInView(
             containerItemKeys,
             idCache,
             indexByKey,
-            props: { alwaysRenderIndicesArr, alwaysRenderIndicesSet, getItemType, keyExtractor, onStickyHeaderChange },
+            props: { alwaysRenderIndicesArr, alwaysRenderIndicesSet, keyExtractor, onStickyHeaderChange },
             scrollForNextCalculateItemsInView,
             scrollLength,
             startBufferedId: startBufferedIdOrig,
@@ -1130,7 +1133,7 @@ export function calculateItemsInView(
                     // use its displacement without treating initial insets as motion.
                     hasActiveInitialScroll(state)
                         ? initialScroll?.viewPosition === 1
-                        : (speed || (state.hasScrolled ? state.scroll - state.scrollPrev : 0)) < 0,
+                        : speed < 0 || (speed === 0 && state.scrollBufferDirection === -1),
                 );
                 for (const allocation of availableContainerAllocations) {
                     const i = allocation.itemIndex;
