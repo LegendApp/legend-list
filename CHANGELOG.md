@@ -1,20 +1,8 @@
-## 3.10.0
+## Unreleased
 
-- Feat: Set `maintainVisibleContentPosition.anchor` to `"start"` or `"end"` to keep the first or last visible item in place independently of whether the list follows the end. #597
-- Fix: Hidden or detached web lists keep their measured row sizes when data changes, preventing runaway rendering in hidden tabs. #559
-- Fix: On iOS and Android, fractional scroll adjustments keep rows aligned more precisely on long lists. #602
-- Fix: On native, visible rows stay in place when a header above the viewport resizes, including when the list shrinks near the end. #607
-- Fix: On iOS Safari, scroll corrections keep the visible row in place when older messages load or rows resize, though loading older messages can stop an active drag or fling. #636 #642
-- Fix: Lists with fixed row sizes no longer warn about inaccurate estimates when all newly requested rows have known sizes.
-- Perf: When `dataKey` changes, the list reuses spare rows and waits for the new rows to render before expanding the scroll buffer.
-
-## 3.9.4
-
-- Perf: On web, lists sharing a scroll element or the window no longer mount extra rows when other content, including another list, sits above them.
-
-## 3.9.3
-
-- Perf: With `showImmediately` enabled and the list layout already known, visible rows mount in the same commit that removes the empty loader when data first arrives or refills the list.
+- Breaking: Sparse layout prepares fixed sizes lazily. Distant mixed-size offsets, total size, and snap points remain approximate until the relevant rows are prepared. This deliberately avoids a full-list fixed-size pass.
+- Breaking: Unmeasured rows use one list-wide estimate instead of per-item-type averages. Per-type averages remain available through `getState().getAverageItemSizes()`.
+- Breaking: Key-based state lookups and the known-size map cover prepared rows, rather than eagerly indexing every array item. See [v4 migration](docs/v4-migration.md).
 
 ## 3.9.2
 
