@@ -53,6 +53,7 @@ export interface AnimatedLegendListSharedValues {
 }
 
 interface AnimatedLegendListAdditionalProps {
+    style?: ComponentProps<typeof Reanimated.ScrollView>["style"];
     animatedProps?: ComponentProps<typeof Reanimated.ScrollView>["animatedProps"];
     refScrollView?: React.Ref<AnimatedScrollView>;
     sharedValues?: AnimatedLegendListSharedValues;
@@ -64,7 +65,7 @@ interface AnimatedLegendListAdditionalProps {
 }
 
 export interface AnimatedLegendListPropsBase<ItemT>
-    extends Omit<PropsBase<ItemT>, KeysToOmit | "refScrollView">,
+    extends Omit<PropsBase<ItemT>, KeysToOmit | "refScrollView" | "style">,
         AnimatedLegendListAdditionalProps {}
 
 type ReanimatedScrollBridgeProps = ReanimatedScrollViewProps & {
@@ -376,9 +377,13 @@ const LegendListForwardedRef = typedMemo(
 
 const AnimatedLegendListComponent = Reanimated.createAnimatedComponent(LegendListForwardedRef);
 
-type AnimatedLegendListProps<ItemT> = Omit<PropsBase<ItemT>, "refScrollView"> & AnimatedLegendListAdditionalProps;
+type AnimatedLegendListProps<ItemT> = Omit<PropsBase<ItemT>, "refScrollView" | "style"> &
+    AnimatedLegendListAdditionalProps;
 
-export type AnimatedLegendListDataSourceProps<ItemT> = Omit<LegendListDataSourceProps<ItemT>, "refScrollView"> &
+export type AnimatedLegendListDataSourceProps<ItemT> = Omit<
+    LegendListDataSourceProps<ItemT>,
+    "refScrollView" | "style"
+> &
     AnimatedLegendListAdditionalProps;
 
 type AnimatedLegendListDefinition = {
