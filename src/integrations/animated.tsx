@@ -11,10 +11,12 @@ import {
 
 // Animated infers only the last overload and recursively maps objects. Keep row data and
 // source handles intact while still accepting animated view props.
+// The ref stays outside too: AnimatedProps drops it in React Native's strict TypeScript API.
 type AnimatedProps<P extends { data?: unknown; dataSource?: unknown }> = Animated.AnimatedProps<
-    Omit<P, "data" | "dataSource"> & React.RefAttributes<LegendListRef>
+    Omit<P, "data" | "dataSource">
 > &
-    Pick<P, "data" | "dataSource">;
+    Pick<P, "data" | "dataSource"> &
+    React.RefAttributes<LegendListRef>;
 
 const AnimatedLegendList = Animated.createAnimatedComponent(LegendList) as Pick<React.FC, keyof React.FC> & {
     <T>(props: AnimatedProps<LegendListDataSourceProps<T>>): React.ReactElement | null;

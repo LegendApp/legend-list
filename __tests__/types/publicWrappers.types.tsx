@@ -25,7 +25,7 @@ const animated = [
             return item?.id ?? dataSource.getKey(index);
         }}
     />,
-    <Animated data={[{ id: "a" }]} key="array" renderItem={({ item }) => item.id} />,
+    <Animated data={[{ id: "a" }]} key="array" ref={ref} renderItem={({ item }) => item.id} />,
 ];
 void animated;
 
