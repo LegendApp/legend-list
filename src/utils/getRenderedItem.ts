@@ -43,7 +43,9 @@ export function getRenderedItem(
     if (renderItem && shouldRender) {
         const type = useAssignedGeneration
             ? (metadata.itemType ?? "")
-            : item !== undefined && getItemType ? (getItemType(item, index) ?? "") : "";
+            : item !== undefined && getItemType
+              ? (getItemType(item, index) ?? "")
+              : "";
         let isRendering = true;
         const sharedItemProps = {
             extraData,

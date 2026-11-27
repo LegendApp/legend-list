@@ -1,4 +1,7 @@
-import { peek$, type StateContext } from "@/state/state";
+import { getDataLength } from "@/core/IndexedData";
+import { peek$, type StateContext, set$ } from "@/state/state";
+import type { InternalState } from "@/types.internal";
+import { getInitialContainerPoolSize } from "@/utils/containerPool";
 import { hasActiveInitialScroll } from "@/utils/hasActiveInitialScroll";
 import { toLogicalHorizontalOffset } from "@/utils/rtl";
 
@@ -46,6 +49,12 @@ export function scheduleFullDrawDistancePrewarm(ctx: StateContext) {
                 state.scroll = state.scrollPending = state.props.horizontal
                     ? toLogicalHorizontalOffset(state, offset, state.totalSize)
                     : offset;
+            }
+        }
+        if (isSparePoolPending(state)) {
+            const pooled = getInitialContainerPoolSize(getDataLength(state), peek$(ctx, "numContainers"));
+            if (pooled > peek$(ctx, "numContainersPooled")) {
+                set$(ctx, "numContainersPooled", pooled);
             }
         }
         state.didFullDrawDistancePrewarm = peek$(ctx, "readyToRender");
