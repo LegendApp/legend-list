@@ -1,6 +1,7 @@
 import { ENABLE_DEBUG_VIEW, POSITION_OUT_OF_VIEW } from "@/constants";
 import { IsNewArchitecture } from "@/constants-platform";
 import { evaluateBootstrapInitialScroll } from "@/core/bootstrapInitialScroll";
+import { getScrollRangeEnd } from "@/core/clampScrollOffset";
 import { createContainerItemMetadata, resolveContainerItemMetadata } from "@/core/containerItemMetadata";
 import {
     materializeFixedLayoutStoreRange,
@@ -598,15 +599,17 @@ export function calculateItemsInView(
         // const scrollExtra = Math.max(-16, Math.min(16, speed)) * 24;
 
         const { initialScroll, queuedInitialLayout } = state;
-        const scrollState =
-            preparedScroll ??
-            (suppressInitialScrollSideEffects
-                ? (bootstrapInitialScrollState?.scroll ?? state.scroll)
-                : !queuedInitialLayout && hasActiveInitialScroll(state) && initialScroll
-                  ? // Before the initial layout settles, keep viewport math anchored to the
-                    // current initial-scroll target instead of transient native adjustments.
-                    resolveInitialScrollOffset(ctx, initialScroll)
-                  : state.scroll);
+        const scrollState = suppressInitialScrollSideEffects
+            ? // Measurements can move the end before the evaluator records it; render the
+              // window there so this pass does not mount rows the landing never shows.
+              initialScroll?.kind === "end" && !didDataChange
+                ? getScrollRangeEnd(ctx)
+                : (bootstrapInitialScrollState?.scroll ?? state.scroll)
+            : !queuedInitialLayout && hasActiveInitialScroll(state) && initialScroll
+              ? // Before the initial layout settles, keep viewport math anchored to the
+                // current initial-scroll target instead of transient native adjustments.
+                resolveInitialScrollOffset(ctx, initialScroll)
+              : state.scroll;
 
         let scrollAdjustPending = 0;
         let scroll = 0;
