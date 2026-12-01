@@ -72,10 +72,6 @@
         "react-test-renderer": "19.3.0",
         "typescript": "~6.0.3"
     },
-    "overrides": {
-        "@react-navigation/bottom-tabs": "7.4.0",
-        "@react-navigation/native": "7.1.11"
-    },
     "reanimated": {
         "staticFeatureFlags": {
             "DISABLE_COMMIT_PAUSING_MECHANISM": true,

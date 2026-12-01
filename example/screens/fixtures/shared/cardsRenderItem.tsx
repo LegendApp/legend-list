@@ -1,7 +1,7 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import { memo, useEffect, useRef, useState } from "react";
 import { Animated, Image, Platform, Pressable, StyleSheet, Text, UIManager, View } from "react-native";
-import Swipeable, { type SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
+import Swipeable from "react-native-gesture-handler/ReanimatedSwipeable";
 
 import { LegendList, type LegendListRenderItemProps, useRecyclingState } from "@legendapp/list/react-native";
 import { DARK_MODE, PERF_TEST } from "~/constants/constants";
@@ -147,8 +147,6 @@ export function ItemCardContent({
     isExpanded: boolean;
     setIsExpanded: (value: boolean) => void;
 }) {
-    const refSwipeable = useRef<SwipeableMethods>(null);
-    const swipeableState = useRef(false);
     const previousItemId = useRef(item.id);
 
     metrics?.increment("rowRenders");
@@ -162,14 +160,6 @@ export function ItemCardContent({
     }, [metrics]);
 
     // console.log(Math.round(performance.now()), "renderItem", index);
-
-    // A callback when the item is recycled
-    // useRecyclingEffect?.(({ item, prevItem, index, prevIndex }) => {
-    //     if (swipeableState.current) {
-    //         // this is expensive operation, run .close() only if the swipeable is open
-    //         refSwipeable?.current?.close();
-    //     }
-    // });
 
     // A callback when the item viewability (from viewabilityConfig) changes
     // useViewability?.("viewability", ({ item, isViewable, index }) => {
@@ -286,14 +276,7 @@ export function ItemCardContent({
         <View style={[styles.itemOuterContainer, fixedHeight !== undefined && { height: fixedHeight }]}>
             <Swipeable
                 containerStyle={styles.swipeableContainer}
-                onSwipeableWillClose={() => {
-                    swipeableState.current = false;
-                }}
-                onSwipeableWillOpen={() => {
-                    swipeableState.current = true;
-                }}
-                overshootRight={true}
-                ref={refSwipeable}
+                overshootRight
                 renderRightActions={renderRightActions}
             >
                 <Pressable
