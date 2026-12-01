@@ -3,7 +3,7 @@ import { Button, KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, Vi
 import { RefreshControl } from "react-native-gesture-handler";
 
 import { LegendList } from "@legendapp/list/react-native";
-import { useHeaderHeight } from "@react-navigation/elements";
+import { useHeaderHeight } from "expo-router/react-navigation";
 
 type MessageSide = "user" | "bot";
 type Message = {

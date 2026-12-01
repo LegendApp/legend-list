@@ -1,6 +1,6 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import { Image, Platform, Pressable, StyleSheet, Text, UIManager, View } from "react-native";
-import Swipeable from "react-native-gesture-handler/Swipeable";
+import Swipeable from "react-native-gesture-handler/ReanimatedSwipeable";
 
 import { loremSentences, randomNames } from "~/screens/fixtures/shared/cardsRenderItem";
 

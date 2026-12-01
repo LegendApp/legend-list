@@ -1,7 +1,7 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import { memo, useEffect, useRef, useState } from "react";
 import { Animated, Image, Platform, Pressable, StyleSheet, Text, UIManager, View } from "react-native";
-import Swipeable from "react-native-gesture-handler/Swipeable";
+import Swipeable, { type SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 
 import { LegendList, type LegendListRenderItemProps, useRecyclingState } from "@legendapp/list/react-native";
 import { DARK_MODE, PERF_TEST } from "~/constants/constants";
@@ -147,7 +147,7 @@ export function ItemCardContent({
     isExpanded: boolean;
     setIsExpanded: (value: boolean) => void;
 }) {
-    const refSwipeable = useRef<Swipeable | null>(null);
+    const refSwipeable = useRef<SwipeableMethods>(null);
     const swipeableState = useRef(false);
     const previousItemId = useRef(item.id);
 
@@ -293,7 +293,7 @@ export function ItemCardContent({
                     swipeableState.current = true;
                 }}
                 overshootRight={true}
-                ref={refSwipeable as any}
+                ref={refSwipeable}
                 renderRightActions={renderRightActions}
             >
                 <Pressable
