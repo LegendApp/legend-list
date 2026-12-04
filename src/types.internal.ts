@@ -3,6 +3,7 @@ import * as React from "react";
 
 import type { ScheduledWork } from "@/core/ScheduledWork";
 import type { ScrollAdjustHandler } from "@/core/ScrollAdjustHandler";
+import type { StateContext } from "@/state/state";
 import type {
     AlwaysRenderConfig,
     AnchoredEndSpaceConfig,
@@ -335,6 +336,7 @@ export interface InternalState {
     startReachedSnapshot: ThresholdSnapshot | undefined;
     stickyContainerPool: Set<number>;
     stickyContainers: Map<number, number>;
+    stickyIndexBeforePreparedFill?: number;
     timeoutSetPaddingTop?: any;
     totalSize: number;
     triggerCalculateItemsInView?: (params?: {
@@ -434,6 +436,7 @@ export type GetRenderedItem = (
     key: string,
     containerId: number,
     onReadIndex?: () => void,
+    renderContext?: StateContext,
 ) => GetRenderedItemResult<any> | null;
 
 // biome-ignore lint/complexity/noBannedTypes: This is correct

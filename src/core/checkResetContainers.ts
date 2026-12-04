@@ -8,12 +8,13 @@ import { getId } from "@/utils/getId";
 
 interface CheckResetContainersOptions {
     didColumnsChange?: boolean;
+    reusePositions?: boolean;
 }
 
 export function checkResetContainers(
     ctx: StateContext,
     dataProp: readonly unknown[],
-    { didColumnsChange = false }: CheckResetContainersOptions = {},
+    { didColumnsChange = false, reusePositions = false }: CheckResetContainersOptions = {},
 ) {
     const state = ctx.state;
     const { previousData } = state;
@@ -31,12 +32,16 @@ export function checkResetContainers(
     }
 
     // Keep data invalidated if calculation must wait for the first viewport.
-    state.positionsAreCurrent = false;
+    if (!reusePositions) state.positionsAreCurrent = false;
     if (state.props.maintainVisibleContentPosition.data) {
         // New data is anchored below; a reset left over from an earlier scroll jump would let its rows move the view.
         state.userScrollAnchorReset = undefined;
     }
-    calculateItemsInView(ctx, { dataChanged: true, doMVCP: true });
+    calculateItemsInView(ctx, {
+        dataChanged: true,
+        doMVCP: true,
+        ...(reusePositions ? { reusePositions } : undefined),
+    });
 
     if (state.pendingEndMeasurements?.size) {
         const removedMeasurements = new Set(state.pendingEndMeasurements);

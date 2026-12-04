@@ -442,9 +442,9 @@ interface LegendListSpecificProps<ItemT, TItemType extends string | undefined> {
 
     /**
      * Opt-in: mounts items on the first commit on Fabric and web using `estimatedListSize`
-     * or the window size instead of waiting for layout. Best used with known item sizes.
-     * Wrong size estimates or an initial scroll target can shift the first frame once the
-     * measured viewport corrects the range.
+     * or the window size instead of waiting for layout. When data arrives in a mounted
+     * empty list with stable layout, the visible rows mount in the same commit as the data.
+     * Best used with known item sizes. Measurements can still change the visible range.
      * @default false
      */
     showImmediately?: boolean;

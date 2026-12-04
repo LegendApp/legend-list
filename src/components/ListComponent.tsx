@@ -28,7 +28,7 @@ import type {
     ViewStyle,
 } from "@/platform/scrollview-types";
 import { View } from "@/platform/ViewComponents";
-import { useArr$, useStateContext } from "@/state/state";
+import { useArr$, useListContext } from "@/state/state";
 import { type GetRenderedItem, type LegendListPropsBase, typedMemo } from "@/types.internal";
 import { IS_DEV } from "@/utils/devEnvironment";
 import { getComponent } from "@/utils/getComponent";
@@ -128,24 +128,24 @@ export const ListComponent = typedMemo(function ListComponent<ItemT>({
     scrollElement,
     ...rest
 }: ListComponentProps<ItemT>) {
-    const ctx = useStateContext();
-    const maintainVisibleContentPosition = ctx.state.props.maintainVisibleContentPosition;
+    const { live: ctx, render: renderCtx } = useListContext();
+    const maintainVisibleContentPosition = renderCtx.state.props.maintainVisibleContentPosition;
     const [anchoredEndSpaceSize = 0, otherAxisSize = 0] = useArr$(["anchoredEndSpaceSize", "otherAxisSize"]);
-    const shouldRenderAlignItemsAtEndSpacer = ctx.state.props.alignItemsAtEndPaddingEnabled;
+    const shouldRenderAlignItemsAtEndSpacer = renderCtx.state.props.alignItemsAtEndPaddingEnabled;
     const shouldMaterializeAnchoredEndSpace =
-        !!ctx.state.props.anchoredEndSpace &&
-        ctx.state.props.anchoredEndSpaceOwner === "list" &&
+        !!renderCtx.state.props.anchoredEndSpace &&
+        renderCtx.state.props.anchoredEndSpaceOwner === "list" &&
         anchoredEndSpaceSize > 0;
     let anchoredEndSpaceStyle: ViewStyle | undefined;
     if (shouldMaterializeAnchoredEndSpace) {
-        const paddingEnd = horizontal ? (isHorizontalRTL(ctx.state) ? "Left" : "Right") : "Bottom";
+        const paddingEnd = horizontal ? (isHorizontalRTL(renderCtx.state) ? "Left" : "Right") : "Bottom";
         anchoredEndSpaceStyle = {
             [`padding${paddingEnd}`]: extractPadding({}, contentContainerStyle, paddingEnd) + anchoredEndSpaceSize,
         };
     }
     const autoOtherAxisStyle = getAutoOtherAxisStyle({
         horizontal,
-        needsOtherAxisSize: ctx.state.needsOtherAxisSize,
+        needsOtherAxisSize: renderCtx.state.needsOtherAxisSize,
         otherAxisSize,
     });
 

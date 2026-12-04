@@ -4,7 +4,7 @@ import * as React from "react";
 import { ContainerLayoutCoordinator } from "@/components/ContainerLayoutCoordinator";
 import { ContainerSlot } from "@/components/ContainerSlot";
 import { useFreshDataTransitionVisibility } from "@/hooks/useFreshDataTransitionVisibility";
-import { useArr$, useStateContext } from "@/state/state";
+import { useArr$, useListContext } from "@/state/state";
 import type { StickyHeaderConfig } from "@/types.base";
 import { type GetRenderedItem, typedMemo } from "@/types.internal";
 import { hasActiveInitialScroll } from "@/utils/hasActiveInitialScroll";
@@ -36,13 +36,14 @@ const ContainersInner = typedMemo(function ContainersInner({
     numColumns,
     children,
 }: ContainersInnerProps) {
-    const ctx = useStateContext();
+    const { live, render: ctx } = useListContext();
+    const isPrepared = ctx !== live;
     const columnWrapperStyle = ctx.columnWrapperStyle;
     const isHorizontalRTLList = isHorizontalRTL(ctx.state);
     const [otherAxisSize, readyToRender, totalSize] = useArr$(["otherAxisSize", "readyToRender", "totalSize"]);
     const showEstimatedItems = !!ctx.state.hasEstimatedInitialLayout && !hasActiveInitialScroll(ctx.state);
     const canShowItems = !!readyToRender || showEstimatedItems;
-    const isVisible = useFreshDataTransitionVisibility(canShowItems, freshDataTransitionEpoch);
+    const isVisible = useFreshDataTransitionVisibility(canShowItems, freshDataTransitionEpoch, isPrepared);
 
     const style: React.CSSProperties = horizontal
         ? {
@@ -55,7 +56,7 @@ const ContainersInner = typedMemo(function ContainersInner({
           }
         : { height: totalSize, minWidth: otherAxisSize, opacity: isVisible ? 1 : 0, position: "relative" };
 
-    if (!canShowItems) {
+    if (!canShowItems && !isPrepared) {
         style.pointerEvents = "none";
     }
 

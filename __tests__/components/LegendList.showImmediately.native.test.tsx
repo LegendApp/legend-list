@@ -1,11 +1,12 @@
 import { expect, it, spyOn } from "bun:test";
 import "../setup";
 
+import { useLayoutEffect } from "react";
 import { Animated } from "react-native";
 
 import * as platformScroll from "../../src/core/doScrollTo";
 import { doScrollTo as doNativeScrollTo } from "../../src/core/doScrollTo.native";
-import { listen$, peek$ } from "../../src/state/state";
+import { listen$, peek$, useStateContext } from "../../src/state/state";
 import { act } from "../helpers/testRenderer";
 import { Empty, mountList, positions } from "./LegendList.showImmediately.cases";
 
@@ -127,6 +128,74 @@ it("renders a disjoint fling viewport and its sticky header before draw-distance
         else Reflect.deleteProperty(animations, "interpolate");
     }
 });
+
+it.each([true, false])(
+    "emits one sticky callback after committed layout (measured before fill: %s)",
+    async (measured) => {
+        const callbacks: string[] = [];
+        const list = await mountList("ios", {
+            data: [],
+            onFirstVisibleItemChanged: () => callbacks.push("first"),
+            onLoad: () => callbacks.push("load"),
+            onReady: () => callbacks.push("ready"),
+            onStickyHeaderChange: ({ index, item }) => callbacks.push(`sticky:${index}:${item}`),
+            onViewableItemsChanged: ({ viewableItems }) => {
+                if (viewableItems.length) callbacks.push("viewable");
+            },
+            stickyHeaderIndices: [0],
+        });
+        const animations = Animated.Value.prototype;
+        const originalInterpolate = animations.interpolate;
+        try {
+            animations.interpolate = ((config: unknown) => config) as typeof originalInterpolate;
+            list.mount();
+            if (measured) list.layout(150);
+            list.rerender({ data: ["r0", "r1", "r2", "r3"] });
+            expect(list.ref.current!.getState().activeStickyIndex).toBe(0);
+            if (!measured) {
+                expect(callbacks).toEqual([]);
+                list.layout(150);
+            }
+            list.tick();
+            expect(callbacks).toEqual(["first", "load", "ready", "viewable", "sticky:0:r0"]);
+        } finally {
+            list.unmount();
+            if (originalInterpolate) animations.interpolate = originalInterpolate;
+            else Reflect.deleteProperty(animations, "interpolate");
+        }
+    },
+);
+
+it.each([true, false])(
+    "preserves bootstrap sticky callback suppression (measured before fill: %s)",
+    async (measured) => {
+        const sticky: number[] = [];
+        const list = await mountList("ios", {
+            data: [],
+            initialScrollIndex: 8,
+            onStickyHeaderChange: ({ index }) => sticky.push(index),
+            stickyHeaderIndices: [0, 4],
+        });
+        const animations = Animated.Value.prototype;
+        const originalInterpolate = animations.interpolate;
+        try {
+            animations.interpolate = ((config: unknown) => config) as typeof originalInterpolate;
+            list.mount();
+            if (measured) list.layout(150);
+            list.rerender({ data: Array.from({ length: 30 }, (_, i) => `r${i}`) });
+            if (!measured) list.layout(150);
+            for (let tick = 0; tick < 15; tick++) list.tick();
+
+            expect(list.offset()).toBe(400);
+            expect(list.ref.current!.getState().activeStickyIndex).toBe(4);
+            expect(sticky).toEqual([]);
+        } finally {
+            list.unmount();
+            if (originalInterpolate) animations.interpolate = originalInterpolate;
+            else Reflect.deleteProperty(animations, "interpolate");
+        }
+    },
+);
 
 it("retries a measured initial index with viewOffset before revealing it", async () => {
     spyOn(platformScroll, "doScrollTo").mockImplementation(doNativeScrollTo);
@@ -477,6 +546,60 @@ it("mounts an empty component, then allocates arriving data before Fabric layout
         list.unmount();
     }
 });
+
+it.each([true, false])(
+    "keeps a retained estimated fill visible while rows measure (explicit keys: %s)",
+    async (keyed) => {
+        const nextData = ["new-0", "new-1", "new-2", "new-3"];
+        const effects: Array<{
+            committedData: boolean;
+            extraData: unknown;
+            knownSize: number | undefined;
+            nextPosition: number | undefined;
+        }> = [];
+        function Row({ item, extraData }: { item: string; extraData: unknown }) {
+            const ctx = useStateContext();
+            useLayoutEffect(() => {
+                if (item === nextData[0]) {
+                    effects.push({
+                        committedData: ctx.state.props.data === nextData,
+                        extraData: peek$(ctx, "extraData"),
+                        knownSize: ctx.state.sizesKnown.get("0"),
+                        nextPosition: ctx.state.positions[1],
+                    });
+                }
+            }, [ctx, item]);
+            return <div data-extra={extraData} data-row={item} />;
+        }
+
+        const list = await mountList("ios", {
+            data: ["0", "1", "2", "3"],
+            estimatedItemSize: 50,
+            getFixedItemSize: undefined,
+            keyExtractor: keyed ? (item) => item.replace("new-", "") : undefined,
+            ListEmptyComponent: Empty,
+            maintainVisibleContentPosition: false,
+            renderItem: ({ item, extraData }) => <Row extraData={extraData} item={item} />,
+        });
+        try {
+            list.mount();
+            list.layout(150);
+            list.measureRows(() => 80);
+            list.rerender({ data: [], extraData: "empty" });
+            list.rerender({ data: nextData, dataKey: "next", extraData: "incoming" });
+            expect(effects).toEqual([
+                { committedData: true, extraData: "incoming", knownSize: keyed ? 80 : undefined, nextPosition: 80 },
+            ]);
+            expect(list.nativeContentStyle()?.opacity).toBe(1);
+
+            list.measureRows(() => 60);
+            expect(list.ref.current?.getState().positionAtIndex(1)).toBe(60);
+            expect(list.nativeContentStyle()?.opacity).toBe(1);
+        } finally {
+            list.unmount();
+        }
+    },
+);
 
 it("replaces provisional Fabric rows before layout without preserving a stale anchor", async () => {
     const list = await mountList("ios", { maintainVisibleContentPosition: true });

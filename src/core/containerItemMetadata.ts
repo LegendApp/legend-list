@@ -65,13 +65,13 @@ export function resolveContainerItemMetadata(
     return metadata;
 }
 
-export function invalidateFixedItemSizes(state: InternalState) {
+export function invalidateFixedItemSizes(state: InternalState, recheckMeasuredItems = true) {
     for (const key of state.fixedItemSizeKeys ?? []) {
         state.sizesKnown.delete(key);
     }
     state.fixedItemSizeKeys?.clear();
     const { data, getFixedItemSize, getItemType } = state.props;
-    if (getFixedItemSize) {
+    if (recheckMeasuredItems && getFixedItemSize && state.sizesKnown.size > 0) {
         // A measured row that now has a fixed size must drop its stale measurement.
         // indexByKey can be stale before the first layout, so resolve keys from the current data.
         for (let index = 0; index < data.length; index++) {

@@ -113,6 +113,7 @@ export function handleInitialScrollDataChange(
         didDataChange: boolean;
         didStartFreshData?: boolean;
         initialScrollAtEnd: boolean;
+        reusePositions?: boolean;
         latestInitialScroll: StateContext["state"]["initialScroll"];
         latestInitialScrollSessionKind: "bootstrap" | "offset";
         stylePaddingEnd: number;
@@ -125,6 +126,7 @@ export function handleInitialScrollDataChange(
         didStartFreshData,
         initialScrollAtEnd,
         latestInitialScroll,
+        reusePositions,
         latestInitialScrollSessionKind,
         stylePaddingEnd,
         useBootstrapInitialScroll,
@@ -168,7 +170,7 @@ export function handleInitialScrollDataChange(
     setInitialScrollSession(state);
 
     if (useBootstrapInitialScroll) {
-        if (didStartFreshData && !state.didColumnsChange) {
+        if (didStartFreshData && !state.didColumnsChange && !reusePositions) {
             resetLayoutCachesForDataChange(state);
             updateItemPositions(ctx, true);
         }

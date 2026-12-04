@@ -187,14 +187,19 @@ export interface StateContext {
     viewRefs: Map<number, React.RefObject<LooseView | null>>;
 }
 
-const ContextState = React.createContext<StateContext | null>(null);
+interface ListContext {
+    live: StateContext;
+    render: StateContext;
+}
+
+export const ContextState = React.createContext<ListContext | null>(null);
 const SIGNAL_NAMES_SEPARATOR = "\0";
 type NonEmptySignalNames = readonly [ListenerType, ...ListenerType[]];
 
 let contextNum = 0;
 
-export function StateProvider({ children }: { children: React.ReactNode }) {
-    const [value] = React.useState<StateContext>(() => ({
+function createStateContext(): StateContext {
+    return {
         animatedScrollY: createAnimatedValue(0),
         columnWrapperStyle: undefined,
         containerLayoutTriggers: new Map<number, () => void>(),
@@ -226,16 +231,31 @@ export function StateProvider({ children }: { children: React.ReactNode }) {
             ["scrollAdjustPending", 0],
         ]),
         viewRefs: new Map<number, React.RefObject<LooseView | null>>(),
-    }));
-    return <ContextState.Provider value={value}>{children}</ContextState.Provider>;
+    };
+}
+
+export function useListState() {
+    const [value] = React.useState(() => {
+        const live = createStateContext();
+        return { context: { live, render: live }, isEmpty: false };
+    });
+    return value;
+}
+
+export function StateProvider({ children }: { children: React.ReactNode }) {
+    return <ContextState.Provider value={useListState().context}>{children}</ContextState.Provider>;
 }
 
 export function useStateContext() {
+    return useListContext().live;
+}
+
+export function useListContext() {
     return React.useContext(ContextState)!;
 }
 
-function createSelectorFunctionsArr(ctx: StateContext | null, signalNames: readonly ListenerType[]) {
-    if (!ctx) {
+function createSelectorFunctionsArr(context: ListContext | null, signalNames: readonly ListenerType[]) {
+    if (!context) {
         const emptyValues: any[] = [];
         return {
             get: () => emptyValues,
@@ -251,8 +271,9 @@ function createSelectorFunctionsArr(ctx: StateContext | null, signalNames: reado
             const currentValues: any[] = [];
             let hasChanged = false;
 
+            const renderCtx = context.render;
             for (let i = 0; i < signalNames.length; i++) {
-                const value = peek$(ctx, signalNames[i]);
+                const value = peek$(renderCtx, signalNames[i]);
                 currentValues.push(value);
 
                 // Check if this value has changed from last time
@@ -274,7 +295,7 @@ function createSelectorFunctionsArr(ctx: StateContext | null, signalNames: reado
         subscribe: (cb: (value: any) => void) => {
             const listeners: (() => void)[] = [];
             for (const signalName of signalNames) {
-                listeners.push(listen$(ctx, signalName, cb));
+                listeners.push(listen$(context.live, signalName, cb));
             }
             return () => {
                 for (const listener of listeners) {

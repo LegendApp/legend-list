@@ -2,7 +2,7 @@ import { type ReactElement, useEffect } from "react";
 
 import { Platform } from "@/platform/Platform";
 import type { LooseScrollViewProps } from "@/platform/scrollview-types";
-import { listen$, peek$, type StateContext, useStateContext } from "@/state/state";
+import { listen$, peek$, type StateContext } from "@/state/state";
 import type { LegendListPropsBase } from "@/types.internal";
 import { IS_DEV } from "@/utils/devEnvironment";
 import { warnDevOnce } from "@/utils/helpers";
@@ -22,8 +22,7 @@ type LegendListDevProps<T> = LegendListPropsBase<T, LooseScrollViewProps> & {
     useWindowScroll?: boolean | undefined;
 };
 
-function useDevChecksImpl(props: LegendListDevProps<any>) {
-    const ctx = useStateContext();
+function useDevChecksImpl(ctx: StateContext, props: LegendListDevProps<any>) {
     const {
         anchoredEndSpace,
         childrenMode,
@@ -112,6 +111,6 @@ function useDevChecksImpl(props: LegendListDevProps<any>) {
     }, [ctx]);
 }
 
-function useDevChecksNoop(_props: LegendListDevProps<any>) {}
+function useDevChecksNoop(_ctx: StateContext, _props: LegendListDevProps<any>) {}
 
 export const useDevChecks = IS_DEV ? useDevChecksImpl : useDevChecksNoop;
