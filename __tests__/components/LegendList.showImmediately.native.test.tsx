@@ -1,13 +1,16 @@
 import { expect, it, spyOn } from "bun:test";
 import "../setup";
 
-import { useLayoutEffect } from "react";
+import { cloneElement, createRef, Suspense, useLayoutEffect } from "react";
 import { Animated } from "react-native";
 
 import * as platformScroll from "../../src/core/doScrollTo";
 import { doScrollTo as doNativeScrollTo } from "../../src/core/doScrollTo.native";
+import type { LooseScrollViewProps } from "../../src/platform/scrollview-types";
 import { listen$, peek$, useStateContext } from "../../src/state/state";
-import { act } from "../helpers/testRenderer";
+import type { LegendListRef } from "../../src/types.base";
+import TestRenderer, { act, type ReactTestRenderer } from "../helpers/testRenderer";
+import { installFakeClock } from "../helpers/webScrollHarness";
 import { Empty, mountList, positions } from "./LegendList.showImmediately.cases";
 
 it("mounts visible fixed rows at their final positions before Fabric layout", async () => {
@@ -196,6 +199,69 @@ it.each([true, false])(
         }
     },
 );
+
+it("does not replay prepared fill notifications when Suspense reveals the same list", async () => {
+    const { LegendList } = await import("../../src/components/LegendList?show-immediately");
+    const clock = installFakeClock();
+    const ref = createRef<LegendListRef>();
+    const position: number[] = [];
+    const size: number[] = [];
+    const viewport = { height: 150, width: 250, x: 0, y: 0 };
+    let scrollProps: LooseScrollViewProps;
+    const filled = (
+        <LegendList
+            data={Array.from({ length: 30 }, (_, index) => `r${index}`)}
+            drawDistance={0}
+            estimatedListSize={viewport}
+            getFixedItemSize={() => 50}
+            keyExtractor={(item) => item}
+            recycleItems={false}
+            ref={ref}
+            renderItem={({ item }) => <div data-row={item} />}
+            renderScrollComponent={(props) => {
+                scrollProps = props;
+                return <>{props.children}</>;
+            }}
+            showImmediately
+        />
+    );
+    const empty = cloneElement(filled, { data: [] });
+    const pending = new Promise<never>(() => {});
+    function Gate() {
+        throw pending;
+    }
+    const app = (list: typeof filled, hide = false) => (
+        <Suspense fallback={<div data-fallback />}>
+            {list}
+            {hide && <Gate />}
+        </Suspense>
+    );
+    let renderer: ReactTestRenderer | undefined;
+    const unsubscribes: (() => void)[] = [];
+    try {
+        act(() => {
+            renderer = TestRenderer.create(app(empty));
+        });
+        act(() => scrollProps.onLayout!({ nativeEvent: { layout: viewport } }));
+        const state = ref.current!.getState();
+        unsubscribes.push(state.listenToPosition("r1", (value) => position.push(value)));
+        unsubscribes.push(state.listen("totalSize", (value) => size.push(value)));
+        act(() => renderer!.update(app(filled)));
+        expect(position).toEqual([50]);
+        expect(size).toEqual([1500]);
+
+        act(() => renderer!.update(app(filled, true)));
+        expect(ref.current).toBeNull();
+        act(() => renderer!.update(app(filled)));
+        expect(ref.current).not.toBeNull();
+        expect(position).toEqual([50]);
+        expect(size).toEqual([1500]);
+    } finally {
+        for (const unsubscribe of unsubscribes) unsubscribe();
+        act(() => renderer?.unmount());
+        clock.restore();
+    }
+});
 
 it("retries a measured initial index with viewOffset before revealing it", async () => {
     spyOn(platformScroll, "doScrollTo").mockImplementation(doNativeScrollTo);

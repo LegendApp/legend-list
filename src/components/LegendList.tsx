@@ -1223,6 +1223,6 @@ function PublishPreparedFill({
     finish: () => void;
 }) {
     React.useInsertionEffect(() => prepared.publish(), [prepared]);
-    useLayoutEffect(finish, [finish]);
+    useLayoutEffect(() => prepared.finish(finish), [prepared, finish]);
     return null;
 }

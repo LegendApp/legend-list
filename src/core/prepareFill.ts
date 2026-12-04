@@ -37,7 +37,8 @@ export function createPreparedFill(committed: ReturnType<typeof useListState>) {
         values: new Map(baseValues),
     };
     const context = { live: ctx, render: draft };
-    const changedSignals: ListenerType[] = [];
+    let pendingSignals: ListenerType[] | undefined;
+    let finishPending = true;
     let allocationOnly: Partial<InternalState>;
 
     return {
@@ -63,7 +64,15 @@ export function createPreparedFill(committed: ReturnType<typeof useListState>) {
             calculateItemsInView(draft, { dataChanged: true, preparedScroll, reusePositions: true });
         },
         context,
+        finish(callback: () => void) {
+            if (!finishPending) return;
+            finishPending = false;
+            callback();
+        },
         notify() {
+            const changedSignals = pendingSignals;
+            if (!changedSignals) return;
+            pendingSignals = undefined;
             for (const key of changedSignals) {
                 const value = ctx.values.get(key);
                 ctx.listeners.get(key)?.forEach((listener) => listener(value));
@@ -82,6 +91,8 @@ export function createPreparedFill(committed: ReturnType<typeof useListState>) {
                     liveState[field] = state[field];
                 }
             }
+            const changedSignals: ListenerType[] = [];
+            pendingSignals = changedSignals;
             for (const [key, value] of draft.values) {
                 if (baseValues.get(key) !== value) {
                     if (key === "activeStickyIndex") {
