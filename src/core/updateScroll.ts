@@ -1,6 +1,8 @@
 import { EDGE_POSITION_EPSILON } from "@/constants";
 import { updateAdaptiveRender } from "@/core/adaptiveRender";
 import { interruptMaintainScrollAtEnd } from "@/core/finishMaintainScrollAtEnd";
+import { getDataKey } from "@/core/IndexedData";
+import { getLayoutOffset } from "@/core/layoutAccessors";
 import { resolvePendingNativeMVCPAdjust } from "@/core/mvcp";
 import { flushSync } from "@/platform/flushSync";
 import { Platform } from "@/platform/Platform";
@@ -221,6 +223,15 @@ export function updateScroll(
                     getDistanceFromStart(ctx, previousNativeScroll) > EDGE_POSITION_EPSILON
                 ) {
                     calculateItemsParams.nativeStartEdgeJump = true;
+                    const firstPosition = getLayoutOffset(ctx, 0);
+                    if (state.props.maintainVisibleContentPosition.size && firstPosition !== undefined) {
+                        // Keep the start through measurements before falling back to the visible anchor on prepend.
+                        state.visibleContentAnchor = {
+                            key: getDataKey(state, 0),
+                            offset: newScroll - firstPosition,
+                            sizeOnly: true,
+                        };
+                    }
                 }
             }
             state.triggerCalculateItemsInView?.(calculateItemsParams);
