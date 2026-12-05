@@ -116,7 +116,7 @@ function applyOperationToEntries(
     entries: Map<number, MaterializedEntry>,
     operation: DataSourceOperation,
     invalidatedKeys: Set<string>,
-    rerenderKeys: Set<string>,
+    changedKeys: Map<string, "shift" | "update">,
     removedKeys: Set<string>,
 ) {
     const nextEntries = new Map<number, MaterializedEntry>();
@@ -137,7 +137,7 @@ function applyOperationToEntries(
             entry.index >= operation.index &&
             entry.index < operation.index + operation.count
         ) {
-            rerenderKeys.add(entry.key);
+            changedKeys.set(entry.key, "update");
             if (operation.layout === "invalidate") {
                 invalidatedKeys.add(entry.key);
             }
@@ -146,8 +146,8 @@ function applyOperationToEntries(
         if (isRemoved) {
             removedKeys.add(entry.key);
         } else {
-            if (nextIndex !== entry.index) {
-                rerenderKeys.add(entry.key);
+            if (nextIndex !== entry.index && !changedKeys.has(entry.key)) {
+                changedKeys.set(entry.key, "shift");
             }
             entry.index = nextIndex;
             nextEntries.set(nextIndex, entry);
@@ -260,17 +260,17 @@ export function applyDataSourceMutationBatches(
     const anchorPositions = state.dataSourceAnchorPositions ?? snapshotAnchorPositions(ctx);
     const invalidatedKeys = new Set<string>();
     const removedKeys = new Set<string>();
-    const rerenderKeys = new Set<string>();
+    const changedKeys = new Map<string, "shift" | "update">();
     if (updatedEntries) {
         // Updates retain indexes. Collect their effects once instead of rebuilding
         // every affected entry for each operation in the batch.
         for (const entry of updatedEntries.values()) {
-            rerenderKeys.add(entry.key);
+            changedKeys.set(entry.key, "update");
             if (entry.invalidateLayout) invalidatedKeys.add(entry.key);
         }
     } else {
         for (const operation of operations) {
-            entries = applyOperationToEntries(entries, operation, invalidatedKeys, rerenderKeys, removedKeys);
+            entries = applyOperationToEntries(entries, operation, invalidatedKeys, changedKeys, removedKeys);
         }
     }
 
@@ -351,7 +351,7 @@ export function applyDataSourceMutationBatches(
         state.sizesKnown.delete(key);
     }
 
-    for (const key of rerenderKeys) {
+    for (const [key, change] of changedKeys) {
         const containerId = state.containerItemKeys.get(key);
         const index = nextIndexByKey.get(key);
         if (containerId !== undefined && index !== undefined) {
@@ -362,6 +362,10 @@ export function applyDataSourceMutationBatches(
                 state.containerItemMetadata.delete(containerId);
             }
             updateContainerItemMetadata(state, containerId, index, item);
+            // Retained sync publishes the index after allocation, so Container can reuse its render cache.
+            if (change === "shift" && Object.is(peek$(ctx, `containerItemData${containerId}`), item)) {
+                continue;
+            }
             set$(ctx, `containerItemIndex${containerId}`, index);
             set$(ctx, `containerItemData${containerId}`, item);
             const versionKey = `containerDataVersion${containerId}` as const;

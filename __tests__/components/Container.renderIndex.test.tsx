@@ -2,8 +2,10 @@ import type * as React from "react";
 
 import { beforeEach, expect, it, mock } from "bun:test";
 import { calculateItemsInView } from "../../src/core/calculateItemsInView";
+import { applyDataSourceMutationBatches } from "../../src/core/DataSourceMutationCoordinator";
 import { resetLayoutCachesForDataChange } from "../../src/core/resetLayoutCachesForDataChange";
 import { type StateContext, StateProvider, set$, useArr$, useStateContext } from "../../src/state/state";
+import type { LegendListDataSource } from "../../src/types.base";
 import { getRenderedItem } from "../../src/utils/getRenderedItem";
 import { createMockContext } from "../__mocks__/createMockContext";
 import TestRenderer, { act } from "../helpers/testRenderer";
@@ -20,9 +22,17 @@ beforeEach(() => {
     });
 });
 
-async function renderReordered(mode: "read" | "later" | "type" | "stable-type") {
+async function renderReordered(mode: "read" | "later" | "type" | "stable-type", useDataSource = false) {
     const { Container } = await import("../../src/components/Container?render-index");
     const rows: Row[] = [{ id: "a" }, { id: "b" }, { id: "c" }];
+    let currentRows = rows;
+    const source: LegendListDataSource<Row> = {
+        getItem: (index) => currentRows[index],
+        getKey: (index) => currentRows[index].id,
+        getLength: () => currentRows.length,
+        getRevision: () => Number(currentRows !== rows),
+        subscribe: () => () => {},
+    };
     const renders: string[] = [];
     const readLater = new Map<string, () => number>();
     let ctx: StateContext | undefined;
@@ -53,7 +63,7 @@ async function renderReordered(mode: "read" | "later" | "type" | "stable-type") 
                     {
                         didContainersLayout: true,
                         props: {
-                            data: rows,
+                            ...(useDataSource ? { dataSource: source } : { data: rows }),
                             getFixedItemSize: () => 50,
                             getItemType:
                                 mode === "type"
@@ -100,8 +110,26 @@ async function renderReordered(mode: "read" | "later" | "type" | "stable-type") 
 
     // Same item objects, a and c swap; b keeps index 1.
     act(() => {
-        ctx!.state.props.data = [rows[2]!, rows[1]!, rows[0]!];
-        resetLayoutCachesForDataChange(ctx!.state);
+        currentRows = [rows[2]!, rows[1]!, rows[0]!];
+        if (useDataSource) {
+            const result = applyDataSourceMutationBatches(ctx!, source, [
+                {
+                    length: 3,
+                    operations: [
+                        { count: 1, from: 2, to: 0, type: "move" },
+                        { count: 1, from: 2, to: 1, type: "move" },
+                    ],
+                    previousLength: 3,
+                    previousRevision: 0,
+                    revision: 1,
+                },
+            ]);
+            expect(result.applied).toBe(true);
+            ctx!.state.dataSourceMutationApplied = true;
+        } else {
+            ctx!.state.props.data = currentRows;
+            resetLayoutCachesForDataChange(ctx!.state);
+        }
         calculateItemsInView(ctx!, { dataChanged: true });
     });
     const reordered = renders.sort();
@@ -142,4 +170,13 @@ it("does not rerender rows for a new index when getItemType returns the same typ
     expect(result.mounted).toEqual(["a:row", "b:row", "c:row"]);
     expect(result.reordered).toEqual([]);
     expect(result.laterIndexes).toEqual(["a:2", "b:1", "c:0"]);
+});
+
+it("only calls retained DataSource rows whose index or type affects rendering", async () => {
+    const stable = await renderReordered("stable-type", true);
+    expect(stable.mounted).toEqual(["a:row", "b:row", "c:row"]);
+    expect(stable.reordered).toEqual([]);
+    expect(stable.laterIndexes).toEqual(["a:2", "b:1", "c:0"]);
+    expect((await renderReordered("read", true)).reordered).toEqual(["a:2", "c:0"]);
+    expect((await renderReordered("type", true)).reordered).toEqual(["a:row", "c:first"]);
 });
