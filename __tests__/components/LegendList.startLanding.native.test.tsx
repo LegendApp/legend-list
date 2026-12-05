@@ -11,12 +11,12 @@ import { doScrollTo as doNativeScrollTo } from "../../src/core/doScrollTo.native
 import { updateItemSizesBatch } from "../../src/core/updateItemSizes";
 import { Platform } from "../../src/platform/Platform";
 import { getContentSize } from "../../src/state/getContentSize";
-import { type StateContext, useStateContext } from "../../src/state/state";
+import { peek$, type StateContext, useStateContext } from "../../src/state/state";
 import type { LegendListRef } from "../../src/types.base";
 import { act, render } from "../helpers/testingLibrary";
 import { installFakeClock } from "../helpers/webScrollHarness";
 
-it.each(["prepend", "drag away", "public seek"])(
+it.each(["prepend", "prepend with growth", "mixed prepend with growth", "prepend at end", "drag away", "public seek"])(
     "keeps a native start landing through measurements until %s takes ownership",
     async (handoff) => {
         const viewport = 642;
@@ -51,9 +51,19 @@ it.each(["prepend", "drag away", "public seek"])(
             scrollProps.onScroll(event(y));
         };
         const scrollTo = mock(({ y }: { y: number }) => requestAnimationFrame(() => observe(y)));
+        let pendingGrowth: string | undefined;
         function Surface({ children, ref, ...props }: any) {
             ctx = useStateContext();
             scrollProps = props;
+            React.useLayoutEffect(() => {
+                if (pendingGrowth === undefined) return;
+                const itemKey = pendingGrowth;
+                pendingGrowth = undefined;
+                expect(ctx.state.layoutDataChangeEpoch).not.toBe(ctx.state.dataChangeEpoch);
+                const containerId = ctx.state.containerItemKeys.get(itemKey);
+                expect(containerId).toBeDefined();
+                updateItemSizesBatch(ctx, [{ containerId, itemKey, size: { height: 104, width: 300 } }]);
+            });
             React.useImperativeHandle(ref, () => ({
                 getCurrentScrollOffset: () => nativeOffset,
                 getScrollableNode: () => null,
@@ -98,7 +108,7 @@ it.each(["prepend", "drag away", "public seek"])(
                     estimatedItemSize={100}
                     getFixedItemSize={(item) => item.fixed}
                     getItemType={(item) => item.type}
-                    maintainScrollAtEnd={{ animated: true }}
+                    maintainScrollAtEnd={handoff === "prepend at end" ? true : { animated: true }}
                     maintainVisibleContentPosition
                     onFirstVisibleItemChanged={onFirstVisibleItemChanged}
                     onItemSizeChanged={onItemSizeChanged}
@@ -127,6 +137,31 @@ it.each(["prepend", "drag away", "public seek"])(
             await advance();
             expect(ctx.state.didFinishInitialScroll).toBe(true);
             expect(ctx.state.didContainersLayout).toBe(true);
+            if (handoff === "prepend at end") {
+                const endOffset = () => getContentSize(ctx) - viewport;
+                act(() => observe(endOffset()));
+                expect(peek$(ctx, "isFollowingEnd")).toBe(true);
+                const leadingKey = ctx.state.idsInView[0];
+                const leadingIndex = ctx.state.indexByKey.get(leadingKey)!;
+                expect(leadingKey).not.toBe("row-115");
+                expect(state().scroll).toBe(endOffset());
+                const oldEnd = endOffset();
+                pendingGrowth = leadingKey;
+                act(() => {
+                    source.splice(0, 0, [{ item: { fixed: 100, type: "ordinary" }, key: "older" }]);
+                    source.update(leadingIndex + 1, { type: "ordinary" }, "invalidate");
+                });
+                expect(ctx.state.sizesKnown.get(leadingKey)).toBe(104);
+                expect(endOffset() - oldEnd).toBeCloseTo(104);
+                expect(state().scroll).toBeCloseTo(endOffset());
+                act(() => observe(endOffset()));
+                await advance();
+                expect(peek$(ctx, "isFollowingEnd")).toBe(true);
+                expect(state().scroll).toBeCloseTo(endOffset());
+                expect(source.getKey(state().end)).toBe("row-115");
+                return;
+            }
+
             onStartReached.mockClear();
             onFirstVisibleItemChanged.mockClear();
             onItemSizeChanged.mockClear();
@@ -154,7 +189,43 @@ it.each(["prepend", "drag away", "public seek"])(
             const rowY = (key: string) => state().positionByKey(key)! - state().scroll;
             const firstMessageY = rowY("row-1");
             expect(firstMessageY).toBeCloseTo(36 + 1 / 3);
-            if (handoff === "prepend") {
+            if (handoff === "prepend with growth" || handoff === "mixed prepend with growth") {
+                measure(1, [100]);
+                act(() => source.splice(0, 0, [{ item: { type: "loader" }, key: "loader" }]));
+                act(() => observe(adjust() - before));
+                act(() => scrollProps.onScrollEndDrag(event(nativeOffset)));
+                expect(ctx.state.idsInView).toContain("row-2");
+                expect(onScrollEndDrag).toHaveBeenCalledTimes(1);
+                const beforeY = rowY("row-1");
+                const scrollCalls = onScroll.mock.calls.length;
+                expect(beforeY).toBeCloseTo(firstMessageY);
+                const mixed = handoff === "mixed prepend with growth";
+                pendingGrowth = "row-1";
+                act(() => {
+                    source.splice(
+                        1,
+                        0,
+                        [0, 1, 2].map((index) => ({
+                            item: { fixed: 100, type: "ordinary" },
+                            key: `older-${index}`,
+                        })),
+                    );
+                    source.splice(4, 1, []);
+                    source.update(4, { type: "unmeasured" }, "invalidate");
+                    source.splice(0, 1, []);
+                    if (mixed) source.splice(source.getLength() - 1, 1, []);
+                });
+                expect(ctx.state.sizesKnown.get("row-1")).toBe(104);
+                expect(onItemSizeChanged.mock.calls.at(-1)?.[0]).toMatchObject({ itemKey: "row-1", size: 104 });
+                expect(onScroll).toHaveBeenCalledTimes(scrollCalls);
+                expect(rowY("row-1")).toBeCloseTo(beforeY - (mixed ? 4 : 0));
+                expect(source.getKey(state().activeStickyIndex)).toBe("older-0");
+                expect(onFirstVisibleItemChanged.mock.calls.at(-1)?.[0].key).toBe("older-2");
+                act(() => observe(state().scroll));
+                await advance();
+                expect(rowY("row-1")).toBeCloseTo(beforeY - (mixed ? 4 : 0));
+                expect(scrollTo).toHaveBeenCalledTimes(commandCount);
+            } else if (handoff === "prepend") {
                 act(() => source.splice(0, 0, [{ item: { type: "loader" }, key: "loader" }]));
                 expect(adjust() - before).toBeGreaterThan(0);
                 expect(rowY("row-1")).toBeCloseTo(firstMessageY);

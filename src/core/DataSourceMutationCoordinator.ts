@@ -45,6 +45,46 @@ export function transformDataSourceIndex(index: number, operations: readonly Dat
     return nextIndex;
 }
 
+// Track one contiguous run of insertions as the batch removes or adds rows.
+export function getDataSourcePrepend(batches: readonly DataSourceMutationBatch[] | undefined) {
+    let start = 0;
+    let end = 0;
+    let retainedSuffixStart = 0;
+    let hasSeparateDeletion = false;
+    for (const batch of batches ?? []) {
+        for (const operation of batch.operations) {
+            if (operation.type === "update") continue;
+            if (operation.type !== "splice") return undefined;
+            const { index, deleteCount, insertCount } = operation;
+            hasSeparateDeletion ||= deleteCount > 0 && index > end;
+            // Preserve deletions of original rows even when the inserted run disappears.
+            retainedSuffixStart -= Math.min(deleteCount, Math.max(0, retainedSuffixStart - index));
+            if (deleteCount > 0 && (index < start || index + deleteCount > end)) {
+                retainedSuffixStart = Math.max(retainedSuffixStart, index);
+            }
+            start -= Math.min(deleteCount, Math.max(0, start - index));
+            end -= Math.min(deleteCount, Math.max(0, end - index));
+            if (insertCount > 0) {
+                if (start === end) start = end = index;
+                if (index < start || index > end) return undefined;
+                end += insertCount;
+                if (index < retainedSuffixStart) retainedSuffixStart += insertCount;
+            }
+        }
+    }
+    if (start === 0 && end > 0 && batches?.length) {
+        const finalLength = batches[batches.length - 1].length;
+        return {
+            count: end,
+            isRetainedPrepend:
+                !hasSeparateDeletion &&
+                retainedSuffixStart <= end &&
+                finalLength > end &&
+                finalLength > batches[0].previousLength,
+        };
+    }
+}
+
 function collectMaterializedEntries(ctx: StateContext) {
     const { idCache, indexByKey } = ctx.state;
     const byIndex = new Map<number, MaterializedEntry>();

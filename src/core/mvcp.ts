@@ -240,6 +240,7 @@ export function prepareMVCP(
     ctx: StateContext,
     dataChanged?: boolean,
     adjustmentSource?: ScrollAdjustmentSource,
+    prependedCount = 0,
 ): ((materializeAnchorRange?: (readAdjustment: () => number) => void) => void) | undefined {
     const state = ctx.state;
     const { idsInView, props } = state;
@@ -253,10 +254,9 @@ export function prepareMVCP(
         },
     } = props;
     const isWeb = Platform.OS === "web";
-    // Keep the automatic choice for lists that do not specify an anchor.
-    const anchorFromEnd =
-        anchor === "end" || (anchor === undefined && props.alignItemsAtEnd && props.maintainScrollAtEnd);
-    const anchorCandidateIds = anchorFromEnd ? [...idsInView].reverse() : idsInView;
+    const prefersTrailingAnchor = props.alignItemsAtEnd && props.maintainScrollAtEnd;
+    const anchorsRetainedPrepend = !isWeb && prefersTrailingAnchor && !state.scrollingTo && prependedCount > 0;
+    const anchorCandidateIds = prefersTrailingAnchor && !anchorsRetainedPrepend ? [...idsInView].reverse() : idsInView;
 
     const now = Date.now();
     const enableMVCPAnchorLock = isWeb && (!!dataChanged || !!state.mvcpAnchorLock);
@@ -325,7 +325,12 @@ export function prepareMVCP(
             for (const id of anchorCandidateIds) {
                 const index = indexByKey.get(id);
                 if (index !== undefined) {
-                    const position = state.dataSourceAnchorPositions?.get(id) ?? getLayoutOffset(ctx, index);
+                    const previousSourcePosition = state.dataSourceAnchorPositions?.get(id);
+                    // Only the retained suffix has an old position to preserve during a prepend.
+                    if (anchorsRetainedPrepend && (index < prependedCount || previousSourcePosition === undefined)) {
+                        continue;
+                    }
+                    const position = previousSourcePosition ?? getLayoutOffset(ctx, index);
                     if (position !== undefined) {
                         idsInViewWithPositions.push({ id, position });
                     }
