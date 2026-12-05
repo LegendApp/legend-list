@@ -630,4 +630,49 @@ describe("AnimatedLegendList itemLayoutAnimation integration", () => {
             act(() => renderer.unmount());
         },
     );
+
+    it("passes touches through the outer sticky view while preserving its child and list props", async () => {
+        const { AnimatedLegendList } = await import("../../src/integrations/reanimated?sticky-pointer-events");
+        const onTouchEnd = mock();
+        let renderer!: TestRenderer.ReactTestRenderer;
+        let scrollRenderer!: TestRenderer.ReactTestRenderer;
+
+        act(() => {
+            renderer = TestRenderer.create(
+                <AnimatedLegendList
+                    data={positionTestData}
+                    pointerEvents="auto"
+                    renderItem={() => (
+                        <StateProvider>
+                            <StickyPositionComponentHarness
+                                containerId={0}
+                                index={0}
+                                itemKey="a"
+                                PositionComponent={legendListPropsRenders.at(-1).stickyPositionComponentInternal}
+                                position={30}
+                            >
+                                <View onTouchEnd={onTouchEnd} testID="sticky-child" />
+                            </StickyPositionComponentHarness>
+                        </StateProvider>
+                    )}
+                    stickyHeaderIndices={[0]}
+                />,
+            );
+        });
+        const listProps = legendListPropsRenders.at(-1);
+        act(() => {
+            scrollRenderer = TestRenderer.create(
+                listProps.renderScrollComponent({ pointerEvents: listProps.pointerEvents, ref: null }),
+            );
+        });
+
+        expect(reanimatedScrollViewRenders.at(-1)?.pointerEvents).toBe("auto");
+        expect(reanimatedViewRenders.at(-1)?.pointerEvents).toBe("box-none");
+        expect(renderer.root.findByProps({ testID: "sticky-child" }).props.onTouchEnd).toBe(onTouchEnd);
+
+        act(() => {
+            renderer.unmount();
+            scrollRenderer.unmount();
+        });
+    });
 });
