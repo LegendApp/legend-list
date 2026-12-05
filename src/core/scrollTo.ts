@@ -1,3 +1,4 @@
+import { EDGE_POSITION_EPSILON } from "@/constants";
 import { calculateOffsetForIndex } from "@/core/calculateOffsetForIndex";
 import { calculateOffsetWithOffsetPosition } from "@/core/calculateOffsetWithOffsetPosition";
 import { cancelScrollCompletionChecks } from "@/core/cancelImperativeScroll";
@@ -15,6 +16,7 @@ import { cancelNativeScrollToStart } from "@/core/nativeScrollToStart";
 import { updateScroll } from "@/core/updateScroll";
 import { Platform } from "@/platform/Platform";
 import type { StateContext } from "@/state/state";
+import { getDistanceFromStart } from "@/utils/edgeReachedGate";
 import { getItemSizeAtIndex } from "@/utils/getItemSize";
 
 type InternalScrollTarget = NonNullable<StateContext["state"]["scrollingTo"]>;
@@ -108,6 +110,7 @@ export function scrollTo(
 
     // noScrollingTo is used for the workaround in mvcp to fake it with scroll
     if (!noScrollingTo) {
+        state.pendingStartEdgeSeek = undefined;
         if (isInitialScroll) {
             initialScrollCompletion.resetFlags(state);
         }
@@ -121,6 +124,7 @@ export function scrollTo(
             pinScrollTargetRenderRange(ctx, targetOffset);
         }
     }
+    const target = state.scrollingTo;
     // Animated requests have not moved yet. Layout can check completion before
     // the first scroll event, so keep the target only on scrollingTo until then.
     // Initial and instant scrolls still need the optimistic offset for settling.
@@ -144,6 +148,15 @@ export function scrollTo(
     }
 
     if (forceScroll || !isInitialScroll || Platform.OS === "android") {
+        if (
+            scrollTarget.canSeekToStartEdge &&
+            target === state.scrollingTo &&
+            !ctx.scrollRequestTracker?.isWaitingToRun() &&
+            state.refScroller.current &&
+            Math.abs(getDistanceFromStart(ctx, offset)) <= EDGE_POSITION_EPSILON
+        ) {
+            state.pendingStartEdgeSeek = {};
+        }
         doScrollTo(ctx, { animated, horizontal, isInitialScroll, offset });
     } else {
         state.scroll = targetOffset;

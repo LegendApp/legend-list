@@ -111,6 +111,7 @@ type BootstrapInitialScrollSession = {
 };
 
 export type InternalScrollTarget = ScrollTarget & {
+    canSeekToStartEdge?: boolean;
     isScrollToEnd?: boolean;
     /** Web retries reissued after an animated scroll settled short of its recomputed target. */
     landingRetries?: number;
@@ -295,6 +296,7 @@ export interface InternalState {
         options?: ScrollToEndOptions;
         token: number;
     };
+    pendingStartEdgeSeek?: { observedOffset?: number };
     pendingTotalSize?: number;
     pendingScrollResolve?: ScrollResolve | undefined;
     runPendingScrollToEnd?: () => void;

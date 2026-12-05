@@ -1,3 +1,4 @@
+import { EDGE_POSITION_EPSILON } from "@/constants";
 import { calculateOffsetForIndex } from "@/core/calculateOffsetForIndex";
 import { cancelScroll } from "@/core/cancelScroll";
 import { getContentInsetTop } from "@/core/clampScrollOffset";
@@ -35,6 +36,8 @@ import {
 } from "@/state/state";
 import type { LegendListAverageItemSize, LegendListRef } from "@/types.base";
 import type { LegendListInternalRef, ScrollResolve } from "@/types.internal";
+import { isOutsideThresholdHysteresis } from "@/utils/checkThreshold";
+import { getDistanceFromStart } from "@/utils/edgeReachedGate";
 import { getId } from "@/utils/getId";
 import { areKnownOrFixedItemSizesAvailable } from "@/utils/getItemSize";
 import { getScrollVelocity } from "@/utils/getScrollVelocity";
@@ -431,7 +434,17 @@ export function createImperativeHandle(
             ),
         scrollToOffset: (params) =>
             runScrollWithPromise(() => {
-                scrollTo(ctx, { ...params, clampToContentContainerMinSize: true });
+                const originDistance = getDistanceFromStart(ctx, getObservedScrollOffset(ctx));
+                const threshold = state.props.onStartReachedThreshold! * state.scrollLength;
+                scrollTo(ctx, {
+                    ...params,
+                    canSeekToStartEdge:
+                        !params.animated &&
+                        getDistanceFromStart(ctx, params.offset) <= EDGE_POSITION_EPSILON &&
+                        originDistance > EDGE_POSITION_EPSILON &&
+                        isOutsideThresholdHysteresis(originDistance, false, threshold),
+                    clampToContentContainerMinSize: true,
+                });
                 return true;
             }),
         setItemSize: (itemKey, size) => {

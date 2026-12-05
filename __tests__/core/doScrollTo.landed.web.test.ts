@@ -5,6 +5,7 @@ import "../setup";
 import { doMaintainScrollAtEnd } from "@/core/doMaintainScrollAtEnd";
 import { scrollToEnd } from "@/core/scrollToEnd";
 import { Platform } from "@/platform/Platform";
+import { prepareReachedEdgeForNextUserScroll } from "@/utils/edgeReachedGate";
 import { normalizeMaintainScrollAtEnd } from "@/utils/normalizeMaintainScrollAtEnd";
 import { normalizeMaintainVisibleContentPosition } from "@/utils/normalizeMaintainVisibleContentPosition";
 import {
@@ -58,6 +59,44 @@ afterEach(() => {
     harness?.restore();
     harness = undefined;
 });
+
+it.each([false, true])(
+    "admits prepared start paging from the DOM read without a scroll callback (retry: %s)",
+    async (retry) => {
+        const h = setup();
+        const { state } = h;
+        let starts = 0;
+        let ends = 0;
+        state.queuedInitialLayout = true;
+        state.props.onStartReached = () => {
+            starts++;
+        };
+        state.props.onEndReached = () => {
+            ends++;
+        };
+        h.browser.moveTo(state.totalSize - state.scrollLength);
+        expect(ends).toBe(1);
+        expect(state.edgeReachedGate).toBe("closed");
+        prepareReachedEdgeForNextUserScroll(h.ctx);
+        expect(state.edgeReachedGate).toBe("prepared");
+
+        if (retry) {
+            const scroller = state.refScroller.current!;
+            const scrollTo = scroller.scrollTo.bind(scroller);
+            scroller.scrollTo = () => {
+                scroller.scrollTo = scrollTo;
+            };
+        }
+        h.ref.setScrollProcessingEnabled(false);
+        const scroll = trackScroll(h.ref.scrollToOffset({ animated: false, offset: 0 }));
+        expect(starts).toBe(0);
+        await runUntilResolved(h, scroll);
+        expect(scroll.resolved).toBe(true);
+        expect(state.lastNativeScroll).toBeGreaterThan(0);
+        expect(starts).toBe(1);
+        expect(ends).toBe(1);
+    },
+);
 
 describe("animated web scrolls resolve only once landed", () => {
     for (const mvcp of [false, { size: false }] as const) {

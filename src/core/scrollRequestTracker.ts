@@ -27,6 +27,7 @@ export function getScrollRequestTracker(ctx: StateContext): ScrollRequestTracker
             const supersedesAnimation = !isInternal && !!state.scrollingTo?.animated;
             // A newer explicit target supersedes automatic end-follow intent.
             if (!isInternal) {
+                state.pendingStartEdgeSeek = undefined;
                 // Release the superseded motion now, but stop it and apply its deferred adjustments
                 // only if the replacement dispatches nothing: on Android either one cancels the
                 // next animation, so a dispatching replacement commits them when it finishes.

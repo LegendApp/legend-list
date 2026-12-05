@@ -1,5 +1,6 @@
 import type { StateContext } from "@/state/state";
 import { checkThresholds } from "@/utils/checkThresholds";
+import { takeStartEdgeSeekAllowance } from "@/utils/edgeReachedGate";
 
 export function recalculateSettledScroll(ctx: StateContext) {
     const state = ctx.state;
@@ -7,5 +8,5 @@ export function recalculateSettledScroll(ctx: StateContext) {
         state.triggerCalculateItemsInView?.({ forceFullItemPositions: true });
     }
 
-    checkThresholds(ctx);
+    checkThresholds(ctx, takeStartEdgeSeekAllowance(ctx));
 }
