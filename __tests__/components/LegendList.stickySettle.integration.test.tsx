@@ -6,9 +6,12 @@ import { Animated, Text } from "react-native";
 
 import * as platformScroll from "../../src/core/doScrollTo";
 import { doScrollTo as doNativeScrollTo } from "../../src/core/doScrollTo.native";
+import { updateScroll } from "../../src/core/updateScroll";
 import { peek$, type StateContext, useStateContext } from "../../src/state/state";
 import type { LegendListRef } from "../../src/types.base";
 import { act, render } from "../helpers/testingLibrary";
+
+const stickyBoundary = 3260.7916666666665;
 
 // A release can be followed by momentum; the settle waits this long to see it.
 async function waitForSettle() {
@@ -29,10 +32,15 @@ async function flushFrames() {
 // listener. When a scroll settles, the list copies the final offset into the JS value
 // once so Fabric's end-of-scroll commit writes the pinned transform. These tests drive
 // the real list gesture handlers and record what reaches the Animated value.
-async function mountStickyList({ horizontal = false, sticky = true } = {}) {
-    const itemSize = 50;
-    const viewportSize = 300;
-    const itemCount = 40;
+async function mountStickyList({ horizontal = false, sticky = true, crossing = false } = {}) {
+    const itemSize = crossing ? 60 : 50;
+    const viewportSize = crossing ? 610 : 300;
+    const itemCount = crossing ? 100 : 40;
+    const rows = Array.from({ length: itemCount }, (_, id) => ({
+        id: String(id),
+        size: crossing && id === 47 ? stickyBoundary - 47 * itemSize : itemSize,
+    }));
+    const contentSize = rows.reduce((size, row) => size + row.size, 0);
     const { LegendList } = await import("../../src/components/LegendList");
     const ref = React.createRef<LegendListRef>();
     let ctx: StateContext | undefined;
@@ -60,9 +68,10 @@ async function mountStickyList({ horizontal = false, sticky = true } = {}) {
     });
     const list = (stickyIndices: number[] | undefined) => (
         <LegendList
-            data={Array.from({ length: itemCount }, (_, id) => ({ id: String(id) }))}
+            data={rows}
+            drawDistance={crossing ? 40 : undefined}
             estimatedItemSize={itemSize}
-            getFixedItemSize={() => itemSize}
+            getFixedItemSize={(row) => row.size}
             horizontal={horizontal}
             keyExtractor={(item: { id: string }) => item.id}
             recycleItems={false}
@@ -72,20 +81,19 @@ async function mountStickyList({ horizontal = false, sticky = true } = {}) {
             stickyHeaderIndices={stickyIndices}
         />
     );
-    const rendered = render(list(sticky ? [0] : undefined));
+    const rendered = render(list(sticky ? (crossing ? [4, 43, 48] : [0]) : undefined));
     await flushFrames();
     act(() =>
         scrollProps.onLayout({ nativeEvent: { layout: { height: viewportSize, width: viewportSize, x: 0, y: 0 } } }),
     );
     await flushFrames();
     function event(offset: number) {
-        const length = itemCount * itemSize;
         return {
             nativeEvent: {
                 contentOffset: horizontal ? { x: offset, y: 0 } : { x: 0, y: offset },
                 contentSize: horizontal
-                    ? { height: viewportSize, width: length }
-                    : { height: length, width: viewportSize },
+                    ? { height: viewportSize, width: contentSize }
+                    : { height: contentSize, width: viewportSize },
                 layoutMeasurement: { height: viewportSize, width: viewportSize },
                 velocity: { x: 0, y: 0 },
             },
@@ -158,6 +166,39 @@ describe("native sticky headers copy the settled offset into the JS value", () =
     afterEach(() => {
         mock.restore();
     });
+
+    it.each([
+        [3263, false],
+        [3261, true],
+    ] as const)(
+        "mounts the preceding sticky header on a cached reverse crossing from %s (forced: %s)",
+        async (start, forceUpdate) => {
+            const list = await mountStickyList({ crossing: true });
+            const ctx = list.context();
+            try {
+                list.scroll(2800);
+                await flushFrames();
+                list.scroll(3400);
+                await flushFrames();
+                list.scroll(start);
+                await flushFrames();
+                expect(list.ref.current!.getState().positionAtIndex(48)).toBe(stickyBoundary);
+                expect(ctx.state.scrollForNextCalculateItemsInView).toEqual({
+                    bottom: stickyBoundary + 660,
+                    top: 2820,
+                });
+                expect(list.ref.current!.getState().activeStickyIndex).toBe(48);
+                expect(ctx.state.containerItemKeys.has("4")).toBe(false);
+
+                if (forceUpdate) act(() => updateScroll(ctx, 3260, true, { fromNativeScrollEvent: true }));
+                else list.scroll(3260);
+                expect(list.ref.current!.getState().activeStickyIndex).toBe(43);
+                expect(ctx.state.containerItemKeys.has("4")).toBe(true);
+            } finally {
+                list.unmount();
+            }
+        },
+    );
 
     it("copies the final offset once when a drag ends without momentum", async () => {
         const list = await mountStickyList();

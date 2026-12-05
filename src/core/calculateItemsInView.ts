@@ -91,12 +91,23 @@ function scheduleRenderRangeProjectionSettle(ctx: StateContext) {
     state.scheduledWork.timeout(settle, RENDER_RANGE_PROJECTION_SETTLE_DELAY, key);
 }
 
-function findCurrentStickyIndex(layout: LayoutStore | undefined, stickyArray: number[], scroll: number): number {
+function findCurrentStickyIndex(
+    layout: LayoutStore | undefined,
+    stickyArray: number[],
+    scroll: number,
+    range?: { nextIndex?: number },
+): number {
     for (let i = stickyArray.length - 1; i >= 0; i--) {
         const stickyIndex = stickyArray[i];
         const stickyPos = getLayoutOffsetForStore(layout, stickyIndex);
-        if (stickyPos !== undefined && scroll >= stickyPos) {
-            return i;
+        if (stickyPos !== undefined) {
+            if (scroll >= stickyPos) {
+                return i;
+            }
+            // Among the rejected headers, the lowest data index reaches the viewport first.
+            if (range && (range.nextIndex === undefined || stickyIndex < range.nextIndex)) {
+                range.nextIndex = stickyIndex;
+            }
         }
     }
     return -1;
@@ -592,9 +603,14 @@ export function calculateItemsInView(
         let layout = getActiveLayoutStore(ctx);
         const previousStickyIndex = peek$(ctx, "activeStickyIndex");
         const resolveStickyState = () => {
-            const currentStickyIdx =
-                stickyHeaderIndicesArr.length > 0 ? findCurrentStickyIndex(layout, stickyHeaderIndicesArr, scroll) : -1;
+            const range: InternalState["stickyScrollRange"] =
+                layout && stickyHeaderIndicesArr.length > 0
+                    ? { currentIndex: -1, indices: stickyHeaderIndicesSet, layoutLength: layout.length }
+                    : undefined;
+            const currentStickyIdx = range ? findCurrentStickyIndex(layout, stickyHeaderIndicesArr, scroll, range) : -1;
             const nextActiveStickyIndex = currentStickyIdx >= 0 ? stickyHeaderIndicesArr[currentStickyIdx] : -1;
+            if (range) range.currentIndex = nextActiveStickyIndex;
+            state.stickyScrollRange = range;
             const stickyIndexDidChange = previousStickyIndex !== nextActiveStickyIndex;
             if (currentStickyIdx >= 0 || previousStickyIndex >= 0) {
                 set$(ctx, "activeStickyIndex", nextActiveStickyIndex);
@@ -613,6 +629,7 @@ export function calculateItemsInView(
                           }
                       }
                     : undefined,
+                stickyIndexDidChange,
             };
         };
 
@@ -678,6 +695,7 @@ export function calculateItemsInView(
             !suppressInitialScrollSideEffects &&
             !didDataChange &&
             !forceFullItemPositions &&
+            !stickyState?.stickyIndexDidChange &&
             scrollForNextCalculateItemsInView
         ) {
             const { top, bottom } = scrollForNextCalculateItemsInView;

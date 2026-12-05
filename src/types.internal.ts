@@ -332,6 +332,12 @@ export interface InternalState {
     startReachedSnapshot: ThresholdSnapshot | undefined;
     stickyContainerPool: Set<number>;
     stickyContainers: Map<number, number>;
+    stickyScrollRange?: {
+        currentIndex: number;
+        indices: Set<number>;
+        layoutLength: number;
+        nextIndex?: number;
+    };
     timeoutSetPaddingTop?: any;
     totalSize: number;
     triggerCalculateItemsInView?: (params?: {

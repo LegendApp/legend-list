@@ -3132,6 +3132,8 @@ describe("calculateItemsInView", () => {
             setupStickyScenario();
             mockState.props.onStickyHeaderChange = onStickyHeaderChange;
             mockState.props.drawDistance = 50;
+            mockState.scrollLength = 150;
+            mockState.totalSize = 300;
             mockState.scrollForNextCalculateItemsInView = {
                 bottom: 2000,
                 top: -1000,
