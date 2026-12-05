@@ -7,6 +7,7 @@ import { getDataSourcePrepend } from "@/core/DataSourceMutationCoordinator";
 import {
     materializeFixedLayoutStoreRange,
     materializeFixedLayoutStoreRangeAtOffsets,
+    materializePrependedPredecessor,
     materializeStartSeekPrefix,
 } from "@/core/fixedLayoutMaterialization";
 import { getItemSpaceOffset, getStartOffsetAdjustment } from "@/core/getStartOffsetAdjustment";
@@ -717,9 +718,8 @@ export function calculateItemsInView(
             didApplyDataSourceMutation &&
             !state.didColumnsChange &&
             state.props.numColumns === 1 &&
-            Platform.OS !== "web" &&
-            state.props.alignItemsAtEnd &&
-            state.props.maintainScrollAtEnd
+            (state.props.getItemType ||
+                (Platform.OS !== "web" && state.props.alignItemsAtEnd && state.props.maintainScrollAtEnd))
                 ? getDataSourcePrepend(state.pendingDataSourceBatches)
                 : undefined;
 
@@ -847,10 +847,19 @@ export function calculateItemsInView(
         const scrollBeforeMVCP = state.scroll;
         const scrollAdjustPendingBeforeMVCP = peek$(ctx, "scrollAdjustPending") ?? 0;
         const didRetargetScroll = didDataChange && reconcileActiveScrollTarget(ctx);
-        if (!didRetargetScroll) {
-            checkMVCP?.(
-                didDataChange && state.props.getFixedItemSize && !state.scrollingTo
-                    ? (readAdjustment) => {
+        if (checkMVCP && !didRetargetScroll) {
+            const prependedCount = state.props.getItemType ? (prepend?.count ?? 0) : 0;
+            checkMVCP(
+                didDataChange && !state.scrollingTo && (state.props.getFixedItemSize || prependedCount > 0)
+                    ? (readAdjustment, anchorIndex) => {
+                          if (
+                              prependedCount > 0 &&
+                              anchorIndex === prependedCount &&
+                              state.dataSourceAnchorPositions?.has(state.idCache[anchorIndex]) &&
+                              materializePrependedPredecessor(ctx, anchorIndex - 1)
+                          ) {
+                              syncLayoutStoreState(ctx);
+                          }
                           const scrollBeforeProjection = nativeScrollState;
                           const projectViewport = () => {
                               totalSize = getContentSize(ctx, includeContentContainerMinSize);

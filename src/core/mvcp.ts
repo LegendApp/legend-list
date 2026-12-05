@@ -241,7 +241,9 @@ export function prepareMVCP(
     dataChanged?: boolean,
     adjustmentSource?: ScrollAdjustmentSource,
     prependedCount = 0,
-): ((materializeAnchorRange?: (readAdjustment: () => number) => void) => void) | undefined {
+):
+    | ((materializeAnchorRange?: (readAdjustment: () => number, anchorIndex: number | undefined) => void) => void)
+    | undefined {
     const state = ctx.state;
     const { idsInView, props } = state;
     const {
@@ -483,6 +485,7 @@ export function prepareMVCP(
                 const positionBefore = anchorPositionForLock;
                 materializeAnchorRange(
                     () => positionDiff + (getLayoutOffset(ctx, anchorIndex) ?? positionBefore) - positionBefore,
+                    anchorIndex,
                 );
                 const position = getLayoutOffset(ctx, anchorIndex);
                 if (position !== undefined) {
