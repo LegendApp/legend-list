@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, mock } from "bun:test";
 import "../setup";
 
 import * as React from "react";
-import { View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { getStickyPushLimit } from "../../src/components/stickyPositionUtils";
 import { POSITION_OUT_OF_VIEW } from "../../src/constants";
@@ -165,17 +165,25 @@ function renderPositionList(
 }
 
 function StickyPositionComponentHarness({
+    children,
     containerId,
+    horizontal = false,
     index,
     itemKey,
+    nextStickyPosition,
     position,
     PositionComponent,
+    stickyHeaderConfig,
 }: {
+    children?: React.ReactNode;
     containerId: number;
+    horizontal?: boolean;
     index: number;
     itemKey: string;
+    nextStickyPosition?: number;
     position: number;
     PositionComponent: React.ComponentType<any>;
+    stickyHeaderConfig?: React.ComponentProps<AnimatedList>["stickyHeaderConfig"];
 }) {
     const ctx = useStateContext();
     const refView = React.useRef<any>(null);
@@ -191,7 +199,11 @@ function StickyPositionComponentHarness({
 
     React.useLayoutEffect(() => {
         setLayoutValue(ctx.state, "positions", index, position);
-        ctx.state.props.stickyHeaderIndicesArr = [index];
+        if (nextStickyPosition !== undefined) {
+            setLayoutValue(ctx.state, "positions", index + 1, nextStickyPosition);
+            ctx.state.props.stickyHeaderIndicesArr = [index, index + 1];
+        }
+        ctx.state.idCache[index] = itemKey;
         ctx.state.sizes.set(itemKey, 120);
 
         set$(ctx, `containerItemKey${containerId}` as any, itemKey as any);
@@ -200,11 +212,18 @@ function StickyPositionComponentHarness({
         set$(ctx, "headerSize" as any, 0 as any);
         set$(ctx, "stylePaddingTop" as any, 0 as any);
         set$(ctx, "totalSize" as any, (position + 120) as any);
-    }, [containerId, ctx, index, itemKey, position]);
+    }, [containerId, ctx, index, itemKey, nextStickyPosition, position]);
 
     return (
-        <PositionComponent horizontal={false} id={containerId} onLayout={() => {}} refView={refView} style={{}}>
-            {null}
+        <PositionComponent
+            horizontal={horizontal}
+            id={containerId}
+            onLayout={() => {}}
+            refView={refView}
+            stickyHeaderConfig={stickyHeaderConfig}
+            style={{}}
+        >
+            {children}
         </PositionComponent>
     );
 }
@@ -552,4 +571,63 @@ describe("AnimatedLegendList itemLayoutAnimation integration", () => {
         const flattenedStyle = Array.isArray(style) ? Object.assign({}, ...style.filter(Boolean)) : style;
         expect(flattenedStyle?.transform).toEqual([{ translateY: 100 }]);
     });
+
+    it.each([{ horizontal: false }, { horizontal: true }])(
+        "uses end-alignment padding for sticky crossings (horizontal=$horizontal)",
+        async ({ horizontal }) => {
+            const { AnimatedLegendList } = await import("../../src/integrations/reanimated?sticky-padding");
+            const { makeMutable } = await import("react-native-reanimated");
+            const scrollOffset = makeMutable(100);
+            let ctx!: ReturnType<typeof useStateContext>;
+            const ReadContext = () => {
+                ctx = useStateContext();
+                return null;
+            };
+            let renderer!: TestRenderer.ReactTestRenderer;
+
+            act(() => {
+                renderer = TestRenderer.create(
+                    <AnimatedLegendList
+                        alignItemsAtEnd
+                        data={positionTestData}
+                        horizontal={horizontal}
+                        renderItem={() => (
+                            <StateProvider>
+                                <StickyPositionComponentHarness
+                                    containerId={0}
+                                    horizontal={horizontal}
+                                    index={0}
+                                    itemKey="a"
+                                    nextStickyPosition={170}
+                                    PositionComponent={legendListPropsRenders.at(-1).stickyPositionComponentInternal}
+                                    position={30}
+                                    stickyHeaderConfig={{ offset: 5 }}
+                                >
+                                    <ReadContext />
+                                </StickyPositionComponentHarness>
+                            </StateProvider>
+                        )}
+                        sharedValues={{ scrollOffset }}
+                        stickyHeaderIndices={[0]}
+                    />,
+                );
+            });
+
+            const axis = horizontal ? "translateX" : "translateY";
+            const transform = () => StyleSheet.flatten(reanimatedViewRenders.at(-1)?.style).transform;
+            act(() => {
+                set$(ctx, "headerSize", 10);
+                set$(ctx, "stylePaddingTop", 5);
+                set$(ctx, "alignItemsAtEndPadding", 150);
+            });
+            expect(transform()).toEqual([{ [axis]: 30 }]);
+
+            act(() => set$(ctx, "alignItemsAtEndPadding", 50));
+            expect(transform()).toEqual([{ [axis]: 40 }]);
+
+            act(() => set$(ctx, "alignItemsAtEndPadding", 0));
+            expect(transform()).toEqual([{ [axis]: 50 }]);
+            act(() => renderer.unmount());
+        },
+    );
 });
