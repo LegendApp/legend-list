@@ -111,7 +111,11 @@ export class SparseSequenceLayoutStore implements MutableLayoutStore {
     }
 
     findFirstUnmeasuredIndex(fromIndex = 0): number | undefined {
-        return findFirstUnmeasuredIndex(this.root, 0, fromIndex);
+        return findFirstUnresolvedIndex(this.root, 0, fromIndex, true);
+    }
+
+    findFirstUnknownIndex(fromIndex = 0): number | undefined {
+        return findFirstUnresolvedIndex(this.root, 0, fromIndex, false);
     }
 
     clearKnownSizes() {
@@ -414,25 +418,32 @@ export class SparseSequenceLayoutStore implements MutableLayoutStore {
 // packed implicit sparse sequence tree rather than an absolute-index prefix tree.
 export class PrefixLayoutStore extends SparseSequenceLayoutStore {}
 
-function findFirstUnmeasuredIndex(
+function findFirstUnresolvedIndex(
     node: SequenceNode | undefined,
     index: number,
     fromIndex: number,
+    includeCached: boolean,
 ): number | undefined {
-    if (!node || index + node.logicalCount <= fromIndex || node.measuredCount === node.logicalCount) return undefined;
-    const left = findFirstUnmeasuredIndex(node.left, index, fromIndex);
+    if (
+        !node ||
+        index + node.logicalCount <= fromIndex ||
+        (includeCached ? node.measuredCount : node.knownCount) === node.logicalCount
+    ) {
+        return undefined;
+    }
+    const left = findFirstUnresolvedIndex(node.left, index, fromIndex, includeCached);
     if (left !== undefined) return left;
     index += getLogicalCount(node.left);
     const piece = node.piece;
     if (index + piece.count > fromIndex) {
         if (piece.type === PIECE_UNKNOWN) return Math.max(index, fromIndex);
-        if (piece.measuredCount < piece.count) {
+        if (includeCached && piece.measuredCount < piece.count) {
             for (let offset = Math.max(0, fromIndex - index); offset < piece.count; offset++) {
                 if (piece.kinds[offset] !== SIZE_MEASURED) return index + offset;
             }
         }
     }
-    return findFirstUnmeasuredIndex(node.right, index + piece.count, fromIndex);
+    return findFirstUnresolvedIndex(node.right, index + piece.count, fromIndex, includeCached);
 }
 
 function createUnknownNode(count: number) {

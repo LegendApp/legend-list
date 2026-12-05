@@ -6,6 +6,7 @@ import { createContainerItemMetadata, resolveContainerItemMetadata } from "@/cor
 import {
     materializeFixedLayoutStoreRange,
     materializeFixedLayoutStoreRangeAtOffsets,
+    materializeStartSeekPrefix,
 } from "@/core/fixedLayoutMaterialization";
 import { getItemSpaceOffset, getStartOffsetAdjustment } from "@/core/getStartOffsetAdjustment";
 import { getDataItem, getDataLength, getIndexedData } from "@/core/IndexedData";
@@ -25,6 +26,12 @@ import {
 } from "@/core/layoutStoreLifecycle";
 import { prepareMVCP } from "@/core/mvcp";
 import { getObservedScrollOffset } from "@/core/observedScroll";
+import {
+    getBufferedRenderEnd,
+    getRenderBufferMultiplier,
+    getRenderScrollOffset,
+    getRenderViewportEnd,
+} from "@/core/renderScrollRange";
 import { resetLayoutCachesForDataChange } from "@/core/resetLayoutCachesForDataChange";
 import { scheduleContainerLayout, triggerMountedContainerLayouts } from "@/core/scheduleContainerLayout";
 import { reconcileActiveScrollTarget } from "@/core/scrollTo";
@@ -442,6 +449,7 @@ export function calculateItemsInView(
         dataChanged?: boolean;
         didMeasureEstimatedLayout?: boolean;
         drawDistanceMode?: DrawDistanceMode;
+        nativeStartEdgeJump?: boolean;
         forceFullItemPositions?: boolean;
         refreshFixedSizes?: boolean;
         mvcpAdjustmentSource?: ScrollAdjustmentSource;
@@ -476,7 +484,6 @@ export function calculateItemsInView(
             idCache,
             indexByKey,
             props: { alwaysRenderIndicesArr, alwaysRenderIndicesSet, keyExtractor, onStickyHeaderChange },
-            scrollForNextCalculateItemsInView,
             scrollLength,
             startBufferedId: startBufferedIdOrig,
             viewabilityConfigCallbackPairs: configuredViewabilityConfigCallbackPairs,
@@ -570,12 +577,8 @@ export function calculateItemsInView(
             nativeScrollState = nextScrollState;
             scrollAdjustPending = peek$(ctx, "scrollAdjustPending") ?? 0;
             // Subtract top padding to put scroll into the coordinate system of the item positions
-            scroll = getItemSpaceOffset(ctx, nextScrollState + scrollExtra, scrollAdjustPending, topPad);
-            if (!state.props.hasExternalScroll && scroll + scrollLength > totalSize) {
-                // Sometimes we may have scrolled past the visible area which can make items at the top of the
-                // screen not render. So make sure we clamp scroll to the end.
-                scroll = Math.max(0, totalSize - scrollLength);
-            }
+            const itemOffset = getItemSpaceOffset(ctx, nextScrollState + scrollExtra, scrollAdjustPending, topPad);
+            scroll = getRenderScrollOffset(state, itemOffset, totalSize);
         };
         updateScroll(scrollState);
 
@@ -610,26 +613,14 @@ export function calculateItemsInView(
                     : undefined,
             };
         };
-        let stickyState = didDataChange ? undefined : resolveStickyState();
-
-        let scrollBufferTop = drawDistance;
-        let scrollBufferBottom = drawDistance;
 
         // Settling projection clears velocity, not the direction of the render buffer.
         if (speed !== 0) {
             state.scrollBufferDirection = speed > 0 ? 1 : -1;
         }
-        const bufferForward =
-            state.scrollBufferDirection === 1 ||
-            (state.scrollBufferDirection === undefined && scroll < Math.max(50, drawDistance));
-        if (bufferForward) {
-            // If we're scrolling fast, or we're at the top of the list and not scrolling
-            scrollBufferTop = drawDistance * 0.5;
-            scrollBufferBottom = drawDistance * 1.5;
-        } else {
-            scrollBufferTop = drawDistance * 1.5;
-            scrollBufferBottom = drawDistance * 0.5;
-        }
+        const bufferMultiplier = getRenderBufferMultiplier(state, scroll, drawDistance);
+        const scrollBufferTop = drawDistance * (2 - bufferMultiplier);
+        const scrollBufferBottom = drawDistance * bufferMultiplier;
 
         const shouldProjectRenderRange =
             !didDataChange &&
@@ -645,22 +636,27 @@ export function calculateItemsInView(
 
         const updateScrollRange = () => {
             const scrollStart = state.props.hasExternalScroll ? scroll : Math.max(0, scroll);
-            // Preserve a full item-space viewport during native overscroll without
-            // treating header/padding offset as visible item space.
-            // An external owner's negative offset is preceding content, not native bounce.
-            const overscrollBeforeContent = state.props.hasExternalScroll ? 0 : Math.max(0, -nativeScrollState);
-            scrollBottom = Math.max(scrollStart, scroll + scrollLength + overscrollBeforeContent);
+            scrollBottom = getRenderViewportEnd(state, scroll, scrollStart, nativeScrollState);
             scrollTopBuffered = scrollStart - scrollBufferTop + projectedBufferAdjustment;
-            scrollBottomBuffered = scrollBottom + scrollBufferBottom + projectedBufferAdjustment;
-            if (scrollTopBuffered < 0 && state.didFullDrawDistancePrewarm) {
-                // After the first paint, prewarm rows below it so they are mounted before a fling.
-                scrollBottomBuffered = Math.max(
-                    scrollBottomBuffered,
-                    scrollLength + scrollBufferTop + scrollBufferBottom + (state.props.estimatedItemSize ?? 0),
-                );
-            }
+            scrollBottomBuffered = getBufferedRenderEnd(
+                state,
+                scrollBottom,
+                scrollTopBuffered,
+                scrollBufferTop,
+                scrollBufferBottom,
+                projectedBufferAdjustment,
+            );
         };
         updateScrollRange();
+        if (params.nativeStartEdgeJump && materializeStartSeekPrefix(ctx, scrollBottomBuffered)) {
+            state.scrollForNextCalculateItemsInView = undefined;
+            syncLayoutStoreState(ctx);
+            totalSize = getContentSize(ctx, includeContentContainerMinSize);
+            updateScroll(nativeScrollState);
+            updateScrollRange();
+        }
+
+        let stickyState = didDataChange ? undefined : resolveStickyState();
         const firstVisibleItemStartOffset = getViewabilityStartOffset(state.props.viewabilityConfig);
         let firstVisibleScroll =
             firstVisibleItemStartOffset >= scrollLength
@@ -674,6 +670,7 @@ export function calculateItemsInView(
         }
 
         // Check precomputed scroll range to see if we can skip this check
+        const { scrollForNextCalculateItemsInView } = state;
         if (
             !hasEstimatedInitialLayout &&
             !suppressInitialScrollSideEffects &&

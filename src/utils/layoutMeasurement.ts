@@ -1,4 +1,5 @@
 import { PixelRatio } from "@/platform/PixelRatio";
+import type { StateContext } from "@/state/state";
 import { warnDevOnce } from "@/utils/helpers";
 
 const FLOATING_POINT_SLACK = 0.01;
@@ -26,4 +27,8 @@ export function normalizeLayoutSize(size: number, fallback = 0) {
         return fallback;
     }
     return size;
+}
+
+export function getLayoutStorePropEstimatedSize(ctx: StateContext) {
+    return (ctx.state.props.estimatedItemSize ?? 100) + ctx.scrollAxisGap;
 }
