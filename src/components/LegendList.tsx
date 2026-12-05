@@ -489,20 +489,20 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
     const isFirstLocal = state.isFirst;
     const isEmpty = dataProp.length === 0;
     const committedNumColumns = peek$(ctx, "numColumns");
+    const columnsChanged =
+        numColumnsProp !== committedNumColumns || (!isFirstLocal && ctx.scrollAxisGap !== nextScrollAxisGap);
     const prepared =
         IsNewArchitecture &&
         !!React.useInsertionEffect &&
         showImmediately &&
-        !isFirstLocal &&
         canRender &&
         committed.isEmpty &&
         !isEmpty &&
         Number.isFinite(state.scrollLength) &&
         state.scrollLength > 0 &&
+        !columnsChanged &&
         state.props.horizontal === !!horizontal &&
-        state.props.hasExternalScroll === hasExternalScroll &&
-        numColumnsProp === committedNumColumns &&
-        nextScrollAxisGap === ctx.scrollAxisGap
+        state.props.hasExternalScroll === hasExternalScroll
             ? createPreparedFill(committed)
             : undefined;
     const renderCtx = prepared?.context.render ?? ctx;
@@ -510,10 +510,8 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
     renderCtx.columnWrapperStyle = resolvedColumnWrapperStyle;
     const previousAdaptiveRender = state.props.adaptiveRender;
     const previousHideItemsUntilMeasured = state.props.hideItemsUntilMeasured;
-    const didScrollAxisGapChange = !isFirstLocal && ctx.scrollAxisGap !== nextScrollAxisGap;
-
     renderCtx.scrollAxisGap = nextScrollAxisGap;
-    renderState.didColumnsChange = numColumnsProp !== committedNumColumns || didScrollAxisGapChange;
+    renderState.didColumnsChange = columnsChanged;
     const previousDataLength = prepared ? 0 : (renderState.props.data?.length ?? 0);
     const didDataReferenceChangeLocal = renderState.props.data !== dataProp;
     const didDataKeyChangeLocal = renderState.props.dataKey !== dataKey;
