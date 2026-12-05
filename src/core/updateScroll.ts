@@ -7,7 +7,7 @@ import { Platform } from "@/platform/Platform";
 import { getContentSize } from "@/state/getContentSize";
 import { peek$, type StateContext, set$ } from "@/state/state";
 import { checkThresholds } from "@/utils/checkThresholds";
-import { beginReachedEdgeUserScroll } from "@/utils/edgeReachedGate";
+import { beginReachedEdgeUserScroll, takeStartEdgeSeekAllowance } from "@/utils/edgeReachedGate";
 import type { DrawDistanceMode } from "@/utils/getEffectiveDrawDistance";
 import { scheduleFullDrawDistancePrewarm } from "@/utils/getEffectiveDrawDistance";
 import { getScrollVelocity } from "@/utils/getScrollVelocity";
@@ -157,7 +157,15 @@ export function updateScroll(
             if (state.props.maintainScrollAtEnd) set$(ctx, "isFollowingEnd", true);
         }
     }
-    const allowedEdge = isUserScrollEvent ? beginReachedEdgeUserScroll(ctx, newScroll - prevScroll) : undefined;
+    const pendingStartEdgeSeek = state.pendingStartEdgeSeek;
+    let allowedEdge: ReturnType<typeof takeStartEdgeSeekAllowance>;
+    if (options?.fromNativeScrollEvent && pendingStartEdgeSeek) {
+        // After fallback these echoes still belong to the seek, including unchanged offsets from before landing.
+        pendingStartEdgeSeek.observedOffset = newScroll;
+        allowedEdge = takeStartEdgeSeekAllowance(ctx);
+    } else if (isUserScrollEvent) {
+        allowedEdge = beginReachedEdgeUserScroll(ctx, newScroll - prevScroll);
+    }
     const didResolvePendingNativeMVCPAdjust = resolvePendingNativeMVCPAdjust(ctx, newScroll);
     const scrollLength = state.scrollLength;
     const isLargeUserScrollJump =

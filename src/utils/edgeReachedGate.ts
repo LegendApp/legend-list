@@ -1,3 +1,4 @@
+import { EDGE_POSITION_EPSILON } from "@/constants";
 import { getContentInsetTop } from "@/core/clampScrollOffset";
 import { getDataLength, getLegacyData } from "@/core/IndexedData";
 import { getContentSize } from "@/state/getContentSize";
@@ -7,8 +8,21 @@ import { didThresholdDataChange, isOutsideThresholdHysteresis } from "@/utils/ch
 
 export type ReachedEdge = "end" | "start";
 
-export function getDistanceFromStart(ctx: StateContext) {
-    return ctx.state.scroll + getContentInsetTop(ctx);
+export function getDistanceFromStart(ctx: StateContext, offset = ctx.state.scroll) {
+    return offset + getContentInsetTop(ctx);
+}
+
+// The seek promise may settle before its first native sample arrives.
+export function takeStartEdgeSeekAllowance(ctx: StateContext): ReachedEdge | undefined {
+    const { state } = ctx;
+    const offset = state.pendingStartEdgeSeek?.observedOffset;
+    if (state.scrollingTo) return;
+    if (offset === undefined || !(Math.abs(getDistanceFromStart(ctx, offset)) <= EDGE_POSITION_EPSILON)) return;
+
+    state.pendingStartEdgeSeek = undefined;
+    if (!state.pendingNativeMVCPAdjust && Math.abs(getDistanceFromStart(ctx)) <= EDGE_POSITION_EPSILON) {
+        return "start";
+    }
 }
 
 export function resetSharedEdgeGateIfOutsideHysteresis(ctx: StateContext) {
@@ -39,6 +53,7 @@ export function canDispatchReachedEdge(
     allowGateCreatedInCurrentCheck?: boolean,
 ) {
     const state = ctx.state;
+    if (edge === "start" && (state.pendingStartEdgeSeek || ctx.scrollRequestTracker?.isWaitingToRun())) return false;
     // An already-delivered edge can report new content without reopening the
     // shared gate for an opposite edge reached by residual scroll or MVCP.
     return (

@@ -107,6 +107,9 @@ export function doScrollTo(ctx: StateContext, params: DoScrollToParams) {
                     retryLanding(ctx, targetToken, currentOffset, landingOffset);
                 }
             } else {
+                if (state.pendingStartEdgeSeek && Number.isFinite(currentOffset)) {
+                    state.pendingStartEdgeSeek.observedOffset = currentOffset;
+                }
                 finishScrollTo(ctx);
             }
         }

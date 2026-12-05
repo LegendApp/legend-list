@@ -64,7 +64,7 @@ describe("finishScrollTo", () => {
                 finishScrollTo(mockCtx);
 
                 expect(triggerCalculateItemsInView).toHaveBeenCalledWith({ forceFullItemPositions: true });
-                expect(checkThresholdsSpy).toHaveBeenCalledWith(mockCtx);
+                expect(checkThresholdsSpy).toHaveBeenCalledWith(mockCtx, undefined);
             } finally {
                 checkThresholdsSpy.mockRestore();
             }
