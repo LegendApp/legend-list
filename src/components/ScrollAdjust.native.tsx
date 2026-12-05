@@ -2,14 +2,16 @@
 import * as React from "react";
 import { View } from "react-native";
 
-import { IsNewArchitecture } from "@/constants-platform";
-import { PixelRatio } from "@/platform/PixelRatio";
 import { Platform } from "@/platform/Platform";
 import { useArr$, useStateContext } from "@/state/state";
 
 export function ScrollAdjust() {
     const ctx = useStateContext();
     const [scrollAdjust, scrollAdjustUserOffset] = useArr$(["scrollAdjust", "scrollAdjustUserOffset"]);
+    const scrollOffset = (scrollAdjust || 0) + (scrollAdjustUserOffset || 0);
+    // Yoga rounds the large layout origin before Fabric measures its scroll adjustment.
+    const useTranslation = Platform.OS === "ios";
+    const layoutOffset = useTranslation ? bias : bias + scrollOffset;
     const horizontal = !!ctx.state?.props.horizontal;
 
     // Keep the anchor ahead of long lists without adding the adjustment to a low-precision Yoga coordinate.
@@ -30,11 +32,11 @@ export function ScrollAdjust() {
         <View
             style={{
                 height: 0,
-                left: horizontal ? position : 0,
+                left: horizontal ? layoutOffset : 0,
                 position: "absolute",
-                top: horizontal ? 0 : position,
-                transform: translate
-                    ? [horizontal ? { translateX: translation } : { translateY: translation }]
+                top: horizontal ? 0 : layoutOffset,
+                transform: useTranslation
+                    ? [horizontal ? { translateX: scrollOffset } : { translateY: scrollOffset }]
                     : undefined,
                 width: 0,
             }}
