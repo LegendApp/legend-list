@@ -1382,6 +1382,23 @@ describe("prepareMVCP", () => {
             expect(requestAdjustSpy).toHaveBeenCalledWith(mockCtx, 170, "data");
         });
 
+        it("keeps the existing data anchor during a native offset request", () => {
+            readFromBottom();
+            mockState.props.maintainVisibleContentPosition = normalizeMaintainVisibleContentPosition({ data: true });
+            mockState.dataSourceAnchorPositions = new Map([
+                ["item-1", 100],
+                ["item-2", 250],
+            ]);
+            setScrollingTo({ animated: true, offset: 180 });
+            const adjust = expectAdjustFunction(prepareMVCP(mockCtx, true, undefined, 1));
+
+            setLayoutValue(mockState, "positions", "item-1", 300);
+            setLayoutValue(mockState, "positions", "item-2", 420);
+            adjust();
+
+            expect(requestAdjustSpy).toHaveBeenCalledWith(mockCtx, 170, "data");
+        });
+
         it("keeps the last visible item in place when a visible row resizes while idle", () => {
             readFromBottom();
             setScrollingTo(undefined);

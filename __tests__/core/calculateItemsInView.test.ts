@@ -332,7 +332,7 @@ describe("calculateItemsInView", () => {
             // A scroll-driven pass runs before the deferred frame.
             calculateItemsInView(mockCtx, { scrollVelocity: 0 });
 
-            expect(prepareMVCPSpy).toHaveBeenCalledWith(mockCtx, false, "item-size");
+            expect(prepareMVCPSpy).toHaveBeenCalledWith(mockCtx, false, "item-size", 0);
             expect(mockState.scheduledWork.has("mvcpRecalculate")).toBe(false);
         } finally {
             prepareMVCPSpy.mockRestore();

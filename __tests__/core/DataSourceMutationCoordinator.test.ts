@@ -1,7 +1,11 @@
 import { describe, expect, it, mock, spyOn } from "bun:test";
 import "../setup";
 
-import { applyDataSourceMutationBatches, transformDataSourceIndex } from "../../src/core/DataSourceMutationCoordinator";
+import {
+    applyDataSourceMutationBatches,
+    getDataSourcePrepend,
+    transformDataSourceIndex,
+} from "../../src/core/DataSourceMutationCoordinator";
 import { DataSourceAdapter } from "../../src/core/IndexedData";
 import { LayoutStoreRuntime } from "../../src/core/LayoutStoreRuntime";
 import { PrefixLayoutStore } from "../../src/core/PrefixLayoutStore";
@@ -29,6 +33,54 @@ function createBatch(
 }
 
 describe("DataSourceMutationCoordinator", () => {
+    it("proves a leading inserted run after deleting the loader and superseded rows", () => {
+        const publication = createBatch(5, 7, [
+            { deleteCount: 0, index: 1, insertCount: 4, type: "splice" },
+            { deleteCount: 1, index: 5, insertCount: 0, type: "splice" },
+            { count: 1, index: 4, layout: "invalidate", type: "update" },
+            { deleteCount: 1, index: 0, insertCount: 0, type: "splice" },
+        ]);
+        expect(getDataSourcePrepend([publication])).toEqual({ count: 4, isRetainedPrepend: true });
+
+        const nextPrepend = createBatch(7, 9, [{ deleteCount: 0, index: 0, insertCount: 2, type: "splice" }]);
+        expect(getDataSourcePrepend([publication, nextPrepend])).toEqual({ count: 6, isRetainedPrepend: true });
+    });
+
+    it("skips interior insertions, deleted insertions, and batches that mix separate runs or moves", () => {
+        const prepend = createBatch(4, 5, [{ deleteCount: 0, index: 0, insertCount: 1, type: "splice" }]);
+        const interiorInsert = createBatch(5, 6, [{ deleteCount: 0, index: 2, insertCount: 1, type: "splice" }]);
+        const deletePrepend = createBatch(5, 4, [{ deleteCount: 1, index: 0, insertCount: 0, type: "splice" }]);
+        const move = createBatch(5, 5, [{ count: 1, from: 2, to: 0, type: "move" }]);
+        const append = createBatch(5, 6, [{ deleteCount: 0, index: 5, insertCount: 1, type: "splice" }]);
+        expect(getDataSourcePrepend([append])).toBeUndefined();
+        expect(getDataSourcePrepend([interiorInsert])).toBeUndefined();
+        expect(getDataSourcePrepend([prepend, deletePrepend])).toBeUndefined();
+        expect(getDataSourcePrepend([prepend, interiorInsert])).toBeUndefined();
+        expect(getDataSourcePrepend([prepend, move])).toBeUndefined();
+    });
+
+    it("does not treat separated deletions or a full replacement as a retained prepend", () => {
+        const mixed = createBatch(5, 6, [
+            { deleteCount: 0, index: 0, insertCount: 2, type: "splice" },
+            { deleteCount: 1, index: 4, insertCount: 0, type: "splice" },
+        ]);
+        const replacement = createBatch(5, 6, [{ deleteCount: 5, index: 0, insertCount: 6, type: "splice" }]);
+        const sameLength = createBatch(5, 5, [{ deleteCount: 2, index: 0, insertCount: 2, type: "splice" }]);
+        expect(getDataSourcePrepend([mixed])).toEqual({ count: 2, isRetainedPrepend: false });
+        expect(getDataSourcePrepend([replacement])).toEqual({ count: 6, isRetainedPrepend: false });
+        expect(getDataSourcePrepend([sameLength])).toEqual({ count: 2, isRetainedPrepend: false });
+    });
+
+    it("keeps the prepend count when a discarded interior insertion leaves a gap in the suffix", () => {
+        const mixed = createBatch(5, 6, [
+            { deleteCount: 0, index: 3, insertCount: 1, type: "splice" },
+            { deleteCount: 1, index: 4, insertCount: 0, type: "splice" },
+            { deleteCount: 1, index: 3, insertCount: 0, type: "splice" },
+            { deleteCount: 0, index: 0, insertCount: 2, type: "splice" },
+        ]);
+        expect(getDataSourcePrepend([mixed])).toEqual({ count: 2, isRetainedPrepend: false });
+    });
+
     it("transforms sparse identity, mounted renderers, anchors, viewability, and layout without scanning the source", () => {
         const keys = ["x", "a", "b", "c", "d", "e"];
         const getKey = mock((index: number) => keys[index]!);

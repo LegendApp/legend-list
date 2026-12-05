@@ -3,6 +3,7 @@ import { IsNewArchitecture } from "@/constants-platform";
 import { evaluateBootstrapInitialScroll } from "@/core/bootstrapInitialScroll";
 import { getScrollRangeEnd } from "@/core/clampScrollOffset";
 import { createContainerItemMetadata, resolveContainerItemMetadata } from "@/core/containerItemMetadata";
+import { getDataSourcePrepend } from "@/core/DataSourceMutationCoordinator";
 import {
     materializeFixedLayoutStoreRange,
     materializeFixedLayoutStoreRangeAtOffsets,
@@ -709,13 +710,25 @@ export function calculateItemsInView(
         }
         const doMVCP = !hasEstimatedInitialLayout && (params.doMVCP || shouldApplyDeferredMVCP);
         const mvcpAdjustmentSource = shouldApplyDeferredMVCP ? "item-size" : params.mvcpAdjustmentSource;
+        const didApplyDataSourceMutation = !!state.dataSourceMutationApplied && !state.dataSourceNeedsReset;
+        const prepend =
+            doMVCP &&
+            didDataChange &&
+            didApplyDataSourceMutation &&
+            !state.didColumnsChange &&
+            state.props.numColumns === 1 &&
+            Platform.OS !== "web" &&
+            state.props.alignItemsAtEnd &&
+            state.props.maintainScrollAtEnd
+                ? getDataSourcePrepend(state.pendingDataSourceBatches)
+                : undefined;
 
         ////// Sync layout store and do MVCP
         // Handle maintainVisibleContentPosition adjustment early, before data-change
         // reconciliation mutates offsets.
         const checkMVCP =
             doMVCP && !suppressInitialScrollSideEffects
-                ? prepareMVCP(ctx, didDataChange, mvcpAdjustmentSource)
+                ? prepareMVCP(ctx, didDataChange, mvcpAdjustmentSource, prepend?.isRetainedPrepend ? prepend.count : 0)
                 : undefined;
 
         if (didDataChange) {
@@ -730,7 +743,6 @@ export function calculateItemsInView(
         }
         layout = getActiveLayoutStore(ctx);
         const hasActiveLayoutStore = !!layout;
-        const didApplyDataSourceMutation = !!state.dataSourceMutationApplied && !state.dataSourceNeedsReset;
         const canReconcileLayoutStoreDataChange =
             didDataChange &&
             hasActiveLayoutStore &&
