@@ -1,4 +1,4 @@
-import { calculateItemsInView } from "@/core/calculateItemsInView";
+import { calculateItemsInView, type PreparedRange } from "@/core/calculateItemsInView";
 import { allocateInitialContainerPool } from "@/core/doInitialAllocateContainers";
 import { resolveInitialScrollOffset } from "@/core/initialScroll";
 import { ScheduledWork } from "@/core/ScheduledWork";
@@ -40,6 +40,7 @@ export function createPreparedFill(committed: ReturnType<typeof useListState>) {
     let pendingSignals: ListenerType[] | undefined;
     let finishPending = true;
     let allocationOnly: Partial<InternalState>;
+    let range: PreparedRange | undefined;
 
     return {
         allocate(initialScroll: InternalState["initialScroll"], offsetOnly: boolean) {
@@ -61,7 +62,7 @@ export function createPreparedFill(committed: ReturnType<typeof useListState>) {
             updateItemPositions(draft, true);
             const preparedScroll = initialScroll ? resolveInitialScrollOffset(draft, initialScroll) : state.scroll;
             allocateInitialContainerPool(draft);
-            calculateItemsInView(draft, { dataChanged: true, preparedScroll, reusePositions: true });
+            range = calculateItemsInView(draft, { dataChanged: true, preparedScroll, reusePositions: true });
         },
         context,
         finish(callback: () => void) {
@@ -111,6 +112,11 @@ export function createPreparedFill(committed: ReturnType<typeof useListState>) {
             committed.context = context;
             base = ctx.state;
             baseValues.clear();
+        },
+        takeRange() {
+            const preparedRange = range;
+            range = undefined;
+            return preparedRange;
         },
     };
 }

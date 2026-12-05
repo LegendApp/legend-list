@@ -994,7 +994,11 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         if (!didAllocateContainers && !isFirst && (didDataChange || didColumnsChange)) {
             checkResetContainers(ctx, data, {
                 didColumnsChange,
-                reusePositions: !!prepared && state.positionRecalculationStartIndex === undefined,
+                preparedRange: prepared?.takeRange(),
+                reusePositions:
+                    !!prepared &&
+                    state.positionRecalculationStartIndex === undefined &&
+                    (numColumnsProp > 1 || state.positionsAreCurrent),
             });
         }
         if (didPinsChange && !didDataChange && !didColumnsChange && !isFirst) {

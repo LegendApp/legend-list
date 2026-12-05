@@ -1,4 +1,4 @@
-import { calculateItemsInView } from "@/core/calculateItemsInView";
+import { calculateItemsInView, type PreparedRange } from "@/core/calculateItemsInView";
 import { invalidateFixedItemSizes } from "@/core/containerItemMetadata";
 import { doMaintainScrollAtEnd } from "@/core/doMaintainScrollAtEnd";
 import { shouldMaintainScrollAtEndOnDataChange } from "@/core/shouldMaintainScrollAtEndOnDataChange";
@@ -8,13 +8,14 @@ import { getId } from "@/utils/getId";
 
 interface CheckResetContainersOptions {
     didColumnsChange?: boolean;
+    preparedRange?: PreparedRange;
     reusePositions?: boolean;
 }
 
 export function checkResetContainers(
     ctx: StateContext,
     dataProp: readonly unknown[],
-    { didColumnsChange = false, reusePositions = false }: CheckResetContainersOptions = {},
+    { didColumnsChange = false, preparedRange, reusePositions = false }: CheckResetContainersOptions = {},
 ) {
     const state = ctx.state;
     const { previousData } = state;
@@ -40,7 +41,7 @@ export function checkResetContainers(
     calculateItemsInView(ctx, {
         dataChanged: true,
         doMVCP: true,
-        ...(reusePositions ? { reusePositions } : undefined),
+        ...(reusePositions ? { preparedRange, reusePositions } : undefined),
     });
 
     if (state.pendingEndMeasurements?.size) {

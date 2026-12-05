@@ -183,6 +183,16 @@ interface VisibleRangeState {
     startNoBuffer: number | null;
 }
 
+export interface PreparedRange {
+    drawDistance: number;
+    idsInView: InternalState["idsInView"];
+    scroll: number;
+    scrollBottom: number;
+    scrollBottomBuffered: number;
+    scrollTopBuffered: number;
+    totalSize: number;
+}
+
 function trackVisibleRange(
     range: VisibleRangeState,
     i: number,
@@ -319,11 +329,13 @@ export function calculateItemsInView(
         forceFullItemPositions?: boolean;
         mvcpAdjustmentSource?: ScrollAdjustmentSource;
         scrollVelocity?: number;
+        preparedRange?: PreparedRange;
         preparedScroll?: number;
         reusePositions?: boolean;
     } = {},
 ) {
     const state = ctx.state;
+    let result: PreparedRange | undefined;
     // Render refreshes key lookups before the parent's data-change layout pass.
     // If keys moved, preserve the old positions/slots until that pass captures MVCP.
     // Stable indices (such as an append) can still update while Suspense hides effects.
@@ -621,6 +633,29 @@ export function calculateItemsInView(
 
         if (dataChanged) {
             stickyState = resolveStickyState();
+        }
+
+        // Publication already put the range and slots in live state. Measurements can
+        // invalidate positions, and an intervening range calculation replaces idsInView.
+        const preparedRange = params.preparedRange;
+        if (
+            preparedRange &&
+            state.positionsAreCurrent &&
+            positionRecalculationStartIndex === undefined &&
+            state.idsInView === preparedRange.idsInView &&
+            state.containerSyncAdjust === scrollAdjustPending &&
+            !state.scrollingTo &&
+            !state.pendingScrollResolve &&
+            !state.scrollTargetPinnedRange &&
+            drawDistance === preparedRange.drawDistance &&
+            scroll === preparedRange.scroll &&
+            scrollBottom === preparedRange.scrollBottom &&
+            scrollBottomBuffered === preparedRange.scrollBottomBuffered &&
+            scrollTopBuffered === preparedRange.scrollTopBuffered &&
+            totalSize === preparedRange.totalSize
+        ) {
+            finishRange(state.startNoBuffer, state.endNoBuffer, state.startBuffered, state.endBuffered);
+            return;
         }
 
         ////// Prepare for loop
@@ -1024,42 +1059,62 @@ export function calculateItemsInView(
             set$(ctx, "lastPositionUpdate", Date.now());
         }
 
-        if (hasEstimatedInitialLayout || preparedScroll !== undefined) {
+        if (preparedScroll !== undefined) {
+            result = {
+                drawDistance,
+                idsInView: state.idsInView,
+                scroll,
+                scrollBottom,
+                scrollBottomBuffered,
+                scrollTopBuffered,
+                totalSize,
+            };
             return;
         }
 
-        if (suppressInitialScrollSideEffects) {
-            evaluateBootstrapInitialScroll(ctx);
-            return;
-        }
+        finishRange(visibleRange.startNoBuffer, visibleRange.endNoBuffer, startBuffered, endBuffered);
 
-        maybeEmitFirstVisibleItemChanged(state, visibleRange.startNoBuffer);
-
-        if (!queuedInitialLayout && !state.didContainersLayout) {
-            const isInitialLayoutReady = hasActiveInitialScroll(state)
-                ? checkAllSizesKnown(state, state.startBuffered, state.endBuffered)
-                : checkAllSizesKnown(state, state.startNoBuffer, state.endNoBuffer) ||
-                  checkAllSizesKnown(state, state.startBuffered, state.endBuffered);
-            if (isInitialLayoutReady) {
-                setDidLayout(ctx);
-                handleInitialScrollLayoutReady(ctx);
+        function finishRange(
+            startNoBuffer: number | null,
+            endNoBuffer: number | null,
+            bufferedStart: number | null,
+            bufferedEnd: number | null,
+        ) {
+            if (hasEstimatedInitialLayout) return;
+            if (suppressInitialScrollSideEffects) {
+                evaluateBootstrapInitialScroll(ctx);
+                return;
             }
-        }
 
-        // A calculated empty range must clear reported rows and pending dwell.
-        if (viewabilityConfigCallbackPairs) {
-            updateViewableItems(
-                ctx.state,
-                ctx,
-                viewabilityConfigCallbackPairs,
-                scrollLength,
-                visibleRange.startNoBuffer ?? 0,
-                visibleRange.endNoBuffer ?? -1,
-                startBuffered ?? visibleRange.startNoBuffer ?? 0,
-                endBuffered ?? visibleRange.endNoBuffer ?? -1,
-            );
-        }
+            maybeEmitFirstVisibleItemChanged(state, startNoBuffer);
 
-        stickyState?.finishCalculateItemsInView?.();
+            if (!queuedInitialLayout && !state.didContainersLayout) {
+                const isInitialLayoutReady = hasActiveInitialScroll(state)
+                    ? checkAllSizesKnown(state, state.startBuffered, state.endBuffered)
+                    : checkAllSizesKnown(state, state.startNoBuffer, state.endNoBuffer) ||
+                      checkAllSizesKnown(state, state.startBuffered, state.endBuffered);
+                if (isInitialLayoutReady) {
+                    setDidLayout(ctx);
+                    handleInitialScrollLayoutReady(ctx);
+                }
+            }
+
+            // A calculated empty range must clear reported rows and pending dwell.
+            if (viewabilityConfigCallbackPairs) {
+                updateViewableItems(
+                    state,
+                    ctx,
+                    viewabilityConfigCallbackPairs,
+                    scrollLength,
+                    startNoBuffer ?? 0,
+                    endNoBuffer ?? -1,
+                    bufferedStart ?? startNoBuffer ?? 0,
+                    bufferedEnd ?? endNoBuffer ?? -1,
+                );
+            }
+
+            stickyState?.finishCalculateItemsInView?.();
+        }
     });
+    return result;
 }

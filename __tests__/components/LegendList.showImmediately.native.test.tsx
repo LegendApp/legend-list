@@ -6,6 +6,7 @@ import { Animated } from "react-native";
 
 import * as platformScroll from "../../src/core/doScrollTo";
 import { doScrollTo as doNativeScrollTo } from "../../src/core/doScrollTo.native";
+import { updateItemSizes } from "../../src/core/updateItemSizes";
 import type { LooseScrollViewProps } from "../../src/platform/scrollview-types";
 import { listen$, peek$, useStateContext } from "../../src/state/state";
 import type { LegendListRef } from "../../src/types.base";
@@ -666,6 +667,38 @@ it.each([true, false])(
         }
     },
 );
+
+it("recalculates a retained fill when its first row measures during commit", async () => {
+    function Row({ item }: { item: string }) {
+        const ctx = useStateContext();
+        useLayoutEffect(() => {
+            if (item === "new-0") {
+                updateItemSizes(ctx, { itemKey: item, size: { height: 125, width: 250 } });
+            }
+        }, [ctx, item]);
+        return <div data-row={item} />;
+    }
+
+    const list = await mountList("ios", {
+        data: ["old-0", "old-1", "old-2", "old-3"],
+        estimatedItemSize: 50,
+        getFixedItemSize: undefined,
+        ListEmptyComponent: Empty,
+        maintainVisibleContentPosition: false,
+        renderItem: ({ item }) => <Row item={item} />,
+    });
+    try {
+        list.mount();
+        list.layout(150);
+        list.rerender({ data: [] });
+        list.rerender({ data: ["new-0", "new-1", "new-2", "new-3"] });
+
+        expect(list.ref.current?.getState().positionAtIndex(1)).toBe(125);
+        expect(list.renderedRange()).toEqual([0, 1]);
+    } finally {
+        list.unmount();
+    }
+});
 
 it("replaces provisional Fabric rows before layout without preserving a stale anchor", async () => {
     const list = await mountList("ios", { maintainVisibleContentPosition: true });

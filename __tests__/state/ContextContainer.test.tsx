@@ -17,7 +17,15 @@ import {
     useViewability,
     useViewabilityAmount,
 } from "../../src/state/ContextContainer";
-import { StateProvider, set$, useArr$, useStateContext } from "../../src/state/state";
+import {
+    ContextState,
+    StateProvider,
+    set$,
+    useArr$,
+    useListState,
+    useSelector$,
+    useStateContext,
+} from "../../src/state/state";
 import type { ViewAmountToken, ViewabilityConfigCallbackPairs, ViewToken } from "../../src/types.base";
 import { clearWarnDevOnceForTests } from "../../src/utils/helpers";
 import { act, render } from "../helpers/testingLibrary";
@@ -181,6 +189,55 @@ describe("ContextContainer hooks", () => {
 
             expect(capturedCtx!.listeners.get("containerItemKey0")?.size).toBe(0);
             expect(capturedCtx!.listeners.get("containerItemKey1")?.size).toBe(1);
+        });
+
+        it("keeps live subscriptions when the render alias changes", async () => {
+            let alias!: NonNullable<React.ContextType<typeof ContextState>>;
+
+            function Reader() {
+                const [size] = useArr$(["totalSize"]);
+                const selected = useSelector$("headerSize", (value) => value);
+                return <Text>{`${size}:${selected}`}</Text>;
+            }
+
+            function List({ prepared }: { prepared?: boolean }) {
+                const { context } = useListState();
+                const { live } = context;
+                alias = prepared
+                    ? {
+                          live,
+                          render: { ...live, values: new Map([...live.values, ["totalSize", 5], ["headerSize", 9]]) },
+                      }
+                    : context;
+                return (
+                    <ContextState.Provider value={alias}>
+                        <Reader />
+                    </ContextState.Provider>
+                );
+            }
+
+            const screen = render(<List />);
+            await flushAsync();
+            const sizeListeners = alias.live.listeners.get("totalSize")!;
+            const headerListeners = alias.live.listeners.get("headerSize")!;
+            const [sizeListener] = sizeListeners;
+            const [headerListener] = headerListeners;
+            expect(sizeListener).toBeDefined();
+            expect(headerListener).toBeDefined();
+
+            screen.rerender(<List prepared />);
+            await flushAsync();
+            expect(screen.toJSON().children).toEqual(["5:9"]);
+            expect([...sizeListeners]).toEqual([sizeListener]);
+            expect([...headerListeners]).toEqual([headerListener]);
+
+            const store = alias.live;
+            alias.render = store;
+            act(() => {
+                set$(store, "totalSize", 10);
+                set$(store, "headerSize", 20);
+            });
+            expect(screen.toJSON().children).toEqual(["10:20"]);
         });
     });
 
