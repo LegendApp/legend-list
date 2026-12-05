@@ -14,7 +14,7 @@ import type { LegendListRef } from "../../src/types.base";
 import { act, render } from "../helpers/testingLibrary";
 import { installFakeClock } from "../helpers/webScrollHarness";
 
-it.each(["public", "native", "native inset"])("uses learned sizes in recycled %s start-seek windows", async (path) => {
+it.each(["public", "native", "native inset", "prepend"])("uses learned sizes for recycled %s layout", async (path) => {
     const native = path !== "public";
     const { LegendList } = await import("../../src/components/LegendList");
     const viewport = 300;
@@ -140,6 +140,21 @@ it.each(["public", "native", "native inset"])("uses learned sizes in recycled %s
         await advance();
         expect(ctx.state.averageSizes).toEqual({ long: { avg: 800, num: 1 }, short: { avg: 60, num: 1 } });
         expect(ctx.state.didFullDrawDistancePrewarm).toBe(true);
+
+        if (path === "prepend") {
+            expect(ctx.state.idsInView[0]).toBe("warm-0");
+            const before = ctx.state.scrollAdjustHandler.getAdjust();
+            const anchorY = state().positionByKey("warm-0")! - state().scroll;
+            act(() => source.splice(0, 0, [{ item: { type: "long" }, key: "older-0" }]));
+            expect(store().getSize(0)).toBe(800);
+            const adjustment = ctx.state.scrollAdjustHandler.getAdjust() - before;
+            expect(adjustment).toBe(800);
+            expect(state().positionByKey("warm-0")! - state().scroll).toBe(anchorY);
+            act(() => observe(nativeOffset + adjustment));
+            await advance();
+            expect(state().positionByKey("warm-0")! - state().scroll).toBe(anchorY);
+            return;
+        }
         if (native) act(() => observe(3000));
         else seek(3000);
         await advance();

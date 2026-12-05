@@ -23,7 +23,7 @@ function materializeLayoutStoreItem(
     ctx: StateContext,
     store: ActiveLayoutStore,
     index: number,
-    useAverageSize?: boolean,
+    averageSizeMode?: "replace" | "grow",
 ) {
     const { state } = ctx;
     const existingKey = state.idCache[index];
@@ -31,7 +31,7 @@ function materializeLayoutStoreItem(
     if (knownSize !== undefined) return store.setMeasuredSize(index, knownSize);
 
     const item = getDataItem(state, index);
-    const itemType = useAverageSize && item !== undefined ? (state.props.getItemType?.(item, index) ?? "") : undefined;
+    const itemType = averageSizeMode && item !== undefined ? (state.props.getItemType?.(item, index) ?? "") : undefined;
     const fixedSize = getFixedItemLayoutSize(ctx, index, item, itemType === undefined ? undefined : { itemType });
     if (fixedSize !== undefined) {
         const didChange = store.setMeasuredSize(index, fixedSize);
@@ -47,8 +47,10 @@ function materializeLayoutStoreItem(
         const average = state.averageSizes[itemType];
         if (average?.num > 0) {
             const size = roundSize(average.avg);
-            return store.setCachedSize(index, size);
-        } else {
+            if (averageSizeMode === "replace" || size > store.getSize(index)) {
+                return store.setCachedSize(index, size);
+            }
+        } else if (averageSizeMode === "replace") {
             const size = getLayoutStorePropEstimatedSize(ctx);
             if (size > store.getSize(index)) {
                 return store.setCachedSize(index, size);
@@ -56,6 +58,18 @@ function materializeLayoutStoreItem(
         }
     }
     return false;
+}
+
+// A smaller learned estimate at publication would expose more unresolved rows before the anchor.
+export function materializePrependedPredecessor(ctx: StateContext, index: number) {
+    const { state } = ctx;
+    const store = state.layoutStoreRuntime?.store;
+    const didChange =
+        store instanceof PrefixLayoutStore &&
+        store.findFirstUnknownIndex(index) === index &&
+        materializeLayoutStoreItem(ctx, store, index, "grow");
+    if (didChange) state.containerSyncAdjust = undefined;
+    return didChange;
 }
 
 export function materializeFixedLayoutStoreRange(ctx: StateContext, startIndex: number, endIndex: number) {
@@ -171,7 +185,7 @@ export function materializeStartSeekPrefix(
         index !== undefined && store.getOffset(index) <= bufferedEnd;
         index = store.findFirstUnknownIndex(index + 1)
     ) {
-        didChange = materializeLayoutStoreItem(ctx, store, index, true) || didChange;
+        didChange = materializeLayoutStoreItem(ctx, store, index, "replace") || didChange;
     }
     if (didChange) state.containerSyncAdjust = undefined;
     return didChange;
