@@ -214,7 +214,7 @@ const ReanimatedPositionViewSticky = typedMemo(function ReanimatedPositionViewSt
     );
 
     return (
-        <Reanimated.View ref={refView} style={viewStyle} {...rest}>
+        <Reanimated.View pointerEvents="box-none" ref={refView} style={viewStyle} {...rest}>
             <StickyOverlay stickyHeaderConfig={stickyHeaderConfig} />
             {children}
         </Reanimated.View>
