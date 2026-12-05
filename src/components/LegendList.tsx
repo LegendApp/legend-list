@@ -688,10 +688,12 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         }
     };
 
+    const crossAxis = horizontal ? "height" : "width";
+    const estimatedCrossAxisSize = estimatedListSize?.[crossAxis];
     if (isFirstLocal) {
         initializeStateVars(false);
         resetLayoutCachesForDataChange(state);
-        restoreItemSizeEstimates(ctx, estimatedListSize?.[horizontal ? "height" : "width"], sizeCacheOwner);
+        restoreItemSizeEstimates(ctx, estimatedCrossAxisSize, sizeCacheOwner);
         updateItemPositions(ctx, /*dataChanged*/ true);
     }
 
@@ -747,12 +749,9 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
     }
 
     const previousGetFixedItemSize = useRef(getFixedItemSize);
-    const crossAxis = horizontal ? "height" : "width";
-    const estimatedCrossAxisSize = estimatedListSize?.[crossAxis];
     const resetOffset =
         !!prepared && !initialScrollProp && shouldResetFreshDataLayout && !hasExternalScroll && state.scroll !== 0;
     const fillInitialScroll = resetOffset ? { contentOffset: 0, index: 0, viewOffset: 0 } : initialScrollProp;
-    const fillUsesOffset = initialScrollUsesOffsetOnly || resetOffset;
     if (prepared) {
         set$(renderCtx, "extraData", extraData);
         set$(renderCtx, "lastItemKeys", memoizedLastItemKeys);
@@ -767,13 +766,13 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         const crossAxisSize = state.lastLayout?.[crossAxis] ?? estimatedCrossAxisSize;
         restoreItemSizeEstimates(renderCtx, crossAxisSize, sizeCacheOwner, "prepare");
         let target = fillInitialScroll;
-        if (target?.preserveForBottomPadding && isEndOfContentTarget(target, dataProp.length)) {
+        if (target && isEndOfContentTarget(target, dataProp.length)) {
             target = {
                 ...target,
                 viewOffset: getEndAlignedViewOffset(stylePaddingEndState, peek$(ctx, "footerSize") || 0),
             };
         }
-        prepared.allocate(target, fillUsesOffset);
+        prepared.allocate(target);
     }
 
     if (IS_DEV) {
@@ -807,7 +806,7 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
             didStartFreshData,
             initialScrollAtEnd,
             latestInitialScroll: fillInitialScroll,
-            latestInitialScrollSessionKind: fillUsesOffset ? "offset" : "bootstrap",
+            latestInitialScrollSessionKind: fillInitialScroll?.contentOffset === undefined ? "bootstrap" : "offset",
             reusePositions: !!prepared,
             stylePaddingEnd: stylePaddingEndState,
             useBootstrapInitialScroll: usesBootstrapInitialScroll,

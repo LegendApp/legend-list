@@ -43,16 +43,17 @@ export function createPreparedFill(committed: ReturnType<typeof useListState>) {
     let range: PreparedRange | undefined;
 
     return {
-        allocate(initialScroll: InternalState["initialScroll"], offsetOnly: boolean) {
+        allocate(initialScroll: InternalState["initialScroll"]) {
             // The stock range uses the incoming target, while the live session is still
             // owned by the committed list. No scroll or lifecycle work runs in this pass.
             allocationOnly = {
                 didContainersLayout: false,
                 didFinishInitialScroll: !initialScroll,
                 initialScroll,
-                initialScrollSession: initialScroll
-                    ? { kind: offsetOnly ? "offset" : "bootstrap", previousDataLength: 0 }
-                    : undefined,
+                initialScrollSession: initialScroll && {
+                    kind: initialScroll.contentOffset === undefined ? "bootstrap" : "offset",
+                    previousDataLength: 0,
+                },
                 scheduledWork: new ScheduledWork(),
                 scrollingTo: undefined,
                 scrollTargetPinnedRange: undefined,
