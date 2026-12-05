@@ -10,6 +10,7 @@ import { getId } from "@/utils/getId";
 import { getScrollVelocity } from "@/utils/getScrollVelocity";
 import { hasActiveInitialScroll } from "@/utils/hasActiveInitialScroll";
 import { hasActiveMVCPAnchorLock } from "@/utils/hasActiveMVCPAnchorLock";
+import { getLayoutStorePropEstimatedSize } from "@/utils/layoutMeasurement";
 import { requestAdjust } from "@/utils/requestAdjust";
 import { updateSnapToOffsets } from "@/utils/updateSnapToOffsets";
 
@@ -485,15 +486,11 @@ function notifyLayoutStorePosition(ctx: StateContext, runtime: LayoutStoreRuntim
     }
 }
 
-function getLayoutStorePropEstimatedSize(ctx: StateContext) {
-    return (ctx.state.props.estimatedItemSize ?? 100) + ctx.scrollAxisGap;
-}
-
 function getLayoutStoreSeed(ctx: StateContext, options: LayoutStoreSeedOptions = { mode: "seed" }): LayoutStoreSeed {
     const state = ctx.state;
-    const { data, estimatedItemSize } = state.props;
+    const { data } = state.props;
     const dataLength = getDataLength(state);
-    const fallbackSize = (estimatedItemSize ?? 100) + ctx.scrollAxisGap;
+    const fallbackSize = getLayoutStorePropEstimatedSize(ctx);
     const sizeEntries: LayoutStoreSeed["sizeEntries"] = [];
     const canSeedKnownSizes = state.sizesKnown.size > 0;
     const canSeedCachedSizes = state.sizes.size > 0;

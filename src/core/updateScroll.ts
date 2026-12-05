@@ -7,7 +7,7 @@ import { Platform } from "@/platform/Platform";
 import { getContentSize } from "@/state/getContentSize";
 import { peek$, type StateContext, set$ } from "@/state/state";
 import { checkThresholds } from "@/utils/checkThresholds";
-import { beginReachedEdgeUserScroll, takeStartEdgeSeekAllowance } from "@/utils/edgeReachedGate";
+import { beginReachedEdgeUserScroll, getDistanceFromStart, takeStartEdgeSeekAllowance } from "@/utils/edgeReachedGate";
 import type { DrawDistanceMode } from "@/utils/getEffectiveDrawDistance";
 import { scheduleFullDrawDistancePrewarm } from "@/utils/getEffectiveDrawDistance";
 import { getScrollVelocity } from "@/utils/getScrollVelocity";
@@ -197,6 +197,7 @@ export function updateScroll(
             const calculateItemsParams: {
                 doMVCP: boolean;
                 drawDistanceMode?: DrawDistanceMode;
+                nativeStartEdgeJump?: boolean;
                 scrollVelocity: number;
             } = {
                 doMVCP: scrollingTo !== undefined,
@@ -204,6 +205,23 @@ export function updateScroll(
             };
             if (isLargeUserScrollJump) {
                 calculateItemsParams.drawDistanceMode = "visible-first";
+                const previousNativeScroll = options?.previousNativeScroll;
+                if (
+                    isUserScrollEvent &&
+                    Platform.OS !== "web" &&
+                    state.didFinishInitialScroll &&
+                    !state.props.hasExternalScroll &&
+                    !options?.nativeGeometryChanged &&
+                    !ignoreScrollFromMVCP &&
+                    !pendingStartEdgeSeek &&
+                    (!state.didDataChange || state.layoutDataChangeEpoch === state.dataChangeEpoch) &&
+                    previousNativeScroll !== undefined &&
+                    previousNativeScroll - newScroll > scrollLength &&
+                    Math.abs(getDistanceFromStart(ctx, newScroll)) <= EDGE_POSITION_EPSILON &&
+                    getDistanceFromStart(ctx, previousNativeScroll) > EDGE_POSITION_EPSILON
+                ) {
+                    calculateItemsParams.nativeStartEdgeJump = true;
+                }
             }
             state.triggerCalculateItemsInView?.(calculateItemsParams);
             checkThresholds(ctx, allowedEdge);

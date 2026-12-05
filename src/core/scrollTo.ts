@@ -6,7 +6,10 @@ import { cancelScroll } from "@/core/cancelScroll";
 import { clampScrollOffset } from "@/core/clampScrollOffset";
 import { doScrollTo } from "@/core/doScrollTo";
 import { finishScrollTo } from "@/core/finishScrollTo";
-import { materializeFixedLayoutStoreRangeAtOffsets } from "@/core/fixedLayoutMaterialization";
+import {
+    materializeFixedLayoutStoreRangeAtOffsets,
+    materializeStartSeekPrefix,
+} from "@/core/fixedLayoutMaterialization";
 import { getMaintainedWebEndOffset } from "@/core/getCurrentTargetOffset";
 import { getItemSpaceOffset } from "@/core/getStartOffsetAdjustment";
 import { getDataLength } from "@/core/IndexedData";
@@ -70,8 +73,15 @@ function pinScrollTargetRenderRange(ctx: StateContext, targetOffset: number) {
     const itemOffset = getItemSpaceOffset(ctx, targetOffset);
     const viewportStart = Math.max(0, itemOffset);
     const viewportEnd = Math.max(viewportStart, itemOffset + ctx.state.scrollLength);
+    const target = ctx.state.scrollingTo!;
+    const didChangePrefix =
+        !target.animated &&
+        target.index === undefined &&
+        target.clampToContentContainerMinSize &&
+        getDistanceFromStart(ctx, target.offset) <= EDGE_POSITION_EPSILON &&
+        materializeStartSeekPrefix(ctx, { itemOffset, targetOffset });
     const materialized = materializeFixedLayoutStoreRangeAtOffsets(ctx, viewportStart, viewportEnd);
-    if (materialized.didChange) {
+    if (didChangePrefix || materialized.didChange) {
         syncLayoutStoreState(ctx);
     }
     if (materialized.range) {

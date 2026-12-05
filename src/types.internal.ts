@@ -341,6 +341,7 @@ export interface InternalState {
         doMVCP?: boolean;
         dataChanged?: boolean;
         drawDistanceMode?: DrawDistanceMode;
+        nativeStartEdgeJump?: boolean;
         forceFullItemPositions?: boolean;
         refreshFixedSizes?: boolean;
         mvcpAdjustmentSource?: ScrollAdjustmentSource;
