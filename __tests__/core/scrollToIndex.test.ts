@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import "../setup"; // Import global test setup
 
+import { calculateItemsInView } from "@/core/calculateItemsInView";
 import * as doScrollToModule from "@/core/doScrollTo";
 import { resolveInitialScrollOffset } from "@/core/initialScroll";
 import { syncLayoutStoreState, syncLayoutStoreStructure } from "@/core/layoutStoreLifecycle";
@@ -273,6 +274,80 @@ describe("scrollToIndex", () => {
                 ctx.state.scheduledWork.dispose();
             });
         }
+
+        it.each([
+            { animated: false, sticky: false, viewPosition: 0 },
+            { animated: false, sticky: true, viewPosition: 0 },
+            { animated: true, sticky: true, viewPosition: 0.5 },
+            { animated: false, drawDistance: 0, sticky: true, viewPosition: 0.5 },
+        ])(
+            "dispatches the prepared sparse target (animated $animated, sticky $sticky, position $viewPosition)",
+            ({ animated, drawDistance = 300, sticky, viewPosition }) => {
+                const index = 900_000;
+                const length = 1_000_000;
+                const scrollLength = 600;
+                const startScroll = (length - 10) * 100;
+                const fixedIndex = index - 1;
+                const newlyExposedFixedIndex = viewPosition === 0.5 ? index - 4 : undefined;
+                const stickyIndex = index - 30;
+                const getItem = mock((rowIndex: number) => ({ rowIndex }));
+                const stickyIndices = sticky ? [stickyIndex] : [];
+                const ctx = createMockContext(
+                    { numColumns: 1, numContainers: 24, readyToRender: true },
+                    {
+                        didContainersLayout: true,
+                        didFinishInitialScroll: true,
+                        props: {
+                            data: [],
+                            dataSource: {
+                                getItem,
+                                getKey: (rowIndex) => String(rowIndex),
+                                getLength: () => length,
+                                getRevision: () => 0,
+                                subscribe: () => () => {},
+                            },
+                            drawDistance,
+                            estimatedItemSize: 100,
+                            getFixedItemSize: ({ rowIndex }) =>
+                                rowIndex === fixedIndex ||
+                                rowIndex === newlyExposedFixedIndex ||
+                                (sticky && rowIndex === stickyIndex)
+                                    ? 40
+                                    : undefined,
+                            stickyHeaderIndicesArr: stickyIndices,
+                            stickyHeaderIndicesSet: new Set(stickyIndices),
+                        },
+                        refScroller: mockState.refScroller,
+                        scroll: startScroll,
+                        scrollLength,
+                        scrollPending: startScroll,
+                    },
+                );
+                const store = syncLayoutStoreStructure(ctx)!;
+                syncLayoutStoreState(ctx);
+                ctx.state.triggerCalculateItemsInView = (params) => calculateItemsInView(ctx, params);
+
+                scrollToIndex(ctx, { animated, index, viewPosition });
+
+                // Range preparation can visit both the origin and the target viewport.
+                expect(getItem.mock.calls.length).toBeLessThan(160);
+                expect(getItem.mock.calls.every(([rowIndex]) => rowIndex >= index - 60)).toBe(true);
+
+                const expectedTop = index * 100 - (sticky ? 120 : 60) - (newlyExposedFixedIndex === undefined ? 0 : 60);
+                const expectedOffset = expectedTop - viewPosition * (scrollLength - 100);
+                expect(mockScrollCalls).toHaveLength(1);
+                expect(mockScrollCalls[0].y).toBe(expectedOffset);
+                expect(store.getOffset(index)).toBe(expectedTop);
+                expect(ctx.state.scrollingTo?.targetOffset).toBe(expectedOffset);
+                expect(ctx.state.scroll).toBe(animated ? startScroll : expectedOffset);
+                expect(ctx.state.scrollPending).toBe(animated ? startScroll : expectedOffset);
+                const range = store.findIndexRangeAtOffsets(expectedOffset, expectedOffset + scrollLength - 1)!;
+                for (let rowIndex = range.start; rowIndex <= range.end; rowIndex++) {
+                    expect(ctx.state.containerItemKeys.has(String(rowIndex))).toBe(true);
+                }
+                ctx.state.scheduledWork.dispose();
+            },
+        );
 
         for (const numColumns of [1, 2]) {
             it(`retries only unresolved prefix callbacks (${numColumns} columns)`, () => {

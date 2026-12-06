@@ -465,6 +465,7 @@ export function calculateItemsInView(
         nativeStartEdgeJump?: boolean;
         forceFullItemPositions?: boolean;
         refreshFixedSizes?: boolean;
+        refreshScrollTargetPin?: () => InternalState["scrollTargetPinnedRange"];
         mvcpAdjustmentSource?: ScrollAdjustmentSource;
         initialLayout?: boolean;
         scrollVelocity?: number;
@@ -541,7 +542,7 @@ export function calculateItemsInView(
                 Math.max(scrollTargetPinnedRange.start, scrollTargetPinnedRange.end),
             );
         }
-        const hasScrollTargetPinnedRange = scrollTargetPinnedStart <= scrollTargetPinnedEnd;
+        let hasScrollTargetPinnedRange = scrollTargetPinnedStart <= scrollTargetPinnedEnd;
         const isPinnedRenderIndex = (index: number) =>
             alwaysRenderIndicesSet.has(index) ||
             (hasScrollTargetPinnedRange && index >= scrollTargetPinnedStart && index <= scrollTargetPinnedEnd);
@@ -1099,6 +1100,12 @@ export function calculateItemsInView(
                 scrollTargetPinnedStart,
                 stickyHeaderIndices: stickyHeaderIndicesArr,
             });
+        }
+        const refreshedPin = params.refreshScrollTargetPin?.();
+        if (refreshedPin) {
+            scrollTargetPinnedStart = refreshedPin.start;
+            scrollTargetPinnedEnd = refreshedPin.end;
+            hasScrollTargetPinnedRange = true;
         }
 
         // Container signals notify after the sync loop so each subscriber runs once per pass.
