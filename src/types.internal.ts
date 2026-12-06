@@ -349,6 +349,7 @@ export interface InternalState {
         nativeStartEdgeJump?: boolean;
         forceFullItemPositions?: boolean;
         refreshFixedSizes?: boolean;
+        refreshScrollTargetPin?: () => InternalState["scrollTargetPinnedRange"];
         mvcpAdjustmentSource?: ScrollAdjustmentSource;
         initialLayout?: boolean;
         scrollVelocity?: number;

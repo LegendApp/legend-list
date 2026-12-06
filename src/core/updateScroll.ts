@@ -81,6 +81,7 @@ export function updateScroll(
         markHasScrolled?: boolean;
         nativeGeometryChanged?: boolean;
         previousNativeScroll?: number;
+        refreshScrollTargetPin?: () => StateContext["state"]["scrollTargetPinnedRange"];
     },
 ) {
     const state = ctx.state;
@@ -234,11 +235,15 @@ export function updateScroll(
                 doMVCP: boolean;
                 drawDistanceMode?: DrawDistanceMode;
                 nativeStartEdgeJump?: boolean;
+                refreshScrollTargetPin?: () => StateContext["state"]["scrollTargetPinnedRange"];
                 scrollVelocity: number;
             } = {
                 doMVCP: scrollingTo !== undefined,
                 scrollVelocity,
             };
+            if (options?.refreshScrollTargetPin) {
+                calculateItemsParams.refreshScrollTargetPin = options.refreshScrollTargetPin;
+            }
             if (isLargeUserScrollJump) {
                 calculateItemsParams.drawDistanceMode = "visible-first";
                 const previousNativeScroll = options?.previousNativeScroll;
