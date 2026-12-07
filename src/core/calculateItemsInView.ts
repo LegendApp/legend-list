@@ -749,7 +749,8 @@ export function calculateItemsInView(
             doMVCP && !suppressInitialScrollSideEffects
                 ? prepareMVCP(ctx, didDataChange, mvcpAdjustmentSource, prepend?.isRetainedPrepend ? prepend.count : 0)
                 : undefined;
-        // Fixed sizes resolved in this pass move later rows the same way measurements do.
+        // Fixed sizes resolved in this pass move later rows the same way measurements do,
+        // while a row from the previous view is still on screen to hold in place.
         const checkFixedSizeMVCP =
             !checkMVCP &&
             !suppressInitialScrollSideEffects &&
@@ -758,10 +759,15 @@ export function calculateItemsInView(
             !params.refreshFixedSizes &&
             !state.pendingNativeMVCPAdjust &&
             state.props.getFixedItemSize &&
-            state.props.maintainVisibleContentPosition.size
+            state.props.maintainVisibleContentPosition.size &&
+            state.idsInView.some((id) => {
+                const index = state.indexByKey.get(id);
+                const top = getLayoutOffsetForStore(layout, index);
+                return top !== undefined && top < scrollBottom && top + getLayoutSizeForStore(layout, index)! > scroll;
+            })
                 ? prepareMVCP(ctx, false, "item-size")
                 : undefined;
-        const measuredCountBeforeMVCP = getActiveLayoutStore(ctx)?.getMeasuredCount();
+        const measuredCountBeforeMVCP = checkFixedSizeMVCP ? layout?.getMeasuredCount() : undefined;
 
         if (didDataChange) {
             syncLayoutStoreStructure(ctx);
@@ -880,7 +886,10 @@ export function calculateItemsInView(
         const scrollAdjustPendingBeforeMVCP = peek$(ctx, "scrollAdjustPending") ?? 0;
         const didRetargetScroll = didDataChange && reconcileActiveScrollTarget(ctx);
         const applyMVCP =
-            checkMVCP ?? (layout?.getMeasuredCount() !== measuredCountBeforeMVCP ? checkFixedSizeMVCP : undefined);
+            checkMVCP ??
+            (checkFixedSizeMVCP && layout?.getMeasuredCount() !== measuredCountBeforeMVCP
+                ? checkFixedSizeMVCP
+                : undefined);
         if (applyMVCP && !didRetargetScroll) {
             const prependedCount = state.props.getItemType ? (prepend?.count ?? 0) : 0;
             applyMVCP(
