@@ -251,16 +251,16 @@ describe("scrollToIndex", () => {
         );
 
         // Rows that add no size cannot fill the window, so these walk as far as the prefix walk on
-        // 19a4aafc: one callback per row, plus the 20-row leading sample when its rows stay unresolved.
+        // 19a4aafc, one callback per row. Rows the leading sample left unresolved are not asked again.
         it.each([
-            ["undefined", () => undefined, 20],
-            ["zero", () => 0, 0],
+            ["undefined", () => undefined],
+            ["zero", () => 0],
         ] as const)(
             "walks an end start whose rows add no size no further than the prefix (%s, estimate 0)",
-            (_name, size, sample) => {
+            (_name, size) => {
                 const result = startUp(20_000, 0, size, { index: 19_999, kind: "end" });
                 expect(result.offset).toBe(0);
-                expect(result.calls).toBeLessThanOrEqual(20_000 + sample);
+                expect(result.calls).toBeLessThanOrEqual(20_000);
             },
         );
 

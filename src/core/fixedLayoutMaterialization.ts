@@ -191,6 +191,8 @@ export function materializeStartSeekPrefix(
     return didChange;
 }
 
+export const FIXED_SIZE_SAMPLE_COUNT = 20;
+
 // Leading rows set an all-fixed array's estimate without scanning distant rows. Arrays keep the
 // sampled sizes so later passes do not ask for them again; callers publish the store.
 export function sampleFixedItemSizes(ctx: StateContext) {
@@ -199,7 +201,7 @@ export function sampleFixedItemSizes(ctx: StateContext) {
     const isFirstSample = store?.getMeasuredCount() === 0;
     let totalSize = 0;
     let areAllFixed = true;
-    const num = Math.min(20, getDataLength(state));
+    const num = Math.min(FIXED_SIZE_SAMPLE_COUNT, getDataLength(state));
     for (let i = 0; i < num; i++) {
         let fixedSize: number | undefined;
         if (store && i < store.length) {

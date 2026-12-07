@@ -3,7 +3,11 @@ import { calculateOffsetWithOffsetPosition } from "@/core/calculateOffsetWithOff
 import { clampScrollOffset, getScrollRangeEnd } from "@/core/clampScrollOffset";
 import { isEndOfContentTarget } from "@/core/endOfContentTarget";
 import { clearInitialScrollAnchor, finishInitialScroll } from "@/core/finishInitialScroll";
-import { materializeFixedLayoutStoreIndex, sampleFixedItemSizes } from "@/core/fixedLayoutMaterialization";
+import {
+    FIXED_SIZE_SAMPLE_COUNT,
+    materializeFixedLayoutStoreIndex,
+    sampleFixedItemSizes,
+} from "@/core/fixedLayoutMaterialization";
 import { getStartOffsetAdjustment } from "@/core/getStartOffsetAdjustment";
 import { getDataLength } from "@/core/IndexedData";
 import type { ActiveLayoutStore } from "@/core/LayoutStoreRuntime";
@@ -86,7 +90,10 @@ export function resolveInitialScrollOffset(
         const shouldSample = !dataSource && store.getMeasuredCount() === 0 && !peek$(ctx, "numContainers");
         if (shouldSample) sampleFixedItemSizes(ctx);
         if (materializeFixedLayoutStoreIndex(ctx, target) || shouldSample) syncLayoutStoreState(ctx);
-        if (!dataSource) return materializeInitialScrollWindow(ctx, initialScroll, store, target);
+        if (!dataSource) {
+            const sampled = shouldSample ? Math.min(FIXED_SIZE_SAMPLE_COUNT, length) : 0;
+            return materializeInitialScrollWindow(ctx, initialScroll, store, target, sampled);
+        }
     }
     return getInitialScrollTargetOffset(ctx, initialScroll);
 }
@@ -94,13 +101,15 @@ export function resolveInitialScrollOffset(
 // Resolve the rows the first render lays out around the destination: the viewport plus the largest
 // render buffer, 1.5 draw distances, on either side. The span grows outward from the destination row
 // until resolved geometry fills that window, so rows without size never stop it. Steps that add no
-// size double, and each resolves its unmeasured rows in order. Each pass keeps the span, moves the
-// window by the sizes it resolves before the target, and publishes the geometry once.
+// size double, and each resolves its unmeasured rows in order. Rows the sample already asked stay
+// unmeasured without being asked again. Each pass keeps the span, moves the window by the sizes it
+// resolves before the target, and publishes the geometry once.
 function materializeInitialScrollWindow(
     ctx: StateContext,
     initialScroll: ScrollIndexWithOffset & { kind?: "offset" | "index" | "end" },
     store: ActiveLayoutStore,
     target: number,
+    sampled: number,
 ) {
     const { scrollLength } = ctx.state;
     const buffer = getEffectiveDrawDistance(ctx) * 1.5;
@@ -116,7 +125,7 @@ function materializeInitialScrollWindow(
         let didChange = false;
         const resolve = (from: number, to: number) => {
             for (
-                let index = store.findFirstUnmeasuredIndex(from);
+                let index = store.findFirstUnmeasuredIndex(Math.max(from, sampled));
                 index !== undefined && index <= to;
                 index = store.findFirstUnmeasuredIndex(index + 1)
             ) {
