@@ -16,6 +16,8 @@ export interface RowSpanCacheInput {
 
 export class LayoutStoreRuntime {
     didFlushInitialEstimate = false;
+    // Every fixed-size row through `end` of `data` is already in the store.
+    fixedPrefix?: { data: unknown; end: number };
     pendingEstimateMeasurements = 0;
     positionListenerOffsets?: Map<string, number>;
     propEstimatedSize: number;
@@ -34,6 +36,7 @@ export class LayoutStoreRuntime {
         this.didFlushInitialEstimate = false;
         this.pendingEstimateMeasurements = 0;
         this.positionListenerOffsets = undefined;
+        this.fixedPrefix = undefined;
     }
 
     clearRowSpanCache() {

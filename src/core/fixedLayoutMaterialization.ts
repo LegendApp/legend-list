@@ -91,15 +91,19 @@ export function materializeFixedLayoutStoreRange(ctx: StateContext, startIndex: 
 
 // Array index navigation resolves the prefix; source navigation remains target-only.
 export function materializeFixedLayoutStorePrefix(ctx: StateContext, index: number | undefined) {
-    if (ctx.state.props.dataSource) return materializeFixedLayoutStoreIndex(ctx, index);
-    const store = ctx.state.layoutStoreRuntime?.store;
+    const { data, dataSource, getFixedItemSize } = ctx.state.props;
+    if (dataSource) return materializeFixedLayoutStoreIndex(ctx, index);
+    const runtime = ctx.state.layoutStoreRuntime;
     let didChange = false;
-    if (ctx.state.props.getFixedItemSize && store?.hasIndex(index)) {
-        let next = store.findFirstUnmeasuredIndex();
+    if (getFixedItemSize && runtime?.store.hasIndex(index)) {
+        const { fixedPrefix, store } = runtime;
+        const resolved = fixedPrefix?.data === data ? fixedPrefix.end : -1;
+        let next = store.findFirstUnmeasuredIndex(resolved + 1);
         while (next !== undefined && next <= index) {
             didChange = materializeFixedLayoutStoreRange(ctx, next, next) || didChange;
             next = store.findFirstUnmeasuredIndex(next + 1);
         }
+        if (index > resolved) runtime.fixedPrefix = { data, end: index };
     }
     return didChange;
 }
