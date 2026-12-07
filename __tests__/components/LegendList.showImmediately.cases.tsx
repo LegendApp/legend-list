@@ -110,6 +110,10 @@ export async function mountList(platform: "android" | "ios" | "web", overrides: 
         }, []);
         return <>{children}</>;
     }
+    // A shared scroll element only counts with the default scroll view, so stand in for that module.
+    if (overrides.scrollElement) {
+        mock.module("@/components/ListComponentScrollView", () => ({ ListComponentScrollView: Surface }));
+    }
     const list = (props: Props) => (
         <LegendList
             data={data}
@@ -150,7 +154,7 @@ export async function mountList(platform: "android" | "ios" | "web", overrides: 
                 ? { height: 250, width: size, x: 0, y: 0 }
                 : { height: size, width: 250, x: 0, y: 0 };
             act(() => {
-                if (platform === "web") {
+                if (platform === "web" && !overrides.scrollElement) {
                     expect(emitResize.current).toBeDefined();
                     emitResize.current?.({
                         borderBoxSize: [{ blockSize: layout.height, inlineSize: layout.width }],

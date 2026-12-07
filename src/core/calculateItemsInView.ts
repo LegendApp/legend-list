@@ -540,7 +540,8 @@ export function calculateItemsInView(
             scrollBottom = Math.max(scrollStart, scroll + scrollLength + overscrollBeforeContent);
             scrollTopBuffered = scrollStart - scrollBufferTop + projectedBufferAdjustment;
             scrollBottomBuffered = scrollBottom + scrollBufferBottom + projectedBufferAdjustment;
-            if (scrollTopBuffered < 0 && state.didFullDrawDistancePrewarm) {
+            // An external owner's negative offset is preceding content, not unused top buffer.
+            if (scrollTopBuffered < 0 && scrollStart >= 0 && state.didFullDrawDistancePrewarm) {
                 // After the first paint, prewarm rows below it so they are mounted before a fling.
                 scrollBottomBuffered = Math.max(
                     scrollBottomBuffered,
