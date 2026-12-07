@@ -5,6 +5,7 @@ import { getScrollRangeEnd } from "@/core/clampScrollOffset";
 import { createContainerItemMetadata, resolveContainerItemMetadata } from "@/core/containerItemMetadata";
 import { getDataSourcePrepend } from "@/core/DataSourceMutationCoordinator";
 import {
+    materializeFixedLayoutStorePrefix,
     materializeFixedLayoutStoreRange,
     materializeFixedLayoutStoreRangeAtOffsets,
     materializePrependedPredecessor,
@@ -37,6 +38,7 @@ import {
 import { resetLayoutCachesForDataChange } from "@/core/resetLayoutCachesForDataChange";
 import { scheduleContainerLayout, triggerMountedContainerLayouts } from "@/core/scheduleContainerLayout";
 import { reconcileActiveScrollTarget } from "@/core/scrollTo";
+import { shouldMaintainScrollAtEndOnDataChange } from "@/core/shouldMaintainScrollAtEndOnDataChange";
 import { syncMountedContainer } from "@/core/syncMountedContainer";
 import { getViewabilityStartOffset, hasViewabilityConsumers, updateViewableItems } from "@/core/viewability";
 import { batchedUpdates } from "@/platform/batchedUpdates";
@@ -822,6 +824,16 @@ export function calculateItemsInView(
             });
             if (didReconcileLayoutStoreDataChange) {
                 layout = getActiveLayoutStore(ctx);
+                // Reconciling keeps only keyed sizes. When maintain-at-end follows this change, its
+                // scrollToEnd would walk the fixed prefix again and grow content under the viewport,
+                // so walk it here, under this pass's MVCP.
+                if (
+                    state.didFinishInitialScroll &&
+                    shouldMaintainScrollAtEndOnDataChange(state) &&
+                    (peek$(ctx, "isFollowingEnd") || peek$(ctx, "isWithinMaintainScrollAtEndThreshold"))
+                ) {
+                    materializeFixedLayoutStorePrefix(ctx, layout!.length - 1);
+                }
                 layoutStoreMaterializedRange = materializeLayoutStoreOffsetRange(
                     ctx,
                     scrollTopBuffered,
