@@ -5,12 +5,13 @@ import { mountList } from "./LegendList.showImmediately.cases";
 
 // Lists sharing a scroll element have a negative offset while other content precedes them.
 // Run past first paint, because the draw distance widens after it.
-const mountShared = () =>
+const mountShared = (overrides: Parameters<typeof mountList>[1] = {}) =>
     mountList("web", {
         drawDistance: 100,
         renderScrollComponent: undefined,
         scrollElement: {} as HTMLElement,
         showImmediately: false,
+        ...overrides,
     });
 
 const runPastFirstPaint = (list: Awaited<ReturnType<typeof mountList>>) => {
@@ -55,6 +56,26 @@ it("mounts no more rows when preceding content pushes the list below the viewpor
         list.emitScroll(-1000);
         runPastFirstPaint(list);
         expect(list.rows()).toEqual(firstPaint);
+    } finally {
+        list.unmount();
+    }
+});
+
+it("commits its estimated height before the first layout, so content below it starts at its estimated offset", async () => {
+    // Without estimatedListSize the rows wait for the first layout.
+    const list = await mountShared({ estimatedListSize: undefined });
+    try {
+        list.mount();
+        const totalSize = list.state().totalSize;
+        const findSized = (node: unknown): boolean => {
+            if (!node || typeof node !== "object") return false;
+            if (Array.isArray(node)) return node.some(findSized);
+            const { props, children } = node as { props?: { style?: { height?: number } }; children?: unknown };
+            return props?.style?.height === totalSize || findSized(children);
+        };
+        expect(totalSize).toBeGreaterThan(0);
+        expect(findSized(list.tree())).toBe(true);
+        expect(list.rows()).toHaveLength(0);
     } finally {
         list.unmount();
     }

@@ -289,7 +289,9 @@ export const ListComponent = typedMemo(function ListComponent<ItemT>({
             {ListEmptyComponent && getComponent(ListEmptyComponent)}
             {shouldRenderAlignItemsAtEndSpacer && <AlignItemsAtEndSpacer horizontal={horizontal} />}
 
-            {(renderRows || extentFooter) && (
+            {/* On web, commit the estimated content size before the first layout, so content
+                below a shared scroll element is measured at its estimated offset. */}
+            {(Platform.OS === "web" ? !ListEmptyComponent : renderRows || extentFooter) && (
                 <Containers
                     contentRowGap={typeof rowGap === "number" ? Math.max(0, rowGap) : undefined}
                     footer={extentFooter}
