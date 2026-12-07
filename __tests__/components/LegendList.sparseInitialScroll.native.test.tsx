@@ -29,6 +29,7 @@ function makeRow(index: number, prefix = "row"): Row {
 
 function mountChat(start: { initialScrollAtEnd: true } | { initialScrollIndex: number }) {
     let rows = Array.from({ length: rowCount }, (_, index) => makeRow(index));
+    let inset = 0;
     let fixedCalls = 0;
     let ctx!: StateContext;
     let scrollProps: any;
@@ -65,6 +66,7 @@ function mountChat(start: { initialScrollAtEnd: true } | { initialScrollIndex: n
     const list = () => (
         <LegendList
             alignItemsAtEnd={"initialScrollAtEnd" in start}
+            contentInset={{ bottom: inset, left: 0, right: 0, top: 0 }}
             data={rows}
             estimatedItemSize={80}
             getFixedItemSize={getFixedItemSize}
@@ -146,7 +148,28 @@ function mountChat(start: { initialScrollAtEnd: true } | { initialScrollIndex: n
         get fixedCalls() {
             return fixedCalls;
         },
+        /** Prepends rows above the data, as an older page arrives, and returns how far visible rows moved. */
+        prepend(count: number) {
+            const before = screen();
+            rows = [...Array.from({ length: count }, (_, index) => makeRow(index, `old${rows.length}`)), ...rows];
+            act(() => mounted.rerender(list()));
+            settle();
+            let jump = 0;
+            for (const [key, top] of screen()) {
+                const previous = before.get(key);
+                if (previous !== undefined) jump = Math.max(jump, Math.abs(top - previous));
+            }
+            return jump;
+        },
         screen,
+        /** Opens or closes a keyboard: the inset changes and the native offset moves with it. */
+        setInset(bottom: number) {
+            nativeOffset = Math.max(0, nativeOffset + bottom - inset);
+            inset = bottom;
+            act(() => mounted.rerender(list()));
+            act(() => scrollProps.onScroll(event(nativeOffset)));
+            settle();
+        },
         settle,
         unmount() {
             act(() => mounted.unmount());
@@ -208,6 +231,38 @@ it("starts an array at an exact index without resolving its prefix, and scrolls 
         expect(list.screen().get("row-1000")).toBe(0);
         expect(list.fixedCalls).toBeLessThan(400);
         for (let step = 0; step < 40; step++) {
+            expect(list.userScroll(-150).jump).toBe(0);
+        }
+    } finally {
+        list.unmount();
+    }
+});
+
+it("keeps the end through a keyboard inset change and scrolls through unresolved rows above it in place", () => {
+    const list = mountChat({ initialScrollAtEnd: true });
+    try {
+        list.setInset(300);
+        expect(list.endGap()).toBe(-300);
+        for (let step = 0; step < 20; step++) {
+            expect(list.userScroll(-150).jump).toBe(0);
+        }
+        let moved = 1;
+        while (moved !== 0) moved = list.userScroll(150).moved;
+        list.setInset(0);
+        expect(list.endGap()).toBe(0);
+    } finally {
+        list.unmount();
+    }
+});
+
+it("keeps visible rows in place through a prepended older page and while scrolling up into it", () => {
+    const list = mountChat({ initialScrollIndex: 30 });
+    try {
+        for (let step = 0; step < 12; step++) {
+            expect(list.userScroll(-150).jump).toBe(0);
+        }
+        expect(list.prepend(40)).toBe(0);
+        for (let step = 0; step < 20; step++) {
             expect(list.userScroll(-150).jump).toBe(0);
         }
     } finally {

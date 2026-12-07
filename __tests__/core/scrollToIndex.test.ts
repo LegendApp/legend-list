@@ -204,6 +204,58 @@ describe("scrollToIndex", () => {
             ctx.state.scheduledWork.dispose();
         });
 
+        it.each([0, 0.1])("resolves an end start from its window with estimate %s", (estimatedItemSize) => {
+            let calls = 0;
+            const ctx = createMockContext(
+                {},
+                {
+                    props: {
+                        data: Array.from({ length: 2000 }, (_, index) => index),
+                        drawDistance: 50,
+                        estimatedItemSize,
+                        getFixedItemSize: (index: number) => {
+                            calls++;
+                            return index === 0 ? undefined : 100;
+                        },
+                    },
+                    scrollLength: 500,
+                },
+            );
+            const store = syncLayoutStoreStructure(ctx)!;
+            syncLayoutStoreState(ctx);
+            // A collapsed estimate must not pull every row into the window.
+            const offset = resolveInitialScrollOffset(ctx, { index: 1999, kind: "end" });
+            expect(calls).toBeLessThan(40);
+            expect(store.getTotalSize() - offset).toBe(500);
+            ctx.state.scheduledWork.dispose();
+        });
+
+        it("aligns a shifted initial index by the size of a target outside its window", () => {
+            const ctx = createMockContext(
+                {},
+                {
+                    props: {
+                        data: Array.from({ length: 300 }, (_, index) => index),
+                        drawDistance: 0,
+                        estimatedItemSize: 100,
+                        getFixedItemSize: (index: number) => (index === 150 ? 300 : 100),
+                    },
+                    scrollLength: 500,
+                },
+            );
+            const store = syncLayoutStoreStructure(ctx)!;
+            syncLayoutStoreState(ctx);
+            const offset = resolveInitialScrollOffset(ctx, {
+                index: 150,
+                kind: "index",
+                viewOffset: 1000,
+                viewPosition: 0.5,
+            });
+            expect(store.getSize(150)).toBe(300);
+            expect(offset).toBe(store.getOffset(150) - 1000 - (500 - 300) / 2);
+            ctx.state.scheduledWork.dispose();
+        });
+
         it("resolves only the required prefix and destination viewport in a million-item list", () => {
             const fixedSizeIndexes: number[] = [];
             const ctx = createMockContext(
