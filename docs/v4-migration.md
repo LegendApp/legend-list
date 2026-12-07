@@ -10,13 +10,36 @@ and index-keyed measurement retention. Source-mode wrappers opt into
 array pass on ordinary layout. Initial sampling, visible and buffered ranges, and
 pinned rows prepare fixed sizes; other rows share the list estimate.
 
-In array mode, `initialScrollIndex` and `scrollToIndex` resolve fixed sizes through
-the target so its prefix offset is exact when every preceding row supplies a fixed
-size or has been measured. This includes SectionList index navigation. First use
-requires `O(unresolved prefix)` size callback work; later resolutions skip measured
-spans and retry only unresolved rows. Rows whose callback returns `undefined` still
-need measurement and offset correction. Rows beyond the target remain lazy, apart
-from the destination viewport prepared by programmatic scrolling.
+In array mode, `initialScrollIndex` and `initialScrollAtEnd` resolve fixed sizes for up
+to 20 leading rows, the target, and the rows outward from the destination until
+resolved rows fill the viewport and the render buffer on either side. Startup callback
+work grows with the number of rows it takes to fill that window, at their fixed sizes
+or, for rows whose callback returns `undefined`, at the list estimate. With positive
+sizes and estimates it does not grow with the data length. Rows that add no size never
+fill the window, so a list dominated by zero-height rows, or by rows without a fixed
+size under an estimate of 0 or near 0, can resolve every row, as the full prefix walk
+did. As in source mode, every other row counts at the list estimate until it is
+prepared or measured. Absolute offsets, `contentLength`, the scroll indicator,
+`getState()` positions and the offsets reported to `onScroll` therefore depend on
+unresolved rows before and after the target, and change as those rows resolve. The
+target is placed against the resolved rows around it: alignment is exact when its own
+size is fixed and the requested position is reachable, while a target that needs
+measurement, or one shifted or clamped beyond the content, settles as rows are
+measured. With `maintainVisibleContentPosition` enabled, fixed sizes that resolve during a
+scroll keep visible content in place while a row rendered before that scroll, including a
+partly visible row or one within `drawDistance`, is on screen to anchor. A jump that lands
+on no previously rendered row has nothing to hold, so its offset is not corrected for the
+fixed sizes it resolves. This anchoring covers fixed sizes only: rows measured after they
+render still correct the position as before, and visible content can move while the
+anchor holds.
+
+Imperative `scrollToIndex` resolves fixed sizes through the target so its prefix
+offset is exact when every preceding row supplies a fixed size or has been measured.
+This includes SectionList index navigation. First use requires `O(unresolved prefix)`
+size callback work; later resolutions skip measured spans and retry only unresolved
+rows. Rows whose callback returns `undefined` still need measurement and offset
+correction. Rows beyond the target remain lazy, apart from the destination viewport
+prepared by programmatic scrolling.
 
 Source mode keeps index navigation target-only and never walks the prefix. Unloaded
 items are not passed to fixed-size or item-type callbacks. Distant source offsets
