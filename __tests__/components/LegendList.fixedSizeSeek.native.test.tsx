@@ -1,6 +1,7 @@
 import { expect, it } from "bun:test";
 import "../setup";
 
+import { syncLayoutStoreState } from "@/core/layoutStoreLifecycle";
 import { seekPastFixedRow } from "./LegendList.fixedSizeSeek.cases";
 import { mountList } from "./LegendList.showImmediately.cases";
 
@@ -28,3 +29,93 @@ it("aligns a shifted initial index by its fixed size when the target is outside 
         list.unmount();
     }
 });
+
+it("holds the only previous row still on screen after a partly overlapping seek", async () => {
+    const list = await mountList("ios", {
+        data: Array.from({ length: 200 }, (_, index) => String(index)),
+        drawDistance: 350,
+        estimatedItemSize: 100,
+        estimatedListSize: { height: 400, width: 250 },
+        getFixedItemSize: (item: string) => (item === "51" ? 200 : 100),
+        maintainVisibleContentPosition: true,
+        showImmediately: false,
+    });
+    try {
+        list.mount();
+        list.layout(400);
+        list.measureRows(() => 100);
+        for (let frame = 0; frame < 8; frame++) list.tick();
+        const state = list.state();
+        const store = state.layoutStoreRuntime!.store;
+        store.setMeasuredSize(51, 100);
+        syncLayoutStoreState(list.context());
+        list.emitScroll(5000);
+        for (let frame = 0; frame < 4; frame++) list.tick();
+        expect(state.idsInView).toEqual(["50", "51", "52", "53"]);
+        // Rows 51 and 53 become unresolved, so this pass resolves row 51 above the one survivor, row 53.
+        for (const index of [51, 53]) {
+            store.clearKnownSize(index);
+            state.sizesKnown.delete(String(index));
+            state.sizes.delete(String(index));
+        }
+        const before = store.getOffset(53) - 5350;
+        list.emitScroll(5350);
+        expect(store.getSize(51)).toBe(200);
+        expect(store.getOffset(53) - state.scroll).toBe(before);
+    } finally {
+        list.unmount();
+    }
+});
+
+it("keeps a distant initial index shift sparse through the first native commit", async () => {
+    let calls = 0;
+    const list = await mountList("ios", {
+        data: Array.from({ length: 20000 }, (_, index) => String(index)),
+        drawDistance: 0,
+        estimatedItemSize: 100,
+        estimatedListSize: { height: 500, width: 250 },
+        getFixedItemSize: () => {
+            calls++;
+            return 100;
+        },
+        initialScrollIndex: { index: 10000, viewOffset: 500000 },
+    });
+    try {
+        list.mount();
+        expect(list.offset()).toBe(500000);
+        expect(calls).toBeLessThan(100);
+    } finally {
+        list.unmount();
+    }
+});
+
+it.each([
+    ["undefined", () => undefined],
+    ["zero", () => 0],
+] as const)(
+    "keeps an end start with rows that add no size bounded through layout (%s fixed sizes)",
+    async (_name, size) => {
+        let calls = 0;
+        const list = await mountList("ios", {
+            data: Array.from({ length: 20000 }, (_, index) => String(index)),
+            drawDistance: 0,
+            estimatedItemSize: 0,
+            estimatedListSize: { height: 500, width: 250 },
+            getFixedItemSize: () => {
+                calls++;
+                return size();
+            },
+            initialScrollAtEnd: true,
+        });
+        try {
+            list.mount();
+            list.layout(500);
+            for (let frame = 0; frame < 8; frame++) list.tick();
+            list.measureRows(() => 50);
+            for (let frame = 0; frame < 8; frame++) list.tick();
+            expect(calls).toBeLessThan(1000);
+        } finally {
+            list.unmount();
+        }
+    },
+);

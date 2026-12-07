@@ -16,6 +16,7 @@ import type { ScrollIndexWithOffset, ScrollIndexWithOffsetAndContentOffset } fro
 import { clampScrollIndex } from "@/utils/clampScrollIndex";
 import { getEffectiveDrawDistance } from "@/utils/getEffectiveDrawDistance";
 import { getItemSizeAtIndex } from "@/utils/getItemSize";
+import { getLayoutStorePropEstimatedSize } from "@/utils/layoutMeasurement";
 import { resetInitialRenderState } from "@/utils/setInitialRenderState";
 
 type InternalInitialScrollTarget = NonNullable<StateContext["state"]["initialScroll"]>;
@@ -89,30 +90,50 @@ export function resolveInitialScrollOffset(
     return getInitialScrollTargetOffset(ctx, initialScroll);
 }
 
-// Resolve the rows the first render lays out, growing out from the target so the work stays
-// within the rows it covers whatever the estimate. The render buffer on either side is at most
-// 1.5 draw distances.
+// Resolve the rows the first render lays out around the destination. Each pass grows from the
+// destination row, moves its bounds with every size it resolves before the target, and publishes
+// the geometry once. Rows that add no size cannot move a bound, so a pass takes at most a window of
+// them. The render buffer on either side is at most 1.5 draw distances.
 function materializeInitialScrollWindow(
     ctx: StateContext,
     initialScroll: ScrollIndexWithOffset & { kind?: "offset" | "index" | "end" },
     store: ActiveLayoutStore,
     target: number,
 ) {
+    const { scrollLength } = ctx.state;
     const buffer = getEffectiveDrawDistance(ctx) * 1.5;
-    let first = target;
-    let last = target;
+    const estimate = getLayoutStorePropEstimatedSize(ctx);
+    const maxEmptyRows = Math.ceil((scrollLength + buffer * 2) / (estimate > 0 ? estimate : 100)) + 1;
     for (;;) {
         const offset = getInitialScrollTargetOffset(ctx, initialScroll);
         const start = offset - getStartOffsetAdjustment(ctx) - buffer;
-        const end = start + ctx.state.scrollLength + buffer * 2;
-        const index =
-            first > 0 && store.getOffset(first) >= start
-                ? --first
-                : last < store.length - 1 && store.getOffset(last) + store.getSize(last) <= end
-                  ? ++last
-                  : undefined;
-        if (index === undefined) return offset;
-        if (materializeFixedLayoutStoreIndex(ctx, index)) syncLayoutStoreState(ctx);
+        const end = start + scrollLength + buffer * 2;
+        let first =
+            initialScroll.kind === "end"
+                ? target
+                : (store.findIndexRangeAtOffsets(start + buffer, start + buffer)?.start ?? target);
+        let last = first;
+        let shift = 0;
+        let emptyRows = 0;
+        let didChange = false;
+        const resolve = (index: number) => {
+            if (store.findFirstUnmeasuredIndex(index) !== index) return;
+            const size = store.getSize(index);
+            if (materializeFixedLayoutStoreIndex(ctx, index)) {
+                didChange = true;
+                if (initialScroll.kind === "end" || index < target) shift += store.getSize(index) - size;
+            }
+            if (store.getSize(index) === 0) emptyRows++;
+        };
+        resolve(first);
+        while (emptyRows < maxEmptyRows) {
+            if (first > 0 && store.getOffset(first) >= start + shift) resolve(--first);
+            else if (last < store.length - 1 && store.getOffset(last) + store.getSize(last) <= end + shift) {
+                resolve(++last);
+            } else break;
+        }
+        if (!didChange) return offset;
+        syncLayoutStoreState(ctx);
     }
 }
 
