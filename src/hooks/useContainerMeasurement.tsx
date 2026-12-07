@@ -91,7 +91,9 @@ export function processContainerLayout({ containerId, ctx, rectangle, ref, state
             if (state.itemKey === currentItemKey) {
                 const element = ref.current as unknown as HTMLElement | null;
                 if (element) {
-                    layout = measureContainerLayoutSize(element);
+                    const measured = measureContainerLayoutSize(element);
+                    if (!measured) return;
+                    layout = measured;
                 }
                 applyLayout();
             }

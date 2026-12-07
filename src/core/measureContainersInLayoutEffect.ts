@@ -22,6 +22,7 @@ export function measureContainersInLayoutEffect(
         if (itemKey !== undefined && element && isContainerItemCurrent(ctx, containerId, itemKey)) {
             const generation = ctx.state.containerItemGenerations[containerId] ?? 0;
             const size = measureContainerLayoutSize(element);
+            if (!size) continue;
             // ResizeObserver uses this same border-box baseline to recognize the
             // subsequent observer delivery as confirmation rather than a new change.
             setContainerLayoutBaseline(element, size);
