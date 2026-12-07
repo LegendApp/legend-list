@@ -1,11 +1,18 @@
 import { calculateItemsInView } from "@/core/calculateItemsInView";
 import { checkResetContainers } from "@/core/checkResetContainers";
+import * as doScrollToModule from "@/core/doScrollTo";
 import { getIndexedData } from "@/core/IndexedData";
-import { reconcileLayoutStoreDataChange, syncLayoutStoreStructure } from "@/core/layoutStoreLifecycle";
+import {
+    maybeFlushInitialLayoutStoreEstimate,
+    reconcileLayoutStoreDataChange,
+    syncLayoutStoreStructure,
+} from "@/core/layoutStoreLifecycle";
 import { RowLayoutStore } from "@/core/RowLayoutStore";
+import { scrollToEnd as followEnd } from "@/core/scrollToEnd";
 import { updateItemSizes } from "@/core/updateItemSizes";
 import { Platform } from "@/platform/Platform";
 import { peek$, type StateContext, set$ } from "@/state/state";
+import { normalizeMaintainScrollAtEnd } from "@/utils/normalizeMaintainScrollAtEnd";
 import { normalizeMaintainVisibleContentPosition } from "@/utils/normalizeMaintainVisibleContentPosition";
 import * as requestAdjustModule from "@/utils/requestAdjust";
 import { describe, expect, it, mock, spyOn } from "bun:test";
@@ -267,6 +274,108 @@ describe("dataChanged prefix reconciliation", () => {
 
             expect(runDataChange(ctx)).toBe(210);
         });
+    });
+
+    describe("appending while following the end", () => {
+        // A chat window: fixed photo rows and unmeasured text rows above measured rows on screen.
+        function createChatContext(following: boolean) {
+            const data: TestItem[] = Array.from({ length: 50 }, (_, index) =>
+                (index < 40 && index % 2 === 0) || index === 45 ? { fixed: 200, id: `${index}` } : { id: `${index}` },
+            );
+            const ctx = createDataChangeContext(data, { estimatedItemSize: 100, fixedSizes: true });
+            const store = ctx.state.layoutStoreRuntime!.store;
+            for (let index = 40; index < 50; index++) {
+                ctx.state.idCache[index] = `${index}`;
+                ctx.state.indexByKey.set(`${index}`, index);
+                if (index !== 45) {
+                    ctx.state.sizesKnown.set(`${index}`, 60);
+                    store.setMeasuredSize(index, 60);
+                }
+            }
+            ctx.state.startNoBuffer = 40;
+            ctx.state.endNoBuffer = 49;
+            ctx.state.props.maintainScrollAtEnd = normalizeMaintainScrollAtEnd(true);
+            ctx.state.props.maintainVisibleContentPosition = normalizeMaintainVisibleContentPosition(true);
+            ctx.state.didFinishInitialScroll = true;
+            set$(ctx, "isFollowingEnd", following);
+            return { ctx, data, store };
+        }
+
+        function append(ctx: StateContext, data: TestItem[]) {
+            ctx.state.previousData = data;
+            ctx.state.props.data = [...data, { id: "50" }];
+            calculateItemsInView(ctx, { dataChanged: true, doMVCP: true });
+        }
+
+        it("moves no rows above the viewport", () => {
+            const { ctx, data, store } = createChatContext(true);
+            const doScrollTo = spyOn(doScrollToModule, "doScrollTo").mockImplementation(() => {});
+            try {
+                followEnd(ctx);
+                ctx.state.scrollingTo = undefined;
+                expect(maybeFlushInitialLayoutStoreEstimate(ctx)).toBe(true);
+                // 20 fixed rows and 20 rows at the measured estimate.
+                expect(store.getOffset(40)).toBe(5200);
+
+                append(ctx, data);
+                expect(store.getOffset(40)).toBe(5200);
+                expect(maybeFlushInitialLayoutStoreEstimate(ctx)).toBe(false);
+
+                const totalSize = ctx.state.totalSize;
+                followEnd(ctx);
+                expect(ctx.state.totalSize).toBe(totalSize);
+            } finally {
+                doScrollTo.mockRestore();
+                ctx.state.scheduledWork.dispose();
+            }
+        });
+
+        it("leaves the follow nothing to grow on the first append", () => {
+            const { ctx, data } = createChatContext(true);
+            const doScrollTo = spyOn(doScrollToModule, "doScrollTo").mockImplementation(() => {});
+            try {
+                append(ctx, data);
+                const totalSize = ctx.state.totalSize;
+                followEnd(ctx);
+                expect(ctx.state.totalSize).toBe(totalSize);
+            } finally {
+                doScrollTo.mockRestore();
+                ctx.state.scheduledWork.dispose();
+            }
+        });
+
+        for (const change of [
+            "an append while scrolled away",
+            "an append before the initial scroll finishes",
+            "an edit that append mode won't follow",
+        ] as const) {
+            it(`leaves the fixed prefix unresolved after ${change}`, () => {
+                const isEdit = change === "an edit that append mode won't follow";
+                const { ctx, data } = createChatContext(change !== "an append while scrolled away");
+                const doScrollTo = spyOn(doScrollToModule, "doScrollTo").mockImplementation(() => {});
+                try {
+                    followEnd(ctx);
+                    ctx.state.scrollingTo = undefined;
+                    const getFixedItemSize = mock((item: TestItem) => item.fixed);
+                    ctx.state.props.getFixedItemSize = getFixedItemSize;
+                    ctx.state.didFinishInitialScroll = change !== "an append before the initial scroll finishes";
+
+                    if (isEdit) {
+                        // The mock props normalize the raw option.
+                        Object.assign(ctx.state.props, { maintainScrollAtEnd: { on: { dataAppend: true } } });
+                        ctx.state.previousData = data;
+                        ctx.state.props.data = [...data.slice(0, -1), { id: "49" }];
+                        calculateItemsInView(ctx, { dataChanged: true, doMVCP: true });
+                    } else {
+                        append(ctx, data);
+                    }
+                    expect(getFixedItemSize.mock.calls.length).toBeLessThan(20);
+                } finally {
+                    doScrollTo.mockRestore();
+                    ctx.state.scheduledWork.dispose();
+                }
+            });
+        }
     });
 
     describe("current keyed data-change behavior", () => {

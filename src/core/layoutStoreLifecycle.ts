@@ -299,6 +299,7 @@ export function reconcileLayoutStoreDataChange(
 
     if (store) {
         const previousIdCache = options?.previousIdCache ?? getSparseIdCacheSnapshot(state);
+        const didFlushInitialEstimate = state.layoutStoreRuntime!.didFlushInitialEstimate;
         state.indexByKey.clear();
         state.idCache.length = 0;
         resetLayoutStoreRuntimeState(state);
@@ -311,7 +312,11 @@ export function reconcileLayoutStoreDataChange(
 
         didReconcile = !seed.hasDuplicateKey;
         if (didReconcile) {
-            store.replaceKnownSizeEntries(seed.sizeEntries, seed.estimatedSize);
+            // A flushed estimate already reflects the rows the data kept. Re-seeding it would resize
+            // every unresolved row, and the next measurement would flush it back.
+            const keepsEstimate = didFlushInitialEstimate && seed.sizeEntries.length > 0;
+            state.layoutStoreRuntime!.didFlushInitialEstimate = keepsEstimate;
+            store.replaceKnownSizeEntries(seed.sizeEntries, keepsEstimate ? undefined : seed.estimatedSize);
         }
     }
 
