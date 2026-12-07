@@ -74,7 +74,7 @@ export function resolveInitialScrollOffset(
         return (initialScroll as ScrollIndexWithOffsetAndContentOffset).contentOffset ?? 0;
     }
 
-    if (materializeFixedLayoutStorePrefix(ctx, initialScroll.index)) {
+    if (materializeFixedLayoutStorePrefix(ctx, initialScroll.index, true)) {
         syncLayoutStoreState(ctx);
     }
     if (initialScroll.kind === "end") return getScrollRangeEnd(ctx);

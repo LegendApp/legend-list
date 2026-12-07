@@ -33,7 +33,7 @@ export function scrollToIndex(
     const dataLength = getDataLength(state);
     index = clampScrollIndex(index, dataLength);
     const itemSize = getItemSizeAtIndex(ctx, index);
-    if (materializeFixedLayoutStorePrefix(ctx, index)) {
+    if (materializeFixedLayoutStorePrefix(ctx, index, isInitialScroll)) {
         syncLayoutStoreState(ctx);
     }
 

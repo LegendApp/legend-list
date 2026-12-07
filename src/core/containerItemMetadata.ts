@@ -72,6 +72,7 @@ export function invalidateFixedItemSizes(state: InternalState) {
         state.sizesKnown.delete(key);
     }
     state.fixedItemSizeKeys?.clear();
+    if (state.layoutStoreRuntime) state.layoutStoreRuntime.fixedPrefix = undefined;
     const { getFixedItemSize, getItemType } = state.props;
     if (getFixedItemSize) {
         const data = getIndexedData(state);

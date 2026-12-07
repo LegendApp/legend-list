@@ -106,3 +106,50 @@ it("resolves an array end-start prefix once per row while landing at the exact e
         if (!interpolate) Reflect.deleteProperty(animatedValue, "interpolate");
     }
 });
+
+for (const change of ["extraData", "getFixedItemSize", "getItemType"]) {
+    it(`re-resolves an unsized prefix row after ${change} changes before first layout`, () => {
+        const clock = installFakeClock();
+        let ctx!: StateContext;
+        let scrollProps: any;
+        let isFixed = false;
+        const rows = Array.from({ length: 101 }, (_, index) => ({ id: String(index) }));
+        const fixedA = (_item: unknown, index: number) => (index === 30 && isFixed ? 300 : undefined);
+        const fixedB = (_item: unknown, index: number) => fixedA(_item, index);
+        const typeA = () => "row";
+        const typeB = () => "row";
+        function Scroll(props: any) {
+            ctx = useStateContext();
+            scrollProps = props;
+            return props.children;
+        }
+        const list = (changed: boolean) => (
+            <LegendList
+                data={rows}
+                estimatedItemSize={100}
+                extraData={change === "extraData" && changed}
+                getFixedItemSize={change === "getFixedItemSize" && changed ? fixedB : fixedA}
+                getItemType={change === "getItemType" && changed ? typeB : typeA}
+                initialScrollIndex={60}
+                keyExtractor={(item) => item.id}
+                recycleItems={false}
+                renderItem={() => null}
+                renderScrollComponent={(props) => <Scroll {...props} />}
+            />
+        );
+        let mounted: ReturnType<typeof render> | undefined;
+        try {
+            mounted = render(list(false));
+            expect(ctx.state.scrollLength).toBe(0);
+            isFixed = true;
+            mounted.rerender(list(true));
+            act(() => scrollProps.onLayout({ nativeEvent: { layout: { height: 500, width: 320, x: 0, y: 0 } } }));
+            act(() => clock.advance(16));
+            expect(ctx.state.scrollLength).toBe(500);
+            expect(ctx.state.layoutStoreRuntime!.store.getOffset(60)).toBe(6200);
+        } finally {
+            act(() => mounted?.unmount());
+            clock.restore();
+        }
+    });
+}
