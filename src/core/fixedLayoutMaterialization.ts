@@ -2,7 +2,6 @@ import { EDGE_POSITION_EPSILON } from "@/constants";
 import { getContentInsetTop } from "@/core/clampScrollOffset";
 import { getDataItem, getDataLength } from "@/core/IndexedData";
 import type { ActiveLayoutStore } from "@/core/LayoutStoreRuntime";
-import { syncLayoutStoreState } from "@/core/layoutStoreLifecycle";
 import { getObservedScrollOffset } from "@/core/observedScroll";
 import { PrefixLayoutStore } from "@/core/PrefixLayoutStore";
 import {
@@ -192,23 +191,28 @@ export function materializeStartSeekPrefix(
     return didChange;
 }
 
-// Leading rows set an all-fixed array's estimate without scanning distant rows.
+// Leading rows set an all-fixed array's estimate without scanning distant rows. Arrays keep the
+// sampled sizes so later passes do not ask for them again; callers publish the store.
 export function sampleFixedItemSizes(ctx: StateContext) {
     const state = ctx.state;
+    const store = !state.props.dataSource ? state.layoutStoreRuntime?.store : undefined;
+    const isFirstSample = store?.getMeasuredCount() === 0;
     let totalSize = 0;
     let areAllFixed = true;
     const num = Math.min(20, getDataLength(state));
     for (let i = 0; i < num; i++) {
-        const item = getDataItem(state, i);
-        const fixedSize = item !== undefined ? getFixedItemLayoutSize(ctx, i, item) : undefined;
+        let fixedSize: number | undefined;
+        if (store && i < store.length) {
+            if (store.findFirstUnmeasuredIndex(i) === i) materializeFixedLayoutStoreIndex(ctx, i);
+            if (store.findFirstUnmeasuredIndex(i) !== i) fixedSize = store.getSize(i);
+        } else {
+            const item = getDataItem(state, i);
+            fixedSize = item !== undefined ? getFixedItemLayoutSize(ctx, i, item) : undefined;
+        }
         areAllFixed &&= fixedSize !== undefined;
         totalSize += fixedSize ?? state.props.estimatedItemSize! + ctx.scrollAxisGap;
     }
     const averageItemSize = totalSize / num;
-    const store = !state.props.dataSource ? state.layoutStoreRuntime?.store : undefined;
-    if (areAllFixed && store?.getMeasuredCount() === 0 && averageItemSize > 0) {
-        store.setEstimatedSize(averageItemSize);
-        syncLayoutStoreState(ctx);
-    }
+    if (areAllFixed && isFirstSample && averageItemSize > 0) store!.setEstimatedSize(averageItemSize);
     return averageItemSize;
 }

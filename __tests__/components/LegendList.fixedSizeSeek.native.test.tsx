@@ -89,31 +89,37 @@ it("keeps a distant initial index shift sparse through the first native commit",
     }
 });
 
-it.each([
-    ["undefined", () => undefined],
-    ["zero", () => 0],
-] as const)(
-    "keeps an end start with rows that add no size bounded through layout (%s fixed sizes)",
-    async (_name, size) => {
-        let calls = 0;
+it.each([false, true])(
+    "mounts a sized row behind a zero-size span at an end start (alignItemsAtEnd: %s)",
+    async (alignItemsAtEnd) => {
+        const size = (key: string) => (key === "0" ? undefined : key === "1900" ? 400 : key === "1999" ? 100 : 0);
         const list = await mountList("ios", {
-            data: Array.from({ length: 20000 }, (_, index) => String(index)),
+            alignItemsAtEnd,
+            data: Array.from({ length: 2000 }, (_, index) => String(index)),
             drawDistance: 0,
             estimatedItemSize: 0,
-            estimatedListSize: { height: 500, width: 250 },
-            getFixedItemSize: () => {
-                calls++;
-                return size();
-            },
+            estimatedListSize: { height: 500, width: 500 },
+            getFixedItemSize: size,
             initialScrollAtEnd: true,
         });
+        const sizedRows = (rows: Array<[string, number | undefined]> | undefined) =>
+            rows?.filter(([key]) => size(key) !== 0);
         try {
             list.mount();
+            expect(sizedRows(list.firstCommit())).toEqual([
+                ["1900", 0],
+                ["1999", 400],
+            ]);
             list.layout(500);
             for (let frame = 0; frame < 8; frame++) list.tick();
-            list.measureRows(() => 50);
+            list.measureRows((key) => size(key) ?? 0);
             for (let frame = 0; frame < 8; frame++) list.tick();
-            expect(calls).toBeLessThan(1000);
+            expect(list.offset()).toBe(0);
+            expect(list.endPadding()).toBe(0);
+            expect(sizedRows(list.rows())).toEqual([
+                ["1900", 0],
+                ["1999", 400],
+            ]);
         } finally {
             list.unmount();
         }

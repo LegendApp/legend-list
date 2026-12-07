@@ -3,6 +3,7 @@ import { IsNewArchitecture } from "@/constants-platform";
 import { calculateItemsInView } from "@/core/calculateItemsInView";
 import { sampleFixedItemSizes } from "@/core/fixedLayoutMaterialization";
 import { getDataLength } from "@/core/IndexedData";
+import { syncLayoutStoreState } from "@/core/layoutStoreLifecycle";
 import { peek$, type StateContext, set$ } from "@/state/state";
 import { getInitialContainerPoolSize } from "@/utils/containerPool";
 import { getEffectiveDrawDistance, isSparePoolPending } from "@/utils/getEffectiveDrawDistance";
@@ -23,6 +24,7 @@ export function doInitialAllocateContainers(ctx: StateContext): boolean | undefi
         let averageItemSize: number;
         if (getFixedItemSize) {
             averageItemSize = sampleFixedItemSizes(ctx);
+            if (!state.props.dataSource) syncLayoutStoreState(ctx);
         } else {
             averageItemSize = estimatedItemSize! + ctx.scrollAxisGap;
         }

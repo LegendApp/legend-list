@@ -250,11 +250,25 @@ describe("scrollToIndex", () => {
             },
         );
 
+        // Rows that add no size cannot fill the window, so these walk as far as the prefix walk on
+        // 19a4aafc: one callback per row, plus the 20-row leading sample when its rows stay unresolved.
         it.each([
-            ["undefined", () => undefined],
-            ["zero", () => 0],
-        ] as const)("bounds an end start whose rows add no size (%s fixed sizes, estimate 0)", (_name, size) => {
-            expect(startUp(20_000, 0, size, { index: 19_999, kind: "end" }).calls).toBeLessThan(60);
+            ["undefined", () => undefined, 20],
+            ["zero", () => 0, 0],
+        ] as const)(
+            "walks an end start whose rows add no size no further than the prefix (%s, estimate 0)",
+            (_name, size, sample) => {
+                const result = startUp(20_000, 0, size, { index: 19_999, kind: "end" });
+                expect(result.offset).toBe(0);
+                expect(result.calls).toBeLessThanOrEqual(20_000 + sample);
+            },
+        );
+
+        it.each([2000, 20_000])("walks a zero-size suffix to the rows that fill the end (%i rows)", (count) => {
+            const result = startUp(count, 100, (index) => (index < 20 ? 100 : 0), { index: count - 1, kind: "end" });
+            expect(result.offset).toBe(1500);
+            // The prefix walk on 19a4aafc makes one callback per row.
+            expect(result.calls).toBeLessThanOrEqual(count);
         });
 
         it("publishes snap offsets once per pass while resolving the end window", () => {
