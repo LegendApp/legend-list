@@ -1,3 +1,7 @@
+## 3.9.4
+
+- Perf: On web, lists sharing a scroll element or the window no longer mount extra rows when other content, including another list, sits above them.
+
 ## 3.9.3
 
 - Perf: With `showImmediately` enabled and the list layout already known, visible rows mount in the same commit that removes the empty loader when data first arrives or refills the list.
