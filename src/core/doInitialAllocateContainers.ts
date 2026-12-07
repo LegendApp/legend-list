@@ -1,12 +1,11 @@
 import { POSITION_OUT_OF_VIEW } from "@/constants";
 import { IsNewArchitecture } from "@/constants-platform";
 import { calculateItemsInView } from "@/core/calculateItemsInView";
-import { getDataItem, getDataLength } from "@/core/IndexedData";
-import { getActiveLayoutStore, syncLayoutStoreState } from "@/core/layoutStoreLifecycle";
+import { sampleFixedItemSizes } from "@/core/fixedLayoutMaterialization";
+import { getDataLength } from "@/core/IndexedData";
 import { peek$, type StateContext, set$ } from "@/state/state";
 import { getInitialContainerPoolSize } from "@/utils/containerPool";
 import { getEffectiveDrawDistance, isSparePoolPending } from "@/utils/getEffectiveDrawDistance";
-import { getFixedItemLayoutSize } from "@/utils/getItemSize";
 
 export function doInitialAllocateContainers(ctx: StateContext): boolean | undefined {
     // Allocate containers
@@ -23,22 +22,7 @@ export function doInitialAllocateContainers(ctx: StateContext): boolean | undefi
     if (scrollLength > 0 && dataLength > 0 && !hasContainers) {
         let averageItemSize: number;
         if (getFixedItemSize) {
-            let totalSize = 0;
-            let areAllFixed = true;
-            const num = Math.min(20, dataLength);
-            for (let i = 0; i < num; i++) {
-                const item = getDataItem(state, i);
-                const fixedSize = item !== undefined ? getFixedItemLayoutSize(ctx, i, item) : undefined;
-                areAllFixed &&= fixedSize !== undefined;
-                totalSize += fixedSize ?? estimatedItemSize! + ctx.scrollAxisGap;
-            }
-            averageItemSize = totalSize / num;
-            const store = !state.props.dataSource ? getActiveLayoutStore(ctx) : undefined;
-            // Reuse the allocation sample for array estimates without scanning distant rows.
-            if (areAllFixed && store?.getMeasuredCount() === 0 && averageItemSize > 0) {
-                store.setEstimatedSize(averageItemSize);
-                syncLayoutStoreState(ctx);
-            }
+            averageItemSize = sampleFixedItemSizes(ctx);
         } else {
             averageItemSize = estimatedItemSize! + ctx.scrollAxisGap;
         }

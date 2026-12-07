@@ -749,6 +749,19 @@ export function calculateItemsInView(
             doMVCP && !suppressInitialScrollSideEffects
                 ? prepareMVCP(ctx, didDataChange, mvcpAdjustmentSource, prepend?.isRetainedPrepend ? prepend.count : 0)
                 : undefined;
+        // Fixed sizes resolved in this pass move later rows the same way measurements do.
+        const checkFixedSizeMVCP =
+            !checkMVCP &&
+            !suppressInitialScrollSideEffects &&
+            !hasEstimatedInitialLayout &&
+            !didDataChange &&
+            !params.refreshFixedSizes &&
+            !state.pendingNativeMVCPAdjust &&
+            state.props.getFixedItemSize &&
+            state.props.maintainVisibleContentPosition.size
+                ? prepareMVCP(ctx, false, "item-size")
+                : undefined;
+        const measuredCountBeforeMVCP = getActiveLayoutStore(ctx)?.getMeasuredCount();
 
         if (didDataChange) {
             syncLayoutStoreStructure(ctx);
@@ -866,10 +879,14 @@ export function calculateItemsInView(
         const scrollBeforeMVCP = state.scroll;
         const scrollAdjustPendingBeforeMVCP = peek$(ctx, "scrollAdjustPending") ?? 0;
         const didRetargetScroll = didDataChange && reconcileActiveScrollTarget(ctx);
-        if (checkMVCP && !didRetargetScroll) {
+        const applyMVCP =
+            checkMVCP ?? (layout?.getMeasuredCount() !== measuredCountBeforeMVCP ? checkFixedSizeMVCP : undefined);
+        if (applyMVCP && !didRetargetScroll) {
             const prependedCount = state.props.getItemType ? (prepend?.count ?? 0) : 0;
-            checkMVCP(
-                didDataChange && !state.scrollingTo && (state.props.getFixedItemSize || prependedCount > 0)
+            applyMVCP(
+                (didDataChange || !checkMVCP) &&
+                    !state.scrollingTo &&
+                    (state.props.getFixedItemSize || prependedCount > 0)
                     ? (readAdjustment, anchorIndex) => {
                           if (
                               prependedCount > 0 &&
@@ -914,7 +931,7 @@ export function calculateItemsInView(
             );
         }
         const didMVCPAdjustScroll =
-            !!checkMVCP &&
+            !!applyMVCP &&
             (state.scroll !== scrollBeforeMVCP ||
                 (peek$(ctx, "scrollAdjustPending") ?? 0) !== scrollAdjustPendingBeforeMVCP);
         if (didMVCPAdjustScroll) {
@@ -973,13 +990,12 @@ export function calculateItemsInView(
         // This is an optimization to avoid looping through all items, which could slow down
         // when scrolling at the end of a long list.
         for (let i = loopStart; i >= 0; i--) {
-            const id = idCache[i] ?? getId(state, i);
             const top = getLayoutOffsetForStore(layout, i);
             if (top === undefined) {
                 break;
             }
-            const size = getVisibleLoopItemSize(ctx, state, layout, i, id, hasActiveInitialScroll(state));
-            const bottom = top + size;
+            // Read the store: resolving a row above the window here would move every row below it.
+            const bottom = top + getLayoutSizeForStore(layout, i)!;
 
             if (bottom > scrollTopBuffered) {
                 loopStart = i;

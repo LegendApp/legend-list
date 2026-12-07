@@ -90,6 +90,31 @@ it("mounts rows around the initial index on the first Fabric commit", async () =
     }
 });
 
+it.each(
+    [0, 250].flatMap((drawDistance) => [
+        { drawDistance, initialScrollAtEnd: true },
+        { drawDistance, initialScrollIndex: 15 },
+        { drawDistance, initialScrollIndex: { index: 15, viewPosition: 0.5 } },
+    ]),
+)("mounts unequal fixed rows at their final positions on the first Fabric commit (%o)", async (start) => {
+    const list = await mountList("ios", {
+        getFixedItemSize: (item: string) => [20, 50, 90][Number(item) % 3],
+        ...start,
+    });
+    try {
+        list.mount();
+        const onScreen = (rows: ReturnType<typeof list.rows>) =>
+            rows.map(([key, top]) => [key, top! - list.offset()]).filter(([, top]) => +top! > -100 && +top! < 150);
+        const first = onScreen(list.firstCommit()!);
+        list.layout(150);
+        for (let frame = 0; frame < 6; frame++) list.tick();
+        expect(onScreen(list.rows())).toEqual(first);
+        expect(list.scrollWrites).toEqual([]);
+    } finally {
+        list.unmount();
+    }
+});
+
 it("renders a disjoint fling viewport and its sticky header before draw-distance prewarm", async () => {
     const list = await mountList("ios", {
         drawDistance: 300,
