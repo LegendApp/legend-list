@@ -3,6 +3,7 @@ import * as React from "react";
 import { useValueListener$ } from "@/hooks/useValueListener$";
 import { peek$, type StateContext, useStateContext } from "@/state/state";
 import { LEGEND_LIST_CONTENT_CONTAINER_CLASS } from "./webConstants";
+import { probeScrollBy, scrollElementBy } from "./webScrollBy";
 
 export function getScrollAdjustAxis(horizontal: boolean) {
     return horizontal
@@ -36,10 +37,6 @@ export function getScrollAdjustTarget(ctx: StateContext, contentNode: HTMLElemen
     }
 
     return scrollElement ? { contentNode: resolvedContentNode, scrollElement } : null;
-}
-
-export function scrollAdjustBy(el: HTMLElement, left: number, top: number) {
-    el.scrollBy({ behavior: "auto", left, top });
 }
 
 export function ScrollAdjust() {
@@ -90,7 +87,7 @@ export function ScrollAdjust() {
                 const scrollDelta = intendedScroll - currentScroll;
                 const shouldScroll = !isOutsideList && Math.abs(scrollDelta) > 0.01;
                 const scrollBy = () => {
-                    scrollAdjustBy(el, axis.x * scrollDelta, axis.y * scrollDelta);
+                    scrollElementBy(el, axis.x * scrollDelta, axis.y * scrollDelta);
                     const after =
                         (isExternal ? scroller?.getCurrentScrollOffset?.() : undefined) ??
                         (horizontal ? el.scrollLeft : el.scrollTop);
@@ -153,6 +150,8 @@ export function ScrollAdjust() {
 
     useValueListener$("scrollAdjust", callback);
     useValueListener$("scrollAdjustUserOffset", callback);
+
+    React.useLayoutEffect(probeScrollBy, []);
 
     React.useLayoutEffect(() => {
         ctx.clearTemporaryScrollAdjust = clearTemporaryScrollAdjust;
