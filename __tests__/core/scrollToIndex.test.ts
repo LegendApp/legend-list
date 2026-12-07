@@ -204,6 +204,74 @@ describe("scrollToIndex", () => {
             ctx.state.scheduledWork.dispose();
         });
 
+        const startUp = (
+            count: number,
+            estimatedItemSize: number,
+            size: (index: number) => number | undefined,
+            target: { index: number; kind: "end" | "index"; viewOffset?: number },
+            snapToIndices?: number[],
+        ) => {
+            let calls = 0;
+            const ctx = createMockContext(
+                {},
+                {
+                    props: {
+                        data: Array.from({ length: count }, (_, index) => index),
+                        drawDistance: 0,
+                        estimatedItemSize,
+                        getFixedItemSize: (index: number) => {
+                            calls++;
+                            return size(index);
+                        },
+                        snapToIndices,
+                    },
+                    scrollLength: 500,
+                },
+            );
+            const store = syncLayoutStoreStructure(ctx)!;
+            syncLayoutStoreState(ctx);
+            let reads = 0;
+            const getOffset = store.getOffset.bind(store);
+            store.getOffset = (index) => {
+                reads++;
+                return getOffset(index);
+            };
+            const offset = resolveInitialScrollOffset(ctx, target);
+            ctx.state.scheduledWork.dispose();
+            return { calls, offset, reads };
+        };
+
+        it.each([500_000, -500_000])(
+            "resolves an index shifted by %d at its destination, not across the gap",
+            (shift) => {
+                const result = startUp(20_000, 100, () => 100, { index: 10_000, kind: "index", viewOffset: shift });
+                expect(result.offset).toBe(1_000_000 - shift);
+                expect(result.calls).toBeLessThan(60);
+            },
+        );
+
+        it.each([
+            ["undefined", () => undefined],
+            ["zero", () => 0],
+        ] as const)("bounds an end start whose rows add no size (%s fixed sizes, estimate 0)", (_name, size) => {
+            expect(startUp(20_000, 0, size, { index: 19_999, kind: "end" }).calls).toBeLessThan(60);
+        });
+
+        it("publishes snap offsets once per pass while resolving the end window", () => {
+            const count = 2000;
+            const result = startUp(
+                count,
+                100,
+                (index) => (index === 0 ? undefined : 50),
+                {
+                    index: count - 1,
+                    kind: "end",
+                },
+                Array.from({ length: count }, (_, index) => index),
+            );
+            expect(result.reads).toBeLessThan(3 * count);
+        });
+
         it.each([0, 0.1])("resolves an end start from its window with estimate %s", (estimatedItemSize) => {
             let calls = 0;
             const ctx = createMockContext(

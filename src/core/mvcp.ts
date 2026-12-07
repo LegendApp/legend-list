@@ -241,11 +241,12 @@ export function prepareMVCP(
     dataChanged?: boolean,
     adjustmentSource?: ScrollAdjustmentSource,
     prependedCount = 0,
+    idsInView = ctx.state.idsInView,
 ):
     | ((materializeAnchorRange?: (readAdjustment: () => number, anchorIndex: number | undefined) => void) => void)
     | undefined {
     const state = ctx.state;
-    const { idsInView, props } = state;
+    const { props } = state;
     const {
         maintainVisibleContentPosition: {
             autoscrollToTopThreshold,

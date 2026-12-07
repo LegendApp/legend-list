@@ -749,9 +749,9 @@ export function calculateItemsInView(
             doMVCP && !suppressInitialScrollSideEffects
                 ? prepareMVCP(ctx, didDataChange, mvcpAdjustmentSource, prepend?.isRetainedPrepend ? prepend.count : 0)
                 : undefined;
-        // Fixed sizes resolved in this pass move later rows the same way measurements do,
-        // while a row from the previous view is still on screen to hold in place.
-        const checkFixedSizeMVCP =
+        // Fixed sizes resolved in this pass move later rows the same way measurements do. Hold one of
+        // the previous view's rows that is still on screen in place.
+        const fixedSizeAnchorIds =
             !checkMVCP &&
             !suppressInitialScrollSideEffects &&
             !hasEstimatedInitialLayout &&
@@ -759,14 +759,19 @@ export function calculateItemsInView(
             !params.refreshFixedSizes &&
             !state.pendingNativeMVCPAdjust &&
             state.props.getFixedItemSize &&
-            state.props.maintainVisibleContentPosition.size &&
-            state.idsInView.some((id) => {
-                const index = state.indexByKey.get(id);
-                const top = getLayoutOffsetForStore(layout, index);
-                return top !== undefined && top < scrollBottom && top + getLayoutSizeForStore(layout, index)! > scroll;
-            })
-                ? prepareMVCP(ctx, false, "item-size")
-                : undefined;
+            state.props.maintainVisibleContentPosition.size
+                ? state.idsInView.filter((id) => {
+                      const index = state.indexByKey.get(id);
+                      const top = getLayoutOffsetForStore(layout, index);
+                      return (
+                          top !== undefined &&
+                          top < scrollBottom &&
+                          top + getLayoutSizeForStore(layout, index)! > scroll
+                      );
+                  })
+                : [];
+        const checkFixedSizeMVCP =
+            fixedSizeAnchorIds.length > 0 ? prepareMVCP(ctx, false, "item-size", 0, fixedSizeAnchorIds) : undefined;
         const measuredCountBeforeMVCP = checkFixedSizeMVCP ? layout?.getMeasuredCount() : undefined;
 
         if (didDataChange) {
