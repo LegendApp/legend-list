@@ -289,7 +289,7 @@ export const ListComponent = typedMemo(function ListComponent<ItemT>({
             {ListEmptyComponent && getComponent(ListEmptyComponent)}
             {shouldRenderAlignItemsAtEndSpacer && <AlignItemsAtEndSpacer horizontal={horizontal} />}
 
-            {(renderRows || extentFooter) && (
+            {(Platform.OS === "web" ? !ListEmptyComponent : renderRows || extentFooter) && (
                 <Containers
                     contentRowGap={typeof rowGap === "number" ? Math.max(0, rowGap) : undefined}
                     footer={extentFooter}
