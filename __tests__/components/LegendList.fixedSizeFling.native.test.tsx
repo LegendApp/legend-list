@@ -139,13 +139,18 @@ function mountChat(mode: "end" | "index", rows: Row[]) {
     for (let pass = 0; pass < 6 && !ctx.state.didFinishInitialScroll; pass++) frame(32);
     frame(500);
     for (let i = 0; i < 12; i++) frame(i === 0 ? 32 : 16);
+    const input = (dy: number) => {
+        scroll += dy;
+        act(observe);
+    };
     return {
+        ctx,
         fling(dy: number) {
-            scroll += dy;
-            act(observe);
+            input(dy);
             frame();
         },
         frame,
+        input,
         screen,
         get scroll() {
             return scroll;
@@ -217,4 +222,19 @@ it.each(["index", "end"] as const)("holds rendered buffer rows that land in view
     }
     expect(landed).toBeGreaterThan(0);
     expect(failures).toEqual([]);
+});
+
+// A 1,500-point first input from the end lands on no row rendered before it. The first interaction
+// recalculates viewability in a second pass during the same event; that pass must not anchor on the
+// rows the first pass just placed, so the destination holds while the event runs.
+it("keeps a disjoint first input's destination during the event (end start)", () => {
+    const chat = mountChat(
+        "end",
+        makeRows((r) => 45 + (r % 5) * 20),
+    );
+    expect(chat.ctx.state.hasViewabilityInteraction).toBeFalsy();
+    const before = peek$(chat.ctx, "scrollAdjust") ?? 0;
+    chat.input(-1500);
+    expect(chat.ctx.state.hasViewabilityInteraction).toBe(true);
+    expect(peek$(chat.ctx, "scrollAdjust") ?? 0).toBe(before);
 });
