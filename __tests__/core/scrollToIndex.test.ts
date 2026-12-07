@@ -251,16 +251,19 @@ describe("scrollToIndex", () => {
         );
 
         // Rows that add no size cannot fill the window, so these walk as far as the prefix walk on
-        // 19a4aafc, one callback per row. Rows the leading sample left unresolved are not asked again.
-        it.each([
-            ["undefined", () => undefined],
-            ["zero", () => 0],
-        ] as const)(
-            "walks an end start whose rows add no size no further than the prefix (%s, estimate 0)",
-            (_name, size) => {
-                const result = startUp(20_000, 0, size, { index: 19_999, kind: "end" });
+        // 19a4aafc, one callback per row. Rows the leading sample already asked, including the target
+        // of a short list, are not asked again.
+        it.each(
+            [1, 10, 20, 20_000].flatMap((count) => [
+                ["undefined", count, () => undefined] as const,
+                ["zero", count, () => 0] as const,
+            ]),
+        )(
+            "walks an end start whose rows add no size no further than the prefix (%s, %i rows, estimate 0)",
+            (_name, count, size) => {
+                const result = startUp(count, 0, size, { index: count - 1, kind: "end" });
                 expect(result.offset).toBe(0);
-                expect(result.calls).toBeLessThanOrEqual(20_000);
+                expect(result.calls).toBeLessThanOrEqual(count);
             },
         );
 

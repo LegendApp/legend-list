@@ -88,12 +88,13 @@ export function resolveInitialScrollOffset(
     if (getFixedItemSize && store && target >= 0) {
         // Allocation samples the leading rows when it runs first.
         const shouldSample = !dataSource && store.getMeasuredCount() === 0 && !peek$(ctx, "numContainers");
+        const sampled = shouldSample ? Math.min(FIXED_SIZE_SAMPLE_COUNT, length) : 0;
         if (shouldSample) sampleFixedItemSizes(ctx);
-        if (materializeFixedLayoutStoreIndex(ctx, target) || shouldSample) syncLayoutStoreState(ctx);
-        if (!dataSource) {
-            const sampled = shouldSample ? Math.min(FIXED_SIZE_SAMPLE_COUNT, length) : 0;
-            return materializeInitialScrollWindow(ctx, initialScroll, store, target, sampled);
+        // The sample already asked for its rows, including a target among them.
+        if ((target >= sampled && materializeFixedLayoutStoreIndex(ctx, target)) || shouldSample) {
+            syncLayoutStoreState(ctx);
         }
+        if (!dataSource) return materializeInitialScrollWindow(ctx, initialScroll, store, target, sampled);
     }
     return getInitialScrollTargetOffset(ctx, initialScroll);
 }

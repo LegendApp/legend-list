@@ -194,12 +194,15 @@ export function onScroll(ctx: StateContext, event: NativeSyntheticEvent<NativeSc
         newScroll !== state.scroll && state.didFinishInitialScroll && !state.scrollingTo && !state.ignoreScrollFromMVCP;
     state.scrollPending = newScroll;
 
+    // Every pass this event runs anchors on rows rendered before it, not on rows a nested pass just placed.
+    state.scrollInputRange = { endBuffered: state.endBuffered, startBuffered: state.startBuffered };
     updateScroll(ctx, newScroll, insetChanged, {
         fromNativeScrollEvent: true,
         nativeGeometryChanged,
         previousNativeScroll,
     });
     if (didInteract) recordViewabilityInteraction(ctx);
+    state.scrollInputRange = undefined;
     trackInitialScrollNativeProgress(state, newScroll);
     clearFinishedBootstrapInitialScrollTargetIfMovedAway(ctx, newScroll, nativeGeometryChanged);
 

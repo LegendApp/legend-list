@@ -89,6 +89,29 @@ it("keeps a distant initial index shift sparse through the first native commit",
     }
 });
 
+// 19a4aafc asks four times for this row; the leading sample covers the end target.
+it("asks a one-row end start no more often than before for its fixed size", async () => {
+    let calls = 0;
+    const list = await mountList("ios", {
+        data: ["0"],
+        drawDistance: 0,
+        estimatedItemSize: 0,
+        getFixedItemSize: () => {
+            calls++;
+            return 0;
+        },
+        initialScrollAtEnd: true,
+    });
+    try {
+        list.mount();
+        list.layout(500);
+        for (let frame = 0; frame < 8; frame++) list.tick();
+        expect(calls).toBeLessThanOrEqual(4);
+    } finally {
+        list.unmount();
+    }
+});
+
 it.each([false, true])(
     "mounts a sized row behind a zero-size span at an end start (alignItemsAtEnd: %s)",
     async (alignItemsAtEnd) => {

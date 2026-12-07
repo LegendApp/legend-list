@@ -317,6 +317,7 @@ export interface InternalState {
     scrollingTo?: InternalScrollTarget | undefined;
     scrollTargetPinnedRange?: { end: number; start: number };
     horizontalRTLScrollType?: "normal" | "inverted" | "negative";
+    scrollInputRange?: { endBuffered: number; startBuffered: number };
     scrollLastCalculate?: number;
     scrollLength: number;
     scrollPending: number;

@@ -750,9 +750,11 @@ export function calculateItemsInView(
                 ? prepareMVCP(ctx, didDataChange, mvcpAdjustmentSource, prepend?.isRetainedPrepend ? prepend.count : 0)
                 : undefined;
         // Fixed sizes resolved in this pass move later rows the same way measurements do. Hold one of
-        // the rows the previous pass rendered, clipped or in the draw buffer, that is on screen now.
+        // the rows rendered before the scroll input, clipped or in the draw buffer, that is on screen now.
         const fixedSizeAnchorIds: string[] = [];
+        const renderedRange = state.scrollInputRange ?? state;
         if (
+            layout &&
             !checkMVCP &&
             !suppressInitialScrollSideEffects &&
             !hasEstimatedInitialLayout &&
@@ -761,15 +763,14 @@ export function calculateItemsInView(
             !state.pendingNativeMVCPAdjust &&
             state.props.getFixedItemSize &&
             state.props.maintainVisibleContentPosition.size &&
-            state.startBuffered !== null &&
-            state.endBuffered !== null
+            renderedRange.startBuffered !== null &&
+            renderedRange.endBuffered !== null
         ) {
-            for (let index = state.startBuffered; index <= state.endBuffered; index++) {
-                const top = getLayoutOffsetForStore(layout, index);
-                if (top !== undefined && top < scrollBottom && top + getLayoutSizeForStore(layout, index)! > scroll) {
+            layout.forEachLayout(renderedRange.startBuffered, renderedRange.endBuffered, (index, top, size) => {
+                if (top < scrollBottom && top + size > scroll) {
                     fixedSizeAnchorIds.push(state.idCache[index] ?? getId(state, index));
                 }
-            }
+            });
         }
         const checkFixedSizeMVCP =
             fixedSizeAnchorIds.length > 0 ? prepareMVCP(ctx, false, "item-size", 0, fixedSizeAnchorIds) : undefined;
