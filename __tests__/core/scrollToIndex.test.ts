@@ -4,7 +4,7 @@ import "../setup"; // Import global test setup
 import { calculateItemsInView } from "@/core/calculateItemsInView";
 import * as doScrollToModule from "@/core/doScrollTo";
 import { resolveInitialScrollOffset } from "@/core/initialScroll";
-import { syncLayoutStoreState, syncLayoutStoreStructure } from "@/core/layoutStoreLifecycle";
+import { rebuildLayoutStoreExact, syncLayoutStoreState, syncLayoutStoreStructure } from "@/core/layoutStoreLifecycle";
 import { Platform } from "@/platform/Platform";
 import { scrollToIndex } from "../../src/core/scrollToIndex";
 import { getContentSize } from "../../src/state/getContentSize";
@@ -350,14 +350,15 @@ describe("scrollToIndex", () => {
         );
 
         for (const numColumns of [1, 2]) {
-            it(`retries only unresolved prefix callbacks (${numColumns} columns)`, () => {
+            it(`resolves an unchanged prefix once and retries its gaps for new data (${numColumns} columns)`, () => {
                 const unresolved = new Set([0, 37, 4000]);
                 const getFixedItemSize = mock((_item, index) => (unresolved.has(index) ? undefined : 140));
+                const data = Array.from({ length: 10_000 }, (_, index) => index);
                 const ctx = createMockContext(
                     {},
                     {
                         props: {
-                            data: Array.from({ length: 10_000 }, (_, index) => index),
+                            data,
                             estimatedItemSize: 100,
                             getFixedItemSize,
                             numColumns,
@@ -370,17 +371,24 @@ describe("scrollToIndex", () => {
                 const offset = resolveInitialScrollOffset(ctx, target);
                 expect(getFixedItemSize).toHaveBeenCalledTimes(9001);
                 expect(store.getMeasuredCount()).toBe(8998);
-                // Each bootstrap retry touches the three gaps, never their measured suffixes.
+                // Bootstrap retries reuse the resolved prefix, including its unsized gaps.
                 for (let pass = 0; pass < 10; pass++) {
                     expect(resolveInitialScrollOffset(ctx, target)).toBe(offset);
                 }
-                expect(getFixedItemSize).toHaveBeenCalledTimes(9031);
+                expect(getFixedItemSize).toHaveBeenCalledTimes(9001);
                 unresolved.clear();
+                ctx.state.props.data = [...data];
                 resolveInitialScrollOffset(ctx, target);
-                expect(getFixedItemSize).toHaveBeenCalledTimes(9034);
+                expect(getFixedItemSize).toHaveBeenCalledTimes(9004);
                 expect(store.getOffset(9000)).toBe((9000 / numColumns) * 140);
                 resolveInitialScrollOffset(ctx, target);
-                expect(getFixedItemSize).toHaveBeenCalledTimes(9034);
+                expect(getFixedItemSize).toHaveBeenCalledTimes(9004);
+                // Rebuilding the store drops unkeyed fixed sizes, so the prefix resolves again.
+                rebuildLayoutStoreExact(ctx);
+                expect(store.getMeasuredCount()).toBe(0);
+                resolveInitialScrollOffset(ctx, target);
+                expect(getFixedItemSize).toHaveBeenCalledTimes(18_005);
+                expect(store.getOffset(9000)).toBe((9000 / numColumns) * 140);
                 expect(Object.keys(ctx.state.idCache)).toHaveLength(0);
                 ctx.state.scheduledWork.dispose();
             });
