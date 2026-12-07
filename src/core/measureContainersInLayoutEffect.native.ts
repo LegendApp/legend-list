@@ -7,6 +7,7 @@ import {
     updateItemSizesBatch,
 } from "@/core/updateItemSizes";
 import { peek$, type StateContext, set$ } from "@/state/state";
+import { isListHidden } from "@/utils/isListHidden";
 
 function resolveSkippedAnchorReset(ctx: StateContext, itemKey: string) {
     const state = ctx.state;
@@ -101,11 +102,22 @@ export function measureContainersInLayoutEffect(
 
     isCollectingSynchronousMeasurements = false;
     if (measurements.length > 0) {
-        updateItemSizesBatch(ctx, measurements);
+        updateItemSizesBatch(
+            ctx,
+            // A 0×0 row in a hidden list has no layout rather than no size, so it keeps its size until
+            // onLayout reports it. Before the scroller can be measured, onLayout reports empty rows.
+            measurements.some(isEmptySize) && isListHidden(ctx) !== false
+                ? measurements.filter((measurement) => !isEmptySize(measurement))
+                : measurements,
+        );
         if (measuredGenerations) {
             for (const { containerId, generation, itemKey } of measuredGenerations) {
                 revealMeasuredGeneration(ctx, containerId, itemKey, generation);
             }
         }
     }
+}
+
+function isEmptySize({ size }: ItemSizeMeasurement) {
+    return size.width === 0 && size.height === 0;
 }
