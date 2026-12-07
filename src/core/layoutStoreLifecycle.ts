@@ -440,7 +440,6 @@ export function rebuildLayoutStoreExact(ctx: StateContext) {
     if (store && store === previousStore) {
         const seed = getLayoutStoreSeed(ctx);
         store.replaceKnownSizeEntries(seed.sizeEntries, seed.estimatedSize);
-        state.layoutStoreRuntime!.fixedPrefix = undefined;
     }
     state.containerSyncAdjust = undefined;
     return state.layoutStoreRuntime?.store;

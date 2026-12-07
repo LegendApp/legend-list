@@ -1,7 +1,8 @@
 import { EDGE_POSITION_EPSILON } from "@/constants";
 import { getContentInsetTop } from "@/core/clampScrollOffset";
-import { getDataItem } from "@/core/IndexedData";
+import { getDataItem, getDataLength } from "@/core/IndexedData";
 import type { ActiveLayoutStore } from "@/core/LayoutStoreRuntime";
+import { syncLayoutStoreState } from "@/core/layoutStoreLifecycle";
 import { getObservedScrollOffset } from "@/core/observedScroll";
 import { PrefixLayoutStore } from "@/core/PrefixLayoutStore";
 import {
@@ -90,31 +91,16 @@ export function materializeFixedLayoutStoreRange(ctx: StateContext, startIndex: 
 }
 
 // Array index navigation resolves the prefix; source navigation remains target-only.
-// Initial scroll reuses a prefix resolved for the same data and callbacks; other seeks retry its gaps.
-export function materializeFixedLayoutStorePrefix(
-    ctx: StateContext,
-    index: number | undefined,
-    isInitialScroll?: boolean,
-) {
-    const { data, dataSource, getFixedItemSize, getItemType } = ctx.state.props;
-    if (dataSource) return materializeFixedLayoutStoreIndex(ctx, index);
-    const runtime = ctx.state.layoutStoreRuntime;
+export function materializeFixedLayoutStorePrefix(ctx: StateContext, index: number | undefined) {
+    if (ctx.state.props.dataSource) return materializeFixedLayoutStoreIndex(ctx, index);
+    const store = ctx.state.layoutStoreRuntime?.store;
     let didChange = false;
-    if (getFixedItemSize && runtime?.store.hasIndex(index)) {
-        const { fixedPrefix, store } = runtime;
-        const resolved =
-            isInitialScroll &&
-            fixedPrefix?.data === data &&
-            fixedPrefix.getFixedItemSize === getFixedItemSize &&
-            fixedPrefix.getItemType === getItemType
-                ? fixedPrefix.end
-                : -1;
-        let next = store.findFirstUnmeasuredIndex(resolved + 1);
+    if (ctx.state.props.getFixedItemSize && store?.hasIndex(index)) {
+        let next = store.findFirstUnmeasuredIndex();
         while (next !== undefined && next <= index) {
             didChange = materializeFixedLayoutStoreRange(ctx, next, next) || didChange;
             next = store.findFirstUnmeasuredIndex(next + 1);
         }
-        if (index > resolved) runtime.fixedPrefix = { data, end: index, getFixedItemSize, getItemType };
     }
     return didChange;
 }
@@ -204,4 +190,25 @@ export function materializeStartSeekPrefix(
     }
     if (didChange) state.containerSyncAdjust = undefined;
     return didChange;
+}
+
+// Leading rows set an all-fixed array's estimate without scanning distant rows.
+export function sampleFixedItemSizes(ctx: StateContext) {
+    const state = ctx.state;
+    let totalSize = 0;
+    let areAllFixed = true;
+    const num = Math.min(20, getDataLength(state));
+    for (let i = 0; i < num; i++) {
+        const item = getDataItem(state, i);
+        const fixedSize = item !== undefined ? getFixedItemLayoutSize(ctx, i, item) : undefined;
+        areAllFixed &&= fixedSize !== undefined;
+        totalSize += fixedSize ?? state.props.estimatedItemSize! + ctx.scrollAxisGap;
+    }
+    const averageItemSize = totalSize / num;
+    const store = !state.props.dataSource ? state.layoutStoreRuntime?.store : undefined;
+    if (areAllFixed && store?.getMeasuredCount() === 0 && averageItemSize > 0) {
+        store.setEstimatedSize(averageItemSize);
+        syncLayoutStoreState(ctx);
+    }
+    return averageItemSize;
 }

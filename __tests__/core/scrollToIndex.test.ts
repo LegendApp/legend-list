@@ -4,7 +4,7 @@ import "../setup"; // Import global test setup
 import { calculateItemsInView } from "@/core/calculateItemsInView";
 import * as doScrollToModule from "@/core/doScrollTo";
 import { resolveInitialScrollOffset } from "@/core/initialScroll";
-import { rebuildLayoutStoreExact, syncLayoutStoreState, syncLayoutStoreStructure } from "@/core/layoutStoreLifecycle";
+import { syncLayoutStoreState, syncLayoutStoreStructure } from "@/core/layoutStoreLifecycle";
 import { Platform } from "@/platform/Platform";
 import { scrollToIndex } from "../../src/core/scrollToIndex";
 import { getContentSize } from "../../src/state/getContentSize";
@@ -153,49 +153,56 @@ describe("scrollToIndex", () => {
             expect(mockScrollCalls[0].y).toBe(300);
         });
 
-        for (const initial of [true, false]) {
-            it(`lands exactly on the mixed fixed-size Initial Scroll Index fixture (initial: ${initial})`, () => {
-                const fixedSizeIndexes: number[] = [];
-                const ctx = createMockContext(
-                    { headerSize: 108, stylePaddingTop: 48 },
-                    {
-                        props: {
-                            data: Array.from({ length: 500 }, (_, index) => ({
-                                id: String(index),
-                                type: index % 3 === 0 ? "separator" : "item",
-                            })),
-                            drawDistance: 1000,
-                            estimatedItemSize: 200,
-                            getFixedItemSize: (item, index) => {
-                                fixedSizeIndexes.push(index);
-                                return item.type === "separator" ? 52 : 400;
-                            },
-                            keyExtractor: (item) => item.id,
-                            recycleItems: true,
+        const createMixedFixedSizeContext = (fixedSizeIndexes: number[]) =>
+            createMockContext(
+                { headerSize: 108, stylePaddingTop: 48 },
+                {
+                    props: {
+                        data: Array.from({ length: 500 }, (_, index) => ({
+                            id: String(index),
+                            type: index % 3 === 0 ? "separator" : "item",
+                        })),
+                        drawDistance: 1000,
+                        estimatedItemSize: 200,
+                        getFixedItemSize: (item, index) => {
+                            fixedSizeIndexes.push(index);
+                            return item.type === "separator" ? 52 : 400;
                         },
-                        refScroller: mockState.refScroller,
-                        scrollLength: 600,
+                        keyExtractor: (item) => item.id,
+                        recycleItems: true,
                     },
-                );
-                syncLayoutStoreStructure(ctx);
-                const target = { index: 50, kind: "index" as const, viewPosition: 0 };
-                if (initial) {
-                    expect(resolveInitialScrollOffset(ctx, target)).toBe(14_240);
-                    scrollToIndex(ctx, { ...target, animated: false, forceScroll: true, isInitialScroll: true });
-                } else {
-                    scrollToIndex(ctx, { ...target, animated: false });
-                }
-                expect(mockScrollCalls.at(-1).y).toBe(14_240);
-                expect(ctx.state.layoutStoreRuntime!.store.getOffset(50)).toBe(14_084);
-                expect(Math.max(...fixedSizeIndexes)).toBeLessThan(60);
-                // Bootstrap and subsequent requests reuse the resolved prefix without callbacks or keys.
-                const calls = fixedSizeIndexes.length;
-                expect(resolveInitialScrollOffset(ctx, target)).toBe(14_240);
-                expect(fixedSizeIndexes).toHaveLength(calls);
-                expect(ctx.state.idCache[0]).toBeUndefined();
-                ctx.state.scheduledWork.dispose();
-            });
-        }
+                    refScroller: mockState.refScroller,
+                    scrollLength: 600,
+                },
+            );
+
+        it("lands exactly on the mixed fixed-size Initial Scroll Index fixture", () => {
+            const fixedSizeIndexes: number[] = [];
+            const ctx = createMixedFixedSizeContext(fixedSizeIndexes);
+            syncLayoutStoreStructure(ctx);
+            scrollToIndex(ctx, { animated: false, index: 50, viewPosition: 0 });
+            expect(mockScrollCalls.at(-1).y).toBe(14_240);
+            expect(ctx.state.layoutStoreRuntime!.store.getOffset(50)).toBe(14_084);
+            expect(Math.max(...fixedSizeIndexes)).toBeLessThan(60);
+            expect(ctx.state.idCache[0]).toBeUndefined();
+            ctx.state.scheduledWork.dispose();
+        });
+
+        it("resolves an initial index from its window without walking the prefix", () => {
+            const fixedSizeIndexes: number[] = [];
+            const ctx = createMixedFixedSizeContext(fixedSizeIndexes);
+            const store = syncLayoutStoreStructure(ctx)!;
+            const target = { index: 50, kind: "index" as const, viewPosition: 0 };
+            const offset = resolveInitialScrollOffset(ctx, target);
+            // The target is at the viewport start after the header and padding.
+            expect(offset).toBe(store.getOffset(50) + 156);
+            // Only the leading-row estimate sample and the target's window ask for sizes.
+            expect(fixedSizeIndexes.filter((index) => index >= 20 && index < 45)).toEqual([]);
+            expect(Math.max(...fixedSizeIndexes)).toBeLessThan(60);
+            expect(resolveInitialScrollOffset(ctx, target)).toBe(offset);
+            expect(ctx.state.idCache[0]).toBeUndefined();
+            ctx.state.scheduledWork.dispose();
+        });
 
         it("resolves only the required prefix and destination viewport in a million-item list", () => {
             const fixedSizeIndexes: number[] = [];
@@ -350,15 +357,13 @@ describe("scrollToIndex", () => {
         );
 
         for (const numColumns of [1, 2]) {
-            it(`resolves an unchanged prefix once and retries its gaps for new data (${numColumns} columns)`, () => {
-                const unresolved = new Set([0, 37, 4000]);
-                const getFixedItemSize = mock((_item, index) => (unresolved.has(index) ? undefined : 140));
-                const data = Array.from({ length: 10_000 }, (_, index) => index);
+            it(`resolves an initial index without callbacks for its prefix (${numColumns} columns)`, () => {
+                const getFixedItemSize = mock((_item, index) => (index === 8999 ? undefined : 140));
                 const ctx = createMockContext(
                     {},
                     {
                         props: {
-                            data,
+                            data: Array.from({ length: 10_000 }, (_, index) => index),
                             estimatedItemSize: 100,
                             getFixedItemSize,
                             numColumns,
@@ -369,52 +374,18 @@ describe("scrollToIndex", () => {
                 const store = syncLayoutStoreStructure(ctx)!;
                 const target = { index: 9000, kind: "index" as const };
                 const offset = resolveInitialScrollOffset(ctx, target);
-                expect(getFixedItemSize).toHaveBeenCalledTimes(9001);
-                expect(store.getMeasuredCount()).toBe(8998);
-                // Bootstrap retries reuse the resolved prefix, including its unsized gaps.
+                expect(offset).toBe(store.getOffset(9000));
+                // Startup work follows the target's window: a leading-row sample plus the rows around 9000.
+                const calls = getFixedItemSize.mock.calls.map(([, index]) => index as number);
+                expect(calls.filter((index) => index >= 20 && index < 8990)).toEqual([]);
+                expect(calls.length).toBeLessThan(80);
                 for (let pass = 0; pass < 10; pass++) {
                     expect(resolveInitialScrollOffset(ctx, target)).toBe(offset);
                 }
-                expect(getFixedItemSize).toHaveBeenCalledTimes(9001);
-                unresolved.clear();
-                ctx.state.props.data = [...data];
-                resolveInitialScrollOffset(ctx, target);
-                expect(getFixedItemSize).toHaveBeenCalledTimes(9004);
-                expect(store.getOffset(9000)).toBe((9000 / numColumns) * 140);
-                resolveInitialScrollOffset(ctx, target);
-                expect(getFixedItemSize).toHaveBeenCalledTimes(9004);
-                // Rebuilding the store drops unkeyed fixed sizes, so the prefix resolves again.
-                rebuildLayoutStoreExact(ctx);
-                expect(store.getMeasuredCount()).toBe(0);
-                resolveInitialScrollOffset(ctx, target);
-                expect(getFixedItemSize).toHaveBeenCalledTimes(18_005);
-                expect(store.getOffset(9000)).toBe((9000 / numColumns) * 140);
                 expect(Object.keys(ctx.state.idCache)).toHaveLength(0);
                 ctx.state.scheduledWork.dispose();
             });
         }
-
-        it("retries unresolved prefix gaps on imperative seeks", () => {
-            const getFixedItemSize = mock((_item, index) => (index === 4000 ? undefined : 140));
-            const ctx = createMockContext(
-                {},
-                {
-                    props: {
-                        data: Array.from({ length: 10_000 }, (_, index) => index),
-                        estimatedItemSize: 100,
-                        getFixedItemSize,
-                    },
-                    scrollLength: 600,
-                },
-            );
-            syncLayoutStoreStructure(ctx);
-            const gapCalls = () => getFixedItemSize.mock.calls.filter(([, index]) => index === 4000).length;
-            resolveInitialScrollOffset(ctx, { index: 9000, kind: "index" });
-            expect(gapCalls()).toBe(1);
-            scrollToIndex(ctx, { animated: false, index: 9000 });
-            expect(gapCalls()).toBe(2);
-            ctx.state.scheduledWork.dispose();
-        });
     });
 
     describe("bounds handling", () => {
