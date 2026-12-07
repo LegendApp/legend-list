@@ -90,20 +90,31 @@ export function materializeFixedLayoutStoreRange(ctx: StateContext, startIndex: 
 }
 
 // Array index navigation resolves the prefix; source navigation remains target-only.
-export function materializeFixedLayoutStorePrefix(ctx: StateContext, index: number | undefined) {
-    const { data, dataSource, getFixedItemSize } = ctx.state.props;
+// Initial scroll reuses a prefix resolved for the same data and callbacks; other seeks retry its gaps.
+export function materializeFixedLayoutStorePrefix(
+    ctx: StateContext,
+    index: number | undefined,
+    isInitialScroll?: boolean,
+) {
+    const { data, dataSource, getFixedItemSize, getItemType } = ctx.state.props;
     if (dataSource) return materializeFixedLayoutStoreIndex(ctx, index);
     const runtime = ctx.state.layoutStoreRuntime;
     let didChange = false;
     if (getFixedItemSize && runtime?.store.hasIndex(index)) {
         const { fixedPrefix, store } = runtime;
-        const resolved = fixedPrefix?.data === data ? fixedPrefix.end : -1;
+        const resolved =
+            isInitialScroll &&
+            fixedPrefix?.data === data &&
+            fixedPrefix.getFixedItemSize === getFixedItemSize &&
+            fixedPrefix.getItemType === getItemType
+                ? fixedPrefix.end
+                : -1;
         let next = store.findFirstUnmeasuredIndex(resolved + 1);
         while (next !== undefined && next <= index) {
             didChange = materializeFixedLayoutStoreRange(ctx, next, next) || didChange;
             next = store.findFirstUnmeasuredIndex(next + 1);
         }
-        if (index > resolved) runtime.fixedPrefix = { data, end: index };
+        if (index > resolved) runtime.fixedPrefix = { data, end: index, getFixedItemSize, getItemType };
     }
     return didChange;
 }

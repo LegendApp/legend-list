@@ -393,6 +393,28 @@ describe("scrollToIndex", () => {
                 ctx.state.scheduledWork.dispose();
             });
         }
+
+        it("retries unresolved prefix gaps on imperative seeks", () => {
+            const getFixedItemSize = mock((_item, index) => (index === 4000 ? undefined : 140));
+            const ctx = createMockContext(
+                {},
+                {
+                    props: {
+                        data: Array.from({ length: 10_000 }, (_, index) => index),
+                        estimatedItemSize: 100,
+                        getFixedItemSize,
+                    },
+                    scrollLength: 600,
+                },
+            );
+            syncLayoutStoreStructure(ctx);
+            const gapCalls = () => getFixedItemSize.mock.calls.filter(([, index]) => index === 4000).length;
+            resolveInitialScrollOffset(ctx, { index: 9000, kind: "index" });
+            expect(gapCalls()).toBe(1);
+            scrollToIndex(ctx, { animated: false, index: 9000 });
+            expect(gapCalls()).toBe(2);
+            ctx.state.scheduledWork.dispose();
+        });
     });
 
     describe("bounds handling", () => {
