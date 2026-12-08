@@ -52,8 +52,7 @@ function getKnownOrFixedSize(
     return size;
 }
 
-export function getKnownOrFixedItemSize(ctx: StateContext, index: number) {
-    const key = getId(ctx.state, index);
+export function getKnownOrFixedItemSize(ctx: StateContext, index: number, key = getId(ctx.state, index)) {
     const wasKnown = ctx.state.sizesKnown.has(key);
     const size = getKnownOrFixedSize(ctx, key, index, getDataItem(ctx.state, index));
     if (!wasKnown && size !== undefined) {
