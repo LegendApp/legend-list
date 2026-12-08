@@ -5,7 +5,6 @@ import {
     getScrollAdjustAxis,
     getScrollAdjustTarget,
     ScrollAdjust,
-    scrollAdjustBy,
 } from "../../src/components/ScrollAdjust?web-behavior";
 import { getCommittedWebEndOffset } from "../../src/core/getCurrentTargetOffset";
 import { StateProvider, set$, useStateContext } from "../../src/state/state";
@@ -205,18 +204,6 @@ describe("ScrollAdjust (web)", () => {
             scrollElement,
         });
         expect(scrollElement.querySelector).toHaveBeenCalledTimes(2);
-    });
-
-    it("scrolls the DOM element directly", () => {
-        const scrollElement = {
-            scrollBy: mock(() => {}),
-            scrollLeft: 0,
-            scrollTop: 0,
-        } as unknown as HTMLElement;
-
-        scrollAdjustBy(scrollElement, 3, 4);
-
-        expect(scrollElement.scrollBy).toHaveBeenCalledWith({ behavior: "auto", left: 3, top: 4 });
     });
 
     it("does not scroll again when content shrink clamps the DOM to the intended scroll", () => {

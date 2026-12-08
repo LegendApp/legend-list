@@ -36,6 +36,7 @@ import {
     LEGEND_LIST_SCROLLBAR_X_HIDDEN_CLASS,
     LEGEND_LIST_SCROLLBAR_Y_HIDDEN_CLASS,
 } from "./webConstants";
+import { scrollElementBy } from "./webScrollBy";
 import {
     clampOffset,
     getContentSize,
@@ -306,7 +307,11 @@ export const ListComponentScrollView = forwardRef(function ListComponentScrollVi
                 if (!target || typeof target.scrollBy !== "function") {
                     return;
                 }
-                target.scrollBy({ behavior: "auto", left: x, top: y });
+                if (isWindowTarget(target)) {
+                    target.scrollBy({ behavior: "auto", left: x, top: y });
+                } else {
+                    scrollElementBy(target, x, y);
+                }
             },
             scrollTo: (options: { x?: number; y?: number; animated?: boolean }) => {
                 const { x = 0, y = 0, animated = true } = options;
