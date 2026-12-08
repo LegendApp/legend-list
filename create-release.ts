@@ -2,6 +2,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { $ } from "bun";
 
 function extractChangelogNotes(): string {
     const changelogPath = join(process.cwd(), "CHANGELOG.md");
@@ -55,20 +56,11 @@ async function createRelease() {
 
         const commitMessage = `Version ${version}`;
 
-        // Commit and push all changes with version message before tagging the release
+        // `$` throws on a failed command, so a release never continues past one
         console.log("Committing and pushing changes...");
 
-        // Add all files
-        const addProc = Bun.spawn(["git", "add", "."]);
-        await addProc.exited;
-
-        // Commit with version message
-        const commitProc = Bun.spawn(["git", "commit", "-m", commitMessage]);
-        await commitProc.exited;
-
-        // Push changes
-        const pushProc = Bun.spawn(["git", "push"]);
-        await pushProc.exited;
+        await $`git commit -m ${commitMessage} -- package.json CHANGELOG.md`;
+        await $`git push origin main`;
 
         console.log(`✅ Successfully committed and pushed changes with message: "${commitMessage}"`);
 
@@ -77,17 +69,7 @@ async function createRelease() {
         console.log(releaseNotes);
 
         // Create the GitHub release using stdin for release notes to handle special characters
-        const proc = Bun.spawn(
-            ["gh", "release", "create", tagName, "--title", title, "--notes-file", "-", "--latest"],
-            {
-                stdin: "pipe",
-            },
-        );
-
-        proc.stdin?.write(releaseNotes);
-        proc.stdin?.end();
-
-        await proc.exited;
+        await $`gh release create ${tagName} --title ${title} --notes-file - --latest < ${Buffer.from(releaseNotes)}`;
 
         console.log(`✅ Successfully created release ${tagName}`);
     } catch (error) {

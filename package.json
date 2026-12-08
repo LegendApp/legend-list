@@ -70,7 +70,7 @@
         "build": "tsup",
         "postbuild": "bun run postbuild.ts",
         "prep-changelog": "bun run prep-changelog.ts",
-        "publish": "bun run testsilently && bun run prep-changelog && bun run build && cd dist && npm publish && cd .. && bun run create-release.ts",
+        "publish": "test \"$(git branch --show-current)\" = main && bun run testsilently && bun run prep-changelog && bun run build && cd dist && npm publish && cd .. && bun run create-release.ts",
         "publish:next": "bun run testsilently && bun run build && cd dist && npm publish --tag next",
         "publish:beta": "bun run testsilently && bun run build && cd dist && npm publish --tag beta",
         "test": "bun test",
