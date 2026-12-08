@@ -1,4 +1,3 @@
-// biome-ignore lint/style/useImportType: Leaving this out makes it crash in some environments
 import * as React from "react";
 import { Animated, type ViewStyle } from "react-native";
 
@@ -6,6 +5,7 @@ import { ContainerLayoutCoordinator } from "@/components/ContainerLayoutCoordina
 import { ContainerSlot } from "@/components/ContainerSlot";
 import type { ContainersProps } from "@/components/Containers";
 import { IsNewArchitecture } from "@/constants-platform";
+import { measureRowsSkippedWhileHidden } from "@/core/scheduleContainerLayout";
 import { useFreshDataTransitionVisibility } from "@/hooks/useFreshDataTransitionVisibility";
 import { useValue$ } from "@/hooks/useValue$";
 import { useArr$, useStateContext } from "@/state/state";
@@ -85,8 +85,15 @@ const ContainersLayer = typedMemo(function ContainersLayer({
         }
     }
 
+    // The layer's size is the total, so it lays out again on show whenever a row skipped while hidden moved the end.
+    const onLayout = React.useCallback(() => measureRowsSkippedWhileHidden(ctx), [ctx]);
+
     const layer = renderRows && (
-        <Animated.View pointerEvents={isVisible ? undefined : "none"} style={style}>
+        <Animated.View
+            onLayout={isFabric ? onLayout : undefined}
+            pointerEvents={isVisible ? undefined : "none"}
+            style={style}
+        >
             <ContainerLayoutCoordinator>{children}</ContainerLayoutCoordinator>
         </Animated.View>
     );

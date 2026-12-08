@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 
 import { IsNewArchitecture } from "@/constants-platform";
 import { measureContainerLayoutSize } from "@/core/containerLayoutBaseline";
-import { scheduleContainerLayout } from "@/core/scheduleContainerLayout";
+import { measureRowsSkippedWhileHidden, scheduleContainerLayout } from "@/core/scheduleContainerLayout";
 import { batchItemSizeUpdates, updateItemSizes } from "@/core/updateItemSizes";
 import { useOnLayoutSync } from "@/hooks/useOnLayoutSync";
 import { Platform } from "@/platform/Platform";
@@ -59,6 +59,7 @@ export function processContainerLayout({ containerId, ctx, rectangle, ref, state
     const currentItemKey = state.itemKey;
     const generation = listState.containerItemGenerations[containerId] ?? 0;
     state.didLayout = true;
+    measureRowsSkippedWhileHidden(ctx);
     let layout: { height: number; width: number } = rectangle;
     const axis = state.horizontal ? "width" : "height";
     const size = roundSize(rectangle[axis]);

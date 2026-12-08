@@ -14,7 +14,7 @@ type Measure = (x: number, y: number, width: number, height: number) => void;
 const viewport = 600;
 
 // Fabric measures every view under a display: none ancestor, such as a hidden tab, as 0×0,
-// and sends no onLayout events there. Showing the list lays its rows out and sends onLayout.
+// and sends no onLayout events there. Showing the list sends onLayout to views whose frame changed.
 async function mountList(props: Record<string, unknown>, { hidden = false, scrollerReportsLayout = true } = {}) {
     let isHidden = hidden;
     let rowSize = 40;
@@ -52,7 +52,7 @@ async function mountList(props: Record<string, unknown>, { hidden = false, scrol
         return <>{children}</>;
     }
     const onLoad = mock();
-    const list = (extraData: number) => (
+    const list = (extraData: number, overrides: Record<string, unknown> = {}) => (
         <LegendList
             estimatedItemSize={120}
             extraData={extraData}
@@ -62,6 +62,7 @@ async function mountList(props: Record<string, unknown>, { hidden = false, scrol
             renderItem={() => null}
             renderScrollComponent={(surfaceProps: any) => <Surface {...surfaceProps} />}
             {...props}
+            {...overrides}
         />
     );
     let renderer!: ReactTestRenderer;
@@ -75,23 +76,38 @@ async function mountList(props: Record<string, unknown>, { hidden = false, scrol
         for (let frame = 0; frame < 12; frame++) act(() => clock.advance(32));
     };
     settle();
+    // The rows layer (id -1) is as long as the total.
+    const layer = () => renderer.root.find((node) => node.type === "AnimatedView" && !!node.props.onLayout);
+    const frames = () => {
+        const result = new Map<number, string>([[-1, `${ctx.state.totalSize}`]]);
+        for (const id of rowLayouts.keys()) {
+            if (peek$(ctx, `containerItemKey${id}`) !== undefined) {
+                result.set(id, `${peek$(ctx, `containerPosition${id}`)}:${rowSize}`);
+            }
+        }
+        return result;
+    };
 
     return {
         ctx: () => ctx,
+        frames,
         mountedRows: () => ctx.state.containerItemKeys.size,
         onLoad,
-        rerender: (extraData: number) => act(() => renderer.update(list(extraData))),
+        rerender: (extraData: number, overrides?: Record<string, unknown>) =>
+            act(() => renderer.update(list(extraData, overrides))),
         setHidden: (value: boolean) => {
             isHidden = value;
         },
         setRowSize: (value: number) => {
             rowSize = value;
         },
-        show: () => {
+        // Fires onLayout for views whose frame differs from `before`: every view when it is omitted.
+        show: (before = new Map<number, string>()) => {
             isHidden = false;
             act(() => {
-                for (const [id, onLayout] of rowLayouts) {
-                    if (peek$(ctx, `containerItemKey${id}`) !== undefined) {
+                for (const [id, frame] of frames()) {
+                    if (before.get(id) !== frame) {
+                        const onLayout = id === -1 ? layer().props.onLayout : rowLayouts.get(id)!;
                         onLayout({ nativeEvent: { layout: { height: rowSize, width: 300, x: 0, y: 0 } } });
                     }
                 }
@@ -153,6 +169,63 @@ it.each([
 
         expect(list.ctx().state.sizesKnown.get("row-0")).toBe(40);
         expect(list.onLoad).toHaveBeenCalledTimes(1);
+    } finally {
+        list.unmount();
+    }
+});
+
+it("measures a row reassigned while hidden to a slot whose frame does not change", async () => {
+    const list = await mountList({ data: rows });
+    try {
+        const before = list.frames();
+        list.setHidden(true);
+        list.rerender(1, { data: rows.map(({ id }) => ({ id: `new-${id}` })) });
+
+        list.show(before);
+
+        expect(list.ctx().state.sizesKnown.get("new-row-0")).toBe(40);
+        const ctx = list.ctx();
+        expect(peek$(ctx, `containerPosition${ctx.state.containerItemKeys.get("new-row-1")}`)).toBe(40);
+    } finally {
+        list.unmount();
+    }
+});
+
+// The total lands back on 120, so only the moved row lays out again.
+it("measures a row reassigned while hidden when only another row moves on show", async () => {
+    const list = await mountList({ data: rows.slice(0, 3) });
+    try {
+        const before = list.frames();
+        list.setHidden(true);
+        list.rerender(1, { data: [{ id: "new-row-0" }, { id: "row-1" }], estimatedItemSize: 80 });
+        expect(list.ctx().state.totalSize).toBe(120);
+
+        list.show(before);
+
+        expect(list.ctx().state.sizesKnown.get("new-row-0")).toBe(40);
+        expect(list.ctx().state.totalSize).toBe(80);
+    } finally {
+        list.unmount();
+    }
+});
+
+// An unmeasured trailing row with no frame change still moves the end, which the rows layer follows even
+// when the content size is pinned.
+it.each([
+    ["", {}],
+    [" with alignItemsAtEnd", { alignItemsAtEnd: true }],
+    [" with a minHeight content container", { contentContainerStyle: { minHeight: viewport } }],
+])("measures the only row reassigned while hidden once shown%s", async (_name, props) => {
+    const list = await mountList({ data: rows.slice(0, 1), ...props });
+    try {
+        const before = list.frames();
+        list.setHidden(true);
+        list.rerender(1, { data: [{ id: "new-row-0" }] });
+
+        list.show(before);
+
+        expect(list.ctx().state.sizesKnown.get("new-row-0")).toBe(40);
+        expect(list.ctx().state.totalSize).toBe(40);
     } finally {
         list.unmount();
     }
