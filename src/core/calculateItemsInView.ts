@@ -286,7 +286,7 @@ function getVisibleLoopItemSize(
         preferKnownOrFixedSize = true;
     }
     return (
-        (preferKnownOrFixedSize ? getKnownOrFixedItemSize(ctx, index) : undefined) ??
+        (preferKnownOrFixedSize ? getKnownOrFixedItemSize(ctx, index, id) : undefined) ??
         getLayoutSizeForStore(layout, index) ??
         getItemSize(ctx, id, index, getDataItem(state, index))
     );

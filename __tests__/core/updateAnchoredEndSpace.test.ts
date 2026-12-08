@@ -559,4 +559,12 @@ describe("updateAnchoredEndSpace", () => {
         expect(maybeUpdateAnchoredEndSpace(mockCtx)).toBe(164);
         expect(peek$(mockCtx, "anchoredEndSpaceSize")).toBe(164);
     });
+
+    it("sizes the tail from current keys while the id cache still holds a removed row", () => {
+        mockState.props.anchoredEndSpace = { anchorIndex: 1 };
+        mockState.idCache[2] = "removed";
+        mockState.sizesKnown.set("removed", 50);
+
+        expect(maybeUpdateAnchoredEndSpace(mockCtx)).toBe(100);
+    });
 });
