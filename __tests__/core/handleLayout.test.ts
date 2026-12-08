@@ -455,6 +455,29 @@ describe("handleLayout", () => {
             expect(mockState.needsOtherAxisSize).toBe(false);
         });
 
+        it("clears the item-derived floor once the list has its own narrower cross size", () => {
+            mockCtx.values.set("otherAxisSize", 500);
+            mockLayout.width = 400;
+
+            handleLayout(mockCtx, mockLayout, setCanRender);
+
+            expect(mockState.needsOtherAxisSize).toBe(false);
+            expect(mockCtx.values.get("otherAxisSize")).toBe(0);
+        });
+
+        it("keeps the item-derived floor while the list still needs it or fills it", () => {
+            mockCtx.values.set("otherAxisSize", 500);
+            mockLayout.width = 5;
+            handleLayout(mockCtx, mockLayout, setCanRender);
+            expect(mockCtx.values.get("otherAxisSize")).toBe(500);
+
+            // A list sized by the floor itself reports it back, up to float rounding.
+            mockLayout.width = 499.99;
+            handleLayout(mockCtx, mockLayout, setCanRender);
+            expect(mockState.needsOtherAxisSize).toBe(false);
+            expect(mockCtx.values.get("otherAxisSize")).toBe(500);
+        });
+
         it("should handle horizontal layout for other axis size", () => {
             mockState.props.horizontal = true;
             mockLayout.height = 5; // Small height for horizontal layout
