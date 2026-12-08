@@ -102,14 +102,21 @@ export function measureContainersInLayoutEffect(
 
     isCollectingSynchronousMeasurements = false;
     if (measurements.length > 0) {
-        updateItemSizesBatch(
-            ctx,
-            // A 0×0 row in a hidden list has no layout rather than no size, so it keeps its size until
-            // onLayout reports it. Before the scroller can be measured, onLayout reports empty rows.
-            measurements.some(isEmptySize) && isListHidden(ctx) !== false
-                ? measurements.filter((measurement) => !isEmptySize(measurement))
-                : measurements,
-        );
+        let measured = measurements;
+        // A 0×0 row in a hidden list has no layout rather than no size, so it keeps its size until
+        // it is measured once shown. Before the scroller can be measured, onLayout reports empty rows.
+        if (measurements.some(isEmptySize) && isListHidden(ctx) !== false) {
+            measured = [];
+            for (const measurement of measurements) {
+                if (isEmptySize(measurement)) {
+                    ctx.hiddenRowContainerIds ??= new Set();
+                    ctx.hiddenRowContainerIds.add(measurement.containerId!);
+                } else {
+                    measured.push(measurement);
+                }
+            }
+        }
+        updateItemSizesBatch(ctx, measured);
         if (measuredGenerations) {
             for (const { containerId, generation, itemKey } of measuredGenerations) {
                 revealMeasuredGeneration(ctx, containerId, itemKey, generation);

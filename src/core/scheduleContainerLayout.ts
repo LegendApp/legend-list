@@ -57,6 +57,16 @@ export function scheduleContainerLayout(ctx: StateContext, target?: number | Rea
     }
 }
 
+// Fabric sends no onLayout to a row whose frame is unchanged when a hidden list is shown. The next
+// row or rows layer onLayout measures the rows a pass skipped while the list was hidden.
+export function measureRowsSkippedWhileHidden(ctx: StateContext) {
+    const containerIds = ctx.hiddenRowContainerIds;
+    if (containerIds) {
+        ctx.hiddenRowContainerIds = undefined;
+        scheduleContainerLayout(ctx, containerIds);
+    }
+}
+
 // Invalidating geometry must also wake mounted rows whose dimensions did not change.
 export function triggerMountedContainerLayouts(ctx: StateContext) {
     if (IsNewArchitecture) {

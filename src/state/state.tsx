@@ -174,6 +174,8 @@ export interface StateContext {
         }
     >;
     pendingContainerIds: Set<number> | null | undefined;
+    // Rows skipped by a layout pass while the list was hidden; see measureRowsSkippedWhileHidden.
+    hiddenRowContainerIds?: Set<number>;
     positionListeners: Map<string, Set<(value: any) => void>>;
     state: InternalState;
     scrollAxisGap: number;
