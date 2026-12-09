@@ -90,6 +90,14 @@ export function getHorizontalInsetEnd(
     return (isHorizontalRTL(state) ? inset.left : inset.right) || 0;
 }
 
+// Keep the logical position when something else already orders items physically:
+// - web: an LTR scroll owner runs items in logical order
+// - native global RTL: React Native lays out `left` as `start`, which already mirrors
+function keepsLogicalItemPosition(state: HorizontalRTLState | undefined): boolean {
+    if (Platform.OS === "web") return getNativeHorizontalRTLScrollType(state) === "normal";
+    return !!I18nManager.isRTL && !!(I18nManager as { doLeftAndRightSwapInRTL?: boolean }).doLeftAndRightSwapInRTL;
+}
+
 export function toPhysicalHorizontalItemPosition(
     state: (Pick<InternalState, "props"> & HorizontalRTLState) | undefined,
     logicalPosition: number,
@@ -100,8 +108,7 @@ export function toPhysicalHorizontalItemPosition(
         return logicalPosition;
     }
 
-    // LTR owners scroll in physical item order, including for RTL list content.
-    if (Platform.OS === "web" && getNativeHorizontalRTLScrollType(state) === "normal") return logicalPosition;
+    if (keepsLogicalItemPosition(state)) return logicalPosition;
     return Math.max(0, listSize - logicalPosition - itemSize);
 }
 

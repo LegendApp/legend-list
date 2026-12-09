@@ -287,4 +287,33 @@ describe("rtl horizontal coordinate helpers", () => {
         state.props.rtl = false;
         expect(toPhysicalHorizontalItemPosition(state, 200, 50, 1000)).toBe(200);
     });
+
+    describe("with global RTL", () => {
+        const swap = I18nManager as { doLeftAndRightSwapInRTL?: boolean };
+        const originalSwap = swap.doLeftAndRightSwapInRTL;
+
+        beforeEach(() => {
+            I18nManager.isRTL = true;
+        });
+
+        afterEach(() => {
+            swap.doLeftAndRightSwapInRTL = originalSwap;
+        });
+
+        it("keeps the logical position when React Native swaps left and right", () => {
+            swap.doLeftAndRightSwapInRTL = true;
+            expect(toPhysicalHorizontalItemPosition(state, 200, 50, 1000)).toBe(200);
+        });
+
+        it("mirrors the position when React Native does not swap left and right", () => {
+            swap.doLeftAndRightSwapInRTL = false;
+            expect(toPhysicalHorizontalItemPosition(state, 200, 50, 1000)).toBe(750);
+        });
+
+        it("mirrors the position on web, where nothing swaps left and right", () => {
+            swap.doLeftAndRightSwapInRTL = true;
+            Platform.OS = "web";
+            expect(toPhysicalHorizontalItemPosition(state, 200, 50, 1000)).toBe(750);
+        });
+    });
 });
