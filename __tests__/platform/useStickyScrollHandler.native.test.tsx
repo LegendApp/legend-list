@@ -16,6 +16,7 @@ function mountProbe(stableHandle = false) {
     const onScroll = mock((_event: any) => {});
     const forwardedRef = mock((_view: LooseScrollView | null) => {});
     const detachments: ReturnType<typeof mock>[] = [];
+    const bindingsAtFlush: number[] = [];
     const attach = spyOn(Animated, "attachNativeEvent").mockImplementation(() => {
         const detach = mock(() => {});
         detachments.push(detach);
@@ -41,6 +42,10 @@ function mountProbe(stableHandle = false) {
         );
         const exposedView = stableHandle ? stableView : view;
         React.useImperativeHandle(forwarded, () => exposedView, [exposedView]);
+        // On Android, Animated children flush queued native operations in a passive effect.
+        React.useEffect(() => {
+            bindingsAtFlush.push(detachments.filter((detach) => !detach.mock.calls.length).length);
+        });
         return null;
     }
 
@@ -56,6 +61,7 @@ function mountProbe(stableHandle = false) {
     return {
         animatedEvent,
         attach,
+        bindingsAtFlush,
         ctx,
         detachments,
         forwardedRef,
@@ -72,6 +78,17 @@ function mountProbe(stableHandle = false) {
 }
 
 describe("useStickyScrollHandler.native", () => {
+    it("has a binding when Animated flushes the mount and each sticky update", () => {
+        const probe = mountProbe();
+        try {
+            probe.update({ indices: [1] });
+            probe.update({ indices: [] });
+            expect(probe.bindingsAtFlush).toEqual([1, 1, 0]);
+        } finally {
+            probe.unmount();
+        }
+    });
+
     it("drives sticky transforms without observing the value and forwards scroll events", () => {
         const probe = mountProbe();
         try {
