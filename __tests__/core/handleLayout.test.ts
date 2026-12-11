@@ -9,6 +9,7 @@ import { handleLayout } from "../../src/core/handleLayout";
 import { getScrollRequestTracker } from "../../src/core/scrollRequestTracker";
 import * as scrollToIndexModule from "../../src/core/scrollToIndex";
 import { updateItemPositions } from "../../src/core/updateItemPositions";
+import { Platform } from "../../src/platform/Platform";
 import type { StateContext } from "../../src/state/state";
 import type { InternalState } from "../../src/types.internal";
 import { createMockContext } from "../__mocks__/createMockContext";
@@ -187,6 +188,67 @@ describe("handleLayout", () => {
             handleLayout(mockCtx, mockLayout, setCanRender);
 
             expect(mockState.scrollForNextCalculateItemsInView).toBeUndefined();
+        });
+    });
+
+    describe("web scroll reconciliation", () => {
+        const originalPlatform = Platform.OS;
+        let observedOffset: number;
+        let recalculate: ReturnType<typeof spyOn>;
+
+        beforeEach(() => {
+            Platform.OS = "web";
+            mockState.didFinishInitialScroll = true;
+            mockState.lastLayout = mockLayout;
+            mockState.scrollLength = mockLayout.height;
+            mockState.otherAxisSize = mockLayout.width;
+            mockState.scrollProcessingEnabled = true;
+            mockState.scroll = mockState.scrollLastCalculate = 100;
+            observedOffset = 850;
+            mockState.refScroller.current = {
+                ...mockState.refScroller.current!,
+                getCurrentScrollOffset: () => observedOffset,
+            };
+            recalculate = spyOn(mockState, "triggerCalculateItemsInView").mockImplementation(() => {});
+        });
+
+        afterEach(() => {
+            Platform.OS = originalPlatform;
+            recalculate.mockRestore();
+        });
+
+        it("recalculates the range at the observed offset on an unchanged layout", () => {
+            handleLayout(mockCtx, mockLayout, setCanRender);
+
+            expect(mockState.scroll).toBe(850);
+            expect(mockState.scrollLastCalculate).toBe(850);
+            expect(mockState.lastNativeScroll).toBe(850);
+            expect(mockState.hasScrolled).toBe(false);
+            expect(recalculate).toHaveBeenCalledTimes(1);
+        });
+
+        it("keeps the known offset while the list is hidden", () => {
+            observedOffset = 0;
+            handleLayout(mockCtx, { ...mockLayout, height: 0, width: 0 }, setCanRender);
+
+            expect(mockState.scroll).toBe(100);
+            expect(recalculate).not.toHaveBeenCalled();
+        });
+
+        it("leaves an active scroll target in control", () => {
+            mockState.scrollingTo = { offset: 200 };
+            handleLayout(mockCtx, mockLayout, setCanRender);
+
+            expect(mockState.scroll).toBe(100);
+            expect(recalculate).not.toHaveBeenCalled();
+        });
+
+        it("leaves an external scroll owner in control", () => {
+            mockState.props.hasExternalScroll = true;
+            handleLayout(mockCtx, mockLayout, setCanRender);
+
+            expect(mockState.scroll).toBe(100);
+            expect(recalculate).not.toHaveBeenCalled();
         });
     });
 
