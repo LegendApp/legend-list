@@ -113,11 +113,18 @@ type BootstrapInitialScrollSession = {
 type ScrollViewport = { offset: number; stickyIndex: number };
 
 export type InternalScrollTarget = ScrollTarget & {
+    androidMotion?: {
+        frames: number;
+        lead: number;
+        from?: number;
+        issued?: number;
+        event?: NativeSyntheticEvent<NativeScrollEvent>;
+    };
     previousScrollDelta?: number;
     sourceViewport?: ScrollViewport & {
         keys: Set<string>;
         origin?: ScrollViewport;
-        projectingSticky?: boolean;
+        awaitingCommit?: boolean;
         jump?: { index: number; offset: number; dispatch?: () => void; restore: () => void };
     };
     canSeekToStartEdge?: boolean;
@@ -410,6 +417,11 @@ export interface InternalState {
         onReady: LegendListPropsInternal["onReady"];
         onMomentumScrollBegin: LegendListPropsInternal["onMomentumScrollBegin"];
         onMomentumScrollEnd: LegendListPropsInternal["onMomentumScrollEnd"];
+        onProgrammaticMomentumInternal?: (
+            name: "onMomentumScrollBegin" | "onMomentumScrollEnd",
+            event: NativeScrollEvent,
+            readOffset?: boolean,
+        ) => NativeScrollEvent | undefined;
         onMetricsChange: LegendListPropsInternal["onMetricsChange"];
         onUserScroll: LegendListPropsInternal["onUserScroll"];
         onScroll: LegendListPropsInternal["onScroll"];
@@ -426,7 +438,6 @@ export interface InternalState {
         scrollBuffer?: number;
         snapToIndices: number[] | undefined;
         positionComponentInternal: React.ComponentType<any> | undefined;
-        stickyPositionComponentInternal: React.ComponentType<any> | undefined;
         stickyHeaderIndicesArr: number[];
         stickyHeaderIndicesSet: Set<number>;
         stylePaddingBottom: number | undefined;

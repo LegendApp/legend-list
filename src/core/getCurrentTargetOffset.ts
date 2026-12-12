@@ -1,6 +1,6 @@
 import { calculateOffsetForIndex } from "@/core/calculateOffsetForIndex";
 import { calculateOffsetWithOffsetPosition } from "@/core/calculateOffsetWithOffsetPosition";
-import { clampScrollOffset, getScrollRangeEnd } from "@/core/clampScrollOffset";
+import { clampScrollOffset, getEndTargetOffset, getScrollRangeEnd } from "@/core/clampScrollOffset";
 import { getDataLength } from "@/core/IndexedData";
 import { getLayoutOffset } from "@/core/layoutAccessors";
 import { Platform } from "@/platform/Platform";
@@ -49,9 +49,7 @@ export function getCurrentTargetOffset(ctx: StateContext, scrollingTo: ActiveScr
     if (committedEnd !== undefined) return Math.max(0, committedEnd - (scrollingTo.viewOffset ?? 0));
     if (scrollingTo.kind === "end") return getScrollRangeEnd(ctx);
 
-    if (scrollingTo.isScrollToEnd) {
-        return clampScrollOffset(ctx, getScrollRangeEnd(ctx) - (scrollingTo.viewOffset ?? 0), scrollingTo);
-    }
+    if (scrollingTo.isScrollToEnd) return getEndTargetOffset(ctx, scrollingTo.viewOffset);
 
     const index =
         scrollingTo.index === undefined ? undefined : clampScrollIndex(scrollingTo.index, getDataLength(ctx.state));

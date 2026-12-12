@@ -18,7 +18,12 @@ const keyExtractor = (item: string) => item;
 const Empty = () => <div data-empty />;
 
 type Props = Partial<Extract<LegendListPropsBase<string, LooseScrollViewProps>, { data: readonly string[] }>>;
-type ScrollPhase = "onScroll" | "onScrollBeginDrag" | "onScrollEndDrag" | "onMomentumScrollBegin";
+type ScrollPhase =
+    | "onScroll"
+    | "onScrollBeginDrag"
+    | "onScrollEndDrag"
+    | "onMomentumScrollBegin"
+    | "onMomentumScrollEnd";
 
 export async function mountList(platform: "android" | "ios" | "web", overrides: Props = {}, legacy = false) {
     Platform.OS = platform;
@@ -144,6 +149,7 @@ export async function mountList(platform: "android" | "ios" | "web", overrides: 
             );
         },
         endPadding: () => peek$(ctx, "alignItemsAtEndPadding") ?? 0,
+        extent: (height: number) => act(() => nativeProps.onContentSizeChange!(250, height)),
         firstCommit: () => firstCommit,
         layout: (size: number) => {
             const layout = overrides.horizontal
@@ -194,7 +200,7 @@ export async function mountList(platform: "android" | "ios" | "web", overrides: 
         rows: () => snapshot(),
         scrollWrites,
         state: () => ctx.state,
-        tick: () => act(() => clock.tick()),
+        tick: (ms?: number) => act(() => clock.tick(ms)),
         tree: () => mounted!.toJSON(),
         unmount: () => {
             act(() => mounted?.unmount());

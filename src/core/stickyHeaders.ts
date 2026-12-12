@@ -3,6 +3,11 @@ import type { LayoutStore } from "@/core/LayoutStore";
 import { getLayoutOffsetForStore } from "@/core/layoutAccessors";
 import type { InternalState } from "@/types.internal";
 
+export function haveStickyHeadersChanged(state: InternalState) {
+    const headers = state.props.stickyHeaderIndicesSet;
+    return state.stickyScrollRange?.indices !== (headers?.size ? headers : undefined);
+}
+
 export function notifyStickyHeaderChange(state: InternalState, index: number) {
     const { onStickyHeaderChange } = state.props;
     if (index >= 0 && onStickyHeaderChange) {

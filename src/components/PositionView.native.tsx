@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Animated, type LayoutChangeEvent, type StyleProp, View, type ViewStyle } from "react-native";
 
+import { GridCellStyle } from "@/components/GridCellStyle.native";
 import { getStickyPushLimit } from "@/components/stickyPositionUtils";
 import { POSITION_OUT_OF_VIEW } from "@/constants";
 import { IsNewArchitecture } from "@/constants-platform";
@@ -26,6 +27,7 @@ const PositionViewState = typedMemo(function PositionViewState({
     onLayout: (event: LayoutChangeEvent) => void;
     children: React.ReactNode;
 }) {
+    const gridCell = React.useContext(GridCellStyle);
     const [position = POSITION_OUT_OF_VIEW, _itemKey, layoutReady = true] = useArr$([
         `containerPosition${id}`,
         `containerItemKey${id}`,
@@ -37,7 +39,11 @@ const PositionViewState = typedMemo(function PositionViewState({
     return (
         <View
             ref={refView}
-            style={[style, horizontal ? { left: position } : { top: position }, !layoutReady && { opacity: 0 }]}
+            style={[
+                style,
+                gridCell ?? (horizontal ? { left: position } : { top: position }),
+                !layoutReady && { opacity: 0 },
+            ]}
             {...rest}
             pointerEvents={layoutReady ? undefined : "none"}
         />
@@ -99,7 +105,6 @@ const PositionViewSticky = typedMemo(function PositionViewSticky({
         stylePaddingTop = 0,
         itemKey,
         itemIndex,
-        _totalSize = 0,
     ] = useArr$([
         `containerPosition${id}`,
         "alignItemsAtEndPadding",
@@ -111,10 +116,8 @@ const PositionViewSticky = typedMemo(function PositionViewSticky({
         // Re-render when a scroll settles so the commit carries the settled offset.
         "stickySettle",
     ]);
-    const pushLimit = React.useMemo(
-        () => getStickyPushLimit(ctx, itemIndex, itemKey),
-        [ctx, itemIndex, itemKey, _totalSize],
-    );
+    // A reorder can move the next header without changing the total size.
+    const pushLimit = getStickyPushLimit(ctx, itemIndex, itemKey);
 
     // Separate headers can be pinned at their own offsets. A shared header
     // must keep its live binding as the native viewport moves between them.
@@ -130,17 +133,21 @@ const PositionViewSticky = typedMemo(function PositionViewSticky({
         } else if (itemIndex === origin?.stickyIndex) projectedOffset = origin.offset;
     }
 
-    // Sticky headers follow scroll visually; keep this on transform.
-    const transform = React.useMemo(() => {
+    const previous = React.useRef<{ at: (scroll: number) => number; horizontal: boolean; shift: number } | undefined>(
+        undefined,
+    );
+    const motion = React.useMemo(() => {
         if (animatedScrollY) {
             const stickyConfigOffset = stickyHeaderConfig?.offset ?? 0;
             const stickyStart = position + headerSize + stylePaddingTop + alignItemsAtEndPadding - stickyConfigOffset;
+            const at = (scroll: number) =>
+                Math.min(pushLimit ?? Infinity, position + Math.max(0, scroll - stickyStart));
             let nextStickyPosition: number | ReturnType<Animated.Value["interpolate"]>;
 
             if (projectedOffset !== undefined) {
                 // Keep the native event node connected even when these are its only two children.
                 const scroll = horizontal ? getNativeScrollPoint(ctx, projectedOffset, true).x : projectedOffset;
-                const fixed = Math.min(pushLimit ?? Infinity, position + Math.max(0, scroll - stickyStart));
+                const fixed = at(scroll);
                 nextStickyPosition = animatedScrollY.interpolate({ inputRange: [0, 1], outputRange: [fixed, fixed] });
             } else if (pushLimit !== undefined && pushLimit <= position) {
                 nextStickyPosition = pushLimit;
@@ -153,13 +160,39 @@ const PositionViewSticky = typedMemo(function PositionViewSticky({
                 });
             }
 
-            return horizontal ? [{ translateX: nextStickyPosition }] : [{ translateY: nextStickyPosition }];
+            // Fabric can keep the old native transform until the next scroll. Move
+            // a stationary header in layout with its rows and offset the new curve
+            // by the same amount so both transforms agree at the current offset.
+            const { lastNativeScroll, isDragging, isMomentumScrolling, scrollingTo } = ctx.state;
+            const prior = previous.current?.horizontal === horizontal ? previous.current : undefined;
+            let shift = prior?.shift ?? 0;
+            if (
+                prior &&
+                position !== POSITION_OUT_OF_VIEW &&
+                lastNativeScroll !== undefined &&
+                !isDragging &&
+                !isMomentumScrolling &&
+                !scrollingTo
+            ) {
+                const scroll = horizontal ? getNativeScrollPoint(ctx, lastNativeScroll, true).x : lastNativeScroll;
+                shift += at(scroll) - prior.at(scroll);
+            }
+            const transform = [horizontal ? { translateX: nextStickyPosition } : { translateY: nextStickyPosition }];
+            const layout = shift ? (horizontal ? { left: shift } : { top: shift }) : undefined;
+            if (shift) transform.push(horizontal ? { translateX: -shift } : { translateY: -shift });
+            return {
+                geometry:
+                    IsNewArchitecture && position !== POSITION_OUT_OF_VIEW ? { at, horizontal, shift } : undefined,
+                layout,
+                transform,
+            };
         }
     }, [
         alignItemsAtEndPadding,
         animatedScrollY,
         ctx,
         headerSize,
+        horizontal,
         position,
         projectedOffset,
         pushLimit,
@@ -167,9 +200,13 @@ const PositionViewSticky = typedMemo(function PositionViewSticky({
         stickyHeaderConfig?.offset,
     ]);
 
+    React.useLayoutEffect(() => {
+        previous.current = motion?.geometry;
+    }, [motion]);
+
     const viewStyle = React.useMemo(
-        () => [style, { zIndex: itemIndex + 1000 }, { transform }],
-        [style, itemIndex, transform],
+        () => [style, { zIndex: itemIndex + 1000, ...motion?.layout, transform: motion?.transform }],
+        [style, itemIndex, motion],
     );
 
     const renderStickyHeaderBackdrop = React.useMemo(() => {
@@ -191,7 +228,7 @@ const PositionViewSticky = typedMemo(function PositionViewSticky({
     }, [stickyHeaderConfig?.backdropComponent]);
 
     return (
-        <Animated.View ref={refView} style={viewStyle} {...rest}>
+        <Animated.View pointerEvents="box-none" ref={refView} style={viewStyle} {...rest}>
             {renderStickyHeaderBackdrop}
             {children}
         </Animated.View>

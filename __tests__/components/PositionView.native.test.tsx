@@ -1,6 +1,7 @@
 import "../setup";
 
 import * as React from "react";
+import { View } from "react-native";
 
 import { describe, expect, it, mock } from "bun:test";
 import { PositionView, PositionViewSticky } from "../../src/components/PositionView.native";
@@ -19,7 +20,9 @@ function flattenStyle(style: any) {
 
 function StickyHarness({
     animatedScrollY,
+    children,
     currentSize,
+    horizontal = false,
     index,
     itemIndex,
     itemKey,
@@ -28,7 +31,9 @@ function StickyHarness({
     stickyHeaderIndices,
 }: {
     animatedScrollY: { interpolate: (config: any) => any };
+    children?: React.ReactNode;
     currentSize: number;
+    horizontal?: boolean;
     index: number;
     itemIndex?: number;
     itemKey: string;
@@ -37,6 +42,7 @@ function StickyHarness({
     stickyHeaderIndices: number[];
 }) {
     const ctx = useStateContext();
+    currentCtx = ctx;
 
     if (!ctx.state) {
         const dataLength = Math.max(...stickyHeaderIndices, index) + 1;
@@ -74,13 +80,13 @@ function StickyHarness({
     return (
         <PositionViewSticky
             animatedScrollY={animatedScrollY as any}
-            horizontal={false}
+            horizontal={horizontal}
             id={7}
             onLayout={() => {}}
             refView={{ current: null }}
             style={{}}
         >
-            {null}
+            {children}
         </PositionViewSticky>
     );
 }
@@ -211,6 +217,44 @@ describe("PositionView.native", () => {
         const flattenedStyle = flattenStyle((toJSON() as any)?.props?.style);
         expect(flattenedStyle?.transform).toEqual([{ translateY: expectedInterpolation }]);
 
+        unmount();
+    });
+
+    it.each([false, true])("accounts for end padding at sticky crossings (horizontal: %s)", (horizontal) => {
+        const animatedScrollY = { interpolate: (config: unknown) => config };
+        const onTouchEnd = mock();
+        const { toJSON, unmount } = render(
+            <StateProvider>
+                <StickyHarness
+                    animatedScrollY={animatedScrollY}
+                    currentSize={120}
+                    horizontal={horizontal}
+                    index={0}
+                    itemKey="header"
+                    nextStickyPosition={170}
+                    position={30}
+                    stickyHeaderIndices={[0, 1]}
+                >
+                    <View onTouchEnd={onTouchEnd} />
+                </StickyHarness>
+            </StateProvider>,
+        );
+        const ctx = currentCtx!;
+        const translation = () =>
+            flattenStyle(toJSON().props.style).transform[0][horizontal ? "translateX" : "translateY"];
+        act(() => {
+            set$(ctx, "headerSize", 10);
+            set$(ctx, "stylePaddingTop", 5);
+            set$(ctx, "alignItemsAtEndPadding", 150);
+        });
+        expect(translation().inputRange).toEqual([195, 215]);
+        expect(translation().outputRange).toEqual([30, 50]);
+        act(() => set$(ctx, "alignItemsAtEndPadding", 50));
+        expect(translation().inputRange).toEqual([95, 115]);
+        act(() => set$(ctx, "alignItemsAtEndPadding", 0));
+        expect(translation().inputRange).toEqual([45, 65]);
+        expect(toJSON().props.pointerEvents).toBe("box-none");
+        expect(toJSON().children[0].props.onTouchEnd).toBe(onTouchEnd);
         unmount();
     });
 

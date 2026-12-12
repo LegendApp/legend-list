@@ -65,6 +65,7 @@ interface ListComponentProps<ItemT>
     renderScrollComponent?: (props: LooseScrollViewProps) => React.ReactElement | null;
     style: ViewStyle;
     canRender: boolean;
+    flowColumns?: number;
     scrollAdjustHandler: ScrollAdjustHandler;
     snapToIndices: number[] | undefined;
     stickyHeaderIndices: number[] | undefined;
@@ -97,6 +98,7 @@ const AlignItemsAtEndSpacer = typedMemo(function AlignItemsAtEndSpacer({ horizon
 export const ListComponent = typedMemo(function ListComponent<ItemT>({
     autoscrollToTopThreshold,
     canRender,
+    flowColumns,
     freshDataTransitionEpoch,
     style,
     contentContainerStyle,
@@ -292,6 +294,7 @@ export const ListComponent = typedMemo(function ListComponent<ItemT>({
             {(renderRows || extentFooter) && (
                 <Containers
                     contentRowGap={typeof rowGap === "number" ? Math.max(0, rowGap) : undefined}
+                    flowColumns={flowColumns}
                     footer={extentFooter}
                     freshDataTransitionEpoch={freshDataTransitionEpoch}
                     getRenderedItem={getRenderedItem}

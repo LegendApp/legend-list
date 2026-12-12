@@ -1,7 +1,7 @@
 import { USER_MOMENTUM_STALL_TIMEOUT_MS } from "@/constants";
 import { IsNative } from "@/constants-platform";
 import { cancelScroll } from "@/core/cancelScroll";
-import { clampScrollOffset } from "@/core/clampScrollOffset";
+import { clampScrollOffset, isAtTargetPixel } from "@/core/clampScrollOffset";
 import { getNativeScrollPoint } from "@/core/doScrollParams";
 import { finishScrollTo } from "@/core/finishScrollTo";
 import { getCurrentTargetOffset, isEndAlignedLastItemTarget, isIndexScrollTarget } from "@/core/getCurrentTargetOffset";
@@ -19,6 +19,7 @@ type ActiveScrollTarget = NonNullable<StateContext["state"]["scrollingTo"]>;
 const INITIAL_SCROLL_MAX_FALLBACK_CHECKS = 20;
 const INITIAL_SCROLL_COMPLETION_TARGET_EPSILON = 1;
 const INITIAL_SCROLL_ZERO_TARGET_EPSILON = 1;
+const NATIVE_SCROLL_SETTLE_MS = 64;
 const SILENT_INITIAL_SCROLL_RETRY_DELAY_MS = 16;
 const SILENT_INITIAL_SCROLL_TARGET_EPSILON = 1;
 
@@ -136,7 +137,7 @@ function getResolvedScrollCompletionState(ctx: StateContext, scrollingTo: Active
     };
 }
 
-function checkFinishedScrollFrame(ctx: StateContext) {
+function checkFinishedScrollFrame(ctx: StateContext, settled = false) {
     const scrollingTo = ctx.state.scrollingTo;
     if (!scrollingTo || (IsNative && scrollingTo.sourceViewport)) {
         return;
@@ -144,13 +145,41 @@ function checkFinishedScrollFrame(ctx: StateContext) {
 
     const { state } = ctx;
     const completionState = getResolvedScrollCompletionState(ctx, scrollingTo);
+    // The final event itself may measure another row. Correct only after
+    // the last paced command arrives, without starting a second fling.
+    if (
+        scrollingTo.androidMotion &&
+        completionState.didTargetOffsetChange &&
+        Math.abs(state.scrollPending - scrollingTo.targetOffset!) < 1 &&
+        !state.scheduledWork.has("platformScrollCompletion")
+    ) {
+        scrollingTo.targetOffset = completionState.clampedTargetOffset;
+        scrollToFallbackOffset(ctx, scrollingTo.targetOffset);
+        return;
+    }
+    const targetMoved = scrollingTo.animated && !scrollingTo.isInitialScroll && completionState.didTargetOffsetChange;
+    if (
+        IsNative &&
+        targetMoved &&
+        scrollingTo.isScrollToEnd &&
+        (scrollingTo.viewOffset ?? 0) > 0 &&
+        completionState.clampedTargetOffset < (scrollingTo.targetOffset ?? scrollingTo.offset)
+    ) {
+        // Redirect a shrinking end before native stops at the old offset. A
+        // near-zero first event can still be moving away from the new target.
+        if (!scrollingTo.androidMotion && !completionState.isAtResolvedTarget) {
+            scrollingTo.targetOffset = completionState.clampedTargetOffset;
+            state.scheduledWork.cancel("checkFinishedScrollFallback");
+            checkFinishedScrollFallback(ctx);
+            scrollToFallbackOffset(ctx, scrollingTo.targetOffset, true);
+        }
+        return;
+    }
     // Passing a newly measured target does not stop the platform's animation toward the issued offset.
     const isPassingTarget =
+        targetMoved &&
         (Platform.OS === "web" ||
-            (completionState.hasMeasuredIndexTarget && !isEndAlignedLastItemTarget(ctx, scrollingTo))) &&
-        scrollingTo.animated &&
-        !scrollingTo.isInitialScroll &&
-        completionState.didTargetOffsetChange;
+            (completionState.hasMeasuredIndexTarget && !isEndAlignedLastItemTarget(ctx, scrollingTo)));
     if (
         !isPassingTarget &&
         completionState.isAtResolvedTarget &&
@@ -158,6 +187,26 @@ function checkFinishedScrollFrame(ctx: StateContext) {
             state.hasScrolled ||
             completionState.clampedTargetOffset <= INITIAL_SCROLL_COMPLETION_TARGET_EPSILON)
     ) {
+        // The last native pixel can take several display frames. A new scroll
+        // replaces this quiet-period check, including an exact landing.
+        if (
+            IsNative &&
+            scrollingTo.animated &&
+            !scrollingTo.isInitialScroll &&
+            !settled &&
+            !isAtTargetPixel(state.scrollPending, completionState.clampedTargetOffset)
+        ) {
+            const quiet = state.isMomentumScrolling ? USER_MOMENTUM_STALL_TIMEOUT_MS : NATIVE_SCROLL_SETTLE_MS;
+            const remaining = quiet - (Date.now() - (state.lastNativeScrollTime ?? 0));
+            if (remaining > 0) {
+                state.scheduledWork.timeout(
+                    () => checkFinishedScrollFrame(ctx, true),
+                    remaining,
+                    "checkFinishedScrollFrame",
+                );
+                return;
+            }
+        }
         finishScrollTo(ctx);
     }
 }
@@ -166,6 +215,8 @@ function scrollToFallbackOffset(ctx: StateContext, offset: number, animated = fa
     if (Platform.OS !== "web") {
         // Like doScrollTo, the offset already includes every queued adjustment.
         ctx.state.initialMountAdjusts = undefined;
+        const motion = ctx.state.scrollingTo?.androidMotion;
+        if (motion) motion.issued = offset;
     }
     ctx.state.refScroller.current?.scrollTo({ animated, ...getNativeScrollPoint(ctx, offset) });
 }
@@ -201,7 +252,14 @@ export function checkFinishedScrollFallback(ctx: StateContext) {
     const silentInitialDispatch = isSilentInitialDispatch(state, scrollingTo);
     const canFinishInitialWithoutNativeProgress =
         scrollingTo !== undefined ? shouldFinishInitialScrollWithoutNativeProgress(state, scrollingTo) : false;
+    const geometry = state.nativeScrollGeometry;
     const slowTimeout =
+        // Native can silently clamp a follow at the old end. Allow the size event
+        // to retry it without repeatedly writing to scrollers that omit events.
+        (state.maintainingScrollAtEnd === "instant" &&
+            geometry &&
+            state.lastNativeScroll !== undefined &&
+            state.lastNativeScroll + geometry.length >= geometry.content - 1) ||
         (IsNative && !!scrollingTo?.sourceViewport?.jump?.dispatch) ||
         (scrollingTo?.isInitialScroll && !shouldFinishInitialZeroTarget && !canFinishInitialWithoutNativeProgress) ||
         !state.didContainersLayout ||
@@ -268,7 +326,9 @@ export function checkFinishedScrollFallback(ctx: StateContext) {
                 Date.now() - (state.lastNativeScrollTime ?? 0) < USER_MOMENTUM_STALL_TIMEOUT_MS;
             if (
                 (didMaintainProgress || isMovingNativeRequest) &&
-                (!completionState.isAtResolvedTarget || completionState.didTargetOffsetChange)
+                (!completionState.isAtResolvedTarget ||
+                    completionState.didTargetOffsetChange ||
+                    state.scheduledWork.has("checkFinishedScrollFrame"))
             ) {
                 // A stale momentum-end event can arrive during an animation, including a native
                 // status-bar interruption whose sparse final frames precede onScrollToTop.
@@ -288,11 +348,20 @@ export function checkFinishedScrollFallback(ctx: StateContext) {
                     "checkFinishedScrollRetryFrame",
                 );
                 scheduleFallbackCheck(SILENT_INITIAL_SCROLL_RETRY_DELAY_MS);
-            } else if (shouldRetryUnalignedIndexScroll) {
-                // Completion compares against the command actually in flight, including a measured retarget.
+            } else if (
+                isStillScrollingTo.androidMotion
+                    ? numChecks <= maxChecks &&
+                      (state.scheduledWork.has("platformScrollCompletion") || completionState.didTargetOffsetChange)
+                    : shouldRetryUnalignedIndexScroll
+            ) {
+                // Without native progress a paced request is waiting on its render
+                // window. Send the pinned landing once without starting a fling.
+                if (isStillScrollingTo.androidMotion) state.scheduledWork.cancel("platformScrollCompletion");
                 isStillScrollingTo.targetOffset = completionState.clampedTargetOffset;
-                scrollToFallbackOffset(ctx, completionState.clampedTargetOffset, !!isStillScrollingTo.animated);
-                scheduleFallbackCheck(100);
+                const animated = !!isStillScrollingTo.animated && !isStillScrollingTo.androidMotion;
+                scrollToFallbackOffset(ctx, completionState.clampedTargetOffset, animated);
+                // Give a corrected animation the same time to start as the first one.
+                scheduleFallbackCheck(animated ? USER_MOMENTUM_STALL_TIMEOUT_MS : 100);
             } else if (
                 shouldFinishZeroTarget ||
                 shouldFinishAfterObservedScroll ||

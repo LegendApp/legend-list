@@ -12,6 +12,7 @@ import { isHorizontalRTL } from "@/utils/rtl";
 
 export interface ContainersProps<ItemT> {
     contentRowGap?: number;
+    flowColumns?: number;
     footer?: React.ReactNode;
     freshDataTransitionEpoch: number;
     horizontal: boolean;

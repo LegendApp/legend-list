@@ -1,7 +1,12 @@
+import { PixelRatio } from "@/platform/PixelRatio";
 import { Platform } from "@/platform/Platform";
 import { getContentSize } from "@/state/getContentSize";
 import type { StateContext } from "@/state/state";
 import type { ScrollTarget } from "@/types.internal";
+
+export function isAtTargetPixel(scroll: number, target: number) {
+    return Math.abs(target - scroll) * PixelRatio.get() < 0.5;
+}
 
 export function getContentInsetTop(ctx: StateContext) {
     const state = ctx.state;
@@ -14,6 +19,11 @@ export function getContentInsetTop(ctx: StateContext) {
 
 export function getScrollRangeEnd(ctx: StateContext, contentSize = getContentSize(ctx)) {
     return Math.max(0 - getContentInsetTop(ctx), contentSize - ctx.state.scrollLength);
+}
+
+export function getEndTargetOffset(ctx: StateContext, viewOffset = 0) {
+    // A negative view offset can extend past the end. Only the start limits a positive one.
+    return Math.max(0 - getContentInsetTop(ctx), getScrollRangeEnd(ctx) - viewOffset);
 }
 
 export function clampScrollOffset(ctx: StateContext, offset: number, scrollTarget?: Partial<ScrollTarget>) {

@@ -4,12 +4,13 @@ import { Animated, type ViewStyle } from "react-native";
 import { ContainerLayoutCoordinator } from "@/components/ContainerLayoutCoordinator";
 import { ContainerSlot } from "@/components/ContainerSlot";
 import type { ContainersProps } from "@/components/Containers";
+import { GridCellStyle, getGridOrder } from "@/components/GridCellStyle.native";
 import { IsNewArchitecture } from "@/constants-platform";
 import { checkFinishedScrollFallback } from "@/core/checkFinishedScroll";
 import { measureRowsSkippedWhileHidden } from "@/core/scheduleContainerLayout";
 import { useFreshDataTransitionVisibility } from "@/hooks/useFreshDataTransitionVisibility";
 import { useValue$ } from "@/hooks/useValue$";
-import { useArr$, useStateContext } from "@/state/state";
+import { peek$, useArr$, useStateContext } from "@/state/state";
 import { typedMemo } from "@/types.internal";
 import { hasActiveInitialScroll } from "@/utils/hasActiveInitialScroll";
 
@@ -26,6 +27,7 @@ interface ContainersLayerProps {
     contentRowGap?: number;
     footer?: React.ReactNode;
     freshDataTransitionEpoch: number;
+    gridStart?: number;
     horizontal: boolean;
     renderRows: boolean;
 }
@@ -36,6 +38,7 @@ const ContainersLayer = typedMemo(function ContainersLayer({
     contentRowGap,
     footer,
     freshDataTransitionEpoch,
+    gridStart,
     horizontal,
     renderRows,
 }: ContainersLayerProps) {
@@ -46,16 +49,18 @@ const ContainersLayer = typedMemo(function ContainersLayer({
     // Without end space set outside React, the committed size already lands with the row positions.
     // An attached Animated size would add a Fabric setNativeProps commit per change.
     const size = isFabric && !ctx.state.props.anchoredEndSpace ? minSize : animatedSize;
-    const [readyToRender, numColumns, otherAxisSize = 0, footerSize = 0] = useArr$([
+    const [readyToRender, numColumns, otherAxisSize = 0, footerSize = 0, , gridTop] = useArr$([
         "readyToRender",
         "numColumns",
         "otherAxisSize",
         "footerSize",
         "stickySettle",
+        ...(gridStart === undefined ? [] : [`containerPosition${gridStart}` as const]),
     ]);
     const jump = ctx.state.scrollingTo?.sourceViewport?.jump;
     React.useLayoutEffect(() => {
         if (!jump?.dispatch) return;
+        if (!ctx.syncStickyOffset) return jump.dispatch();
         // Read back the event-only value after all projected headers attach. There
         // is no animation to stop, and this leaves the native scroll binding intact.
         (ctx.animatedScrollY as unknown as Animated.Value).stopAnimation(() => {
@@ -77,6 +82,28 @@ const ContainersLayer = typedMemo(function ContainersLayer({
           }
         : { height: size, minHeight: minSize, minWidth: otherAxisSize, opacity: isVisible ? 1 : 0 };
 
+    // Let Yoga move the following rows in the same commit as a child resize, before onLayout.
+    const wrap = gridTop !== undefined && gridTop >= 0;
+    const cellStyle = React.useMemo<ViewStyle | undefined>(() => {
+        if (!wrap) return;
+        // A full row of rounded percentage widths can wrap early. Leave room in
+        // the basis and let each cell grow to its column width, even on the last row.
+        return {
+            flexGrow: 1,
+            left: 0,
+            maxWidth: `${100 / numColumns}%`,
+            position: "relative",
+            top: 0,
+            width: `${100 / (numColumns + 0.5)}%`,
+        };
+    }, [wrap, numColumns]);
+    if (wrap) {
+        style.alignContent = "flex-start";
+        style.alignItems = "flex-start";
+        style.flexDirection = "row";
+        style.flexWrap = "wrap";
+        style.paddingTop = gridTop;
+    }
     const gapY = columnWrapperStyle?.rowGap || columnWrapperStyle?.gap || 0;
     if (columnWrapperStyle) {
         const gapX = columnWrapperStyle.columnGap || columnWrapperStyle.gap || 0;
@@ -106,7 +133,9 @@ const ContainersLayer = typedMemo(function ContainersLayer({
             pointerEvents={isVisible ? undefined : "none"}
             style={style}
         >
-            <ContainerLayoutCoordinator>{children}</ContainerLayoutCoordinator>
+            <GridCellStyle.Provider value={cellStyle}>
+                <ContainerLayoutCoordinator>{children}</ContainerLayoutCoordinator>
+            </GridCellStyle.Provider>
         </Animated.View>
     );
     const ContentExtent = isFabric && !horizontal ? ctx.state.props.contentExtentComponentInternal : undefined;
@@ -132,6 +161,7 @@ const ContainersLayer = typedMemo(function ContainersLayer({
 // biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
 export const Containers = typedMemo(function Containers<ItemT>({
     contentRowGap,
+    flowColumns,
     footer,
     freshDataTransitionEpoch,
     horizontal,
@@ -141,17 +171,31 @@ export const Containers = typedMemo(function Containers<ItemT>({
     stickyHeaderConfig,
     getRenderedItem,
 }: ContainersProps<ItemT>) {
-    const [numContainersPooled] = useArr$(["numContainersPooled"]);
+    const ctx = useStateContext();
+    const slots = useArr$(
+        flowColumns
+            ? [
+                  "numContainersPooled",
+                  ...Array.from(
+                      { length: peek$(ctx, "numContainersPooled") },
+                      (_, id) => `containerItemIndex${id}` as const,
+                  ),
+              ]
+            : ["numContainersPooled"],
+    );
+    const numContainersPooled = slots[0];
+    const order = flowColumns ? getGridOrder(slots.slice(1), flowColumns) : undefined;
 
     const containers: React.ReactNode[] = [];
     for (let i = 0; renderRows && i < numContainersPooled; i++) {
+        const id = order?.[i] ?? i;
         containers.push(
             <ContainerSlot
                 getRenderedItem={getRenderedItem}
                 horizontal={horizontal}
                 ItemSeparatorComponent={ItemSeparatorComponent}
-                id={i}
-                key={i}
+                id={id}
+                key={id}
                 recycleItems={recycleItems}
                 // specifying inline separator makes Containers rerender on each data change
                 // should we do memo of ItemSeparatorComponent?
@@ -165,6 +209,7 @@ export const Containers = typedMemo(function Containers<ItemT>({
             contentRowGap={contentRowGap}
             footer={footer}
             freshDataTransitionEpoch={freshDataTransitionEpoch}
+            gridStart={order?.[0]}
             horizontal={horizontal}
             renderRows={renderRows}
         >

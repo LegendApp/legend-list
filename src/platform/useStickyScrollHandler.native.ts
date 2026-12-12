@@ -1,12 +1,14 @@
-import { type Ref, useCallback, useEffect, useRef } from "react";
-import { Animated, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import { type Ref, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { Animated, type NativeScrollEvent, type NativeSyntheticEvent, Platform } from "react-native";
 
 import { USER_MOMENTUM_WAIT_TIMEOUT_MS } from "@/constants";
 import { getDataLength } from "@/core/IndexedData";
 import { useCombinedRef } from "@/hooks/useCombinedRef";
 import { useLatestRef } from "@/hooks/useLatestRef";
+import { createAnimatedValue } from "@/platform/Animated";
 import type { LooseScrollView } from "@/platform/scrollview-types";
 import { listen$, peek$, type StateContext, set$ } from "@/state/state";
+import { toNativeHorizontalOffset } from "@/utils/rtl";
 
 // RN exports and uses this for ScrollView's own sticky headers, but does not
 // include it in the handwritten Animated types.
@@ -24,15 +26,14 @@ export function useStickyScrollHandler(
     ctx: StateContext,
     onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) => void,
     refScrollView: Ref<LooseScrollView | null>,
+    customScrollView = false,
 ) {
     const viewRef = useRef<LooseScrollView | null>(null);
     const attachmentRef = useRef<{ detach: () => void } | undefined>(undefined);
     const targetRef = useRef<unknown>(undefined);
     const generationRef = useRef(0);
     const lastOffsetRef = useRef<number | undefined>(undefined);
-    const hasStickyItems = stickyHeaderIndices?.some((index) => index >= 0 && index < getDataLength(ctx.state));
-    const shouldUseRnAnimatedEngine = !ctx.state.props.stickyPositionComponentInternal;
-    const isNativeSticky = hasStickyItems && shouldUseRnAnimatedEngine;
+    const isNativeSticky = stickyHeaderIndices?.some((index) => index >= 0 && index < getDataLength(ctx.state));
     const detach = useCallback(() => {
         generationRef.current++;
         attachmentRef.current?.detach();
@@ -93,12 +94,26 @@ export function useStickyScrollHandler(
 
     // Animated.event on Animated.ScrollView adds a JS value listener whose
     // removal races native observer cleanup on iOS. Sticky transforms only need
-    // the native event connection. Rebind after commits because removing the
-    // last sticky child can recreate the value's native node.
-    useEffect(() => {
+    // the native event connection. Removing the last header can recreate the
+    // native node. Rebind before the parent can start a scroll in layout.
+    useLayoutEffect(() => {
         attachRef.current();
         return detach;
     });
+
+    // Start newly enabled headers at the observed position in their first commit.
+    // The previous native value may have been detached while headers were off.
+    const driver = useMemo(() => {
+        const state = ctx.state;
+        const { lastNativeScroll } = state;
+        if (!isNativeSticky || lastNativeScroll === undefined) return ctx.animatedScrollY;
+        return createAnimatedValue(
+            horizontal
+                ? toNativeHorizontalOffset(state, lastNativeScroll, state.nativeScrollGeometry?.content)
+                : lastNativeScroll,
+        );
+    }, [ctx, horizontal, isNativeSticky]);
+    ctx.animatedScrollY = driver;
 
     // With no JS value listener, the JS copy of the offset stays stale, and Fabric
     // writes the transform it derives into the shadow tree when a scroll ends. Copy
@@ -135,5 +150,14 @@ export function useStickyScrollHandler(
         };
     }, [ctx, horizontal, isNativeSticky]);
 
-    return { onScroll: isNativeSticky ? onStickyScroll : onScroll, refScrollView: ref };
+    // Android scrollTo posts a redraw for the next frame, but native Animated moves
+    // the sticky child immediately. RN's edge-length setter invalidates the parent
+    // synchronously. Bind its default (no fade) to the same event as the transform.
+    const scrollViewProps = useMemo(() => {
+        if (Platform.OS !== "android" || !isNativeSticky || customScrollView) return;
+        const offset = driver as unknown as Animated.Value;
+        return { fadingEdgeLength: offset.interpolate({ inputRange: [0, 1], outputRange: [0, 0] }) };
+    }, [customScrollView, driver, isNativeSticky]);
+
+    return { ...scrollViewProps, onScroll: isNativeSticky ? onStickyScroll : onScroll, refScrollView: ref };
 }

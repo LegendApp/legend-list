@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, mock } from "bun:test";
 import "../setup";
 
 import * as React from "react";
+import { Animated, Platform } from "react-native";
 
 import { getStickyPushLimit } from "../../src/components/stickyPositionUtils";
 import { POSITION_OUT_OF_VIEW } from "../../src/constants";
@@ -9,10 +10,9 @@ import { IsNewArchitecture } from "../../src/constants-platform";
 import { useCombinedRef } from "../../src/hooks/useCombinedRef";
 import { useLatestRef } from "../../src/hooks/useLatestRef";
 import { useStableRenderComponent } from "../../src/hooks/useStableRenderComponent";
-import { peek$, StateProvider, useArr$, useStateContext } from "../../src/state/state";
+import { peek$, useArr$, useStateContext } from "../../src/state/state";
 import { typedForwardRef, typedMemo } from "../../src/types.internal";
 import { getComponent } from "../../src/utils/getComponent";
-import { createMockState } from "../__mocks__/createMockState";
 import { registerReanimatedModuleMock } from "../__mocks__/reanimated";
 import TestRenderer, { act } from "../helpers/testRenderer";
 
@@ -102,7 +102,7 @@ const createReanimatedOverrides = () => {
                 fn(...args),
         ScrollView: ReanimatedScrollViewMock,
         useAnimatedProps: (updater: () => unknown) => updater,
-        useAnimatedRef: () => ({ current: null }),
+        useAnimatedRef: () => React.useRef(null),
         useAnimatedScrollHandler: (handler: any) => {
             if (typeof handler === "function") {
                 return handler;
@@ -131,7 +131,8 @@ const createReanimatedOverrides = () => {
             }
         },
         useScrollViewOffset: (_ref: unknown, scrollOffset: unknown) => {
-            scrollOffsetTrackerCalls.push(scrollOffset);
+            // Reanimated binds the supplied offset for the lifetime of this hook.
+            scrollOffsetTrackerCalls.push(React.useRef(scrollOffset).current);
         },
         useSharedValue: createSharedValueMock,
         View: (props: any) => React.createElement("reanimated-view", props),
@@ -139,21 +140,6 @@ const createReanimatedOverrides = () => {
 
     return shared;
 };
-
-function StickyHeaderProbe({ PositionComponent }: { PositionComponent: React.ComponentType<any> }) {
-    const ctx = useStateContext();
-    ctx.state = createMockState({ positions: [100], props: { stickyHeaderIndicesArr: [0] } });
-    ctx.state.sizes.set("header", 36);
-    ctx.values.set("containerItemKey0", "header");
-    ctx.values.set("containerItemIndex0", 0);
-    ctx.values.set("containerPosition0", 100);
-
-    return (
-        <PositionComponent horizontal={false} id={0} onLayout={() => {}} refView={{ current: null }} style={{}}>
-            {null}
-        </PositionComponent>
-    );
-}
 
 function registerLegendListModuleMock(isNewArchitecture = IsNewArchitecture) {
     mock.module("@legendapp/list/react-native", () => ({
@@ -239,7 +225,7 @@ describe("AnimatedLegendList sharedValues integration", () => {
         expect(scrollOffsetTrackerCalls).toEqual([sharedValues.scrollOffset]);
     });
 
-    it("keeps a sticky header at the viewport top when sharedValues is recreated after a layout correction", async () => {
+    it("preserves the caller’s tracked native offset when sharedValues is recreated after a layout correction", async () => {
         const { AnimatedLegendList } = await import("../../src/integrations/reanimated?sticky-native-offset-rerender");
         const scrollOffset = createSharedValueMock(0);
         const props = {
@@ -252,6 +238,11 @@ describe("AnimatedLegendList sharedValues integration", () => {
         act(() => {
             renderer = TestRenderer.create(<AnimatedLegendList {...props} sharedValues={{ scrollOffset } as any} />);
         });
+        let bridge: any;
+        act(() => {
+            bridge = TestRenderer.create(lastLegendListProps.renderScrollComponent({ ref: null }));
+        });
+        const scroller = bridge.root.findByType(ReanimatedScrollViewMock);
 
         // Native tracking owns the visual offset. JS can already include an MVCP correction.
         const nativeScroll = 600;
@@ -261,17 +252,7 @@ describe("AnimatedLegendList sharedValues integration", () => {
             renderer.update(<AnimatedLegendList {...props} sharedValues={{ scrollOffset } as any} />);
         });
 
-        let stickyRenderer: any;
-        act(() => {
-            stickyRenderer = TestRenderer.create(
-                <StateProvider>
-                    <StickyHeaderProbe PositionComponent={lastLegendListProps.stickyPositionComponentInternal} />
-                </StateProvider>,
-            );
-        });
-        const style = Object.assign({}, ...stickyRenderer.root.findByType("reanimated-view").props.style);
-        const headerViewportY = style.transform[0].translateY - nativeScroll;
-        expect(headerViewportY).toBe(0);
+        expect(lastLegendListProps.renderScrollComponent({ ref: null }).props.scrollOffset).toBe(scrollOffset);
         expect(scrollOffset.get()).toBe(nativeScroll);
 
         const replacementScrollOffset = createSharedValueMock(0);
@@ -281,6 +262,11 @@ describe("AnimatedLegendList sharedValues integration", () => {
             );
         });
         expect(replacementScrollOffset.get()).toBe(currentLegendListState.scroll);
+        act(() => {
+            bridge.update(lastLegendListProps.renderScrollComponent({ ref: null }));
+        });
+        expect(scrollOffsetTrackerCalls.at(-1)).toBe(replacementScrollOffset);
+        expect(bridge.root.findByType(ReanimatedScrollViewMock)).toBe(scroller);
     });
 
     it("does not track the scroll offset for semantic shared values", async () => {
@@ -307,27 +293,76 @@ describe("AnimatedLegendList sharedValues integration", () => {
         expect(scrollOffsetTrackerCalls).toEqual([]);
     });
 
-    it("tracks the scroll offset for sticky headers", async () => {
-        const { AnimatedLegendList } = await import("../../src/integrations/reanimated?sticky-scroll-offset");
-
-        act(() => {
-            TestRenderer.create(
-                <AnimatedLegendList
-                    data={[{ id: "a" }]}
-                    estimatedItemSize={10}
-                    renderItem={() => null}
-                    stickyHeaderIndices={[0]}
-                />,
+    it("redraws the built-in Android scroll view on the sticky event and respects caller overrides", async () => {
+        const initialPlatform = Platform.OS;
+        const proto = Animated.Value.prototype as any;
+        const interpolate = proto.interpolate;
+        proto.interpolate = function (config: object) {
+            return { ...config, value: this };
+        };
+        Platform.OS = "android";
+        const { LegendList } = await import("../../src/components/LegendList");
+        const { AnimatedLegendList } = await import("../../src/integrations/reanimated?sticky-surface");
+        const props = {
+            data: ["header"],
+            estimatedItemSize: 100,
+            recycleItems: true,
+            renderItem: () => null,
+            stickyHeaderIndices: [0],
+        };
+        let wrapper!: TestRenderer.ReactTestRenderer;
+        let list!: TestRenderer.ReactTestRenderer;
+        const surface = () => list.root.findByType(Animated.ScrollView).props;
+        try {
+            act(() => {
+                wrapper = TestRenderer.create(<AnimatedLegendList {...props} />);
+            });
+            act(() => {
+                list = TestRenderer.create(<LegendList {...lastLegendListProps} />);
+            });
+            const redraw = surface().fadingEdgeLength;
+            expect(redraw?.value).toBeInstanceOf(Animated.Value);
+            expect(redraw.outputRange).toEqual([0, 0]);
+            act(() => list.update(<LegendList {...lastLegendListProps} fadingEdgeLength={14} />));
+            expect(surface().fadingEdgeLength).toBe(14);
+            act(() =>
+                wrapper.update(
+                    <AnimatedLegendList
+                        {...props}
+                        renderScrollComponent={(p) => <ReanimatedScrollViewMock {...p} />}
+                    />,
+                ),
             );
-        });
+            act(() => list.update(<LegendList {...lastLegendListProps} />));
+            expect(list.root.findByType("reanimated-scroll-view" as any).props.fadingEdgeLength).toBeUndefined();
+        } finally {
+            Platform.OS = initialPlatform;
+            if (interpolate) proto.interpolate = interpolate;
+            else delete proto.interpolate;
+            act(() => {
+                list?.unmount();
+                wrapper?.unmount();
+            });
+        }
+    });
 
-        const renderedBridge = lastLegendListProps.renderScrollComponent({ ref: null });
-        expect(renderedBridge.props.scrollOffset).toBeDefined();
-
+    it("uses one native sticky driver without installing another scroll tracker", async () => {
+        const { AnimatedLegendList } = await import("../../src/integrations/reanimated?sticky-scroll-offset");
+        const props = { data: [{ id: "header" }], estimatedItemSize: 100, renderItem: () => null };
+        let renderer!: TestRenderer.ReactTestRenderer;
         act(() => {
-            TestRenderer.create(renderedBridge);
+            renderer = TestRenderer.create(<AnimatedLegendList {...props} />);
         });
-        expect(scrollOffsetTrackerCalls).toHaveLength(1);
+        currentLegendListState.scroll = 950;
+        act(() => renderer.update(<AnimatedLegendList {...props} stickyHeaderIndices={[0]} />));
+        expect(lastLegendListProps.stickyHeaderIndices).toEqual([0]);
+        const bridge = lastLegendListProps.renderScrollComponent({ ref: null });
+        expect(bridge.props.scrollOffset).toBeUndefined();
+        act(() => {
+            TestRenderer.create(bridge);
+        });
+        expect(scrollOffsetTrackerCalls).toEqual([]);
+        act(() => renderer.unmount());
     });
 
     it("does not inject a public onScroll when scrollEventThrottle is set without onScroll", async () => {

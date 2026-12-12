@@ -193,6 +193,7 @@ export interface StateContext {
 }
 
 const ContextState = React.createContext<StateContext | null>(null);
+export const StickyIndicesContext = React.createContext<ReadonlySet<number> | undefined>(undefined);
 const SIGNAL_NAMES_SEPARATOR = "\0";
 type NonEmptySignalNames = readonly [ListenerType, ...ListenerType[]];
 
@@ -378,94 +379,8 @@ export function notifyPosition$<T extends ListenerType>(
     }
 }
 
-export function useArr$<T extends ListenerType>(signalNames: [T]): [ListenerTypeValueMap[T]];
-export function useArr$<T1 extends ListenerType, T2 extends ListenerType>(
-    signalNames: [T1, T2],
-): [ListenerTypeValueMap[T1], ListenerTypeValueMap[T2]];
-export function useArr$<T1 extends ListenerType, T2 extends ListenerType, T3 extends ListenerType>(
-    signalNames: [T1, T2, T3],
-): [ListenerTypeValueMap[T1], ListenerTypeValueMap[T2], ListenerTypeValueMap[T3]];
-export function useArr$<
-    T1 extends ListenerType,
-    T2 extends ListenerType,
-    T3 extends ListenerType,
-    T4 extends ListenerType,
->(
-    signalNames: [T1, T2, T3, T4],
-): [ListenerTypeValueMap[T1], ListenerTypeValueMap[T2], ListenerTypeValueMap[T3], ListenerTypeValueMap[T4]];
-export function useArr$<
-    T1 extends ListenerType,
-    T2 extends ListenerType,
-    T3 extends ListenerType,
-    T4 extends ListenerType,
-    T5 extends ListenerType,
->(
-    signalNames: [T1, T2, T3, T4, T5],
-): [
-    ListenerTypeValueMap[T1],
-    ListenerTypeValueMap[T2],
-    ListenerTypeValueMap[T3],
-    ListenerTypeValueMap[T4],
-    ListenerTypeValueMap[T5],
-];
-export function useArr$<
-    T1 extends ListenerType,
-    T2 extends ListenerType,
-    T3 extends ListenerType,
-    T4 extends ListenerType,
-    T5 extends ListenerType,
-    T6 extends ListenerType,
->(
-    signalNames: [T1, T2, T3, T4, T5, T6],
-): [
-    ListenerTypeValueMap[T1],
-    ListenerTypeValueMap[T2],
-    ListenerTypeValueMap[T3],
-    ListenerTypeValueMap[T4],
-    ListenerTypeValueMap[T5],
-    ListenerTypeValueMap[T6],
-];
-export function useArr$<
-    T1 extends ListenerType,
-    T2 extends ListenerType,
-    T3 extends ListenerType,
-    T4 extends ListenerType,
-    T5 extends ListenerType,
-    T6 extends ListenerType,
-    T7 extends ListenerType,
->(
-    signalNames: [T1, T2, T3, T4, T5, T6, T7],
-): [
-    ListenerTypeValueMap[T1],
-    ListenerTypeValueMap[T2],
-    ListenerTypeValueMap[T3],
-    ListenerTypeValueMap[T4],
-    ListenerTypeValueMap[T5],
-    ListenerTypeValueMap[T6],
-    ListenerTypeValueMap[T7],
-];
-export function useArr$<
-    T1 extends ListenerType,
-    T2 extends ListenerType,
-    T3 extends ListenerType,
-    T4 extends ListenerType,
-    T5 extends ListenerType,
-    T6 extends ListenerType,
-    T7 extends ListenerType,
-    T8 extends ListenerType,
->(
-    signalNames: [T1, T2, T3, T4, T5, T6, T7, T8],
-): [
-    ListenerTypeValueMap[T1],
-    ListenerTypeValueMap[T2],
-    ListenerTypeValueMap[T3],
-    ListenerTypeValueMap[T4],
-    ListenerTypeValueMap[T5],
-    ListenerTypeValueMap[T6],
-    ListenerTypeValueMap[T7],
-    ListenerTypeValueMap[T8],
-];
-export function useArr$<T extends ListenerType>(signalNames: readonly [T, ...T[]]): ListenerTypeValueMap[T][] {
+export function useArr$<T extends NonEmptySignalNames>(signalNames: T): { [K in keyof T]: ListenerTypeValueMap[T[K]] };
+export function useArr$(signalNames: NonEmptySignalNames) {
     const ctx = React.useContext(ContextState);
     const signalNamesKey = getSignalNamesKey(signalNames);
     const { subscribe, get } = React.useMemo(
