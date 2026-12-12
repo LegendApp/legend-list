@@ -12,7 +12,7 @@ const DebugRow = ({ children }: React.PropsWithChildren) => {
 };
 
 // biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
-export const DebugView = React.memo(function DebugView() {
+export const DebugView = /* @__PURE__ */ React.memo(function DebugView() {
     const ctx = useStateContext();
 
     const [

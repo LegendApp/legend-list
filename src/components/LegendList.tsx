@@ -1432,7 +1432,7 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
                 style={style}
                 useWindowScroll={useWindowScrollResolved}
             />
-            {IS_DEV && ENABLE_DEBUG_VIEW && <DebugView />}
+            {ENABLE_DEBUG_VIEW && <DebugView />}
         </StickyIndicesContext.Provider>
     );
 });

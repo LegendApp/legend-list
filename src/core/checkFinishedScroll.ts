@@ -148,6 +148,7 @@ function checkFinishedScrollFrame(ctx: StateContext, settled = false) {
     // The final event itself may measure another row. Correct only after
     // the last paced command arrives, without starting a second fling.
     if (
+        IsNative &&
         scrollingTo.androidMotion &&
         completionState.didTargetOffsetChange &&
         Math.abs(state.scrollPending - scrollingTo.targetOffset!) < 1 &&
@@ -256,7 +257,8 @@ export function checkFinishedScrollFallback(ctx: StateContext) {
     const slowTimeout =
         // Native can silently clamp a follow at the old end. Allow the size event
         // to retry it without repeatedly writing to scrollers that omit events.
-        (state.maintainingScrollAtEnd === "instant" &&
+        (IsNative &&
+            state.maintainingScrollAtEnd === "instant" &&
             geometry &&
             state.lastNativeScroll !== undefined &&
             state.lastNativeScroll + geometry.length >= geometry.content - 1) ||
@@ -304,6 +306,7 @@ export function checkFinishedScrollFallback(ctx: StateContext) {
             const shouldRetryUnalignedInitialScroll =
                 isStillScrollingTo.isInitialScroll && !completionState.isAtResolvedTarget;
             const shouldRetryUnalignedIndexScroll =
+                IsNative &&
                 Platform.OS !== "web" &&
                 !isStillScrollingTo.isInitialScroll &&
                 (isEndAlignedLastItemTarget(ctx, isStillScrollingTo) ||
@@ -349,7 +352,7 @@ export function checkFinishedScrollFallback(ctx: StateContext) {
                 );
                 scheduleFallbackCheck(SILENT_INITIAL_SCROLL_RETRY_DELAY_MS);
             } else if (
-                isStillScrollingTo.androidMotion
+                IsNative && isStillScrollingTo.androidMotion
                     ? numChecks <= maxChecks &&
                       (state.scheduledWork.has("platformScrollCompletion") || completionState.didTargetOffsetChange)
                     : shouldRetryUnalignedIndexScroll

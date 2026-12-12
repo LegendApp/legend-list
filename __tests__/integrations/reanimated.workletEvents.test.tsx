@@ -105,7 +105,6 @@ describe("AnimatedLegendList worklet event handlers", () => {
             };
             const supplied = mode === "attach" ? undefined : { value: -1 };
             const next = mode === "remove" ? undefined : { value: -2 };
-            let tracker: { value: number };
             function Parent({ changed }: { changed: boolean }) {
                 const target = changed ? next : supplied;
                 React.useLayoutEffect(() => {
@@ -117,7 +116,8 @@ describe("AnimatedLegendList worklet event handlers", () => {
             act(() => {
                 renderer = TestRenderer.create(<Parent changed={false} />);
             });
-            tracker = lastLegendListProps.renderScrollComponent({ ref: null }).props.scrollOffset;
+            const tracker: { value: number } = lastLegendListProps.renderScrollComponent({ ref: null }).props
+                .scrollOffset;
             if (supplied) expect(supplied.value).toBe(21.714);
             // JS is behind the UI when the target changes.
             tracker.value = phase === "layout" ? 95 : 100;
