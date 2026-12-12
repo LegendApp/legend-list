@@ -1,11 +1,13 @@
+import { IsNative } from "@/constants-platform";
 import { interruptUserScroll } from "@/core/cancelScroll";
-import { checkFinishedScroll } from "@/core/checkFinishedScroll";
+import { checkFinishedScroll, getCurrentTargetOffset } from "@/core/checkFinishedScroll";
 import { clampScrollOffset } from "@/core/clampScrollOffset";
 import { armAppScrollRearm } from "@/core/finishMaintainScrollAtEnd";
 import { clearFinishedBootstrapInitialScrollTargetIfMovedAway } from "@/core/initialScrollAnchor";
 import { initialScrollWatchdog } from "@/core/initialScrollSession";
 import { scrollTo } from "@/core/scrollTo";
 import { maybeUpdateAnchoredEndSpace } from "@/core/updateAnchoredEndSpace";
+import { areInsetsEqual } from "@/core/updateContentMetrics";
 import { updateScroll } from "@/core/updateScroll";
 import { recordViewabilityInteraction } from "@/core/viewability";
 import { Platform } from "@/platform/Platform";
@@ -48,6 +50,24 @@ function cloneScrollEvent(event: NativeSyntheticEvent<NativeScrollEvent>): Nativ
     };
 }
 
+function isSupersededScroll(
+    ctx: StateContext,
+    target: NonNullable<StateContext["state"]["scrollingTo"]>,
+    offset: number,
+) {
+    const prior = ctx.scrollRequestTracker?.supersededOffsets;
+    const min = prior?.min ?? target.sourceViewport?.offset;
+    if (min === undefined || offset < min - 1 || offset > (prior?.max ?? min) + 1) return false;
+
+    // A formerly requested position can also be the current reachable landing.
+    const { nativeScrollGeometry: geometry, scrollPending } = ctx.state;
+    const end = geometry ? Math.max(0, geometry.content - geometry.length) : Infinity;
+    return (
+        Math.abs(offset - scrollPending) > 1 &&
+        Math.abs(offset - Math.min(getCurrentTargetOffset(ctx, target), end)) > 1
+    );
+}
+
 export function onScroll(ctx: StateContext, event: NativeSyntheticEvent<NativeScrollEvent>, notify = true) {
     const state = ctx.state;
     const { scrollProcessingEnabled } = state;
@@ -60,29 +80,19 @@ export function onScroll(ctx: StateContext, event: NativeSyntheticEvent<NativeSc
         return;
     }
 
-    let insetChanged = false;
-    if (event.nativeEvent?.contentInset) {
-        const { contentInset } = event.nativeEvent;
-        const prevInset = state.nativeContentInset;
-        if (
-            !prevInset ||
-            prevInset.top !== contentInset.top ||
-            prevInset.bottom !== contentInset.bottom ||
-            prevInset.left !== contentInset.left ||
-            prevInset.right !== contentInset.right
-        ) {
-            state.nativeContentInset = contentInset;
-            insetChanged = true;
-            if (Platform.OS !== "web" && state.props.anchoredEndSpaceOwner === "list") {
-                maybeUpdateAnchoredEndSpace(ctx);
-            }
+    const contentInset = event.nativeEvent?.contentInset;
+    const insetChanged = !!contentInset && !areInsetsEqual(state.nativeContentInset, contentInset);
+    if (insetChanged) {
+        state.nativeContentInset = contentInset;
+        if (Platform.OS !== "web" && state.props.anchoredEndSpaceOwner === "list") {
+            maybeUpdateAnchoredEndSpace(ctx);
         }
     }
 
-    let newScroll = event.nativeEvent.contentOffset[state.props.horizontal ? "x" : "y"];
-    if (state.props.horizontal) {
-        newScroll = toLogicalHorizontalOffset(state, newScroll, event.nativeEvent.contentSize?.width);
-    }
+    const nativeOffset = event.nativeEvent.contentOffset[state.props.horizontal ? "x" : "y"];
+    const newScroll = state.props.horizontal
+        ? toLogicalHorizontalOffset(state, nativeOffset, event.nativeEvent.contentSize?.width)
+        : nativeOffset;
     const isFinishedEndInitialScroll =
         state.didFinishInitialScroll &&
         state.initialScrollAnchor?.viewPosition === 1 &&
@@ -165,6 +175,32 @@ export function onScroll(ctx: StateContext, event: NativeSyntheticEvent<NativeSc
     state.lastNativeScrollTime = Date.now();
     if (state.scheduledWork.has("appScrollRearm")) armAppScrollRearm(ctx);
 
+    const target = IsNative ? state.scrollingTo : undefined;
+    // Record the observation for public events and cancellation without consuming
+    // the newest command or its pins. Reconcile user motion and geometry changes.
+    if (
+        IsNative &&
+        target &&
+        !target.animated &&
+        (target.sourceViewport?.projectingSticky ||
+            (!nativeGeometryChanged &&
+                !nativeScreenReaderEnabled &&
+                !state.isDragging &&
+                isSupersededScroll(ctx, target, newScroll)))
+    ) {
+        // A delayed echo can expose a third viewport after the projection committed.
+        // Re-pin it without replacing the in-flight read or moving the target.
+        const source = target.sourceViewport;
+        if (source?.origin && source.origin.offset !== newScroll) {
+            source.origin.offset = newScroll;
+            state.scrollForNextCalculateItemsInView = undefined;
+            state.triggerCalculateItemsInView?.();
+            if (source.jump) ctx.syncStickyOffset?.(nativeOffset);
+        }
+        if (notify) state.props.onScroll?.(event as any);
+        return;
+    }
+
     // An animated request corrects its range on completion; snapping here would cut its motion.
     if (
         !state.props.hasExternalScroll &&
@@ -193,6 +229,10 @@ export function onScroll(ctx: StateContext, event: NativeSyntheticEvent<NativeSc
     const didInteract =
         newScroll !== state.scroll && state.didFinishInitialScroll && !state.scrollingTo && !state.ignoreScrollFromMVCP;
     state.scrollPending = newScroll;
+    if (target?.sourceViewport) {
+        target.sourceViewport = undefined;
+        ctx.syncStickyOffset?.(nativeOffset);
+    }
 
     // Every pass this event runs anchors on rows rendered before it, not on rows a nested pass just placed.
     state.scrollInputRange = { endBuffered: state.endBuffered, startBuffered: state.startBuffered };

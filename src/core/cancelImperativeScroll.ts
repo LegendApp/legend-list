@@ -1,12 +1,17 @@
+import { IsNative } from "@/constants-platform";
 import { type StateContext, set$ } from "@/state/state";
 
 type InternalState = StateContext["state"];
 
-export function cancelScrollCompletionChecks({ scheduledWork }: InternalState) {
+export function cancelScrollCompletionChecks({ scheduledWork, scrollingTo }: InternalState) {
     scheduledWork.cancel("checkFinishedScrollFrame");
     scheduledWork.cancel("checkFinishedScrollRetryFrame");
     scheduledWork.cancel("checkFinishedScrollFallback");
     scheduledWork.cancel("platformScrollCompletion");
+    if (IsNative) {
+        scheduledWork.cancel("androidScroll");
+        scrollingTo?.sourceViewport?.jump?.restore();
+    }
 }
 
 export function syncScrollActive(ctx: StateContext) {

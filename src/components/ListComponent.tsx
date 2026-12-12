@@ -204,7 +204,7 @@ export const ListComponent = typedMemo(function ListComponent<ItemT>({
     const { onContentSizeChange } = rest;
     const onContentSizeChangeInternal = useCallback(
         (width: number, height: number) => {
-            reissueClampedNativeEndScroll(ctx);
+            reissueClampedNativeEndScroll(ctx, ctx.state.props.horizontal ? width : height);
             onContentSizeChange?.(width, height);
         },
         [ctx, onContentSizeChange],

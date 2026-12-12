@@ -12,6 +12,7 @@ import type {
     LegendListDataSourceModeProps,
     LegendListDataSourceProps,
     LegendListProps,
+    LegendListState,
 } from "../../src/types.web";
 
 interface Item {
@@ -24,6 +25,10 @@ type IsAssignable<From, To> = From extends To ? true : false;
 type Not<T extends boolean> = T extends false ? true : false;
 
 declare const source: LegendListDataSource<Item>;
+type _OptionalLookup = Expect<
+    IsAssignable<{ getIndex?: (key: string) => number | undefined }, Pick<typeof source, "getIndex">>
+>;
+type _UnpreparedSize = Expect<IsAssignable<undefined, ReturnType<LegendListState["sizeAtIndex"]>>>;
 
 const arrayMode: LegendListArrayDataModeProps<Item, undefined> = {
     data: [{ id: "a", label: "Alpha" }],

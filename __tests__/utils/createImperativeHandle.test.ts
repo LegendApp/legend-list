@@ -51,7 +51,7 @@ describe("createImperativeHandle.scrollToEnd", () => {
         };
     };
 
-    it("includes padding, footer, and custom viewOffset when scrolling to the end", () => {
+    it("forwards the caller offset unchanged for a content-end target", () => {
         const ctx = createMockContext(
             { footerSize: 10 },
             {
@@ -71,7 +71,8 @@ describe("createImperativeHandle.scrollToEnd", () => {
             expect.objectContaining({
                 animated: false,
                 index: 2,
-                viewOffset: -(6 + 10) + 5,
+                isScrollToEnd: true,
+                viewOffset: 5,
                 viewPosition: 1,
             }),
         );

@@ -44,7 +44,9 @@ const IDEAS = [
 ] as const;
 const keyExtractor = (message: Message) => message.id;
 const getItemType = (message: Message) => message.role;
-const ChatList = Platform.OS === "web" ? LegendList : KeyboardAwareLegendList;
+const ChatList: React.ComponentType<
+    React.ComponentProps<typeof LegendList<Message>> & React.ComponentProps<typeof KeyboardAwareLegendList<Message>>
+> = Platform.OS === "web" ? LegendList : KeyboardAwareLegendList;
 const HAS_GLASS = isGlassEffectAPIAvailable() && isLiquidGlassAvailable();
 const GlassSurface = HAS_GLASS ? GlassView : View;
 const GLASS_PROPS = HAS_GLASS ? { glassEffectStyle: "regular" as const, isInteractive: true } : {};

@@ -1,4 +1,5 @@
 import { getLayoutOffset, getLayoutSize } from "@/core/layoutAccessors";
+import { getStickyHeaderPosition } from "@/core/stickyHeaders";
 import type { StateContext } from "@/state/state";
 
 export function getStickyPushLimit(ctx: StateContext, index: number, itemKey: string | undefined) {
@@ -12,7 +13,7 @@ export function getStickyPushLimit(ctx: StateContext, index: number, itemKey: st
         return undefined;
     }
 
-    const stickyIndexInArray = state.props.stickyHeaderIndicesArr.indexOf(index);
+    const stickyIndexInArray = getStickyHeaderPosition(state, index);
     if (stickyIndexInArray === -1) {
         return undefined;
     }

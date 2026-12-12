@@ -1,4 +1,5 @@
 import { resolveContainerItemMetadata } from "@/core/containerItemMetadata";
+import { scheduleAndroidScroll } from "@/core/doScrollParams";
 import { getDataItem } from "@/core/IndexedData";
 import {
     type ItemSizeMeasurement,
@@ -123,6 +124,7 @@ export function measureContainersInLayoutEffect(
             }
         }
     }
+    scheduleAndroidScroll(ctx);
 }
 
 function isEmptySize({ size }: ItemSizeMeasurement) {

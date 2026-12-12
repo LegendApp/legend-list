@@ -153,7 +153,7 @@ describe("DataSourceMutationCoordinator", () => {
         expect(ctx.state.dataSourceAnchorPositions?.get("c")).toBe(20);
         expect(ctx.values.get("containerDataVersion1")).toBe(1);
         expect(ctx.values.get("activeStickyIndex")).toBe(3);
-        expect(ctx.state.scrollTargetPinnedRange).toEqual({ end: 5, start: 5 });
+        expect(ctx.state.scrollTargetPinnedRange).toBeUndefined();
         expect(ctx.state.scrollingTo?.index).toBe(5);
         expect(ctx.mapViewabilityConfigStates.get("default")?.viewableItems[0]?.index).toBe(3);
 

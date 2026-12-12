@@ -314,11 +314,12 @@ describe("dataChanged prefix reconciliation", () => {
                 followEnd(ctx);
                 ctx.state.scrollingTo = undefined;
                 expect(maybeFlushInitialLayoutStoreEstimate(ctx)).toBe(true);
-                // 20 fixed rows and 20 rows at the measured estimate.
-                expect(store.getOffset(40)).toBe(5200);
+                // Distant rows stay at the measured estimate until prepared.
+                expect(store.getOffset(40)).toBe(40 * 60);
+                ctx.state.scroll = store.getTotalSize() - ctx.state.scrollLength;
 
                 append(ctx, data);
-                expect(store.getOffset(40)).toBe(5200);
+                expect(store.getOffset(40)).toBe(40 * 60);
                 expect(maybeFlushInitialLayoutStoreEstimate(ctx)).toBe(false);
 
                 const totalSize = ctx.state.totalSize;

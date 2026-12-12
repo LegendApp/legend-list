@@ -109,10 +109,22 @@ export function findIndexForKey(state: InternalState, key: string) {
     const data = getIndexedData(state);
     const length = data.getLength();
     const prepared = state.indexByKey.get(key);
-    if (prepared !== undefined && prepared < length && (!state.didDataChange || data.getKey(prepared) === key)) {
+    if (prepared !== undefined && prepared < length && data.getKey(prepared) === key) {
         return prepared;
     }
-    if (data.kind === "dataSource") return;
+    if (data.kind === "dataSource") {
+        const index = state.props.dataSource?.getIndex?.(key);
+        if (
+            index !== undefined &&
+            Number.isInteger(index) &&
+            index >= 0 &&
+            index < length &&
+            data.getKey(index) === key
+        ) {
+            return index;
+        }
+        return;
+    }
     if (!state.props.keyExtractor) {
         const index = Number(key);
         return Number.isInteger(index) && String(index) === key && index >= 0 && index < length ? index : undefined;

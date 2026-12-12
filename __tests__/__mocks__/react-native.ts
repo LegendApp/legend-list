@@ -70,6 +70,9 @@ class AnimatedValue<T = number> {
         this._value = value;
     }
     // minimal accessor for tests
+    stopAnimation(callback?: (value: T) => void) {
+        callback?.(this._value);
+    }
     getValue(): T {
         return this._value;
     }

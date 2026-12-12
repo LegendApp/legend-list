@@ -104,6 +104,9 @@ export interface LegendListDataSource<ItemT> {
     /** Returns the item at a logical index, or `undefined` when that item is not currently loaded. */
     getItem(index: number): ItemT | undefined;
 
+    /** Optional reverse lookup for keys the list has not prepared yet. */
+    getIndex?(key: string): number | undefined;
+
     /** Returns the stable unique key for a logical index without requiring the item to be loaded. */
     getKey(index: number): string;
 
@@ -542,7 +545,7 @@ interface LegendListSpecificProps<ItemT, TItemType extends string | undefined> {
     renderScrollComponent?: (props: any) => React.ReactElement | null;
 
     /**
-     * Array of item indices to use as snap points.
+     * Array of item indices to use as snap points. Pass a new array when the indices or their order change.
      */
     snapToIndices?: number[];
 
@@ -746,7 +749,8 @@ export type LegendListState = {
     scroll: number;
     scrollLength: number;
     scrollVelocity: number;
-    sizeAtIndex: (index: number) => number;
+    /** The known size, or undefined until the item has been prepared or measured. */
+    sizeAtIndex: (index: number) => number | undefined;
     sizes: Map<string, number>;
     start: number;
     startBuffered: number;

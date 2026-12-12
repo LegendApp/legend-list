@@ -54,7 +54,8 @@ let nextNodeId = 1;
 export class SparseSequenceLayoutStore implements MutableLayoutStore {
     private estimatedSize: number;
     private lengthValue: number;
-    private root?: SequenceNode;
+    protected root?: SequenceNode;
+    offsetVersion = 0;
 
     constructor(length: number, estimatedSize: number) {
         this.lengthValue = normalizeLength(length);
@@ -119,6 +120,7 @@ export class SparseSequenceLayoutStore implements MutableLayoutStore {
     }
 
     clearKnownSizes() {
+        this.offsetVersion++;
         this.root = createUnknownNode(this.length);
     }
 
@@ -133,11 +135,14 @@ export class SparseSequenceLayoutStore implements MutableLayoutStore {
             const [, after] = splitTree(fromIndex, 1);
             this.root = joinTrees(joinTrees(before, createUnknownNode(1)), after);
         }
+        if (didChange) this.offsetVersion++;
         return didChange;
     }
 
     setEstimatedSize(estimatedSize: number) {
-        this.estimatedSize = normalizeSize(estimatedSize);
+        const size = normalizeSize(estimatedSize);
+        if (size !== this.estimatedSize) this.offsetVersion++;
+        this.estimatedSize = size;
     }
 
     getEstimatedSize() {
@@ -156,26 +161,6 @@ export class SparseSequenceLayoutStore implements MutableLayoutStore {
 
     getMeasuredCount() {
         return getMeasuredCount(this.root);
-    }
-
-    getDebugStats(): PrefixLayoutStoreDebugStats {
-        const stats: PrefixLayoutStoreDebugStats = {
-            allocatedKnownSlots: 0,
-            knownBlockCount: 0,
-            knownCount: getKnownCount(this.root),
-            nodeCount: 0,
-            unknownRunCount: 0,
-        };
-        visitNodes(this.root, (node) => {
-            stats.nodeCount++;
-            if (node.piece.type === PIECE_KNOWN) {
-                stats.knownBlockCount++;
-                stats.allocatedKnownSlots += node.piece.sizes.length;
-            } else {
-                stats.unknownRunCount++;
-            }
-        });
-        return stats;
     }
 
     hasIndex(index: number | undefined): index is number {
@@ -291,6 +276,7 @@ export class SparseSequenceLayoutStore implements MutableLayoutStore {
         }
         this.estimatedSize = normalizedEstimate;
         this.root = root;
+        this.offsetVersion++;
     }
 
     invalidateRange(index: number, count: number) {
@@ -299,6 +285,7 @@ export class SparseSequenceLayoutStore implements MutableLayoutStore {
             const [before, fromIndex] = splitTree(this.root, index);
             const [, after] = splitTree(fromIndex, count);
             this.root = joinTrees(joinTrees(before, createUnknownNode(count)), after);
+            this.offsetVersion++;
         }
     }
 
@@ -310,6 +297,7 @@ export class SparseSequenceLayoutStore implements MutableLayoutStore {
             const withoutMoved = joinTrees(before, after);
             const [atDestination, afterDestination] = splitTree(withoutMoved, to);
             this.root = joinTrees(joinTrees(atDestination, moved), afterDestination);
+            this.offsetVersion++;
         }
     }
 
@@ -330,6 +318,7 @@ export class SparseSequenceLayoutStore implements MutableLayoutStore {
             const [, after] = splitTree(fromIndex, deleteCount);
             this.lengthValue += insertCount - deleteCount;
             this.root = joinTrees(joinTrees(before, createUnknownNode(insertCount)), after);
+            this.offsetVersion++;
         }
     }
 
@@ -368,6 +357,7 @@ export class SparseSequenceLayoutStore implements MutableLayoutStore {
             const known = createKnownNodeFromEntries([{ kind, size: normalizedSize }]);
             this.root = joinTrees(joinTrees(before, known), after);
         }
+        if (didChange) this.offsetVersion++;
         return didChange;
     }
 
@@ -416,7 +406,29 @@ export class SparseSequenceLayoutStore implements MutableLayoutStore {
 
 // Keep the existing internal name as the compatibility seam while the implementation is a
 // packed implicit sparse sequence tree rather than an absolute-index prefix tree.
-export class PrefixLayoutStore extends SparseSequenceLayoutStore {}
+export { SparseSequenceLayoutStore as PrefixLayoutStore };
+
+export class DebugPrefixLayoutStore extends SparseSequenceLayoutStore {
+    getDebugStats(): PrefixLayoutStoreDebugStats {
+        const stats: PrefixLayoutStoreDebugStats = {
+            allocatedKnownSlots: 0,
+            knownBlockCount: 0,
+            knownCount: getKnownCount(this.root),
+            nodeCount: 0,
+            unknownRunCount: 0,
+        };
+        visitNodes(this.root, (node) => {
+            stats.nodeCount++;
+            if (node.piece.type === PIECE_KNOWN) {
+                stats.knownBlockCount++;
+                stats.allocatedKnownSlots += node.piece.sizes.length;
+            } else {
+                stats.unknownRunCount++;
+            }
+        });
+        return stats;
+    }
+}
 
 function findFirstUnresolvedIndex(
     node: SequenceNode | undefined,

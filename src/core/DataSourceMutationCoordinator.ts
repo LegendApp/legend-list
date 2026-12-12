@@ -1,4 +1,5 @@
 import { updateContainerItemMetadata } from "@/core/containerItemMetadata";
+import { transformMoveIndex } from "@/core/LayoutStore";
 import { getLayoutOffset } from "@/core/layoutAccessors";
 import { notifyPosition$, peek$, type StateContext, set$ } from "@/state/state";
 import type { DataSourceMutationBatch, DataSourceOperation, LegendListDataSource, ViewToken } from "@/types.base";
@@ -12,19 +13,6 @@ export interface DataSourceMutationResult {
     applied: boolean;
     materializedCount: number;
     resetReason?: string;
-}
-
-function transformMoveIndex(index: number, from: number, to: number, count: number) {
-    let nextIndex = index;
-    if (count > 0 && from !== to) {
-        if (index >= from && index < from + count) {
-            nextIndex = to + index - from;
-        } else {
-            const indexAfterRemoval = index >= from + count ? index - count : index;
-            nextIndex = indexAfterRemoval >= to ? indexAfterRemoval + count : indexAfterRemoval;
-        }
-    }
-    return nextIndex;
 }
 
 export function transformDataSourceIndex(index: number, operations: readonly DataSourceOperation[]) {
@@ -194,23 +182,6 @@ function applyOperationToEntries(
         }
     }
     return nextEntries;
-}
-
-function transformRange(
-    range: { end: number; start: number } | undefined,
-    operations: readonly DataSourceOperation[],
-    length: number,
-) {
-    let nextRange: { end: number; start: number } | undefined;
-    if (range && length > 0) {
-        const first = Math.min(length - 1, Math.max(0, transformDataSourceIndex(range.start, operations)));
-        const second = Math.min(length - 1, Math.max(0, transformDataSourceIndex(range.end, operations)));
-        nextRange = {
-            end: Math.min(length - 1, Math.max(first, second)),
-            start: Math.max(0, Math.min(first, second)),
-        };
-    }
-    return nextRange;
 }
 
 function updateViewabilityState(
@@ -431,7 +402,8 @@ export function applyDataSourceMutationBatches(
     if (activeStickyIndex >= 0) {
         set$(ctx, "activeStickyIndex", finalLength > 0 ? transformClampedIndex(activeStickyIndex) : -1);
     }
-    state.scrollTargetPinnedRange = transformRange(state.scrollTargetPinnedRange, operations, finalLength);
+    // The destination is a viewport. Moving either endpoint can split the old range.
+    if (!isUpdateOnly) state.scrollTargetPinnedRange = undefined;
     if (state.scrollingTo?.index !== undefined) {
         state.scrollingTo.index = transformClampedIndex(state.scrollingTo.index);
     }

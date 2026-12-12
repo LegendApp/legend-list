@@ -48,7 +48,10 @@ export function finishScrollTo(ctx: StateContext) {
             }
             if (state.pendingMaintainScrollAtEnd) {
                 state.maintainingScrollAtEnd = undefined;
-                doMaintainScrollAtEnd(ctx, { immediate: !!scrollingTo.isInitialScroll });
+                doMaintainScrollAtEnd(ctx, {
+                    immediate: !!scrollingTo.isInitialScroll,
+                    viewOffset: scrollingTo.isScrollToEnd ? scrollingTo.viewOffset : undefined,
+                });
             }
         };
 

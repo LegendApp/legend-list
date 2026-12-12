@@ -67,7 +67,7 @@ export function setFooterSize(ctx: StateContext, size: number) {
     return didChange;
 }
 
-function areInsetsEqual(left: Partial<Insets> | null | undefined, right: Partial<Insets> | null | undefined) {
+export function areInsetsEqual(left: Partial<Insets> | null | undefined, right: Partial<Insets> | null | undefined) {
     return (
         (left?.top ?? 0) === (right?.top ?? 0) &&
         (left?.bottom ?? 0) === (right?.bottom ?? 0) &&

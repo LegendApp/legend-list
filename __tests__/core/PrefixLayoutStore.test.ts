@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import "../setup";
 
-import { PrefixLayoutStore } from "../../src/core/PrefixLayoutStore";
+import { DebugPrefixLayoutStore, PrefixLayoutStore } from "../../src/core/PrefixLayoutStore";
 
 function findFirstItemEndGreaterThan(sizes: number[], offset: number) {
     let index: number | undefined;
@@ -395,7 +395,7 @@ describe("PrefixLayoutStore", () => {
     });
 
     it("packs sequential known sizes into bounded typed-array blocks", () => {
-        const store = new PrefixLayoutStore(1_000_000, 10);
+        const store = new DebugPrefixLayoutStore(1_000_000, 10);
         for (let index = 0; index < 10_000; index++) {
             store.setMeasuredSize(index, 10 + (index % 5));
         }
@@ -409,7 +409,7 @@ describe("PrefixLayoutStore", () => {
     });
 
     it("keeps structural edits at piece granularity instead of rebuilding known rows", () => {
-        const store = new PrefixLayoutStore(1_000_000, 10);
+        const store = new DebugPrefixLayoutStore(1_000_000, 10);
         for (let index = 0; index < 10_000; index++) {
             store.setMeasuredSize(index, 20);
         }

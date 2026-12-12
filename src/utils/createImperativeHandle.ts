@@ -76,6 +76,14 @@ export function createImperativeHandle(
         state.scheduledWork.has("mvcpRecalculate") ||
         state.ignoreScrollFromMVCP !== undefined;
 
+    const findItemIndex = (item: unknown) => {
+        const data = getIndexedData(state);
+        for (let index = 0; index < data.getLength(); index++) {
+            if (data.getItem(index) === item) return index;
+        }
+        return -1;
+    };
+
     const isScrollToIndexReady = (targetIndex: number, allowEmpty = false) => {
         const props = state.props;
         const dataLength = getDataLength(state);
@@ -323,7 +331,7 @@ export function createImperativeHandle(
             scroll: state.scroll,
             scrollLength: state.scrollLength,
             scrollVelocity: getScrollVelocity(state),
-            sizeAtIndex: (index: number) => state.sizesKnown.get(getId(state, index))!,
+            sizeAtIndex: (index: number) => state.sizesKnown.get(getId(state, index)),
             sizes: state.sizesKnown,
             start: state.startNoBuffer as number,
             startBuffered: state.startBuffered,
@@ -356,14 +364,7 @@ export function createImperativeHandle(
         scrollIndexIntoView: (options) => runScrollWithPromise(() => scrollIndexIntoView(options)),
         scrollItemIntoView: ({ item, ...props }) =>
             runScrollWithPromise(() => {
-                const data = getIndexedData(state);
-                let index = -1;
-                for (let itemIndex = 0; itemIndex < data.getLength(); itemIndex++) {
-                    if (data.getItem(itemIndex) === item) {
-                        index = itemIndex;
-                        break;
-                    }
-                }
+                const index = findItemIndex(item);
                 if (index !== -1) {
                     const result = scrollIndexIntoView({ index, ...props });
                     if (result === true && state.scrollingTo && state.props.keyExtractor)
@@ -403,14 +404,7 @@ export function createImperativeHandle(
             ),
         scrollToItem: ({ item, ...props }) =>
             runScrollWithPromise(() => {
-                const data = getIndexedData(state);
-                let index = -1;
-                for (let itemIndex = 0; itemIndex < data.getLength(); itemIndex++) {
-                    if (data.getItem(itemIndex) === item) {
-                        index = itemIndex;
-                        break;
-                    }
-                }
+                const index = findItemIndex(item);
                 if (index !== -1) {
                     scrollToIndex(ctx, { index, ...props });
                     if (state.scrollingTo && state.props.keyExtractor) state.scrollingTo.key = getId(state, index);
@@ -418,20 +412,45 @@ export function createImperativeHandle(
                 }
                 return "unreachable";
             }),
-        scrollToKey: ({ key, ...params }) =>
-            runScrollWithPromise(
+        scrollToKey: ({ key, ...params }) => {
+            // Readiness can span many frames. Reuse a lookup until the data or keys change.
+            let scanned: typeof state.indexedData;
+            let epoch: number;
+            let version: typeof state.props.dataVersion;
+            let length: number;
+            let cachedIndex: number | undefined;
+            const lookup = () => {
+                const data = getIndexedData(state);
+                const revision = state.props.dataSource?.getRevision() ?? state.props.dataVersion;
+                if (
+                    data !== scanned ||
+                    epoch !== state.dataChangeEpoch ||
+                    version !== revision ||
+                    length !== data.getLength() ||
+                    (cachedIndex === undefined && data.kind === "dataSource" && state.indexByKey.has(key))
+                ) {
+                    scanned = data;
+                    epoch = state.dataChangeEpoch;
+                    version = revision;
+                    length = data.getLength();
+                    cachedIndex = findIndexForKey(state, key);
+                }
+                return cachedIndex;
+            };
+            return runScrollWithPromise(
                 () => {
-                    const index = findIndexForKey(state, key);
+                    const index = lookup();
                     if (index === undefined) return "unreachable";
                     scrollToIndex(ctx, { ...params, index });
                     if (state.scrollingTo) state.scrollingTo.key = getId(state, index);
                     return true;
                 },
                 () => {
-                    const index = findIndexForKey(state, key);
+                    const index = lookup();
                     return index !== undefined && isScrollToIndexReady(index);
                 },
-            ),
+            );
+        },
         scrollToOffset: (params) =>
             runScrollWithPromise(() => {
                 const originDistance = getDistanceFromStart(ctx, getObservedScrollOffset(ctx));

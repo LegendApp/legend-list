@@ -1,9 +1,18 @@
+import { getStartOffsetAdjustment } from "@/core/getStartOffsetAdjustment";
+import type { StateContext } from "@/state/state";
 import type { InternalState } from "@/types.internal";
 
-export function getRenderScrollOffset(state: InternalState, itemOffset: number, totalSize: number) {
-    return !state.props.hasExternalScroll && itemOffset + state.scrollLength > totalSize
-        ? Math.max(0, totalSize - state.scrollLength)
-        : itemOffset;
+export function getRenderScrollOffset(
+    ctx: StateContext,
+    itemOffset: number,
+    totalSize: number,
+    startOffset = getStartOffsetAdjustment(ctx),
+) {
+    const { state } = ctx;
+    if (state.props.hasExternalScroll) return itemOffset;
+    // Clamp the native end before translating it into item coordinates.
+    const end = totalSize - state.scrollLength;
+    return itemOffset + startOffset > end ? Math.max(0, end) - startOffset : itemOffset;
 }
 
 export function getRenderBufferMultiplier(state: InternalState, scroll: number, drawDistance: number) {

@@ -1,5 +1,5 @@
 import { heapStats } from "bun:jsc";
-import { PrefixLayoutStore } from "../src/core/PrefixLayoutStore";
+import { DebugPrefixLayoutStore } from "../src/core/PrefixLayoutStore";
 
 function measure(callback: () => void) {
     const start = performance.now();
@@ -10,7 +10,7 @@ function measure(callback: () => void) {
 function runSparseSequenceLayoutBenchmark() {
     Bun.gc(true);
     const before = heapStats();
-    const store = new PrefixLayoutStore(1_000_000, 20);
+    const store = new DebugPrefixLayoutStore(1_000_000, 20);
     const materializeMs = measure(() => {
         for (let index = 0; index < 100_000; index++) {
             store.setMeasuredSize(index, 20 + (index % 7));

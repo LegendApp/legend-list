@@ -1,3 +1,4 @@
+import { IsNative } from "@/constants-platform";
 import { cancelImperativeScroll, syncScrollActive } from "@/core/cancelImperativeScroll";
 import { clampScrollOffset } from "@/core/clampScrollOffset";
 import { getNativeScrollPoint } from "@/core/doScrollParams";
@@ -15,16 +16,23 @@ export function cancelScroll(
     stopAnimation = true,
     commitAdjust = true,
     inputDelta = 0,
-    cancelledAnimationOffset?: number,
+    cancelledOffset?: number,
 ) {
     const { state } = ctx;
-    // Without a native observation, scrollPending has not yet absorbed deferred adjustments.
+    // Before the first native event an instant jump already changed state.scroll.
+    // Use its source, or scrollPending when adjustments are still deferred.
+    const source = IsNative ? state.scrollingTo?.sourceViewport : undefined;
     const observed =
-        cancelledAnimationOffset ??
-        getObservedScrollOffset(ctx, peek$(ctx, "scrollAdjustPending") ? state.scrollPending : undefined);
+        cancelledOffset ??
+        getObservedScrollOffset(
+            ctx,
+            source?.origin?.offset ??
+                source?.offset ??
+                (peek$(ctx, "scrollAdjustPending") ? state.scrollPending : undefined),
+        );
     // A superseded animation keeps running natively while its replacement waits to dispatch.
     const wasAnimating =
-        cancelledAnimationOffset !== undefined || !!state.scrollingTo?.animated || !!ctx.scrollRequestTracker?.cancel();
+        cancelledOffset !== undefined || !!state.scrollingTo?.animated || !!ctx.scrollRequestTracker?.cancel();
     const stopped = wasAnimating && stopAnimation;
     const stopOffset = stopped && inputDelta ? clampScrollOffset(ctx, observed + inputDelta) : observed;
     releaseScrollOwners(ctx, true);
