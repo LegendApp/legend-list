@@ -1,4 +1,4 @@
-import { type Ref, useCallback, useEffect, useRef } from "react";
+import { type Ref, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { Animated, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 
 import { USER_MOMENTUM_WAIT_TIMEOUT_MS } from "@/constants";
@@ -103,9 +103,10 @@ export function useStickyScrollHandler(
 
     // Animated.event on Animated.ScrollView adds a JS value listener whose
     // removal races native observer cleanup on iOS. Sticky transforms only need
-    // the native event connection. Rebind after commits because removing the
-    // last sticky child can recreate the value's native node.
-    useEffect(() => {
+    // the native event connection. Removing the last sticky child can recreate
+    // the value's native node. Rebind in layout so Android flushes the new
+    // binding along with the old one's removal in Animated's passive effect.
+    useLayoutEffect(() => {
         attachRef.current();
         return detach;
     });
