@@ -9,7 +9,7 @@ import { getAutoOtherAxisStyle } from "@/components/listComponentStyles";
 import { ScrollAdjust } from "@/components/ScrollAdjust";
 import { SnapWrapper } from "@/components/SnapWrapper";
 import { ENABLE_DEVMODE } from "@/constants";
-import { IsNewArchitecture } from "@/constants-platform";
+import { IsNative, IsNewArchitecture } from "@/constants-platform";
 import { interruptUserScroll } from "@/core/cancelScroll";
 import { doMaintainScrollAtEnd, reissueClampedNativeEndScroll } from "@/core/doMaintainScrollAtEnd";
 import type { ScrollAdjustHandler } from "@/core/ScrollAdjustHandler";
@@ -30,7 +30,6 @@ import type {
 import { View } from "@/platform/ViewComponents";
 import { useArr$, useStateContext } from "@/state/state";
 import { type GetRenderedItem, type LegendListPropsBase, typedMemo } from "@/types.internal";
-import { IS_DEV } from "@/utils/devEnvironment";
 import { getComponent } from "@/utils/getComponent";
 import { extractPadding } from "@/utils/helpers";
 import { isHorizontalRTL } from "@/utils/rtl";
@@ -206,7 +205,7 @@ export const ListComponent = typedMemo(function ListComponent<ItemT>({
     const { onContentSizeChange } = rest;
     const onContentSizeChangeInternal = useCallback(
         (width: number, height: number) => {
-            reissueClampedNativeEndScroll(ctx, ctx.state.props.horizontal ? width : height);
+            if (IsNative) reissueClampedNativeEndScroll(ctx, ctx.state.props.horizontal ? width : height);
             onContentSizeChange?.(width, height);
         },
         [ctx, onContentSizeChange],
@@ -307,7 +306,7 @@ export const ListComponent = typedMemo(function ListComponent<ItemT>({
             )}
             {!extentFooter && footer}
             {Platform.OS === "web" && <ScrollAdjust />}
-            {IS_DEV && ENABLE_DEVMODE && <DevNumbers />}
+            {ENABLE_DEVMODE && <DevNumbers />}
         </SnapOrScroll>
     );
 });
