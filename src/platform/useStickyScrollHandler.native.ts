@@ -18,17 +18,6 @@ const nativeAnimated = Animated as typeof Animated & {
     ) => { detach: () => void };
 };
 
-// Update only the JS copy. The event binding already drives the native node, and a
-// native write runs after the next mount, where it can undo a newer native offset.
-function copyOffsetToJs(value: Animated.Value, offset: number) {
-    const jsValue = value as Animated.Value & { __onAnimatedValueUpdateReceived?: (value: number) => void };
-    if (jsValue.__onAnimatedValueUpdateReceived) {
-        jsValue.__onAnimatedValueUpdateReceived(offset);
-    } else {
-        value.setValue(offset);
-    }
-}
-
 export function useStickyScrollHandler(
     stickyHeaderIndices: number[] | undefined,
     horizontal: boolean,
@@ -119,14 +108,19 @@ export function useStickyScrollHandler(
     useEffect(() => {
         if (!isNativeSticky) return;
         const { scheduledWork } = ctx.state;
-        const settle = () => {
-            const offset = lastOffsetRef.current;
+        const value = ctx.animatedScrollY as unknown as Animated.Value & {
+            __onAnimatedValueUpdateReceived?: (offset: number) => void;
+        };
+        const settle = (offset = lastOffsetRef.current) => {
             if (offset === undefined) return;
             lastOffsetRef.current = undefined;
-            copyOffsetToJs(ctx.animatedScrollY as unknown as Animated.Value, offset);
+            if (value.__onAnimatedValueUpdateReceived) value.__onAnimatedValueUpdateReceived(offset);
+            else value.setValue(offset);
             // Re-render sticky headers so a commit writes the settled transform.
             set$(ctx, "stickySettle", (peek$(ctx, "stickySettle") ?? 0) + 1);
         };
+        // Only sync the JS copy for instant jumps. A queued native write could overwrite a newer gesture.
+        if (value.__onAnimatedValueUpdateReceived) ctx.syncStickyOffset = settle;
         // A fling release clears isScrollActive just before momentum begins; wait for it.
         // Scrolling again cancels the wait, so the settle only runs while inactive.
         const unlisten = listen$(ctx, "isScrollActive", (active) => {
@@ -134,6 +128,7 @@ export function useStickyScrollHandler(
             else scheduledWork.timeout(settle, USER_MOMENTUM_WAIT_TIMEOUT_MS, "stickySettle");
         });
         return () => {
+            ctx.syncStickyOffset = undefined;
             unlisten();
             scheduledWork.cancel("stickySettle");
             lastOffsetRef.current = undefined;

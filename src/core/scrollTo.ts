@@ -1,13 +1,13 @@
 import { EDGE_POSITION_EPSILON } from "@/constants";
+import { IsNative } from "@/constants-platform";
 import { calculateOffsetForIndex } from "@/core/calculateOffsetForIndex";
 import { calculateOffsetWithOffsetPosition } from "@/core/calculateOffsetWithOffsetPosition";
 import { cancelScrollCompletionChecks } from "@/core/cancelImperativeScroll";
 import { cancelScroll } from "@/core/cancelScroll";
 import { clampScrollOffset } from "@/core/clampScrollOffset";
-import { doScrollTo } from "@/core/doScrollTo";
+import { doScrollTo, getScrollStart, prepareScroll } from "@/core/doScrollTo";
 import { finishScrollTo } from "@/core/finishScrollTo";
 import {
-    materializeFixedLayoutStoreRange,
     materializeFixedLayoutStoreRangeAtOffsets,
     materializeStartSeekPrefix,
 } from "@/core/fixedLayoutMaterialization";
@@ -17,6 +17,7 @@ import { getDataLength } from "@/core/IndexedData";
 import { initialScrollCompletion, initialScrollWatchdog } from "@/core/initialScrollSession";
 import { getActiveLayoutStore, syncLayoutStoreState } from "@/core/layoutStoreLifecycle";
 import { cancelNativeScrollToStart } from "@/core/nativeScrollToStart";
+import { prepareEndScroll } from "@/core/scrollWindow";
 import { updateScroll } from "@/core/updateScroll";
 import { Platform } from "@/platform/Platform";
 import type { StateContext } from "@/state/state";
@@ -70,15 +71,17 @@ export function findVisibleItemIndex(ctx: StateContext, viewportStart: number, v
     return undefined;
 }
 
-function getScrollTargetViewport(ctx: StateContext, targetOffset: number) {
-    const itemOffset = getItemSpaceOffset(ctx, targetOffset);
-    const start = Math.max(0, itemOffset);
-    return { end: Math.max(start, itemOffset + ctx.state.scrollLength), itemOffset, start };
+export function getScrollTargetViewport(ctx: StateContext, target: InternalScrollTarget, targetOffset: number) {
+    // Index geometry already reflects pending adjustments. Absolute offsets are native coordinates.
+    const itemOffset = getItemSpaceOffset(ctx, targetOffset, target.index === undefined ? undefined : 0);
+    const approach = IsNative ? (getScrollStart(ctx, targetOffset) ?? targetOffset) - targetOffset : 0;
+    const start = Math.max(0, itemOffset + Math.min(0, approach));
+    return { end: Math.max(start, itemOffset + ctx.state.scrollLength + Math.max(0, approach)), itemOffset, start };
 }
 
 function pinScrollTargetRenderRange(ctx: StateContext, target: InternalScrollTarget, targetOffset: number) {
     const { state } = ctx;
-    const { end, itemOffset, start } = getScrollTargetViewport(ctx, targetOffset);
+    const { end, itemOffset, start } = getScrollTargetViewport(ctx, target, targetOffset);
     const didChangePrefix =
         !target.animated &&
         target.index === undefined &&
@@ -86,58 +89,15 @@ function pinScrollTargetRenderRange(ctx: StateContext, target: InternalScrollTar
         getDistanceFromStart(ctx, target.offset) <= EDGE_POSITION_EPSILON &&
         materializeStartSeekPrefix(ctx, { itemOffset, targetOffset });
     const materialized = materializeFixedLayoutStoreRangeAtOffsets(ctx, start, end);
-    if (didChangePrefix || materialized.didChange) {
+    if (target.isScrollToEnd) {
+        // A buffered predecessor can move the end even when the visible sizes match their estimates.
+        prepareEndScroll(ctx, target);
+    } else if (didChangePrefix || materialized.didChange) {
         syncLayoutStoreState(ctx);
     }
     if (target !== state.scrollingTo) return;
     state.scrollTargetPinnedRange = materialized.range;
     if (materialized.range) state.scrollForNextCalculateItemsInView = undefined;
-}
-
-function refreshScrollTargetPin(ctx: StateContext, target: InternalScrollTarget) {
-    const { state } = ctx;
-    const pin = state.scrollTargetPinnedRange;
-    if (!pin || target !== state.scrollingTo) return;
-
-    const store = getActiveLayoutStore(ctx);
-    if (!store) return;
-
-    let preparedStart = pin.start;
-    let preparedEnd = pin.end;
-    let range = pin;
-    while (target === state.scrollingTo) {
-        const offset = getCurrentTargetOffset(ctx, target);
-        if (target !== state.scrollingTo || (range === pin && offset === target.targetOffset)) return;
-        const { end, start } = getScrollTargetViewport(ctx, offset);
-        const nextRange = store.findIndexRangeAtOffsets(start, end);
-        if (!nextRange) break;
-        range = nextRange;
-        if (range.start >= preparedStart && range.end <= preparedEnd) break;
-
-        // Size only the newly exposed rows. A fixed predecessor can move the target again.
-        const didChangeStart =
-            range.start < preparedStart &&
-            materializeFixedLayoutStoreRange(ctx, range.start, Math.min(range.end, preparedStart - 1));
-        if (target !== state.scrollingTo) return;
-        const didChangeEnd =
-            range.end > preparedEnd &&
-            materializeFixedLayoutStoreRange(ctx, Math.max(range.start, preparedEnd + 1), range.end);
-        if (target !== state.scrollingTo) return;
-        if (!didChangeStart && !didChangeEnd) break;
-
-        syncLayoutStoreState(ctx);
-        if (range.end < preparedStart || range.start > preparedEnd) {
-            preparedStart = range.start;
-            preparedEnd = range.end;
-        } else {
-            preparedStart = Math.min(preparedStart, range.start);
-            preparedEnd = Math.max(preparedEnd, range.end);
-        }
-    }
-    if (target === state.scrollingTo && (range.start < pin.start || range.end > pin.end)) {
-        state.scrollTargetPinnedRange = range;
-        return range;
-    }
 }
 
 export function scrollTo(
@@ -155,89 +115,96 @@ export function scrollTo(
     // A new target owns completion, so callbacks from the previous target must stop first.
     cancelScrollCompletionChecks(state);
 
-    const requestedOffset = precomputedWithViewOffset
-        ? scrollTargetOffset
-        : calculateOffsetWithOffsetPosition(ctx, scrollTargetOffset, scrollTarget);
+    const requestedOffset =
+        precomputedWithViewOffset || scrollTarget.isScrollToEnd
+            ? scrollTargetOffset
+            : calculateOffsetWithOffsetPosition(ctx, scrollTargetOffset, scrollTarget);
     const shouldPreserveRawInitialOffsetRequest = !!isInitialScroll && state.initialScroll?.kind === "offset";
-    const targetOffset =
-        getMaintainedWebEndOffset(ctx, scrollTarget) ?? clampScrollOffset(ctx, requestedOffset, scrollTarget);
-    let offset = shouldPreserveRawInitialOffsetRequest ? requestedOffset : targetOffset;
+    let targetOffset =
+        precomputedWithViewOffset && !isInitialScroll
+            ? requestedOffset
+            : scrollTarget.isScrollToEnd
+              ? getCurrentTargetOffset(ctx, scrollTarget)
+              : (getMaintainedWebEndOffset(ctx, scrollTarget) ?? clampScrollOffset(ctx, requestedOffset, scrollTarget));
 
     // Disable scroll adjust while scrolling so that it doesn't do extra work affecting the target offset
     state.scrollHistory.length = 0;
+    state.lastScrollDelta = 0;
 
     // noScrollingTo is used for the workaround in mvcp to fake it with scroll
     const target = noScrollingTo ? undefined : { ...scrollTarget, targetOffset };
+    // Web landing retries already compensate for deferred index adjustments.
+    const prepareIndex =
+        target?.index !== undefined && target.landingRetries === undefined && !!state.props.getFixedItemSize;
     if (target) {
         state.pendingStartEdgeSeek = undefined;
         if (isInitialScroll) {
             initialScrollCompletion.resetFlags(state);
         }
+        if (IsNative) target.sourceViewport = state.scrollingTo?.sourceViewport;
         state.scrollingTo = target;
         if (!isInitialScroll) {
             // The replacement owns its offset samples, including the optimistic update for an instant scroll.
             state.pendingNativeMVCPAdjust = undefined;
-            pinScrollTargetRenderRange(ctx, target, targetOffset);
+            const pinOffset =
+                target.landingRetries !== undefined && target.index !== undefined
+                    ? getCurrentTargetOffset(ctx, target)
+                    : targetOffset;
+            pinScrollTargetRenderRange(ctx, target, pinOffset);
             if (target !== state.scrollingTo) return;
+            if (prepareIndex) {
+                // Preparing the final row may have made a previously clamped index reachable.
+                targetOffset = getCurrentTargetOffset(ctx, target);
+                target.targetOffset = targetOffset;
+                if (target !== state.scrollingTo) return;
+            }
         }
     }
-    // Animated requests have not moved yet. Layout can check completion before
-    // the first scroll event, so keep the target only on scrollingTo until then.
-    // Initial and instant scrolls still need the optimistic offset for settling.
-    if (!animated || isInitialScroll) {
-        state.scrollPending = targetOffset;
-    }
+    if (target && !isInitialScroll) prepareScroll(ctx, target, dispatchScroll);
+    else dispatchScroll(false);
 
-    // A non-zero initial target completes only after observing that target or exhausting native retries.
-    syncInitialScrollNativeWatchdog(state, { isInitialScroll, requestedOffset: offset, targetOffset });
+    function dispatchScroll(prepared: boolean) {
+        if (target) targetOffset = target.targetOffset;
+        let offset = shouldPreserveRawInitialOffsetRequest ? requestedOffset : targetOffset;
+        // Animated requests have not moved yet. Layout can check completion before
+        // the first scroll event, so keep the target only on scrollingTo until then.
+        // Initial and instant scrolls still need the optimistic offset for settling.
+        if (!animated || isInitialScroll) {
+            state.scrollPending = targetOffset;
+        }
 
-    if (!isInitialScroll && target) {
-        // Web landing retries already compensate for deferred index adjustments.
-        const followPreparedIndex =
-            !!state.props.dataSource &&
-            !state.maintainingScrollAtEnd &&
-            target.index !== undefined &&
-            target.landingRetries === undefined;
-        if (Math.abs(state.scroll - targetOffset) > 1) {
-            const refreshPin = followPreparedIndex
-                ? { refreshScrollTargetPin: () => refreshScrollTargetPin(ctx, target) }
-                : undefined;
+        // A non-zero initial target completes only after observing that target or exhausting native retries.
+        syncInitialScrollNativeWatchdog(state, { isInitialScroll, requestedOffset: offset, targetOffset });
+
+        if (!isInitialScroll && target && Math.abs(state.scroll - targetOffset) > 1) {
             if (animated) {
-                // Keep the current viewport selected, but force a pass so the pinned target
-                // range mounts before native begins the animated scroll.
-                if (state.scrollTargetPinnedRange) {
-                    if (refreshPin) state.triggerCalculateItemsInView?.(refreshPin);
-                    else state.triggerCalculateItemsInView?.();
-                }
+                // Keep the current viewport while preparing the destination.
+                if (!prepared && state.scrollTargetPinnedRange) state.triggerCalculateItemsInView?.();
             } else {
-                updateScroll(ctx, targetOffset, true, { markHasScrolled: false, ...refreshPin });
+                updateScroll(ctx, targetOffset, true, { markHasScrolled: false, preparingIndex: prepareIndex });
             }
-        }
-        if (target !== state.scrollingTo) return;
-        if (followPreparedIndex) {
-            offset = getCurrentTargetOffset(ctx, target);
             if (target !== state.scrollingTo) return;
-            target.targetOffset = offset;
-            if (!animated && offset !== targetOffset) {
-                state.scrollPending = offset;
-                state.scroll = offset;
+            if (!prepared && animated && prepareIndex) {
+                target.targetOffset = getCurrentTargetOffset(ctx, target);
+                if (target !== state.scrollingTo) return;
             }
+            offset = target.targetOffset;
         }
-    }
 
-    if (forceScroll || !isInitialScroll || Platform.OS === "android") {
-        if (
-            scrollTarget.canSeekToStartEdge &&
-            target === state.scrollingTo &&
-            !ctx.scrollRequestTracker?.isWaitingToRun() &&
-            state.refScroller.current &&
-            Math.abs(getDistanceFromStart(ctx, offset)) <= EDGE_POSITION_EPSILON
-        ) {
-            state.pendingStartEdgeSeek = {};
+        if (forceScroll || !isInitialScroll || Platform.OS === "android") {
+            if (
+                scrollTarget.canSeekToStartEdge &&
+                target === state.scrollingTo &&
+                !ctx.scrollRequestTracker?.isWaitingToRun() &&
+                state.refScroller.current &&
+                Math.abs(getDistanceFromStart(ctx, offset)) <= EDGE_POSITION_EPSILON
+            ) {
+                state.pendingStartEdgeSeek = {};
+            }
+            doScrollTo(ctx, { animated, horizontal, isInitialScroll, offset });
+        } else {
+            state.scroll = targetOffset;
         }
-        doScrollTo(ctx, { animated, horizontal, isInitialScroll, offset });
-    } else {
-        state.scroll = targetOffset;
     }
 }
 

@@ -1,5 +1,5 @@
 import { clampScrollOffset } from "@/core/clampScrollOffset";
-import { getNativeScrollPoint } from "@/core/doScrollParams";
+import { getNativeScrollPoint, scheduleAndroidScroll } from "@/core/doScrollParams";
 import { isEndOfContentTarget } from "@/core/endOfContentTarget";
 import { finishMaintainScrollAtEnd } from "@/core/finishMaintainScrollAtEnd";
 import { getCurrentTargetOffset } from "@/core/getCurrentTargetOffset";
@@ -15,9 +15,13 @@ import { areKnownOrFixedItemSizesAvailable } from "@/utils/getItemSize";
 
 // Native clamps an instant scroll to the content it has mounted, and a clamped scroll that cannot
 // move emits no event. Reissue the current measured end when the mounted content size changes.
-export function reissueClampedNativeEndScroll(ctx: StateContext) {
+export function reissueClampedNativeEndScroll(ctx: StateContext, size?: number) {
     const state = ctx.state;
     const target = state.scrollingTo;
+    if (Platform.OS === "android" && size !== undefined) {
+        state.androidContentSize = size;
+        if (scheduleAndroidScroll(ctx) || target?.sourceViewport?.projectingSticky) return;
+    }
     if (target?.isScrollToEnd && !target.animated && !ctx.scrollRequestTracker?.isWaitingToRun()) {
         const targetOffset = getCurrentTargetOffset(ctx, target);
         // Shrinking content clamps natively. A backward retry can arrive after that
@@ -29,7 +33,10 @@ export function reissueClampedNativeEndScroll(ctx: StateContext) {
     }
 }
 
-export function doMaintainScrollAtEnd(ctx: StateContext, options?: { immediate?: boolean; prepareOnly?: boolean }) {
+export function doMaintainScrollAtEnd(
+    ctx: StateContext,
+    options?: { immediate?: boolean; prepareOnly?: boolean; viewOffset?: number },
+) {
     const state = ctx.state;
     if (state.isUnmounted) return false;
     // Home already interrupted following. A measurement observing its next native
@@ -158,7 +165,7 @@ export function doMaintainScrollAtEnd(ctx: StateContext, options?: { immediate?:
         ) {
             // Retarget the same end request without replacing its promise.
             state.pendingMaintainScrollAtEnd = false;
-            ctx.scrollToEnd!({ animated: false });
+            ctx.scrollToEnd!({ animated: false, viewOffset: state.scrollingTo.viewOffset });
             return true;
         }
         state.pendingMaintainScrollAtEnd = true;
@@ -202,7 +209,7 @@ export function doMaintainScrollAtEnd(ctx: StateContext, options?: { immediate?:
             } else {
                 state.maintainingScrollAtEnd = activeState;
                 const scrollPromise = getScrollRequestTracker(ctx).runNowIfIdle(() =>
-                    ctx.scrollToEnd!({ animated: maintainScrollAtEnd.animated }),
+                    ctx.scrollToEnd!({ animated: maintainScrollAtEnd.animated, viewOffset: options?.viewOffset }),
                 );
 
                 void scrollPromise.then(() => {

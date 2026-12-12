@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
+import { syncLayoutStoreStructure } from "../../src/core/layoutStoreLifecycle";
 import "../setup";
 
 import { calculateItemsInView } from "../../src/core/calculateItemsInView";
@@ -206,7 +207,6 @@ describe.each(["ios", "android"] as const)("first estimated end landing (%s)", (
                 indexByKey: new Map(data.map((item, index) => [item.id, index])),
                 lastLayout: { height: 400, width: 300, x: 0, y: 0 },
                 lastNativeScroll: 100,
-                positions: data.map((_, index) => index * 100),
                 props: { data, estimatedItemSize: 100, keyExtractor: (item: { id: string }) => item.id },
                 scroll: 100,
                 scrollLength: 400,
@@ -214,6 +214,7 @@ describe.each(["ios", "android"] as const)("first estimated end landing (%s)", (
                 sizesKnown: new Map(data.map((item, index) => [item.id, index === 19 ? 200 : 100])),
             },
         );
+        syncLayoutStoreStructure(ctx);
         cleanups.push(() => {
             ctx.state.scheduledWork.dispose();
             dispatch.mockRestore();

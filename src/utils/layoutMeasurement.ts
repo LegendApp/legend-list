@@ -1,4 +1,5 @@
 import { PixelRatio } from "@/platform/PixelRatio";
+import { Platform } from "@/platform/Platform";
 import type { StateContext } from "@/state/state";
 import { warnDevOnce } from "@/utils/helpers";
 
@@ -11,7 +12,8 @@ function isWithinEpsilon(delta: number) {
 }
 
 export function isNativeLayoutNoise(delta: number) {
-    return isWithinEpsilon(delta);
+    // The cached row was rounded to 1/8 pt, while Android reports the next pixel-aligned size raw.
+    return Math.abs(delta) <= NATIVE_LAYOUT_MEASUREMENT_EPSILON + (Platform.OS === "android" ? 1 / 16 : 0);
 }
 
 export function isNativeLayoutSizeNoise(heightDelta: number, widthDelta: number) {

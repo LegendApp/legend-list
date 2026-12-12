@@ -1,12 +1,10 @@
 import { calculateItemsInView } from "@/core/calculateItemsInView";
-import { calculateOffsetForIndex } from "@/core/calculateOffsetForIndex";
-import { calculateOffsetWithOffsetPosition } from "@/core/calculateOffsetWithOffsetPosition";
 import { checkFinishedScroll } from "@/core/checkFinishedScroll";
 import { clampScrollOffset } from "@/core/clampScrollOffset";
-import { getMaintainedWebEndOffset } from "@/core/getCurrentTargetOffset";
+import { getCurrentTargetOffset } from "@/core/getCurrentTargetOffset";
 import { Platform, PlatformAdjustBreaksScroll } from "@/platform/Platform";
 import { type StateContext, set$ } from "@/state/state";
-import type { ScrollTarget } from "@/types.internal";
+import type { InternalScrollTarget } from "@/types.internal";
 
 function doesPlatformAdjustBreakScroll() {
     return PlatformAdjustBreaksScroll || Platform.OS === "macos";
@@ -66,7 +64,7 @@ export class ScrollAdjustHandler {
     supersedePendingAdjust() {
         this.supersededAdjust = this.pendingAdjust;
     }
-    commitPendingAdjust(scrollTarget?: ScrollTarget) {
+    commitPendingAdjust(scrollTarget?: InternalScrollTarget) {
         if (doesPlatformAdjustBreakScroll()) {
             // Defer adjustments on platforms where they interrupt an active scroll.
             const state = this.ctx.state;
@@ -79,25 +77,14 @@ export class ScrollAdjustHandler {
             this.supersededAdjust = 0;
 
             if (pending !== 0) {
-                let targetScroll: number;
-
-                // If we have a scroll target with an index, recalculate the correct
-                // position based on where the target item is NOW, not just add pendingAdjust
-                const maintainedEnd = scrollTarget && getMaintainedWebEndOffset(this.ctx, scrollTarget);
-                if (maintainedEnd !== undefined) {
-                    targetScroll = maintainedEnd;
-                } else if (scrollTarget?.index !== undefined) {
-                    // Get the target item's current position
-                    const currentOffset = calculateOffsetForIndex(this.ctx, scrollTarget.index);
-                    // Apply viewOffset and viewPosition to get the final scroll position
-                    targetScroll = calculateOffsetWithOffsetPosition(this.ctx, currentOffset, scrollTarget);
-                    targetScroll = clampScrollOffset(this.ctx, targetScroll, scrollTarget);
-                } else {
-                    // Fallback: just add pending to current scroll
-                    targetScroll = clampScrollOffset(this.ctx, state.scroll + pending - superseded, {
-                        clampToContentContainerMinSize: !scrollTarget || scrollTarget.clampToContentContainerMinSize,
-                    });
-                }
+                // Indexed destinations already include any deferred layout changes.
+                const targetScroll =
+                    scrollTarget?.index !== undefined
+                        ? getCurrentTargetOffset(this.ctx, scrollTarget)
+                        : clampScrollOffset(this.ctx, state.scroll + pending - superseded, {
+                              clampToContentContainerMinSize:
+                                  !scrollTarget || scrollTarget.clampToContentContainerMinSize,
+                          });
 
                 const adjustment = targetScroll - state.scrollPending;
 

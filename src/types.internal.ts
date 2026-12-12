@@ -112,7 +112,16 @@ type BootstrapInitialScrollSession = {
     visibleIndices?: readonly number[];
 };
 
+type ScrollViewport = { offset: number; stickyIndex: number };
+
 export type InternalScrollTarget = ScrollTarget & {
+    previousScrollDelta?: number;
+    sourceViewport?: ScrollViewport & {
+        keys: Set<string>;
+        origin?: ScrollViewport;
+        projectingSticky?: boolean;
+        jump?: { index: number; offset: number; dispatch?: () => void; restore: () => void };
+    };
     canSeekToStartEdge?: boolean;
     isScrollToEnd?: boolean;
     /** Web retries reissued after an animated scroll settled short of its recomputed target. */
@@ -250,6 +259,7 @@ export interface InternalState {
     lastBatchingAction: number;
     lastLayout: LayoutRectangle | undefined;
     lastFirstVisibleItemCallback?: { index: number; key: string };
+    androidContentSize?: number;
     lastNativeScroll?: number;
     lastNativeScrollTime?: number;
     nativeScrollGeometry?: { content: number; length: number };
@@ -338,19 +348,20 @@ export interface InternalState {
     stickyScrollRange?: {
         currentIndex: number;
         indices: Set<number>;
+        sorted: boolean;
         layoutLength: number;
         nextIndex?: number;
     };
     timeoutSetPaddingTop?: any;
     totalSize: number;
     triggerCalculateItemsInView?: (params?: {
+        preparingIndex?: boolean;
         doMVCP?: boolean;
         dataChanged?: boolean;
         drawDistanceMode?: DrawDistanceMode;
         nativeStartEdgeJump?: boolean;
         forceFullItemPositions?: boolean;
         refreshFixedSizes?: boolean;
-        refreshScrollTargetPin?: () => InternalState["scrollTargetPinnedRange"];
         mvcpAdjustmentSource?: ScrollAdjustmentSource;
         initialLayout?: boolean;
         scrollVelocity?: number;

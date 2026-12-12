@@ -187,6 +187,7 @@ export interface StateContext {
     interruptUserScroll?: () => void;
     scrollTo?: (params: InternalScrollTarget) => void;
     scrollToEnd?: (options?: ScrollToEndOptions) => boolean;
+    syncStickyOffset?: (offset: number) => void;
     values: Map<ListenerType, any>;
     viewRefs: Map<number, React.RefObject<LooseView | null>>;
 }

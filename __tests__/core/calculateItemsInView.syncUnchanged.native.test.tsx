@@ -48,13 +48,13 @@ async function renderScrollableList(listProps: Record<string, unknown> = {}) {
         />,
     );
     for (let frame = 0; frame < 20; frame++) act(() => clock.tick(16));
-    const scrollTo = (next: number) => {
+    const scrollTo = (next: number, reportInset = true) => {
         offset = next;
         act(() => {
             clock.tick(16);
             scrollProps.onScroll({
                 nativeEvent: {
-                    contentInset: { bottom: 0, left: 0, right: 0, top: 0 },
+                    contentInset: reportInset ? { bottom: 0, left: 0, right: 0, top: 0 } : undefined,
                     contentOffset: { x: 0, y: offset },
                     contentSize: { height: N * SIZE, width: 300 },
                     layoutMeasurement: { height: VIEW, width: 300 },
@@ -123,22 +123,31 @@ describe("calculateItemsInView container sync", () => {
         list.clock.restore();
     });
 
-    it("re-syncs every mounted container after an earlier row changes size", async () => {
-        const list = await renderScrollableList({ getFixedItemSize: undefined, maintainVisibleContentPosition: false });
-        list.scrollTo(SIZE * 40);
-        const { ctx } = list;
-        const key = ctx.state.startBufferedId!;
-        act(() => {
-            updateItemSizes(ctx, { itemKey: key, size: { height: SIZE * 3, width: 300 } });
-        });
-        list.scrollTo(SIZE * 40 + 4);
-        for (let i = 0; i < stateModule.peek$(ctx, "numContainers"); i++) {
-            const itemKey = stateModule.peek$(ctx, `containerItemKey${i}`);
-            if (itemKey === undefined) continue;
-            const index = ctx.state.indexByKey.get(itemKey)!;
-            expect(stateModule.peek$(ctx, `containerPosition${i}`)).toBe(getLayoutValue(ctx.state, "positions", index));
-        }
-        list.result.unmount();
-        list.clock.restore();
-    });
+    it.each(["first", "primed", "missing"])(
+        "re-syncs every mounted position after growth (%s inset)",
+        async (inset) => {
+            const list = await renderScrollableList({
+                getFixedItemSize: undefined,
+                maintainVisibleContentPosition: false,
+            });
+            if (inset === "primed") list.scrollTo(0);
+            list.scrollTo(SIZE * 40, inset !== "missing");
+            const { ctx } = list;
+            const key = ctx.state.startBufferedId!;
+            act(() => {
+                updateItemSizes(ctx, { itemKey: key, size: { height: SIZE * 3, width: 300 } });
+            });
+            list.scrollTo(SIZE * 40 + 4, inset !== "missing");
+            for (let i = 0; i < stateModule.peek$(ctx, "numContainers"); i++) {
+                const itemKey = stateModule.peek$(ctx, `containerItemKey${i}`);
+                if (itemKey === undefined) continue;
+                const index = ctx.state.indexByKey.get(itemKey)!;
+                expect(stateModule.peek$(ctx, `containerPosition${i}`)).toBe(
+                    getLayoutValue(ctx.state, "positions", index),
+                );
+            }
+            list.result.unmount();
+            list.clock.restore();
+        },
+    );
 });

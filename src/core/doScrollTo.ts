@@ -1,5 +1,4 @@
 import { EDGE_POSITION_EPSILON } from "@/constants";
-import { calculateOffsetForIndex } from "@/core/calculateOffsetForIndex";
 import { cancelScroll } from "@/core/cancelScroll";
 import { checkFinishedScrollFallback, getCurrentTargetOffset } from "@/core/checkFinishedScroll";
 import { type DoScrollToParams, getNativeScrollPoint } from "@/core/doScrollParams";
@@ -26,6 +25,10 @@ type ActiveScrollTarget = NonNullable<StateContext["state"]["scrollingTo"]>;
 function getPendingIndexAdjust(ctx: StateContext, scrollingTo: ActiveScrollTarget) {
     return scrollingTo.index === undefined ? 0 : ctx.state.scrollAdjustHandler.getUnsupersededPendingAdjust();
 }
+
+export const getScrollStart: typeof import("./doScrollTo.native").getScrollStart = () => undefined;
+export const prepareScroll: typeof import("./doScrollTo.native").prepareScroll = (_ctx, _target, dispatch) =>
+    dispatch(false);
 
 export function doScrollTo(ctx: StateContext, params: DoScrollToParams) {
     const state = ctx.state;
@@ -143,8 +146,9 @@ function retryLanding(
             ? {
                   index,
                   itemSize: getItemSizeAtIndex(ctx, index),
-                  offset: calculateOffsetForIndex(ctx, index) - getPendingIndexAdjust(ctx, scrollingTo),
-                  precomputedWithViewOffset: false,
+                  // The landing already accounts for the current extent, alignment and pending adjustment.
+                  offset: landingOffset,
+                  precomputedWithViewOffset: true,
               }
             : {}),
     });

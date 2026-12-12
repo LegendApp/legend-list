@@ -1,4 +1,5 @@
 import { USER_MOMENTUM_STALL_TIMEOUT_MS } from "@/constants";
+import { IsNative } from "@/constants-platform";
 import { cancelScroll } from "@/core/cancelScroll";
 import { clampScrollOffset } from "@/core/clampScrollOffset";
 import { getNativeScrollPoint } from "@/core/doScrollParams";
@@ -137,7 +138,7 @@ function getResolvedScrollCompletionState(ctx: StateContext, scrollingTo: Active
 
 function checkFinishedScrollFrame(ctx: StateContext) {
     const scrollingTo = ctx.state.scrollingTo;
-    if (!scrollingTo) {
+    if (!scrollingTo || (IsNative && scrollingTo.sourceViewport)) {
         return;
     }
 
@@ -187,7 +188,11 @@ function getRetryTargetOffset(ctx: StateContext, scrollingTo: ActiveScrollTarget
 // to make sure it does eventually get cleared, just waiting for scroll to end
 export function checkFinishedScrollFallback(ctx: StateContext) {
     const state = ctx.state;
-    if (state.scheduledWork.has("checkFinishedScrollFallback")) {
+    // Android preparation owns its own timeout until it hands off to the native write.
+    if (
+        state.scheduledWork.has("checkFinishedScrollFallback") ||
+        (IsNative && state.scheduledWork.has("androidScroll"))
+    ) {
         return;
     }
 
@@ -197,6 +202,7 @@ export function checkFinishedScrollFallback(ctx: StateContext) {
     const canFinishInitialWithoutNativeProgress =
         scrollingTo !== undefined ? shouldFinishInitialScrollWithoutNativeProgress(state, scrollingTo) : false;
     const slowTimeout =
+        (IsNative && !!scrollingTo?.sourceViewport?.jump?.dispatch) ||
         (scrollingTo?.isInitialScroll && !shouldFinishInitialZeroTarget && !canFinishInitialWithoutNativeProgress) ||
         !state.didContainersLayout ||
         // Allow native animations to deliver their first event after an idle period.
@@ -218,6 +224,10 @@ export function checkFinishedScrollFallback(ctx: StateContext) {
     const checkHasScrolled = () => {
         const isStillScrollingTo = state.scrollingTo;
         if (isStillScrollingTo) {
+            // If the driver omitted the read, issue the committed jump once. A
+            // missing receipt is not evidence that the viewport has moved.
+            if (IsNative && isStillScrollingTo.sourceViewport?.jump?.dispatch)
+                return isStillScrollingTo.sourceViewport.jump.dispatch();
             numChecks++;
             const isNativeInitialPending = isNativeInitialNonZeroTarget(state) && !state.hasScrolled;
             const maxChecks = !silentInitialDispatch && isNativeInitialPending ? INITIAL_SCROLL_MAX_FALLBACK_CHECKS : 5;

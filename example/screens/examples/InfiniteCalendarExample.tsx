@@ -1,8 +1,13 @@
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
-import { buildCalendarMonths, getCalendarMonthId, shiftCalendarMonthId } from "../../../examples-shared/calendar";
+import {
+    buildCalendarMonths,
+    type CalendarMonth,
+    getCalendarMonthId,
+    shiftCalendarMonthId,
+} from "../../../examples-shared/calendar";
 import {
     appendCalendarMonths,
     CALENDAR_INITIAL_SPAN,
@@ -151,7 +156,7 @@ export function InfiniteCalendarExample() {
         for (let index = start; index <= end; index += 1) {
             const position = state.positionAtIndex(index);
             const size = state.sizeAtIndex(index);
-            if (!Number.isFinite(position) || !Number.isFinite(size) || size <= 0) {
+            if (!Number.isFinite(position) || size === undefined || !Number.isFinite(size) || size <= 0) {
                 continue;
             }
 
@@ -208,6 +213,33 @@ export function InfiniteCalendarExample() {
         setMonths((current) => appendCalendarMonths(current, CALENDAR_PAGE_SIZE, today));
     };
 
+    const renderMonth = useCallback(
+        ({ item }: { item: CalendarMonth }) => (
+            <View style={[styles.monthCard, mode === "horizontal" && styles.monthCardHorizontal]}>
+                <Text style={styles.monthTitle}>{item.label}</Text>
+                {item.weeks.map((week, weekIndex) => (
+                    <View key={`${item.id}-${weekIndex}`} style={styles.weekRow}>
+                        {week.map((day) => (
+                            <View
+                                key={day.dateKey}
+                                style={[
+                                    styles.dayCell,
+                                    !day.isCurrentMonth && styles.dayCellMuted,
+                                    day.isToday && styles.dayCellToday,
+                                ]}
+                            >
+                                <Text style={[styles.dayText, !day.isCurrentMonth && styles.dayTextMuted]}>
+                                    {day.dayNumber}
+                                </Text>
+                            </View>
+                        ))}
+                    </View>
+                ))}
+            </View>
+        ),
+        [mode],
+    );
+
     return (
         <View style={styles.safeArea}>
             <View style={styles.controlsContainer}>
@@ -256,29 +288,7 @@ export function InfiniteCalendarExample() {
                 pagingEnabled={false}
                 recycleItems
                 ref={listRef}
-                renderItem={({ item }) => (
-                    <View style={[styles.monthCard, mode === "horizontal" && styles.monthCardHorizontal]}>
-                        <Text style={styles.monthTitle}>{item.label}</Text>
-                        {item.weeks.map((week, weekIndex) => (
-                            <View key={`${item.id}-${weekIndex}`} style={styles.weekRow}>
-                                {week.map((day) => (
-                                    <View
-                                        key={day.dateKey}
-                                        style={[
-                                            styles.dayCell,
-                                            !day.isCurrentMonth && styles.dayCellMuted,
-                                            day.isToday && styles.dayCellToday,
-                                        ]}
-                                    >
-                                        <Text style={[styles.dayText, !day.isCurrentMonth && styles.dayTextMuted]}>
-                                            {day.dayNumber}
-                                        </Text>
-                                    </View>
-                                ))}
-                            </View>
-                        ))}
-                    </View>
-                )}
+                renderItem={renderMonth}
                 showsHorizontalScrollIndicator={false}
                 style={{ flex: 1 }}
             />

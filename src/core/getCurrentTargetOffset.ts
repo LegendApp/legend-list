@@ -46,14 +46,15 @@ export function getMaintainedWebEndOffset(ctx: StateContext, scrollingTo: Active
 
 export function getCurrentTargetOffset(ctx: StateContext, scrollingTo: ActiveScrollTarget) {
     const committedEnd = getMaintainedWebEndOffset(ctx, scrollingTo);
-    if (committedEnd !== undefined) return committedEnd;
+    if (committedEnd !== undefined) return Math.max(0, committedEnd - (scrollingTo.viewOffset ?? 0));
     if (scrollingTo.kind === "end") return getScrollRangeEnd(ctx);
 
-    const index = scrollingTo.isScrollToEnd
-        ? getDataLength(ctx.state) - 1
-        : scrollingTo.index === undefined
-          ? undefined
-          : clampScrollIndex(scrollingTo.index, getDataLength(ctx.state));
+    if (scrollingTo.isScrollToEnd) {
+        return clampScrollOffset(ctx, getScrollRangeEnd(ctx) - (scrollingTo.viewOffset ?? 0), scrollingTo);
+    }
+
+    const index =
+        scrollingTo.index === undefined ? undefined : clampScrollIndex(scrollingTo.index, getDataLength(ctx.state));
     // Index requests, including initial placement at an index, follow measured positions and sizes on every
     // platform. An initial offset keeps its own completion policy.
     const followsIndex = isIndexScrollTarget(ctx, scrollingTo);

@@ -173,6 +173,7 @@ describe("scrollTo", () => {
         });
         expect(updateScrollSpy).toHaveBeenCalledWith(mockCtx, 200, true, {
             markHasScrolled: false,
+            preparingIndex: false,
         });
         expect(doScrollToSpy).toHaveBeenCalledWith(mockCtx, {
             animated: false,

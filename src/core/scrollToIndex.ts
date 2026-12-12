@@ -19,12 +19,14 @@ export function scrollToIndex(
         animated = true,
         forceScroll,
         isInitialScroll,
+        isScrollToEnd,
         clampToContentContainerMinSize,
         viewPosition,
         viewPositionFallback,
     }: ScrollToIndexParams & {
         forceScroll?: boolean;
         isInitialScroll?: boolean;
+        isScrollToEnd?: boolean;
         clampToContentContainerMinSize?: boolean;
         key?: string;
     },
@@ -33,7 +35,8 @@ export function scrollToIndex(
     const dataLength = getDataLength(state);
     index = clampScrollIndex(index, dataLength);
     const itemSize = getItemSizeAtIndex(ctx, index);
-    if (materializeFixedLayoutStorePrefix(ctx, index)) {
+    // End navigation needs the latest extent before locating its viewport.
+    if (isScrollToEnd ? !!state.props.getFixedItemSize : materializeFixedLayoutStorePrefix(ctx, index)) {
         syncLayoutStoreState(ctx);
     }
 
@@ -52,6 +55,7 @@ export function scrollToIndex(
         forceScroll,
         index,
         isInitialScroll,
+        isScrollToEnd,
         itemSize,
         key,
         offset: firstIndexOffset,

@@ -532,13 +532,12 @@ describe("updateSnapToOffsets", () => {
     });
 
     describe("array creation and memory", () => {
-        it("should create new array each time", () => {
+        it("reuses offsets for an unchanged layout", () => {
             updateSnapToOffsets(mockCtx);
             setStateSpy.mockClear();
             updateSnapToOffsets(mockCtx);
 
-            // Should be called twice with separate arrays
-            expect(setStateSpy).toHaveBeenCalledTimes(1);
+            expect(setStateSpy).not.toHaveBeenCalled();
         });
 
         it("should handle array pre-allocation correctly", () => {

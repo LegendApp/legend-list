@@ -23,6 +23,13 @@ export class LayoutStoreRuntime {
         input: RowSpanCacheInput;
         spans: Array<number | undefined>;
     };
+    snap?: {
+        indices: number[];
+        version: number;
+        contentSize?: number;
+        scrollLength: number;
+        rtlMode?: string;
+    };
     store: ActiveLayoutStore;
 
     constructor(store: ActiveLayoutStore, estimatedSize: number) {

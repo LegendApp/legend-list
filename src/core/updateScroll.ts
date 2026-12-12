@@ -45,7 +45,7 @@ function needsStickyRecalculation(ctx: StateContext) {
     if (current === undefined && next === undefined) return false;
 
     const totalSize = getContentSize(ctx, Platform.OS === "web" || !isHorizontalRTL(state));
-    const scroll = getRenderScrollOffset(state, getItemSpaceOffset(ctx, state.scroll), totalSize);
+    const scroll = getRenderScrollOffset(ctx, getItemSpaceOffset(ctx, state.scroll), totalSize);
     return (current !== undefined && scroll < current) || (next !== undefined && scroll >= next);
 }
 
@@ -79,9 +79,9 @@ export function updateScroll(
         fromLayoutClamp?: boolean;
         fromNativeScrollEvent?: boolean;
         markHasScrolled?: boolean;
+        preparingIndex?: boolean;
         nativeGeometryChanged?: boolean;
         previousNativeScroll?: number;
-        refreshScrollTargetPin?: () => StateContext["state"]["scrollTargetPinnedRange"];
     },
 ) {
     const state = ctx.state;
@@ -227,23 +227,24 @@ export function updateScroll(
     if (shouldUpdate) {
         state.scrollLastCalculate = state.scroll;
         state.ignoreScrollFromMVCPIgnored = false;
-        state.lastScrollDelta = scrollDelta;
+        if (scrollingTo?.animated && options?.fromNativeScrollEvent) {
+            if (Platform.OS === "ios") scrollingTo.previousScrollDelta = state.lastScrollDelta;
+            state.lastScrollDelta = scrollDelta;
+        }
 
         // Use velocity to predict scroll position
         const runCalculateItems = () => {
             const calculateItemsParams: {
                 doMVCP: boolean;
+                preparingIndex?: boolean;
                 drawDistanceMode?: DrawDistanceMode;
                 nativeStartEdgeJump?: boolean;
-                refreshScrollTargetPin?: () => StateContext["state"]["scrollTargetPinnedRange"];
                 scrollVelocity: number;
             } = {
                 doMVCP: scrollingTo !== undefined,
                 scrollVelocity,
             };
-            if (options?.refreshScrollTargetPin) {
-                calculateItemsParams.refreshScrollTargetPin = options.refreshScrollTargetPin;
-            }
+            if (options?.preparingIndex) calculateItemsParams.preparingIndex = true;
             if (isLargeUserScrollJump) {
                 calculateItemsParams.drawDistanceMode = "visible-first";
                 const previousNativeScroll = options?.previousNativeScroll;
@@ -300,7 +301,6 @@ export function updateScroll(
         }
 
         state.dataChangeNeedsScrollUpdate = false;
-        state.lastScrollDelta = 0;
     } else {
         // Small scroll deltas can cross the end tolerance without recalculating items.
         checkThresholds(ctx, allowedEdge);

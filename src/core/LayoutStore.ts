@@ -28,3 +28,9 @@ export interface MutableLayoutStore extends LayoutStore {
     move(from: number, to: number, count: number): void;
     splice(index: number, deleteCount: number, insertCount: number): void;
 }
+
+export function transformMoveIndex(index: number, from: number, to: number, count: number) {
+    if (index >= from && index < from + count) return to + index - from;
+    const afterRemoval = index >= from + count ? index - count : index;
+    return afterRemoval >= to ? afterRemoval + count : afterRemoval;
+}

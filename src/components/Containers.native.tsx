@@ -5,6 +5,7 @@ import { ContainerLayoutCoordinator } from "@/components/ContainerLayoutCoordina
 import { ContainerSlot } from "@/components/ContainerSlot";
 import type { ContainersProps } from "@/components/Containers";
 import { IsNewArchitecture } from "@/constants-platform";
+import { checkFinishedScrollFallback } from "@/core/checkFinishedScroll";
 import { measureRowsSkippedWhileHidden } from "@/core/scheduleContainerLayout";
 import { useFreshDataTransitionVisibility } from "@/hooks/useFreshDataTransitionVisibility";
 import { useValue$ } from "@/hooks/useValue$";
@@ -51,7 +52,18 @@ const ContainersLayer = typedMemo(function ContainersLayer({
         "numColumns",
         "otherAxisSize",
         "footerSize",
+        "stickySettle",
     ]);
+    const jump = ctx.state.scrollingTo?.sourceViewport?.jump;
+    React.useLayoutEffect(() => {
+        if (!jump?.dispatch) return;
+        // Read back the event-only value after all projected headers attach. There
+        // is no animation to stop, and this leaves the native scroll binding intact.
+        (ctx.animatedScrollY as unknown as Animated.Value).stopAnimation(() => {
+            if (ctx.state.scrollingTo?.sourceViewport?.jump === jump) jump.dispatch?.();
+        });
+        if (ctx.state.scrollingTo?.sourceViewport?.jump?.dispatch) checkFinishedScrollFallback(ctx);
+    }, [ctx, jump]);
     const showEstimatedItems = !!ctx.state.hasEstimatedInitialLayout && !hasActiveInitialScroll(ctx.state);
     const canShowItems = !!readyToRender || showEstimatedItems;
     const isVisible = useFreshDataTransitionVisibility(canShowItems, freshDataTransitionEpoch, isPrepared);

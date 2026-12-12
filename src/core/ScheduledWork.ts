@@ -1,6 +1,7 @@
 export type ScheduledWorkKey =
     | `viewability:${string}`
     | "adaptiveRender"
+    | "androidScroll"
     | "alignItemsAtEndPaddingFallback"
     | "appScrollRearm"
     | "bootstrapMeasuredLayout"
@@ -59,7 +60,7 @@ export class ScheduledWork {
         if (key) {
             this.cancel(key);
         }
-        const work: Work = { cancel: () => clearTimeout(handle) };
+        const work: Work = { callback, cancel: () => clearTimeout(handle) };
         const handle = setTimeout(() => {
             const workKey = key ?? handle;
             if (this.work.get(workKey) === work) {

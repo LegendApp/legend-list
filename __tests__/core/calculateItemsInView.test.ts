@@ -3116,6 +3116,7 @@ describe("calculateItemsInView", () => {
             const onStickyHeaderChange = mock();
             setupStickyScenario();
             mockState.props.onStickyHeaderChange = onStickyHeaderChange;
+            mockState.scrollLength = 150;
             mockCtx.values.set("activeStickyIndex", 0);
             mockState.scroll = 150; // Should activate sticky index 1
 

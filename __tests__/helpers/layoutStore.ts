@@ -13,6 +13,7 @@ import { getId } from "@/utils/getId";
 type LayoutField = "columnSpans" | "columns" | "positions";
 
 class TestLayoutStore {
+    offsetVersion = 0;
     private columns: Array<number | undefined> = [];
     private estimatedSize: number;
     private offsets: Array<number | undefined> = [];
@@ -161,6 +162,7 @@ class TestLayoutStore {
     }
 
     setOffset(index: number, value: number | undefined) {
+        this.offsetVersion++;
         this.offsets[index] = value;
     }
 

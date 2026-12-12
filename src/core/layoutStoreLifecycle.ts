@@ -281,6 +281,8 @@ export function setLayoutStoreMeasuredSize(
             runtime.pendingEstimateMeasurements++;
         }
         if (didChange) {
+            // Before every row is measured, the next scroll can be the first chance to sync positions.
+            ctx.state.scrollForNextCalculateItemsInView = undefined;
             ctx.state.containerSyncAdjust = undefined;
             syncLayoutStoreState(ctx, notifyTotalSize);
         }
@@ -533,6 +535,8 @@ function getLayoutStoreSeed(ctx: StateContext, options: LayoutStoreSeedOptions =
             !options.didKeyExtractorChange &&
             previousKey !== undefined &&
             previousData !== undefined &&
+            // A versioned in-place edit makes both arrays show the new item.
+            previousData !== data &&
             (previousData[index] === getDataItem(state, index) || pendingDataComparison?.byIndex[index] !== undefined);
         let shouldSeedKey = isIndexInRange;
         let targetIndex = index;

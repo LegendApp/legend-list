@@ -1,4 +1,9 @@
-import type { LayoutIndexRange, LayoutStoreSizeEntry, MutableLayoutStore } from "@/core/LayoutStore";
+import {
+    type LayoutIndexRange,
+    type LayoutStoreSizeEntry,
+    type MutableLayoutStore,
+    transformMoveIndex,
+} from "@/core/LayoutStore";
 import { PrefixLayoutStore } from "@/core/PrefixLayoutStore";
 import { moveSpans, spliceSpans } from "@/core/rowSpanMutations";
 
@@ -28,6 +33,7 @@ export interface RowLayoutStoreOptions {
 }
 
 export class RowLayoutStore implements MutableLayoutStore {
+    offsetVersion = 0;
     private estimatedSize: number;
     private knownSizes = new Map<number, KnownItemSize>();
     private lengthValue: number;
@@ -53,6 +59,7 @@ export class RowLayoutStore implements MutableLayoutStore {
     }
 
     clearKnownSizes() {
+        this.offsetVersion++;
         this.knownSizes.clear();
         this.measuredCount = 0;
         this.positiveMeasuredCount = 0;
@@ -304,7 +311,6 @@ export class RowLayoutStore implements MutableLayoutStore {
         const previous = this.knownSizes.get(index);
         if (previous?.kind === SIZE_MEASURED && previous.size === normalizedSize) return false;
         const rowIndex = this.getRowIndex(index);
-        const previousRowHeight = this.rowLayout.getSize(rowIndex);
 
         if (previous?.kind === SIZE_MEASURED) {
             this.measuredSizeTotal += normalizedSize - previous.size;
@@ -316,8 +322,7 @@ export class RowLayoutStore implements MutableLayoutStore {
         this.positiveMeasuredCount +=
             Number(normalizedSize > 0) - Number(previous?.kind === SIZE_MEASURED && previous.size > 0);
         this.knownSizes.set(index, { kind: SIZE_MEASURED, size: normalizedSize });
-        this.syncRowHeight(rowIndex);
-        return previousRowHeight !== this.rowLayout.getSize(rowIndex);
+        return this.syncRowHeight(rowIndex);
     }
 
     private assertIndex(index: number) {
@@ -362,6 +367,7 @@ export class RowLayoutStore implements MutableLayoutStore {
     }
 
     private rebuildRowsAndTotals() {
+        this.offsetVersion++;
         this.measuredCount = 0;
         this.positiveMeasuredCount = 0;
         this.measuredSizeTotal = 0;
@@ -399,13 +405,14 @@ export class RowLayoutStore implements MutableLayoutStore {
         }
 
         const itemCount = end - start + 1;
-        if (measuredCount === itemCount) {
-            this.rowLayout.setMeasuredSize(rowIndex, maxKnownSize);
-        } else if (knownCount === itemCount || maxKnownSize > this.estimatedSize) {
-            this.rowLayout.setCachedSize(rowIndex, maxKnownSize);
-        } else {
-            this.rowLayout.clearKnownSize(rowIndex);
-        }
+        const changed =
+            measuredCount === itemCount
+                ? this.rowLayout.setMeasuredSize(rowIndex, maxKnownSize)
+                : knownCount === itemCount || maxKnownSize > this.estimatedSize
+                  ? this.rowLayout.setCachedSize(rowIndex, maxKnownSize)
+                  : this.rowLayout.clearKnownSize(rowIndex);
+        if (changed) this.offsetVersion++;
+        return changed;
     }
 }
 
@@ -422,17 +429,6 @@ function assertMutationRange(length: number, index: number, count: number, opera
     if (!Number.isInteger(index) || !Number.isInteger(count) || index < 0 || count < 0 || index + count > length) {
         throw new RangeError(`RowLayoutStore ${operation} range ${index}:${count} is invalid for length ${length}`);
     }
-}
-
-function transformMoveIndex(index: number, from: number, to: number, count: number) {
-    let nextIndex = index;
-    if (index >= from && index < from + count) {
-        nextIndex = to + index - from;
-    } else {
-        const indexAfterRemoval = index >= from + count ? index - count : index;
-        nextIndex = indexAfterRemoval >= to ? indexAfterRemoval + count : indexAfterRemoval;
-    }
-    return nextIndex;
 }
 
 function createSpanTopology(

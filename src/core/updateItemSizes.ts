@@ -385,15 +385,19 @@ export function updateOneItemSize(
         state.fixedItemSizeKeys.add(itemKey);
     }
     const prevSizeKnown = sizesKnown.get(itemKey);
+    // A newly pinned Android slot may be measured before its fixed layout has a cached key.
+    const referenceSize =
+        prevSizeKnown ??
+        (Platform.OS === "android" && fixedItemSize !== undefined ? fixedItemSize + ctx.scrollAxisGap : undefined);
     const isKnownNativeNoise =
-        Platform.OS !== "web" && prevSizeKnown !== undefined && isNativeLayoutNoise(rawSize - prevSizeKnown);
+        Platform.OS !== "web" && referenceSize !== undefined && isNativeLayoutNoise(rawSize - referenceSize);
     if (isKnownNativeNoise && prevSize === prevSizeKnown) {
         setLayoutStoreMeasuredSize(ctx, index, prevSizeKnown, notifyTotalSize);
         return 0;
     }
 
     // On web, prefer whole-pixel sizes to avoid cumulative subpixel gaps/overlaps with transforms
-    const size = isKnownNativeNoise ? prevSizeKnown : Platform.OS === "web" ? Math.round(rawSize) : roundSize(rawSize);
+    const size = isKnownNativeNoise ? referenceSize : Platform.OS === "web" ? Math.round(rawSize) : roundSize(rawSize);
     sizesKnown.set(itemKey, size);
 
     // Update averages per item type

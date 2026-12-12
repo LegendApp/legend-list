@@ -33,6 +33,10 @@ fixed sizes it resolves. This anchoring covers fixed sizes only: rows measured a
 render still correct the position as before, and visible content can move while the
 anchor holds.
 
+`scrollToEnd` and automatic end following also prepare the destination window.
+They use the content extent, including the tallest cell in the final row, trailing
+padding and the footer. A positive `viewOffset` stops that far before the end.
+
 Imperative `scrollToIndex` resolves fixed sizes through the target so its prefix
 offset is exact when every preceding row supplies a fixed size or has been measured.
 This includes SectionList index navigation. First use requires `O(unresolved prefix)`
@@ -48,6 +52,7 @@ remain estimate-backed until preceding geometry is known.
 Until rows are prepared, `getState().positionAtIndex()`, `contentLength`, restored
 offsets, `initialScrollAtEnd`, `scrollToEnd`, and `snapToIndices` can be approximate.
 Offsets and total size can change as more fixed or measured sizes become known.
+Treat `snapToIndices` as immutable. Pass a new array when the indices or their order change.
 A uniform fixed size with a matching `estimatedItemSize` avoids this mixed-size
 estimation error. Choose a representative estimate when restoring distant offsets.
 

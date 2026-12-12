@@ -155,6 +155,25 @@ describe("imperative scroll results", () => {
             expect(h.state.scroll).toBe(5500);
         });
 
+        it("retries an end request at the rendered offset before committing the deferred measurement", async () => {
+            const h = harness!;
+            const scroll = trackScroll(h.ref.scrollToEnd({ animated: true, viewOffset: 25 }));
+            h.browser.step(1000);
+            h.measure({ 30: 300, 31: 300, 32: 200 });
+            requestAdjust(h.ctx, 300, "item-size");
+            for (let i = 0; i < 100 && !scroll.resolved; i++) {
+                h.browser.step(400);
+                h.clock.tick();
+                await flushMicrotasks();
+            }
+            expect(h.scrollToCalls).toEqual([
+                { animated: true, y: 9475 },
+                { animated: true, y: 9675 },
+            ]);
+            expect(scroll.resolved).toBe(true);
+            expect(h.state.scroll).toBe(9975);
+        });
+
         it("commits a superseded animation's deferred adjustments when its replacement stops it", async () => {
             const h = harness!;
             trackScroll(h.ref.scrollToIndex({ animated: true, index: 40 }));

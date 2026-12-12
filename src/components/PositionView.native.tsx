@@ -4,6 +4,7 @@ import { Animated, type LayoutChangeEvent, type StyleProp, View, type ViewStyle 
 import { getStickyPushLimit } from "@/components/stickyPositionUtils";
 import { POSITION_OUT_OF_VIEW } from "@/constants";
 import { IsNewArchitecture } from "@/constants-platform";
+import { getNativeScrollPoint } from "@/core/doScrollParams";
 import { useValue$ } from "@/hooks/useValue$";
 import { useArr$, useListContext } from "@/state/state";
 import type { StickyHeaderConfig } from "@/types.base";
@@ -115,6 +116,20 @@ const PositionViewSticky = typedMemo(function PositionViewSticky({
         [ctx, itemIndex, itemKey, _totalSize],
     );
 
+    // Separate headers can be pinned at their own offsets. A shared header
+    // must keep its live binding as the native viewport moves between them.
+    const source = ctx.state.scrollingTo?.sourceViewport;
+    const jump = source?.jump;
+    let projectedOffset: number | undefined;
+    if (jump) {
+        const origin = source.origin?.offset === source.offset ? undefined : source.origin;
+        if (itemIndex === jump.index) {
+            if (itemIndex !== source.stickyIndex && itemIndex !== origin?.stickyIndex) projectedOffset = jump.offset;
+        } else if (itemIndex === source.stickyIndex) {
+            if (itemIndex !== origin?.stickyIndex) projectedOffset = source.offset;
+        } else if (itemIndex === origin?.stickyIndex) projectedOffset = origin.offset;
+    }
+
     // Sticky headers follow scroll visually; keep this on transform.
     const transform = React.useMemo(() => {
         if (animatedScrollY) {
@@ -122,23 +137,19 @@ const PositionViewSticky = typedMemo(function PositionViewSticky({
             const stickyStart = position + headerSize + stylePaddingTop + alignItemsAtEndPadding - stickyConfigOffset;
             let nextStickyPosition: number | ReturnType<Animated.Value["interpolate"]>;
 
-            if (pushLimit !== undefined) {
-                if (pushLimit <= position) {
-                    nextStickyPosition = pushLimit;
-                } else {
-                    nextStickyPosition = animatedScrollY.interpolate({
-                        extrapolateLeft: "clamp",
-                        extrapolateRight: "clamp",
-                        inputRange: [stickyStart, stickyStart + (pushLimit - position)],
-                        outputRange: [position, pushLimit],
-                    });
-                }
+            if (projectedOffset !== undefined) {
+                // Keep the native event node connected even when these are its only two children.
+                const scroll = horizontal ? getNativeScrollPoint(ctx, projectedOffset, true).x : projectedOffset;
+                const fixed = Math.min(pushLimit ?? Infinity, position + Math.max(0, scroll - stickyStart));
+                nextStickyPosition = animatedScrollY.interpolate({ inputRange: [0, 1], outputRange: [fixed, fixed] });
+            } else if (pushLimit !== undefined && pushLimit <= position) {
+                nextStickyPosition = pushLimit;
             } else {
                 nextStickyPosition = animatedScrollY.interpolate({
                     extrapolateLeft: "clamp",
-                    extrapolateRight: "extend",
-                    inputRange: [stickyStart, stickyStart + 5000],
-                    outputRange: [position, position + 5000],
+                    extrapolateRight: pushLimit === undefined ? "extend" : "clamp",
+                    inputRange: [stickyStart, stickyStart + (pushLimit === undefined ? 5000 : pushLimit - position)],
+                    outputRange: [position, pushLimit ?? position + 5000],
                 });
             }
 
@@ -147,8 +158,10 @@ const PositionViewSticky = typedMemo(function PositionViewSticky({
     }, [
         alignItemsAtEndPadding,
         animatedScrollY,
+        ctx,
         headerSize,
         position,
+        projectedOffset,
         pushLimit,
         stylePaddingTop,
         stickyHeaderConfig?.offset,

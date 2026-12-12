@@ -2,15 +2,19 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock,
 import "../setup";
 
 import * as React from "react";
-import { Animated, Text } from "react-native";
+import { Animated, StyleSheet, Text } from "react-native";
 
 import * as platformScroll from "../../src/core/doScrollTo";
-import { doScrollTo as doNativeScrollTo } from "../../src/core/doScrollTo.native";
+import * as nativeScroll from "../../src/core/doScrollTo.native";
+import { setFooterSize } from "../../src/core/updateContentMetrics";
 import { updateScroll } from "../../src/core/updateScroll";
+import { Platform } from "../../src/platform/Platform";
+import * as screenReader from "../../src/platform/screenReader";
 import { peek$, type StateContext, useStateContext } from "../../src/state/state";
 import type { LegendListRef } from "../../src/types.base";
 import { act, render } from "../helpers/testingLibrary";
 
+const initialPlatform = Platform.OS;
 const stickyBoundary = 3260.7916666666665;
 
 // A release can be followed by momentum; the settle waits this long to see it.
@@ -32,20 +36,55 @@ async function flushFrames() {
 // listener. When a scroll settles, the list copies the final offset into the JS value
 // once so Fabric's end-of-scroll commit writes the pinned transform. These tests drive
 // the real list gesture handlers and record what reaches the Animated value.
-async function mountStickyList({ horizontal = false, sticky = true, crossing = false } = {}) {
-    const itemSize = crossing ? 60 : 50;
+async function mountStickyList({
+    horizontal = false,
+    sticky = true,
+    crossing = false,
+    sparse = false,
+    shiftedEnd = false,
+    uniform = false,
+    showImmediately = false,
+    manualEcho = false,
+} = {}) {
+    const itemSize = sparse ? 100 : crossing ? 60 : 50;
     const viewportSize = crossing ? 610 : 300;
-    const itemCount = crossing ? 100 : 40;
+    const itemCount = sparse ? 200 : crossing ? 100 : 40;
     const rows = Array.from({ length: itemCount }, (_, id) => ({
         id: String(id),
         size: crossing && id === 47 ? stickyBoundary - 47 * itemSize : itemSize,
     }));
+    if (shiftedEnd) rows[192].size = 500;
+    else if (sparse && !uniform) {
+        rows[50].size = 500;
+        rows[80].size = 40;
+    }
     const contentSize = rows.reduce((size, row) => size + row.size, 0);
     const { LegendList } = await import("../../src/components/LegendList");
     const ref = React.createRef<LegendListRef>();
     let ctx: StateContext | undefined;
     let scrollProps: any;
-    const writes: number[] = [];
+    const commands: [number, boolean][] = [];
+    const headers: number[] = [];
+    const observations: number[] = [];
+    const first: number[] = [];
+    const onStickyHeaderChange = ({ index, item }: { index: number; item: { id: string } }) => {
+        expect(item).toBe(rows[index]);
+        headers.push(index);
+    };
+    let atDispatch: ReturnType<typeof translations>;
+    // Read the committed Animated.View styles while the scroller receives its command.
+    function translations() {
+        const result = new Map<string, { outputRange: number[]; value: unknown }>();
+        function visit(node: any, translateY?: any) {
+            if (typeof node === "string") result.set(node, translateY);
+            else {
+                const transform = StyleSheet.flatten(node.props?.style)?.transform;
+                for (const child of node.children ?? []) visit(child, transform?.[0]?.translateY ?? translateY);
+            }
+        }
+        for (const root of [rendered.toJSON()].flat()) visit(root);
+        return result;
+    }
     const attach = spyOn(Animated, "attachNativeEvent").mockImplementation(() => ({ detach: () => {} }));
     const nativeNode = { id: "scroller" };
     const ScrollSurface = React.forwardRef(function StickyScrollSurface(props: any, forwardedRef: React.Ref<any>) {
@@ -57,49 +96,62 @@ async function mountStickyList({ horizontal = false, sticky = true, crossing = f
                 return this;
             },
             measure: () => {},
-            scrollTo: (options: { x?: number; y?: number }) => {
+            scrollTo: (options: { animated: boolean; x?: number; y?: number }) => {
                 const offset = (horizontal ? options.x : options.y) ?? 0;
-                writes.push(offset);
+                if (manualEcho) atDispatch = translations();
+                commands.push([offset, options.animated]);
                 // Native echoes the write as a scroll event on a later frame.
-                requestAnimationFrame(() => scrollProps?.onScroll(event(offset)));
+                if (!manualEcho) requestAnimationFrame(() => scrollProps?.onScroll(event(offset)));
             },
         }));
         return <>{props.children}</>;
     });
+    const keyExtractor = (item: { id: string }) => item.id;
     const list = (stickyIndices: number[] | undefined) => (
         <LegendList
             data={rows}
-            drawDistance={crossing ? 40 : undefined}
+            drawDistance={sparse ? 250 : crossing ? 40 : undefined}
             estimatedItemSize={itemSize}
+            estimatedListSize={showImmediately ? { height: 200, width: 300 } : undefined}
             getFixedItemSize={(row) => row.size}
             horizontal={horizontal}
-            keyExtractor={(item: { id: string }) => item.id}
-            recycleItems={false}
+            keyExtractor={keyExtractor}
+            maintainVisibleContentPosition={shiftedEnd ? { data: false, size: false } : undefined}
+            onFirstVisibleItemChanged={shiftedEnd ? ({ index }) => first.push(index) : undefined}
+            onScroll={({ nativeEvent }) => observations.push(nativeEvent.contentOffset.y)}
+            onStickyHeaderChange={onStickyHeaderChange}
+            recycleItems={sparse}
             ref={ref}
             renderItem={({ item }: { item: { id: string } }) => <Text>{item.id}</Text>}
             renderScrollComponent={(props: any) => <ScrollSurface {...props} />}
+            showImmediately={showImmediately}
             stickyHeaderIndices={stickyIndices}
         />
     );
-    const rendered = render(list(sticky ? (crossing ? [4, 43, 48] : [0]) : undefined));
+    const indices = sparse ? [0, 50, 80, 150] : crossing ? [4, 43, 48] : [0];
+    const rendered = render(list(sticky ? indices : undefined));
     await flushFrames();
     act(() =>
         scrollProps.onLayout({ nativeEvent: { layout: { height: viewportSize, width: viewportSize, x: 0, y: 0 } } }),
     );
     await flushFrames();
-    function event(offset: number) {
+    function event(offset: number, extent = contentSize, bottom = 0) {
         return {
             nativeEvent: {
+                contentInset: Platform.OS === "android" ? { bottom, left: 0, right: 0, top: 0 } : undefined,
                 contentOffset: horizontal ? { x: offset, y: 0 } : { x: 0, y: offset },
                 contentSize: horizontal
                     ? { height: viewportSize, width: contentSize }
-                    : { height: contentSize, width: viewportSize },
+                    : { height: extent, width: viewportSize },
                 layoutMeasurement: { height: viewportSize, width: viewportSize },
                 velocity: { x: 0, y: 0 },
             },
             timeStamp: Date.now(),
         };
     }
+    const reportSize = (size: number) => act(() => scrollProps.onContentSizeChange(viewportSize, size));
+    if (manualEcho) reportSize(shiftedEnd ? 20000 : contentSize);
+    first.length = 0;
     const value = ctx!.animatedScrollY as unknown as Animated.Value;
     const setValue = spyOn(value, "setValue");
     const addListener = spyOn(value, "addListener");
@@ -107,17 +159,27 @@ async function mountStickyList({ horizontal = false, sticky = true, crossing = f
 
     return {
         addListener,
+        atDispatch: (index: number) => atDispatch.get(String(index)),
         attach,
         beginDrag: (offset: number) => act(() => scrollProps.onScrollBeginDrag(event(offset))),
         beginMomentum: (offset: number) => act(() => scrollProps.onMomentumScrollBegin(event(offset))),
+        commands,
         context: () => ctx!,
         endDrag: (offset: number) => act(() => scrollProps.onScrollEndDrag(event(offset))),
         endMomentum: (offset: number) => act(() => scrollProps.onMomentumScrollEnd(event(offset))),
         // JS-only copies of the offset (the native node is left to the event binding).
+        first,
+        headers,
         jsSettled: () => jsUpdate.mock.calls.map(([offset]: any) => offset),
+        mounted: (index: number) => translations().has(String(index)),
+        mountedAtDispatch: (index: number) => atDispatch.has(String(index)),
         nativeWrites: () => setValue.mock.calls.map(([offset]) => offset),
+        observations,
         ref,
+        reportSize,
         rerender: (stickyIndices: number[] | undefined) => rendered.rerender(list(stickyIndices)),
+        resizeScroll: (offset: number, extent: number, bottom?: number) =>
+            act(() => scrollProps.onScroll(event(offset, extent, bottom))),
         scroll: (...offsets: number[]) => {
             for (const offset of offsets) act(() => scrollProps.onScroll(event(offset)));
         },
@@ -127,9 +189,25 @@ async function mountStickyList({ horizontal = false, sticky = true, crossing = f
         ],
         // Sticky containers re-render on each bump, committing the settled transform.
         stickySettles: () => peek$(ctx!, "stickySettle") ?? 0,
+        translation: (index: number) => translations().get(String(index))!,
         unmount: rendered.unmount,
-        writes,
+        get writes() {
+            return commands.map(([offset]) => offset);
+        },
     };
+}
+
+function holdProjections(list: Awaited<ReturnType<typeof mountStickyList>>) {
+    const value = list.context().animatedScrollY as unknown as Animated.Value;
+    const commits: (() => void)[] = [];
+    spyOn(value, "stopAnimation").mockImplementation((callback) => {
+        commits.push(() => callback!(0));
+    });
+    const jump = (offset: number) =>
+        act(() => {
+            void list.ref.current!.scrollToOffset({ animated: false, offset });
+        });
+    return { commits, jump };
 }
 
 describe("native sticky headers copy the settled offset into the JS value", () => {
@@ -143,8 +221,8 @@ describe("native sticky headers copy the settled offset into the JS value", () =
                 this._value = value;
             },
             addListener: () => "listener",
-            interpolate() {
-                return this;
+            interpolate(config: { outputRange: number[] }) {
+                return { ...config, value: this };
             },
         };
         for (const [name, fn] of Object.entries(members)) {
@@ -160,10 +238,13 @@ describe("native sticky headers copy the settled offset into the JS value", () =
 
     beforeEach(() => {
         // Bun resolves .ts by default; Metro resolves this dependency to .native.ts.
-        spyOn(platformScroll, "doScrollTo").mockImplementation(doNativeScrollTo);
+        spyOn(platformScroll, "doScrollTo").mockImplementation(nativeScroll.doScrollTo);
+        spyOn(platformScroll, "prepareScroll").mockImplementation(nativeScroll.prepareScroll);
+        spyOn(platformScroll, "getScrollStart").mockImplementation(nativeScroll.getScrollStart);
     });
 
     afterEach(() => {
+        Platform.OS = initialPlatform;
         mock.restore();
     });
 
@@ -260,6 +341,8 @@ describe("native sticky headers copy the settled offset into the JS value", () =
                     done = true;
                 });
             });
+            expect(list.jsSettled()).toEqual(animated ? [] : [600]);
+            expect(list.nativeWrites()).toEqual([]);
             await flushFrames();
             await waitForSettle();
             expect(list.writes).toEqual([600]);
@@ -267,6 +350,1066 @@ describe("native sticky headers copy the settled offset into the JS value", () =
             expect(list.context().state.scroll).toBe(600);
             expect(list.settled().at(-1)).toBe(600);
             expect(list.stickySettles()).toBeGreaterThan(0);
+        } finally {
+            list.unmount();
+        }
+    });
+
+    it.each(["cold", "reported", "superseded", "footer"])(
+        "rechecks the %s end extent when Android mounts it",
+        async (mode) => {
+            Platform.OS = "android";
+            const list = await mountStickyList({ manualEcho: true, shiftedEnd: true, sparse: true, sticky: false });
+            try {
+                if (mode !== "cold") await waitForSettle();
+                let done!: Promise<void>;
+                act(() => {
+                    done = list.ref.current!.scrollToEnd({ animated: false, viewOffset: 50 });
+                });
+                await flushFrames();
+                expect(list.writes).toEqual([]);
+                // The size callback can precede the UI thread mounting that revision.
+                list.reportSize(20400);
+                if (mode === "superseded") list.reportSize(20000);
+                if (mode === "footer")
+                    act(() => {
+                        setFooterSize(list.context(), 100);
+                    });
+                if (mode === "footer" || mode === "superseded") await flushFrames();
+                expect(list.writes).toEqual([]);
+                expect(list.first).toEqual([]);
+                const size = mode === "footer" ? 20500 : 20400;
+                if (mode === "footer" || mode === "superseded") list.reportSize(size);
+                await flushFrames();
+                const y = size - 350;
+                expect(list.writes).toEqual([y]);
+                list.resizeScroll(y, size);
+                await flushFrames();
+                await done;
+                expect(list.first).toEqual([mode === "footer" ? 197 : 196]);
+                expect(list.writes).toEqual([y]);
+            } finally {
+                list.unmount();
+            }
+        },
+    );
+
+    it("bounds Android end preparation when the scroller omits a changed extent", async () => {
+        Platform.OS = "android";
+        const list = await mountStickyList({ manualEcho: true, shiftedEnd: true, sparse: true, sticky: false });
+        try {
+            await waitForSettle();
+            let done!: Promise<void>;
+            act(() => {
+                done = list.ref.current!.scrollToEnd({ animated: false, viewOffset: 50 });
+            });
+            await act(async () => {
+                await new Promise((resolve) => setTimeout(resolve, 550));
+            });
+            list.scroll(20050);
+            await flushFrames();
+            await done;
+            expect(list.writes).toEqual([20050]);
+            expect(list.context().state.scrollingTo).toBeUndefined();
+        } finally {
+            list.unmount();
+        }
+    });
+
+    it.each(["grow", "shrink", "supersede", "lost read", "momentum end"])(
+        "keeps one end command through a footer change during the sticky read (%s)",
+        async (mode) => {
+            Platform.OS = "android";
+            const list = await mountStickyList({ manualEcho: true, sparse: true, uniform: true });
+            const { commits, jump } = holdProjections(list);
+            const footer = (height: number) => {
+                act(() => {
+                    setFooterSize(list.context(), height);
+                });
+                if (mode !== "momentum end") list.reportSize(20000 + height);
+            };
+            try {
+                if (mode === "momentum end") list.beginMomentum(0);
+                let done!: Promise<void>;
+                act(() => {
+                    done = list.ref.current!.scrollToEnd({ animated: false, viewOffset: 50 });
+                });
+                expect(commits).toHaveLength(1);
+                const first = commits.shift()!;
+                footer(100);
+                if (mode === "shrink") {
+                    footer(200);
+                    footer(25);
+                }
+                expect(list.writes).toEqual([]);
+                expect(list.headers).toEqual([0]);
+                if (mode === "supersede") {
+                    jump(10000);
+                    act(first);
+                    expect(list.writes).toEqual([]);
+                    act(commits.shift()!);
+                    expect(list.writes).toEqual([10000]);
+                    list.scroll(10000);
+                    await done;
+                    return;
+                }
+                if (mode === "lost read") {
+                    await act(async () => {
+                        await new Promise((resolve) => setTimeout(resolve, 550));
+                    });
+                } else act(first);
+                if (mode === "momentum end") {
+                    list.endMomentum(0);
+                    await waitForSettle();
+                    expect(list.writes).toEqual([]);
+                    expect(commits).toHaveLength(0);
+                    list.reportSize(20100);
+                    await flushFrames();
+                }
+                expect(list.writes).toEqual([]);
+                expect(commits).toHaveLength(1);
+                act(commits.shift()!);
+                const y = mode === "shrink" ? 19675 : 19750;
+                expect(list.writes).toEqual([y]);
+                expect(list.headers).toEqual([0, 150]);
+                expect(list.atDispatch(150)?.outputRange).toEqual([y, y]);
+                for (const index of [0, 1, 2, 197, 198, 199]) expect(list.mountedAtDispatch(index)).toBe(true);
+                if (mode === "lost read") act(first);
+                list.resizeScroll(y, y + 350);
+                await flushFrames();
+                await done;
+                expect(list.writes).toEqual([y]);
+                expect(list.context().state.scroll).toBe(y);
+            } finally {
+                list.unmount();
+            }
+        },
+    );
+
+    it("keeps the source while a revised end crosses a sticky boundary and waits for extent", async () => {
+        Platform.OS = "android";
+        const list = await mountStickyList({ manualEcho: true, sparse: true, uniform: true });
+        const { commits } = holdProjections(list);
+        try {
+            let done!: Promise<void>;
+            act(() => {
+                done = list.ref.current!.scrollToEnd({ animated: false, viewOffset: 4800 });
+            });
+            const first = commits.shift()!;
+            act(() => {
+                setFooterSize(list.context(), 5200);
+            });
+            act(first);
+            list.scroll(0);
+            expect(list.writes).toEqual([]);
+            expect(commits).toHaveLength(0);
+            list.reportSize(25200);
+            await flushFrames();
+            expect(commits).toHaveLength(1);
+            act(() => {
+                setFooterSize(list.context(), 250);
+            });
+            list.reportSize(20250);
+            act(commits.shift()!);
+            expect(list.writes).toEqual([]);
+            expect(list.headers).toEqual([0]);
+            act(commits.shift()!);
+            expect(list.writes).toEqual([15150]);
+            expect(list.headers).toEqual([0, 150]);
+            expect(list.atDispatch(150)?.outputRange).toEqual([15150, 15150]);
+            for (const index of [0, 1, 2, 151, 152, 153, 154]) expect(list.mountedAtDispatch(index)).toBe(true);
+            list.resizeScroll(15150, 20250);
+            await flushFrames();
+            await done;
+            expect(list.writes).toEqual([15150]);
+        } finally {
+            list.unmount();
+        }
+    });
+
+    it("still corrects an issued Android end when the mounted extent grows", async () => {
+        Platform.OS = "android";
+        const list = await mountStickyList({ manualEcho: true, sparse: true, uniform: true });
+        try {
+            let done!: Promise<void>;
+            act(() => {
+                done = list.ref.current!.scrollToEnd({ animated: false, viewOffset: 50 });
+            });
+            expect(list.writes).toEqual([19650]);
+            list.resizeScroll(19500, 19800);
+            act(() => {
+                setFooterSize(list.context(), 100);
+            });
+            list.reportSize(20100);
+            expect(list.writes).toEqual([19650, 19750]);
+            list.resizeScroll(19750, 20100);
+            await flushFrames();
+            await done;
+            expect(list.writes).toEqual([19650, 19750]);
+        } finally {
+            list.unmount();
+        }
+    });
+
+    it("waits for the native projection before resetting and chaining Android jumps", async () => {
+        Platform.OS = "android";
+        const list = await mountStickyList({ manualEcho: true, sparse: true });
+        const { commits, jump } = holdProjections(list);
+        try {
+            list.scroll(10100);
+            await flushFrames();
+            for (const [offset, from, to] of [
+                [0, 80, 0],
+                [10000, 0, 80],
+                [16000, 80, 150],
+                [6000, 150, 50],
+            ]) {
+                const issued = list.writes;
+                jump(offset);
+                await flushFrames();
+                expect(list.writes).toEqual(issued);
+                expect(commits).toHaveLength(1);
+                const source = issued.at(-1) ?? 10100;
+                expect(list.translation(from).outputRange).toEqual([source, source]);
+                expect(list.translation(to).outputRange).toEqual([offset, offset]);
+                if (offset >= 10000) expect(list.translation(0).outputRange).toEqual([0, 0]);
+                act(commits.shift()!);
+                expect(list.writes).toEqual([...issued, offset]);
+                if (offset === 0 || offset === 6000) {
+                    list.scroll(offset);
+                    await flushFrames();
+                }
+                if (offset === 16000) list.scroll(10000);
+            }
+            expect(list.headers).toEqual([0, 80, 0, 80, 150, 50]);
+            expect(list.nativeWrites()).toEqual([]);
+        } finally {
+            list.unmount();
+        }
+    });
+
+    it.each([
+        [16000, 6000],
+        [11000, 6000],
+        [16000, 11000],
+    ])("keeps the observed Android viewport when replacing %i with %i", async (second, third) => {
+        Platform.OS = "android";
+        const list = await mountStickyList({ manualEcho: true, sparse: true });
+        const { commits, jump } = holdProjections(list);
+        const { state } = list.context();
+        const live = [8400, 15300];
+        try {
+            jump(10000);
+            act(commits.shift()!);
+            jump(second);
+            list.scroll(10000);
+            expect(list.observations).toEqual([10000]);
+            expect(list.writes).toEqual([10000]);
+            expect(list.translation(80).outputRange).toEqual(second === 11000 ? live : [10000, 10000]);
+            act(commits.shift()!);
+            jump(third);
+            expect(list.writes).toEqual([10000, second]);
+            expect(list.headers).toEqual(second === 11000 ? [0, 80] : [0, 80, 150]);
+            expect([state.lastNativeScroll, state.scroll]).toEqual([10000, third]);
+            expect(list.translation(80).outputRange).toEqual(
+                second === 11000 || third === 11000 ? live : [10000, 10000],
+            );
+            for (const index of [97, 98, 99]) {
+                expect(list.mounted(index)).toBe(true);
+                const id = state.containerItemKeys.get(String(index))!;
+                expect(peek$(list.context(), `containerPosition${id}`)).toBe(index * 100 + 340);
+            }
+            const body = second === 11000 ? [107, 108, 109] : [157, 158, 159];
+            for (const index of body) expect(list.mounted(index)).toBe(true);
+            if (second === 16000) expect(list.translation(150).outputRange).toEqual([16000, 16000]);
+            list.scroll(second);
+            expect(state.scroll).toBe(third);
+            if (third === 6000) expect(list.translation(50).outputRange).toEqual([6000, 6000]);
+            else expect(list.translation(80).outputRange).toEqual([11000, 11000]);
+            act(commits.shift()!);
+            expect(list.writes).toEqual([10000, second, third]);
+            for (const index of body) expect(list.mountedAtDispatch(index)).toBe(true);
+            list.scroll(third);
+            await flushFrames();
+            expect(list.observations).toEqual(list.writes);
+            expect(list.headers.at(-1)).toBe(third === 6000 ? 50 : 80);
+            expect(state.scrollingTo).toBeUndefined();
+        } finally {
+            list.unmount();
+        }
+    });
+
+    it.each([
+        { afterDispatch: false, third: 11000 },
+        { afterDispatch: true, third: 11000 },
+        { afterDispatch: false, third: 6000 },
+    ])(
+        "covers a late Android observation during $third (after dispatch: $afterDispatch)",
+        async ({ afterDispatch, third }) => {
+            Platform.OS = "android";
+            const list = await mountStickyList({ manualEcho: true, sparse: true });
+            const { commits, jump } = holdProjections(list);
+            const { state } = list.context();
+            try {
+                jump(10000);
+                act(commits.shift()!);
+                jump(16000);
+                act(commits.shift()!);
+                jump(third);
+                if (afterDispatch) act(commits.shift()!);
+
+                list.scroll(10000);
+                const settles = list.stickySettles();
+                list.scroll(10000);
+                expect(list.stickySettles()).toBe(settles);
+                expect(list.observations).toEqual([10000, 10000]);
+                expect(list.jsSettled()).toEqual([10000]);
+                expect(list.nativeWrites()).toEqual([]);
+                expect([state.scroll, state.scrollPending]).toEqual([third, third]);
+                const translation = third === 11000 ? [8400, 15300] : [10000, 10000];
+                expect(list.translation(80).outputRange).toEqual(translation);
+                const target = third === 11000 ? [107, 108, 109] : [57, 58, 59];
+                for (const index of [97, 98, 99, 157, 158, 159, ...target]) expect(list.mounted(index)).toBe(true);
+                expect(state.containerItemKeys.size).toBeLessThan(30);
+                if (!afterDispatch) {
+                    expect(list.headers).toEqual([0, 80, 150]);
+                    expect(commits).toHaveLength(1);
+                    act(commits.shift()!);
+                    expect(list.atDispatch(80)?.outputRange).toEqual(translation);
+                    for (const index of [97, 98, 99]) expect(list.mountedAtDispatch(index)).toBe(true);
+                }
+                // The second write may never echo.
+                list.scroll(third);
+                await flushFrames();
+                expect(list.writes).toEqual([10000, 16000, third]);
+                expect(list.headers).toEqual([0, 80, 150, third === 11000 ? 80 : 50]);
+                expect(state.scrollingTo).toBeUndefined();
+                expect(state.scrollTargetPinnedRange).toBeUndefined();
+            } finally {
+                list.unmount();
+            }
+        },
+    );
+
+    it.each(["cancel", "replace", "late", "recycle"])(
+        "keeps the observed origin across a pending Android read (%s)",
+        async (mode) => {
+            Platform.OS = "android";
+            const list = await mountStickyList({ manualEcho: true, sparse: true });
+            const { commits, jump } = holdProjections(list);
+            try {
+                jump(10000);
+                act(commits.shift()!);
+                jump(16000);
+                act(commits.shift()!);
+                const late = mode === "late" || mode === "recycle";
+                const next = mode === "recycle" ? 11000 : 6000;
+                if (!late) list.scroll(10000);
+                jump(next);
+                if (mode === "cancel") {
+                    act(() => list.ref.current!.cancelScroll());
+                    act(commits.shift()!);
+                    expect(list.context().state.scroll).toBe(10000);
+                    expect(list.writes).toEqual([10000, 16000]);
+                    expect(list.translation(80).outputRange).toEqual([8400, 15300]);
+                    return;
+                }
+                if (late) {
+                    list.scroll(10000);
+                    act(commits.shift()!);
+                }
+                jump(2000);
+                if (mode === "replace") act(commits.shift()!);
+                expect(list.translation(80).outputRange).toEqual(next === 11000 ? [8400, 15300] : [10000, 10000]);
+                for (const index of [97, 98, 99]) expect(list.mounted(index)).toBe(true);
+                act(commits.shift()!);
+                list.scroll(2000);
+                await flushFrames();
+                expect(list.writes).toEqual(late ? [10000, 16000, next, 2000] : [10000, 16000, 2000]);
+            } finally {
+                list.unmount();
+            }
+        },
+    );
+
+    it("retains the initial Android window when replacing an unsent jump before any echo", async () => {
+        Platform.OS = "android";
+        const list = await mountStickyList({ manualEcho: true, sparse: true });
+        const { commits, jump } = holdProjections(list);
+        try {
+            jump(10000);
+            act(commits.shift()!);
+            jump(16000);
+            act(commits.shift()!);
+            jump(6000);
+            jump(11000);
+            act(commits.shift()!);
+            expect(list.writes).toEqual([10000, 16000]);
+            expect(list.translation(0)?.outputRange).toEqual([0, 0]);
+            for (const index of [1, 2, 157, 158, 159]) expect(list.mounted(index)).toBe(true);
+            act(commits.shift()!);
+            list.scroll(11000);
+            await flushFrames();
+            expect(list.headers).toEqual([0, 80, 150, 80]);
+        } finally {
+            list.unmount();
+        }
+    });
+
+    it("bounds Android pins while the observed viewport advances one write behind", async () => {
+        Platform.OS = "android";
+        const list = await mountStickyList({ manualEcho: true, sparse: true });
+        const { commits, jump } = holdProjections(list);
+        try {
+            for (let y = 1000; y <= 18000; y += 1000) {
+                jump(y);
+                if (y > 1000) list.scroll(y - 1000);
+                act(commits.shift()!);
+                expect(list.context().state.containerItemKeys.size).toBeLessThan(30);
+            }
+            list.scroll(18000);
+            await flushFrames();
+            expect(list.writes).toHaveLength(18);
+            expect(list.headers).toEqual([0, 50, 80, 150]);
+        } finally {
+            list.unmount();
+        }
+    });
+
+    it("ignores acknowledgements after replacing, canceling or tearing down a projection", async () => {
+        Platform.OS = "android";
+        const list = await mountStickyList({ manualEcho: true, sparse: true });
+        const { commits, jump } = holdProjections(list);
+        try {
+            jump(10000);
+            jump(16000);
+            expect(list.writes).toEqual([]);
+            act(commits.shift()!);
+            act(() => list.ref.current!.cancelScroll());
+            act(commits.shift()!);
+            expect(list.headers).toEqual([0]);
+            jump(6000);
+        } finally {
+            list.unmount();
+        }
+        act(commits.shift()!);
+        expect(list.writes).toEqual([]);
+    });
+
+    it("keeps the Android sticky binding at the source until each instant jump is observed", async () => {
+        Platform.OS = "android";
+        const list = await mountStickyList({ manualEcho: true, sparse: true });
+        try {
+            const ctx = list.context();
+            const value = ctx.animatedScrollY as unknown as Animated.Value & { getValue(): number };
+            expect(list.attach.mock.calls.at(-1)?.[2]).toEqual([{ nativeEvent: { contentOffset: { y: value } } }]);
+            let source = 0;
+            let header = 0;
+            for (const [offset, nextHeader] of [
+                [10000, 80],
+                [16000, 150],
+                [10000, 80],
+                [0, 0],
+            ]) {
+                act(() => {
+                    void list.ref.current!.scrollToOffset({ animated: false, offset });
+                });
+                expect(list.writes.at(-1)).toBe(offset);
+                for (const index of [header, nextHeader]) {
+                    const id = ctx.state.containerItemKeys.get(String(index));
+                    expect(peek$(ctx, `containerSticky${id}`)).toBe(true);
+                }
+                expect(list.atDispatch(header)?.outputRange).toEqual([source, source]);
+                expect(list.atDispatch(nextHeader)?.outputRange).toEqual([offset, offset]);
+                expect(list.translation(header)?.outputRange).toEqual([source, source]);
+                expect(list.translation(nextHeader)?.outputRange).toEqual([offset, offset]);
+                expect(value.getValue()).toBe(source);
+                list.scroll(offset);
+                expect(value.getValue()).toBe(offset);
+                expect(list.translation(nextHeader).value).toBe(value);
+                const [start, end] = list.translation(nextHeader).outputRange;
+                expect(end).toBeGreaterThan(start);
+                await flushFrames();
+                expect(ctx.state.scrollingTo).toBeUndefined();
+                source = offset;
+                header = nextHeader;
+            }
+            expect(list.writes).toEqual([10000, 16000, 10000, 0]);
+            expect(list.jsSettled()).toEqual(list.writes);
+            expect(list.nativeWrites()).toEqual([]);
+        } finally {
+            list.unmount();
+        }
+    });
+
+    it("has both row windows at the first 4810 command, without delaying short travel", async () => {
+        Platform.OS = "android";
+        const list = await mountStickyList({ manualEcho: true, sparse: true });
+        try {
+            act(() => {
+                void list.ref.current!.scrollToOffset({ animated: false, offset: 4810 });
+            });
+            expect([1, 2, 48, 49, 50].map(list.mountedAtDispatch)).toEqual([true, true, true, true, true]);
+            list.scroll(4810);
+            await flushFrames();
+            const { commits, jump } = holdProjections(list);
+            jump(4900);
+            expect(list.writes).toEqual([4810, 4900]);
+            expect(commits).toHaveLength(0);
+        } finally {
+            list.unmount();
+        }
+    });
+
+    it("commits both bodies before moving a shared Android header in either direction", async () => {
+        Platform.OS = "android";
+        const list = await mountStickyList({ manualEcho: true, sparse: true });
+        const { jump, commits } = holdProjections(list);
+        try {
+            const live = list.translation(0);
+            expect(live.outputRange).toEqual([0, 4900]);
+            for (const y of [4810, 0, 4950, 0]) {
+                const source = list.writes.at(-1) ?? 0;
+                const issued = list.writes;
+                jump(y);
+                expect(list.writes).toEqual(issued);
+                expect(list.translation(0)).toBe(live);
+                if (source) list.scroll(source);
+                act(commits.shift()!);
+                expect(list.writes).toEqual([...issued, y]);
+                expect(list.atDispatch(0)).toBe(live);
+                for (const i of [1, 2, 49, 50]) expect(list.mountedAtDispatch(i)).toBe(true);
+                list.scroll(y);
+                await flushFrames();
+                expect(list.context().state.scrollingTo).toBeUndefined();
+                expect(list.translation(0)).toBe(live);
+            }
+            expect(list.headers).toEqual([0]);
+            expect(list.nativeWrites()).toEqual([]);
+        } finally {
+            list.unmount();
+        }
+    });
+
+    it("keeps a replacement under the same header live across a delayed echo", async () => {
+        Platform.OS = "android";
+        const list = await mountStickyList({ manualEcho: true, sparse: true });
+        const { jump, commits } = holdProjections(list);
+        try {
+            jump(10000);
+            act(commits.shift()!);
+            expect(list.atDispatch(80).outputRange).toEqual([10000, 10000]);
+            jump(11000);
+            jump(12000);
+            list.scroll(10000);
+            act(commits.shift()!);
+            expect(list.writes).toEqual([10000]);
+            act(commits.shift()!);
+            expect(list.writes).toEqual([10000, 12000]);
+            expect(list.atDispatch(80).outputRange).toEqual([8400, 15300]);
+            expect(list.mountedAtDispatch(97)).toBe(true);
+            expect(list.mountedAtDispatch(117)).toBe(true);
+            list.scroll(12000);
+            await flushFrames();
+            expect(list.headers).toEqual([0, 80]);
+            expect(list.context().state.scrollingTo).toBeUndefined();
+        } finally {
+            list.unmount();
+        }
+    });
+
+    it.each([4810, 10000])("bounds an omitted driver read and ignores its late callback at %i", async (y) => {
+        Platform.OS = "android";
+        const list = await mountStickyList({ manualEcho: true, sparse: true });
+        const { jump, commits } = holdProjections(list);
+        try {
+            jump(y);
+            expect(list.writes).toEqual([]);
+            await act(async () => {
+                await new Promise((resolve) => setTimeout(resolve, 550));
+            });
+            expect(list.writes).toEqual([y]);
+            list.scroll(y);
+            act(commits.shift()!);
+            await flushFrames();
+            expect(list.writes).toEqual([y]);
+            expect(list.context().state.scrollingTo).toBeUndefined();
+        } finally {
+            list.unmount();
+        }
+    });
+
+    it("keeps a shared header live and clamps separate projections at push-off", async () => {
+        Platform.OS = "android";
+        const list = await mountStickyList({ manualEcho: true, sparse: true });
+        const jump = (offset: number) =>
+            act(() => {
+                void list.ref.current!.scrollToOffset({ animated: false, offset });
+            });
+        try {
+            jump(4950);
+            expect(list.translation(0).outputRange).toEqual([0, 4900]);
+            list.scroll(4950);
+            await flushFrames();
+            jump(10000);
+            expect(list.atDispatch(0)?.outputRange).toEqual([4900, 4900]);
+            expect(list.atDispatch(80)?.outputRange).toEqual([10000, 10000]);
+            list.scroll(10000);
+            await flushFrames();
+            jump(4950);
+            expect(list.atDispatch(0)?.outputRange).toEqual([4900, 4900]);
+            expect(list.atDispatch(80)?.outputRange).toEqual([10000, 10000]);
+            list.beginDrag(10000);
+            expect(list.translation(80).outputRange).toEqual([8400, 15300]);
+        } finally {
+            list.unmount();
+        }
+    });
+
+    it("does not prime silent, canceled or superseded Android jumps, or write during a gesture", async () => {
+        Platform.OS = "android";
+        const list = await mountStickyList({ manualEcho: true, sparse: true });
+        const jump = (offset: number) =>
+            act(() => {
+                void list.ref.current!.scrollToOffset({ animated: false, offset });
+            });
+        try {
+            act(() => {
+                void list.ref.current!.scrollToOffset({ animated: false, offset: 10000 });
+                list.ref.current!.cancelScroll();
+            });
+            expect(list.writes).toEqual([]);
+            jump(10000);
+            expect(list.jsSettled()).toEqual([]);
+            act(() => list.ref.current!.cancelScroll());
+            expect(list.jsSettled()).toEqual([]);
+            expect(list.context().state.scroll).toBe(0);
+            expect(list.translation(0).outputRange).toEqual([0, 4900]);
+            jump(10000);
+            jump(16000);
+            expect(list.atDispatch(0)?.outputRange).toEqual([0, 0]);
+            expect(list.atDispatch(150)?.outputRange).toEqual([16000, 16000]);
+            expect(list.jsSettled()).toEqual([]);
+            list.scroll(15999.8);
+            expect(list.jsSettled()).toEqual([15999.8]);
+            await flushFrames();
+            jump(10000);
+            await waitForSettle();
+            expect(list.context().state.scrollingTo).toBeUndefined();
+            expect(list.jsSettled()).toEqual([15999.8]);
+            expect(list.translation(80).outputRange).toEqual([8400, 15300]);
+            list.beginDrag(15999.8);
+            list.scroll(15950, 15900);
+            expect(list.jsSettled()).toEqual([15999.8]);
+            list.endDrag(15900);
+            await waitForSettle();
+            expect(list.jsSettled()).toEqual([15999.8, 15900]);
+            act(() => {
+                void list.ref.current!.scrollToOffset({ animated: true, offset: 16000 });
+            });
+            list.scroll(15950, 16000);
+            expect(list.jsSettled()).toEqual([15999.8, 15900]);
+            await waitForSettle();
+            expect(list.jsSettled()).toEqual([15999.8, 15900, 16000]);
+            expect(list.addListener).not.toHaveBeenCalled();
+            expect(list.nativeWrites()).toEqual([]);
+        } finally {
+            list.unmount();
+        }
+    });
+
+    it("notifies once for the measured initial viewport after an estimated layout", async () => {
+        Platform.OS = "android";
+        const list = await mountStickyList({ showImmediately: true, sparse: true });
+        try {
+            expect(list.context().state.scrollLength).toBe(300);
+            expect(list.headers).toEqual([0]);
+        } finally {
+            list.unmount();
+        }
+    });
+
+    it("does not publish a projected header removed before commit", async () => {
+        Platform.OS = "android";
+        const list = await mountStickyList({ manualEcho: true, sparse: true });
+        try {
+            act(() => {
+                void list.ref.current!.scrollToOffset({ animated: false, offset: 10000 });
+                list.rerender(undefined);
+            });
+            expect(list.writes).toEqual([10000]);
+            list.scroll(10000);
+            await flushFrames();
+            expect(list.headers).toEqual([0]);
+            expect(list.ref.current!.getState().activeStickyIndex).toBe(-1);
+        } finally {
+            list.unmount();
+        }
+    });
+
+    it("publishes only committed sticky changes across cancellation, replacement and drag", async () => {
+        Platform.OS = "android";
+        const list = await mountStickyList({ manualEcho: true, sparse: true });
+        const jump = (offset: number) => list.ref.current!.scrollToOffset({ animated: false, offset });
+        try {
+            expect(list.headers).toEqual([0]);
+            act(() => {
+                void jump(10000);
+                list.ref.current!.cancelScroll();
+            });
+            expect(list.headers).toEqual([0]);
+            act(() => {
+                void jump(10000);
+                void jump(16000);
+                expect(list.ref.current!.getState().activeStickyIndex).toBe(0);
+                expect(list.headers).toEqual([0]);
+            });
+            expect(list.writes).toEqual([16000]);
+            expect(list.ref.current!.getState().activeStickyIndex).toBe(150);
+            expect(list.headers).toEqual([0, 150]);
+            list.scroll(16000);
+            await flushFrames();
+            list.beginDrag(16000);
+            list.scroll(10000, 9999, 0);
+            list.endDrag(0);
+            expect(list.headers).toEqual([0, 150, 80, 0]);
+        } finally {
+            list.unmount();
+        }
+    });
+
+    it.each([{ count: 2 }, { count: 3 }, { count: 3, replaceUnsent: true }, { count: 5 }, { count: 27 }])(
+        "keeps the latest issued jump through delayed and omitted echoes %o",
+        async ({ count, replaceUnsent }) => {
+            Platform.OS = "android";
+            const list = await mountStickyList({ manualEcho: true, sparse: true });
+            const { state } = list.context();
+            const pending: Promise<void>[] = [];
+            const offsets = [10000, 16000, ...Array.from({ length: count - 2 }, (_, i) => (i % 2 ? 16000 : 6000))];
+            try {
+                for (const offset of offsets) {
+                    act(() => {
+                        if (replaceUnsent && offset === 6000)
+                            pending.push(list.ref.current!.scrollToOffset({ animated: false, offset: 2000 }));
+                        pending.push(list.ref.current!.scrollToOffset({ animated: false, offset }));
+                    });
+                    expect(state.containerItemKeys.size).toBeLessThan(30);
+                }
+                const expected = [0, 80, 150, ...offsets.slice(2).map((y) => (y === 6000 ? 50 : 150))];
+                expect(list.writes).toEqual(offsets);
+                expect(list.headers).toEqual(expected);
+                const last = offsets.at(-1)!;
+                const earlier = count === 27 ? [10000, 16000] : offsets.slice(0, -1);
+                for (const y of earlier) {
+                    list.scroll(y);
+                    expect(list.observations.at(-1)).toBe(y);
+                    expect(list.ref.current!.getState().activeStickyIndex).toBe(expected.at(-1));
+                    expect([state.scroll, state.scrollPending]).toEqual([last, last]);
+                    expect(state.scrollingTo).toBeDefined();
+                    for (const key of count === 2
+                        ? ["150", "156", "157", "158", "159"]
+                        : ["50", "56", "57", "58", "59"])
+                        expect(state.containerItemKeys.has(key)).toBe(true);
+                    if (count === 3) {
+                        expect(state.containerItemKeys.has("150")).toBe(true);
+                        if (!replaceUnsent) expect(state.containerItemKeys.has("0")).toBe(true);
+                    }
+                }
+                list.scroll(last);
+                await flushFrames();
+                await Promise.all(pending);
+                expect(state.scrollingTo).toBeUndefined();
+                expect(list.headers).toEqual(expected);
+                expect(list.writes).toEqual(offsets);
+            } finally {
+                list.unmount();
+            }
+        },
+    );
+
+    it.each([true, false])("settles the last JS target after only a superseded echo (sticky: %s)", async (sticky) => {
+        Platform.OS = "android";
+        const list = await mountStickyList({ manualEcho: true, sparse: true, sticky });
+        const { state } = list.context();
+        try {
+            let first!: Promise<void>;
+            let last!: Promise<void>;
+            act(() => {
+                first = list.ref.current!.scrollToOffset({ animated: false, offset: 10000 });
+            });
+            act(() => {
+                last = list.ref.current!.scrollToOffset({ animated: false, offset: 11000 });
+            });
+            list.scroll(10000);
+            await act(async () => {
+                await Promise.all([first, last]);
+            });
+            expect(list.writes).toEqual([10000, 11000]);
+            expect([state.scroll, state.scrollPending]).toEqual([11000, 11000]);
+            expect(state.lastNativeScroll).toBe(10000);
+            expect(state.scrollingTo).toBeUndefined();
+            expect(list.headers).toEqual(sticky ? [0, 80] : []);
+        } finally {
+            list.unmount();
+        }
+    });
+
+    it("publishes the current winning sticky item when headers change before dispatch", async () => {
+        Platform.OS = "android";
+        const list = await mountStickyList({ manualEcho: true, sparse: true });
+        try {
+            act(() => {
+                void list.ref.current!.scrollToOffset({ animated: false, offset: 10000 });
+                list.rerender([0, 50, 80, 90, 150]);
+            });
+            expect(list.writes).toEqual([10000]);
+            expect(list.headers).toEqual([0, 90]);
+            expect(list.ref.current!.getState().activeStickyIndex).toBe(90);
+            expect(list.atDispatch(90)?.outputRange).toEqual([10000, 10000]);
+            list.scroll(10000);
+            await flushFrames();
+            expect(list.headers).toEqual([0, 90]);
+        } finally {
+            list.unmount();
+        }
+    });
+
+    it.each(["outside", "screen reader", "resize", "inset"])(
+        "accepts %s movement during a replacement",
+        async (mode) => {
+            Platform.OS = "android";
+            const list = await mountStickyList({ manualEcho: true, sparse: true });
+            const { state } = list.context();
+            try {
+                list.scroll(1);
+                for (const offset of [10000, 16000, 6000])
+                    act(() => {
+                        void list.ref.current!.scrollToOffset({ animated: false, offset });
+                    });
+                if (mode === "screen reader") spyOn(screenReader, "isScreenReaderEnabled").mockReturnValue(true);
+                const y = mode === "outside" ? 3000 : 12000;
+                if (mode === "inset") list.resizeScroll(y, 20340, 40);
+                else if (mode === "resize") list.resizeScroll(y, 17500);
+                else list.scroll(y);
+                expect(state.scroll).toBe(y);
+                expect(list.observations.at(-1)).toBe(y);
+            } finally {
+                list.unmount();
+            }
+        },
+    );
+
+    it.each(["cancel", "drag", "clamp"])("accepts the physical offset on %s during a chain", async (mode) => {
+        Platform.OS = "android";
+        const list = await mountStickyList({ manualEcho: true, sparse: true });
+        const { state } = list.context();
+        try {
+            for (const offset of [10000, 16000, 11000])
+                act(() => {
+                    void list.ref.current!.scrollToOffset({ animated: false, offset });
+                });
+            if (mode === "clamp") {
+                list.resizeScroll(10000, 10300);
+            } else {
+                list.scroll(10000);
+                expect(state.scroll).toBe(11000);
+                if (mode === "cancel") act(() => list.ref.current!.cancelScroll());
+                else list.beginDrag(10000);
+            }
+            expect([state.scroll, state.scrollPending]).toEqual([10000, 10000]);
+            if (mode === "drag") {
+                list.scroll(6000);
+                list.endDrag(6000);
+                expect(state.scroll).toBe(6000);
+                expect(list.headers.at(-1)).toBe(50);
+            }
+        } finally {
+            list.unmount();
+        }
+    });
+
+    it.each(["before", "after"] as const)(
+        "keeps both windows when an old echo arrives %s the replacement commit",
+        async (when) => {
+            Platform.OS = "android";
+            const list = await mountStickyList({ manualEcho: true, sparse: true });
+            const { state } = list.context();
+            const jump = (offset: number) => list.ref.current!.scrollToOffset({ animated: false, offset });
+            const settled: number[] = [];
+            try {
+                act(() => {
+                    void jump(10000).then(() => settled.push(10000));
+                });
+                expect(list.commands).toEqual([[10000, false]]);
+                expect(list.headers).toEqual([0, 80]);
+                act(() => {
+                    void jump(16000).then(() => settled.push(16000));
+                    if (when === "before") list.scroll(10000);
+                });
+                expect(list.commands).toEqual([
+                    [10000, false],
+                    [16000, false],
+                ]);
+                if (when === "after") list.scroll(10000);
+                await flushFrames();
+                expect(settled).toEqual([10000]);
+                for (const index of [80, 96, 97, 98, 99, 150, 156, 157, 158, 159]) {
+                    expect(state.containerItemKeys.has(String(index))).toBe(true);
+                }
+                expect(list.translation(80).outputRange).toEqual([10000, 10000]);
+                expect(list.translation(150).outputRange).toEqual([16000, 16000]);
+                expect(state.containerItemKeys.size).toBeLessThan(26);
+                list.scroll(16000);
+                await flushFrames();
+                expect(list.writes).toEqual([10000, 16000]);
+                expect(settled).toEqual([10000, 16000]);
+                expect(list.headers).toEqual([0, 80, 150]);
+                expect(state.scrollingTo).toBeUndefined();
+                expect(state.scroll).toBe(16000);
+            } finally {
+                list.unmount();
+            }
+        },
+    );
+
+    it.each([100, 10100])("animates to %i from the real source when replacing an unsent jump", async (offset) => {
+        Platform.OS = "android";
+        const list = await mountStickyList({ manualEcho: true, sparse: true });
+        const { state } = list.context();
+        const settled: number[] = [];
+        try {
+            act(() => {
+                void list.ref
+                    .current!.scrollToOffset({ animated: false, offset: 10000 })
+                    .then(() => settled.push(10000));
+                expect(list.writes).toEqual([]);
+                void list.ref.current!.scrollToOffset({ animated: true, offset }).then(() => settled.push(offset));
+            });
+            await flushFrames();
+            expect(list.commands).toEqual(
+                offset === 100
+                    ? [[100, true]]
+                    : [
+                          [9800, false],
+                          [10100, true],
+                      ],
+            );
+            expect(settled).toEqual([10000]);
+            expect([state.scroll, state.scrollPending, state.startNoBuffer]).toEqual([0, 0, 0]);
+            expect(state.containerItemKeys.has("0")).toBe(true);
+            list.scroll(offset);
+            await flushFrames();
+            expect(settled).toEqual([10000, offset]);
+            expect(list.headers).toEqual(offset === 100 ? [0] : [0, 80]);
+            expect(state.scroll).toBe(offset);
+        } finally {
+            list.unmount();
+        }
+    });
+
+    it("arms the silent fallback only after sending and cancels an uncommitted replacement", async () => {
+        Platform.OS = "android";
+        const list = await mountStickyList({ manualEcho: true, sparse: true });
+        const { state } = list.context();
+        const jump = (offset: number) => list.ref.current!.scrollToOffset({ animated: false, offset });
+        try {
+            act(() => {
+                void jump(10000);
+            });
+            act(() => {
+                void jump(16000);
+                list.scroll(10000);
+                list.ref.current!.cancelScroll();
+            });
+            expect(list.writes).toEqual([10000]);
+            expect(list.headers).toEqual([0, 80]);
+            expect(state.scroll).toBe(10000);
+            let pending!: Promise<void>;
+            act(() => {
+                pending = jump(16000);
+                expect(state.scheduledWork.has("checkFinishedScrollFallback")).toBe(false);
+            });
+            expect(list.writes).toEqual([10000, 16000]);
+            expect(state.scheduledWork.has("checkFinishedScrollFallback")).toBe(true);
+            await act(async () => {
+                await pending;
+            });
+            expect(state.scroll).toBe(16000);
+            expect(list.headers).toEqual([0, 80, 150]);
+            expect(state.scrollingTo).toBeUndefined();
+        } finally {
+            list.unmount();
+        }
+    });
+
+    it.each([false, true])("animates from the issued offset with another jump pending: %s", async (pending) => {
+        Platform.OS = "android";
+        const list = await mountStickyList({ manualEcho: true, sparse: true });
+        try {
+            act(() => {
+                void list.ref.current!.scrollToOffset({ animated: false, offset: 10000 });
+            });
+            act(() => {
+                if (pending) void list.ref.current!.scrollToOffset({ animated: false, offset: 16000 });
+                void list.ref.current!.scrollToOffset({ animated: true, offset: 10100 });
+            });
+            await flushFrames();
+            expect(list.commands).toEqual([
+                [10000, false],
+                [10100, true],
+            ]);
+            list.scroll(10000, 10100);
+            await flushFrames();
+            expect(list.headers).toEqual([0, 80]);
+            expect(list.context().state.scrollingTo).toBeUndefined();
+        } finally {
+            list.unmount();
+        }
+    });
+
+    it("settles an unsent jump on teardown without writing to the detached scroller", async () => {
+        Platform.OS = "android";
+        const list = await mountStickyList({ manualEcho: true, sparse: true });
+        let pending!: Promise<void>;
+        act(() => {
+            pending = list.ref.current!.scrollToOffset({ animated: false, offset: 10000 });
+            list.unmount();
+        });
+        await pending;
+        expect(list.writes).toEqual([]);
+        expect(list.headers).toEqual([0]);
+    });
+
+    it("binds a recycled sticky header to the instant destination before the native echo", async () => {
+        const list = await mountStickyList({ sparse: true });
+        const ctx = list.context();
+        try {
+            for (const offset of [10000, 16000, 10000]) {
+                act(() => {
+                    void list.ref.current!.scrollToOffset({ animated: false, offset });
+                });
+                await flushFrames();
+            }
+            await waitForSettle();
+            expect(ctx.state.containerItemKeys.has("0")).toBe(false);
+            expect(list.jsSettled().at(-1)).toBe(10000);
+            const value = ctx.animatedScrollY as unknown as Animated.Value & { getValue(): number };
+            const offsets: number[] = [];
+            const interpolate = value.interpolate.bind(value);
+            spyOn(value, "interpolate").mockImplementation((config) => {
+                if (config.outputRange[0] === 0 && config.outputRange[1] === 4900) {
+                    offsets.push(value.getValue());
+                }
+                return interpolate(config);
+            });
+            act(() => {
+                void list.ref.current!.scrollToOffset({ animated: false, offset: 0 });
+            });
+            expect(ctx.state.containerItemKeys.has("0")).toBe(true);
+            expect(offsets[0]).toBe(0);
+            expect(list.nativeWrites()).toEqual([]);
+            await flushFrames();
+            expect(list.jsSettled().at(-1)).toBe(0);
         } finally {
             list.unmount();
         }

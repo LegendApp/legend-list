@@ -21,6 +21,7 @@ interface LegendListDataSource<ItemT> {
     getLength(): number;
     getItem(index: number): ItemT | undefined;
     getKey(index: number): string;
+    getIndex?(key: string): number | undefined;
     getRevision(): number;
     subscribe(listener: (batch: DataSourceMutationBatch) => void): () => void;
 }
@@ -41,6 +42,14 @@ type DataSourceOperation =
 ```
 
 The source owns content and ordering. Legend List owns measured layout, virtualization, recycling, viewability, and scroll anchoring.
+
+## Key navigation
+
+Implement `getIndex(key)` to let `scrollToKey` reach rows the list has never prepared, including unloaded rows. Return the current logical index or `undefined` for an unknown key. The list checks that the index is an integer in range and that `getKey(index)` matches.
+
+Without `getIndex`, key navigation can reach only prepared keys. A request that remains unresolved during the readiness wait finishes without scrolling. Use `scrollToIndex` when the index is known. `scrollToItem` searches by item identity and can read the entire source.
+
+`getState().sizeAtIndex(index)` returns `undefined` until a size is known. A known size of zero is valid.
 
 ## Consistency and ordering
 
