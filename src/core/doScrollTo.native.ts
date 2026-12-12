@@ -13,16 +13,46 @@ import { notifyStickyHeaderChange } from "@/core/stickyHeaders";
 import { peek$, type StateContext, set$ } from "@/state/state";
 import type { InternalScrollTarget } from "@/types.internal";
 
-// Keep the full path within the normal animation budget. Android can skip thousands
-// of rows between events on longer trips, so only animate the last pinned viewport.
+// Android's native fling has a fixed duration. For long trips allow two
+// frames at peak cosine speed in the moving render window. Keep the bounded
+// final approach when traversal would require more than 1.5 s at 60 Hz.
+const MAX_MOTION_FRAMES = 90;
+const MIN_MOTION_FRAMES = 15;
+const MOTION_LEAD_VIEWPORTS = 3;
+
+function motionFrames(distance: number, length: number) {
+    return Math.max(MIN_MOTION_FRAMES, Math.ceil((Math.PI * distance) / (MOTION_LEAD_VIEWPORTS * length)));
+}
+
 export function getScrollStart(ctx: StateContext, offset: number) {
-    const { androidContentSize, scroll, scrollingTo, scrollLength } = ctx.state;
-    if (androidContentSize !== undefined && scrollingTo?.animated && !scrollingTo.isInitialScroll && scrollLength > 0) {
-        const distance = offset - scroll;
-        if (Math.abs(distance) > MAX_ANIMATED_SCROLL_VIEWPORTS * scrollLength)
-            return offset - Math.sign(distance) * scrollLength;
-        if (Math.abs(distance) > scrollLength) return scroll;
-    }
+    const { androidContentSize, scrollingTo, scrollLength } = ctx.state;
+    if (
+        androidContentSize === undefined ||
+        !scrollingTo?.animated ||
+        scrollingTo.isInitialScroll ||
+        scrollingTo.androidMotion ||
+        scrollLength <= 0
+    )
+        return;
+    const scroll = ctx.scrollRequestTracker?.motionOrigin ?? ctx.state.scroll;
+    const distance = Math.abs(offset - scroll);
+    if (distance <= scrollLength) return;
+    if (distance <= MAX_ANIMATED_SCROLL_VIEWPORTS * scrollLength) return scroll;
+    if (motionFrames(distance, scrollLength) > MAX_MOTION_FRAMES)
+        return offset - Math.sign(offset - scroll) * scrollLength;
+}
+
+function captureSource(
+    ctx: StateContext,
+    start: number,
+    end: number,
+): NonNullable<InternalScrollTarget["sourceViewport"]> {
+    const { idCache, scroll } = ctx.state;
+    const keys = new Set<string>();
+    for (let i = start; i <= end; i++) keys.add(idCache[i]);
+    const stickyIndex = peek$(ctx, "activeStickyIndex");
+    if (stickyIndex >= 0) keys.add(idCache[stickyIndex]);
+    return { keys, offset: scroll, stickyIndex };
 }
 
 export function prepareScroll(
@@ -31,37 +61,73 @@ export function prepareScroll(
     dispatch: (prepared: boolean) => void,
 ) {
     const state = ctx.state;
-    if (state.androidContentSize === undefined) return dispatch(false);
+    const android = state.androidContentSize !== undefined;
+    if (
+        !android &&
+        (!IsNewArchitecture || target.animated || Math.abs(target.targetOffset - state.scroll) < state.scrollLength)
+    ) {
+        return dispatch(false);
+    }
 
-    // Fabric can paint the optimistic layout before Android moves. Capture the source
-    // at dispatch, since a size change can deliver a scroll event while we wait.
+    const issued = ctx.scrollRequestTracker?.motionOrigin;
+    // Keep the old render window until Android reports movement. It may still
+    // paint a coalesced step while the new motion starts from the last write.
+    if (target.animated && issued !== undefined && Math.abs(issued - state.scroll) > 1) {
+        target.sourceViewport = captureSource(ctx, state.startBuffered, state.endBuffered);
+        state.scroll = issued;
+    }
+    const { scroll, scrollLength } = state;
+    const startOffset = target.targetOffset;
+    const planMotion = () => {
+        const distance = Math.abs(state.scroll - target.targetOffset);
+        const length = state.scrollLength;
+        const long = length > 0 && distance > MAX_ANIMATED_SCROLL_VIEWPORTS * length;
+        target.androidMotion = undefined;
+        if (length > 0 && distance > 2 && (long || ctx.syncStickyOffset)) {
+            const frames = motionFrames(distance, length);
+            // Leave a point for pixel rounding on the return event.
+            if (frames <= MAX_MOTION_FRAMES)
+                target.androidMotion = { frames, issued, lead: MOTION_LEAD_VIEWPORTS * length + 1 };
+        }
+        return long;
+    };
+    const long = target.animated && planMotion();
+
+    // A native command can outrun the destination commit, or the source can
+    // paint again before the command arrives. Keep both windows through dispatch.
     const send = (prepared = true) => {
         if (state.scrollingTo !== target || ctx.scrollRequestTracker?.isWaitingToRun()) return;
-        if (prepared) target.targetOffset = getCurrentTargetOffset(ctx, target);
-        const { startNoBuffer, endNoBuffer, idCache } = state;
-        if (target.sourceViewport?.projectingSticky) return dispatch(prepared);
+        if (prepared) {
+            // Materializing a sparse tail can temporarily lower its estimate.
+            // Keep an absolute trip's requested landing while the path resolves.
+            if (!target.androidMotion || target.index !== undefined || target.isScrollToEnd)
+                target.targetOffset = getCurrentTargetOffset(ctx, target);
+            if (
+                target.animated &&
+                (target.targetOffset !== startOffset || scroll !== state.scroll || scrollLength !== state.scrollLength)
+            ) {
+                planMotion();
+                state.scrollForNextCalculateItemsInView = undefined;
+                state.triggerCalculateItemsInView?.();
+                if (state.scrollingTo !== target) return;
+            }
+        }
+        const { startNoBuffer, endNoBuffer } = state;
+        if (target.sourceViewport?.awaitingCommit) return dispatch(prepared);
         const distance = Math.abs(state.scroll - target.targetOffset);
         if (!target.animated && startNoBuffer !== null && endNoBuffer !== null && distance > 1) {
             // Native can echo a superseded write while a newer projection is pending.
             // Keep that observed viewport alongside the last write until Android moves.
             const prior = ctx.scrollRequestTracker?.supersededOffsets;
-            const keys = new Set<string>();
-            for (let i = startNoBuffer; i <= endNoBuffer; i++) keys.add(idCache[i]);
-            const sticky = peek$(ctx, "activeStickyIndex");
-            if (sticky >= 0) keys.add(idCache[sticky]);
-            target.sourceViewport = {
-                keys,
-                offset: state.scroll,
-                origin: prior && { offset: state.lastNativeScroll ?? prior.origin, stickyIndex: -1 },
-                projectingSticky: !!ctx.syncStickyOffset && distance >= state.scrollLength,
-                stickyIndex: sticky,
-            };
+            const source = captureSource(ctx, startNoBuffer, endNoBuffer);
+            if (prior) source.origin = { offset: state.lastNativeScroll ?? prior.origin, stickyIndex: -1 };
+            source.awaitingCommit = (!android || !!ctx.syncStickyOffset) && distance >= state.scrollLength;
+            target.sourceViewport = source;
         }
         dispatch(prepared);
     };
     const waitForExtent = needsAndroidExtent(ctx, target.targetOffset);
-    const start = getScrollStart(ctx, target.targetOffset);
-    if (!waitForExtent && (start === undefined || start === state.scroll)) return send(false);
+    if (!waitForExtent && !long) return send(false);
     state.triggerCalculateItemsInView?.();
     if (state.scrollingTo !== target) return;
     // A custom scroller may omit the size event. Bound the wait like other native commands.
@@ -87,25 +153,87 @@ export function doScrollTo(ctx: StateContext, params: DoScrollToParams) {
         state.userScrollContentSize = undefined;
         // The offset comes from the current positions, which already include every queued adjustment.
         state.initialMountAdjusts = undefined;
-        // Prime cold sticky mounts unless Android is still displaying the source viewport.
+        // A projected jump still needs the outgoing header at its current offset.
         if (!isAnimated && !source) ctx.syncStickyOffset?.(horizontal ? point.x : point.y);
     }
 
     if (isAnimated && !params.isAdjustment) {
+        const target = state.scrollingTo;
+        const motion = target?.androidMotion;
+        if (target && motion) {
+            let frame = 0;
+            let progress = 0;
+            let budget = MAX_MOTION_FRAMES;
+            let lastFrame = Date.now();
+            const tick = () => {
+                const issued = motion.issued ?? state.scroll;
+                // Measurements along the path can move an index or the end.
+                // Ease the remaining distance from the last command, keeping
+                // absolute requests independent of transient size estimates.
+                const end = target.index === undefined ? offset : getCurrentTargetOffset(ctx, target);
+                const previousEnd = target.targetOffset ?? offset;
+                if (Math.abs(end - previousEnd) > motion.lead / 2 || (end - issued) * (previousEnd - issued) < 0) {
+                    // Reversing or relocating a key also changes the leading render window.
+                    target.targetOffset = end;
+                    motion.frames = motionFrames(Math.abs(end - issued), state.scrollLength);
+                    frame = progress = 0;
+                    state.scrollForNextCalculateItemsInView = undefined;
+                    state.triggerCalculateItemsInView?.();
+                    if (state.scrollingTo !== target) return;
+                    state.scheduledWork.frame(tick, "platformScrollCompletion");
+                    return;
+                }
+                // Recover missed 60 Hz steps, limited below to the prepared window.
+                const now = Date.now();
+                const advance =
+                    motion.frames > MIN_MOTION_FRAMES ? Math.max(1, Math.round(((now - lastFrame) * 60) / 1000)) : 1;
+                lastFrame = now;
+                const skip = motion.frames - frame > budget;
+                for (let i = Math.min(frame + advance, motion.frames); i > frame; i--) {
+                    const next = (1 - Math.cos((Math.PI * i) / motion.frames)) / 2;
+                    const step = (end - issued) * ((next - progress) / (1 - progress));
+                    const last = skip || Math.abs(end - issued - step) < 2 || i === motion.frames;
+                    const position = last ? end : issued + step;
+                    if (!skip && Math.abs(position - state.scroll) > motion.lead) continue;
+                    budget--;
+                    frame = i;
+                    progress = next;
+                    target.targetOffset = end;
+                    if (last || Math.abs(position - issued) >= 1) {
+                        motion.from ??= issued;
+                        motion.issued = position;
+                        scroller.scrollTo({ animated: false, ...getNativeScrollPoint(ctx, position, horizontal) });
+                    }
+                    if (last || state.scrollingTo?.androidMotion !== motion) return;
+                    break;
+                }
+                state.scheduledWork.frame(tick, "platformScrollCompletion");
+            };
+            state.scheduledWork.frame(tick, "platformScrollCompletion");
+            checkFinishedScrollFallback(ctx);
+            return;
+        }
         const start = getScrollStart(ctx, offset);
         if (start !== undefined && start !== state.scroll)
             scroller.scrollTo({ animated: false, ...getNativeScrollPoint(ctx, start, horizontal) });
     }
-    const sticky = source?.projectingSticky ? (state.stickyScrollRange?.currentIndex ?? -1) : undefined;
-    if (source && sticky !== undefined && (sticky >= 0 || source.stickyIndex >= 0)) {
-        // Commit both row windows before Android can move even a shared live header.
+    const sticky = source?.awaitingCommit ? (state.stickyScrollRange?.currentIndex ?? -1) : undefined;
+    if (
+        source &&
+        sticky !== undefined &&
+        (state.androidContentSize === undefined || sticky >= 0 || source.stickyIndex >= 0)
+    ) {
+        // Commit both windows before native movement, including a shared live header.
         const refresh = () => set$(ctx, "stickySettle", (peek$(ctx, "stickySettle") ?? 0) + 1);
         const project = (index: number) => {
             source.jump = {
                 dispatch() {
                     this.dispatch = undefined;
                     // The parent can install new headers in the same commit as this projection.
-                    if (state.stickyScrollRange?.indices !== state.props.stickyHeaderIndicesSet) {
+                    if (
+                        ctx.syncStickyOffset &&
+                        state.stickyScrollRange?.indices !== state.props.stickyHeaderIndicesSet
+                    ) {
                         state.triggerCalculateItemsInView?.();
                         if (state.scrollingTo?.sourceViewport?.jump !== this) return;
                     }
@@ -121,7 +249,7 @@ export function doScrollTo(ctx: StateContext, params: DoScrollToParams) {
                         project(current);
                         return;
                     }
-                    source.projectingSticky = false;
+                    source.awaitingCommit = false;
                     scroller.scrollTo({ animated: false, ...point });
                     checkFinishedScrollFallback(ctx);
                     if (state.scrollingTo?.sourceViewport === source && current !== source.stickyIndex) {
@@ -141,7 +269,7 @@ export function doScrollTo(ctx: StateContext, params: DoScrollToParams) {
         project(sticky);
         return;
     }
-    if (source) source.projectingSticky = false;
+    if (source) source.awaitingCommit = false;
     scroller.scrollTo({ animated: isAnimated, ...point });
     if (isInitialScroll) {
         initialScrollCompletion.markInitialScrollNativeDispatch(state);

@@ -1,4 +1,5 @@
-import { clampScrollOffset } from "@/core/clampScrollOffset";
+import { IsNative } from "@/constants-platform";
+import { clampScrollOffset, getEndTargetOffset, isAtTargetPixel } from "@/core/clampScrollOffset";
 import { getNativeScrollPoint, scheduleAndroidScroll } from "@/core/doScrollParams";
 import { isEndOfContentTarget } from "@/core/endOfContentTarget";
 import { finishMaintainScrollAtEnd } from "@/core/finishMaintainScrollAtEnd";
@@ -20,17 +21,27 @@ export function reissueClampedNativeEndScroll(ctx: StateContext, size?: number) 
     const target = state.scrollingTo;
     if (Platform.OS === "android" && size !== undefined) {
         state.androidContentSize = size;
-        if (scheduleAndroidScroll(ctx) || target?.sourceViewport?.projectingSticky) return;
+        if (scheduleAndroidScroll(ctx) || target?.sourceViewport?.awaitingCommit) return;
     }
-    if (target?.isScrollToEnd && !target.animated && !ctx.scrollRequestTracker?.isWaitingToRun()) {
+    if (!target?.isScrollToEnd || target.animated) return;
+    const retry = (waitForScroll = false) => {
+        if (state.scrollingTo !== target || ctx.scrollRequestTracker?.isWaitingToRun()) return;
         const targetOffset = getCurrentTargetOffset(ctx, target);
-        // Shrinking content clamps natively. A backward retry can arrive after that
-        // clamp and undo it when native layout extends beyond the modeled end.
-        const distanceToTarget = targetOffset - (state.lastNativeScroll ?? state.scroll);
-        if (distanceToTarget > 1 || (state.lastNativeScroll === undefined && distanceToTarget < -1)) {
-            state.refScroller.current?.scrollTo({ animated: false, ...getNativeScrollPoint(ctx, targetOffset) });
+        // Before the first event, state.scroll can already be the optimistic end.
+        // After an event, let native handle backward clamps on shrinking content.
+        const needsRetry =
+            state.lastNativeScroll === undefined
+                ? targetOffset > 1 || Math.abs(targetOffset - state.scroll) > 1
+                : targetOffset > state.lastNativeScroll + 1;
+        if (!needsRetry) return;
+        // An optimistic end may still be awaiting the same commit's native scroll event.
+        if (waitForScroll && state.scroll === targetOffset) {
+            state.scheduledWork.frame(retry, "platformScrollCompletion");
+            return;
         }
-    }
+        state.refScroller.current?.scrollTo({ animated: false, ...getNativeScrollPoint(ctx, targetOffset) });
+    };
+    retry(true);
 }
 
 export function doMaintainScrollAtEnd(
@@ -206,6 +217,14 @@ export function doMaintainScrollAtEnd(
             } else if (state.scrollingTo || state.pendingScrollResolve) {
                 state.pendingMaintainScrollAtEnd = true;
                 state.maintainingScrollAtEnd = undefined;
+            } else if (
+                // The preceding end animation can land on the resized target before its queued follow runs.
+                IsNative &&
+                options?.viewOffset !== undefined &&
+                state.lastNativeScroll !== undefined &&
+                isAtTargetPixel(state.lastNativeScroll, getEndTargetOffset(ctx, options.viewOffset))
+            ) {
+                finishMaintainScrollAtEnd(ctx);
             } else {
                 state.maintainingScrollAtEnd = activeState;
                 const scrollPromise = getScrollRequestTracker(ctx).runNowIfIdle(() =>
@@ -236,9 +255,10 @@ export function doMaintainScrollAtEnd(
     } else if (
         state.maintainingScrollAtEnd === "animated" ||
         state.maintainingScrollAtEnd === "instant" ||
-        // Android clamps an instant command to the extent it has laid out, which can still be the
-        // pre-append one; replay the coalesced follow once the first command lands.
-        (Platform.OS === "android" && state.maintainingScrollAtEnd === "pending-instant")
+        // Only scrollers without size events lack the Android extent check before dispatch.
+        (Platform.OS === "android" &&
+            state.androidContentSize === undefined &&
+            state.maintainingScrollAtEnd === "pending-instant")
     ) {
         // A queued frame already targets the latest end. Only work arriving
         // after its command starts needs a follow-up pass.

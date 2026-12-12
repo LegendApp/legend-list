@@ -1,5 +1,4 @@
-import { MVCP_POSITION_EPSILON } from "@/constants";
-import { IsNewArchitecture } from "@/constants-platform";
+import { IsNative, IsNewArchitecture } from "@/constants-platform";
 import { getViewPositionOffset } from "@/core/calculateOffsetWithOffsetPosition";
 import { getContentInsetTop, getScrollRangeEnd } from "@/core/clampScrollOffset";
 import { getDataItem, getDataLength, getLegacyData } from "@/core/IndexedData";
@@ -550,6 +549,16 @@ export function prepareMVCP(
             }
 
             if (Math.abs(positionDiff) > MVCP_POSITION_EPSILON) {
+                // An animated seek tracks the measured target. Android would shift the
+                // rows again until it lands. On iOS only apply a reachable adjustment.
+                if (
+                    IsNative &&
+                    scrollingTo?.animated &&
+                    adjustmentSource === "item-size" &&
+                    (Platform.OS === "android" || state.scroll + positionDiff < -getContentInsetTop(ctx))
+                ) {
+                    return;
+                }
                 const shouldSkipAdjustForMaintainedEnd =
                     ((state.maintainingScrollAtEnd === "pending-animated" ||
                         state.maintainingScrollAtEnd === "animated") &&

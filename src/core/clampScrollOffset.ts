@@ -1,8 +1,12 @@
-import { MVCP_POSITION_EPSILON } from "@/constants";
+import { PixelRatio } from "@/platform/PixelRatio";
 import { Platform } from "@/platform/Platform";
 import { getContentSize } from "@/state/getContentSize";
 import type { StateContext } from "@/state/state";
 import type { ScrollTarget } from "@/types.internal";
+
+export function isAtTargetPixel(scroll: number, target: number) {
+    return Math.abs(target - scroll) * PixelRatio.get() < 0.5;
+}
 
 export function getContentInsetTop(ctx: StateContext) {
     const state = ctx.state;
@@ -17,19 +21,9 @@ export function getScrollRangeEnd(ctx: StateContext, contentSize = getContentSiz
     return Math.max(0 - getContentInsetTop(ctx), contentSize - ctx.state.scrollLength);
 }
 
-// Sync JS to the native clamp and apply only the remaining anchor movement.
-export function getAdjustAfterShrinkClamp(ctx: StateContext, positionDiff: number) {
-    const state = ctx.state;
-
-    const maxScroll = getScrollRangeEnd(ctx);
-    if (state.scroll <= maxScroll + MVCP_POSITION_EPSILON) {
-        return positionDiff;
-    }
-
-    const targetScroll = Math.max(-getContentInsetTop(ctx), Math.min(state.scroll + positionDiff, maxScroll));
-    state.scroll = maxScroll;
-    state.scrollPending = maxScroll;
-    return targetScroll - maxScroll;
+export function getEndTargetOffset(ctx: StateContext, viewOffset = 0) {
+    // A negative view offset can extend past the end. Only the start limits a positive one.
+    return Math.max(0 - getContentInsetTop(ctx), getScrollRangeEnd(ctx) - viewOffset);
 }
 
 export function clampScrollOffset(ctx: StateContext, offset: number, scrollTarget?: Partial<ScrollTarget>) {

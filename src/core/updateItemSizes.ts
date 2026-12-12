@@ -17,8 +17,7 @@ import { peek$, type StateContext, set$ } from "@/state/state";
 import { checkAllSizesKnown } from "@/utils/checkAllSizesKnown";
 import { checkThresholds } from "@/utils/checkThresholds";
 import { getItemSize, type ResolvedItemSize } from "@/utils/getItemSize";
-import { roundSize } from "@/utils/helpers";
-import { isNativeLayoutNoise, normalizeLayoutSize } from "@/utils/layoutMeasurement";
+import { getMeasuredItemSize, normalizeLayoutSize } from "@/utils/layoutMeasurement";
 
 export function runOrScheduleMVCPRecalculate(ctx: StateContext, isFollowingEnd?: boolean) {
     // Runs the MVCP recalculation pass after item-size changes.
@@ -389,15 +388,12 @@ export function updateOneItemSize(
     const referenceSize =
         prevSizeKnown ??
         (Platform.OS === "android" && fixedItemSize !== undefined ? fixedItemSize + ctx.scrollAxisGap : undefined);
-    const isKnownNativeNoise =
-        Platform.OS !== "web" && referenceSize !== undefined && isNativeLayoutNoise(rawSize - referenceSize);
-    if (isKnownNativeNoise && prevSize === prevSizeKnown) {
-        setLayoutStoreMeasuredSize(ctx, index, prevSizeKnown, notifyTotalSize);
+    const size = getMeasuredItemSize(rawSize, referenceSize);
+    if (Platform.OS !== "web" && size === prevSizeKnown && prevSize === size) {
+        setLayoutStoreMeasuredSize(ctx, index, size, notifyTotalSize);
         return 0;
     }
 
-    // On web, prefer whole-pixel sizes to avoid cumulative subpixel gaps/overlaps with transforms
-    const size = isKnownNativeNoise ? referenceSize : Platform.OS === "web" ? Math.round(rawSize) : roundSize(rawSize);
     sizesKnown.set(itemKey, size);
 
     // Update averages per item type

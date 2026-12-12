@@ -13,7 +13,7 @@ import { DebugView } from "@/components/DebugView";
 import { ListComponent } from "@/components/ListComponent";
 import { useDevChecks } from "@/components/useDevChecks";
 import { ENABLE_DEBUG_VIEW } from "@/constants";
-import { IsNewArchitecture } from "@/constants-platform";
+import { IsNative, IsNewArchitecture } from "@/constants-platform";
 import { resetAdaptiveRender } from "@/core/adaptiveRender";
 import {
     handleBootstrapInitialScrollFooterLayout,
@@ -48,6 +48,7 @@ import { ScheduledWork } from "@/core/ScheduledWork";
 import { ScrollAdjustHandler } from "@/core/ScrollAdjustHandler";
 import { scrollTo } from "@/core/scrollTo";
 import { scrollToEnd } from "@/core/scrollToEnd";
+import { haveStickyHeadersChanged } from "@/core/stickyHeaders";
 import { maybeUpdateAnchoredEndSpace } from "@/core/updateAnchoredEndSpace";
 import { updateContentInsetEndAdjustment } from "@/core/updateContentInsetEndAdjustment";
 import { updateContentMetricsState } from "@/core/updateContentMetricsState";
@@ -74,7 +75,7 @@ import { subscribeScreenReader } from "@/platform/screenReader";
 import type { LooseScrollView, LooseScrollViewProps, LooseView, ViewStyle } from "@/platform/scrollview-types";
 import { useStickyScrollHandler } from "@/platform/useStickyScrollHandler";
 import { getContentSize } from "@/state/getContentSize";
-import { listen$, peek$, StateProvider, set$, useStateContext } from "@/state/state";
+import { listen$, peek$, StateProvider, StickyIndicesContext, set$, useStateContext } from "@/state/state";
 import type {
     LegendListDataSource,
     LegendListMetrics,
@@ -301,17 +302,18 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         anchoredEndSpaceOwnerInternal,
         contentExtentComponentInternal,
         hasItemLayoutAnimationInternal,
+        nativeAnimatedScrollViewInternal,
+        onProgrammaticMomentumInternal,
         positionComponentInternal,
-        stickyPositionComponentInternal,
         ...restProps
     } = rest as typeof rest &
         Pick<
             InternalState["props"],
             | "contentExtentComponentInternal"
             | "hasItemLayoutAnimationInternal"
+            | "onProgrammaticMomentumInternal"
             | "positionComponentInternal"
-            | "stickyPositionComponentInternal"
-        > & { anchoredEndSpaceOwnerInternal?: AnchoredEndSpaceOwner };
+        > & { anchoredEndSpaceOwnerInternal?: AnchoredEndSpaceOwner; nativeAnimatedScrollViewInternal?: boolean };
     const anchoredEndSpaceOwner = anchoredEndSpaceOwnerInternal ?? "list";
 
     const contentContainerStyleBase = StyleSheet.flatten(contentContainerStyleProp) as ViewStyle | undefined;
@@ -706,6 +708,7 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         onMetricsChange,
         onMomentumScrollBegin,
         onMomentumScrollEnd,
+        onProgrammaticMomentumInternal,
         onReady,
         onScroll: throttleScrollFn,
         onScrollBeginDrag,
@@ -722,7 +725,6 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         snapToIndices,
         stickyHeaderIndicesArr: stickyHeaderIndices ?? [],
         stickyHeaderIndicesSet: useMemo(() => new Set(stickyHeaderIndices ?? []), [stickyHeaderIndices?.join(",")]),
-        stickyPositionComponentInternal,
         stylePaddingBottom: stylePaddingBottomState,
         stylePaddingLeft: stylePaddingLeftState,
         stylePaddingRight: stylePaddingRightState,
@@ -1163,7 +1165,7 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
                 didColumnsChange,
             });
         }
-        if (didPinsChange && !didDataChange && !didColumnsChange && !isFirst) {
+        if ((didPinsChange || haveStickyHeadersChanged(state)) && !didDataChange && !didColumnsChange && !isFirst) {
             state.scrollForNextCalculateItemsInView = undefined;
             calculateItemsInView(ctx);
         }
@@ -1191,6 +1193,7 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         numColumnsProp,
         nextScrollAxisGap,
         alwaysRenderIndices.arr.join(","),
+        state.props.stickyHeaderIndicesSet,
     ]);
 
     useLayoutEffect(() => {
@@ -1352,13 +1355,20 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         [],
     );
 
-    const scrollHandler = useStickyScrollHandler(stickyHeaderIndices, horizontal, ctx, fns.onScroll, combinedRef);
+    const scrollHandler = useStickyScrollHandler(
+        stickyHeaderIndices,
+        horizontal,
+        ctx,
+        fns.onScroll,
+        combinedRef,
+        !!renderScrollComponent && !nativeAnimatedScrollViewInternal,
+    );
     const refreshControlElement = refreshControl as React.ReactElement<{ progressViewOffset?: number }> | undefined;
 
     return (
-        <ContextState.Provider value={prepared?.context ?? committed.context}>
-            {prepared && <PublishPreparedFill finish={commitDataChange} prepared={prepared} />}
+        <StickyIndicesContext.Provider value={state.props.stickyHeaderIndicesSet}>
             <ListComponent
+                {...scrollHandler}
                 {...restProps}
                 alignItemsAtEnd={alignItemsAtEnd}
                 autoscrollToTopThreshold={
@@ -1369,7 +1379,19 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
                 canRender={canRender}
                 contentContainerStyle={contentContainerStyle}
                 contentInset={contentInset}
-                freshDataTransitionEpoch={freshDataTransitionEpoch}
+                flowColumns={
+                    IsNative &&
+                    IsNewArchitecture &&
+                    !horizontal &&
+                    numColumnsProp > 1 &&
+                    !getFixedItemSize &&
+                    !overrideItemLayout &&
+                    !positionComponentInternal &&
+                    !stickyHeaderIndices?.length
+                        ? numColumnsProp
+                        : undefined
+                }
+                freshDataTransitionEpoch={state.freshDataTransitionEpoch}
                 getRenderedItem={fns.getRenderedItem}
                 horizontal={horizontal!}
                 initialContentOffset={initialContentOffset}
@@ -1384,7 +1406,6 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
                 onLayoutFooter={onLayoutFooter}
                 onMomentumScrollBegin={fns.onMomentumScrollBegin}
                 onMomentumScrollEnd={fns.onMomentumScrollEnd}
-                onScroll={scrollHandler.onScroll}
                 recycleItems={recycleItems}
                 refreshControl={
                     refreshControlElement
@@ -1402,7 +1423,6 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
                               />
                           )
                 }
-                refScrollView={scrollHandler.refScrollView}
                 renderScrollComponent={renderScrollComponent}
                 scrollAdjustHandler={refState.current?.scrollAdjustHandler}
                 scrollElement={scrollElementResolved}
@@ -1413,7 +1433,7 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
                 useWindowScroll={useWindowScrollResolved}
             />
             {IS_DEV && ENABLE_DEBUG_VIEW && <DebugView />}
-        </ContextState.Provider>
+        </StickyIndicesContext.Provider>
     );
 });
 

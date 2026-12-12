@@ -8,6 +8,7 @@ export interface NativeScrollEvent {
 
 export interface NativeSyntheticEvent<T> {
     nativeEvent: T;
+    persist?(): void;
 }
 
 export interface LayoutChangeEvent {

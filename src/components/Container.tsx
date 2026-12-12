@@ -7,7 +7,7 @@ import { useContainerMeasurement } from "@/hooks/useContainerMeasurement";
 import { Platform } from "@/platform/Platform";
 import type { DimensionValue, LooseView, StyleProp, ViewStyle } from "@/platform/scrollview-types";
 import { ContextContainer, type ContextContainerType } from "@/state/ContextContainer";
-import { useArr$, useListContext } from "@/state/state";
+import { StickyIndicesContext, useArr$, useStateContext } from "@/state/state";
 import type { ColumnWrapperStyle, StickyHeaderConfig } from "@/types.base";
 import { type GetRenderedItem, typedMemo } from "@/types.internal";
 import { isHorizontalRTL } from "@/utils/rtl";
@@ -95,22 +95,22 @@ export const Container = typedMemo(function Container<ItemT>({
     ItemSeparatorComponent?: React.ComponentType<{ leadingItem: ItemT }>;
     stickyHeaderConfig?: StickyHeaderConfig;
 }) {
-    const { live: ctx, render: renderCtx } = useListContext();
-    const { columnWrapperStyle, animatedScrollY } = renderCtx;
-    const isHorizontalRTLList = isHorizontalRTL(renderCtx.state);
-    const positionComponentInternal = renderCtx.state.props.positionComponentInternal;
-    const stickyPositionComponentInternal = renderCtx.state.props.stickyPositionComponentInternal;
+    const ctx = useStateContext();
+    const { columnWrapperStyle, animatedScrollY } = ctx;
+    const isHorizontalRTLList = isHorizontalRTL(ctx.state);
+    const positionComponentInternal = ctx.state.props.positionComponentInternal;
 
-    const [column = 0, span = 1, data, dataVersion, numColumns = 1, extraData, isSticky, itemIndex] = useArr$([
+    const [column = 0, span = 1, data, dataVersion, numColumns = 1, extraData, itemIndex] = useArr$([
         `containerColumn${id}`,
         `containerSpan${id}`,
         `containerItemData${id}`,
         `containerDataVersion${id}`,
         "numColumns",
         "extraData",
-        `containerSticky${id}`,
         `containerItemIndex${id}`,
     ]);
+    // A new header must pin in the same commit that enables it.
+    const isSticky = React.useContext(StickyIndicesContext)?.has(itemIndex);
 
     const ref = useRef<LooseView>(null);
     const { onLayout, triggerLayout } = useContainerMeasurement({
@@ -196,13 +196,7 @@ export const Container = typedMemo(function Container<ItemT>({
     }, [ctx, id]);
     const contextValue = useMemo<ContextContainerType>(() => ({ containerId: id, triggerLayout }), [id, triggerLayout]);
 
-    const PositionComponent = isSticky
-        ? stickyPositionComponentInternal
-            ? stickyPositionComponentInternal
-            : PositionViewSticky
-        : positionComponentInternal
-          ? positionComponentInternal
-          : PositionView;
+    const PositionComponent = isSticky ? PositionViewSticky : (positionComponentInternal ?? PositionView);
 
     return (
         <PositionComponent

@@ -182,7 +182,7 @@ export function onScroll(ctx: StateContext, event: NativeSyntheticEvent<NativeSc
         IsNative &&
         target &&
         !target.animated &&
-        (target.sourceViewport?.projectingSticky ||
+        (target.sourceViewport?.awaitingCommit ||
             (!nativeGeometryChanged &&
                 !nativeScreenReaderEnabled &&
                 !state.isDragging &&
@@ -250,6 +250,27 @@ export function onScroll(ctx: StateContext, event: NativeSyntheticEvent<NativeSc
         checkFinishedScroll(ctx);
     }
 
+    // Frame commands have no native fling. Forward the first real movement
+    // and keep the last event for completion or interruption.
+    const motion = target?.androidMotion;
+    if (
+        notify &&
+        motion?.from !== undefined &&
+        state.scrollingTo === target &&
+        (state.props.onMomentumScrollBegin ||
+            state.props.onMomentumScrollEnd ||
+            state.props.onProgrammaticMomentumInternal) &&
+        (motion.event || Math.abs(newScroll - motion.from) > 0.5)
+    ) {
+        const first = !motion.event;
+        // The deferred callback needs the original synthetic event, including its prototype.
+        event.persist?.();
+        motion.event = event;
+        if (first) {
+            state.props.onProgrammaticMomentumInternal?.("onMomentumScrollBegin", event.nativeEvent);
+            state.props.onMomentumScrollBegin?.(event as any);
+        }
+    }
     if (notify && state.props.onScroll) {
         if (shouldDeferPublicOnScroll(state)) {
             state.deferredPublicOnScrollEvent = cloneScrollEvent(event);

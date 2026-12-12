@@ -10,6 +10,7 @@ export type ScrollRequestRun = () => boolean | "unreachable";
 export interface ScrollRequestTracker {
     /** Returns whether a superseded animation was still owed a native stop. */
     cancel(): boolean;
+    motionOrigin?: number;
     supersededOffsets?: { min: number; max: number; origin: number };
     isCurrent(token: number): boolean;
     isWaitingToRun(): boolean;
@@ -23,7 +24,7 @@ function supersedeInstantScroll(ctx: StateContext, tracker: ScrollRequestTracker
     // Rewind only the unsent projection. Its source may be an issued write awaiting an echo.
     const source = state.scrollingTo?.sourceViewport;
     const prior = tracker.supersededOffsets;
-    if (source?.projectingSticky) {
+    if (source?.awaitingCommit) {
         cancelScroll(ctx, false, false, 0, source.offset);
         tracker.supersededOffsets = prior;
     } else if (source) {
@@ -54,8 +55,16 @@ export function getScrollRequestTracker(ctx: StateContext): ScrollRequestTracker
                 // Release the superseded motion now, but stop it and apply its deferred adjustments
                 // only if the replacement dispatches nothing: on Android either one cancels the
                 // next animation, so a dispatching replacement commits them when it finishes.
-                if (supersedesAnimation) cancelScroll(ctx, false, false);
-                else if (IsNative) supersedeInstantScroll(ctx, tracker);
+                if (supersedesAnimation) {
+                    // Android may coalesce the last step. Starting from an older event
+                    // would send the replacement backwards before it moved forwards.
+                    const sent =
+                        IsNative && !state.refScroller.current?.getCurrentScrollOffset
+                            ? state.scrollingTo?.androidMotion?.issued
+                            : undefined;
+                    cancelScroll(ctx, false, false);
+                    if (IsNative) tracker.motionOrigin = sent;
+                } else if (IsNative) supersedeInstantScroll(ctx, tracker);
                 state.scheduledWork.cancel("appScrollRearm");
                 state.pendingEndMeasurements = undefined;
                 state.visibleContentAnchor = undefined;
@@ -84,6 +93,7 @@ export function getScrollRequestTracker(ctx: StateContext): ScrollRequestTracker
             waitingToken = undefined;
             const didStartScroll = run();
             if (stopToken === token) {
+                if (IsNative) tracker.motionOrigin = undefined;
                 stopToken = undefined;
                 if (didStartScroll !== true) {
                     stopScrollAnimation(ctx);
@@ -107,7 +117,10 @@ export function getScrollRequestTracker(ctx: StateContext): ScrollRequestTracker
 
         const tracker: ScrollRequestTracker = {
             cancel: () => {
-                if (IsNative) tracker.supersededOffsets = undefined;
+                if (IsNative) {
+                    tracker.motionOrigin = undefined;
+                    tracker.supersededOffsets = undefined;
+                }
                 const owedStop = stopToken !== undefined;
                 currentToken++;
                 waitingToken = undefined;

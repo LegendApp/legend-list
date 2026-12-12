@@ -39,7 +39,12 @@ import { scheduleContainerLayout, triggerMountedContainerLayouts } from "@/core/
 import { getScrollTargetViewport, reconcileActiveScrollTarget } from "@/core/scrollTo";
 import { prepareEndScroll, resolveInitialScrollOffset } from "@/core/scrollWindow";
 import { shouldMaintainScrollAtEndOnDataChange } from "@/core/shouldMaintainScrollAtEndOnDataChange";
-import { findCurrentStickyIndex, getStickyHeaderPosition, notifyStickyHeaderChange } from "@/core/stickyHeaders";
+import {
+    findCurrentStickyIndex,
+    getStickyHeaderPosition,
+    haveStickyHeadersChanged,
+    notifyStickyHeaderChange,
+} from "@/core/stickyHeaders";
 import { syncMountedContainer } from "@/core/syncMountedContainer";
 import { getViewabilityStartOffset, hasViewabilityConsumers, updateViewableItems } from "@/core/viewability";
 import { batchedUpdates } from "@/platform/batchedUpdates";
@@ -562,6 +567,7 @@ export function calculateItemsInView(
 
         let layout = getActiveLayoutStore(ctx);
         const previousStickyIndex = peek$(ctx, "activeStickyIndex");
+        const stickyHeadersChanged = haveStickyHeadersChanged(state);
         const sorted =
             state.stickyScrollRange?.indices === stickyHeaderIndicesSet
                 ? state.stickyScrollRange.sorted
@@ -583,9 +589,9 @@ export function calculateItemsInView(
                           ...range,
                       }
                     : undefined;
-            // Android lays out both headers before committing the jump. Only the issued command is public.
+            // Mount both headers before the jump. Announce only the issued command.
             if (index !== previousStickyIndex) {
-                if (IsNative && state.scrollingTo?.sourceViewport?.projectingSticky) return -1;
+                if (IsNative && state.scrollingTo?.sourceViewport?.awaitingCommit) return -1;
                 set$(ctx, "activeStickyIndex", index);
             }
             return index;
@@ -610,7 +616,9 @@ export function calculateItemsInView(
             const distance = Math.abs(remaining);
             const step = state.lastScrollDelta;
             const limit = scrollLength * MAX_ANIMATED_SCROLL_VIEWPORTS;
-            const ahead = drawDistance * 1.5 + Math.min(step, distance, limit);
+            const ahead = scrollingTo.androidMotion
+                ? Math.max(drawDistance * 1.5, Math.min(scrollingTo.androidMotion.lead, distance))
+                : drawDistance * 1.5 + Math.min(step, distance, limit);
             if (remaining > 0) scrollBufferBottom = ahead;
             if (remaining < 0) scrollBufferTop = ahead;
             if (Platform.OS === "ios" && distance > ahead) {
@@ -621,6 +629,8 @@ export function calculateItemsInView(
                 const acceleration = previous ? step - previous : scrollLength;
                 const travel = step ? Math.min(2 * step + 3 * acceleration, distance, 2 * limit) : distance / 32;
                 if (travel > ahead && travel <= 2 * limit) {
+                    // The second viewport can move outside the cached range even when the main buffer still fits.
+                    state.scrollForNextCalculateItemsInView = undefined;
                     // Cover the predicted viewport and one just short of it as motion eases.
                     if (remaining > 0) {
                         scrollBufferTop = drawDistance / 2;
@@ -635,6 +645,7 @@ export function calculateItemsInView(
 
         const shouldProjectRenderRange =
             !didDataChange &&
+            !stickyHeadersChanged &&
             !forceFullItemPositions &&
             !suppressInitialScrollSideEffects &&
             !hasActiveInitialScroll(state) &&
@@ -1118,6 +1129,22 @@ export function calculateItemsInView(
 
         // Container signals notify after the sync loop so each subscriber runs once per pass.
         const deferred: DeferredListeners = new Map();
+        const syncSticky = (slot: number, index: number) => {
+            const sticky = stickyHeaderIndicesSet.has(index);
+            const signal = `containerSticky${slot}` as const;
+            if (sticky || peek$(ctx, signal)) set$(ctx, signal, sticky, deferred);
+            // The pool also protects non-sticky rows pinned by the list or caller.
+            if (sticky || isPinnedRenderIndex(index)) state.stickyContainerPool.add(slot);
+            else state.stickyContainerPool.delete(slot);
+        };
+        // An already mounted row can become a header without a new allocation.
+        if ((stickyHeadersChanged || (didDataChange && stickyHeaderIndicesSet.size > 0)) && containerItemKeys.size) {
+            for (const [key, slot] of containerItemKeys) {
+                const index = indexByKey.get(key);
+                if (index !== undefined) syncSticky(slot, index);
+            }
+            if (IsNative) set$(ctx, "stickySettle", (peek$(ctx, "stickySettle") ?? 0) + 1, deferred);
+        }
         // Place newly added items into containers
         if ((startBuffered !== null && endBuffered !== null) || alwaysRenderIndicesArr.length || pin) {
             const allocationStart = startBuffered ?? 0;
@@ -1250,25 +1277,7 @@ export function calculateItemsInView(
                     containerItemKeys!.set(id, containerIndex);
                     state.userScrollAnchorReset?.keys.add(id);
 
-                    const containerSticky = `containerSticky${containerIndex}` as const;
-                    // Mark as sticky if this item is in stickyHeaderIndices
-                    const isSticky = stickyHeaderIndicesSet.has(i);
-                    const isPinnedRender = isPinnedRenderIndex(i);
-                    if (isSticky) {
-                        set$(ctx, containerSticky, true, deferred);
-                        // Add container to sticky pool
-                        state.stickyContainerPool.add(containerIndex);
-                    } else {
-                        if (peek$(ctx, containerSticky)) {
-                            set$(ctx, containerSticky, false, deferred);
-                        }
-                        if (isPinnedRender) {
-                            // This pool also protects alwaysRender/internal pin containers from reuse.
-                            state.stickyContainerPool.add(containerIndex);
-                        } else {
-                            state.stickyContainerPool.delete(containerIndex);
-                        }
-                    }
+                    syncSticky(containerIndex, i);
 
                     if (containerIndex >= numContainers) {
                         numContainers = containerIndex + 1;

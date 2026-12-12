@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, mock } from "bun:test";
 import "../setup";
 
 import * as React from "react";
-import { StyleSheet, View } from "react-native";
+import { View } from "react-native";
 
 import { getStickyPushLimit } from "../../src/components/stickyPositionUtils";
 import { POSITION_OUT_OF_VIEW } from "../../src/constants";
@@ -15,7 +15,6 @@ import { typedMemo } from "../../src/types.internal";
 import { getComponent } from "../../src/utils/getComponent";
 import { createMockState } from "../__mocks__/createMockState";
 import { registerReanimatedModuleMock } from "../__mocks__/reanimated";
-import { setLayoutValue } from "../helpers/layoutStore";
 import TestRenderer, { act } from "../helpers/testRenderer";
 
 let legendListPropsRenders: any[] = [];
@@ -164,70 +163,6 @@ function renderPositionList(
     );
 }
 
-function StickyPositionComponentHarness({
-    children,
-    containerId,
-    horizontal = false,
-    index,
-    itemKey,
-    nextStickyPosition,
-    position,
-    PositionComponent,
-    stickyHeaderConfig,
-}: {
-    children?: React.ReactNode;
-    containerId: number;
-    horizontal?: boolean;
-    index: number;
-    itemKey: string;
-    nextStickyPosition?: number;
-    position: number;
-    PositionComponent: React.ComponentType<any>;
-    stickyHeaderConfig?: React.ComponentProps<AnimatedList>["stickyHeaderConfig"];
-}) {
-    const ctx = useStateContext();
-    const refView = React.useRef<any>(null);
-
-    if (!ctx.state) {
-        ctx.state = createMockState({
-            positions: [],
-            props: {
-                stickyHeaderIndicesArr: [index],
-            },
-        }) as any;
-    }
-
-    React.useLayoutEffect(() => {
-        setLayoutValue(ctx.state, "positions", index, position);
-        if (nextStickyPosition !== undefined) {
-            setLayoutValue(ctx.state, "positions", index + 1, nextStickyPosition);
-            ctx.state.props.stickyHeaderIndicesArr = [index, index + 1];
-        }
-        ctx.state.idCache[index] = itemKey;
-        ctx.state.sizes.set(itemKey, 120);
-
-        set$(ctx, `containerItemKey${containerId}` as any, itemKey as any);
-        set$(ctx, `containerItemIndex${containerId}` as any, index as any);
-        set$(ctx, `containerPosition${containerId}` as any, position as any);
-        set$(ctx, "headerSize" as any, 0 as any);
-        set$(ctx, "stylePaddingTop" as any, 0 as any);
-        set$(ctx, "totalSize" as any, (position + 120) as any);
-    }, [containerId, ctx, index, itemKey, nextStickyPosition, position]);
-
-    return (
-        <PositionComponent
-            horizontal={horizontal}
-            id={containerId}
-            onLayout={() => {}}
-            refView={refView}
-            stickyHeaderConfig={stickyHeaderConfig}
-            style={{}}
-        >
-            {children}
-        </PositionComponent>
-    );
-}
-
 describe("AnimatedLegendList itemLayoutAnimation integration", () => {
     beforeEach(() => {
         legendListPropsRenders = [];
@@ -254,7 +189,7 @@ describe("AnimatedLegendList itemLayoutAnimation integration", () => {
         const props = legendListPropsRenders.at(-1);
         expect(props.positionComponentInternal).toBeDefined();
         expect(typeof props.renderScrollComponent).toBe("function");
-        expect(typeof props.stickyPositionComponentInternal).toBe("function");
+        expect(props.stickyPositionComponentInternal).toBeUndefined();
     });
 
     it("adds no reanimated position view to rows of a list without itemLayoutAnimation", async () => {
@@ -541,97 +476,7 @@ describe("AnimatedLegendList itemLayoutAnimation integration", () => {
         expect(reanimatedViewRenders.at(-1)?.pointerEvents).toBeUndefined();
     });
 
-    it("uses transform-based sticky styles for the reanimated sticky bridge", async () => {
-        const { AnimatedLegendList } = await import("../../src/integrations/reanimated?sticky-position-style");
-
-        act(() => {
-            TestRenderer.create(
-                <AnimatedLegendList data={[{ id: "a" }]} estimatedItemSize={10} renderItem={() => null} />,
-            );
-        });
-
-        const props = legendListPropsRenders.at(-1);
-        const StickyPositionComponent = props.stickyPositionComponentInternal as React.ComponentType<any>;
-
-        act(() => {
-            TestRenderer.create(
-                <StateProvider>
-                    <StickyPositionComponentHarness
-                        containerId={9}
-                        index={1}
-                        itemKey="header-1"
-                        PositionComponent={StickyPositionComponent}
-                        position={100}
-                    />
-                </StateProvider>,
-            );
-        });
-
-        const style = reanimatedViewRenders.at(-1)?.style;
-        const flattenedStyle = Array.isArray(style) ? Object.assign({}, ...style.filter(Boolean)) : style;
-        expect(flattenedStyle?.transform).toEqual([{ translateY: 100 }]);
-    });
-
-    it.each([{ horizontal: false }, { horizontal: true }])(
-        "uses end-alignment padding for sticky crossings (horizontal=$horizontal)",
-        async ({ horizontal }) => {
-            const { AnimatedLegendList } = await import("../../src/integrations/reanimated?sticky-padding");
-            const { makeMutable } = await import("react-native-reanimated");
-            const scrollOffset = makeMutable(100);
-            let ctx!: ReturnType<typeof useStateContext>;
-            const ReadContext = () => {
-                ctx = useStateContext();
-                return null;
-            };
-            let renderer!: TestRenderer.ReactTestRenderer;
-
-            act(() => {
-                renderer = TestRenderer.create(
-                    <AnimatedLegendList
-                        alignItemsAtEnd
-                        data={positionTestData}
-                        horizontal={horizontal}
-                        renderItem={() => (
-                            <StateProvider>
-                                <StickyPositionComponentHarness
-                                    containerId={0}
-                                    horizontal={horizontal}
-                                    index={0}
-                                    itemKey="a"
-                                    nextStickyPosition={170}
-                                    PositionComponent={legendListPropsRenders.at(-1).stickyPositionComponentInternal}
-                                    position={30}
-                                    stickyHeaderConfig={{ offset: 5 }}
-                                >
-                                    <ReadContext />
-                                </StickyPositionComponentHarness>
-                            </StateProvider>
-                        )}
-                        sharedValues={{ scrollOffset }}
-                        stickyHeaderIndices={[0]}
-                    />,
-                );
-            });
-
-            const axis = horizontal ? "translateX" : "translateY";
-            const transform = () => StyleSheet.flatten(reanimatedViewRenders.at(-1)?.style).transform;
-            act(() => {
-                set$(ctx, "headerSize", 10);
-                set$(ctx, "stylePaddingTop", 5);
-                set$(ctx, "alignItemsAtEndPadding", 150);
-            });
-            expect(transform()).toEqual([{ [axis]: 30 }]);
-
-            act(() => set$(ctx, "alignItemsAtEndPadding", 50));
-            expect(transform()).toEqual([{ [axis]: 40 }]);
-
-            act(() => set$(ctx, "alignItemsAtEndPadding", 0));
-            expect(transform()).toEqual([{ [axis]: 50 }]);
-            act(() => renderer.unmount());
-        },
-    );
-
-    it("passes touches through the outer sticky view while preserving its child and list props", async () => {
+    it("preserves touch handlers and list props when forwarding sticky headers", async () => {
         const { AnimatedLegendList } = await import("../../src/integrations/reanimated?sticky-pointer-events");
         const onTouchEnd = mock();
         let renderer!: TestRenderer.ReactTestRenderer;
@@ -642,19 +487,7 @@ describe("AnimatedLegendList itemLayoutAnimation integration", () => {
                 <AnimatedLegendList
                     data={positionTestData}
                     pointerEvents="auto"
-                    renderItem={() => (
-                        <StateProvider>
-                            <StickyPositionComponentHarness
-                                containerId={0}
-                                index={0}
-                                itemKey="a"
-                                PositionComponent={legendListPropsRenders.at(-1).stickyPositionComponentInternal}
-                                position={30}
-                            >
-                                <View onTouchEnd={onTouchEnd} testID="sticky-child" />
-                            </StickyPositionComponentHarness>
-                        </StateProvider>
-                    )}
+                    renderItem={() => <View onTouchEnd={onTouchEnd} testID="sticky-child" />}
                     stickyHeaderIndices={[0]}
                 />,
             );
@@ -667,7 +500,7 @@ describe("AnimatedLegendList itemLayoutAnimation integration", () => {
         });
 
         expect(reanimatedScrollViewRenders.at(-1)?.pointerEvents).toBe("auto");
-        expect(reanimatedViewRenders.at(-1)?.pointerEvents).toBe("box-none");
+        expect(listProps.stickyHeaderIndices).toEqual([0]);
         expect(renderer.root.findByProps({ testID: "sticky-child" }).props.onTouchEnd).toBe(onTouchEnd);
 
         act(() => {

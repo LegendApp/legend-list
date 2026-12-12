@@ -10,6 +10,7 @@ export function useStickyScrollHandler(
     _ctx: StateContext,
     onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) => void,
     refScrollView: Ref<LooseScrollView | null>,
+    _customScrollView?: boolean,
 ) {
     return { onScroll, refScrollView };
 }
