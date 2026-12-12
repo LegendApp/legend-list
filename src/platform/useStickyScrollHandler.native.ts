@@ -81,10 +81,28 @@ export function useStickyScrollHandler(
         [attachRef, detach],
     );
     const ref = useCombinedRef(onRef, refScrollView);
+
+    // Fabric needs a commit with the settled JS offset for measure() to see
+    // the pinned transform. Share one timer across gestures and layout corrections.
+    const scheduleSettle = useCallback(() => {
+        if (ctx.state.isUnmounted) return;
+        const settle = () => {
+            const offset = lastOffsetRef.current;
+            // A custom scroller can start a drag before the activity listener mounts.
+            if (offset === undefined || peek$(ctx, "isScrollActive")) return;
+            lastOffsetRef.current = undefined;
+            copyOffsetToJs(ctx.animatedScrollY as unknown as Animated.Value, offset);
+            set$(ctx, "stickySettle", (peek$(ctx, "stickySettle") ?? 0) + 1);
+        };
+        ctx.state.scheduledWork.timeout(settle, USER_MOMENTUM_WAIT_TIMEOUT_MS, "stickySettle");
+    }, [ctx]);
+
     const scrollRef = useLatestRef((event: NativeSyntheticEvent<NativeScrollEvent>) => {
         if (isNativeSticky) {
             const offset = event.nativeEvent.contentOffset[horizontal ? "x" : "y"];
             lastOffsetRef.current = offset;
+            // Resizing a pinned row can adjust the offset without starting a drag or momentum.
+            if (!peek$(ctx, "isScrollActive")) scheduleSettle();
             const target = viewRef.current?.getScrollableNode();
             if (target != null && target !== targetRef.current) {
                 // A stable imperative handle can hide an inner native view swap.
@@ -110,34 +128,23 @@ export function useStickyScrollHandler(
         return detach;
     });
 
-    // With no JS value listener, the JS copy of the offset stays stale, and Fabric
-    // writes the transform it derives into the shadow tree when a scroll ends. Copy
-    // the settled offset once so measure() reports pinned headers, as 3.7.2 did.
     // The setValue fallback also writes the native value, so never apply an offset
     // recorded before the binding changed, and skip settles with no new scroll events.
     useEffect(() => {
         if (!isNativeSticky) return;
         const { scheduledWork } = ctx.state;
-        const settle = () => {
-            const offset = lastOffsetRef.current;
-            if (offset === undefined) return;
-            lastOffsetRef.current = undefined;
-            copyOffsetToJs(ctx.animatedScrollY as unknown as Animated.Value, offset);
-            // Re-render sticky headers so a commit writes the settled transform.
-            set$(ctx, "stickySettle", (peek$(ctx, "stickySettle") ?? 0) + 1);
-        };
         // A fling release clears isScrollActive just before momentum begins; wait for it.
         // Scrolling again cancels the wait, so the settle only runs while inactive.
         const unlisten = listen$(ctx, "isScrollActive", (active) => {
             if (active) scheduledWork.cancel("stickySettle");
-            else scheduledWork.timeout(settle, USER_MOMENTUM_WAIT_TIMEOUT_MS, "stickySettle");
+            else scheduleSettle();
         });
         return () => {
             unlisten();
             scheduledWork.cancel("stickySettle");
             lastOffsetRef.current = undefined;
         };
-    }, [ctx, horizontal, isNativeSticky]);
+    }, [ctx, horizontal, isNativeSticky, scheduleSettle]);
 
     return { onScroll: isNativeSticky ? onStickyScroll : onScroll, refScrollView: ref };
 }
