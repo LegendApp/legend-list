@@ -57,7 +57,7 @@ export function findAvailableContainers(
     const stickyRequests: RequestedContainer[] = [];
     for (let order = 0; order < numNeeded; order++) {
         const itemIndex = needNewContainers[order];
-        const item = getDataItem(state, itemIndex);
+        const item = getItemType ? getDataItem(state, itemIndex) : undefined;
         const itemType = item !== undefined ? getItemType?.(item, itemIndex) : undefined;
         const request: RequestedContainer = {
             isBuffered: itemIndex >= startBuffered && itemIndex <= endBuffered,
@@ -127,45 +127,44 @@ export function findAvailableContainers(
         }
     };
 
-    const assignMatching = (
-        pendingRequests: RequestedContainer[],
-        candidates: AvailableContainer[],
-        matches: (containerType: string | undefined, requestType: string | undefined) => boolean,
-    ) => {
-        for (const request of pendingRequests) {
-            if (allocations[request.order]) {
-                continue;
-            }
-
-            const candidateIndex = candidates.findIndex((candidate) =>
-                matches(containerItemMetadata.get(candidate.containerIndex)?.itemType, request.itemType),
-            );
-            if (candidateIndex !== -1) {
-                const [candidate] = candidates.splice(candidateIndex, 1);
-                assign(request, candidate.containerIndex);
-            }
-        }
-    };
-
     const assignFromPool = (
         pendingRequests: RequestedContainer[],
         candidates: AvailableContainer[],
         allowCrossType: boolean,
     ) => {
+        if (!pendingRequests.length || !candidates.length) return;
+        let first = 0;
+        const assignMatching = (
+            matches?: (containerType: string | undefined, requestType: string | undefined) => boolean,
+        ) => {
+            for (const request of pendingRequests) {
+                if (first === candidates.length) break;
+                if (allocations[request.order]) continue;
+                for (let i = first; i < candidates.length; i++) {
+                    const { containerIndex } = candidates[i];
+                    if (
+                        containerIndex < 0 ||
+                        (matches && !matches(containerItemMetadata.get(containerIndex)?.itemType, request.itemType))
+                    )
+                        continue;
+                    assign(request, containerIndex);
+                    // Keep distance order without shifting the remaining pool for every match.
+                    candidates[i].containerIndex = -1;
+                    while (first < candidates.length && candidates[first].containerIndex < 0) first++;
+                    break;
+                }
+            }
+        };
         // Run each matching class across the whole batch before moving to the next.
         // Otherwise an early request could retype the exact container needed by a
         // later request. Sticky pools skip the cross-type pass so a mismatched sticky
         // request grows a new type-owned slot instead of retyping an existing one.
         if (hasItemTypes) {
-            assignMatching(
-                pendingRequests,
-                candidates,
-                (containerType, requestType) => requestType !== undefined && containerType === requestType,
-            );
+            assignMatching((containerType, requestType) => requestType !== undefined && containerType === requestType);
         }
-        assignMatching(pendingRequests, candidates, (containerType) => containerType === undefined);
+        assignMatching((containerType) => containerType === undefined);
         if (allowCrossType) {
-            assignMatching(pendingRequests, candidates, () => true);
+            assignMatching();
         }
     };
 

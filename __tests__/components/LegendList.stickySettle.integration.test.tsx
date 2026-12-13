@@ -190,7 +190,8 @@ async function mountStickyList({
     const value = ctx!.animatedScrollY as unknown as Animated.Value;
     const setValue = spyOn(value, "setValue");
     const addListener = spyOn(value, "addListener");
-    const jsUpdate = spyOn(value as any, "__onAnimatedValueUpdateReceived");
+    const jsUpdate =
+        "__onAnimatedValueUpdateReceived" in value ? spyOn(value as any, "__onAnimatedValueUpdateReceived") : mock();
 
     return {
         addListener,
@@ -265,6 +266,7 @@ describe("native sticky headers copy the settled offset into the JS value", () =
     // listener check need; add them for this file only.
     const proto = Animated.Value.prototype as any;
     const added: string[] = [];
+    let updateValue: (value: number) => void;
     beforeAll(() => {
         const members: Record<string, unknown> = {
             __onAnimatedValueUpdateReceived(value: number) {
@@ -281,6 +283,7 @@ describe("native sticky headers copy the settled offset into the JS value", () =
                 added.push(name);
             }
         }
+        updateValue = proto.__onAnimatedValueUpdateReceived;
     });
     afterAll(() => {
         for (const name of added) delete proto[name];
@@ -294,6 +297,7 @@ describe("native sticky headers copy the settled offset into the JS value", () =
     });
 
     afterEach(() => {
+        proto.__onAnimatedValueUpdateReceived = updateValue;
         Platform.OS = initialPlatform;
         mock.restore();
     });
@@ -1631,6 +1635,70 @@ describe("native sticky headers copy the settled offset into the JS value", () =
             list.unmount();
         }
     });
+
+    it.each([
+        { fallback: false, offsets: [500.19], order: "during read" },
+        { fallback: false, offsets: [500.19], order: "before" },
+        { fallback: false, offsets: [500.19], order: "after" },
+        { fallback: false, offsets: [500.19, 500.75], order: "after" },
+        { fallback: false, offsets: [500.19, 330], order: "after" },
+        { fallback: true, offsets: [500.19], order: "after" },
+        { fallback: true, offsets: [500.19, 330], order: "after" },
+    ])(
+        "keeps the sticky landing when an Android step echoes ($order, offsets $offsets, fallback $fallback)",
+        async ({ order, offsets, fallback }) => {
+            Platform.OS = "android";
+            if (fallback) delete proto.__onAnimatedValueUpdateReceived;
+            const list = await mountStickyList({ manualEcho: true, sparse: true });
+            const clock = installFakeClock();
+            try {
+                const ref = list.ref.current!;
+                act(() => {
+                    void ref.scrollToIndex({ animated: true, index: 20 });
+                });
+                for (let i = 0; i < 10 && list.writes.length < 2; i++) await act(async () => clock.tick());
+                const [first, second] = list.writes;
+                expect(second).toBeGreaterThan(first);
+                list.scroll(first);
+                const live = list.translation(0);
+                const echo = second + 0.02;
+                const held = order === "during read" ? holdProjections(list) : undefined;
+                act(() => {
+                    void ref.scrollToOffset({ animated: false, offset: 500 });
+                });
+                if (held) {
+                    expect(list.writes).toEqual([first, second]);
+                    list.scroll(echo);
+                    expect(list.jsSettled()).toEqual([]);
+                    act(held.commits.shift()!);
+                }
+                expect(list.writes).toEqual([first, second, 500]);
+                expect(list.atDispatch(0)).toBe(live);
+
+                const receipts = order === "after" ? [...offsets, echo] : [echo, ...offsets];
+                act(() => list.scroll(...(held ? offsets : receipts)));
+                expect(list.observations).toEqual([first, ...receipts]);
+                const accepted = offsets.at(-1)!;
+                const { state } = list.context();
+                expect(state.scroll).toBe(accepted);
+                if (!fallback) {
+                    // A custom scroller may repeat the rejected event during cancellation.
+                    state.refScroller.current!.getCurrentScrollOffset = () => receipts.at(-1)!;
+                    expect(list.jsSettled()).toEqual([offsets[0]]);
+                }
+                expect(list.nativeWrites()).toEqual([]);
+                await act(async () => clock.advance(240));
+                expect(state.scrollingTo).toBeUndefined();
+                expect([state.scroll, state.scrollPending]).toEqual([accepted, accepted]);
+                expect(list.settled().at(-1)).toBe(accepted);
+                expect(list.nativeWrites()).toEqual(fallback ? [accepted] : []);
+                expect(list.writes).toEqual([first, second, 500]);
+            } finally {
+                clock.restore();
+                list.unmount();
+            }
+        },
+    );
 
     it.each(["cancel", "replace", "drag"])("ends Android momentum on %s at the last observed point", async (action) => {
         Platform.OS = "android";

@@ -393,11 +393,18 @@ function updateVisibleRangeForCachedRange(
     const startOffset = getViewabilityStartOffset(state.props.viewabilityConfig);
     const firstVisibleScroll = startOffset >= scrollLength ? null : startOffset > 0 ? scroll + startOffset : undefined;
 
-    for (let i = startBuffered; i <= endBuffered; i++) {
-        const top = getLayoutOffsetForStore(layout, i);
-        if (top === undefined || top > scrollBottom) break;
-        const size = getVisibleLoopItemSize(ctx, i, layout!.getSize(i), false);
-        trackVisibleRange(visibleRange, i, top, size, scroll, scrollBottom, firstVisibleScroll);
+    const track = (index: number, top: number, size: number) => {
+        trackVisibleRange(visibleRange, index, top, size, scroll, scrollBottom, firstVisibleScroll);
+    };
+    if (!state.didContainersLayout && state.props.getFixedItemSize) {
+        // Resolving a fixed size can change the tree before the next offset is read.
+        for (let i = startBuffered; i <= endBuffered; i++) {
+            const top = getLayoutOffsetForStore(layout, i);
+            if (top === undefined || top > scrollBottom) break;
+            track(i, top, getVisibleLoopItemSize(ctx, i, layout!.getSize(i), false));
+        }
+    } else {
+        layout?.forEachLayout(startBuffered, endBuffered, track, scrollBottom);
     }
 
     Object.assign(state, visibleRange, {
@@ -1150,14 +1157,16 @@ export function calculateItemsInView(
             const allocationStart = startBuffered ?? 0;
             const allocationEnd = endBuffered ?? -1;
             const needNewContainers: number[] = [];
-            const needNewContainersSet = new Set<number>();
+            let needNewContainersSet: Set<number> | undefined;
             const addPinnedIndex = (index: number) => {
                 if (index >= 0 && index < dataLength) {
                     const id = idCache[index] ?? getId(state, index);
                     const containerIndex = containerItemKeys.get(id);
                     if (containerIndex !== undefined) {
                         state.stickyContainerPool.add(containerIndex);
-                    } else if (!isNullOrUndefined(id) && !needNewContainersSet.has(index)) {
+                    } else if (!isNullOrUndefined(id)) {
+                        needNewContainersSet ??= new Set(needNewContainers);
+                        if (needNewContainersSet.has(index)) return;
                         needNewContainersSet.add(index);
                         needNewContainers.push(index);
                     }
@@ -1167,7 +1176,6 @@ export function calculateItemsInView(
             for (let i = allocationStart; i <= allocationEnd; i++) {
                 const id = idCache[i] ?? getId(state, i);
                 if (!containerItemKeys.has(id)) {
-                    needNewContainersSet.add(i);
                     needNewContainers.push(i);
                 }
             }
@@ -1202,7 +1210,7 @@ export function calculateItemsInView(
                     stickyHeaderIndicesArr,
                     currentStickyIdx,
                     needNewContainers,
-                    needNewContainersSet,
+                    needNewContainersSet ?? new Set(needNewContainers),
                     allocationStart,
                     allocationEnd,
                 );

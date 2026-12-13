@@ -81,6 +81,7 @@ export class RowLayoutStore implements MutableLayoutStore {
         startIndex: number,
         endIndex: number,
         callback: (index: number, offset: number, size: number) => void,
+        maxOffset?: number,
     ) {
         const start = Math.max(0, Math.trunc(startIndex));
         const end = Math.min(this.length - 1, Math.trunc(endIndex));
@@ -92,6 +93,7 @@ export class RowLayoutStore implements MutableLayoutStore {
                 const rowIndex = this.getRowIndex(index);
                 if (rowIndex !== previousRowIndex) {
                     offset = this.rowLayout.getOffset(rowIndex);
+                    if (maxOffset !== undefined && offset > maxOffset) break;
                     previousRowIndex = rowIndex;
                 }
                 callback(index, offset, this.getSize(index));
