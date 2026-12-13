@@ -23,6 +23,20 @@ function nextRandom(seed: number) {
 }
 
 describe("PrefixLayoutStore", () => {
+    it("stops at the inclusive offset and preserves fractional offsets across pieces", () => {
+        const store = new PrefixLayoutStore(100_000, 31.1);
+        store.replaceKnownSizeEntries(
+            Array.from({ length: 260 }, (_, index) => ({
+                index: index + 50,
+                size: 20.3 + (index % 7),
+                type: "measured" as const,
+            })),
+        );
+        const offsets: number[] = [];
+        store.forEachLayout(45, store.length - 1, (_, offset) => offsets.push(offset), store.getOffset(330));
+        expect(offsets).toEqual(Array.from({ length: 286 }, (_, i) => store.getOffset(i + 45)));
+    });
+
     it("finds the first unresolved prefix through cached sizes and sequence mutations", () => {
         const store = new PrefixLayoutStore(1_000_000, 100);
         expect(store.findFirstUnmeasuredIndex()).toBe(0);

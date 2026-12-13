@@ -4,6 +4,7 @@ import "../setup";
 import * as React from "react";
 import { Animated, Text } from "react-native";
 
+import * as layoutStoreLifecycle from "../../src/core/layoutStoreLifecycle";
 import { type StateContext, useStateContext } from "../../src/state/state";
 import * as checkAtBottomModule from "../../src/utils/checkAtBottom";
 import { act, render } from "../helpers/testingLibrary";
@@ -104,7 +105,7 @@ describe("scroll events that keep the render range", () => {
             if (counting) notifications += ctx.listeners.get(name)?.size ?? 0;
             return valuesSet(name, value);
         };
-        const rangePasses = spyOn(state.layoutStoreRuntime!.store, "forEachLayout");
+        const rangePasses = spyOn(layoutStoreLifecycle, "materializeLayoutStoreRange");
         const edgeChecks = spyOn(checkAtBottomModule, "checkAtBottom");
         let clock = Date.now();
         spyOn(Date, "now").mockImplementation(() => clock);

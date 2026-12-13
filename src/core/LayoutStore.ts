@@ -16,6 +16,7 @@ export interface LayoutStore {
         startIndex: number,
         endIndex: number,
         callback: (index: number, offset: number, size: number) => void,
+        maxOffset?: number,
     ): void;
     getOffset(index: number): number;
     getSize(index: number): number;

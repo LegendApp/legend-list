@@ -1,4 +1,3 @@
-import { calculateOffsetForIndex } from "@/core/calculateOffsetForIndex";
 import { calculateOffsetWithOffsetPosition } from "@/core/calculateOffsetWithOffsetPosition";
 import { clampScrollOffset, getEndTargetOffset, getScrollRangeEnd } from "@/core/clampScrollOffset";
 import { getDataLength } from "@/core/IndexedData";
@@ -57,11 +56,10 @@ export function getCurrentTargetOffset(ctx: StateContext, scrollingTo: ActiveScr
     // platform. An initial offset keeps its own completion policy.
     const followsIndex = isIndexScrollTarget(ctx, scrollingTo);
     const isRetargetingWebScroll = Platform.OS === "web" && followsIndex;
+    const indexOffset = index === undefined ? undefined : getLayoutOffset(ctx, index);
     const requestedTargetOffset =
-        index !== undefined &&
-        getLayoutOffset(ctx, index) !== undefined &&
-        (followsIndex || isEndAlignedLastItemTarget(ctx, scrollingTo))
-            ? calculateOffsetWithOffsetPosition(ctx, calculateOffsetForIndex(ctx, index), { ...scrollingTo, index })
+        indexOffset !== undefined && (followsIndex || isEndAlignedLastItemTarget(ctx, scrollingTo))
+            ? calculateOffsetWithOffsetPosition(ctx, indexOffset, scrollingTo, index)
             : isRetargetingWebScroll
               ? calculateOffsetWithOffsetPosition(ctx, scrollingTo.offset, scrollingTo)
               : (scrollingTo.targetOffset ?? scrollingTo.offset - (scrollingTo.viewOffset || 0));

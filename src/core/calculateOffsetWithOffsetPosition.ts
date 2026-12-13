@@ -23,9 +23,10 @@ export function calculateOffsetWithOffsetPosition(
     ctx: StateContext,
     offsetParam: number,
     params: Partial<ScrollTarget>,
+    index = params.index,
 ) {
     const state = ctx.state;
-    const { index, viewOffset, viewPosition, viewPositionFallback } = params;
+    const { viewOffset, viewPosition, viewPositionFallback } = params;
     let offset = offsetParam;
 
     if (viewOffset) {

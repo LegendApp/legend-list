@@ -32,7 +32,6 @@ export function useStickyScrollHandler(
     const attachmentRef = useRef<{ detach: () => void } | undefined>(undefined);
     const targetRef = useRef<unknown>(undefined);
     const generationRef = useRef(0);
-    const lastOffsetRef = useRef<number | undefined>(undefined);
     const isNativeSticky = stickyHeaderIndices?.some((index) => index >= 0 && index < getDataLength(ctx.state));
     const detach = useCallback(() => {
         generationRef.current++;
@@ -72,25 +71,6 @@ export function useStickyScrollHandler(
         [attachRef, detach],
     );
     const ref = useCombinedRef(onRef, refScrollView);
-    const scrollRef = useLatestRef((event: NativeSyntheticEvent<NativeScrollEvent>) => {
-        if (isNativeSticky) {
-            const offset = event.nativeEvent.contentOffset[horizontal ? "x" : "y"];
-            lastOffsetRef.current = offset;
-            const target = viewRef.current?.getScrollableNode();
-            if (target != null && target !== targetRef.current) {
-                // A stable imperative handle can hide an inner native view swap.
-                // The first JS event identifies that target and supplies the offset
-                // missed by the native mapping. setValue also flushes its attachment.
-                attachRef.current(target);
-                (ctx.animatedScrollY as unknown as Animated.Value).setValue(offset);
-            }
-        }
-        onScroll(event);
-    });
-    const onStickyScroll = useCallback(
-        (event: NativeSyntheticEvent<NativeScrollEvent>) => scrollRef.current(event),
-        [scrollRef],
-    );
 
     // Animated.event on Animated.ScrollView adds a JS value listener whose
     // removal races native observer cleanup on iOS. Sticky transforms only need
@@ -126,9 +106,19 @@ export function useStickyScrollHandler(
         const value = ctx.animatedScrollY as unknown as Animated.Value & {
             __onAnimatedValueUpdateReceived?: (offset: number) => void;
         };
-        const settle = (offset = lastOffsetRef.current) => {
+        let pendingOffset: number | undefined;
+        ctx.onStickyScroll = (offset) => {
+            pendingOffset = offset;
+            const target = viewRef.current?.getScrollableNode();
+            if (target != null && target !== targetRef.current) {
+                // A stable handle can hide a native view swap. Supply the offset missed by the binding.
+                attachRef.current(target);
+                value.setValue(offset);
+            }
+        };
+        const settle = (offset = pendingOffset) => {
             if (offset === undefined) return;
-            lastOffsetRef.current = undefined;
+            pendingOffset = undefined;
             if (value.__onAnimatedValueUpdateReceived) value.__onAnimatedValueUpdateReceived(offset);
             else value.setValue(offset);
             // Re-render sticky headers so a commit writes the settled transform.
@@ -146,9 +136,9 @@ export function useStickyScrollHandler(
             ctx.syncStickyOffset = undefined;
             unlisten();
             scheduledWork.cancel("stickySettle");
-            lastOffsetRef.current = undefined;
+            ctx.onStickyScroll = undefined;
         };
-    }, [ctx, horizontal, isNativeSticky]);
+    }, [attachRef, ctx, horizontal, isNativeSticky]);
 
     // Android scrollTo posts a redraw for the next frame, but native Animated moves
     // the sticky child immediately. RN's edge-length setter invalidates the parent
@@ -159,5 +149,5 @@ export function useStickyScrollHandler(
         return { fadingEdgeLength: offset.interpolate({ inputRange: [0, 1], outputRange: [0, 0] }) };
     }, [customScrollView, driver, isNativeSticky]);
 
-    return { ...scrollViewProps, onScroll: isNativeSticky ? onStickyScroll : onScroll, refScrollView: ref };
+    return { ...scrollViewProps, onScroll, refScrollView: ref };
 }

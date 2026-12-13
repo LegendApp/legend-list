@@ -170,15 +170,8 @@ export function onScroll(ctx: StateContext, event: NativeSyntheticEvent<NativeSc
         state.accessibilityScrollEvent = undefined;
     }
 
-    const previousNativeScroll = state.lastNativeScroll;
-    state.lastNativeScroll = newScroll;
-    state.lastNativeScrollTime = Date.now();
-    if (state.scheduledWork.has("appScrollRearm")) armAppScrollRearm(ctx);
-
     const target = IsNative ? state.scrollingTo : undefined;
-    // Record the observation for public events and cancellation without consuming
-    // the newest command or its pins. Reconcile user motion and geometry changes.
-    if (
+    const superseded =
         IsNative &&
         target &&
         !target.animated &&
@@ -186,16 +179,34 @@ export function onScroll(ctx: StateContext, event: NativeSyntheticEvent<NativeSc
             (!nativeGeometryChanged &&
                 !nativeScreenReaderEnabled &&
                 !state.isDragging &&
-                isSupersededScroll(ctx, target, newScroll)))
-    ) {
-        // A delayed echo can expose a third viewport after the projection committed.
-        // Re-pin it without replacing the in-flight read or moving the target.
+                isSupersededScroll(ctx, target, newScroll)));
+
+    const previousNativeScroll = state.lastNativeScroll;
+    if (superseded && !target.sourceViewport) {
+        // After landing, only the public callback should see a delayed echo.
+        // A custom scroller can return that same raw value during cancellation.
+        target.rejectedNativeOffset = nativeOffset;
+    } else {
+        state.lastNativeScroll = newScroll;
+        state.lastNativeScrollTime = Date.now();
+        if (state.scheduledWork.has("appScrollRearm")) armAppScrollRearm(ctx);
+        if (IsNative && notify) ctx.onStickyScroll?.(nativeOffset);
+    }
+
+    if (superseded) {
         const source = target.sourceViewport;
         if (source?.origin && source.origin.offset !== newScroll) {
+            // Re-pin a third viewport without replacing the in-flight read or moving the target.
+            const previousHeader = source.origin.stickyIndex;
             source.origin.offset = newScroll;
             state.scrollForNextCalculateItemsInView = undefined;
             state.triggerCalculateItemsInView?.();
-            if (source.jump) ctx.syncStickyOffset?.(nativeOffset);
+            // A header shared with the landing stays live. Committing the old
+            // step from JS can overwrite its native transform after the jump.
+            const jump = source.jump;
+            if (jump && (previousHeader !== jump.index || source.origin.stickyIndex !== jump.index)) {
+                ctx.syncStickyOffset?.(nativeOffset);
+            }
         }
         if (notify) state.props.onScroll?.(event as any);
         return;

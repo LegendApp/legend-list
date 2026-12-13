@@ -56,14 +56,21 @@ export function getScrollRequestTracker(ctx: StateContext): ScrollRequestTracker
                 // only if the replacement dispatches nothing: on Android either one cancels the
                 // next animation, so a dispatching replacement commits them when it finishes.
                 if (supersedesAnimation) {
-                    // Android may coalesce the last step. Starting from an older event
-                    // would send the replacement backwards before it moved forwards.
-                    const sent =
-                        IsNative && !state.refScroller.current?.getCurrentScrollOffset
-                            ? state.scrollingTo?.androidMotion?.issued
-                            : undefined;
+                    const sent = IsNative ? state.scrollingTo?.androidMotion?.issued : undefined;
                     cancelScroll(ctx, false, false);
-                    if (IsNative) tracker.motionOrigin = sent;
+                    if (sent !== undefined) {
+                        // Continue animations from the last write, even if Android coalesced its event.
+                        if (!state.refScroller.current?.getCurrentScrollOffset) tracker.motionOrigin = sent;
+                        // Delayed steps must not consume an instant replacement's landing.
+                        const origin = state.scroll;
+                        if (Math.abs(sent - origin) > 1) {
+                            tracker.supersededOffsets = {
+                                max: Math.max(origin, sent),
+                                min: Math.min(origin, sent),
+                                origin,
+                            };
+                        }
+                    }
                 } else if (IsNative) supersedeInstantScroll(ctx, tracker);
                 state.scheduledWork.cancel("appScrollRearm");
                 state.pendingEndMeasurements = undefined;

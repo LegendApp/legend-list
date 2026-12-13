@@ -207,25 +207,37 @@ export class SparseSequenceLayoutStore implements MutableLayoutStore {
         startIndex: number,
         endIndex: number,
         callback: (index: number, offset: number, size: number) => void,
+        maxOffset?: number,
     ) {
         const start = Math.max(0, Math.trunc(startIndex));
         const end = Math.min(this.length - 1, Math.trunc(endIndex));
         if (start <= end) {
-            let offset = this.getOffset(start);
-            const visit = (node: SequenceNode | undefined, baseIndex: number) => {
-                if (!node) return;
+            let prefix = maxOffset === undefined ? this.getOffset(start) : 0;
+            const visit = (node: SequenceNode | undefined, baseIndex: number): boolean => {
+                if (!node) return false;
                 const pieceStart = baseIndex + getLogicalCount(node.left);
                 const pieceEnd = pieceStart + node.piece.count;
-                if (start < pieceStart) visit(node.left, baseIndex);
+                if (start < pieceStart && visit(node.left, baseIndex)) return true;
                 const first = Math.max(start, pieceStart);
                 const last = Math.min(end, pieceEnd - 1);
+                // Match getOffset's grouping exactly at fractional viewport boundaries.
+                let pieceOffset = 0;
+                if (maxOffset !== undefined && first <= last) {
+                    pieceOffset = this.getOffset(pieceStart);
+                    prefix = getPiecePrefixSize(node.piece, first - pieceStart, this.estimatedSize);
+                }
                 for (let index = first; index <= last; index++) {
+                    const offset = pieceOffset + prefix;
+                    if (maxOffset !== undefined && offset > maxOffset) return true;
                     const size =
                         node.piece.type === PIECE_KNOWN ? node.piece.sizes[index - pieceStart]! : this.estimatedSize;
                     callback(index, offset, size);
-                    offset += size;
+                    prefix =
+                        maxOffset !== undefined && node.piece.type === PIECE_UNKNOWN
+                            ? (index - pieceStart + 1) * this.estimatedSize
+                            : prefix + size;
                 }
-                if (end >= pieceEnd) visit(node.right, pieceEnd);
+                return end >= pieceEnd && visit(node.right, pieceEnd);
             };
             visit(this.root, 0);
         }

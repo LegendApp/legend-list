@@ -4,6 +4,7 @@ import * as React from "react";
 import { Animated } from "react-native";
 
 import { describe, expect, it, mock, spyOn } from "bun:test";
+import { onScroll as handleScroll } from "../../src/core/onScroll";
 import type { LooseScrollView } from "../../src/platform/scrollview-types";
 import { useStickyScrollHandler } from "../../src/platform/useStickyScrollHandler.native";
 import { set$ } from "../../src/state/state";
@@ -13,7 +14,7 @@ import TestRenderer, { act } from "../helpers/testRenderer";
 function mountProbe(stableHandle = false) {
     const ctx = createMockContext();
     ctx.state.props.data = [0, 1, 2];
-    const onScroll = mock((_event: any) => {});
+    const onScroll = mock((event: any) => handleScroll(ctx, event));
     const forwardedRef = mock((_view: LooseScrollView | null) => {});
     const detachments: ReturnType<typeof mock>[] = [];
     const bindingsAtLayout: number[] = [];
@@ -47,6 +48,7 @@ function mountProbe(stableHandle = false) {
 
     type Props = { indices?: number[]; horizontal?: boolean };
     function Probe({ indices = [0], horizontal = false }: Props) {
+        ctx.state.props.horizontal = horizontal;
         result = useStickyScrollHandler(indices, horizontal, ctx, onScroll, forwardedRef);
         React.useLayoutEffect(() => {
             bindingsAtLayout.push(detachments.filter((detach) => !detach.mock.calls.length).length);

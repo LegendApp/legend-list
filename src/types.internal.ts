@@ -121,6 +121,7 @@ export type InternalScrollTarget = ScrollTarget & {
         event?: NativeSyntheticEvent<NativeScrollEvent>;
     };
     previousScrollDelta?: number;
+    rejectedNativeOffset?: number;
     sourceViewport?: ScrollViewport & {
         keys: Set<string>;
         origin?: ScrollViewport;
