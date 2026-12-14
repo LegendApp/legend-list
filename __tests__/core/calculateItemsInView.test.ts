@@ -11,7 +11,7 @@ import { updateScroll } from "../../src/core/updateScroll";
 import * as viewabilityModule from "../../src/core/viewability";
 import type { StateContext } from "../../src/state/state";
 import type { InternalState } from "../../src/types.internal";
-import { getExpandedContainerPoolSize } from "../../src/utils/containerPool";
+import { getExpandedContainerPoolSize, getInitialContainerPoolSize } from "../../src/utils/containerPool";
 import { getAlwaysRenderIndices } from "../../src/utils/getAlwaysRenderIndices";
 import { scheduleFullDrawDistancePrewarm } from "../../src/utils/getEffectiveDrawDistance";
 import { getId } from "../../src/utils/getId";
@@ -236,6 +236,132 @@ describe("calculateItemsInView", () => {
         expect(mockState.scroll).toBe(550);
         expect(mockState.idsInView).toEqual(appended.map((item) => item.id));
         expect(appended.map((item) => mockState.containerItemKeys.get(item.id))).toEqual(slots);
+    });
+
+    describe("container pool growth on data change (#601)", () => {
+        const ITEM_SIZE = 50;
+        const FIRST_PAGE = 50;
+        const NO_CONTAINER_WARNING = "[legend-list] No unused container available";
+        const rowsFor = (count: number) => Array.from({ length: count }, (_, i) => ({ id: `row-${i}` }));
+        let warnSpy: ReturnType<typeof spyOn>;
+
+        const noContainerWarnings = () =>
+            warnSpy.mock.calls.filter((call: unknown[]) => String(call[0]).startsWith(NO_CONTAINER_WARNING));
+
+        function mountFirstPage(scrollLength: number) {
+            mockState.props.keyExtractor = (item: { id: string }) => item.id;
+            mockState.props.getFixedItemSize = () => ITEM_SIZE;
+            mockState.props.drawDistance = 0;
+            mockState.props.recycleItems = true;
+            mockState.scroll = 0;
+            mockState.scrollLength = scrollLength;
+            mockState.didContainersLayout = true;
+            mockState.isFirst = false;
+            mockCtx.values.set("readyToRender", true);
+            mockCtx.values.set("numContainers", FIRST_PAGE);
+            mockCtx.values.set("numContainersPooled", FIRST_PAGE);
+            mockState.props.data = rowsFor(FIRST_PAGE);
+            calculateItemsInView(mockCtx, { dataChanged: true, scrollVelocity: 0 });
+            mockState.didDataChange = false;
+            expect(mockCtx.values.get("numContainersPooled")).toBe(FIRST_PAGE);
+            expect(getRenderedContainerKeys()).toHaveLength(Math.min(FIRST_PAGE, scrollLength / ITEM_SIZE));
+            expect(noContainerWarnings()).toHaveLength(0);
+        }
+
+        function publishAppend(count: number) {
+            mockState.previousData = mockState.props.data;
+            mockState.previousIndexByKey = mockState.indexByKey;
+            mockState.props.data = rowsFor(count);
+            mockState.didDataChange = true;
+            mockState.indexByKey = new Map();
+            mockState.idCache.length = count;
+            for (let i = 0; i < count; i++) mockState.indexByKey.set(getId(mockState, i), i);
+        }
+
+        beforeEach(() => {
+            warnSpy = spyOn(console, "warn").mockImplementation(() => {});
+        });
+
+        afterEach(() => {
+            warnSpy.mockRestore();
+        });
+
+        it("grows the pool before allocation when a Suspense-hidden append leaves only didDataChange set", () => {
+            mountFirstPage(100 * ITEM_SIZE);
+
+            publishAppend(100);
+            calculateItemsInView(mockCtx, { dataChanged: false, scrollVelocity: 0 });
+
+            expect(noContainerWarnings()).toEqual([]);
+            expect(mockCtx.values.get("numContainers")).toBe(100);
+            expect(mockCtx.values.get("numContainersPooled")).toBeGreaterThanOrEqual(100);
+            expect(getRenderedContainerKeys()).toHaveLength(100);
+        });
+
+        it("does not grow the pool on an ordinary scroll that can recycle containers", () => {
+            mountFirstPage(FIRST_PAGE * ITEM_SIZE);
+            publishAppend(300);
+            calculateItemsInView(mockCtx, { forceFullItemPositions: true, scrollVelocity: 0 });
+            mockState.didDataChange = false;
+            mockState.previousIndexByKey = undefined;
+            const numContainers = mockCtx.values.get("numContainers");
+            const pooled = mockCtx.values.get("numContainersPooled");
+            warnSpy.mockClear();
+
+            mockState.scroll = FIRST_PAGE * ITEM_SIZE;
+            calculateItemsInView(mockCtx, { dataChanged: false, scrollVelocity: 0 });
+
+            const secondPageIds = rowsFor(300)
+                .slice(FIRST_PAGE, 2 * FIRST_PAGE + 1)
+                .map((row) => row.id);
+            expect(mockState.idsInView).toEqual(secondPageIds);
+            expect(mockCtx.values.get("numContainers")).toBe(numContainers);
+            expect(mockCtx.values.get("numContainersPooled")).toBe(pooled);
+            expect(getInitialContainerPoolSize(300, numContainers)).toBeGreaterThan(pooled);
+            expect(noContainerWarnings()).toEqual([]);
+        });
+
+        it("grows the pool before allocation on a synchronous dataChanged pass", () => {
+            mountFirstPage(100 * ITEM_SIZE);
+
+            publishAppend(100);
+            mockState.didDataChange = false;
+            calculateItemsInView(mockCtx, { dataChanged: true, scrollVelocity: 0 });
+
+            expect(noContainerWarnings()).toEqual([]);
+            expect(mockCtx.values.get("numContainers")).toBe(100);
+            expect(mockCtx.values.get("numContainersPooled")).toBeGreaterThanOrEqual(100);
+            expect(getRenderedContainerKeys()).toHaveLength(100);
+        });
+
+        it("keeps the pool equal to the mounted containers while the spare pool is pending", () => {
+            mountFirstPage(60 * ITEM_SIZE);
+            mockState.props.drawDistance = 250;
+            mockState.didFullDrawDistancePrewarm = false;
+
+            publishAppend(100);
+            calculateItemsInView(mockCtx, { dataChanged: false, scrollVelocity: 0 });
+
+            const numContainers = mockCtx.values.get("numContainers");
+            expect(numContainers).toBeLessThan(100);
+            expect(numContainers).toBeGreaterThan(FIRST_PAGE);
+            expect(mockCtx.values.get("numContainersPooled")).toBe(numContainers);
+        });
+
+        it("never shrinks the pool when a synchronous data change reduces the data length", () => {
+            mountFirstPage(FIRST_PAGE * ITEM_SIZE);
+            publishAppend(300);
+            calculateItemsInView(mockCtx, { forceFullItemPositions: true, scrollVelocity: 0 });
+            const numContainers = mockCtx.values.get("numContainers");
+            const pooled = mockCtx.values.get("numContainersPooled");
+
+            publishAppend(60);
+            mockState.didDataChange = false;
+            calculateItemsInView(mockCtx, { dataChanged: true, scrollVelocity: 0 });
+
+            expect(getInitialContainerPoolSize(60, numContainers)).toBeLessThan(pooled);
+            expect(mockCtx.values.get("numContainersPooled")).toBeGreaterThanOrEqual(pooled);
+        });
     });
 
     it.each([false, true])("uses horizontal start padding instead of top padding (rtl=%s)", (rtl) => {

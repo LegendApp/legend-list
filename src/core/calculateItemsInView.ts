@@ -17,7 +17,7 @@ import { getContentSize } from "@/state/getContentSize";
 import { type DeferredListeners, peek$, type StateContext, set$ } from "@/state/state";
 import type { InternalState, ScrollAdjustmentSource } from "@/types.internal";
 import { checkAllSizesKnown } from "@/utils/checkAllSizesKnown";
-import { getExpandedContainerPoolSize } from "@/utils/containerPool";
+import { getExpandedContainerPoolSize, getInitialContainerPoolSize } from "@/utils/containerPool";
 import { findAvailableContainers } from "@/utils/findAvailableContainers";
 import type { DrawDistanceMode } from "@/utils/getEffectiveDrawDistance";
 import { getEffectiveDrawDistance, isSparePoolPending } from "@/utils/getEffectiveDrawDistance";
@@ -827,6 +827,13 @@ export function calculateItemsInView(
                 if (!keyExtractor || (itemKey && indexByKey.get(itemKey) === undefined)) {
                     pendingRemoval.push(i);
                 }
+            }
+        }
+
+        if ((dataChanged || state.didDataChange) && !isSparePoolPending(state)) {
+            const pooled = getInitialContainerPoolSize(dataLength, numContainers);
+            if (pooled > peek$(ctx, "numContainersPooled")) {
+                set$(ctx, "numContainersPooled", pooled);
             }
         }
 
