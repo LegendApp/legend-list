@@ -32,12 +32,7 @@ interface ContainerRange {
     stickyHeadersChanged: boolean;
 }
 
-function releaseInactiveContainers(
-    ctx: StateContext,
-    range: ContainerRange,
-    remove: (slot: number) => void,
-    deferred: DeferredListeners,
-) {
+function releaseDistantHeaders(ctx: StateContext, range: ContainerRange, remove: (slot: number) => void) {
     const { currentStickyIdx, drawDistance, pinned, protectedContainerKeys, scroll } = range;
     const { state } = ctx;
     const layout = state.layoutStoreRuntime?.store;
@@ -49,26 +44,16 @@ function releaseInactiveContainers(
         if (itemIndex === undefined || pinned.has(itemIndex)) continue;
 
         const arrayIdx = getStickyHeaderPosition(state, itemIndex);
-        if (arrayIdx === -1) {
-            state.stickyContainerPool.delete(containerIndex);
-            // Pinned rows join the pool without becoming sticky; releasing them must not re-render them.
-            if (peek$(ctx, `containerSticky${containerIndex}`)) {
-                set$(ctx, `containerSticky${containerIndex}`, false, deferred);
-            }
-            continue;
-        }
-
-        // Keep current and adjacent sticky items, recycle distant ones
-        const isRecentSticky = arrayIdx >= currentStickyIdx - 1 && arrayIdx <= currentStickyIdx + 1;
-        if (
-            isRecentSticky ||
-            (state.startBuffered !== null && itemIndex >= state.startBuffered && itemIndex <= state.endBuffered)
-        )
+        if (Math.abs(arrayIdx - currentStickyIdx) <= 1) continue;
+        if (state.startBuffered !== null && itemIndex >= state.startBuffered && itemIndex <= state.endBuffered)
             continue;
 
-        // The last header is either active or has yet to reach the viewport.
-        const nextPos = getLayoutOffsetForStore(layout, stickyArray[arrayIdx + 1]);
-        if (nextPos !== undefined && scroll > nextPos + drawDistance * 2) remove(containerIndex);
+        // A header covers its section up to the next header. Keep the same margin in both directions.
+        const ahead = arrayIdx > currentStickyIdx;
+        const edge = getLayoutOffsetForStore(layout, ahead ? itemIndex : stickyArray[arrayIdx + 1]);
+        if (edge === undefined) continue;
+        const distance = ahead ? edge - scroll - state.scrollLength : scroll - edge;
+        if (distance > drawDistance * 2) remove(containerIndex);
     }
 }
 
@@ -90,6 +75,7 @@ export function reconcileContainers(ctx: StateContext, range: ContainerRange) {
         idCache,
         indexByKey,
         props: { keyExtractor, stickyHeaderIndicesSet },
+        stickyContainerPool,
         startBuffered,
         endBuffered,
     } = state;
@@ -108,37 +94,25 @@ export function reconcileContainers(ctx: StateContext, range: ContainerRange) {
         pendingRemoval ??= new Set();
         pendingRemoval.add(slot);
     };
-    if (didDataChange) {
+    const deferred: DeferredListeners = new Map();
+    if (didDataChange || stickyHeadersChanged) {
+        // Reclassify retained keys. A removed header can still supply the next header's slot.
+        if (!stickyHeaderIndicesSet.size) stickyContainerPool.clear();
         for (let i = 0; i < numContainers; i++) {
-            const itemKey = peek$(ctx, `containerItemKey${i}`);
-            if (!keyExtractor || (itemKey !== undefined && !indexByKey.has(itemKey))) {
-                remove(i);
+            const key = peek$(ctx, `containerItemKey${i}`);
+            if (key === undefined) continue;
+            const index = indexByKey.get(key);
+            if (didDataChange && (!keyExtractor || index === undefined)) remove(i);
+            else if (stickyHeaderIndicesSet.size) {
+                if (index !== undefined && stickyHeaderIndicesSet.has(index)) stickyContainerPool.add(i);
+                else stickyContainerPool.delete(i);
             }
         }
-    }
-
-    const deferred: DeferredListeners = new Map();
-    const syncSticky = (slot: number, index: number) => {
-        const sticky = stickyHeaderIndicesSet.has(index);
-        const signal = `containerSticky${slot}` as const;
-        if (sticky || peek$(ctx, signal)) set$(ctx, signal, sticky, deferred);
-        // The pool also protects non-sticky rows pinned by the list or caller.
-        if (sticky || pinned.has(index)) state.stickyContainerPool.add(slot);
-        else state.stickyContainerPool.delete(slot);
-    };
-    // An already mounted row can become a header without a new allocation.
-    if ((stickyHeadersChanged || (didDataChange && stickyHeaderIndicesSet.size > 0)) && containerItemKeys.size) {
-        for (const [key, slot] of containerItemKeys) {
-            const index = indexByKey.get(key);
-            if (index !== undefined) syncSticky(slot, index);
+        if (IsNative && containerItemKeys.size && (stickyHeadersChanged || stickyHeaderIndicesSet.size)) {
+            set$(ctx, "stickySettle", (peek$(ctx, "stickySettle") ?? 0) + 1, deferred);
         }
-        if (IsNative) set$(ctx, "stickySettle", (peek$(ctx, "stickySettle") ?? 0) + 1, deferred);
     }
-    // Release expired pins before picking slots, so a moving window can
-    // reuse them in this pass. The source and destination stay disjoint.
-    if (state.stickyContainerPool.size) {
-        releaseInactiveContainers(ctx, range, remove, deferred);
-    }
+    if (stickyContainerPool.size) releaseDistantHeaders(ctx, range, remove);
 
     if (startBuffered !== null || pinned.size) {
         const allocationStart = startBuffered ?? 0;
@@ -149,12 +123,9 @@ export function reconcileContainers(ctx: StateContext, range: ContainerRange) {
             if (!containerItemKeys.has(id)) needNewContainers.push(i);
         }
         for (const index of pinned) {
-            if (index < 0 || index >= dataLength) continue;
+            if (index < 0 || index >= dataLength || (index >= allocationStart && index <= allocationEnd)) continue;
             const id = idCache[index] ?? getId(state, index);
-            const slot = containerItemKeys.get(id);
-            if (slot !== undefined) state.stickyContainerPool.add(slot);
-            else if (id !== undefined && (index < allocationStart || index > allocationEnd))
-                needNewContainers.push(index);
+            if (id !== undefined && !containerItemKeys.has(id)) needNewContainers.push(index);
         }
 
         if (needNewContainers.length > 0) {
@@ -166,6 +137,7 @@ export function reconcileContainers(ctx: StateContext, range: ContainerRange) {
                 pendingRemoval,
                 protectedContainerKeys,
                 range.reverse,
+                pinned,
             );
             for (const allocation of availableContainerAllocations) {
                 const { containerIndex, itemData, itemIndex: i, itemType } = allocation;
@@ -204,8 +176,6 @@ export function reconcileContainers(ctx: StateContext, range: ContainerRange) {
                 containerItemKeys.set(id, containerIndex);
                 state.userScrollAnchorReset?.keys.add(id);
 
-                syncSticky(containerIndex, i);
-
                 if (containerIndex >= numContainers) {
                     numContainers = containerIndex + 1;
                 }
@@ -230,6 +200,24 @@ export function reconcileContainers(ctx: StateContext, range: ContainerRange) {
         }
     }
 
+    // Allocation consumed any slots it reused. Empty header slots stay available to later headers.
+    if (pendingRemoval) {
+        for (const i of pendingRemoval) {
+            const itemKey = peek$(ctx, `containerItemKey${i}`);
+            if (itemKey !== undefined) {
+                containerItemKeys.delete(itemKey);
+                markChanged(i);
+            }
+            getContainerSlot(state, i).item = undefined;
+            set$(ctx, `containerItemKey${i}`, undefined, deferred);
+            set$(ctx, `containerItemIndex${i}`, undefined, deferred);
+            set$(ctx, `containerItemData${i}`, undefined, deferred);
+            set$(ctx, `containerPosition${i}`, POSITION_OUT_OF_VIEW, deferred);
+            set$(ctx, `containerColumn${i}`, -1, deferred);
+            set$(ctx, `containerSpan${i}`, 1, deferred);
+        }
+    }
+
     let didChangePositions = false;
     let didChangeIndex = false;
     // The store advances its version when offsets or grid topology change.
@@ -242,47 +230,21 @@ export function reconcileContainers(ctx: StateContext, range: ContainerRange) {
         state.containerSyncAdjust === scrollAdjustPending &&
         !didDataChange &&
         !state.didDataChange &&
-        !range.forceFullItemPositions &&
-        !pendingRemoval &&
-        !state.stickyContainerPool.size;
+        !range.forceFullItemPositions;
     if (runtime) runtime.containerVersion = runtime.store.offsetVersion;
     state.containerSyncAdjust = canReuse ? scrollAdjustPending : undefined;
 
     const syncSlot = (i: number) => {
-        const assigned = changedContainerIds?.has(i);
-        const itemKey = peek$(ctx, `containerItemKey${i}`);
-
-        if (pendingRemoval?.has(i)) {
-            if (itemKey !== undefined) {
-                containerItemKeys.delete(itemKey);
-                markChanged(i);
-            }
-
-            getContainerSlot(state, i).item = undefined;
-
-            if (state.stickyContainerPool.delete(i)) {
-                set$(ctx, `containerSticky${i}`, false, deferred);
-            }
-
-            set$(ctx, `containerItemKey${i}`, undefined, deferred);
-            set$(ctx, `containerItemIndex${i}`, undefined, deferred);
-            set$(ctx, `containerItemData${i}`, undefined, deferred);
-            set$(ctx, `containerPosition${i}`, POSITION_OUT_OF_VIEW, deferred);
-            set$(ctx, `containerColumn${i}`, -1, deferred);
-            set$(ctx, `containerSpan${i}`, 1, deferred);
-        } else {
-            const itemIndex = indexByKey.get(itemKey);
-            if (itemIndex !== undefined) {
-                didChangeIndex ||= peek$(ctx, `containerItemIndex${i}`) !== itemIndex;
-                didChangePositions =
-                    syncMountedContainer(ctx, i, itemIndex, {
-                        assigned,
-                        deferred,
-                        layout,
-                        scrollAdjustPending,
-                    }).didChangePosition || didChangePositions;
-            }
-        }
+        const itemIndex = indexByKey.get(peek$(ctx, `containerItemKey${i}`));
+        if (itemIndex === undefined) return;
+        didChangeIndex ||= peek$(ctx, `containerItemIndex${i}`) !== itemIndex;
+        didChangePositions =
+            syncMountedContainer(ctx, i, itemIndex, {
+                assigned: changedContainerIds?.has(i),
+                deferred,
+                layout,
+                scrollAdjustPending,
+            }).didChangePosition || didChangePositions;
     };
     if (syncOnlyChanged) {
         if (changedContainerIds) for (const id of changedContainerIds) syncSlot(id);

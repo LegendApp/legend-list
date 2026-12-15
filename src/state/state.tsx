@@ -64,8 +64,7 @@ export type ListenerType =
     | `containerItemIndex${number}`
     | `containerItemKey${number}`
     | `containerLayoutReady${number}`
-    | `containerPosition${number}`
-    | `containerSticky${number}`;
+    | `containerPosition${number}`;
 
 export type LegendListListenerType = Extract<
     ListenerType,
@@ -141,8 +140,6 @@ export type ListenerTypeValueMap = {
     [K in ListenerType as K extends `containerColumn${number}` ? K : never]: number;
 } & {
     [K in ListenerType as K extends `containerSpan${number}` ? K : never]: number;
-} & {
-    [K in ListenerType as K extends `containerSticky${number}` ? K : never]: boolean;
 };
 
 export interface ViewabilityState {

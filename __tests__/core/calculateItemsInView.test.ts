@@ -566,7 +566,7 @@ describe("calculateItemsInView", () => {
                     ]);
                     for (const index of pins) {
                         const slot = mockState.containerItemKeys.get(`item_${index}`)!;
-                        expect(mockState.stickyContainerPool.has(slot)).toBe(true);
+                        expect(mockState.stickyContainerPool.has(slot)).toBe(false);
                     }
                 });
             }
@@ -2795,29 +2795,22 @@ describe("calculateItemsInView", () => {
     });
 
     describe("sticky recycling", () => {
-        it("releases containers when their items are no longer sticky", () => {
-            mockState.props.data = Array.from({ length: 3 }, (_, i) => ({ id: i }));
-            mockState.props.stickyHeaderIndicesArr = [1];
-            mockState.props.stickyHeaderIndicesSet = new Set<number>([1]);
-
-            for (let i = 0; i < 3; i++) {
-                const id = `item_${i}`;
-                mockState.idCache[i] = id;
-                mockState.indexByKey.set(id, i);
-                setLayoutValue(mockState, "positions", id, i * 100);
-                mockState.sizes.set(id, 100);
-            }
-
-            mockCtx.values.set("numContainers", 3);
-            mockCtx.values.set("containerItemKey0", "item_0");
-            mockCtx.values.set("containerSticky0", true);
-
-            mockState.stickyContainerPool = new Set([0]);
-
+        it("reclassifies a pinned slot when the header indices change without a data change", () => {
+            setupFixedSizeItems(60, 100);
+            mockState.props.alwaysRenderIndicesSet = new Set([0]);
+            mockState.props.stickyHeaderIndicesArr = [0];
+            mockState.props.stickyHeaderIndicesSet = new Set([0]);
             calculateItemsInView(mockCtx);
+            const slot = mockState.containerItemKeys.get("item_0")!;
+            expect(mockState.stickyContainerPool.has(slot)).toBe(true);
 
-            expect(mockState.stickyContainerPool.has(0)).toBe(false);
-            expect(mockCtx.values.get("containerSticky0")).toBe(false);
+            mockState.props.stickyHeaderIndicesArr = [1];
+            mockState.props.stickyHeaderIndicesSet = new Set([1]);
+            mockState.scroll = 3000;
+            calculateItemsInView(mockCtx);
+            expect(mockState.containerItemKeys.get("item_0")).toBe(slot);
+            expect(mockState.stickyContainerPool.has(slot)).toBe(false);
+            expect(mockState.stickyContainerPool.has(mockState.containerItemKeys.get("item_1")!)).toBe(true);
         });
 
         it("keeps current and adjacent sticky containers while recycling distant sticky containers", () => {
@@ -2840,14 +2833,12 @@ describe("calculateItemsInView", () => {
                 mockState.containerItemKeys.set(id, containerIndex);
                 mockCtx.values.set(`containerItemKey${containerIndex}`, id);
                 mockCtx.values.set(`containerItemData${containerIndex}`, mockState.props.data[itemIndex]);
-                mockCtx.values.set(`containerSticky${containerIndex}`, true);
             }
 
             calculateItemsInView(mockCtx);
 
-            expect(mockState.stickyContainerPool.has(0)).toBe(false);
+            expect(mockCtx.values.get("containerItemKey0")).toBeUndefined();
             expect(mockState.containerItemKeys.has("item_0")).toBe(false);
-            expect(mockCtx.values.get("containerSticky0")).toBe(false);
             expect(mockState.stickyContainerPool.has(1)).toBe(true);
             expect(mockState.stickyContainerPool.has(2)).toBe(true);
             expect(mockState.stickyContainerPool.has(3)).toBe(true);
@@ -2989,12 +2980,7 @@ describe("calculateItemsInView", () => {
             const pinnedContainers = pinnedContainerKeys.map((key) => mockState.containerItemKeys.get(key));
 
             expect(pinnedContainers.every((containerIndex) => containerIndex !== undefined)).toBe(true);
-            expect(
-                pinnedContainers.every(
-                    (containerIndex) =>
-                        containerIndex !== undefined && mockState.stickyContainerPool.has(containerIndex),
-                ),
-            ).toBe(true);
+            expect(mockState.stickyContainerPool.size).toBe(0);
 
             mockState.scroll = 500;
             calculateItemsInView(mockCtx);
@@ -3002,9 +2988,7 @@ describe("calculateItemsInView", () => {
             for (const [index, key] of pinnedContainerKeys.entries()) {
                 const containerIndex = pinnedContainers[index];
                 expect(mockState.containerItemKeys.get(key)).toBe(containerIndex);
-                expect(containerIndex === undefined ? false : mockState.stickyContainerPool.has(containerIndex)).toBe(
-                    true,
-                );
+                expect(mockCtx.values.get(`containerItemKey${containerIndex}`)).toBe(key);
             }
             expect(mockState.containerItemKeys.has("item_50")).toBe(true);
 

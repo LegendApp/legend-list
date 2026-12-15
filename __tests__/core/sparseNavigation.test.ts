@@ -499,7 +499,7 @@ it("keeps both Android windows and their sticky headers assigned between an inst
     const check = (y: number, sticky: number) => {
         expectAssigned(sizes, data, y);
         const id = ctx.state.containerItemKeys.get(String(sticky));
-        expect(ctx.values.get(`containerSticky${id}`)).toBe(true);
+        expect(ctx.state.stickyContainerPool.has(id!)).toBe(true);
         expect(ctx.values.get(`containerPosition${id}`)).toBe(store.getOffset(sticky));
     };
     try {
@@ -1498,6 +1498,76 @@ it("resolves a destination sticky pair before the first header becomes active", 
     expect(ctx.state.containerItemKeys.has("199")).toBe(true);
 });
 
+it("recycles a bounded set of header slots when crossing sections in either direction", () => {
+    const headers = Array.from({ length: 60 }, (_, i) => i * 10);
+    setup({
+        data: Array.from({ length: 600 }, (_, i) => i),
+        drawDistance: 0,
+        stickyHeaderIndicesArr: headers,
+        stickyHeaderIndicesSet: new Set(headers),
+    });
+    ctx.values.set("numContainers", 6);
+    const { containerItemKeys } = ctx.state;
+    const visit = (section: number) => {
+        jump(section * 1000 + 100);
+        expect(ctx.values.get("activeStickyIndex")).toBe(section * 10);
+        expect(containerItemKeys.has(String(section * 10))).toBe(true);
+        expect(containerItemKeys.has(String(section * 10 + 1))).toBe(true);
+    };
+    for (let i = 0; i < 50; i++) {
+        visit(i);
+        jump(i * 1000 + 700);
+    }
+    const forward = ctx.values.get("numContainers");
+    for (let i = 49; i >= 0; i--) visit(i);
+    expect(forward).toBeLessThan(16);
+    expect(containerItemKeys.size).toBeLessThan(12);
+    expect(ctx.values.get("numContainers")).toBeLessThan(16);
+});
+
+it("reuses the header slot when replacing all keys at the same indices", () => {
+    const headers = [0, 10];
+    const data = Array.from({ length: 20 }, (_, i) => i);
+    setup({ data, drawDistance: 0, stickyHeaderIndicesArr: headers, stickyHeaderIndicesSet: new Set(headers) });
+    calculateItemsInView(ctx);
+    const slot = ctx.state.containerItemKeys.get("0")!;
+    const next = data.map((id) => id + 20);
+    ctx.state.previousData = data;
+    ctx.state.props.data = next;
+    ctx.state.dataChangeEpoch++;
+    ctx.state.didDataChange = true;
+    checkResetContainers(ctx, next);
+    expect(ctx.state.containerItemKeys.get("20")).toBe(slot);
+    expect(ctx.values.get(`containerItemData${slot}`)).toBe(20);
+    expect(ctx.state.containerItemKeys.has("0")).toBe(false);
+});
+
+it("skips retained rows when a header is released and an offscreen pin stays mounted", () => {
+    const headers = [0, 10, 20, 30];
+    const getItem = mock((index: number) => index);
+    const { store } = setup({
+        alwaysRenderIndicesSet: new Set([150]),
+        dataSource: { ...source(200), getItem },
+        drawDistance: 0,
+        stickyHeaderIndicesArr: headers,
+        stickyHeaderIndicesSet: new Set(headers),
+    });
+    jump(500);
+    jump(1100);
+    const pin = ctx.state.containerItemKeys.get("150")!;
+    getItem.mockClear();
+    jump(2100);
+    expect(ctx.state.containerItemKeys.has("0")).toBe(false);
+    expect(ctx.state.containerItemKeys.get("150")).toBe(pin);
+    expect(ctx.values.get(`containerPosition${pin}`)).toBe(15000);
+    expect(getItem).not.toHaveBeenCalledWith(150);
+
+    store.setMeasuredSize(11, 140);
+    syncLayoutStoreState(ctx);
+    jump(2300);
+    expect(ctx.values.get(`containerPosition${pin}`)).toBe(15040);
+});
+
 it("deduplicates overlapping pins and releases a row when its last pin goes away", () => {
     const headers = [10, 20, 25, 50];
     setup({
@@ -1511,7 +1581,8 @@ it("deduplicates overlapping pins and releases a row when its last pin goes away
     jump(2200);
     const { containerItemKeys, stickyContainerPool } = ctx.state;
     const slot = containerItemKeys.get("12")!;
-    expect(stickyContainerPool.has(slot)).toBe(true);
+    expect(slot).toBeDefined();
+    expect(stickyContainerPool.has(slot)).toBe(false);
     const keys = Array.from({ length: ctx.values.get("numContainers")! }, (_, i) =>
         ctx.values.get(`containerItemKey${i}`),
     ).filter((k) => k !== undefined);
@@ -1525,7 +1596,7 @@ it("deduplicates overlapping pins and releases a row when its last pin goes away
     expect(containerItemKeys.get("12")).toBe(slot);
     ctx.state.scrollTargetPinnedRange = undefined;
     jump(7800);
-    expect(stickyContainerPool.has(slot)).toBe(false);
+    expect(containerItemKeys.has("12")).toBe(false);
 });
 
 it("reuses a released pin in the same pass, including the numeric key zero", () => {
