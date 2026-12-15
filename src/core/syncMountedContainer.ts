@@ -1,6 +1,7 @@
 import { POSITION_OUT_OF_VIEW } from "@/constants";
 import { getDataComparison } from "@/core/checkStructuralDataChange";
 import { updateContainerItemMetadata } from "@/core/containerItemMetadata";
+import { getDataItem } from "@/core/IndexedData";
 import type { LayoutStore } from "@/core/LayoutStore";
 import * as slotSignal from "@/state/slotSignals";
 import { type DeferredListeners, peek$, type StateContext, set$ } from "@/state/state";
@@ -32,7 +33,7 @@ export function syncMountedContainer(
     // may return a different object on a second read, even in the same pass.
     const assigned = options?.assigned ? state.containerSlots[containerIndex]?.item : undefined;
     const indexedData = state.indexedData;
-    const item = assigned ? assigned.itemData : indexedData.getItem(itemIndex);
+    const item = assigned ? assigned.itemData : getDataItem(state, itemIndex, containerIndex);
     if (item === undefined && indexedData.array) {
         return { didChangePosition: false, didRefreshData: false };
     }

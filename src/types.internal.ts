@@ -166,9 +166,8 @@ export interface ContainerItemMetadata {
     dataSource?: LegendListDataSource<any>;
     data: readonly any[];
     dataChangeEpoch: number;
-    didResolveFixedItemSize?: boolean;
     fixedItemSize?: number;
-    getFixedItemSize: LegendListPropsInternal["getFixedItemSize"];
+    getFixedItemSize?: LegendListPropsInternal["getFixedItemSize"];
     getItemType: LegendListPropsInternal["getItemType"];
     itemData: any;
     itemIndex: number;

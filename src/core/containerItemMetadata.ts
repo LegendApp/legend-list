@@ -17,7 +17,6 @@ export function createContainerItemMetadata(
         data: state.props.data,
         dataChangeEpoch: state.dataChangeEpoch,
         dataSource: state.props.dataSource,
-        getFixedItemSize: state.props.getFixedItemSize,
         getItemType: state.props.getItemType,
         itemData,
         itemIndex,
@@ -30,7 +29,6 @@ export function updateContainerItemMetadata(
     containerId: number,
     itemIndex: number,
     itemData: any,
-    itemType?: string,
 ) {
     const { getItemType } = state.props;
     const slot = getContainerSlot(state, containerId);
@@ -44,11 +42,9 @@ export function updateContainerItemMetadata(
         return previousMetadata;
     }
 
-    const resolvedItemType =
-        itemType ?? (itemData !== undefined && getItemType ? (getItemType(itemData, itemIndex) ?? "") : undefined);
-    const metadata = createContainerItemMetadata(state, itemIndex, itemData, resolvedItemType);
-    slot.item = metadata;
-    return metadata;
+    const itemType = itemData !== undefined && getItemType ? (getItemType(itemData, itemIndex) ?? "") : undefined;
+    slot.item = createContainerItemMetadata(state, itemIndex, itemData, itemType);
+    return slot.item;
 }
 
 export function resolveContainerItemMetadata(
@@ -60,17 +56,12 @@ export function resolveContainerItemMetadata(
     const { getFixedItemSize } = state.props;
     const metadata = updateContainerItemMetadata(state, containerId, itemIndex, itemData);
 
+    // Cache the callback even when it intentionally returns undefined.
     if (metadata.getFixedItemSize !== getFixedItemSize) {
-        metadata.didResolveFixedItemSize = false;
-        metadata.fixedItemSize = undefined;
+        metadata.fixedItemSize =
+            itemData === undefined ? undefined : getFixedItemSize?.(itemData, itemIndex, metadata.itemType ?? "");
         metadata.getFixedItemSize = getFixedItemSize;
     }
-    if (itemData !== undefined && getFixedItemSize && !metadata.didResolveFixedItemSize) {
-        // The flag also caches an intentional undefined result for dynamic items.
-        metadata.fixedItemSize = getFixedItemSize(itemData, itemIndex, metadata.itemType ?? "");
-        metadata.didResolveFixedItemSize = true;
-    }
-
     return metadata;
 }
 
@@ -112,7 +103,7 @@ export function invalidateFixedItemSizes(state: InternalState) {
     for (const slot of state.containerSlots) {
         const metadata = slot?.item;
         if (!metadata) continue;
-        metadata.didResolveFixedItemSize = false;
+        metadata.getFixedItemSize = undefined;
         metadata.fixedItemSize = undefined;
     }
 }

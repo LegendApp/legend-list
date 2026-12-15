@@ -60,6 +60,25 @@ describe("measureContainersInLayoutEffect", () => {
         Platform.OS = previousPlatform;
     });
 
+    it("measures the assigned source object even if a new read would return a distinct object", () => {
+        const item = { id: "item_0" };
+        let reads = 0;
+        ctx.state.props.dataSource = {
+            getItem: () => ({ ...item, read: ++reads }),
+            getKey: () => item.id,
+            getLength: () => 1,
+            getRevision: () => 0,
+            subscribe: () => () => {},
+        };
+        ctx.state.props.getFixedItemSize = (value) => (value === item ? 100 : 200);
+        const slot = getContainerSlot(ctx.state, 0);
+        slot.item = createContainerItemMetadata(ctx.state, 0, item);
+        measureContainersInLayoutEffect(ctx, new Set([0]));
+        expect(slot.item.itemData).toBe(item);
+        expect(slot.item.fixedItemSize).toBe(100);
+        expect(reads).toBe(0);
+    });
+
     it("skips already-known fixed source items without native measurement", () => {
         const item = { id: "item_0" };
         ctx.state.props.data = [];
@@ -376,7 +395,7 @@ describe("measureContainersInLayoutEffect", () => {
         expect(itemTypeCalls).toBe(2);
         expect(fixedSizeCalls).toBe(3);
         expect(measureCalls).toBe(1);
-        expect(ctx.state.containerSlots[0]?.item?.didResolveFixedItemSize).toBe(false);
+        expect(ctx.state.containerSlots[0]?.item?.getFixedItemSize).toBeUndefined();
         expect(ctx.state.containerSlots[0]?.item?.fixedItemSize).toBeUndefined();
     });
 

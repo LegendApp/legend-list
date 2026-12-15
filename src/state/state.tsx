@@ -84,6 +84,7 @@ export type ListenerTypeValueMap = {
 };
 
 export interface ViewabilityState {
+    dataChangeEpoch?: number;
     byContainer: (ViewToken | undefined)[];
     end: number;
     endBuffered: number;

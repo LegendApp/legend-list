@@ -666,6 +666,39 @@ describe("LegendList props behavior", () => {
         }
     });
 
+    it("shares the mounted source payload with both viewability reports", async () => {
+        const source = {
+            getItem: (index: number) => ({ index }),
+            getKey: (index: number) => `k${index}`,
+            getLength: () => 100,
+            getRevision: () => 0,
+            subscribe: () => () => {},
+        };
+        const { LegendList } = await import("../../src/components/LegendList?view-source-item");
+        const rendered = render(
+            <LegendList
+                dataSource={source}
+                estimatedItemSize={40}
+                onViewableItemsChanged={() => {}}
+                recycleItems
+                renderItem={() => null}
+            />,
+        );
+        const ctx = await getContextFromRender();
+        try {
+            await act(async () => lastListProps.onLayout(layoutEvent));
+            await flushAsync();
+            const id = ctx.state.containerItemKeys.get("k1")!;
+            const assigned = ctx.state.containerSlots[id]!.item!.itemData;
+            const visible = ctx.mapViewabilityConfigStates.get("")!.viewableItems.find((t) => t.key === "k1");
+            expect(assigned).toEqual({ index: 1 });
+            expect(visible?.item).toBe(assigned);
+            expect(ctx.mapViewabilityAmountValues.get(id)?.item).toBe(assigned);
+        } finally {
+            rendered.unmount();
+        }
+    });
+
     it("publishes content-only edits to the affected rows without recommitting the list", async () => {
         const source = new MutationDataSource({
             generatedItemFactory: (index) => ({ title: String(index) }),

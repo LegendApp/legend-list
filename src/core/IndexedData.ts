@@ -71,8 +71,20 @@ export function resolveIndexedData<ItemT>(
         : new ArrayDataAdapter(data, keyExtractor);
 }
 
-export function getDataItem(state: InternalState, index: number) {
-    return state.indexedData.getItem(index);
+export function getDataItem(state: InternalState, index: number, containerId?: number) {
+    const data = state.indexedData;
+    // Sources can return a distinct object per read. Notifications publish
+    // changes to the slot before the next layout and revoke it on reset.
+    if (containerId !== undefined && data.source) {
+        const item = state.containerSlots[containerId]?.item;
+        if (
+            item?.dataSource === data.source &&
+            item.itemIndex === index &&
+            (item.dataChangeEpoch === state.dataChangeEpoch || state.dataSourceChange?.batches)
+        )
+            return item.itemData;
+    }
+    return data.getItem(index);
 }
 
 export function getDataKey(state: InternalState, index: number) {

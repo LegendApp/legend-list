@@ -11,6 +11,30 @@ import { createMockContext } from "../__mocks__/createMockContext";
 import { clearLayoutValues, getLayoutValue, setLayoutValue } from "../helpers/layoutStore";
 
 describe("syncMountedContainer", () => {
+    it("keeps the assigned source object during geometry sync and replaces it for a new epoch", () => {
+        const item = { id: "a" };
+        let reads = 0;
+        const dataSource = {
+            getItem: () => ({ ...item, read: ++reads }),
+            getKey: () => item.id,
+            getLength: () => 1,
+            getRevision: () => 1,
+            subscribe: () => () => {},
+        };
+        const ctx = createMockContext(
+            { containerItemData0: item, containerItemKey0: item.id },
+            { props: { dataSource } },
+        );
+        getContainerSlot(ctx.state, 0).item = createContainerItemMetadata(ctx.state, 0, item);
+        expect(syncMountedContainer(ctx, 0, 0, { updateLayout: false }).didRefreshData).toBe(false);
+        expect(peek$(ctx, "containerItemData0")).toBe(item);
+        expect(reads).toBe(0);
+
+        ctx.state.dataChangeEpoch++;
+        expect(syncMountedContainer(ctx, 0, 0, { updateLayout: false }).didRefreshData).toBe(true);
+        expect(peek$(ctx, "containerItemData0")).toEqual({ id: "a", read: 1 });
+    });
+
     it("refreshes a row mutated in place during a source reset", () => {
         const row = { id: "a", label: "initial" };
         const dataSource = {

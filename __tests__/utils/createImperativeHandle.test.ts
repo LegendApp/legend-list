@@ -425,13 +425,14 @@ describe("createImperativeHandle.scrollToEnd", () => {
             },
         );
         const metadata = createContainerItemMetadata(ctx.state, 0, item, "row");
-        metadata.didResolveFixedItemSize = true;
+        metadata.getFixedItemSize = getFixedItemSize;
         metadata.fixedItemSize = 40;
         getContainerSlot(ctx.state, 0).item = metadata;
 
         createImperativeHandle(ctx).clearCaches();
 
         expect(ctx.state.containerSlots[0]?.item?.itemType).toBe("row");
+        expect(ctx.state.containerSlots[0]?.item?.getFixedItemSize).toBeUndefined();
         expect(ctx.state.containerSlots[0]?.item?.fixedItemSize).toBeUndefined();
     });
 
