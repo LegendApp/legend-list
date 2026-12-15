@@ -1,6 +1,7 @@
 import { getContainerSlot, updateContainerItemMetadata } from "@/core/containerItemMetadata";
 import { transformMoveIndex } from "@/core/LayoutStore";
 import { getLayoutOffset } from "@/core/layoutAccessors";
+import { clearViewabilityAmount, publishViewabilityToken } from "@/core/viewability";
 import { notifyPosition$, peek$, type StateContext, set$ } from "@/state/state";
 import type { DataSourceMutationBatch, DataSourceOperation, LegendListDataSource, ViewToken } from "@/types.base";
 
@@ -206,17 +207,13 @@ function updateViewabilityState(
             if (index === undefined) {
                 const removedToken = { ...token, isViewable: false };
                 changed.push(removedToken);
-                const callbackKey = token.containerId + configId;
-                ctx.mapViewabilityValues.set(callbackKey, removedToken);
-                ctx.mapViewabilityCallbacks.get(callbackKey)?.(removedToken);
+                publishViewabilityToken(ctx, configId, removedToken);
             } else {
                 const item = source.getItem(index);
                 const nextToken = { ...token, index, item };
                 viewableItems.push(nextToken);
                 if (index !== token.index || item !== token.item) {
-                    const callbackKey = token.containerId + configId;
-                    ctx.mapViewabilityValues.set(callbackKey, nextToken);
-                    ctx.mapViewabilityCallbacks.get(callbackKey)?.(nextToken);
+                    publishViewabilityToken(ctx, configId, nextToken);
                 }
             }
         }
@@ -244,9 +241,7 @@ function updateViewabilityState(
     for (const [containerId, token] of ctx.mapViewabilityAmountValues) {
         const index = nextIndexByKey.get(token.key);
         if (index === undefined) {
-            const removedToken = { ...token, isViewable: false, sizeVisible: -1 };
-            ctx.mapViewabilityAmountValues.set(containerId, removedToken);
-            ctx.mapViewabilityAmountCallbacks.get(containerId)?.(removedToken);
+            clearViewabilityAmount(ctx, token);
         } else if (index !== token.index || source.getItem(index) !== token.item) {
             ctx.mapViewabilityAmountValues.delete(containerId);
         }
@@ -354,7 +349,6 @@ export function applyDataSourceMutationBatches(
         state.sizesKnown.delete(key);
         state.containerItemKeys.delete(key);
         state.userScrollAnchorReset?.keys.delete(key);
-        state.layoutStoreRuntime?.positionListenerOffsets?.delete(key);
         notifyPosition$(ctx, key, undefined);
     }
     for (const key of invalidatedKeys) {

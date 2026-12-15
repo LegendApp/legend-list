@@ -1558,8 +1558,6 @@ describe("calculateItemsInView", () => {
             mockCtx.mapViewabilityConfigStates.set("default", {
                 end: 4,
                 endBuffered: 5,
-                previousEnd: 4,
-                previousStart: 2,
                 start: 2,
                 startBuffered: 0,
                 viewableItems: [2, 3, 4].map((index) => ({

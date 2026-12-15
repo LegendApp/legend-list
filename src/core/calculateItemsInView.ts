@@ -306,11 +306,7 @@ export function calculateItemsInView(
             indexByKey,
             props: { alwaysRenderIndicesSet },
             scrollLength,
-            viewabilityConfigCallbackPairs: configuredViewabilityConfigCallbackPairs,
         } = state;
-        const viewabilityConfigCallbackPairs = hasViewabilityConsumers(ctx, configuredViewabilityConfigCallbackPairs)
-            ? configuredViewabilityConfigCallbackPairs
-            : undefined;
         const indexedData = getIndexedData(state);
         const legacyData = indexedData.getLegacyData();
         const stickyHeaderIndicesArr = state.props.stickyHeaderIndicesArr || [];
@@ -434,16 +430,16 @@ export function calculateItemsInView(
             }
 
             // Even an empty viewport must end any pending minimum-view-time credit.
-            if (viewabilityConfigCallbackPairs) {
+            const pairs = state.viewabilityConfigCallbackPairs;
+            if (pairs && hasViewabilityConsumers(ctx)) {
                 updateViewableItems(
                     ctx,
-                    viewabilityConfigCallbackPairs,
+                    pairs,
                     scrollLength,
                     visible.startNoBuffer ?? -1,
                     visible.endNoBuffer ?? -1,
                     startBuffered ?? -1,
                     endBuffered ?? -1,
-                    layout,
                 );
             }
         };

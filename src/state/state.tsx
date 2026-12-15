@@ -145,6 +145,20 @@ export type ListenerTypeValueMap = {
     [K in ListenerType as K extends `containerSticky${number}` ? K : never]: boolean;
 };
 
+export interface ViewabilityState {
+    end: number;
+    endBuffered: number;
+    start: number;
+    startBuffered: number;
+    viewableItems: ViewToken[];
+    minimumViewTime?: {
+        dataSource: object | undefined;
+        dataKey: InternalState["props"]["dataKey"];
+        since: Map<string, number>;
+        deadline?: number;
+    };
+}
+
 export interface StateContext {
     animatedScrollY: AnimatedValue;
     columnWrapperStyle: ColumnWrapperStyle | undefined;
@@ -155,24 +169,7 @@ export interface StateContext {
     mapViewabilityValues: Map<string, ViewToken>;
     mapViewabilityAmountCallbacks: Map<number, ViewabilityAmountCallback>;
     mapViewabilityAmountValues: Map<number, ViewAmountToken>;
-    mapViewabilityConfigStates: Map<
-        string,
-        {
-            end: number;
-            endBuffered: number;
-            previousStart: number;
-            previousEnd: number;
-            start: number;
-            startBuffered: number;
-            viewableItems: ViewToken[];
-            minimumViewTime?: {
-                dataSource: object | undefined;
-                dataKey: InternalState["props"]["dataKey"];
-                since: Map<string, number>;
-                deadline?: number;
-            };
-        }
-    >;
+    mapViewabilityConfigStates: Map<string, ViewabilityState>;
     pendingContainerIds: Set<number> | null | undefined;
     // Rows skipped by a layout pass while the list was hidden; see measureRowsSkippedWhileHidden.
     hiddenRowContainerIds?: Set<number>;
@@ -361,34 +358,38 @@ export function set$<T extends ListenerType>(
     }
 }
 
-export function listenPosition$<T extends ListenerType>(
-    ctx: StateContext,
-    key: string,
-    cb: (value: ListenerTypeValueMap[T]) => void,
-) {
+export function listenPosition$(ctx: StateContext, key: string, cb: (value: number) => void) {
     const { positionListeners } = ctx;
-    let setListeners = positionListeners.get(key);
-    if (!setListeners) {
-        setListeners = new Set();
-        positionListeners.set(key, setListeners);
+    let listeners = positionListeners.get(key);
+    if (!listeners) {
+        listeners = new Set();
+        positionListeners.set(key, listeners);
     }
-    setListeners!.add(cb);
+    listeners.add(cb);
 
-    return () => setListeners!.delete(cb);
+    return () => {
+        if (listeners.delete(cb) && !listeners.size) {
+            positionListeners.delete(key);
+            ctx.state.layoutStoreRuntime?.positionListenerOffsets?.delete(key);
+        }
+    };
 }
 
-export function notifyPosition$<T extends ListenerType>(
-    ctx: StateContext,
-    key: string,
-    value: ListenerTypeValueMap[T] | undefined,
-) {
-    const { positionListeners } = ctx;
-    const setListeners = positionListeners.get(key);
-    if (setListeners) {
-        for (const listener of setListeners) {
-            listener(value);
+export function notifyPosition$(ctx: StateContext, key: string, offset: number | undefined) {
+    const listeners = ctx.positionListeners.get(key);
+    if (!listeners) return;
+    const runtime = ctx.state.layoutStoreRuntime;
+    if (runtime) {
+        if (offset === undefined) {
+            runtime.positionListenerOffsets?.delete(key);
+        } else {
+            runtime.positionListenerOffsets ??= new Map();
+            const offsets = runtime.positionListenerOffsets;
+            if (offsets.get(key) === offset) return;
+            offsets.set(key, offset);
         }
     }
+    for (const listener of listeners) listener(offset);
 }
 
 export function useArr$<T extends NonEmptySignalNames>(signalNames: T): { [K in keyof T]: ListenerTypeValueMap[T[K]] };

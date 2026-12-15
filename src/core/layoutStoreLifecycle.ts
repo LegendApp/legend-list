@@ -47,26 +47,19 @@ export function resetLayoutIdentities(state: InternalState) {
 
 export function materializeLayoutStoreRange(ctx: StateContext, startIndex: number, endIndex: number) {
     const state = ctx.state;
-    const runtime = ctx.state.layoutStoreRuntime;
-    const store = runtime?.store;
-    let range: { end: number; start: number } | undefined;
+    const store = getActiveLayoutStore(ctx);
+    if (!store) return;
+    const start = Math.max(0, Math.trunc(startIndex));
+    const end = Math.min(store.length - 1, Math.trunc(endIndex));
+    if (!(start <= end)) return;
 
-    if (store) {
-        const start = Math.max(0, Math.trunc(startIndex));
-        const end = Math.min(store.length - 1, Math.trunc(endIndex));
-        if (start <= end) {
-            range = { end, start };
-            store.forEachLayout(start, end, (index, offset) => {
-                const id = state.idCache[index] ?? getId(state, index);
-                if (ctx.positionListeners.has(id)) {
-                    notifyLayoutStorePosition(ctx, runtime, id, offset);
-                }
-                state.indexByKey.set(id, index);
-            });
-        }
+    // Materializing identities only needs geometry for subscribed rows.
+    for (let index = start; index <= end; index++) {
+        const id = state.idCache[index] ?? getId(state, index);
+        state.indexByKey.set(id, index);
+        if (ctx.positionListeners.has(id)) notifyPosition$(ctx, id, store.getOffset(index));
     }
-
-    return range;
+    return { end, start };
 }
 
 function getMaterializeRange(state: InternalState, fallbackStart: number, fallbackEnd: number) {
@@ -416,44 +409,17 @@ export function rebuildLayoutStoreExact(ctx: StateContext) {
 }
 
 export function syncLayoutStoreState(ctx: StateContext, notifyTotalSize = true) {
-    const runtime = ctx.state.layoutStoreRuntime;
-    let didSync = false;
-    if (runtime) {
-        const store = runtime.store;
-        addTotalSize(ctx, null, store.getTotalSize(), notifyTotalSize);
-        if (ctx.state.props.snapToIndices) {
-            updateSnapToOffsets(ctx);
-        }
-        syncLayoutStorePositionListeners(ctx, runtime);
-        didSync = true;
-    }
-    return didSync;
-}
-
-function syncLayoutStorePositionListeners(ctx: StateContext, runtime: LayoutStoreRuntime) {
-    const state = ctx.state;
-    const store = runtime.store;
-
-    if (ctx.positionListeners.size > 0) {
-        for (const [key] of ctx.positionListeners) {
-            const index = state.indexByKey.get(key);
-            if (store.hasIndex(index)) {
-                notifyLayoutStorePosition(ctx, runtime, key, store.getOffset(index));
-            }
+    const store = getActiveLayoutStore(ctx);
+    if (!store) return false;
+    addTotalSize(ctx, null, store.getTotalSize(), notifyTotalSize);
+    if (ctx.state.props.snapToIndices) updateSnapToOffsets(ctx);
+    if (ctx.positionListeners.size) {
+        for (const key of ctx.positionListeners.keys()) {
+            const index = ctx.state.indexByKey.get(key);
+            if (store.hasIndex(index)) notifyPosition$(ctx, key, store.getOffset(index));
         }
     }
-}
-
-function notifyLayoutStorePosition(ctx: StateContext, runtime: LayoutStoreRuntime, key: string, offset: number) {
-    let offsets = runtime.positionListenerOffsets;
-    if (!offsets) {
-        offsets = new Map();
-        runtime.positionListenerOffsets = offsets;
-    }
-    if (offsets.get(key) !== offset) {
-        offsets.set(key, offset);
-        notifyPosition$(ctx, key, offset);
-    }
+    return true;
 }
 
 function getLayoutStoreSeed(ctx: StateContext, previousIdCache?: string[]): LayoutStoreSeed {
