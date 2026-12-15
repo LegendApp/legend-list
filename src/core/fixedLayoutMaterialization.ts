@@ -80,7 +80,15 @@ export function materializeFixedLayoutStoreRange(ctx: StateContext, startIndex: 
     if (store && state.props.getFixedItemSize) {
         const start = Math.max(0, Math.trunc(startIndex));
         const end = Math.min(store.length - 1, Math.trunc(endIndex));
+        // Only keyed measurements survive edits. Unkeyed hints still need to be
+        // resolved when a sparse seek brings them into the mounted window.
+        let unresolved = -1;
         for (let index = start; index <= end; index++) {
+            const key = state.idCache[index];
+            if (key !== undefined && state.sizesKnown.has(key)) {
+                if (index > unresolved) unresolved = store.findFirstUnmeasuredIndex(index) ?? store.length;
+                if (index < unresolved) continue;
+            }
             didChange = materializeLayoutStoreItem(ctx, store, index) || didChange;
         }
     }
@@ -95,11 +103,14 @@ export function materializeFixedLayoutStorePrefix(ctx: StateContext, index: numb
     const store = ctx.state.layoutStoreRuntime?.store;
     let didChange = false;
     if (ctx.state.props.getFixedItemSize && store?.hasIndex(index)) {
-        let next = store.findFirstUnmeasuredIndex();
-        while (next !== undefined && next <= index) {
-            didChange = materializeFixedLayoutStoreRange(ctx, next, next) || didChange;
-            next = store.findFirstUnmeasuredIndex(next + 1);
+        for (
+            let next = store.findFirstUnmeasuredIndex();
+            next !== undefined && next <= index;
+            next = store.findFirstUnmeasuredIndex(next + 1)
+        ) {
+            didChange = materializeLayoutStoreItem(ctx, store, next) || didChange;
         }
+        if (didChange) ctx.state.containerSyncAdjust = undefined;
     }
     return didChange;
 }

@@ -321,6 +321,29 @@ describe("layout store lifecycle", () => {
         }
     });
 
+    it.each([1, 2])("only resolves holes when revisiting measured geometry in %i columns", (numColumns) => {
+        const ctx = createLayoutStoreContext(20);
+        ctx.state.props.numColumns = numColumns;
+        const fixed = mock(() => 40);
+        ctx.state.props.getFixedItemSize = fixed;
+        const store = syncLayoutStoreStructure(ctx)!;
+        materializeLayoutStoreRange(ctx, 0, 19);
+        materializeFixedLayoutStoreRange(ctx, 0, 19);
+        store.invalidateRange(8, 1);
+        if (store instanceof PrefixLayoutStore) store.setCachedSize(8, 30);
+        const write = spyOn(store, "setMeasuredSize");
+        try {
+            expect(materializeFixedLayoutStoreRange(ctx, 0, 19)).toBe(true);
+            expect(materializeFixedLayoutStoreRange(ctx, 0, 19)).toBe(false);
+            expect(write).toHaveBeenCalledTimes(1);
+            expect(write).toHaveBeenCalledWith(8, 40);
+            expect(fixed).toHaveBeenCalledTimes(20);
+            expect(store.getMeasuredCount()).toBe(20);
+        } finally {
+            write.mockRestore();
+        }
+    });
+
     it("refreshes sparse fixed sizes when the data changes", () => {
         const ctx = createLayoutStoreContext(3);
         ctx.state.props.data = [
