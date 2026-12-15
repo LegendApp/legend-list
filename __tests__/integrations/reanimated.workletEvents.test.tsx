@@ -9,7 +9,7 @@ import { IsNewArchitecture } from "../../src/constants-platform";
 import { useCombinedRef } from "../../src/hooks/useCombinedRef";
 import { useStableRenderComponent } from "../../src/hooks/useStableRenderComponent";
 import { peek$, useArr$, useStateContext } from "../../src/state/state";
-import { typedMemo } from "../../src/types.internal";
+import { typedForwardRef, typedMemo } from "../../src/types.internal";
 import { getComponent } from "../../src/utils/getComponent";
 import { registerReanimatedModuleMock } from "../__mocks__/reanimated";
 import TestRenderer, { act } from "../helpers/testRenderer";
@@ -52,6 +52,7 @@ const registerLegendListModuleMock = () =>
             IsNewArchitecture,
             POSITION_OUT_OF_VIEW,
             peek$,
+            typedForwardRef,
             typedMemo,
             useArr$,
             useCombinedRef,
