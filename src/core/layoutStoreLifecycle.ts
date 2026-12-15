@@ -1,7 +1,7 @@
 import { addTotalSize } from "@/core/addTotalSize";
 import { getDataItem, getDataLength, getIndexedData } from "@/core/IndexedData";
 import type { LayoutStoreSizeEntry } from "@/core/LayoutStore";
-import { type ActiveLayoutStore, LayoutStoreRuntime, type RowSpanCacheInput } from "@/core/LayoutStoreRuntime";
+import { LayoutStoreRuntime, type RowSpanCacheInput } from "@/core/LayoutStoreRuntime";
 import { PrefixLayoutStore } from "@/core/PrefixLayoutStore";
 import { RowLayoutStore } from "@/core/RowLayoutStore";
 import { getEndCorrection, getScrollCorrectionMode } from "@/core/scrollCorrection";
@@ -305,22 +305,22 @@ export function syncActiveRowLayoutStoreSpans(ctx: StateContext) {
     const runtime = ctx.state.layoutStoreRuntime;
     const store = runtime?.store;
     const { numColumns, overrideItemLayout } = state.props;
-    const dataLength = getDataLength(state);
-    let didSync = false;
 
     if (runtime && store instanceof RowLayoutStore && overrideItemLayout && numColumns > 1) {
+        const data = getIndexedData(state);
         const extraData = peek$(ctx, "extraData");
         const cacheInput = getRowSpanCacheInput(state, extraData);
         const cachedSpans = runtime.getCachedRowSpans(cacheInput);
         const spanInvalidationIndex = state.dataSourceSpanInvalidationIndex;
         if (!cachedSpans || spanInvalidationIndex !== undefined) {
+            const dataLength = data.getLength();
             const layoutConfig = { span: 1 };
             const spans = cachedSpans ?? new Array<number | undefined>(dataLength);
             const startIndex = cachedSpans ? Math.max(0, Math.min(spanInvalidationIndex ?? 0, dataLength)) : 0;
 
             for (let index = startIndex; index < dataLength; index++) {
                 layoutConfig.span = 1;
-                const item = getDataItem(state, index);
+                const item = data.getItem(index);
                 if (item !== undefined) {
                     overrideItemLayout(layoutConfig, item, index, numColumns, extraData);
                 }
@@ -330,22 +330,22 @@ export function syncActiveRowLayoutStoreSpans(ctx: StateContext) {
             store.resize(dataLength, spans, numColumns, spanInvalidationIndex);
             runtime.setCachedRowSpans(cacheInput, spans);
             state.dataSourceSpanInvalidationIndex = undefined;
-            didSync = true;
+            return true;
         }
     } else {
         runtime?.clearRowSpanCache();
     }
 
-    return didSync;
+    return false;
 }
 
 export function syncLayoutStoreStructure(ctx: StateContext) {
     const state = ctx.state;
     const estimatedSize = getLayoutStorePropEstimatedSize(ctx);
     const dataLength = getDataLength(state);
-    const nextStoreKind = getLayoutStoreKind(state);
+    const rows = state.props.numColumns > 1;
     let runtime = state.layoutStoreRuntime;
-    if (runtime && getLayoutStoreKindForStore(runtime.store) === nextStoreKind) {
+    if (runtime && runtime.store instanceof RowLayoutStore === rows) {
         if (runtime.store instanceof RowLayoutStore) {
             if (!state.dataSourceMutationApplied || state.didColumnsChange) {
                 runtime.store.resize(dataLength, getReusableRowSpans(ctx, runtime), state.props.numColumns);
@@ -357,14 +357,13 @@ export function syncLayoutStoreStructure(ctx: StateContext) {
             runtime.store.setEstimatedSize(estimatedSize);
         }
     } else {
-        const store =
-            nextStoreKind === "row"
-                ? new RowLayoutStore({
-                      estimatedSize,
-                      length: dataLength,
-                      numColumns: state.props.numColumns,
-                  })
-                : new PrefixLayoutStore(dataLength, estimatedSize);
+        const store = rows
+            ? new RowLayoutStore({
+                  estimatedSize,
+                  length: dataLength,
+                  numColumns: state.props.numColumns,
+              })
+            : new PrefixLayoutStore(dataLength, estimatedSize);
         runtime = new LayoutStoreRuntime(store, estimatedSize);
         state.layoutStoreRuntime = runtime;
         if (canSeedLayoutStore(state)) {
@@ -405,14 +404,6 @@ function getReusableRowSpans(ctx: StateContext, runtime: LayoutStoreRuntime) {
     }
 
     return spans;
-}
-
-function getLayoutStoreKind(state: InternalState) {
-    return state.props.numColumns > 1 ? "row" : "prefix";
-}
-
-function getLayoutStoreKindForStore(store: ActiveLayoutStore) {
-    return store instanceof RowLayoutStore ? "row" : "prefix";
 }
 
 export function rebuildLayoutStoreExact(ctx: StateContext) {

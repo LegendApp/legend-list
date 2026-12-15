@@ -18,6 +18,8 @@ export interface LayoutStore {
         callback: (index: number, offset: number, size: number) => void,
         maxOffset?: number,
     ): void;
+    getColumn?(index: number): number;
+    getSpan?(index: number): number;
     getOffset(index: number): number;
     getSize(index: number): number;
     getTotalSize(): number;

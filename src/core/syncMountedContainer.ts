@@ -3,16 +3,9 @@ import { getDataComparison } from "@/core/checkStructuralDataChange";
 import { updateContainerItemMetadata } from "@/core/containerItemMetadata";
 import { getIndexedData } from "@/core/IndexedData";
 import type { LayoutStore } from "@/core/LayoutStore";
-import {
-    getLayoutColumnForStore,
-    getLayoutOffsetForStore,
-    getLayoutSizeForStore,
-    getLayoutSpanForStore,
-} from "@/core/layoutAccessors";
 import { type DeferredListeners, peek$, type StateContext, set$ } from "@/state/state";
 import { getId } from "@/utils/getId";
-import { getItemSize } from "@/utils/getItemSize";
-import { toPhysicalHorizontalItemPosition } from "@/utils/rtl";
+import { isHorizontalRTL, toPhysicalHorizontalItemPosition } from "@/utils/rtl";
 
 export function syncMountedContainer(
     ctx: StateContext,
@@ -38,7 +31,7 @@ export function syncMountedContainer(
     if (item === undefined && indexedData.kind === "array") {
         return { didChangePosition: false, didRefreshData: false };
     }
-    const metadata = assigned ?? updateContainerItemMetadata(state, containerIndex, itemIndex, item);
+    if (!assigned) updateContainerItemMetadata(state, containerIndex, itemIndex, item);
     const itemKey = state.idCache[itemIndex] ?? getId(state, itemIndex);
 
     const deferred = options?.deferred;
@@ -47,34 +40,27 @@ export function syncMountedContainer(
     let didRefreshData = false;
 
     if (updateLayout) {
-        const layout = options?.layout ?? state.layoutStoreRuntime?.store;
-        const positionValue = getLayoutOffsetForStore(layout, itemIndex);
-        if (positionValue === undefined) {
+        const layout: LayoutStore | undefined = options?.layout ?? state.layoutStoreRuntime?.store;
+        if (!layout?.hasIndex(itemIndex)) {
             set$(ctx, `containerPosition${containerIndex}`, POSITION_OUT_OF_VIEW, deferred);
             return { didChangePosition: false, didRefreshData: false };
         }
 
-        const logicalPosition = (positionValue || 0) - (options?.scrollAdjustPending ?? 0);
-        const itemSize =
-            getLayoutSizeForStore(layout, itemIndex) ?? getItemSize(ctx, itemKey, itemIndex, item, undefined, metadata);
-        const position = toPhysicalHorizontalItemPosition(state, logicalPosition, itemSize, peek$(ctx, "totalSize"));
-        const column = getLayoutColumnForStore(layout, itemIndex) || 1;
-        const span = getLayoutSpanForStore(layout, itemIndex) || 1;
-
-        const prevPos = peek$(ctx, `containerPosition${containerIndex}`);
-        const prevColumn = peek$(ctx, `containerColumn${containerIndex}`);
-        const prevSpan = peek$(ctx, `containerSpan${containerIndex}`);
-
-        if (position > POSITION_OUT_OF_VIEW && position !== prevPos) {
+        const logicalPosition = layout.getOffset(itemIndex) - (options?.scrollAdjustPending ?? 0);
+        const position = isHorizontalRTL(state)
+            ? toPhysicalHorizontalItemPosition(
+                  state,
+                  logicalPosition,
+                  layout.getSize(itemIndex),
+                  peek$(ctx, "totalSize"),
+              )
+            : logicalPosition;
+        if (position > POSITION_OUT_OF_VIEW && position !== peek$(ctx, `containerPosition${containerIndex}`)) {
             set$(ctx, `containerPosition${containerIndex}`, position, deferred);
             didChangePosition = true;
         }
-        if (column >= 0 && column !== prevColumn) {
-            set$(ctx, `containerColumn${containerIndex}`, column, deferred);
-        }
-        if (span !== prevSpan) {
-            set$(ctx, `containerSpan${containerIndex}`, span, deferred);
-        }
+        set$(ctx, `containerColumn${containerIndex}`, layout.getColumn?.(itemIndex) ?? 1, deferred);
+        set$(ctx, `containerSpan${containerIndex}`, layout.getSpan?.(itemIndex) ?? 1, deferred);
     }
 
     if (assigned) return { didChangePosition, didRefreshData };
