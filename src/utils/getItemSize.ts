@@ -2,38 +2,20 @@ import { getDataItem } from "@/core/IndexedData";
 import { setLayoutStoreMeasuredSize } from "@/core/layoutStoreLifecycle";
 import { setSize } from "@/core/setSize";
 import type { StateContext } from "@/state/state";
-import { getFixedItemLayoutSize, type ResolvedItemSize } from "@/utils/layoutMeasurement";
+import { type ResolvedItemSize, resolveFixedItemLayoutSize } from "@/utils/layoutMeasurement";
 import { getId } from "./getId";
 
-function getKnownOrFixedSize(
-    ctx: StateContext,
-    key: string | undefined,
-    index: number,
-    data: any,
-    resolved?: ResolvedItemSize,
-) {
+export function getKnownOrFixedItemSize(ctx: StateContext, index: number, key?: string) {
     const state = ctx.state;
-    let size = key ? state.sizesKnown.get(key) : undefined;
-
-    if (size === undefined && key) {
-        const fixedLayoutSize = getFixedItemLayoutSize(ctx, index, data, resolved);
-        if (fixedLayoutSize !== undefined) {
-            size = fixedLayoutSize;
-            state.sizesKnown.set(key, size);
-            state.fixedItemSizeKeys ??= new Set();
-            state.fixedItemSizeKeys.add(key);
-        }
+    // A source keeps its keys until it reports an edit. Arrays can change their key extractor separately.
+    if (key === undefined && state.props.dataSource && !state.pendingDataSourceChange && !state.didDataChange) {
+        key = state.idCache[index];
     }
-
-    return size;
-}
-
-export function getKnownOrFixedItemSize(ctx: StateContext, index: number, key = getId(ctx.state, index)) {
-    const wasKnown = ctx.state.sizesKnown.has(key);
-    const size = getKnownOrFixedSize(ctx, key, index, getDataItem(ctx.state, index));
-    if (!wasKnown && size !== undefined) {
-        setLayoutStoreMeasuredSize(ctx, index, size);
-    }
+    key ??= getId(state, index);
+    const known = state.sizesKnown.get(key);
+    if (known !== undefined || !state.props.getFixedItemSize) return known;
+    const size = resolveFixedItemLayoutSize(ctx, index, getDataItem(state, index), key);
+    if (size !== undefined) setLayoutStoreMeasuredSize(ctx, index, size);
     return size;
 }
 
@@ -55,32 +37,25 @@ export function getItemSize(
     resolved?: ResolvedItemSize,
 ) {
     const state = ctx.state;
-    const sizeKnown = state.sizesKnown.get(key);
-    if (sizeKnown !== undefined) {
-        return sizeKnown;
-    }
+    const known = state.sizesKnown.get(key);
+    if (known !== undefined) return known;
 
-    const fixedSize = getKnownOrFixedSize(ctx, key, index, data, resolved);
-    if (fixedSize !== undefined) {
-        setSize(ctx, key, fixedSize, notifyTotalSize);
-        return fixedSize;
+    const fixed = resolveFixedItemLayoutSize(ctx, index, data, key, resolved);
+    if (fixed === undefined) {
+        const cached = state.sizes.get(key);
+        if (cached !== undefined) return cached;
     }
-
-    const renderedSize = state.sizes.get(key);
-    if (renderedSize !== undefined) {
-        return renderedSize;
-    }
-
-    const size = state.props.estimatedItemSize! + ctx.scrollAxisGap;
+    const size = fixed ?? state.props.estimatedItemSize! + ctx.scrollAxisGap;
     setSize(ctx, key, size, notifyTotalSize);
     return size;
 }
 
 export function getItemSizeAtIndex(ctx: StateContext, index: number | undefined) {
-    if (index === undefined || index < 0) {
-        return undefined;
-    }
-
-    const targetId = getId(ctx.state, index);
-    return getItemSize(ctx, targetId, index, getDataItem(ctx.state, index));
+    if (index === undefined || index < 0) return;
+    const { state } = ctx;
+    const key = getId(state, index);
+    return (
+        state.sizesKnown.get(key) ??
+        getItemSize(ctx, key, index, state.props.getFixedItemSize && getDataItem(state, index))
+    );
 }

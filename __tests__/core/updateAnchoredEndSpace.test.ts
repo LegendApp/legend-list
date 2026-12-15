@@ -560,6 +560,34 @@ describe("updateAnchoredEndSpace", () => {
         expect(peek$(mockCtx, "anchoredEndSpaceSize")).toBe(164);
     });
 
+    it("reuses source keys only until a change is pending", () => {
+        const keys = ["item_0", "item_1", "item_2"];
+        const getKey = mock((index: number) => keys[index]!);
+        mockState.props.anchoredEndSpace = { anchorIndex: 1 };
+        mockState.props.dataSource = {
+            getItem: () => undefined,
+            getKey,
+            getLength: () => keys.length,
+            getRevision: () => 0,
+            subscribe: () => () => {},
+        };
+        expect(maybeUpdateAnchoredEndSpace(mockCtx)).toBe(100);
+        getKey.mockClear();
+        mockState.props.anchoredEndSpace = { anchorIndex: 1, anchorOffset: 5 };
+        expect(maybeUpdateAnchoredEndSpace(mockCtx)).toBe(95);
+        expect(getKey.mock.calls).not.toContainEqual([2]);
+
+        keys[2] = "new";
+        mockState.sizesKnown.set("new", 20);
+        mockState.pendingDataSourceChange = { batches: null };
+        expect(maybeUpdateAnchoredEndSpace(mockCtx)).toBe(155);
+
+        mockState.pendingDataSourceChange = undefined;
+        mockState.didDataChange = true;
+        keys[2] = "item_2";
+        expect(maybeUpdateAnchoredEndSpace(mockCtx)).toBe(95);
+    });
+
     it("sizes the tail from current keys while the id cache still holds a removed row", () => {
         mockState.props.anchoredEndSpace = { anchorIndex: 1 };
         mockState.idCache[2] = "removed";

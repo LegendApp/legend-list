@@ -27,30 +27,17 @@ export function maybeUpdateAnchoredEndSpace(ctx: StateContext) {
 
         if (anchorIndex >= 0 && anchorIndex < dataLength && state.scrollLength > 0) {
             nextAnchorKey = getId(state, anchorIndex);
-            let contentBelowAnchor = 0;
-            let hasUnknownTailSize = false;
-
-            for (let index = anchorIndex; index < dataLength; index++) {
+            const anchorSize = getKnownOrFixedItemSize(ctx, anchorIndex, nextAnchorKey);
+            let contentBelowAnchor = Math.min(anchorSize ?? 0, Math.max(0, anchorMaxSize ?? Infinity));
+            isReady = anchorSize !== undefined;
+            for (let index = anchorIndex + 1; index < dataLength; index++) {
                 const size = getKnownOrFixedItemSize(ctx, index);
-                const effectiveSize =
-                    index === anchorIndex && anchorMaxSize !== undefined
-                        ? Math.min(size || 0, Math.max(0, anchorMaxSize))
-                        : size;
-
-                if (size === undefined) {
-                    hasUnknownTailSize = true;
-                }
-
-                if (effectiveSize !== null && effectiveSize !== undefined && effectiveSize > 0) {
-                    contentBelowAnchor += effectiveSize;
-                }
+                if (size === undefined) isReady = false;
+                else contentBelowAnchor += size;
             }
 
             contentBelowAnchor = Math.max(0, contentBelowAnchor - ctx.scrollAxisGap);
             contentBelowAnchor += (ctx.values.get("footerSize") || 0) + getStylePaddingEnd(state.props);
-            // Ready means we've processed this valid anchor and all tail items that affect
-            // anchored end-space math have authoritative sizes.
-            isReady = !hasUnknownTailSize;
             // Exclude the previous list-owned padding from the inset that consumes this viewport.
             const externalEndInset =
                 Platform.OS !== "web" && state.props.anchoredEndSpaceOwner === "list" && !isHorizontalRTL(state)
@@ -62,7 +49,7 @@ export function maybeUpdateAnchoredEndSpace(ctx: StateContext) {
             );
             // Unknown rows can only consume more of the viewport, so known rows provide an upper bound.
             // Shrink stale space to that bound, but do not grow it until every tail size is authoritative.
-            nextSize = hasUnknownTailSize ? Math.min(previousSize || 0, knownSizeBound) : knownSizeBound;
+            nextSize = isReady ? knownSizeBound : Math.min(previousSize || 0, knownSizeBound);
         } else if (anchorIndex >= 0) {
             isReady = false;
             canUpdateSize = false;

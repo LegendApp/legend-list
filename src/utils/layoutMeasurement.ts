@@ -31,12 +31,27 @@ export function getLayoutStorePropEstimatedSize(ctx: StateContext) {
 
 export type ResolvedItemSize = Pick<ContainerItemMetadata, "fixedItemSize" | "getFixedItemSize" | "itemType">;
 
-export function getFixedItemLayoutSize(ctx: StateContext, index: number, data: any, resolved?: ResolvedItemSize) {
+export function resolveFixedItemLayoutSize(
+    ctx: StateContext,
+    index: number,
+    data: any,
+    key?: string,
+    resolved?: ResolvedItemSize,
+) {
     const { getFixedItemSize, getItemType } = ctx.state.props;
     if (!getFixedItemSize || data === undefined) return;
     const size =
         resolved?.getFixedItemSize === getFixedItemSize
             ? resolved.fixedItemSize
             : getFixedItemSize(data, index, resolved?.itemType ?? getItemType?.(data, index) ?? "");
-    if (size !== undefined) return normalizeLayoutSize(normalizeLayoutSize(size) + ctx.scrollAxisGap);
+    if (size === undefined) return;
+    const layoutSize = normalizeLayoutSize(normalizeLayoutSize(size) + ctx.scrollAxisGap);
+    // Offscreen hints have no key and must not survive a data edit.
+    if (key !== undefined) {
+        const { state } = ctx;
+        state.sizesKnown.set(key, layoutSize);
+        state.fixedItemSizeKeys ??= new Set();
+        state.fixedItemSizeKeys.add(key);
+    }
+    return layoutSize;
 }
