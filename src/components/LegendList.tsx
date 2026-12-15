@@ -71,13 +71,7 @@ import type { LooseScrollView, LooseScrollViewProps, LooseView, ViewStyle } from
 import { useStickyScrollHandler } from "@/platform/useStickyScrollHandler";
 import { getContentSize } from "@/state/getContentSize";
 import { ContainerStyleContext, listen$, peek$, StateProvider, set$, useStateContext } from "@/state/state";
-import type {
-    DataSourceMutationBatch,
-    LegendListDataSource,
-    LegendListMetrics,
-    LegendListRef,
-    ViewabilityConfigCallbackPairs,
-} from "@/types.base";
+import type { DataSourceMutationBatch, LegendListDataSource, LegendListMetrics, LegendListRef } from "@/types.base";
 import type {
     AnchoredEndSpaceOwner,
     InternalState,
@@ -145,17 +139,6 @@ type LegendListInnerProps<T> = Omit<
     dataSource?: LegendListDataSource<T>;
     renderItem: (props: any) => React.ReactNode;
 };
-
-function areViewabilityConfigPairsEqual(
-    a: ViewabilityConfigCallbackPairs<any> | undefined,
-    b: ViewabilityConfigCallbackPairs<any> | undefined,
-) {
-    return (
-        a?.length === b?.length &&
-        (a === b ||
-            a?.every((pair, index) => areViewabilityConfigsEqual(pair.viewabilityConfig, b?.[index].viewabilityConfig)))
-    );
-}
 
 function shouldIgnoreTransientMacOSScrollMeasurement({
     horizontal,
@@ -500,7 +483,7 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
             startReachedSnapshot: undefined,
             stickyContainerPool: new Set(),
             totalSize: 0,
-            viewabilityConfigCallbackPairs: undefined as never,
+            viewabilityConfigCallbackPairs: undefined,
         };
 
         const internalState = ctx.state;
@@ -520,8 +503,6 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
     }
     const state = ctx.state;
     const [canRender, setCanRender] = React.useState(!IsNewArchitecture || !!state.hasEstimatedInitialLayout);
-    const previousViewabilityConfigRef = useRef(viewabilityConfig);
-    const previousViewabilityConfigPairsRef = useRef(viewabilityConfigCallbackPairs);
     const isFirstLocal = state.isFirst;
     const wrappedGetFixedItemSize = useWrapIfItem(getFixedItemSize);
     const wrappedGetItemType = useWrapIfItem(getItemType);
@@ -958,26 +939,23 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
     }, [ctx, !!onMetricsChange]);
 
     useEffect(() => {
-        const hadViewabilityConsumers = hasViewabilityConsumers(ctx);
-        const didViewabilityConfigChange =
-            !areViewabilityConfigsEqual(previousViewabilityConfigRef.current, viewabilityConfig) ||
-            !areViewabilityConfigPairsEqual(previousViewabilityConfigPairsRef.current, viewabilityConfigCallbackPairs);
-        previousViewabilityConfigRef.current = viewabilityConfig;
-        previousViewabilityConfigPairsRef.current = viewabilityConfigCallbackPairs;
-        const viewability = setupViewability(
+        const previous = state.viewabilityConfigCallbackPairs;
+        const wasActive = hasViewabilityConsumers(ctx);
+        const pairs = setupViewability(
             { onViewableItemsChanged, viewabilityConfig, viewabilityConfigCallbackPairs },
             ctx,
         );
-        state.viewabilityConfigCallbackPairs = viewability;
-        state.scrollForNextCalculateItemsInView = undefined;
-        const hasViewabilityConsumersNow = hasViewabilityConsumers(ctx, viewability);
-        if (!hadViewabilityConsumers && hasViewabilityConsumersNow) {
-            resetViewabilityTimers(ctx);
-        }
-        if (
-            (!hadViewabilityConsumers && hasViewabilityConsumersNow) ||
-            (didViewabilityConfigChange && (onFirstVisibleItemChanged || hasViewabilityConsumersNow))
-        ) {
+        state.viewabilityConfigCallbackPairs = pairs;
+        const active = hasViewabilityConsumers(ctx);
+        if (active && !wasActive) resetViewabilityTimers(ctx);
+        const changed =
+            previous &&
+            (previous.length !== pairs.length ||
+                pairs.some(
+                    (pair, index) =>
+                        !areViewabilityConfigsEqual(previous[index].viewabilityConfig, pair.viewabilityConfig),
+                ));
+        if ((active && (!previous || !wasActive)) || (changed && (active || onFirstVisibleItemChanged))) {
             requestViewabilityRecalculation(ctx);
         }
     }, [viewabilityConfig, viewabilityConfigCallbackPairs, onViewableItemsChanged]);
@@ -991,9 +969,11 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
     useImperativeHandle(forwardedRef, () => createImperativeHandle(ctx, scheduleImperativeScrollCommit), []);
 
     useEffect(() => {
-        // An idle list needs a new visibility deadline after Strict Mode effect replay.
-        if (hasViewabilityConsumers(ctx)) requestViewabilityRecalculation(ctx);
-    }, [ctx]);
+        return () => {
+            // Reconnect idle subscriptions after Strict Mode tears down pending timers.
+            state.viewabilityConfigCallbackPairs = undefined;
+        };
+    }, [state]);
 
     // Run pending scroll to end after props have settled.
     useLayoutEffect(() => {

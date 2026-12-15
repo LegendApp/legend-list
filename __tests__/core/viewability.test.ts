@@ -387,6 +387,39 @@ describe("viewability system", () => {
             expect(calls).toEqual([[0, 1], [1]]);
         });
 
+        it("publishes an exit exactly once when a row ends at the top edge", () => {
+            const amounts: ViewAmountToken[] = [];
+            mockCtx.mapViewabilityAmountCallbacks.set(0, (value) => amounts.push(value));
+            viewabilityPairs[0].viewabilityConfig = { id: "edge", viewAreaCoveragePercentThreshold: 0 };
+            updateMockViewableItems(mockState, mockCtx, viewabilityPairs, 200, 0, 1);
+            mockState.scroll = 100;
+            updateMockViewableItems(mockState, mockCtx, viewabilityPairs, 200, 1, 2);
+            mockState.scroll++;
+            updateMockViewableItems(mockState, mockCtx, viewabilityPairs, 200, 1, 2);
+
+            expect(onViewableItemsChangedCalls).toHaveLength(2);
+            expect(onViewableItemsChangedCalls[1].changed).toMatchObject([
+                { isViewable: false, key: "item-0" },
+                { isViewable: true, key: "item-2" },
+            ]);
+            expect(amounts.at(-1)).toMatchObject({ isViewable: false, key: "item-0" });
+        });
+
+        it("reuses prepared keys and reads missing keys once across multiple thresholds", () => {
+            const reads: number[] = [];
+            mockState.props.keyExtractor = (item: { id: number }) => {
+                reads.push(item.id);
+                return `item-${item.id}`;
+            };
+            const pairs = [...viewabilityPairs, { viewabilityConfig: { id: "second", startOffset: 60 } }];
+            updateMockViewableItems(mockState, mockCtx, pairs, 500, 0, 3);
+            expect(reads).toEqual([]);
+            mockState.idCache.length = 2;
+            updateMockViewableItems(mockState, mockCtx, pairs, 500, 0, 3);
+            expect(reads).toEqual([2, 3]);
+            expect(onViewableItemsChangedCalls).toHaveLength(1);
+        });
+
         it("should delay updates when minimumViewTime is set", async () => {
             const pairs: ViewabilityConfigCallbackPair[] = [
                 {

@@ -19,6 +19,7 @@ import {
 import { PrefixLayoutStore } from "../../src/core/PrefixLayoutStore";
 import { RowLayoutStore } from "../../src/core/RowLayoutStore";
 import { resetLayoutCachesForDataChange } from "../../src/core/resetLayoutCachesForDataChange";
+import { listenPosition$ } from "../../src/state/state";
 import { normalizeMaintainVisibleContentPosition } from "../../src/utils/normalizeMaintainVisibleContentPosition";
 import { createMockContext } from "../__mocks__/createMockContext";
 import { countLayoutValues } from "../helpers/layoutStore";
@@ -622,6 +623,25 @@ describe("layout store lifecycle", () => {
         expect(ctx.state.layoutStoreRuntime?.store.getSize(1)).toBe(100);
         expect(ctx.state.sizes.get("item-1")).toBeUndefined();
         expect(countLayoutValues(ctx.state, "positions")).toBe(0);
+    });
+
+    it("releases the last position subscription and publishes the same offset to a new owner", () => {
+        const ctx = createLayoutStoreContext();
+        syncLayoutStoreStructure(ctx);
+        const calls: number[] = [];
+        const first = listenPosition$(ctx, "item-1", () => calls.push(1));
+        const second = listenPosition$(ctx, "item-1", () => calls.push(2));
+        materializeLayoutStoreRange(ctx, 0, 2);
+        first();
+        setLayoutStoreMeasuredSize(ctx, 0, 150);
+        second();
+        const third = listenPosition$(ctx, "item-1", () => calls.push(3));
+        second();
+        syncLayoutStoreState(ctx);
+        syncLayoutStoreState(ctx);
+        third();
+        expect(calls).toEqual([1, 2, 2, 3]);
+        expect(ctx.positionListeners.size).toBe(0);
     });
 
     it("notifies known listener keys after a prefix size change without materializing downstream positions", () => {

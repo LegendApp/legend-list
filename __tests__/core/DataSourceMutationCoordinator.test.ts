@@ -128,8 +128,6 @@ describe("DataSourceMutationCoordinator", () => {
         ctx.mapViewabilityConfigStates.set("default", {
             end: 2,
             endBuffered: 2,
-            previousEnd: 2,
-            previousStart: 2,
             start: 2,
             startBuffered: 2,
             viewableItems: [{ containerId: 1, index: 2, isViewable: true, item: { id: "c" }, key: "c" }],
@@ -442,8 +440,6 @@ describe("mutation boundaries and event reconciliation", () => {
         ctx.mapViewabilityConfigStates.set("rows", {
             end: 2,
             endBuffered: 2,
-            previousEnd: 2,
-            previousStart: 0,
             start: 0,
             startBuffered: 0,
             viewableItems: tokens,
@@ -505,8 +501,6 @@ describe("mutation boundaries and event reconciliation", () => {
         ctx.mapViewabilityConfigStates.set("rows", {
             end: 1,
             endBuffered: 1,
-            previousEnd: 1,
-            previousStart: 0,
             start: 0,
             startBuffered: 0,
             viewableItems: [],
