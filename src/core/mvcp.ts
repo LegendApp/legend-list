@@ -459,24 +459,17 @@ export function prepareMVCP(
                 );
                 const prevSize = scrollingTo.itemSize;
                 if (prevSize !== undefined && newSize !== prevSize) {
-                    if (scrollingTo.viewPositionFallback) {
+                    const fallback = scrollingTo.viewPositionFallback;
+                    if (fallback) {
                         const viewport = state.scrollLength - getContentInsetTop(ctx) - getContentInsetEnd(ctx);
-                        const previousSpace = viewport - Math.max(0, prevSize - ctx.scrollAxisGap);
-                        const nextSpace = viewport - Math.max(0, newSize - ctx.scrollAxisGap);
-                        positionDiff +=
+                        const alignment = (size: number) =>
                             getViewPositionOffset(
-                                nextSpace,
+                                viewport - Math.max(0, size - ctx.scrollAxisGap),
                                 scrollingToViewPosition,
-                                scrollingTo.viewPositionFallback,
-                            ) -
-                            getViewPositionOffset(
-                                previousSpace,
-                                scrollingToViewPosition,
-                                scrollingTo.viewPositionFallback,
+                                fallback,
                             );
-                    } else {
-                        positionDiff += (newSize - prevSize) * scrollingToViewPosition;
-                    }
+                        positionDiff += alignment(newSize) - alignment(prevSize);
+                    } else positionDiff += (newSize - prevSize) * scrollingToViewPosition;
                     scrollingTo.itemSize = newSize;
                 }
             }

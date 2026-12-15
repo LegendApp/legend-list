@@ -1,5 +1,5 @@
 import { addTotalSize } from "@/core/addTotalSize";
-import { detachScrollRequest, releaseScrollTarget, syncScrollActive } from "@/core/cancelImperativeScroll";
+import { detachScrollRequest, replaceScrollTarget, syncScrollActive } from "@/core/cancelImperativeScroll";
 import { doMaintainScrollAtEnd } from "@/core/doMaintainScrollAtEnd";
 import { finishInitialScroll } from "@/core/finishInitialScroll";
 import { getDataLength } from "@/core/IndexedData";
@@ -20,7 +20,7 @@ export function finishScrollTo(ctx: StateContext) {
         // A deferred reveal must remain cancellable through its completion frame.
         const resolve = waitForCompletionFrame ? undefined : detachScrollRequest(state, request);
         state.scrollHistory.length = 0;
-        releaseScrollTarget(state);
+        replaceScrollTarget(state);
         syncScrollActive(ctx);
 
         if (state.pendingTotalSize !== undefined) {

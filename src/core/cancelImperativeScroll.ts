@@ -4,7 +4,9 @@ import { type StateContext, set$ } from "@/state/state";
 
 type InternalState = StateContext["state"];
 
-export function cancelScrollCompletionChecks(state: InternalState) {
+// Each issued target owns its completion callbacks. A replacement may still
+// be waiting for layout, so the request promise has a separate lifetime.
+export function replaceScrollTarget(state: InternalState, next?: InternalState["scrollingTo"]) {
     const { scheduledWork, scrollingTo } = state;
     scheduledWork.cancel("checkFinishedScrollFrame");
     scheduledWork.cancel("checkFinishedScrollRetryFrame");
@@ -38,6 +40,10 @@ export function cancelScrollCompletionChecks(state: InternalState) {
             }
         }
     }
+    if (next) {
+        if (IsNative) next.sourceViewport = scrollingTo?.sourceViewport;
+    } else state.scrollTargetPinnedRange = undefined;
+    state.scrollingTo = next;
 }
 
 export function syncScrollActive(ctx: StateContext) {
@@ -49,13 +55,6 @@ export function syncScrollActive(ctx: StateContext) {
     );
 }
 
-// A replacement can wait for layout while the last issued target is still landing.
-export function releaseScrollTarget(state: InternalState) {
-    cancelScrollCompletionChecks(state);
-    state.scrollingTo = undefined;
-    state.scrollTargetPinnedRange = undefined;
-}
-
 export function detachScrollRequest(state: InternalState, request: InternalState["scrollRequest"]) {
     if (!request || state.scrollRequest !== request) return;
     if (request.waiting) state.scheduledWork.cancel("imperativeScrollReady");
@@ -64,7 +63,7 @@ export function detachScrollRequest(state: InternalState, request: InternalState
 }
 
 export function cancelImperativeScroll(state: InternalState) {
-    releaseScrollTarget(state);
+    replaceScrollTarget(state);
     state.pendingStartEdgeSeek = undefined;
     // Teardown settles the promise without a layout pass or a native write.
     detachScrollRequest(state, state.scrollRequest)?.();
