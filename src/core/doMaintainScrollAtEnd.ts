@@ -1,9 +1,7 @@
 import { IsNative } from "@/constants-platform";
 import { clampScrollOffset, getEndTargetOffset, isAtTargetPixel } from "@/core/clampScrollOffset";
-import { getNativeScrollPoint, scheduleAndroidScroll } from "@/core/doScrollParams";
 import { isEndOfContentTarget } from "@/core/endOfContentTarget";
 import { finishMaintainScrollAtEnd } from "@/core/finishMaintainScrollAtEnd";
-import { getCurrentTargetOffset } from "@/core/getCurrentTargetOffset";
 import { getDataLength } from "@/core/IndexedData";
 import { hasNativeScrollToStart } from "@/core/nativeScrollToStart";
 import { getObservedScrollOffset } from "@/core/observedScroll";
@@ -13,36 +11,6 @@ import { Platform } from "@/platform/Platform";
 import { getContentSize } from "@/state/getContentSize";
 import { peek$, type StateContext, set$ } from "@/state/state";
 import { areKnownOrFixedItemSizesAvailable } from "@/utils/getItemSize";
-
-// Native clamps an instant scroll to the content it has mounted, and a clamped scroll that cannot
-// move emits no event. Reissue the current measured end when the mounted content size changes.
-export function reissueClampedNativeEndScroll(ctx: StateContext, size?: number) {
-    const state = ctx.state;
-    const target = state.scrollingTo;
-    if (Platform.OS === "android" && size !== undefined) {
-        state.androidContentSize = size;
-        if (scheduleAndroidScroll(ctx) || target?.sourceViewport?.awaitingCommit) return;
-    }
-    if (!target?.isScrollToEnd || target.animated) return;
-    const retry = (waitForScroll = false) => {
-        if (state.scrollingTo !== target || ctx.scrollRequestTracker?.isWaitingToRun()) return;
-        const targetOffset = getCurrentTargetOffset(ctx, target);
-        // Before the first event, state.scroll can already be the optimistic end.
-        // After an event, let native handle backward clamps on shrinking content.
-        const needsRetry =
-            state.lastNativeScroll === undefined
-                ? targetOffset > 1 || Math.abs(targetOffset - state.scroll) > 1
-                : targetOffset > state.lastNativeScroll + 1;
-        if (!needsRetry) return;
-        // An optimistic end may still be awaiting the same commit's native scroll event.
-        if (waitForScroll && state.scroll === targetOffset) {
-            state.scheduledWork.frame(retry, "platformScrollCompletion");
-            return;
-        }
-        state.refScroller.current?.scrollTo({ animated: false, ...getNativeScrollPoint(ctx, targetOffset) });
-    };
-    retry(true);
-}
 
 export function doMaintainScrollAtEnd(
     ctx: StateContext,

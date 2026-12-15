@@ -638,29 +638,36 @@ describe("native sticky headers copy the settled offset into the JS value", () =
         }
     });
 
-    it("still corrects an issued Android end when the mounted extent grows", async () => {
-        Platform.OS = "android";
-        const list = await mountStickyList({ manualEcho: true, sparse: true, uniform: true });
-        try {
-            let done!: Promise<void>;
-            act(() => {
-                done = list.ref.current!.scrollToEnd({ animated: false, viewOffset: 50 });
-            });
-            expect(list.writes).toEqual([19650]);
-            list.resizeScroll(19500, 19800);
-            act(() => {
-                setFooterSize(list.context(), 100);
-            });
-            list.reportSize(20100);
-            expect(list.writes).toEqual([19650, 19750]);
-            list.resizeScroll(19750, 20100);
-            await flushFrames();
-            await done;
-            expect(list.writes).toEqual([19650, 19750]);
-        } finally {
-            list.unmount();
-        }
-    });
+    it.each(["ios", "android"] as const)(
+        "retries an issued %s end once per mounted extent before receipt",
+        async (platform) => {
+            Platform.OS = platform;
+            const list = await mountStickyList({ manualEcho: true, sparse: true, uniform: true });
+            try {
+                let done!: Promise<void>;
+                act(() => {
+                    done = list.ref.current!.scrollToEnd({ animated: false, viewOffset: 50 });
+                });
+                expect(list.writes).toEqual([19650]);
+                list.resizeScroll(19500, 19800);
+                act(() => {
+                    setFooterSize(list.context(), 100);
+                });
+                list.reportSize(20000);
+                list.reportSize(20000);
+                expect(list.writes).toEqual([19650, 19750]);
+                list.reportSize(20100);
+                list.reportSize(20100);
+                expect(list.writes).toEqual([19650, 19750, 19750]);
+                list.resizeScroll(19750, 20100);
+                await flushFrames();
+                await done;
+                expect(list.writes).toEqual([19650, 19750, 19750]);
+            } finally {
+                list.unmount();
+            }
+        },
+    );
 
     it("waits for the native projection before resetting and chaining Android jumps", async () => {
         Platform.OS = "android";
