@@ -28,6 +28,7 @@ export function findAvailableContainers(
     pendingRemoval?: Set<number>,
     protectedKeys?: Set<string>,
     reverseItemOrder = false,
+    pinned?: Set<number>,
 ): ContainerAllocation[] {
     const numNeeded = needNewContainers.length;
     if (numNeeded === 0) {
@@ -95,7 +96,7 @@ export function findAvailableContainers(
             });
         } else if (!shouldAvoidAssignedContainerReuse) {
             const index = state.indexByKey.get(key);
-            if (index !== undefined && (index < startBuffered || index > endBuffered)) {
+            if (index !== undefined && (index < startBuffered || index > endBuffered) && !pinned?.has(index)) {
                 const distance = index < startBuffered ? startBuffered - index : index - endBuffered;
                 normalCandidates.push({ containerIndex, distance });
             }

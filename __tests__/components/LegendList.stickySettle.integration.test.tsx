@@ -937,7 +937,7 @@ describe("native sticky headers copy the settled offset into the JS value", () =
                 expect(list.writes.at(-1)).toBe(offset);
                 for (const index of [header, nextHeader]) {
                     const id = ctx.state.containerItemKeys.get(String(index));
-                    expect(peek$(ctx, `containerSticky${id}`)).toBe(true);
+                    expect(ctx.state.stickyContainerPool.has(id!)).toBe(true);
                 }
                 expect(list.atDispatch(header)?.outputRange).toEqual([source, source]);
                 expect(list.atDispatch(nextHeader)?.outputRange).toEqual([offset, offset]);

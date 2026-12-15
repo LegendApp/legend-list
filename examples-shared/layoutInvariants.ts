@@ -163,7 +163,7 @@ export function checkLayoutInvariants(ctx: ListCtx, options: CheckLayoutOptions 
     if (options.containerPositions && !options.blankOnly) {
         for (const [index, position, , containerId] of rendered) {
             const expected = store.getOffset(index);
-            const isSticky = values.get(`containerSticky${containerId}`);
+            const isSticky = state.props.stickyHeaderIndicesSet?.has(index);
             if (!isSticky && expected !== undefined && Math.abs(expected - position) > tolerance) {
                 violations.push({ actual: position, containerId, expected, index, kind: "containerPosition" });
             }
@@ -207,7 +207,7 @@ export function checkDomCoverage(ctx: ListCtx, tolerance = DEFAULT_TOLERANCE): L
         const index = key === undefined ? undefined : state.indexByKey.get(key);
         if (!element?.getBoundingClientRect || index === undefined) continue;
         parent ??= element.parentElement;
-        if (element.style.opacity === "0" || values.get(`containerSticky${id}`)) continue;
+        if (element.style.opacity === "0" || state.props.stickyHeaderIndicesSet?.has(index)) continue;
         const rect = element.getBoundingClientRect();
         rows.push(horizontal ? [index, rect.left, rect.right] : [index, rect.top, rect.bottom]);
     }
