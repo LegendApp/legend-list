@@ -7,10 +7,10 @@ import { useContainerMeasurement } from "@/hooks/useContainerMeasurement";
 import { Platform } from "@/platform/Platform";
 import type { DimensionValue, LooseView, StyleProp, ViewStyle } from "@/platform/scrollview-types";
 import { ContextContainer, type ContextContainerType } from "@/state/ContextContainer";
-import { StickyIndicesContext, useArr$, useStateContext } from "@/state/state";
+import { ContainerStyleContext, useArr$, useStateContext } from "@/state/state";
 import type { ColumnWrapperStyle, StickyHeaderConfig } from "@/types.base";
 import { type GetRenderedItem, typedMemo } from "@/types.internal";
-import { isHorizontalRTL } from "@/utils/rtl";
+import { isHorizontalRTLProps } from "@/utils/rtl";
 
 const useRegisterViewRef = React.useInsertionEffect ?? React.useLayoutEffect;
 
@@ -96,9 +96,10 @@ export const Container = typedMemo(function Container<ItemT>({
     stickyHeaderConfig?: StickyHeaderConfig;
 }) {
     const ctx = useStateContext();
-    const { columnWrapperStyle, animatedScrollY } = ctx;
-    const isHorizontalRTLList = isHorizontalRTL(ctx.state);
-    const positionComponentInternal = ctx.state.props.positionComponentInternal;
+    const containerStyle = React.useContext(ContainerStyleContext);
+    const { columnWrapperStyle, animatedScrollY } = containerStyle ?? ctx;
+    const { contentContainerAlignItems, positionComponentInternal, rtl } = containerStyle ?? ctx.state.props;
+    const isHorizontalRTLList = isHorizontalRTLProps({ horizontal, rtl });
 
     const [column = 0, span = 1, data, dataVersion, numColumns = 1, extraData, itemIndex] = useArr$([
         `containerColumn${id}`,
@@ -110,7 +111,7 @@ export const Container = typedMemo(function Container<ItemT>({
         `containerItemIndex${id}`,
     ]);
     // A new header must pin in the same commit that enables it.
-    const isSticky = React.useContext(StickyIndicesContext)?.has(itemIndex);
+    const isSticky = containerStyle?.stickyHeaderIndicesSet.has(itemIndex);
 
     const ref = useRef<LooseView>(null);
     const { onLayout, triggerLayout } = useContainerMeasurement({
@@ -133,7 +134,7 @@ export const Container = typedMemo(function Container<ItemT>({
         () =>
             getContainerPositionStyle({
                 columnWrapperStyle,
-                contentContainerAlignItems: renderCtx.state.props.contentContainerAlignItems,
+                contentContainerAlignItems,
                 hasItemSeparator: !!ItemSeparatorComponent,
                 horizontal,
                 isHorizontalRTLList,
@@ -147,7 +148,7 @@ export const Container = typedMemo(function Container<ItemT>({
             otherAxisPos,
             otherAxisSize,
             columnWrapperStyle,
-            renderCtx.state.props.contentContainerAlignItems,
+            contentContainerAlignItems,
             numColumns,
             ItemSeparatorComponent,
         ],
@@ -188,12 +189,6 @@ export const Container = typedMemo(function Container<ItemT>({
     const renderedItemInfo = renderCache.value;
     const { renderedItem } = renderedItemInfo || {};
 
-    useRegisterViewRef(() => {
-        ctx.viewRefs.set(id, ref);
-        return () => {
-            if (ctx.viewRefs.get(id) === ref) ctx.viewRefs.delete(id);
-        };
-    }, [ctx, id]);
     const contextValue = useMemo<ContextContainerType>(() => ({ containerId: id, triggerLayout }), [id, triggerLayout]);
 
     const PositionComponent = isSticky ? PositionViewSticky : (positionComponentInternal ?? PositionView);

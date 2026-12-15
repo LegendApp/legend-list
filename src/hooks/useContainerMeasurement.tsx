@@ -133,8 +133,6 @@ export function useContainerMeasurement({
         horizontal,
         itemKey,
     });
-    stateRef.current.horizontal = horizontal;
-    stateRef.current.itemKey = itemKey;
     const [layoutRenderCount, forceLayoutRender] = useState(0);
 
     const onLayoutChange = useCallback(
@@ -155,16 +153,20 @@ export function useContainerMeasurement({
     }, [containerId, ctx]);
 
     useLayoutEffect(() => {
+        ctx.viewRefs.set(containerId, ref);
         ctx.containerLayoutTriggers.set(containerId, triggerLayout);
         return () => {
             cancelWebShrinkMeasurement(stateRef.current);
+            if (ctx.viewRefs.get(containerId) === ref) ctx.viewRefs.delete(containerId);
             if (ctx.containerLayoutTriggers.get(containerId) === triggerLayout) {
                 ctx.containerLayoutTriggers.delete(containerId);
             }
         };
-    }, [containerId, ctx, triggerLayout]);
+    }, [containerId, ctx, ref, triggerLayout]);
 
     useLayoutEffect(() => {
+        stateRef.current.horizontal = horizontal;
+        stateRef.current.itemKey = itemKey;
         // Intentionally run after every Container commit: rendered row content may have
         // changed geometry even when the container identity did not. Child layout effects
         // merge their ids before the parent coordinator measures them in one pass.

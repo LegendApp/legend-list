@@ -91,8 +91,7 @@ export function useAdaptiveRender(): AdaptiveRender {
 
 export function useAdaptiveRenderChange(callback: (mode: AdaptiveRender) => void) {
     const ctx = useStateContext();
-    const callbackRef = useRef(callback);
-    callbackRef.current = callback;
+    const callbackRef = useLatestRef(callback);
 
     useLayoutEffect(() => {
         let mode = peek$(ctx, "adaptiveRender");

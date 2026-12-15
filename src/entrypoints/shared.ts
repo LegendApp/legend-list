@@ -4,7 +4,6 @@ import { POSITION_OUT_OF_VIEW } from "@/constants";
 import { IsNewArchitecture } from "@/constants-platform";
 import { useCombinedRef } from "@/hooks/useCombinedRef";
 import { useLatestRef } from "@/hooks/useLatestRef";
-import { useStableRenderComponent } from "@/hooks/useStableRenderComponent";
 import { peek$, useArr$, useStateContext } from "@/state/state";
 import { typedForwardRef, typedMemo } from "@/types.internal";
 import { getComponent } from "@/utils/getComponent";
@@ -24,7 +23,6 @@ export const internal = {
     useArr$,
     useCombinedRef,
     useLatestRef,
-    useStableRenderComponent,
     useStateContext,
 } as const;
 
