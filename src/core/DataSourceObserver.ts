@@ -1,153 +1,95 @@
-import type { DataSourceMutationBatch, DataSourceOperation, LegendListDataSource } from "@/types.base";
-
-export interface DataSourceResetInfo {
-    batch: DataSourceMutationBatch;
-    reason: string;
-}
-
-interface DataSourceSnapshot {
-    length: number;
-    revision: number;
-}
-
-interface DataSourceObserverCallbacks {
-    onBatch: (batch: DataSourceMutationBatch) => void;
-    onReset: (info: DataSourceResetInfo) => void;
-}
+import type { DataSourceAdapter } from "@/core/IndexedData";
+import type { DataSourceMutationBatch } from "@/types.base";
 
 function isNonNegativeInteger(value: number) {
     return Number.isInteger(value) && value >= 0;
 }
 
-function validateOperation(operation: DataSourceOperation, length: number) {
-    let reason: string | undefined;
-
-    if (operation.type === "splice") {
-        if (
-            !isNonNegativeInteger(operation.index) ||
-            !isNonNegativeInteger(operation.deleteCount) ||
-            !isNonNegativeInteger(operation.insertCount) ||
-            operation.index > length ||
-            operation.index + operation.deleteCount > length
-        ) {
-            reason = "splice range is invalid";
-        }
-    } else if (operation.type === "move") {
-        if (
-            !isNonNegativeInteger(operation.from) ||
-            !isNonNegativeInteger(operation.to) ||
-            !isNonNegativeInteger(operation.count) ||
-            operation.from + operation.count > length ||
-            operation.to > length - operation.count
-        ) {
-            reason = "move range is invalid";
-        }
-    } else if (operation.type === "update") {
-        if (
-            !isNonNegativeInteger(operation.index) ||
-            !isNonNegativeInteger(operation.count) ||
-            operation.index + operation.count > length
-        ) {
-            reason = "update range is invalid";
-        }
-    }
-
-    return reason;
+function isRangeValid(index: number, count: number, length: number) {
+    return isNonNegativeInteger(index) && isNonNegativeInteger(count) && index + count <= length;
 }
 
-export function validateDataSourceMutationBatch(
-    source: LegendListDataSource<unknown>,
+function validateDataSourceMutationBatch(
+    revision: number,
+    length: number,
     batch: DataSourceMutationBatch,
-    expectedRevision: number,
-    expectedLength: number,
+    previousRevision: number,
+    previousLength: number,
 ) {
-    let reason: string | undefined;
-    let nextLength = expectedLength;
-
-    if (batch.previousRevision !== expectedRevision || batch.revision <= batch.previousRevision) {
-        reason = "revision sequence is invalid";
-    } else if (batch.previousLength !== expectedLength) {
-        reason = "previous length does not match the observed source";
-    } else if (!isNonNegativeInteger(batch.length)) {
-        reason = "next length is invalid";
-    } else if (source.getRevision() !== batch.revision || source.getLength() !== batch.length) {
-        reason = "batch does not match the readable source state";
-    } else {
-        const hasReset = batch.operations.some((operation) => operation.type === "reset");
-        if (hasReset) {
-            if (batch.operations.length !== 1) {
-                reason = "reset must be the only operation in a batch";
-            } else {
-                nextLength = batch.length;
-            }
-        } else {
-            for (const operation of batch.operations) {
-                reason = validateOperation(operation, nextLength);
-                if (reason) break;
-                if (operation.type === "splice") {
-                    nextLength = nextLength - operation.deleteCount + operation.insertCount;
-                }
-            }
-            if (!reason && nextLength !== batch.length) {
-                reason = "operation lengths do not produce the declared next length";
-            }
+    if (batch.previousRevision !== previousRevision || batch.revision <= batch.previousRevision)
+        return "revision sequence is invalid";
+    if (batch.previousLength !== previousLength) return "previous length does not match the observed source";
+    if (!isNonNegativeInteger(batch.length)) return "next length is invalid";
+    if (revision !== batch.revision || length !== batch.length) return "batch does not match the readable source state";
+    if (batch.operations.some((op) => op.type === "reset")) {
+        return batch.operations.length === 1 ? undefined : "reset must be the only operation in a batch";
+    }
+    let nextLength = previousLength;
+    for (const op of batch.operations) {
+        if (op.type === "splice") {
+            if (!isRangeValid(op.index, op.deleteCount, nextLength) || !isNonNegativeInteger(op.insertCount))
+                return "splice range is invalid";
+            nextLength = nextLength - op.deleteCount + op.insertCount;
+        } else if (op.type === "move") {
+            if (
+                !isRangeValid(op.from, op.count, nextLength) ||
+                !isNonNegativeInteger(op.to) ||
+                op.to > nextLength - op.count
+            )
+                return "move range is invalid";
+        } else if (op.type === "update" && !isRangeValid(op.index, op.count, nextLength)) {
+            return "update range is invalid";
         }
     }
-
-    return reason;
+    if (nextLength !== length) return "operation lengths do not produce the declared next length";
 }
 
-export class DataSourceObserver {
-    private length: number;
-    private revision: number;
-    private unsubscribe?: () => void;
-
-    constructor(
-        private readonly source: LegendListDataSource<unknown>,
-        private readonly callbacks: DataSourceObserverCallbacks,
-        snapshot?: DataSourceSnapshot,
-    ) {
-        this.length = snapshot?.length ?? source.getLength();
-        this.revision = snapshot?.revision ?? source.getRevision();
-    }
-
-    start() {
-        if (!this.unsubscribe) {
-            this.unsubscribe = this.source.subscribe((batch) => {
-                const reason = validateDataSourceMutationBatch(this.source, batch, this.revision, this.length);
-                this.length = this.source.getLength();
-                this.revision = this.source.getRevision();
-                if (reason) {
-                    this.callbacks.onReset({ batch, reason });
-                } else {
-                    this.callbacks.onBatch(batch);
-                }
-            });
-
-            const currentLength = this.source.getLength();
-            const currentRevision = this.source.getRevision();
-            if (currentLength !== this.length || currentRevision !== this.revision) {
-                const batch: DataSourceMutationBatch = {
-                    length: currentLength,
-                    operations: [{ type: "reset" }],
-                    previousLength: this.length,
-                    previousRevision: this.revision,
-                    revision: currentRevision,
-                };
-                this.length = currentLength;
-                this.revision = currentRevision;
-                this.callbacks.onReset({
-                    batch,
-                    reason: "source changed before its subscription became active",
-                });
+export function observeDataSource(
+    adapter: DataSourceAdapter<unknown>,
+    receive: (batch: DataSourceMutationBatch, reason?: string) => void,
+    initialLength: number,
+    initialRevision: number,
+) {
+    if (adapter.subscription) return adapter.subscription.stop;
+    const { source } = adapter;
+    let revision = initialRevision;
+    let unsubscribe: (() => void) | undefined;
+    const current = {
+        length: initialLength,
+        stop() {
+            if (adapter.subscription === current) {
+                adapter.subscription = undefined;
+                unsubscribe?.();
             }
+        },
+    };
+    const sync = (batch?: DataSourceMutationBatch) => {
+        if (adapter.subscription !== current) return;
+        const previousLength = current.length;
+        const previousRevision = revision;
+        const length = source.getLength();
+        const nextRevision = source.getRevision();
+        // Item readers, including those called from a reset, use the same bounds as the observer.
+        current.length = length;
+        revision = nextRevision;
+        if (batch) {
+            receive(batch, validateDataSourceMutationBatch(revision, length, batch, previousRevision, previousLength));
+        } else if (length !== previousLength || revision !== previousRevision) {
+            receive(
+                { length, operations: [{ type: "reset" }], previousLength, previousRevision, revision },
+                "source changed before its subscription became active",
+            );
         }
-        return () => this.stop();
-    }
-
-    stop() {
-        const unsubscribe = this.unsubscribe;
-        this.unsubscribe = undefined;
-        unsubscribe?.();
+    };
+    adapter.subscription = current;
+    try {
+        unsubscribe = source.subscribe(sync);
+        // A source can notify and detach the listener inside subscribe.
+        if (adapter.subscription === current) sync();
+        else unsubscribe();
+        return current.stop;
+    } catch (error) {
+        current.stop();
+        throw error;
     }
 }
