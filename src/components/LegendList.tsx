@@ -11,7 +11,7 @@ import {
 
 import { DebugView } from "@/components/DebugView";
 import { ListComponent } from "@/components/ListComponent";
-import { useDevChecks } from "@/components/useDevChecks";
+import { devChecks } from "@/components/useDevChecks";
 import { ENABLE_DEBUG_VIEW } from "@/constants";
 import { IsNative, IsNewArchitecture } from "@/constants-platform";
 import { resetAdaptiveRender } from "@/core/adaptiveRender";
@@ -89,11 +89,10 @@ import { typedForwardRef, typedMemo } from "@/types.internal";
 import type { StylesAsSharedValue } from "@/typesInternal";
 import { createColumnWrapperStyle } from "@/utils/createColumnWrapperStyle";
 import { createImperativeHandle } from "@/utils/createImperativeHandle";
-import { IS_DEV } from "@/utils/devEnvironment";
 import { prepareReachedEdgeForNextUserScroll } from "@/utils/edgeReachedGate";
 import { getAlwaysRenderIndices } from "@/utils/getAlwaysRenderIndices";
 import { getRenderedItem } from "@/utils/getRenderedItem";
-import { extractPadding, isArray, warnDevOnce } from "@/utils/helpers";
+import { extractPadding, isArray } from "@/utils/helpers";
 import { normalizeLayoutSize } from "@/utils/layoutMeasurement";
 import { normalizeMaintainScrollAtEnd } from "@/utils/normalizeMaintainScrollAtEnd";
 import { normalizeMaintainVisibleContentPosition } from "@/utils/normalizeMaintainVisibleContentPosition";
@@ -181,12 +180,6 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
     forwardedRef: ForwardedRef<LegendListRef>,
 ) {
     useEffect(subscribeScreenReader, []);
-    if (props.recycleItems === undefined) {
-        warnDevOnce(
-            "recycleItems-omitted",
-            "recycleItems was not provided, so it defaults to false. Set recycleItems explicitly to true for better performance with recycling-aware rows, or false to preserve remount-on-reuse behavior.",
-        );
-    }
     const {
         alignItemsAtEnd = false,
         anchoredEndSpace,
@@ -261,7 +254,11 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         viewabilityConfigCallbackPairs,
         ...rest
     } = props;
-    const numColumnsProp = normalizeNumColumnsProp(numColumnsPropRaw);
+    let numColumnsProp = numColumnsPropRaw ?? 1;
+    if (!Number.isInteger(numColumnsProp) || numColumnsProp < 1) {
+        devChecks?.invalidColumns(numColumnsProp);
+        numColumnsProp = 1;
+    }
     const estimatedItemSize = normalizeLayoutSize(estimatedItemSizeProp, 100);
 
     const keyExtractor = useMemo(
@@ -611,12 +608,8 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
             previous.dataVersion !== dataVersion ||
             (previous.data !== dataProp && checkStructuralDataChange(state, dataProp, previous.data));
 
-        if (IS_DEV && keysChanged && !dataChanged && previous.hasReliableKeyExtractor) {
-            warnDevOnce(
-                "keyExtractor-identity-changed",
-                "keyExtractor changed identity without a data change. Pass a stable keyExtractor because item identity is only recomputed during data changes.",
-            );
-        }
+        if (devChecks && keysChanged && !dataChanged && previous.hasReliableKeyExtractor)
+            devChecks.changedKeyExtractor();
         if (dataChanged) {
             if (
                 !initialScrollAtEnd &&
@@ -632,12 +625,7 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
             state.previousData = dataSource ? undefined : previous.data;
             if (!isFirstLocal && !nextProps.hasReliableKeyExtractor) {
                 state.sizes.clear();
-                if (IS_DEV && !props.childrenMode) {
-                    warnDevOnce(
-                        "keyExtractor",
-                        "Without a keyExtractor, measured sizes stay with their index. Appends keep layout, but inserts, removals, and reorders move content to rows with the wrong size. Pass a keyExtractor that returns a stable unique id.",
-                    );
-                }
+                if (!props.childrenMode) devChecks?.missingKeyExtractor();
             }
         }
         if (
@@ -709,11 +697,7 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
                 state.dataSourceNeedsReset = true;
                 state.dataSourceSpanInvalidationIndex = 0;
                 state.layoutStoreRuntime?.clearRowSpanCache();
-                if (reset !== "the data source requested a reset")
-                    warnDevOnce(
-                        invalid ? "data-source-safe-reset" : "data-source-key-reset",
-                        `Resetting data-source state because ${reset}.`,
-                    );
+                if (reset !== "the data source requested a reset") devChecks?.resetDataSource(!!invalid, reset);
             }
             scheduleCommit();
         };
@@ -784,9 +768,7 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         });
     }, []);
 
-    if (IS_DEV) {
-        useDevChecks(props);
-    }
+    devChecks?.useDevChecks(ctx, props);
 
     useLayoutEffect(() => {
         const didDataChange = !!state.didDataChange;
@@ -1155,16 +1137,4 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
 function CommitListInputs({ commit }: { commit: () => void }) {
     useLayoutEffect(commit);
     return null;
-}
-
-function normalizeNumColumnsProp(numColumns: number | undefined) {
-    let normalizedNumColumns = numColumns ?? 1;
-    if (!Number.isInteger(normalizedNumColumns) || normalizedNumColumns < 1) {
-        warnDevOnce(
-            "invalid-numColumns",
-            `numColumns must be a positive integer. Received ${numColumns}; using 1 instead.`,
-        );
-        normalizedNumColumns = 1;
-    }
-    return normalizedNumColumns;
 }
