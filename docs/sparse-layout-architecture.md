@@ -4,6 +4,8 @@
 
 The [baseline](sparse-layout-baseline.md) records the reproductions, controls and measurements for `e9ab0aff`. The first two findings below have concrete failure traces. Later sections identify risks and opportunities to delete code. They do not establish additional bugs.
 
+The [bundle size review](sparse-layout-size-review.md) measures dependency costs, tests a smaller design in Chromium and proposes an order for deleting duplicate decisions.
+
 ## 1. Let one place decide what changed
 
 [LegendList](../src/components/LegendList.tsx#L590) reads the previous length from the old adapter. [ArrayDataAdapter](../src/core/IndexedData.ts) reads the array live. On an in-place refill both adapters see 30, even though the last committed length was zero. The version bump signals a change, but the fresh-data check misses the empty boundary. The initial scroll code has its own previous length, stored on a target that can already have finished. On iOS, the correct row position is available at 400 while the list stays at 0.
