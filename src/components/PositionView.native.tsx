@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Animated, type LayoutChangeEvent, Platform, type StyleProp, View, type ViewStyle } from "react-native";
+import { Animated, type LayoutChangeEvent, type StyleProp, View, type ViewStyle } from "react-native";
 
 import { GridCellStyle } from "@/components/GridCellStyle.native";
 import { getStickyPushLimit } from "@/components/stickyPositionUtils";
@@ -204,7 +204,7 @@ const PositionViewSticky = /* @__PURE__ */ typedMemo(function PositionViewSticky
 
     return (
         <Animated.View
-            nativeID={Platform.OS === "ios" && nativeID ? `${nativeID}:${position}` : nativeID}
+            nativeID={nativeID ? `${nativeID}:${position}` : nativeID}
             pointerEvents="box-none"
             ref={refView}
             style={viewStyle}

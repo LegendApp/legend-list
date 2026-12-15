@@ -99,27 +99,36 @@ final class SynchronousScrollController extends View {
 
     private static void collectRows(View view, int parentX, int parentY, Rect clip, List<Row> rows) {
         if (view.getVisibility() != VISIBLE || view.getAlpha() <= .01f
-                || !view.isAttachedToWindow() || !view.getMatrix().isIdentity()
+                || !view.isAttachedToWindow()
                 || view instanceof ScrollView || view instanceof HorizontalScrollView) return;
 
         int x = parentX + view.getLeft();
         int y = parentY + view.getTop();
-        Rect box = new Rect(x, y, x + view.getWidth(), y + view.getHeight());
         if (view.getTag(R.id.view_tag_native_id) instanceof String id && id.startsWith(ROW_PREFIX)) {
-            if (box.intersect(clip)) {
-                String index = id.substring(ROW_PREFIX.length());
-                try {
-                    int parsed = Integer.parseInt(index);
-                    if (parsed >= 0) rows.add(new Row(box.top, box.bottom, parsed));
-                } catch (NumberFormatException ignored) {
-                    // An application nativeID is not necessarily a Legend List row.
-                }
+            String index = id.substring(ROW_PREFIX.length());
+            int separator = index.indexOf(':');
+            try {
+                if (separator >= 0) {
+                    // Sticky rows translate as we scroll. Their marker gives the natural top in the row layer.
+                    if (view.getScaleX() != 1 || view.getScaleY() != 1 || view.getTranslationX() != 0
+                            || view.getRotation() != 0 || view.getRotationX() != 0 || view.getRotationY() != 0) return;
+                    float top = Float.parseFloat(index.substring(separator + 1));
+                    if (!Float.isFinite(top)) return;
+                    y = parentY + Math.round(top * view.getResources().getDisplayMetrics().density);
+                    index = index.substring(0, separator);
+                } else if (!view.getMatrix().isIdentity()) return;
+                int parsed = Integer.parseInt(index);
+                Rect box = new Rect(x, y, x + view.getWidth(), y + view.getHeight());
+                if (parsed >= 0 && box.intersect(clip)) rows.add(new Row(box.top, box.bottom, parsed));
+            } catch (NumberFormatException ignored) {
+                // An application nativeID is not necessarily a Legend List row.
             }
             return;
         }
 
-        if (view instanceof ViewGroup parent) {
+        if (view instanceof ViewGroup parent && view.getMatrix().isIdentity()) {
             if (parent.getClipChildren()) {
+                Rect box = new Rect(x, y, x + view.getWidth(), y + view.getHeight());
                 if (!box.intersect(clip)) return;
                 clip = box;
             }

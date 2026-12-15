@@ -3,7 +3,7 @@ import * as slotSignal from "@/state/slotSignals";
 import "../setup";
 
 import * as React from "react";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 
 import { describe, expect, it, mock } from "bun:test";
 import { PositionView, PositionViewSticky } from "../../src/components/PositionView.native";
@@ -84,6 +84,7 @@ function StickyHarness({
             animatedScrollY={animatedScrollY as any}
             horizontal={horizontal}
             id={7}
+            nativeID={`legend-list-sync-row:${resolvedIndex}`}
             onLayout={() => {}}
             refView={{ current: null }}
             style={{}}
@@ -187,6 +188,32 @@ describe("PositionView.native", () => {
         expect((toJSON() as any)?.props?.pointerEvents).toBeUndefined();
 
         unmount();
+    });
+
+    it.each(["android", "ios"] as const)("reports the natural position of a synchronous sticky row on %s", (os) => {
+        const previous = Platform.OS;
+        Platform.OS = os;
+        const { toJSON, unmount } = render(
+            <StateProvider>
+                <StickyHarness
+                    animatedScrollY={{ interpolate: (config) => config }}
+                    currentSize={50}
+                    index={1}
+                    itemKey="header-1"
+                    nextStickyPosition={300}
+                    position={100.5}
+                    stickyHeaderIndices={[1, 5]}
+                />
+            </StateProvider>,
+        );
+        try {
+            expect(toJSON().props.nativeID).toBe("legend-list-sync-row:1:100.5");
+            act(() => set$(currentCtx!, "containerPosition7", 125));
+            expect(toJSON().props.nativeID).toBe("legend-list-sync-row:1:125");
+        } finally {
+            unmount();
+            Platform.OS = previous;
+        }
     });
 
     it("pushes a tall sticky header out when the next sticky header arrives", () => {
