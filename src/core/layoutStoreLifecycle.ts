@@ -384,7 +384,7 @@ export function syncLayoutStoreStructure(ctx: StateContext) {
     let runtime = state.layoutStoreRuntime;
     if (runtime && runtime.store instanceof RowLayoutStore === rows) {
         if (runtime.store instanceof RowLayoutStore) {
-            if (!state.dataSourceMutationApplied || state.didColumnsChange) {
+            if (!state.dataSourceChange?.batches || state.didColumnsChange) {
                 runtime.store.resize(dataLength, getReusableRowSpans(ctx, runtime), state.props.numColumns);
             }
         } else {

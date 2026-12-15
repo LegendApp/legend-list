@@ -1381,10 +1381,13 @@ describe("prepareMVCP", () => {
         it("keeps the existing data anchor during a native offset request", () => {
             readFromBottom();
             mockState.props.maintainVisibleContentPosition = normalizeMaintainVisibleContentPosition({ data: true });
-            mockState.dataSourceAnchorPositions = new Map([
-                ["item-1", 100],
-                ["item-2", 250],
-            ]);
+            mockState.dataSourceChange = {
+                anchors: new Map([
+                    ["item-1", 100],
+                    ["item-2", 250],
+                ]),
+                batches: [],
+            };
             setScrollingTo({ animated: true, offset: 180 });
             const adjust = expectAdjustFunction(prepareMVCP(mockCtx, true, undefined, 1));
 

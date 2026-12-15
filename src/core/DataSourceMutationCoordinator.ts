@@ -6,12 +6,6 @@ import * as slotSignal from "@/state/slotSignals";
 import { notifyPosition$, peek$, type StateContext, set$ } from "@/state/state";
 import type { DataSourceMutationBatch, DataSourceOperation, LegendListDataSource, ViewToken } from "@/types.base";
 
-export interface DataSourceMutationResult {
-    applied: boolean;
-    materializedCount: number;
-    resetReason?: string;
-}
-
 function transformIndex(index: number, op: DataSourceOperation, dropDeleted: boolean) {
     if (op.type === "move") return transformMoveIndex(index, op.from, op.to, op.count);
     if (op.type !== "splice" || index < op.index) return index;
@@ -180,11 +174,11 @@ export function applyDataSourceMutationBatches(
     ctx: StateContext,
     source: LegendListDataSource<unknown>,
     batches: readonly DataSourceMutationBatch[],
-): DataSourceMutationResult {
+): string | undefined {
     const state = ctx.state;
     const operations = batches.length === 1 ? batches[0].operations : batches.flatMap((batch) => batch.operations);
     if (operations.some((operation) => operation.type === "reset")) {
-        return { applied: false, materializedCount: 0, resetReason: "the data source requested a reset" };
+        return "the data source requested a reset";
     }
 
     const { idCache, indexByKey } = state;
@@ -236,11 +230,12 @@ export function applyDataSourceMutationBatches(
     } catch (error) {
         resetReason = `reading a materialized key failed: ${error instanceof Error ? error.message : String(error)}`;
     }
-    if (resetReason) {
-        return { applied: false, materializedCount: entries.size, resetReason };
-    }
+    if (resetReason) return resetReason;
 
-    state.dataSourceAnchorPositions ??= snapshotAnchorPositions(ctx);
+    // Stage the edit before publishing any row changes. Listeners may deliver another batch.
+    if (state.pendingDataSourceChange?.batches) {
+        for (const batch of batches) state.pendingDataSourceChange.batches.push(batch);
+    } else state.pendingDataSourceChange = { anchors: snapshotAnchorPositions(ctx), batches: batches.slice() };
     const store = state.layoutStoreRuntime?.store;
     const hasSpans = state.props.overrideItemLayout && state.props.numColumns > 1;
     for (const operation of operations) {
@@ -344,6 +339,4 @@ export function applyDataSourceMutationBatches(
     state.firstFullyOnScreenIndex =
         state.firstFullyOnScreenIndex === undefined ? undefined : transformClampedIndex(state.firstFullyOnScreenIndex);
     state.scrollForNextCalculateItemsInView = undefined;
-
-    return { applied: true, materializedCount: isUpdateOnly ? state.indexByKey.size : entries.size };
 }

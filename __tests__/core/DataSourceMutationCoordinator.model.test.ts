@@ -119,7 +119,7 @@ for (const numColumns of [1, 3]) {
                             revision: step + 1,
                         },
                     ]);
-                    expect(result.applied).toBe(true);
+                    expect(result).toBeUndefined();
                     expect(getKey.mock.calls.length).toBeLessThanOrEqual(materializedBefore);
                     expect(ctx.state.indexByKey).toEqual(
                         new Map(

@@ -597,6 +597,7 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
             invalidateContainerMeasurements(state);
             resetViewabilityTimers(ctx);
             finishDataChange(state);
+            state.pendingDataSourceChange = undefined;
             state.dataSourceSpanInvalidationIndex = undefined;
         }
         const axisChanged =
@@ -607,8 +608,7 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
         const dataChanged =
             previous.dataKey !== dataKey ||
             sourceChanged ||
-            !!state.pendingDataSourceBatches?.length ||
-            !!state.dataSourceNeedsReset ||
+            !!state.pendingDataSourceChange ||
             previous.dataVersion !== dataVersion ||
             (previous.data !== dataProp && checkStructuralDataChange(state, dataProp, previous.data));
 
@@ -643,6 +643,9 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
 
         state.didColumnsChange = numColumnsProp !== previous.numColumns || axisChanged;
         state.didDataChange = dataChanged;
+        // A callback during layout can enqueue edits for the next commit.
+        state.dataSourceChange = state.pendingDataSourceChange;
+        state.pendingDataSourceChange = undefined;
         state.freshDataTransitionEpoch = freshDataTransitionEpoch;
         state.committedDataLength = dataLength;
         previousInputs = previous;
@@ -772,7 +775,7 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
         dataProp,
         dataSource,
         dataSourceRevision,
-        state.pendingDataSourceBatches,
+        state.pendingDataSourceChange,
         dataVersion,
         freshDataTransitionEpoch,
         initialScrollAtEnd,
@@ -853,25 +856,18 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
         }
 
         const receive = (batch: DataSourceMutationBatch, invalid?: string) => {
-            state.pendingDataSourceBatches ??= [];
-            state.pendingDataSourceBatches.push(batch);
-            let reset = invalid;
-            if (!reset && !state.dataSourceNeedsReset) {
-                const result = applyDataSourceMutationBatches(ctx, indexedData.source, [batch]);
-                if (result.applied) {
-                    state.dataSourceMutationApplied = true;
-                    if (!state.layoutStoreRuntime) syncLayoutStoreStructure(ctx);
-                    if (state.dataSourceSpanInvalidationIndex === undefined) syncLayoutStoreState(ctx);
-                }
-                reset = result.resetReason;
-            }
+            if (state.pendingDataSourceChange?.batches === null) return;
+            const reset = invalid ?? applyDataSourceMutationBatches(ctx, indexedData.source, [batch]);
             if (reset) {
                 invalidateContainerMeasurements(state);
                 resetViewabilityTimers(ctx);
-                state.dataSourceNeedsReset = true;
+                state.pendingDataSourceChange = { batches: null };
                 state.dataSourceSpanInvalidationIndex = 0;
                 state.layoutStoreRuntime?.clearRowSpanCache();
                 if (reset !== "the data source requested a reset") devChecks?.resetDataSource(!!invalid, reset);
+            } else {
+                if (!state.layoutStoreRuntime) syncLayoutStoreStructure(ctx);
+                if (state.dataSourceSpanInvalidationIndex === undefined) syncLayoutStoreState(ctx);
             }
             scheduleCommit();
         };

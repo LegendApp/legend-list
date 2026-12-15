@@ -379,7 +379,7 @@ describe("mvcp helpers", () => {
         const mockCtx = createMockContext(
             { totalSize: 400 },
             {
-                dataSourceAnchorPositions: new Map([["c", 20]]),
+                dataSourceChange: { anchors: new Map([["c", 20]]), batches: [] },
                 didContainersLayout: true,
                 idCache: Object.assign([], { 3: "c" }),
                 idsInView: ["c"],

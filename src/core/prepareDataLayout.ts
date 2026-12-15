@@ -85,8 +85,8 @@ export function prepareDataLayout(ctx: StateContext) {
     syncLayoutStoreStructure(ctx);
     syncActiveRowLayoutStoreSpans(ctx);
     state.layoutDataChangeEpoch = state.dataChangeEpoch;
-    if (state.dataSourceMutationApplied && !state.dataSourceNeedsReset) return false;
-    if (!state.dataSourceNeedsReset && reconcileLayoutStoreDataChange(ctx)) return true;
+    if (state.dataSourceChange?.batches) return false;
+    if (!state.dataSourceChange && reconcileLayoutStoreDataChange(ctx)) return true;
 
     // A source reset or ambiguous key mapping invalidates geometry and native measurement suppression together.
     clearItemSizeHistory(state);

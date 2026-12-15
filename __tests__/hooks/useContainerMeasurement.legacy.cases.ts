@@ -169,7 +169,7 @@ it("remeasures only mounted invalidated source rows after commit and rejects old
                         revision: round,
                     },
                 ]);
-                expect(result.applied).toBe(true);
+                expect(result).toBeUndefined();
                 expect(measure).toHaveBeenCalledTimes(round - 1);
             });
             expect(commits).toBeGreaterThan(previousCommits);

@@ -241,7 +241,7 @@ it("restarts timing after a source deletes and reinserts a key before the next c
                 revision: 1,
             },
         ]);
-        expect(removed.applied).toBe(true);
+        expect(removed).toBeUndefined();
         items = [{ id: "a" }];
         const inserted = applyDataSourceMutationBatches(ctx, source, [
             {
@@ -252,7 +252,7 @@ it("restarts timing after a source deletes and reinserts a key before the next c
                 revision: 2,
             },
         ]);
-        expect(inserted.applied).toBe(true);
+        expect(inserted).toBeUndefined();
         update(0);
         advance(100);
         expect(calls).toEqual([]);

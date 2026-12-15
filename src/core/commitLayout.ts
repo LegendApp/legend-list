@@ -18,11 +18,8 @@ import { updateSnapToOffsets } from "@/utils/updateSnapToOffsets";
 
 export function finishDataChange(state: InternalState) {
     state.dataChangeKeyExtractorChanged = false;
-    state.dataSourceNeedsReset = false;
-    state.dataSourceAnchorPositions = undefined;
-    state.dataSourceMutationApplied = false;
     state.pendingDataComparison = undefined;
-    state.pendingDataSourceBatches = undefined;
+    state.dataSourceChange = undefined;
 }
 
 export function publishViewport(ctx: StateContext, lastItemKeys: string[]) {

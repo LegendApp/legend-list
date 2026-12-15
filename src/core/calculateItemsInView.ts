@@ -311,7 +311,7 @@ export function calculateItemsInView(
         !state.isFirst &&
         !params.dataChanged &&
         state.layoutDataChangeEpoch !== state.dataChangeEpoch &&
-        !state.dataSourceMutationApplied
+        !state.dataSourceChange?.batches
     ) {
         const indexedData = state.indexedData;
         const count = indexedData.getLength();
@@ -582,16 +582,16 @@ export function calculateItemsInView(
         }
         const doMVCP = !hasEstimatedInitialLayout && (params.doMVCP || shouldApplyDeferredMVCP);
         const mvcpAdjustmentSource = shouldApplyDeferredMVCP ? "item-size" : params.mvcpAdjustmentSource;
-        const didApplyDataSourceMutation = !!state.dataSourceMutationApplied && !state.dataSourceNeedsReset;
+        const sourceBatches = state.dataSourceChange?.batches;
         const prepend =
             doMVCP &&
             didDataChange &&
-            didApplyDataSourceMutation &&
+            sourceBatches &&
             !state.didColumnsChange &&
             state.props.numColumns === 1 &&
             (state.props.getItemType ||
                 (Platform.OS !== "web" && state.props.alignItemsAtEnd && state.props.maintainScrollAtEnd))
-                ? getDataSourcePrepend(state.pendingDataSourceBatches)
+                ? getDataSourcePrepend(sourceBatches)
                 : undefined;
 
         ////// Sync layout store and do MVCP
@@ -727,7 +727,7 @@ export function calculateItemsInView(
                           if (
                               prependedCount > 0 &&
                               anchorIndex === prependedCount &&
-                              state.dataSourceAnchorPositions?.has(state.idCache[anchorIndex]) &&
+                              state.dataSourceChange?.anchors?.has(state.idCache[anchorIndex]) &&
                               materializePrependedPredecessor(ctx, anchorIndex - 1)
                           ) {
                               syncLayoutStoreState(ctx);
