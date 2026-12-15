@@ -61,6 +61,14 @@ function SignalBackedContainerProvider({ children, signals }: { children: ReactN
     return <ContextContainer.Provider value={providerValue}>{children}</ContextContainer.Provider>;
 }
 
+function withContainer(row: ReactNode, signals: ContainerSignals) {
+    return (
+        <StateProvider>
+            <SignalBackedContainerProvider signals={signals}>{row}</SignalBackedContainerProvider>
+        </StateProvider>
+    );
+}
+
 function ViewabilityStateProvider({
     children,
     pairs,
@@ -363,13 +371,7 @@ describe("ContextContainer hooks", () => {
                 return <Text>Test</Text>;
             };
 
-            const { unmount } = render(
-                <StateProvider>
-                    <SignalBackedContainerProvider signals={signals}>
-                        <TestComponent />
-                    </SignalBackedContainerProvider>
-                </StateProvider>,
-            );
+            const { unmount } = render(withContainer(<TestComponent />, signals));
 
             await flushAsync();
 
@@ -415,13 +417,7 @@ describe("ContextContainer hooks", () => {
                 return <Text>Test</Text>;
             };
 
-            const { unmount } = render(
-                <StateProvider>
-                    <SignalBackedContainerProvider signals={signals}>
-                        <TestComponent />
-                    </SignalBackedContainerProvider>
-                </StateProvider>,
-            );
+            const { unmount } = render(withContainer(<TestComponent />, signals));
 
             await flushAsync();
 
@@ -458,13 +454,7 @@ describe("ContextContainer hooks", () => {
                 return <Text>Test</Text>;
             };
 
-            const { unmount } = render(
-                <StateProvider>
-                    <SignalBackedContainerProvider signals={signals}>
-                        <TestComponent />
-                    </SignalBackedContainerProvider>
-                </StateProvider>,
-            );
+            const { unmount } = render(withContainer(<TestComponent />, signals));
 
             await flushAsync();
 
@@ -492,13 +482,7 @@ describe("ContextContainer hooks", () => {
                 return <Text>Test</Text>;
             };
 
-            const { unmount } = render(
-                <StateProvider>
-                    <SignalBackedContainerProvider signals={signals}>
-                        <TestComponent />
-                    </SignalBackedContainerProvider>
-                </StateProvider>,
-            );
+            const { unmount } = render(withContainer(<TestComponent />, signals));
 
             await flushAsync();
 
@@ -563,13 +547,7 @@ describe("ContextContainer hooks", () => {
                 return <Text>Test</Text>;
             };
 
-            const { unmount } = render(
-                <StateProvider>
-                    <SignalBackedContainerProvider signals={signals}>
-                        <TestComponent />
-                    </SignalBackedContainerProvider>
-                </StateProvider>,
-            );
+            const { unmount } = render(withContainer(<TestComponent />, signals));
 
             await flushAsync();
 
@@ -582,6 +560,34 @@ describe("ContextContainer hooks", () => {
     });
 
     describe("useRecyclingEffect", () => {
+        it("runs and cleans up inline effects only on reassignment, with the latest committed item", async () => {
+            const events: string[] = [];
+            const Row = () => {
+                useRecyclingEffect(({ prevItem, prevIndex, item, index }) => {
+                    events.push(`${prevItem}@${prevIndex} -> ${item}@${index}`);
+                    return () => {
+                        events.push(`cleanup ${item}`);
+                    };
+                });
+                return null;
+            };
+            const row = (itemKey: string, index: number, value: string) =>
+                withContainer(<Row />, createContainerSignals({ index, itemKey, value }));
+            const screen = render(row("a", 0, "A"));
+            screen.rerender(row("a", 0, "A"));
+            screen.rerender(row("a", 4, "A2"));
+            await flushAsync();
+            expect(events).toEqual([]);
+            screen.rerender(row("b", 1, "B"));
+            screen.rerender(row("b", 2, "B2"));
+            await flushAsync();
+            expect(events).toEqual(["A2@4 -> B@1"]);
+            screen.rerender(row("c", 3, "C"));
+            screen.unmount();
+            await flushAsync();
+            expect(events).toEqual(["A2@4 -> B@1", "cleanup B", "B2@2 -> C@3", "cleanup C"]);
+        });
+
         it("should work when used inside context", async () => {
             const effectCalls: any[] = [];
 
@@ -600,13 +606,7 @@ describe("ContextContainer hooks", () => {
                 return <Text>Test</Text>;
             };
 
-            const { unmount } = render(
-                <StateProvider>
-                    <SignalBackedContainerProvider signals={signals}>
-                        <TestComponent />
-                    </SignalBackedContainerProvider>
-                </StateProvider>,
-            );
+            const { unmount } = render(withContainer(<TestComponent />, signals));
 
             await flushAsync();
 
@@ -728,13 +728,7 @@ describe("ContextContainer hooks", () => {
                 return <Text>{String(state)}</Text>;
             };
 
-            const { unmount } = render(
-                <StateProvider>
-                    <SignalBackedContainerProvider signals={signals}>
-                        <TestComponent />
-                    </SignalBackedContainerProvider>
-                </StateProvider>,
-            );
+            const { unmount } = render(withContainer(<TestComponent />, signals));
 
             expect(capturedState).toBe("initial");
 
@@ -756,13 +750,7 @@ describe("ContextContainer hooks", () => {
                 return <Text>{String(state)}</Text>;
             };
 
-            const { unmount } = render(
-                <StateProvider>
-                    <SignalBackedContainerProvider signals={signals}>
-                        <TestComponent />
-                    </SignalBackedContainerProvider>
-                </StateProvider>,
-            );
+            const { unmount } = render(withContainer(<TestComponent />, signals));
 
             expect(capturedState).toBe("computed-0");
 
@@ -791,13 +779,7 @@ describe("ContextContainer hooks", () => {
                 return <Text>{String(state)}</Text>;
             };
 
-            const { unmount } = render(
-                <StateProvider>
-                    <SignalBackedContainerProvider signals={signals}>
-                        <TestComponent />
-                    </SignalBackedContainerProvider>
-                </StateProvider>,
-            );
+            const { unmount } = render(withContainer(<TestComponent />, signals));
 
             expect(capturedState).toBe("initial");
 
@@ -811,6 +793,45 @@ describe("ContextContainer hooks", () => {
             expect(triggerLayoutCalled).toBe(true);
 
             unmount();
+        });
+
+        it("never exposes the previous row to a render and skips retries on unedited rows", () => {
+            const seen: number[] = [];
+            const Row = () => {
+                const [value] = useRecyclingState(({ item }) => item.id);
+                seen.push(value);
+                return null;
+            };
+            const renderRow = (id: number) =>
+                withContainer(<Row />, createContainerSignals({ index: id, itemKey: String(id), value: { id } }));
+            const screen = render(renderRow(1));
+            screen.rerender(renderRow(2));
+            screen.rerender(renderRow(1));
+            expect(seen).toEqual([1, 2, 1]);
+        });
+
+        it("ignores late edits from a recycled row, even when its key returns", () => {
+            let edit!: (value: number | ((previous: number) => number)) => void;
+            let current = 0;
+            const Row = () => {
+                [current, edit] = useRecyclingState(10);
+                return null;
+            };
+            const renderRow = (itemKey: string) => withContainer(<Row />, createContainerSignals({ itemKey }));
+            const screen = render(renderRow("a"));
+            const stale = edit;
+            act(() => edit(11));
+            screen.rerender(renderRow("b"));
+            expect(current).toBe(10);
+            act(() => {
+                edit((value) => value + 1);
+                edit((value) => value * 2);
+                stale(99);
+            });
+            expect(current).toBe(22);
+            screen.rerender(renderRow("a"));
+            act(() => stale(99));
+            expect(current).toBe(10);
         });
 
         it("should reset state when itemKey changes", () => {
@@ -830,13 +851,7 @@ describe("ContextContainer hooks", () => {
                 return <Text>{String(state)}</Text>;
             };
 
-            const { rerender, unmount } = render(
-                <StateProvider>
-                    <SignalBackedContainerProvider signals={signals1}>
-                        <TestComponent />
-                    </SignalBackedContainerProvider>
-                </StateProvider>,
-            );
+            const { rerender, unmount } = render(withContainer(<TestComponent />, signals1));
 
             // Update state
             act(() => {
@@ -852,13 +867,7 @@ describe("ContextContainer hooks", () => {
             });
 
             act(() => {
-                rerender(
-                    <StateProvider>
-                        <SignalBackedContainerProvider signals={signals2}>
-                            <TestComponent />
-                        </SignalBackedContainerProvider>
-                    </StateProvider>,
-                );
+                rerender(withContainer(<TestComponent />, signals2));
             });
 
             // State should reset to initial value
@@ -956,13 +965,7 @@ describe("ContextContainer hooks", () => {
                 return <Text>{String(state)}</Text>;
             };
 
-            const { unmount } = render(
-                <StateProvider>
-                    <SignalBackedContainerProvider signals={signals}>
-                        <TestComponent />
-                    </SignalBackedContainerProvider>
-                </StateProvider>,
-            );
+            const { unmount } = render(withContainer(<TestComponent />, signals));
 
             expect(capturedState).toBe("computed-0-0");
 
@@ -1086,13 +1089,7 @@ describe("ContextContainer hooks", () => {
                 return <Text>{String(isLast)}</Text>;
             };
 
-            const { unmount } = render(
-                <StateProvider>
-                    <SignalBackedContainerProvider signals={signals}>
-                        <TestComponent />
-                    </SignalBackedContainerProvider>
-                </StateProvider>,
-            );
+            const { unmount } = render(withContainer(<TestComponent />, signals));
 
             await flushAsync();
 
@@ -1119,13 +1116,7 @@ describe("ContextContainer hooks", () => {
                 return <Text>{String(isLast)}</Text>;
             };
 
-            const { unmount } = render(
-                <StateProvider>
-                    <SignalBackedContainerProvider signals={signals}>
-                        <TestComponent />
-                    </SignalBackedContainerProvider>
-                </StateProvider>,
-            );
+            const { unmount } = render(withContainer(<TestComponent />, signals));
 
             await flushAsync();
 
@@ -1286,13 +1277,7 @@ describe("ContextContainer hooks", () => {
                 return <Text>Test</Text>;
             };
 
-            const { unmount } = render(
-                <StateProvider>
-                    <SignalBackedContainerProvider signals={signals}>
-                        <TestComponent />
-                    </SignalBackedContainerProvider>
-                </StateProvider>,
-            );
+            const { unmount } = render(withContainer(<TestComponent />, signals));
 
             await flushAsync();
 
