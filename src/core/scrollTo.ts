@@ -2,16 +2,15 @@ import { EDGE_POSITION_EPSILON } from "@/constants";
 import { IsNative } from "@/constants-platform";
 import { calculateOffsetForIndex } from "@/core/calculateOffsetForIndex";
 import { calculateOffsetWithOffsetPosition } from "@/core/calculateOffsetWithOffsetPosition";
-import { cancelScrollCompletionChecks } from "@/core/cancelImperativeScroll";
+import { replaceScrollTarget } from "@/core/cancelImperativeScroll";
 import { cancelScroll } from "@/core/cancelScroll";
-import { clampScrollOffset } from "@/core/clampScrollOffset";
 import { doScrollTo, getScrollStart, prepareScroll } from "@/core/doScrollTo";
 import { finishScrollTo } from "@/core/finishScrollTo";
 import {
     materializeFixedLayoutStoreRangeAtOffsets,
     materializeStartSeekPrefix,
 } from "@/core/fixedLayoutMaterialization";
-import { getCurrentTargetOffset, getMaintainedWebEndOffset } from "@/core/getCurrentTargetOffset";
+import { getCurrentTargetOffset } from "@/core/getCurrentTargetOffset";
 import { getItemSpaceOffset } from "@/core/getStartOffsetAdjustment";
 import { getDataLength } from "@/core/IndexedData";
 import { getActiveLayoutStore, syncLayoutStoreState } from "@/core/layoutStoreLifecycle";
@@ -74,32 +73,23 @@ export function scrollTo(
     const state = ctx.state;
     cancelNativeScrollToStart(ctx);
     const { noScrollingTo, forceScroll, ...scrollTarget } = params;
-    const { animated, isInitialScroll, offset: scrollTargetOffset, precomputedWithViewOffset } = scrollTarget;
-    const {
-        props: { horizontal },
-    } = state;
-
-    // A new target owns completion, so callbacks from the previous target must stop first.
-    cancelScrollCompletionChecks(state);
+    const { animated, isInitialScroll, offset: rawOffset, precomputedWithViewOffset } = scrollTarget;
+    const { horizontal } = state.props;
 
     const requestedOffset =
         precomputedWithViewOffset || scrollTarget.isScrollToEnd
-            ? scrollTargetOffset
-            : calculateOffsetWithOffsetPosition(ctx, scrollTargetOffset, scrollTarget);
+            ? rawOffset
+            : calculateOffsetWithOffsetPosition(ctx, rawOffset, scrollTarget);
     const shouldPreserveRawInitialOffsetRequest = !!isInitialScroll && state.initialScroll?.kind === "offset";
-    let targetOffset =
-        precomputedWithViewOffset && !isInitialScroll
-            ? requestedOffset
-            : scrollTarget.isScrollToEnd
-              ? getCurrentTargetOffset(ctx, scrollTarget)
-              : (getMaintainedWebEndOffset(ctx, scrollTarget) ?? clampScrollOffset(ctx, requestedOffset, scrollTarget));
+    const destination = getCurrentTargetOffset(ctx, scrollTarget, requestedOffset);
 
     // Disable scroll adjust while scrolling so that it doesn't do extra work affecting the target offset
     state.scrollHistory.length = 0;
     state.lastScrollDelta = 0;
 
-    // noScrollingTo is used for the workaround in mvcp to fake it with scroll
-    const target = noScrollingTo ? undefined : { ...scrollTarget, targetOffset };
+    // A raw MVCP correction keeps the current owner.
+    const target = noScrollingTo ? undefined : Object.assign(scrollTarget, { targetOffset: destination });
+    replaceScrollTarget(state, noScrollingTo ? state.scrollingTo : target);
     // Web landing retries already compensate for deferred index adjustments.
     const prepareIndex =
         target?.index !== undefined && target.landingRetries === undefined && !!state.props.getFixedItemSize;
@@ -107,21 +97,18 @@ export function scrollTo(
         state.pendingStartEdgeSeek = undefined;
         if (isInitialScroll && state.initialScroll?.completion)
             state.initialScroll.completion.nativeDispatch = undefined;
-        if (IsNative) target.sourceViewport = state.scrollingTo?.sourceViewport;
-        state.scrollingTo = target;
         if (!isInitialScroll) {
             // The replacement owns its offset samples, including the optimistic update for an instant scroll.
             state.pendingNativeMVCPAdjust = undefined;
             const pinOffset =
                 target.landingRetries !== undefined && target.index !== undefined
                     ? getCurrentTargetOffset(ctx, target)
-                    : targetOffset;
+                    : destination;
             pinScrollTargetRenderRange(ctx, target, pinOffset);
             if (target !== state.scrollingTo) return;
             if (prepareIndex) {
                 // Preparing the final row may have made a previously clamped index reachable.
-                targetOffset = getCurrentTargetOffset(ctx, target);
-                target.targetOffset = targetOffset;
+                target.targetOffset = getCurrentTargetOffset(ctx, target);
                 if (target !== state.scrollingTo) return;
             }
         }
@@ -130,7 +117,7 @@ export function scrollTo(
     else dispatchScroll(false);
 
     function dispatchScroll(prepared: boolean) {
-        if (target) targetOffset = target.targetOffset;
+        const targetOffset = target?.targetOffset ?? destination;
         let offset = shouldPreserveRawInitialOffsetRequest ? requestedOffset : targetOffset;
         // Animated requests have not moved yet. Layout can check completion before
         // the first scroll event, so keep the target only on scrollingTo until then.

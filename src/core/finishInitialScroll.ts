@@ -1,4 +1,4 @@
-import { releaseScrollTarget } from "@/core/cancelImperativeScroll";
+import { replaceScrollTarget } from "@/core/cancelImperativeScroll";
 import { releaseDeferredPublicOnScroll } from "@/core/deferredPublicOnScroll";
 import { isEndOfContentTarget } from "@/core/endOfContentTarget";
 import { getDataLength } from "@/core/IndexedData";
@@ -42,7 +42,7 @@ export function supersedeInitialScroll(ctx: StateContext) {
         state.scheduledWork.cancel("initialScrollFrame");
         state.scheduledWork.cancel("initialScrollLayout");
         if (state.scrollingTo?.isInitialScroll) {
-            releaseScrollTarget(state);
+            replaceScrollTarget(state);
         }
 
         finishInitialScroll(ctx);

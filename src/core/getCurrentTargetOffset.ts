@@ -28,41 +28,35 @@ export function getCommittedWebEndOffset(ctx: StateContext) {
     return ctx.state.refScroller.current?.getMaxScrollOffset?.();
 }
 
-export function getMaintainedWebEndOffset(ctx: StateContext, scrollingTo: ActiveScrollTarget) {
-    // Automatic web end following owns the content end, including geometry that
-    // React committed before the modeled sizes caught up. Initial placement and
-    // explicit item/offset requests retain their measurement-based targets.
+// Dispatch may already have aligned the request (initial placement and browser retries).
+// Subsequent checks follow indexed geometry, while an absolute target keeps its issued offset.
+export function getCurrentTargetOffset(ctx: StateContext, target: ActiveScrollTarget, requested?: number) {
+    const { index, viewOffset = 0, isInitialScroll, isScrollToEnd } = target;
+    if (requested !== undefined && target.precomputedWithViewOffset && !isInitialScroll) return requested;
     if (
         Platform.OS === "web" &&
         ctx.state.maintainingScrollAtEnd &&
-        !scrollingTo.isInitialScroll &&
-        scrollingTo.clampToContentContainerMinSize &&
-        isEndAlignedLastItemTarget(ctx, scrollingTo)
+        !isInitialScroll &&
+        target.clampToContentContainerMinSize &&
+        isEndAlignedLastItemTarget(ctx, target)
     ) {
-        return getCommittedWebEndOffset(ctx);
+        // React may have committed a larger extent than the model knows about yet.
+        const end = getCommittedWebEndOffset(ctx);
+        if (end !== undefined) return requested !== undefined && !isScrollToEnd ? end : Math.max(0, end - viewOffset);
     }
-}
-
-export function getCurrentTargetOffset(ctx: StateContext, scrollingTo: ActiveScrollTarget) {
-    const committedEnd = getMaintainedWebEndOffset(ctx, scrollingTo);
-    if (committedEnd !== undefined) return Math.max(0, committedEnd - (scrollingTo.viewOffset ?? 0));
-    if (scrollingTo.kind === "end") return getScrollRangeEnd(ctx);
-
-    if (scrollingTo.isScrollToEnd) return getEndTargetOffset(ctx, scrollingTo.viewOffset);
-
-    const index =
-        scrollingTo.index === undefined ? undefined : clampScrollIndex(scrollingTo.index, getDataLength(ctx.state));
-    // Index requests, including initial placement at an index, follow measured positions and sizes on every
-    // platform. An initial offset keeps its own completion policy.
-    const followsIndex = isIndexScrollTarget(ctx, scrollingTo);
-    const isRetargetingWebScroll = Platform.OS === "web" && followsIndex;
-    const indexOffset = index === undefined ? undefined : getLayoutOffset(ctx, index);
-    const requestedTargetOffset =
-        indexOffset !== undefined && (followsIndex || isEndAlignedLastItemTarget(ctx, scrollingTo))
-            ? calculateOffsetWithOffsetPosition(ctx, indexOffset, scrollingTo, index)
-            : isRetargetingWebScroll
-              ? calculateOffsetWithOffsetPosition(ctx, scrollingTo.offset, scrollingTo)
-              : (scrollingTo.targetOffset ?? scrollingTo.offset - (scrollingTo.viewOffset || 0));
-
-    return clampScrollOffset(ctx, requestedTargetOffset, scrollingTo);
+    if (isScrollToEnd) return getEndTargetOffset(ctx, viewOffset);
+    if (requested === undefined) {
+        if (target.kind === "end") return getScrollRangeEnd(ctx);
+        const follows = isIndexScrollTarget(ctx, target);
+        const current = index === undefined ? undefined : clampScrollIndex(index, getDataLength(ctx.state));
+        const position = current === undefined ? undefined : getLayoutOffset(ctx, current);
+        if (position !== undefined && (follows || isEndAlignedLastItemTarget(ctx, target))) {
+            requested = calculateOffsetWithOffsetPosition(ctx, position, target, current);
+        } else if (Platform.OS === "web" && follows) {
+            requested = calculateOffsetWithOffsetPosition(ctx, target.offset, target);
+        } else {
+            requested = target.targetOffset ?? target.offset - viewOffset;
+        }
+    }
+    return clampScrollOffset(ctx, requested, target);
 }

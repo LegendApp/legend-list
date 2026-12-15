@@ -40,13 +40,6 @@ export function scrollToIndex(
         syncLayoutStoreState(ctx);
     }
 
-    const firstIndexOffset = calculateOffsetForIndex(ctx, index);
-
-    const isLast = index === dataLength - 1;
-    if (isLast && viewPosition === undefined) {
-        viewPosition = 1;
-    }
-
     state.scrollForNextCalculateItemsInView = undefined;
 
     scrollTo(ctx, {
@@ -58,9 +51,9 @@ export function scrollToIndex(
         isScrollToEnd,
         itemSize,
         key,
-        offset: firstIndexOffset,
+        offset: calculateOffsetForIndex(ctx, index),
         viewOffset,
-        viewPosition: viewPosition ?? 0,
+        viewPosition: viewPosition ?? (index === dataLength - 1 ? 1 : 0),
         viewPositionFallback,
     });
 }
