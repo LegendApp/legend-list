@@ -1,32 +1,22 @@
 // biome-ignore lint/style/useImportType: Leaving this out makes it crash in some environments
 import * as React from "react";
-import { useCallback, useLayoutEffect } from "react";
+import { useCallback, useLayoutEffect, useRef } from "react";
 
 import type { ScrollViewMethods } from "@/components/ListComponentScrollView";
-import { getContainerLayoutBaseline } from "@/core/containerLayoutBaseline";
+import { getObservedBox, updateLayoutBaseline } from "@/core/containerLayoutBaseline";
 import { createResizeObserver } from "@/hooks/createResizeObserver";
-import { useLatestRef } from "@/hooks/useLatestRef";
 import type { LayoutChangeEvent, LayoutRectangle, LooseView } from "@/platform/scrollview-types";
 
-export function useOnLayoutSync<T extends ScrollViewMethods | LooseView | HTMLElement>(
-    {
-        ref,
-        measureInLayoutEffect = true,
-        onLayoutProp,
-        onLayoutChange,
-        webLayoutResync,
-        webExternalScroll = false,
-    }: {
-        ref: React.RefObject<T | null>;
-        measureInLayoutEffect?: boolean;
-        onLayoutProp?: (event: LayoutChangeEvent) => void;
-        onLayoutChange: (rectangle: LayoutRectangle, fromLayoutEffect: boolean) => void;
-        webLayoutResync?: () => boolean;
-        webExternalScroll?: boolean;
-    },
-    deps?: any[],
-): { onLayout?: (event: LayoutChangeEvent) => void } {
-    const callbacks = useLatestRef({ onLayoutChange, onLayoutProp, webLayoutResync });
+export function useOnLayoutSync<T extends ScrollViewMethods | LooseView | HTMLElement>(options: {
+    ref: React.RefObject<T | null>;
+    measureInLayoutEffect?: boolean;
+    onLayoutProp?: (event: LayoutChangeEvent) => void;
+    onLayoutChange: (rectangle: LayoutRectangle, fromLayoutEffect: boolean) => void;
+    webLayoutResync?: () => boolean;
+    webExternalScroll?: boolean;
+}): { onLayout?: (event: LayoutChangeEvent) => void } {
+    const { ref, measureInLayoutEffect = true, onLayoutChange, onLayoutProp, webExternalScroll = false } = options;
+    const latest = useRef(options);
     const onExternalLayout = useCallback(
         (event: LayoutChangeEvent) => {
             onLayoutChange(event.nativeEvent.layout, false);
@@ -35,73 +25,43 @@ export function useOnLayoutSync<T extends ScrollViewMethods | LooseView | HTMLEl
         [onLayoutChange, onLayoutProp],
     );
 
+    const observed = useRef<{ element: HTMLElement; stop: () => void } | null>(null);
+    const stop = () => {
+        observed.current?.stop?.();
+        observed.current = null;
+    };
+    useLayoutEffect(() => stop, [measureInLayoutEffect, webExternalScroll]);
     useLayoutEffect(() => {
-        // The web scroll adapter measures the owner's viewport and list-relative position.
+        latest.current = options;
+        // The external scroll adapter measures the owner's viewport and list-relative position.
         if (webExternalScroll) return;
         const current = ref.current;
-        const scrollableNode = (current as ScrollViewMethods | null)?.getScrollableNode?.() ?? null;
-        const element = (scrollableNode || current) as HTMLElement | null;
+        const element = ((current as ScrollViewMethods | null)?.getScrollableNode?.() ?? current) as HTMLElement | null;
+        // Recycling can retain the node across keys. A sticky wrapper can replace it under the same key.
+        if (observed.current?.element === element) return;
+        stop();
+        if (!element) return;
 
-        if (!element) {
-            return;
-        }
-
-        const emit = (layout: LayoutRectangle, fromLayoutEffect: boolean) => {
-            if (layout.height === 0 && layout.width === 0) {
-                return;
-            }
-
-            callbacks.current.onLayoutChange(layout, fromLayoutEffect);
-            callbacks.current.onLayoutProp?.({ nativeEvent: { layout } } as LayoutChangeEvent);
+        const baseline = measureInLayoutEffect ? {} : getObservedBox(element);
+        const emit = (rect: Pick<DOMRectReadOnly, "width" | "height" | "left" | "top">, initial = false) => {
+            const callbacks = latest.current;
+            const changed = updateLayoutBaseline(baseline, rect);
+            if (!initial && !callbacks.webLayoutResync?.() && !changed) return;
+            const { height, width, left: x, top: y } = rect;
+            if (height === 0 && width === 0) return;
+            const layout = { height, width, x, y };
+            callbacks.onLayoutChange(layout, initial);
+            callbacks.onLayoutProp?.({ nativeEvent: { layout } } as LayoutChangeEvent);
         };
-
-        let prevRect: Pick<DOMRectReadOnly, "height" | "width"> | undefined;
-        if (measureInLayoutEffect) {
-            const rect = element.getBoundingClientRect();
-            emit(toLayout(rect), true);
-            prevRect = rect;
-        }
-
-        return createResizeObserver(element, (entry) => {
-            const target = entry.target instanceof HTMLElement ? entry.target : undefined;
-            const borderBoxSize = Array.isArray(entry.borderBoxSize) ? entry.borderBoxSize[0] : entry.borderBoxSize;
-            // Prefer the observer's border-box payload: it matches the parent baseline
-            // without another layout read. Older implementations fall back to a DOM read.
-            const rectObserved = borderBoxSize
-                ? {
-                      height: borderBoxSize.blockSize,
-                      left: entry.contentRect.left,
-                      top: entry.contentRect.top,
-                      width: borderBoxSize.inlineSize,
-                  }
-                : (target?.getBoundingClientRect() ?? entry.contentRect);
-            const previousRect = prevRect ?? getContainerLayoutBaseline(element);
-            const didSizeChange =
-                previousRect === undefined ||
-                rectObserved.width !== previousRect.width ||
-                rectObserved.height !== previousRect.height;
-            prevRect = rectObserved;
-            // MVCP on web can require a fresh onLayout pass even when the observer size is unchanged.
-            const shouldResyncLayout = !!callbacks.current.webLayoutResync?.();
-            if (didSizeChange || shouldResyncLayout) {
-                emit(toLayout(rectObserved), false);
-            }
+        if (measureInLayoutEffect) emit(element.getBoundingClientRect(), true);
+        const unsubscribe = createResizeObserver(element, ({ borderBoxSize, contentRect, target }) => {
+            const box = Array.isArray(borderBoxSize) ? borderBoxSize[0] : borderBoxSize;
+            if (box) {
+                emit({ height: box.blockSize, left: contentRect.left, top: contentRect.top, width: box.inlineSize });
+            } else if (target instanceof HTMLElement) emit(target.getBoundingClientRect());
+            else if (contentRect) emit(contentRect);
         });
-    }, [callbacks, measureInLayoutEffect, webExternalScroll, ...(deps || [])]);
-
+        observed.current = { element, stop: unsubscribe };
+    });
     return webExternalScroll ? { onLayout: onExternalLayout } : {};
-}
-
-function toLayout(rect: Pick<DOMRectReadOnly, "height" | "left" | "top" | "width"> | undefined): LayoutRectangle {
-    if (!rect) {
-        // In non-DOM environments (e.g. react-native tests) ResizeObserver entries may lack contentRect.
-        return { height: 0, width: 0, x: 0, y: 0 };
-    }
-
-    return {
-        height: rect.height,
-        width: rect.width,
-        x: rect.left,
-        y: rect.top,
-    };
 }

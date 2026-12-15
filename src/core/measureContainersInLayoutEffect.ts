@@ -29,8 +29,6 @@ export function measureContainersInLayoutEffect(
             const generation = ctx.state.containerSlots[containerId]?.generation ?? 0;
             const size = measureContainerLayoutSize(element);
             if (!size) continue;
-            // ResizeObserver uses this same border-box baseline to recognize the
-            // subsequent observer delivery as confirmation rather than a new change.
             setContainerLayoutBaseline(element, size);
             measurements.push({
                 containerId,
