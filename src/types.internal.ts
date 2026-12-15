@@ -7,7 +7,6 @@ import type { ScheduledWork } from "@/core/ScheduledWork";
 import type { ScrollAdjustHandler } from "@/core/ScrollAdjustHandler";
 import type { StateContext } from "@/state/state";
 import type {
-    AlwaysRenderConfig,
     AnchoredEndSpaceConfig,
     DataSourceMutationBatch,
     Insets,
@@ -388,7 +387,6 @@ export interface InternalState {
         anchoredEndSpaceOwner: AnchoredEndSpaceOwner;
         /** Provided by integrations that apply end space outside React. */
         contentExtentComponentInternal?: React.ComponentType<ContentExtentComponentInternalProps>;
-        alwaysRender: AlwaysRenderConfig | undefined;
         contentContainerAlignItems: ViewStyle["alignItems"] | undefined;
         contentContainerMinSize?: number;
         alwaysRenderIndicesSet: Set<number>;

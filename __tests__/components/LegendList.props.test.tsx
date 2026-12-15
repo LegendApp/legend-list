@@ -607,6 +607,34 @@ describe("LegendList props behavior", () => {
         });
     }
 
+    it("distinguishes a pinned key containing a comma from two individual keys", async () => {
+        const data = ["a", "b", "a,b"];
+        const { LegendList } = await import("../../src/components/LegendList?pins-with-comma");
+        const keyExtractor = (value: string) => value;
+        const list = (keys: string[]) => (
+            <LegendList
+                alwaysRender={{ keys }}
+                data={data}
+                estimatedItemSize={50}
+                keyExtractor={keyExtractor}
+                recycleItems={false}
+                renderItem={() => null}
+            />
+        );
+        const rendered = render(list(["a,b"]));
+        const ctx = await getContextFromRender();
+        try {
+            expect([...ctx.state.props.alwaysRenderIndicesSet]).toEqual([2]);
+            await act(async () => rendered.rerender(list(["a", "b"])));
+            expect([...ctx.state.props.alwaysRenderIndicesSet]).toEqual([0, 1]);
+            const pins = ctx.state.props.alwaysRenderIndicesSet;
+            await act(async () => rendered.rerender(list(["b", "a"])));
+            expect(ctx.state.props.alwaysRenderIndicesSet).toBe(pins);
+        } finally {
+            rendered.unmount();
+        }
+    });
+
     it("refreshes source pins after moves and length changes with a stable adapter", async () => {
         const source = new MutationDataSource({
             generatedItemFactory: (index) => ({ id: `item-${index}` }),
