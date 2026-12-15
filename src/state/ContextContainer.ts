@@ -10,6 +10,7 @@ import {
     useRef,
 } from "react";
 
+import { devChecks } from "@/components/useDevChecks";
 import { IsNewArchitecture } from "@/constants-platform";
 import {
     clearViewability,
@@ -35,8 +36,7 @@ import type {
     ViewabilityCallback,
     ViewToken,
 } from "@/types.base";
-import { IS_DEV } from "@/utils/devEnvironment";
-import { isFunction, isNullOrUndefined, warnDevOnce } from "@/utils/helpers";
+import { isFunction, isNullOrUndefined } from "@/utils/helpers";
 
 export interface ContextContainerType {
     containerId: number;
@@ -48,30 +48,6 @@ const NO_CONTAINER_ID = -1;
 
 function useContextContainer(): ContextContainerType | null {
     return useContext(ContextContainer);
-}
-
-function scheduleViewabilityConfigWarning(ctx: StateContext, configId?: string) {
-    let cancelled = false;
-    Promise.resolve().then(() => {
-        if (cancelled || !ctx.state) return;
-        const pairs = ctx.state.viewabilityConfigCallbackPairs;
-        const name = configId === undefined ? "useViewabilityAmount" : "useViewability";
-        if (!pairs?.length) {
-            warnDevOnce(
-                `${name}-missing-viewability-config`,
-                `${name} requires viewability to be configured on the owning LegendList. Add viewabilityConfig with a visibility threshold.`,
-            );
-        } else if (configId !== undefined && !pairs.some((pair) => pair.viewabilityConfig.id === configId)) {
-            const description = configId ? ` for configId "${configId}"` : "";
-            warnDevOnce(
-                `useViewability-missing-viewability-config-${configId}`,
-                `useViewability${description} requires a matching viewabilityConfig.id on the owning LegendList. Add an id to viewabilityConfig and pass the same id to useViewability.`,
-            );
-        }
-    });
-    return () => {
-        cancelled = true;
-    };
 }
 
 export function useAdaptiveRender(): AdaptiveRender {
@@ -125,7 +101,7 @@ function useRowViewability<T extends ViewToken>(
         // A sibling may already have calculated visibility before this effect ran.
         const [unsubscribe, value] = listen(ctx, id, (next) => callbackRef.current(next));
         if (value && peek$(ctx, slotSignal.key(value.containerId)) === value.key) callbackRef.current(value);
-        const cancel = IS_DEV ? scheduleViewabilityConfigWarning(ctx, configId) : undefined;
+        const cancel = devChecks?.scheduleViewabilityConfigWarning(ctx, configId);
         if (!hadConsumers) requestViewabilityRecalculation(ctx);
         return () => {
             cancel?.();
