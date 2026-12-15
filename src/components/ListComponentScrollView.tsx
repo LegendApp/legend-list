@@ -24,7 +24,7 @@ import {
 } from "@/core/nativeScrollToStart";
 import type { LayoutRectangle, NativeSyntheticEvent } from "@/platform/platform-types";
 import { StyleSheet } from "@/platform/StyleSheet";
-import { listen$, peek$, useArr$, useStateContext } from "@/state/state";
+import { listen$, peek$, useSelector$, useStateContext } from "@/state/state";
 import type { InternalState } from "@/types.internal";
 import { IS_DEV } from "@/utils/devEnvironment";
 import { hasActiveInitialScroll } from "@/utils/hasActiveInitialScroll";
@@ -185,7 +185,7 @@ export const ListComponentScrollView = forwardRef(function ListComponentScrollVi
     ref: React.Ref<HTMLDivElement>,
 ) {
     const ctx = useStateContext();
-    const [anchoredEndSpaceSize] = useArr$(["anchoredEndSpaceSize"]);
+    const anchoredEndSpaceSize = useSelector$("anchoredEndSpaceSize");
     const scrollRef = useRef<HTMLDivElement>(null);
     const contentRef = useRef<HTMLDivElement>(null);
     const externalTarget =

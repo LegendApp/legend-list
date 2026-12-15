@@ -209,41 +209,42 @@ export function useListContext() {
     return React.useContext(ContextState)!;
 }
 
-function createSignalSnapshot(context: ListContext | null, signalNames: readonly ListenerType[]) {
-    let lastValues: any[] = [];
-
-    if (!context) return () => lastValues;
-
-    return () => {
-        const currentValues: any[] = [];
-        let hasChanged = false;
-
-        const renderCtx = context.render;
-        for (let i = 0; i < signalNames.length; i++) {
-            const value = peek$(renderCtx, signalNames[i]);
-            currentValues.push(value);
-
-            // Check if this value has changed from last time
-            if (value !== lastValues[i]) {
-                hasChanged = true;
+function createSignalStore(ctx: StateContext | null, names: readonly ListenerType[]) {
+    let snapshot: any[] = [];
+    return {
+        get: () => {
+            if (!ctx) return snapshot;
+            // React can read before subscribing or before deferred listeners run.
+            // Copy only when a value changes and preserve all prior snapshots.
+            let next = snapshot;
+            for (let i = 0; i < names.length; i++) {
+                const value = peek$(ctx, names[i]);
+                if (i >= snapshot.length || !Object.is(value, snapshot[i])) {
+                    if (next === snapshot) next = snapshot.slice();
+                    next[i] = value;
+                }
             }
-        }
-
-        // Only create a new array reference if something changed
-        if (hasChanged) {
-            lastValues = currentValues;
-        }
-
-        return lastValues;
+            snapshot = next;
+            return snapshot;
+        },
+        subscribe: (cb: () => void) => {
+            if (!ctx) return () => {};
+            for (const name of names) addListener(ctx, name, cb);
+            return () => {
+                for (const name of names) ctx.listeners.get(name)?.delete(cb);
+            };
+        },
     };
 }
 
-function getSignalNamesKey(signalNames: NonEmptySignalNames): string {
-    return signalNames.length === 1 ? signalNames[0] : signalNames.join(SIGNAL_NAMES_SEPARATOR);
-}
-
-function getSignalNamesFromKey(signalNamesKey: string): NonEmptySignalNames {
-    return signalNamesKey.split(SIGNAL_NAMES_SEPARATOR) as unknown as NonEmptySignalNames;
+function addListener(ctx: StateContext, name: ListenerType, cb: (value: any) => void) {
+    let subscribers = ctx.listeners.get(name);
+    if (!subscribers) {
+        subscribers = new Set();
+        ctx.listeners.set(name, subscribers);
+    }
+    subscribers.add(cb);
+    return subscribers;
 }
 
 export function listen$<T extends ListenerType>(
@@ -251,15 +252,8 @@ export function listen$<T extends ListenerType>(
     signalName: T,
     cb: (value: ListenerTypeValueMap[T]) => void,
 ): () => void {
-    const { listeners } = ctx;
-    let setListeners = listeners.get(signalName);
-    if (!setListeners) {
-        setListeners = new Set();
-        listeners.set(signalName, setListeners);
-    }
-    setListeners!.add(cb);
-
-    return () => setListeners!.delete(cb);
+    const subscribers = addListener(ctx, signalName, cb);
+    return () => subscribers.delete(cb);
 }
 
 // Function to get value based on ListenerType without requiring generic type
@@ -281,7 +275,7 @@ export function set$<T extends ListenerType>(
     deferred?: DeferredListeners,
 ) {
     const { listeners, values } = ctx;
-    if (values.get(signalName) !== value) {
+    if (!Object.is(values.get(signalName), value)) {
         values.set(signalName, value);
         const setListeners = listeners.get(signalName);
         if (setListeners) {
@@ -333,43 +327,31 @@ export function notifyPosition$(ctx: StateContext, key: string, offset: number |
 export function useArr$<T extends NonEmptySignalNames>(signalNames: T): { [K in keyof T]: ListenerTypeValueMap[T[K]] };
 export function useArr$(signalNames: NonEmptySignalNames) {
     const ctx = React.useContext(ContextState);
-    const live = ctx?.live;
-    const signalNamesKey = getSignalNamesKey(signalNames);
-    const { names, subscribe } = React.useMemo(() => {
-        const selection = getSignalNamesFromKey(signalNamesKey);
-        return {
-            names: selection,
-            subscribe: (cb: () => void) => {
-                const listeners = live ? selection.map((name) => listen$(live, name, cb)) : [];
-                return () => {
-                    for (const listener of listeners) listener();
-                };
-            },
-        };
-    }, [live, signalNamesKey]);
-    // The getter follows the render alias, whose old snapshots read live state after publication.
-    const get = React.useMemo(() => createSignalSnapshot(ctx, names), [ctx, names]);
-    const value = useSyncExternalStore(subscribe, get, get);
-
-    return value;
+    const key = signalNames.join(SIGNAL_NAMES_SEPARATOR);
+    const { subscribe, get } = React.useMemo(
+        () => createSignalStore(ctx, key.split(SIGNAL_NAMES_SEPARATOR) as ListenerType[]),
+        [ctx, key],
+    );
+    return useSyncExternalStore(subscribe, get, get);
 }
-export function useSelector$<T extends ListenerType, T2>(
+
+export function useSelector$<T extends ListenerType>(signalName: T): ListenerTypeValueMap[T];
+export function useSelector$<T extends ListenerType, R>(
     signalName: T,
-    selector: (value: ListenerTypeValueMap[T]) => T2,
-): T2 {
+    selector: (value: ListenerTypeValueMap[T]) => R,
+): R;
+export function useSelector$<T extends ListenerType, R>(
+    signalName: T,
+    selector?: (value: ListenerTypeValueMap[T]) => R,
+) {
     const ctx = React.useContext(ContextState);
-    const live = ctx?.live;
-    const subscribe = React.useCallback(
-        (cb: () => void) => (live ? listen$(live, signalName, cb) : () => {}),
-        [live, signalName],
+    const { get, subscribe } = React.useMemo(
+        () => ({
+            get: () => ctx?.values.get(signalName),
+            subscribe: (cb: () => void) => (ctx ? listen$(ctx, signalName, cb) : () => {}),
+        }),
+        [ctx, signalName],
     );
-    const getSelectedValue = React.useCallback(
-        () => selector(ctx ? peek$(ctx.render, signalName) : (undefined as ListenerTypeValueMap[T])),
-        [ctx, selector, signalName],
-    );
-
-    // Return a selected value based on the signal name, so it only re-renders when the selected value changes
-    const value = useSyncExternalStore(subscribe, getSelectedValue, getSelectedValue);
-
-    return value;
+    const read = selector ? () => selector(get()) : get;
+    return useSyncExternalStore(subscribe, read, read);
 }

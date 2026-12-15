@@ -4,7 +4,7 @@ import { IsNewArchitecture } from "@/constants-platform";
 import { measureContainersInLayoutEffect } from "@/core/measureContainersInLayoutEffect";
 import { getContainerLayoutEffectScope } from "@/core/scheduleContainerLayout";
 import { Platform } from "@/platform/Platform";
-import { useArr$, useStateContext } from "@/state/state";
+import { useSelector$, useStateContext } from "@/state/state";
 import { typedMemo } from "@/types.internal";
 import { sortContainerElements } from "@/utils/reordering";
 
@@ -17,7 +17,7 @@ export const ContainerLayoutCoordinator = typedMemo(function ContainerLayoutCoor
     children: React.ReactNode;
 }) {
     const ctx = useStateContext();
-    const [containerLayoutEpoch] = useArr$(["containerLayoutEpoch"]);
+    const containerLayoutEpoch = useSelector$("containerLayoutEpoch");
 
     React.useLayoutEffect(() => {
         if (Platform.OS === "web") {

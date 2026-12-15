@@ -126,6 +126,38 @@ describe("ContextContainer hooks", () => {
     });
 
     describe("useArr$", () => {
+        it("keeps NaN snapshots stable and preserves previously returned values", async () => {
+            let ctx: ReturnType<typeof useStateContext>;
+            const snapshots: unknown[][] = [];
+            const Probe = () => {
+                ctx = useStateContext();
+                const values = useArr$(["containerItemKey0", "extraData", "containerItemIndex0"]);
+                snapshots.push(values);
+                if (snapshots.length > 5) throw new Error("Repeated renders for unchanged values");
+                return null;
+            };
+            const screen = render(
+                <StateProvider>
+                    <Probe />
+                </StateProvider>,
+            );
+            await flushAsync();
+            act(() => set$(ctx, "extraData", Number.NaN));
+            await flushAsync();
+            const first = snapshots.at(-1);
+            screen.rerender(
+                <StateProvider>
+                    <Probe />
+                </StateProvider>,
+            );
+            expect(snapshots.at(-1)).toBe(first);
+            act(() => set$(ctx, "containerItemIndex0", 3));
+            await flushAsync();
+
+            expect(first).toEqual([undefined, Number.NaN, undefined]);
+            expect(snapshots.at(-1)).toEqual([undefined, Number.NaN, 3]);
+        });
+
         it("should keep inline signal arrays stable when signal names do not change", async () => {
             let capturedCtx: ReturnType<typeof useStateContext> | undefined;
             let renders = 0;

@@ -27,7 +27,7 @@ import type {
     ViewStyle,
 } from "@/platform/scrollview-types";
 import { View } from "@/platform/ViewComponents";
-import { useArr$, useStateContext } from "@/state/state";
+import { useArr$, useSelector$, useStateContext } from "@/state/state";
 import { type GetRenderedItem, type InternalState, type LegendListPropsBase, typedMemo } from "@/types.internal";
 import { getComponent } from "@/utils/getComponent";
 import { extractPadding } from "@/utils/helpers";
@@ -81,7 +81,7 @@ const CustomScrollComponent = React.forwardRef<
 
 // biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
 const AlignItemsAtEndSpacer = typedMemo(function AlignItemsAtEndSpacer({ horizontal }: { horizontal: boolean }) {
-    const [alignItemsAtEndPadding = 0] = useArr$(["alignItemsAtEndPadding"]);
+    const alignItemsAtEndPadding = useSelector$("alignItemsAtEndPadding") ?? 0;
 
     if (alignItemsAtEndPadding <= 0) {
         return null;

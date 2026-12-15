@@ -65,7 +65,7 @@ const mockCtx = {
 
 function registerWebScrollMocks() {
     mock.module("@/state/state", () => ({
-        useArr$: () => [mockCtx.state.anchoredEndSpaceSize],
+        useSelector$: (key: string) => mockCtx.values.get(key),
         useStateContext: () => mockCtx,
     }));
 
@@ -145,7 +145,6 @@ function resetMocks() {
     mockCtx.state.props.rtl = false;
     mockCtx.state.horizontalRTLScrollType = undefined;
     mockCtx.state.lastLayout = undefined;
-    mockCtx.state.anchoredEndSpaceSize = undefined;
     mockCtx.state.scheduledWork.dispose();
     mockCtx.state.dataChangeNeedsScrollUpdate = false;
     mockCtx.state.didFinishInitialScroll = true;
@@ -2199,7 +2198,7 @@ describe("ListComponentScrollView (web)", () => {
 
     it("does not double count anchored end space that already renders into the DOM", async () => {
         resetMocks();
-        mockCtx.state.anchoredEndSpaceSize = 24;
+        mockCtx.values.set("anchoredEndSpaceSize", 24);
         mockCtx.state.props.anchoredEndSpace = { anchorIndex: 0 };
         mockCtx.state.props.contentInsetEndAdjustment = 40;
         const { ListComponentScrollView } = await import(
