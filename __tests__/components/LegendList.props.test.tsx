@@ -508,13 +508,13 @@ describe("LegendList props behavior", () => {
         );
         const ctx = await getContextFromRender();
         try {
-            expect(ctx.state.props.alwaysRenderIndicesArr).toEqual([18, 19]);
+            expect([...ctx.state.props.alwaysRenderIndicesSet]).toEqual([18, 19]);
             await act(async () => source.move(18, 10, 1));
-            expect(ctx.state.props.alwaysRenderIndicesArr).toEqual([10, 19]);
+            expect([...ctx.state.props.alwaysRenderIndicesSet]).toEqual([10, 19]);
             await act(async () => source.splice(20, 0, [{ item: { id: "tail" }, key: "tail" }]));
-            expect(ctx.state.props.alwaysRenderIndicesArr).toEqual([10, 20]);
+            expect([...ctx.state.props.alwaysRenderIndicesSet]).toEqual([10, 20]);
             await act(async () => source.splice(10, 1, []));
-            expect(ctx.state.props.alwaysRenderIndicesArr).toEqual([19]);
+            expect([...ctx.state.props.alwaysRenderIndicesSet]).toEqual([19]);
         } finally {
             rendered.unmount();
         }

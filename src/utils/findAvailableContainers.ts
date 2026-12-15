@@ -1,4 +1,4 @@
-import { getDataItem } from "@/core/IndexedData";
+import { getIndexedData } from "@/core/IndexedData";
 import { Platform } from "@/platform/Platform";
 import { peek$, type StateContext } from "@/state/state";
 import { IS_DEV } from "@/utils/devEnvironment";
@@ -6,6 +6,7 @@ import { isSparePoolPending } from "@/utils/getEffectiveDrawDistance";
 
 export interface ContainerAllocation {
     containerIndex: number;
+    itemData: any;
     itemIndex: number;
     itemType?: string;
 }
@@ -13,15 +14,6 @@ export interface ContainerAllocation {
 interface AvailableContainer {
     containerIndex: number;
     distance: number;
-}
-
-interface RequestedContainer {
-    isBuffered: boolean;
-    isSticky: boolean;
-    itemIndex: number;
-    itemType?: string;
-    order: number;
-    renderPriority: number;
 }
 
 // Allocate the whole request batch together rather than greedily assigning each item.
@@ -33,7 +25,7 @@ export function findAvailableContainers(
     needNewContainers: number[],
     startBuffered: number,
     endBuffered: number,
-    pendingRemoval: number[],
+    pendingRemoval?: Set<number>,
     protectedKeys?: Set<string>,
     reverseItemOrder = false,
 ): ContainerAllocation[] {
@@ -48,28 +40,26 @@ export function findAvailableContainers(
     const { getItemType } = state.props;
     const hasItemTypes = !!getItemType;
     const shouldAvoidAssignedContainerReuse = state.props.recycleItems && !!state.props.hasItemLayoutAnimationInternal;
-    const pendingRemovalSet = pendingRemoval.length > 0 ? new Set(pendingRemoval) : undefined;
     // Recycling a focused web row would move focus onto another item and force the DOM sort
     // to carry every other row past it, so keep that row mounted while its item exists.
     const focusedContainerIndex = Platform.OS === "web" ? getFocusedContainerIndex(ctx) : undefined;
 
-    const requests = new Array<RequestedContainer>(numNeeded);
-    const normalRequests: RequestedContainer[] = [];
-    const stickyRequests: RequestedContainer[] = [];
+    const data = getIndexedData(state);
+    const allocations = new Array<ContainerAllocation>(numNeeded);
+    const normalRequests: ContainerAllocation[] = [];
+    const stickyRequests: ContainerAllocation[] = [];
     for (let order = 0; order < numNeeded; order++) {
         const itemIndex = needNewContainers[order];
-        const item = getItemType ? getDataItem(state, itemIndex) : undefined;
-        const itemType = item !== undefined ? getItemType?.(item, itemIndex) : undefined;
-        const request: RequestedContainer = {
-            isBuffered: itemIndex >= startBuffered && itemIndex <= endBuffered,
-            isSticky: state.props.stickyHeaderIndicesSet.has(itemIndex),
+        const itemData = data.getItem(itemIndex);
+        const itemType = itemData !== undefined ? getItemType?.(itemData, itemIndex) : undefined;
+        const request = {
+            containerIndex: -1,
+            itemData,
             itemIndex,
             itemType: hasItemTypes ? (itemType !== undefined ? String(itemType) : "") : undefined,
-            order,
-            renderPriority: reverseItemOrder ? -itemIndex : itemIndex,
         };
-        requests[order] = request;
-        (request.isSticky ? stickyRequests : normalRequests).push(request);
+        allocations[order] = request;
+        (state.props.stickyHeaderIndicesSet.has(itemIndex) ? stickyRequests : normalRequests).push(request);
     }
     const normalCandidates: AvailableContainer[] = [];
     const stickyCandidates: AvailableContainer[] = [];
@@ -82,9 +72,9 @@ export function findAvailableContainers(
     // never leave their dedicated pool, and active or protected containers are excluded.
     for (let containerIndex = 0; containerIndex < numContainers; containerIndex++) {
         const key = peek$(ctx, `containerItemKey${containerIndex}`);
-        const isPendingRemoval = !!pendingRemovalSet?.has(containerIndex);
+        const isPendingRemoval = !!pendingRemoval?.has(containerIndex);
         const isProtected =
-            (!!key && !!protectedKeys?.has(key) && state.indexByKey.has(key)) ||
+            (key !== undefined && protectedKeys?.has(key) && state.indexByKey.has(key)) ||
             (containerIndex === focusedContainerIndex &&
                 !isPendingRemoval &&
                 key !== undefined &&
@@ -113,23 +103,10 @@ export function findAvailableContainers(
     }
 
     normalCandidates.sort(comparatorByDistance);
-    const allocations = new Array<ContainerAllocation>(numNeeded);
     let nextNewContainerIndex = numContainers;
-    let pendingRemovalChanged = false;
-
-    const assign = (request: RequestedContainer, containerIndex: number) => {
-        allocations[request.order] = {
-            containerIndex,
-            itemIndex: request.itemIndex,
-            itemType: request.itemType,
-        };
-        if (pendingRemovalSet?.delete(containerIndex)) {
-            pendingRemovalChanged = true;
-        }
-    };
 
     const assignFromPool = (
-        pendingRequests: RequestedContainer[],
+        pendingRequests: ContainerAllocation[],
         candidates: AvailableContainer[],
         allowCrossType: boolean,
     ) => {
@@ -140,7 +117,7 @@ export function findAvailableContainers(
         ) => {
             for (const request of pendingRequests) {
                 if (first === candidates.length) break;
-                if (allocations[request.order]) continue;
+                if (request.containerIndex >= 0) continue;
                 for (let i = first; i < candidates.length; i++) {
                     const { containerIndex } = candidates[i];
                     if (
@@ -148,7 +125,8 @@ export function findAvailableContainers(
                         (matches && !matches(containerItemMetadata.get(containerIndex)?.itemType, request.itemType))
                     )
                         continue;
-                    assign(request, containerIndex);
+                    request.containerIndex = containerIndex;
+                    pendingRemoval?.delete(containerIndex);
                     // Keep distance order without shifting the remaining pool for every match.
                     candidates[i].containerIndex = -1;
                     while (first < candidates.length && candidates[first].containerIndex < 0) first++;
@@ -172,41 +150,51 @@ export function findAvailableContainers(
     assignFromPool(normalRequests, normalCandidates, true);
     assignFromPool(stickyRequests, stickyCandidates, false);
 
-    // Reusable capacity is exhausted at this point. Growing beyond the preallocated
-    // budget is valid when no eligible candidate remains, such as during concurrent
-    // active/protected demand or a sticky type mismatch. The development warning below
-    // makes that exceptional cost visible.
-    for (const request of requests) {
-        if (allocations[request.order]) {
-            continue;
+    // Grow only after reserving all compatible slots, in the original request order.
+    for (const request of allocations) {
+        if (request.containerIndex >= 0) continue;
+        request.containerIndex = nextNewContainerIndex++;
+        if (state.props.stickyHeaderIndicesSet.has(request.itemIndex)) {
+            stickyContainerPool.add(request.containerIndex);
         }
-
-        const containerIndex = nextNewContainerIndex++;
-        if (request.isSticky) {
-            stickyContainerPool.add(containerIndex);
-        }
-        assign(request, containerIndex);
     }
 
-    // Selection above preserves distance preference and reserves exact-type slots.
-    // Now pair compatible requests with the selected slots in React child order.
-    // Swapping only within a requested type/pool preserves every type match and
-    // keeps sticky slots separate, including newly grown slots.
+    // Pair selected slots with rows in React child order, without crossing types
+    // or pools. The original allocations array retains the caller's order.
     if (normalRequests.length > 1 || stickyRequests.length > 1) {
         const containerIndices: number[] = [];
-        reorderPoolAssignments(normalRequests, allocations, containerIndices, hasItemTypes);
-        reorderPoolAssignments(stickyRequests, allocations, containerIndices, hasItemTypes);
-    }
-
-    if (pendingRemovalChanged) {
-        // The caller owns this queue. Reusing a pending-removal container cancels only
-        // that removal while preserving the order of every untouched entry.
-        pendingRemoval.length = 0;
-        if (pendingRemovalSet) {
-            for (const value of pendingRemovalSet) {
-                pendingRemoval.push(value);
+        const buffered = (index: number) => index >= startBuffered && index <= endBuffered;
+        const compare = (a: ContainerAllocation, b: ContainerAllocation) =>
+            Number(buffered(b.itemIndex)) - Number(buffered(a.itemIndex)) ||
+            (reverseItemOrder ? b.itemIndex - a.itemIndex : a.itemIndex - b.itemIndex);
+        const reorder = (group: ContainerAllocation[]) => {
+            if (group.length < 2) return;
+            let slotsSorted = true;
+            let itemsSorted = true;
+            for (let i = 1; i < group.length; i++) {
+                if (group[i - 1].containerIndex > group[i].containerIndex) slotsSorted = false;
+                if (itemsSorted && compare(group[i - 1], group[i]) > 0) itemsSorted = false;
             }
-        }
+            if (slotsSorted && itemsSorted) return;
+            containerIndices.length = 0;
+            for (const request of group) containerIndices.push(request.containerIndex);
+            if (!slotsSorted) containerIndices.sort(comparatorByIndex);
+            if (!itemsSorted) group.sort(compare);
+            for (let i = 0; i < group.length; i++) group[i].containerIndex = containerIndices[i];
+        };
+        const reorderPool = (pool: ContainerAllocation[]) => {
+            if (pool.length < 2) return;
+            if (!hasItemTypes) return reorder(pool);
+            const groups = new Map<string | undefined, ContainerAllocation[]>();
+            for (const request of pool) {
+                const group = groups.get(request.itemType);
+                if (group) group.push(request);
+                else groups.set(request.itemType, [request]);
+            }
+            for (const group of groups.values()) reorder(group);
+        };
+        reorderPool(normalRequests);
+        reorderPool(stickyRequests);
     }
 
     if (IS_DEV && !isSparePoolPending(state)) {
@@ -233,55 +221,8 @@ function comparatorByDistance(a: AvailableContainer, b: AvailableContainer) {
     return b.distance - a.distance;
 }
 
-function comparatorByRenderPriority(a: RequestedContainer, b: RequestedContainer) {
-    // Buffered rows precede distant pins; signed priority supplies the scroll direction.
-    return Number(b.isBuffered) - Number(a.isBuffered) || a.renderPriority - b.renderPriority;
-}
-
 function comparatorByIndex(a: number, b: number) {
     return a - b;
-}
-
-function reorderPoolAssignments(
-    requests: RequestedContainer[],
-    allocations: ContainerAllocation[],
-    containerIndices: number[],
-    groupByType: boolean,
-) {
-    if (requests.length >= 2) {
-        // Without getItemType, the whole pool is already one compatible group.
-        if (groupByType) {
-            const groups = new Map<string | undefined, RequestedContainer[]>();
-            for (const request of requests) {
-                const group = groups.get(request.itemType);
-                if (group) {
-                    group.push(request);
-                } else {
-                    groups.set(request.itemType, [request]);
-                }
-            }
-            for (const group of groups.values()) {
-                reorderPoolAssignments(group, allocations, containerIndices, false);
-            }
-        } else {
-            containerIndices.length = 0;
-            let indicesSorted = true;
-            for (let i = 0; i < requests.length; i++) {
-                const containerIndex = allocations[requests[i].order].containerIndex;
-                if (i > 0 && containerIndex < containerIndices[i - 1]) {
-                    indicesSorted = false;
-                }
-                containerIndices.push(containerIndex);
-            }
-            if (!indicesSorted) {
-                containerIndices.sort(comparatorByIndex);
-            }
-            requests.sort(comparatorByRenderPriority);
-            for (let i = 0; i < requests.length; i++) {
-                allocations[requests[i].order].containerIndex = containerIndices[i];
-            }
-        }
-    }
 }
 
 function getFocusedContainerIndex(ctx: StateContext) {

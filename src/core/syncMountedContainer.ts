@@ -1,6 +1,6 @@
 import { POSITION_OUT_OF_VIEW } from "@/constants";
 import { updateContainerItemMetadata } from "@/core/containerItemMetadata";
-import { getDataItem, getIndexedData } from "@/core/IndexedData";
+import { getIndexedData } from "@/core/IndexedData";
 import type { LayoutStore } from "@/core/LayoutStore";
 import {
     getLayoutColumnForStore,
@@ -18,6 +18,7 @@ export function syncMountedContainer(
     containerIndex: number,
     itemIndex: number,
     options?: {
+        assigned?: boolean;
         deferred?: DeferredListeners;
         layout?: LayoutStore;
         scrollAdjustPending?: number;
@@ -28,14 +29,16 @@ export function syncMountedContainer(
     const {
         props: { itemsAreEqual, keyExtractor },
     } = state;
+    // A new assignment already published this exact item and its type. A source
+    // may return a different object on a second read, even in the same pass.
+    const assigned = options?.assigned ? state.containerItemMetadata.get(containerIndex) : undefined;
     const indexedData = getIndexedData(state);
-    const data = indexedData.getLegacyData();
-    const item = getDataItem(state, itemIndex);
+    const item = assigned ? assigned.itemData : indexedData.getItem(itemIndex);
     if (item === undefined && indexedData.kind === "array") {
         return { didChangePosition: false, didRefreshData: false };
     }
+    const metadata = assigned ?? updateContainerItemMetadata(state, containerIndex, itemIndex, item);
     const itemKey = state.idCache[itemIndex] ?? getId(state, itemIndex);
-    const metadata = updateContainerItemMetadata(state, containerIndex, itemIndex, item);
 
     const deferred = options?.deferred;
     const updateLayout = options?.updateLayout ?? true;
@@ -73,6 +76,8 @@ export function syncMountedContainer(
         }
     }
 
+    if (assigned) return { didChangePosition, didRefreshData };
+
     const prevIndex = peek$(ctx, `containerItemIndex${containerIndex}`);
     if (prevIndex !== itemIndex) {
         set$(ctx, `containerItemIndex${containerIndex}`, itemIndex, deferred);
@@ -85,6 +90,7 @@ export function syncMountedContainer(
     };
 
     if (prevData !== item) {
+        const data = indexedData.getLegacyData();
         const pendingDataComparison =
             state.pendingDataComparison?.previousData === state.previousData &&
             state.pendingDataComparison?.nextData === data

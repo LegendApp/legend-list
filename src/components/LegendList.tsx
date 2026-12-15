@@ -443,7 +443,7 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
     const previousContentInsetEndAdjustmentRef = useRef(contentInsetEndAdjustmentResolved);
     const alwaysRenderIndices = useMemo(() => {
         const indices = getAlwaysRenderIndices(alwaysRender, indexedData, keyExtractor, anchoredEndSpace?.anchorIndex);
-        return { arr: indices, set: new Set(indices) };
+        return { key: indices.join(","), set: new Set(indices) };
     }, [
         anchoredEndSpace?.anchorIndex,
         alwaysRender?.top,
@@ -673,7 +673,6 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         alignItemsAtEnd,
         alignItemsAtEndPaddingEnabled: useAlignItemsAtEndPadding,
         alwaysRender,
-        alwaysRenderIndicesArr: alwaysRenderIndices.arr,
         alwaysRenderIndicesSet: alwaysRenderIndices.set,
         anchoredEndSpace,
         anchoredEndSpaceOwner,
@@ -1115,13 +1114,10 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         }
     }, [!!maintainScrollAtEndConfig]);
 
-    const previousAlwaysRenderIndices = useRef(alwaysRenderIndices);
+    const previousAlwaysRenderIndices = useRef(alwaysRenderIndices.key);
     useLayoutEffect(() => {
-        const previousPins = previousAlwaysRenderIndices.current;
-        const didPinsChange =
-            previousPins.set.size !== alwaysRenderIndices.set.size ||
-            previousPins.arr.some((index) => !alwaysRenderIndices.set.has(index));
-        previousAlwaysRenderIndices.current = alwaysRenderIndices;
+        const didPinsChange = previousAlwaysRenderIndices.current !== alwaysRenderIndices.key;
+        previousAlwaysRenderIndices.current = alwaysRenderIndices.key;
         // Get these out of state because react-dom's double render can cause issues when
         // accessing local variables
         const {
@@ -1162,7 +1158,7 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         horizontal,
         numColumnsProp,
         nextScrollAxisGap,
-        alwaysRenderIndices.arr.join(","),
+        alwaysRenderIndices.key,
         state.props.stickyHeaderIndicesSet,
     ]);
 

@@ -17,7 +17,6 @@ describe("calculateItemsInView far scroll jumps", () => {
             {
                 otherAxisSize: 900,
                 props: {
-                    alwaysRenderIndicesArr: pinned ? [200000] : [],
                     alwaysRenderIndicesSet: new Set(pinned ? [200000] : []),
                     dataSource: {
                         getItem: (index) => ({ id: String(index + 1) }),
@@ -122,4 +121,26 @@ describe("calculateItemsInView far scroll jumps", () => {
             }
         }
     });
+
+    for (const typed of [false, true]) {
+        it(`reads a source item once per new assignment (typed: ${typed})`, () => {
+            setup(100000);
+            const { state } = ctx;
+            state.didContainersLayout = true;
+            state.didFinishInitialScroll = true;
+            if (typed) state.props.getItemType = (item) => String(Number(item.id) % 2);
+            const reads = spyOn(state.props.dataSource!, "getItem");
+            try {
+                jump(5000);
+                expect(reads.mock.calls.length).toBe(state.containerItemKeys.size);
+                for (const [key, slot] of state.containerItemKeys) {
+                    const item = ctx.values.get(`containerItemData${slot}`);
+                    expect(state.containerItemMetadata.get(slot)?.itemData).toBe(item);
+                    expect(item).toEqual({ id: key });
+                }
+            } finally {
+                reads.mockRestore();
+            }
+        });
+    }
 });
