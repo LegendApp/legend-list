@@ -14,9 +14,8 @@ import { Platform } from "@/platform/Platform";
 import { getContentSize } from "@/state/getContentSize";
 import type { StateContext } from "@/state/state";
 import { getEffectiveDrawDistance } from "@/utils/getEffectiveDrawDistance";
-import { getFixedItemLayoutSize } from "@/utils/getItemSize";
 import { roundSize } from "@/utils/helpers";
-import { getLayoutStorePropEstimatedSize } from "@/utils/layoutMeasurement";
+import { getFixedItemLayoutSize, getLayoutStorePropEstimatedSize } from "@/utils/layoutMeasurement";
 import { isHorizontalRTL } from "@/utils/rtl";
 
 function materializeLayoutStoreItem(

@@ -81,11 +81,22 @@ export function clearItemSizeHistory(state: InternalState) {
     invalidateFixedItemSizes(state);
 }
 
-export function invalidateFixedItemSizes(state: InternalState) {
-    for (const key of state.fixedItemSizeKeys ?? []) {
+// A fixed height can depend on both the item and its position.
+export function clearChangedFixedSizes(state: InternalState, previous?: readonly unknown[]) {
+    const keys = state.fixedItemSizeKeys;
+    if (!keys?.size) return;
+    const data = state.props.data;
+    for (const key of keys) {
+        const i = state.indexByKey.get(key);
+        if (previous && i !== undefined && i < data.length && previous[i] === data[i]) continue;
         state.sizesKnown.delete(key);
+        state.sizes.delete(key);
+        keys.delete(key);
     }
-    state.fixedItemSizeKeys?.clear();
+}
+
+export function invalidateFixedItemSizes(state: InternalState) {
+    clearChangedFixedSizes(state);
     const { getFixedItemSize, getItemType } = state.props;
     if (getFixedItemSize) {
         const data = state.indexedData;
