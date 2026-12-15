@@ -11,7 +11,7 @@ import { sortContainerElements } from "@/utils/reordering";
 // Keep committed-container measurement scheduling out of the visual container layer.
 // As the parent of the slots, this layout effect runs after their layout effects have
 // added every committed container id to the pending measurement scope.
-export const ContainerLayoutCoordinator = typedMemo(function ContainerLayoutCoordinatorComponent({
+export const ContainerLayoutCoordinator = /* @__PURE__ */ typedMemo(function ContainerLayoutCoordinatorComponent({
     children,
 }: {
     children: React.ReactNode;

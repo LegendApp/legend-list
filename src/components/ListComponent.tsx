@@ -72,7 +72,7 @@ interface ListComponentProps<ItemT>
     scrollElement?: HTMLElement | null;
 }
 
-const CustomScrollComponent = React.forwardRef<
+const CustomScrollComponent = /* @__PURE__ */ React.forwardRef<
     LooseScrollView,
     LooseScrollViewProps & {
         renderScrollComponent: (props: LooseScrollViewProps) => React.ReactElement | null;
@@ -80,7 +80,11 @@ const CustomScrollComponent = React.forwardRef<
 >(({ renderScrollComponent, ...props }, ref) => renderScrollComponent({ ...props, ref } as LooseScrollViewProps));
 
 // biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
-const AlignItemsAtEndSpacer = typedMemo(function AlignItemsAtEndSpacer({ horizontal }: { horizontal: boolean }) {
+const AlignItemsAtEndSpacer = /* @__PURE__ */ typedMemo(function AlignItemsAtEndSpacer({
+    horizontal,
+}: {
+    horizontal: boolean;
+}) {
     const alignItemsAtEndPadding = useSelector$("alignItemsAtEndPadding") ?? 0;
 
     if (alignItemsAtEndPadding <= 0) {
@@ -101,7 +105,7 @@ const AlignItemsAtEndSpacer = typedMemo(function AlignItemsAtEndSpacer({ horizon
 });
 
 // biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
-export const ListComponent = typedMemo(function ListComponent<ItemT>({
+export const ListComponent = /* @__PURE__ */ typedMemo(function ListComponent<ItemT>({
     autoscrollToTopThreshold,
     canRender,
     flowColumns,

@@ -39,7 +39,7 @@ const baseCss: CSSProperties = {
 };
 
 // biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
-const PositionViewState = typedMemo(function PositionViewState({
+const PositionViewState = /* @__PURE__ */ typedMemo(function PositionViewState({
     id,
     horizontal,
     style,
@@ -68,7 +68,7 @@ const PositionViewState = typedMemo(function PositionViewState({
 });
 
 // biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
-export const PositionViewSticky = typedMemo(function PositionViewSticky({
+export const PositionViewSticky = /* @__PURE__ */ typedMemo(function PositionViewSticky({
     id,
     horizontal,
     style,

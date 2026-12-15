@@ -127,7 +127,7 @@ export interface StateContext {
     viewRefs: Map<number, React.RefObject<LooseView | null>>;
 }
 
-const ContextState = React.createContext<StateContext | null>(null);
+const ContextState = /* @__PURE__ */ React.createContext<StateContext | null>(null);
 type ContainerStyle = Pick<StateContext, "columnWrapperStyle" | "animatedScrollY"> &
     Pick<
         InternalState["props"],
@@ -139,7 +139,7 @@ type ContainerStyle = Pick<StateContext, "columnWrapperStyle" | "animatedScrollY
         | "showImmediately"
         | "stickyHeaderIndicesSet"
     > & { anchoredEndSpace: boolean };
-export const ContainerStyleContext = React.createContext<ContainerStyle | undefined>(undefined);
+export const ContainerStyleContext = /* @__PURE__ */ React.createContext<ContainerStyle | undefined>(undefined);
 const SIGNAL_NAMES_SEPARATOR = "\0";
 type NonEmptySignalNames = readonly [ListenerType, ...ListenerType[]];
 

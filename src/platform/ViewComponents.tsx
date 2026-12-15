@@ -12,7 +12,7 @@ interface AnimatedViewProps extends Omit<AnimatedViewPropsDOM, "style"> {
 }
 
 // biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
-export const AnimatedView = forwardRef(function AnimatedView(
+export const AnimatedView = /* @__PURE__ */ forwardRef(function AnimatedView(
     props: AnimatedViewProps,
     ref: Ref<HTMLDivElement | LooseView>,
 ) {
@@ -31,7 +31,7 @@ interface ViewProps extends Omit<ViewPropsDOM, "style"> {
 }
 
 // biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
-export const View = forwardRef(function View(props: ViewProps, ref: Ref<HTMLDivElement>) {
+export const View = /* @__PURE__ */ forwardRef(function View(props: ViewProps, ref: Ref<HTMLDivElement>) {
     return <div ref={ref} {...(props as ViewPropsDOM)} />;
 });
 

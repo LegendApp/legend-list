@@ -79,7 +79,7 @@ export function getContainerPositionStyle({
 }
 
 // biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
-export const Container = typedMemo(function Container<ItemT>({
+export const Container = /* @__PURE__ */ typedMemo(function Container<ItemT>({
     id,
     itemKey,
     recycleItems,
