@@ -58,6 +58,24 @@ describe("onScroll", () => {
     });
 
     describe("basic scroll handling", () => {
+        for (const [name, offset, notify, animated, expected] of [
+            ["a repeated release", 100, false, false, 300],
+            ["a new release offset", 110, false, false, 110],
+            ["an ordinary sample", 100, true, false, 100],
+            ["an animation in progress", 100, false, true, 100],
+        ] as const) {
+            it(`only filters a stale drag-end or momentum-end echo during a seek (${name})`, () => {
+                mockCtx.values.set("totalSize", 1000);
+                mockState.lastNativeScroll = 100;
+                mockState.scroll = 300;
+                setScrollingTo({ animated, offset: 300, targetOffset: 300 });
+                mockScrollEvent.nativeEvent.contentOffset.y = offset;
+                onScroll(mockCtx, mockScrollEvent, notify);
+                expect(mockState.scroll).toBe(expected);
+                expect(onScrollCalls.length).toBe(notify ? 1 : 0);
+            });
+        }
+
         it("preserves external offsets before the list during a pending scroll request", () => {
             mockState.props.hasExternalScroll = true;
             mockState.scrollingTo = { animated: true, offset: 300 } as any;

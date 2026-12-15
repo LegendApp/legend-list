@@ -42,8 +42,9 @@ function isSettledAwayFromEdges(ctx: StateContext) {
 
 export function checkThresholds(ctx: StateContext, allowedEdge?: ReachedEdge) {
     if (isSettledAwayFromEdges(ctx)) return;
-    const allowGateCreatedInCurrentCheck = !ctx.state.edgeReachedGate;
-    checkAtBottom(ctx, allowedEdge, allowGateCreatedInCurrentCheck);
-    checkAtTop(ctx, allowedEdge, allowGateCreatedInCurrentCheck);
+    // If both edges were eligible, the first callback must not block the second.
+    const allowance = ctx.state.edgeReachedGate ? allowedEdge : "both";
+    checkAtBottom(ctx, allowance);
+    checkAtTop(ctx, allowance);
     rearmEndFollowIfSettled(ctx);
 }

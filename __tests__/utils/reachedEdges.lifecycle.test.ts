@@ -328,6 +328,31 @@ describe("reached edges lifecycle", () => {
         expect(end).toHaveLength(1);
     });
 
+    for (const edge of ["start", "end"] as const) {
+        it(`keeps the new scroll position when the ${edge} callback immediately leaves its window`, () => {
+            const { ctx } = scenario(2400, 400, edge);
+            const atEdge = edge === "start" ? 0 : 2000;
+            let count = 0;
+            ctx.state.queuedInitialLayout = true;
+            ctx.state.scroll = atEdge;
+            ctx.state.props[edge === "start" ? "onStartReached" : "onEndReached"] = () => {
+                if (++count === 1) {
+                    ctx.state.scrollingTo = { animated: false, offset: 1000 };
+                    ctx.state.scroll = 1000;
+                    checkThresholds(ctx);
+                    ctx.state.scrollingTo = undefined;
+                }
+            };
+
+            checkThresholds(ctx);
+            expect(count).toBe(1);
+            expect(edge === "start" ? ctx.state.isStartReached : ctx.state.isEndReached).toBe(false);
+            ctx.state.scroll = atEdge;
+            checkThresholds(ctx);
+            expect(count).toBe(2);
+        });
+    }
+
     it("does not redispatch recursively when a callback synchronously rechecks thresholds", () => {
         const { ctx, start, end } = scenario();
         ctx.state.props.onEndReached = ({ distanceFromEnd }) => {
