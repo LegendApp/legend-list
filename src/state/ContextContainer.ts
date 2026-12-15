@@ -1,13 +1,13 @@
 import {
     createContext,
-    type Dispatch,
     type SetStateAction,
     useCallback,
     useContext,
     useEffect,
     useLayoutEffect,
+    useMemo,
+    useReducer,
     useRef,
-    useState,
 } from "react";
 
 import { IsNewArchitecture } from "@/constants-platform";
@@ -34,22 +34,6 @@ const NO_CONTAINER_ID = -1;
 
 function useContextContainer(): ContextContainerType | null {
     return useContext(ContextContainer);
-}
-
-function useContainerItemSignals(containerContext: ContextContainerType | null) {
-    const containerId = containerContext?.containerId ?? NO_CONTAINER_ID;
-    const [itemKey, itemIndex, item] = useArr$([
-        slotSignal.key(containerId),
-        slotSignal.index(containerId),
-        slotSignal.data(containerId),
-    ]);
-
-    return {
-        hasItemInfo: !!containerContext && itemKey !== undefined && itemIndex !== undefined,
-        item,
-        itemIndex,
-        itemKey,
-    };
 }
 
 function scheduleViewabilityConfigWarning(
@@ -171,82 +155,70 @@ export function useViewabilityAmount<ItemT = any>(callback: ViewabilityAmountCal
 }
 
 export function useRecyclingEffect(effect: (info: LegendListRecyclingState<unknown>) => void | (() => void)) {
-    const containerContext = useContextContainer();
-    const { hasItemInfo, item, itemIndex, itemKey } = useContainerItemSignals(containerContext);
-    const prevInfo = useRef<{ index: number; item: unknown } | undefined>(undefined);
+    const container = useContextContainer();
+    const id = container?.containerId ?? NO_CONTAINER_ID;
+    const [key, index, item] = useArr$([slotSignal.key(id), slotSignal.index(id), slotSignal.data(id)]);
+    const ready = !!container && key !== undefined && index !== undefined;
+    const previous = useRef<{ key: string; index: number; item: unknown } | undefined>(undefined);
 
+    // Keep the cleanup for the lifetime of the assignment. Same-key moves
+    // still update the details passed to the next recycling callback.
     useEffect(() => {
-        if (!hasItemInfo) {
-            return;
+        const prev = previous.current;
+        if (ready && prev && prev.key !== key) {
+            return effect({ index, item, prevIndex: prev.index, prevItem: prev.item });
         }
-
-        let ret: void | (() => void);
-        if (prevInfo.current) {
-            ret = effect({
-                index: itemIndex,
-                item,
-                prevIndex: prevInfo.current.index,
-                prevItem: prevInfo.current.item,
-            });
-        }
-
-        prevInfo.current = {
-            index: itemIndex,
-            item,
-        };
-
-        return ret!;
-    }, [effect, hasItemInfo, itemIndex, item, itemKey]);
+    }, [ready, key]);
+    useEffect(() => {
+        previous.current = ready ? { index, item, key } : undefined;
+    }, [ready, key, index, item]);
 }
 
 export function useRecyclingState<ItemT>(valueOrFun: ((info: LegendListRecyclingState<ItemT>) => ItemT) | ItemT) {
     const containerContext = useContextContainer();
-    const { hasItemInfo, item, itemIndex, itemKey } = useContainerItemSignals(containerContext);
-    const computeValue = () => {
-        if (isFunction(valueOrFun)) {
-            const initializer = valueOrFun as (recyclingInfo: LegendListRecyclingState<ItemT>) => ItemT;
-            return hasItemInfo
-                ? initializer({
-                      index: itemIndex,
-                      item,
+    const ctx = useStateContext();
+    const id = containerContext?.containerId ?? NO_CONTAINER_ID;
+    const key = useSelector$(slotSignal.key(id));
+    // Only a change of key resets local state. Read the other signals on
+    // assignment and keep this instance distinct if the key later returns.
+    const owner = useMemo(() => {
+        if (!isFunction(valueOrFun)) return { value: valueOrFun };
+        const index = containerContext && key !== undefined ? peek$(ctx, slotSignal.index(id)) : undefined;
+        const value =
+            index === undefined
+                ? (valueOrFun as () => ItemT)()
+                : valueOrFun({
+                      index,
+                      item: peek$(ctx, slotSignal.data(id)),
                       prevIndex: undefined,
                       prevItem: undefined,
-                  })
-                : (initializer as () => ItemT)();
-        }
-        return valueOrFun;
-    };
+                  });
+        return { value: value as ItemT };
+    }, [ctx, id, key]);
 
-    const [stateValue, setStateValue] = useState<ItemT>(() => {
-        return computeValue();
-    });
-    const prevItemKeyRef = useRef<string | null>(hasItemInfo ? itemKey : null);
+    type Edit<T> = { owner: typeof owner; value: T };
+    const [edit, dispatch] = useReducer((prev: Edit<ItemT> | null, update: Edit<SetStateAction<ItemT>> | null) => {
+        if (!update) return null;
+        if (update.owner !== owner) return prev;
+        const current = prev?.owner === owner ? prev.value : owner.value;
+        const next = isFunction(update.value) ? update.value(current) : update.value;
+        return Object.is(current, next) ? prev : { owner, value: next as ItemT };
+    }, null);
 
-    // Reset state when the recycled item changes (synchronously to avoid extra renders)
-    if (hasItemInfo && prevItemKeyRef.current !== itemKey) {
-        prevItemKeyRef.current = itemKey;
-        setStateValue(computeValue());
-    }
-
+    // Only explicitly edited rows have state to release on recycling.
+    if (edit && edit.owner !== owner) dispatch(null);
     const triggerLayout = containerContext?.triggerLayout;
-    const setState: Dispatch<SetStateAction<ItemT>> = useCallback(
-        (newState: SetStateAction<ItemT>) => {
-            // Fail gracefully if used outside context
-            if (!triggerLayout) {
-                return;
+    const setState = useCallback(
+        (value: SetStateAction<ItemT>) => {
+            if (triggerLayout) {
+                dispatch({ owner, value });
+                triggerLayout();
             }
-
-            // Update state using setState
-            setStateValue((prevValue) => {
-                return isFunction(newState) ? (newState as (prevState: ItemT) => ItemT)(prevValue) : newState;
-            });
-            // Trigger container to re-render to update item size
-            triggerLayout();
         },
-        [triggerLayout],
+        [owner, triggerLayout],
     );
 
-    return [stateValue, setState] as const;
+    return [edit?.owner === owner ? edit.value : owner.value, setState] as const;
 }
 
 export function useIsLastItem(): boolean {
