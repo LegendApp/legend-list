@@ -309,6 +309,14 @@ export class RowLayoutStore implements MutableLayoutStore {
         }
     }
 
+    setCachedSize(index: number, size: number) {
+        this.assertIndex(index);
+        const previous = this.knownSizes.get(index);
+        if (previous?.measured || previous?.size === size) return false;
+        this.knownSizes.set(index, { measured: false, size: normalizeSize(size) });
+        return this.syncRowHeight(this.getRowIndex(index));
+    }
+
     setMeasuredSize(index: number, size: number) {
         this.assertIndex(index);
         const normalizedSize = normalizeSize(size);
@@ -340,7 +348,7 @@ export class RowLayoutStore implements MutableLayoutStore {
             : Math.min(this.length, (rowIndex + 1) * this.numColumns) - 1;
     }
 
-    private getRowIndex(index: number) {
+    getRowIndex(index: number) {
         return this.spanTopology?.itemRowIndexes[index] ?? Math.floor(index / this.numColumns);
     }
 

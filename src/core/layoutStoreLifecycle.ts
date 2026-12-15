@@ -1,5 +1,7 @@
 import { addTotalSize } from "@/core/addTotalSize";
-import { getDataItem, getDataLength } from "@/core/IndexedData";
+import { clearChangedFixedSizes } from "@/core/containerItemMetadata";
+import { materializeFixedLayoutStoreRange } from "@/core/fixedLayoutMaterialization";
+import { getDataLength } from "@/core/IndexedData";
 import type { LayoutStoreSizeEntry } from "@/core/LayoutStore";
 import { LayoutStoreRuntime, type RowSpanCacheInput } from "@/core/LayoutStoreRuntime";
 import { PrefixLayoutStore } from "@/core/PrefixLayoutStore";
@@ -20,12 +22,6 @@ const INITIAL_ESTIMATE_FLUSH_MIN_MEASUREMENTS = 2;
 const PERIODIC_ESTIMATE_FLUSH_DELAY = 250;
 const PERIODIC_ESTIMATE_FLUSH_MAX_VELOCITY = 0.25;
 const PERIODIC_ESTIMATE_FLUSH_MIN_NEW_MEASUREMENTS = 4;
-
-interface LayoutStoreSeed {
-    estimatedSize: number;
-    hasDuplicateKey?: boolean;
-    sizeEntries: LayoutStoreSizeEntry[];
-}
 
 export function clearLayoutStoreKnownSizes(ctx: StateContext) {
     ctx.state.layoutStoreRuntime?.store.clearKnownSizes();
@@ -280,37 +276,45 @@ export function reconcileLayoutStoreDataChange(ctx: StateContext) {
     const runtime = state.layoutStoreRuntime;
     if (!runtime) return false;
 
-    const { previousData, indexedData, idCache } = state;
+    const { previousData, indexedData, idCache, props } = state;
+    const { store, didFlushInitialEstimate } = runtime;
     const data = indexedData.array;
+    const slots = Object.keys(idCache);
+    const previous = !state.didColumnsChange && previousData !== data ? previousData : undefined;
+    const fixed = props.getFixedItemSize;
+    let changes: number[] | undefined;
+    let keysMatch = true;
     if (
-        state.props.getFixedItemSize &&
-        !state.didColumnsChange &&
-        previousData &&
+        previous &&
         data &&
-        previousData !== data &&
-        Object.keys(idCache).every((slot) => {
+        (fixed || (didFlushInitialEstimate && props.hasReliableKeyExtractor && store.getMeasuredCount()))
+    ) {
+        let aligned = true;
+        for (const slot of slots) {
             const i = Number(slot);
-            return (
-                i < data.length &&
-                previousData[i] === data[i] &&
-                (!state.dataChangeKeyExtractorChanged || indexedData.getKey(i) === idCache[i])
-            );
-        }) &&
-        runtime.store.everyKnownIndex((i) => previousData[i] === data[i])
-    )
-        return true;
-
-    const didFlush = runtime.didFlushInitialEstimate;
-    const previous = resetLayoutIdentities(state);
-    const seed = getLayoutStoreSeed(ctx, previous);
-    if (seed.hasDuplicateKey) return false;
-
-    // Retained rows already contributed to the estimate. Keep it stable across edits.
-    runtime.didFlushInitialEstimate = didFlush && seed.sizeEntries.length > 0;
-    runtime.store.replaceKnownSizeEntries(
-        seed.sizeEntries,
-        runtime.didFlushInitialEstimate ? undefined : seed.estimatedSize,
-    );
+            if (i >= data.length || previous[i] !== data[i]) {
+                aligned = false;
+                if (!state.dataChangeKeyExtractorChanged) break;
+            } else if (state.dataChangeKeyExtractorChanged && indexedData.getKey(i) !== idCache[i]) {
+                keysMatch = false;
+                break;
+            }
+        }
+        if (aligned && keysMatch && (!fixed || store.everyKnownIndex((i) => previous[i] === data[i]))) return true;
+        // A seek can resolve sizes without materializing keys. For local edits,
+        // patch these slots up to the cost of a sparse rebuild.
+        if (fixed && keysMatch) {
+            const changed: number[] = [];
+            if (store.everyKnownIndex((i) => previous[i] === data[i] || changed.push(i) <= slots.length + 1)) {
+                changes = changed;
+                for (const i of changed) store.invalidateRange(i, 1);
+            }
+        }
+    }
+    clearChangedFixedSizes(state, keysMatch ? previous : undefined);
+    if (!seedLayoutStore(ctx, slots, !!changes && store.getMeasuredCount() > 0)) return false;
+    const start = state.startNoBuffer ?? 0;
+    if (changes) for (const i of changes) if (i < start) materializeFixedLayoutStoreRange(ctx, i, i);
     return true;
 }
 
@@ -399,10 +403,7 @@ export function syncLayoutStoreStructure(ctx: StateContext) {
             : new PrefixLayoutStore(dataLength, estimatedSize);
         runtime = new LayoutStoreRuntime(store, estimatedSize);
         state.layoutStoreRuntime = runtime;
-        if (canSeedLayoutStore(state)) {
-            const seed = getLayoutStoreSeed(ctx);
-            runtime.store.replaceKnownSizeEntries(seed.sizeEntries, seed.estimatedSize);
-        }
+        if (state.sizesKnown.size || state.sizes.size) seedLayoutStore(ctx);
     }
     runtime.propEstimatedSize = estimatedSize;
 
@@ -419,10 +420,6 @@ function getRowSpanCacheInput(state: InternalState, extraData: unknown): RowSpan
         numColumns,
         overrideItemLayout,
     };
-}
-
-function canSeedLayoutStore(state: InternalState) {
-    return state.sizesKnown.size > 0 || state.sizes.size > 0;
 }
 
 function getReusableRowSpans(ctx: StateContext, runtime: LayoutStoreRuntime) {
@@ -443,10 +440,7 @@ export function rebuildLayoutStoreExact(ctx: StateContext) {
     const state = ctx.state;
     const previousStore = state.layoutStoreRuntime?.store;
     const store = syncLayoutStoreStructure(ctx);
-    if (store && store === previousStore) {
-        const seed = getLayoutStoreSeed(ctx);
-        store.replaceKnownSizeEntries(seed.sizeEntries, seed.estimatedSize);
-    }
+    if (store && store === previousStore) seedLayoutStore(ctx);
     return state.layoutStoreRuntime?.store;
 }
 
@@ -464,140 +458,131 @@ export function syncLayoutStoreState(ctx: StateContext, notifyTotalSize = true) 
     return true;
 }
 
-function getLayoutStoreSeed(ctx: StateContext, previousIdCache?: string[]): LayoutStoreSeed {
-    const state = ctx.state;
-    const { data } = state.props;
-    const dataLength = getDataLength(state);
-    const fallbackSize = getLayoutStorePropEstimatedSize(ctx);
-    const sizeEntries: LayoutStoreSeed["sizeEntries"] = [];
-    const canSeedKnownSizes = state.sizesKnown.size > 0;
-    const canSeedCachedSizes = state.sizes.size > 0;
-
-    if (!previousIdCache && !canSeedKnownSizes && !canSeedCachedSizes) {
-        return { estimatedSize: fallbackSize, sizeEntries };
+// When neither the old position nor a prepend shift matches, look for the retained keys
+// anywhere in the incoming array. Only changed items need fresh keys.
+function locateRetainedKeys(state: InternalState, ids: string[], slots: string[], previous?: readonly unknown[]) {
+    const { indexedData } = state;
+    const data = state.props.data;
+    const retained = new Map<string, number>();
+    for (const slot of slots) {
+        const i = Number(slot);
+        retained.set(ids[i], previous && i < data.length && previous[i] === data[i] ? i : -1);
     }
+    for (let i = 0; i < data.length; i++) {
+        if (previous && i < previous.length && previous[i] === data[i]) continue;
+        const key = indexedData.getKey(i);
+        const prior = retained.get(key);
+        if (prior === undefined) continue;
+        if (prior >= 0) return;
+        retained.set(key, i);
+    }
+    return retained;
+}
 
-    const previousData = state.previousData;
-    const statePendingDataComparison = state.pendingDataComparison;
-    const pendingDataComparison =
-        statePendingDataComparison &&
-        statePendingDataComparison.previousData === previousData &&
-        statePendingDataComparison.nextData === data
-            ? statePendingDataComparison
+function seedLayoutStore(ctx: StateContext, slots?: string[], patch = false) {
+    const { state } = ctx;
+    const runtime = state.layoutStoreRuntime!;
+    const didFlush = runtime.didFlushInitialEstimate;
+    const previousIds = slots && resetLayoutIdentities(state);
+    const { previousData, props, sizes, sizesKnown, indexByKey, idCache, pendingDataComparison } = state;
+    slots ??= sizesKnown.size || sizes.size ? Object.keys(idCache) : [];
+    const length = getDataLength(state);
+    const { data } = props;
+    // Both references already show the new rows after an in-place versioned edit.
+    const previous = previousData !== data && !state.dataChangeKeyExtractorChanged ? previousData : undefined;
+    const compared =
+        pendingDataComparison?.previousData === previous && pendingDataComparison?.nextData === data
+            ? pendingDataComparison?.byIndex
             : undefined;
-    let hasDuplicateKey = false;
-    let measuredCount = 0;
-    let measuredTotalSize = 0;
-    const dataLengthDelta = previousData ? dataLength - previousData.length : 0;
-    let retainedIndicesByKey: Map<string, number> | undefined;
-
-    const identities = previousIdCache ?? state.idCache;
-    for (const slot of Object.keys(identities)) {
+    const delta = previousData ? length - previousData.length : 0;
+    const entries: LayoutStoreSizeEntry[] = [];
+    let retained: Map<string, number> | undefined;
+    let total = 0;
+    let count = 0;
+    for (const slot of slots) {
         const index = Number(slot);
-        if (!Number.isInteger(index) || identities[index] === undefined) continue;
-        const isIndexInRange = index >= 0 && index < dataLength;
-        if (!isIndexInRange && (!previousIdCache || !state.props.hasReliableKeyExtractor)) {
+        if (!Number.isInteger(index) || index < 0) continue;
+        const old = previousIds?.[index];
+        let target = index;
+        let key: string | undefined;
+        if (index < length) {
+            key =
+                previous && old !== undefined && (previous[index] === data[index] || compared?.[index] !== undefined)
+                    ? old
+                    : getId(state, index);
+        } else if (!props.hasReliableKeyExtractor) continue;
+
+        if (previousIds && old !== undefined && key !== old && previousData) {
+            const shifted = index + delta;
+            if (delta && shifted >= 0 && shifted < length && (idCache[shifted] ?? getId(state, shifted)) === old) {
+                target = shifted;
+                key = old;
+            } else {
+                retained ??= locateRetainedKeys(state, previousIds, slots, previous);
+                if (!retained) return false;
+                const moved = retained.get(old)!;
+                if (moved >= 0) {
+                    target = moved;
+                    key = old;
+                } else if (delta) continue;
+            }
+        }
+        if (key === undefined) continue;
+        if (previousIds) {
+            idCache[target] = key;
+            const current = indexByKey.get(key);
+            if (current === target) continue;
+            if (current !== undefined) return false;
+            indexByKey.set(key, target);
+        }
+        if (patch && target === index && old === key && previousData?.[index] === data[index]) continue;
+        const measured = sizesKnown.size ? sizesKnown.get(key) : undefined;
+        const size = measured ?? (sizes.size ? sizes.get(key) : undefined);
+        if (size === undefined) continue;
+        if (patch) {
+            if (measured !== undefined) runtime.store.setMeasuredSize(target, size);
+            else runtime.store.setCachedSize(target, size);
             continue;
         }
-        const previousKey = previousIdCache?.[index];
-        const canReusePreviousKey =
-            isIndexInRange &&
-            !state.dataChangeKeyExtractorChanged &&
-            previousKey !== undefined &&
-            previousData !== undefined &&
-            // A versioned in-place edit makes both arrays show the new item.
-            previousData !== data &&
-            (previousData[index] === getDataItem(state, index) || pendingDataComparison?.byIndex[index] !== undefined);
-        let shouldSeedKey = isIndexInRange;
-        let targetIndex = index;
-        let key = canReusePreviousKey ? previousKey : isIndexInRange ? getId(state, index) : previousKey;
-        if (
-            previousIdCache &&
-            !canReusePreviousKey &&
-            previousKey !== undefined &&
-            (!isIndexInRange || key !== previousKey)
-        ) {
-            shouldSeedKey = dataLengthDelta === 0 && isIndexInRange;
-            if (dataLengthDelta !== 0) {
-                const shiftedIndex = index + dataLengthDelta;
-                if (shiftedIndex >= 0 && shiftedIndex < dataLength) {
-                    const shiftedKey = state.idCache[shiftedIndex] ?? getId(state, shiftedIndex);
-                    if (shiftedKey === previousKey) {
-                        shouldSeedKey = true;
-                        targetIndex = shiftedIndex;
-                        key = previousKey;
-                    }
-                }
-            }
-            if (previousData && (key !== previousKey || !shouldSeedKey)) {
-                if (!retainedIndicesByKey) {
-                    // Compound edits need one key scan, retaining only materialized identities.
-                    const retainedKeys = new Set(Object.values(previousIdCache));
-                    retainedIndicesByKey = new Map();
-                    const indexedData = state.indexedData;
-                    for (let nextIndex = 0; nextIndex < dataLength; nextIndex++) {
-                        const nextKey = indexedData.getKey(nextIndex);
-                        if (retainedKeys.has(nextKey)) {
-                            if (retainedIndicesByKey.has(nextKey)) {
-                                return { estimatedSize: fallbackSize, hasDuplicateKey: true, sizeEntries };
-                            }
-                            retainedIndicesByKey.set(nextKey, nextIndex);
-                        }
-                    }
-                }
-                const retainedIndex = retainedIndicesByKey.get(previousKey);
-                if (retainedIndex !== undefined) {
-                    shouldSeedKey = true;
-                    targetIndex = retainedIndex;
-                    key = previousKey;
-                }
-            }
-        }
-
-        if (!shouldSeedKey || key === undefined) {
-            continue;
-        }
-
-        if (previousIdCache) {
-            state.idCache[targetIndex] = key;
-            if (state.indexByKey.get(key) === targetIndex) {
-                continue;
-            }
-            if (state.indexByKey.has(key)) {
-                hasDuplicateKey = true;
-                break;
-            }
-            state.indexByKey.set(key, targetIndex);
-        }
-
-        const knownSize = canSeedKnownSizes ? state.sizesKnown.get(key) : undefined;
-        if (knownSize !== undefined) {
-            if (knownSize > 0) {
-                measuredCount++;
-                measuredTotalSize += knownSize;
-            }
-            sizeEntries.push({
-                index: targetIndex,
-                size: knownSize,
-                type: "measured",
-            });
-        } else {
-            const cachedSize = canSeedCachedSizes ? state.sizes.get(key) : undefined;
-
-            if (cachedSize !== undefined) {
-                sizeEntries.push({
-                    index: targetIndex,
-                    size: cachedSize,
-                    type: "cached",
-                });
-            }
+        entries.push({ index: target, size, type: measured === undefined ? "cached" : "measured" });
+        if (measured !== undefined && measured > 0) {
+            total += measured;
+            count++;
         }
     }
-
-    return {
-        estimatedSize:
-            measuredCount >= INITIAL_ESTIMATE_FLUSH_MIN_MEASUREMENTS ? measuredTotalSize / measuredCount : fallbackSize,
-        hasDuplicateKey,
-        sizeEntries,
-    };
+    // Retained rows already contributed to a settled estimate.
+    if (patch) {
+        runtime.didFlushInitialEstimate = didFlush;
+        return true;
+    }
+    const { store } = runtime;
+    const fixed = previousIds && previous && !state.didColumnsChange && props.getFixedItemSize;
+    const settled = didFlush && (entries.length > 0 || !!fixed);
+    let estimate = settled
+        ? undefined
+        : count >= INITIAL_ESTIMATE_FLUSH_MIN_MEASUREMENTS
+          ? total / count
+          : fixed
+            ? undefined
+            : getLayoutStorePropEstimatedSize(ctx);
+    // If a broad edit replaces a measured prefix, use its actual row average
+    // instead of estimating the entire prefix from the newly mounted window.
+    const start = state.startNoBuffer;
+    if (previousIds) runtime.didFlushInitialEstimate = settled;
+    if (
+        fixed &&
+        start != null &&
+        start > slots.length &&
+        start < length &&
+        (store.findFirstUnmeasuredIndex() ?? length) >= start
+    ) {
+        const rows = store instanceof RowLayoutStore ? store.getRowIndex(start) : start;
+        const size = store.getOffset(start);
+        if (rows && size > 0) {
+            estimate = size / rows;
+            runtime.didFlushInitialEstimate = true;
+        }
+    }
+    store.replaceKnownSizeEntries(entries, estimate);
+    return true;
 }

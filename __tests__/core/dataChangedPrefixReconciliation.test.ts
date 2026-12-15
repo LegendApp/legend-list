@@ -971,6 +971,145 @@ describe("dataChanged prefix reconciliation", () => {
             expect(reads).toBeLessThan(10);
         });
 
+        for (const numColumns of [1, 2]) {
+            it(`preserves resolved positions through edits to a visited tail in ${numColumns} columns`, () => {
+                const previous = Array.from({ length: 10 }, (_, i) => ({ fixed: i % 2 ? 70 : 50, id: String(i) }));
+                const next = previous.slice(0, -2);
+                const ctx = createDataChangeContext(next, { estimatedItemSize: 40, fixedSizes: true, numColumns });
+                ctx.state.previousData = previous;
+                ctx.state.idCache[8] = "8";
+                ctx.state.indexByKey.set("8", 8);
+                const store = ctx.state.layoutStoreRuntime!.store;
+                for (let i = 0; i < 8; i++) store.setMeasuredSize(i, previous[i].fixed);
+                const before = store.getOffset(6);
+                expect(reconcileLayoutStoreDataChange(ctx)).toBe(true);
+                expect(store.getOffset(6)).toBe(before);
+                expect(store.getMeasuredCount()).toBe(8);
+                expect(ctx.state.indexByKey.has("8")).toBe(false);
+            });
+        }
+
+        it("preserves a sparse seek when an inline extractor returns the same retained keys after a trim", () => {
+            const before = Array.from({ length: 12 }, (_, i) => ({ id: String(i) }));
+            const ctx = createDataChangeContext(before.slice(0, 10), { estimatedItemSize: 25, fixedSizes: true });
+            const { state } = ctx;
+            state.previousData = before;
+            state.dataChangeKeyExtractorChanged = true;
+            state.idCache[0] = "0";
+            state.idCache[11] = "11";
+            const store = state.layoutStoreRuntime!.store;
+            store.setMeasuredSize(4, 80);
+            expect(reconcileLayoutStoreDataChange(ctx)).toBe(true);
+            expect(store.getSize(4)).toBe(80);
+            expect(state.indexByKey.get("0")).toBe(0);
+            expect(state.indexByKey.has("11")).toBe(false);
+        });
+
+        for (const numColumns of [1, 2]) {
+            it(`uses the resolved prefix for a bulk rebuild with ${numColumns} columns`, () => {
+                const before = Array.from({ length: 2000 }, (_, i) => ({ fixed: i % 2 ? 50 : 70, id: String(i) }));
+                const data = before.map((item) => ({ ...item }));
+                const ctx = createDataChangeContext(data, { estimatedItemSize: 30, fixedSizes: true, numColumns });
+                const { state } = ctx;
+                state.previousData = before;
+                state.startNoBuffer = 1900;
+                state.idCache[1900] = "1900";
+                const store = state.layoutStoreRuntime!.store;
+                for (let i = 0; i <= 1900; i++) store.setMeasuredSize(i, before[i].fixed);
+                const top = store.getOffset(1900);
+                const resolve = mock((item: TestItem) => item.fixed);
+                state.props.getFixedItemSize = resolve;
+                expect(reconcileLayoutStoreDataChange(ctx)).toBe(true);
+                expect(store.getOffset(1900)).toBe(top);
+                expect(resolve).not.toHaveBeenCalled();
+                expect(store.findFirstUnmeasuredIndex()).toBe(0);
+            });
+        }
+
+        for (const numColumns of [1, 2]) {
+            it(`refreshes a visited fixed height above the viewport with ${numColumns} columns`, () => {
+                const before = Array.from({ length: 100 }, (_, index) => ({ fixed: 50, id: String(index) }));
+                const data = before.slice();
+                data[10] = { fixed: 100, id: "10" };
+                const ctx = createDataChangeContext(data, { estimatedItemSize: 30, fixedSizes: true, numColumns });
+                const { state } = ctx;
+                state.previousData = before;
+                state.startNoBuffer = 80;
+                state.fixedItemSizeKeys = new Set(["10"]);
+                state.idCache[10] = "10";
+                state.indexByKey.set("10", 10);
+                state.sizesKnown.set("10", 50);
+                state.sizes.set("10", 50);
+                const store = state.layoutStoreRuntime!.store;
+                for (const i of [5, 10, 11, 60, 80]) store.setMeasuredSize(i, 50);
+                const previousOffset = store.getOffset(80);
+                const resolve = mock((item: TestItem) => item.fixed);
+                state.props.getFixedItemSize = resolve;
+                expect(reconcileLayoutStoreDataChange(ctx)).toBe(true);
+                expect(resolve.mock.calls.map(([item]) => item.id)).toEqual(["10"]);
+                expect(state.sizesKnown.get("10")).toBe(100);
+                expect(store.getSize(10)).toBe(100);
+                expect(store.getOffset(80)).toBe(previousOffset + 50);
+                expect(store.getMeasuredCount()).toBe(5);
+            });
+        }
+
+        it("resolves an unkeyed changed prefix row without reading across gaps", () => {
+            const before = Array.from({ length: 100 }, (_, index) => ({ fixed: 50, id: String(index) }));
+            const data = before.slice();
+            data[2] = { ...before[2] };
+            data[40] = { fixed: 70, id: "40" };
+            const ctx = createDataChangeContext(data, { estimatedItemSize: 30, fixedSizes: true });
+            const { state } = ctx;
+            state.previousData = before;
+            state.startNoBuffer = 80;
+            state.idCache[80] = "80";
+            state.indexByKey.set("80", 80);
+            const store = state.layoutStoreRuntime!.store;
+            for (const i of [2, 25, 80]) store.setMeasuredSize(i, 50);
+            const previousOffset = store.getOffset(80);
+            const resolve = mock((item: TestItem) => item.fixed);
+            state.props.getFixedItemSize = resolve;
+            expect(reconcileLayoutStoreDataChange(ctx)).toBe(true);
+            expect(resolve.mock.calls.map(([item]) => item.id)).toEqual(["2"]);
+            expect(store.getOffset(80)).toBe(previousOffset);
+            expect(store.getMeasuredCount()).toBe(3);
+        });
+
+        it("forgets the old fixed result when an item moves to a dynamic index", () => {
+            const a = { fixed: 70, id: "a" };
+            const b = { id: "b" };
+            const ctx = createDataChangeContext([b, a], { estimatedItemSize: 40, fixedSizes: true });
+            const { state } = ctx;
+            state.props.getFixedItemSize = (item: TestItem, index: number) => (index === 0 ? item.fixed : undefined);
+            state.previousData = [a, b];
+            state.fixedItemSizeKeys = new Set(["a"]);
+            state.startNoBuffer = 0;
+            seedPreviousPrefixLayout(ctx, [a, b], { a: 70, b: 60 });
+            expect(reconcileLayoutStoreDataChange(ctx)).toBe(true);
+            expect(state.sizesKnown.has("a")).toBe(false);
+            expect(state.sizes.has("a")).toBe(false);
+            expect(state.sizesKnown.get("b")).toBe(60);
+            expect(state.layoutStoreRuntime!.store.getSize(0)).toBe(60);
+            expect(state.layoutStoreRuntime!.store.getSize(1)).toBe(40);
+        });
+
+        it("invalidates only changed fixed inputs between unresolved gaps", () => {
+            const previous = Array.from({ length: 30 }, (_, index) => ({ fixed: 30 + index, id: String(index) }));
+            const changed = previous.slice();
+            changed[8] = { fixed: 75, id: "x" };
+            const ctx = createDataChangeContext(changed, { estimatedItemSize: 20, fixedSizes: true });
+            ctx.state.previousData = previous;
+            ctx.state.idCache[20] = "20";
+            const store = ctx.state.layoutStoreRuntime!.store;
+            for (const i of [1, 8, 17, 23]) store.setMeasuredSize(i, previous[i].fixed);
+            expect(reconcileLayoutStoreDataChange(ctx)).toBe(true);
+            expect(store.getSize(1)).toBe(31);
+            expect(store.getSize(8)).toBe(20);
+            expect(store.getSize(23)).toBe(53);
+            expect(store.getMeasuredCount()).toBe(3);
+        });
+
         it("detects edits to an unkeyed fixed row while skipping unresolved items", () => {
             const rows = [{ id: "a" }, { fixed: 25, id: "b" }, { id: "c" }];
             const ctx = createDataChangeContext(rows, { fixedSizes: true });
@@ -1015,6 +1154,57 @@ describe("dataChanged prefix reconciliation", () => {
             expect(didReconcile).toBe(true);
             expect(ctx.state.layoutStoreRuntime?.store.getEstimatedSize()).toBe(30);
             expect(ctx.state.layoutStoreRuntime?.store.getTotalSize()).toBe(120);
+        });
+
+        it("only extracts changed keys to locate a moved measurement during a compound edit", () => {
+            const previous = Array.from({ length: 10_000 }, (_, i) => ({ id: String(i) }));
+            const data = previous.slice(0, -1);
+            data[90] = previous[9999];
+            data[70] = { id: "new" };
+            const ctx = createDataChangeContext(data, {
+                estimatedItemSize: 40,
+                knownSizes: { "50": 60, "70": 90, "9999": 80 },
+            });
+            ctx.state.previousData = previous;
+            for (const i of [50, 70, 9999]) ctx.state.idCache[i] = previous[i].id;
+            const getKey = spyOn(ctx.state.indexedData, "getKey");
+            try {
+                expect(reconcileLayoutStoreDataChange(ctx)).toBe(true);
+                expect(ctx.state.indexByKey.get("9999")).toBe(90);
+                expect(ctx.state.indexByKey.get("50")).toBe(50);
+                expect(ctx.state.indexByKey.has("70")).toBe(false);
+                expect(ctx.state.layoutStoreRuntime!.store.getSize(90)).toBe(80);
+                expect(ctx.state.layoutStoreRuntime!.store.getSize(50)).toBe(60);
+                expect(getKey.mock.calls.length).toBeLessThan(10);
+            } finally {
+                getKey.mockRestore();
+            }
+        });
+
+        it("rejects a moved key that duplicates an unchanged retained identity", () => {
+            const previous = [{ id: "a" }, { id: "b" }, { id: "c" }];
+            const ctx = createDataChangeContext([previous[0], { id: "a" }, { id: "d" }]);
+            ctx.state.previousData = previous;
+            ctx.state.idCache[0] = "a";
+            ctx.state.idCache[2] = "c";
+            expect(reconcileLayoutStoreDataChange(ctx)).toBe(false);
+        });
+
+        it("keeps a settled measured layout on a tail append", () => {
+            const previous = [{ id: "a" }, { id: "b" }];
+            const ctx = createDataChangeContext([...previous, { id: "c" }], { estimatedItemSize: 40 });
+            const runtime = ctx.state.layoutStoreRuntime!;
+            ctx.state.previousData = previous;
+            runtime.didFlushInitialEstimate = true;
+            seedPreviousPrefixLayout(ctx, previous, { a: 65, b: 75 });
+            const replace = spyOn(runtime.store, "replaceKnownSizeEntries");
+            try {
+                expect(reconcileLayoutStoreDataChange(ctx)).toBe(true);
+                expect(runtime.store.getOffset(2)).toBe(140);
+                expect(replace).not.toHaveBeenCalled();
+            } finally {
+                replace.mockRestore();
+            }
         });
 
         it("preserves shifted materialized keys after front deletion without duplicate reset", () => {

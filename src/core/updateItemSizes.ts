@@ -16,8 +16,8 @@ import { Platform } from "@/platform/Platform";
 import { peek$, type StateContext, set$ } from "@/state/state";
 import { checkAllSizesKnown } from "@/utils/checkAllSizesKnown";
 import { checkThresholds } from "@/utils/checkThresholds";
-import { getItemSize, type ResolvedItemSize } from "@/utils/getItemSize";
-import { getMeasuredItemSize, normalizeLayoutSize } from "@/utils/layoutMeasurement";
+import { getItemSize } from "@/utils/getItemSize";
+import { getMeasuredItemSize, normalizeLayoutSize, type ResolvedItemSize } from "@/utils/layoutMeasurement";
 
 export function runOrScheduleMVCPRecalculate(ctx: StateContext, isFollowingEnd?: boolean) {
     // Runs the MVCP recalculation pass after item-size changes.

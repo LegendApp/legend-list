@@ -2,32 +2,8 @@ import { getDataItem } from "@/core/IndexedData";
 import { setLayoutStoreMeasuredSize } from "@/core/layoutStoreLifecycle";
 import { setSize } from "@/core/setSize";
 import type { StateContext } from "@/state/state";
-import { normalizeLayoutSize } from "@/utils/layoutMeasurement";
+import { getFixedItemLayoutSize, type ResolvedItemSize } from "@/utils/layoutMeasurement";
 import { getId } from "./getId";
-
-export interface ResolvedItemSize {
-    didResolveFixedItemSize?: boolean;
-    fixedItemSize?: number;
-    itemType?: string;
-}
-
-export function getFixedItemLayoutSize(ctx: StateContext, index: number, data: any, resolved?: ResolvedItemSize) {
-    const state = ctx.state;
-    const { getFixedItemSize, getItemType } = state.props;
-    let size: number | undefined;
-
-    if (getFixedItemSize && data !== undefined) {
-        const itemType = resolved?.itemType ?? (getItemType ? (getItemType(data, index) ?? "") : "");
-        const fixedSize = resolved?.didResolveFixedItemSize
-            ? resolved.fixedItemSize
-            : getFixedItemSize(data, index, itemType);
-        if (fixedSize !== undefined) {
-            size = normalizeLayoutSize(normalizeLayoutSize(fixedSize) + ctx.scrollAxisGap);
-        }
-    }
-
-    return size;
-}
 
 function getKnownOrFixedSize(
     ctx: StateContext,
