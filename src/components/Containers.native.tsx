@@ -68,7 +68,7 @@ const ContainersLayer = typedMemo(function ContainersLayer({
         });
         if (ctx.state.scrollingTo?.sourceViewport?.jump?.dispatch) checkFinishedScrollFallback(ctx);
     }, [ctx, jump]);
-    const showEstimatedItems = !!ctx.state.hasEstimatedInitialLayout && !hasActiveInitialScroll(ctx.state);
+    const showEstimatedItems = !!ctx.state.props.showImmediately && !hasActiveInitialScroll(ctx.state);
     const canShowItems = !!readyToRender || showEstimatedItems;
     const isVisible = useFreshDataTransitionVisibility(canShowItems, freshDataTransitionEpoch);
 

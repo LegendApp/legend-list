@@ -216,6 +216,8 @@ export interface InternalState {
     anchoredEndSpaceReadyAnchorKey?: string;
     averageSizes: AverageSizes;
     containerItemKeys: Map<string, number>;
+    committedDataKey?: Key;
+    committedDataLength: number;
     containerItemGenerations: Array<number | undefined>;
     containerItemMetadata: Map<number, ContainerItemMetadata>;
     dataChangeEpoch: number;
@@ -227,7 +229,6 @@ export interface InternalState {
     dataSourceNeedsReset?: boolean;
     dataSourceAnchorPositions?: Map<string, number>;
     dataSourceMutationApplied?: boolean;
-    dataSourcePreviousLength?: number;
     dataSourceResetReason?: string;
     dataSourceSpanInvalidationIndex?: number;
     deferredPublicOnScrollEvent?: NativeSyntheticEvent<NativeScrollEvent>;
@@ -401,6 +402,7 @@ export interface InternalState {
         getFixedItemSize: LegendListPropsInternal["getFixedItemSize"];
         getItemType: LegendListPropsInternal["getItemType"];
         hasItemLayoutAnimationInternal?: boolean;
+        showImmediately?: boolean;
         hideItemsUntilMeasured: LegendListPropsInternal["experimental_hideItemsUntilMeasured"];
         hasReliableKeyExtractor: boolean;
         horizontal: boolean;

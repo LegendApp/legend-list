@@ -18,24 +18,22 @@ import type { LayoutIndexRange, LayoutStore } from "@/core/LayoutStore";
 import { getLayoutOffsetForStore, getLayoutSizeForStore } from "@/core/layoutAccessors";
 import {
     getActiveLayoutStore,
-    getSparseIdCacheSnapshot,
     materializeLayoutStoreRange,
     rebuildLayoutStoreExact,
-    reconcileLayoutStoreDataChange,
     syncActiveRowLayoutStoreSpans,
     syncLayoutStoreState,
     syncLayoutStoreStructure,
 } from "@/core/layoutStoreLifecycle";
 import { prepareMVCP } from "@/core/mvcp";
 import { getObservedScrollOffset } from "@/core/observedScroll";
+import { prepareDataLayout } from "@/core/prepareDataLayout";
 import {
     getBufferedRenderEnd,
     getRenderBufferMultiplier,
     getRenderScrollOffset,
     getRenderViewportEnd,
 } from "@/core/renderScrollRange";
-import { resetLayoutCachesForDataChange } from "@/core/resetLayoutCachesForDataChange";
-import { scheduleContainerLayout, triggerMountedContainerLayouts } from "@/core/scheduleContainerLayout";
+import { scheduleContainerLayout } from "@/core/scheduleContainerLayout";
 import { getScrollTargetViewport, reconcileActiveScrollTarget } from "@/core/scrollTo";
 import { prepareEndScroll, resolveInitialScrollOffset } from "@/core/scrollWindow";
 import { shouldMaintainScrollAtEndOnDataChange } from "@/core/shouldMaintainScrollAtEndOnDataChange";
@@ -297,14 +295,6 @@ function materializeLayoutStoreOffsetRange(ctx: StateContext, startOffset: numbe
     return range;
 }
 
-function clearUnsafeSizeCaches(state: InternalState) {
-    state.sizes.clear();
-    state.sizesKnown.clear();
-    for (const key in state.averageSizes) {
-        delete state.averageSizes[key];
-    }
-}
-
 function maybeEmitFirstVisibleItemChanged(state: InternalState, index: number | null) {
     const onFirstVisibleItemChanged = state.props.onFirstVisibleItemChanged;
     if (!onFirstVisibleItemChanged || index === null || index < 0 || index >= getDataLength(state)) {
@@ -436,7 +426,6 @@ export function calculateItemsInView(
     batchedUpdates(() => {
         const {
             containerItemKeys,
-            idCache,
             indexByKey,
             props: { alwaysRenderIndicesArr, alwaysRenderIndicesSet, keyExtractor },
             scrollLength,
@@ -452,21 +441,18 @@ export function calculateItemsInView(
         const drawDistance = getEffectiveDrawDistance(ctx, params.drawDistanceMode);
         const { didMeasureEstimatedLayout, forceFullItemPositions, initialLayout } = params;
         // Initial allocation already owns the seeded layout and its fixed prefix.
-        const didDataChange =
-            !!params.dataChanged &&
-            !state.isFirst &&
-            (!state.didDataChange || state.layoutDataChangeEpoch !== state.dataChangeEpoch);
+        const didDataChange = !!params.dataChanged && !state.isFirst;
+        const needsDataLayout =
+            didDataChange && (!state.didDataChange || state.layoutDataChangeEpoch !== state.dataChangeEpoch);
         const { hasEstimatedInitialLayout } = state;
         const isInitialLayout = !!initialLayout;
         const bootstrapInitialScrollState = state.initialScroll?.bootstrap;
         const suppressInitialScrollSideEffects = !!bootstrapInitialScrollState;
         const prevNumContainers = peek$(ctx, "numContainers");
         if (scrollLength === 0 || !prevNumContainers) {
-            if (didDataChange && !state.dataSourceMutationApplied) {
-                syncLayoutStoreStructure(ctx);
-                reconcileLayoutStoreDataChange(ctx);
+            if (needsDataLayout) {
+                prepareDataLayout(ctx);
                 syncLayoutStoreState(ctx);
-                state.layoutDataChangeEpoch = state.dataChangeEpoch;
             }
             return;
         }
@@ -729,10 +715,8 @@ export function calculateItemsInView(
             fixedSizeAnchorIds.length > 0 ? prepareMVCP(ctx, false, "item-size", 0, fixedSizeAnchorIds) : undefined;
         const measuredCountBeforeMVCP = checkFixedSizeMVCP ? layout?.getMeasuredCount() : undefined;
 
-        if (didDataChange) {
-            syncLayoutStoreStructure(ctx);
-            syncActiveRowLayoutStoreSpans(ctx);
-        }
+        const didReconcile = needsDataLayout && prepareDataLayout(ctx);
+        const { idCache } = state;
         if (params.refreshFixedSizes) {
             rebuildLayoutStoreExact(ctx);
             // The array API refreshes explicit fixed sizes after extraData changes.
@@ -740,81 +724,25 @@ export function calculateItemsInView(
             if (legacyData) materializeFixedLayoutStoreRange(ctx, 0, dataLength - 1);
         }
         layout = getActiveLayoutStore(ctx);
-        const hasActiveLayoutStore = !!layout;
-        const canReconcileLayoutStoreDataChange =
-            didDataChange &&
-            hasActiveLayoutStore &&
-            !state.dataSourceNeedsReset &&
-            !didApplyDataSourceMutation &&
-            // Index-keyed arrays retain measurements at the same index.
-            (state.props.hasReliableKeyExtractor || !state.props.dataSource);
-        const previousIdCache = canReconcileLayoutStoreDataChange ? getSparseIdCacheSnapshot(state) : undefined;
-        if (didDataChange && !didApplyDataSourceMutation) {
-            if (state.dataSourceNeedsReset) {
-                // A source reset invalidates geometry, including the keyed cache used
-                // to suppress unchanged native measurements. Clear both owners together.
-                clearUnsafeSizeCaches(state);
-                triggerMountedContainerLayouts(ctx);
-            }
-            resetLayoutCachesForDataChange(state, {
-                includeLayoutStoreMeasurements: !canReconcileLayoutStoreDataChange,
-            });
+        if (
+            didReconcile &&
+            state.didFinishInitialScroll &&
+            shouldMaintainScrollAtEndOnDataChange(state) &&
+            (peek$(ctx, "isFollowingEnd") || peek$(ctx, "isWithinMaintainScrollAtEndThreshold"))
+        ) {
+            prepareEndScroll(ctx);
         }
 
-        const shouldMaterializeLayoutStoreRange =
-            hasActiveLayoutStore && (!didDataChange || didApplyDataSourceMutation);
         const secondFrame =
-            secondFrameStart !== undefined && shouldMaterializeLayoutStoreRange
+            secondFrameStart !== undefined && !didReconcile
                 ? materializeLayoutStoreOffsetRange(ctx, secondFrameStart, secondFrameStart + 2 * scrollLength)
                 : undefined;
-        let layoutStoreMaterializedRange = shouldMaterializeLayoutStoreRange
-            ? materializeLayoutStoreOffsetRange(ctx, scrollTopBuffered, scrollBottomBuffered)
-            : undefined;
-        let didReconcileLayoutStoreDataChange = false;
-
-        if (!layoutStoreMaterializedRange && canReconcileLayoutStoreDataChange) {
-            didReconcileLayoutStoreDataChange = reconcileLayoutStoreDataChange(ctx, {
-                didKeyExtractorChange: state.dataChangeKeyExtractorChanged,
-                previousIdCache,
-            });
-            if (didReconcileLayoutStoreDataChange) {
-                layout = getActiveLayoutStore(ctx);
-                if (
-                    state.didFinishInitialScroll &&
-                    shouldMaintainScrollAtEndOnDataChange(state) &&
-                    (peek$(ctx, "isFollowingEnd") || peek$(ctx, "isWithinMaintainScrollAtEndThreshold"))
-                ) {
-                    prepareEndScroll(ctx);
-                }
-                layoutStoreMaterializedRange = materializeLayoutStoreOffsetRange(
-                    ctx,
-                    scrollTopBuffered,
-                    scrollBottomBuffered,
-                );
-            }
-        }
-
-        if (!layoutStoreMaterializedRange && didDataChange && hasActiveLayoutStore && !didApplyDataSourceMutation) {
-            const didFailReliableReconcile = canReconcileLayoutStoreDataChange && !didReconcileLayoutStoreDataChange;
-            if (didFailReliableReconcile) {
-                clearUnsafeSizeCaches(state);
-                triggerMountedContainerLayouts(ctx);
-            }
-            resetLayoutCachesForDataChange(state);
-            rebuildLayoutStoreExact(ctx);
-            layout = getActiveLayoutStore(ctx);
-            layoutStoreMaterializedRange = materializeLayoutStoreOffsetRange(
-                ctx,
-                scrollTopBuffered,
-                scrollBottomBuffered,
-            );
-        }
-
+        let layoutStoreMaterializedRange = materializeLayoutStoreOffsetRange(
+            ctx,
+            scrollTopBuffered,
+            scrollBottomBuffered,
+        );
         syncLayoutStoreState(ctx);
-        // Advance the position snapshot for later pending renders and the eventual commit.
-        if (didDataChange) {
-            state.layoutDataChangeEpoch = state.dataChangeEpoch;
-        }
 
         // Each newly exposed row can shrink the reachable end again.
         const settleViewport = () => {

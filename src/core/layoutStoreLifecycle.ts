@@ -26,19 +26,6 @@ interface LayoutStoreSeed {
     sizeEntries: LayoutStoreSizeEntry[];
 }
 
-interface LayoutStoreSeedOptions {
-    didKeyExtractorChange?: boolean;
-    mode: "reconcile" | "seed";
-    previousIdCache?: SparseIdCacheSnapshot;
-}
-
-export interface LayoutStoreDataChangeReconciliationOptions {
-    didKeyExtractorChange?: boolean;
-    previousIdCache?: SparseIdCacheSnapshot;
-}
-
-export type SparseIdCacheSnapshot = Map<number, string>;
-
 export function clearLayoutStoreKnownSizes(ctx: StateContext) {
     ctx.state.layoutStoreRuntime?.store.clearKnownSizes();
     resetLayoutStoreRuntimeState(ctx.state);
@@ -48,16 +35,13 @@ export function getActiveLayoutStore(ctx: StateContext) {
     return ctx.state.layoutStoreRuntime?.store;
 }
 
-export function getSparseIdCacheSnapshot(state: InternalState): SparseIdCacheSnapshot {
-    const snapshot: SparseIdCacheSnapshot = new Map();
-    for (const key of Object.keys(state.idCache)) {
-        const index = Number(key);
-        const id = state.idCache[index];
-        if (Number.isInteger(index) && id !== undefined) {
-            snapshot.set(index, id);
-        }
-    }
-    return snapshot;
+// Detach the sparse array so rebuilding the key map cannot overwrite the positions being read.
+export function resetLayoutIdentities(state: InternalState) {
+    const previous = state.idCache;
+    state.idCache = [];
+    state.indexByKey.clear();
+    resetLayoutStoreRuntimeState(state);
+    return previous;
 }
 
 export function materializeLayoutStoreRange(ctx: StateContext, startIndex: number, endIndex: number) {
@@ -291,38 +275,23 @@ export function setLayoutStoreMeasuredSize(
     return didSet;
 }
 
-export function reconcileLayoutStoreDataChange(
-    ctx: StateContext,
-    options?: LayoutStoreDataChangeReconciliationOptions,
-): boolean {
+export function reconcileLayoutStoreDataChange(ctx: StateContext) {
     const state = ctx.state;
-    const store = getActiveLayoutStore(ctx);
-    let didReconcile = false;
+    const runtime = state.layoutStoreRuntime;
+    if (!runtime) return false;
 
-    if (store) {
-        const previousIdCache = options?.previousIdCache ?? getSparseIdCacheSnapshot(state);
-        const didFlushInitialEstimate = state.layoutStoreRuntime!.didFlushInitialEstimate;
-        state.indexByKey.clear();
-        state.idCache.length = 0;
-        resetLayoutStoreRuntimeState(state);
+    const didFlush = runtime.didFlushInitialEstimate;
+    const previous = resetLayoutIdentities(state);
+    const seed = getLayoutStoreSeed(ctx, previous);
+    if (seed.hasDuplicateKey) return false;
 
-        const seed = getLayoutStoreSeed(ctx, {
-            didKeyExtractorChange: options?.didKeyExtractorChange,
-            mode: "reconcile",
-            previousIdCache,
-        });
-
-        didReconcile = !seed.hasDuplicateKey;
-        if (didReconcile) {
-            // A flushed estimate already reflects the rows the data kept. Re-seeding it would resize
-            // every unresolved row, and the next measurement would flush it back.
-            const keepsEstimate = didFlushInitialEstimate && seed.sizeEntries.length > 0;
-            state.layoutStoreRuntime!.didFlushInitialEstimate = keepsEstimate;
-            store.replaceKnownSizeEntries(seed.sizeEntries, keepsEstimate ? undefined : seed.estimatedSize);
-        }
-    }
-
-    return didReconcile;
+    // Retained rows already contributed to the estimate. Keep it stable across edits.
+    runtime.didFlushInitialEstimate = didFlush && seed.sizeEntries.length > 0;
+    runtime.store.replaceKnownSizeEntries(
+        seed.sizeEntries,
+        runtime.didFlushInitialEstimate ? undefined : seed.estimatedSize,
+    );
+    return true;
 }
 
 export function syncActiveRowLayoutStoreSpans(ctx: StateContext) {
@@ -493,7 +462,7 @@ function notifyLayoutStorePosition(ctx: StateContext, runtime: LayoutStoreRuntim
     }
 }
 
-function getLayoutStoreSeed(ctx: StateContext, options: LayoutStoreSeedOptions = { mode: "seed" }): LayoutStoreSeed {
+function getLayoutStoreSeed(ctx: StateContext, previousIdCache?: string[]): LayoutStoreSeed {
     const state = ctx.state;
     const { data } = state.props;
     const dataLength = getDataLength(state);
@@ -502,7 +471,7 @@ function getLayoutStoreSeed(ctx: StateContext, options: LayoutStoreSeedOptions =
     const canSeedKnownSizes = state.sizesKnown.size > 0;
     const canSeedCachedSizes = state.sizes.size > 0;
 
-    if (options.mode === "seed" && !canSeedKnownSizes && !canSeedCachedSizes) {
+    if (!previousIdCache && !canSeedKnownSizes && !canSeedCachedSizes) {
         return { estimatedSize: fallbackSize, sizeEntries };
     }
 
@@ -520,19 +489,18 @@ function getLayoutStoreSeed(ctx: StateContext, options: LayoutStoreSeedOptions =
     const dataLengthDelta = previousData ? dataLength - previousData.length : 0;
     let retainedIndicesByKey: Map<string, number> | undefined;
 
-    const materializedIndices =
-        options.mode === "reconcile" ? options.previousIdCache?.keys() : getSparseIdCacheSnapshot(state).keys();
-
-    for (const index of materializedIndices ?? []) {
+    const identities = previousIdCache ?? state.idCache;
+    for (const slot of Object.keys(identities)) {
+        const index = Number(slot);
+        if (!Number.isInteger(index) || identities[index] === undefined) continue;
         const isIndexInRange = index >= 0 && index < dataLength;
-        if (!isIndexInRange && (options.mode !== "reconcile" || !state.props.hasReliableKeyExtractor)) {
+        if (!isIndexInRange && (!previousIdCache || !state.props.hasReliableKeyExtractor)) {
             continue;
         }
-        const previousKey = options.previousIdCache?.get(index);
+        const previousKey = previousIdCache?.[index];
         const canReusePreviousKey =
             isIndexInRange &&
-            options.mode === "reconcile" &&
-            !options.didKeyExtractorChange &&
+            !state.dataChangeKeyExtractorChanged &&
             previousKey !== undefined &&
             previousData !== undefined &&
             // A versioned in-place edit makes both arrays show the new item.
@@ -542,7 +510,7 @@ function getLayoutStoreSeed(ctx: StateContext, options: LayoutStoreSeedOptions =
         let targetIndex = index;
         let key = canReusePreviousKey ? previousKey : isIndexInRange ? getId(state, index) : previousKey;
         if (
-            options.mode === "reconcile" &&
+            previousIdCache &&
             !canReusePreviousKey &&
             previousKey !== undefined &&
             (!isIndexInRange || key !== previousKey)
@@ -562,7 +530,7 @@ function getLayoutStoreSeed(ctx: StateContext, options: LayoutStoreSeedOptions =
             if (previousData && (key !== previousKey || !shouldSeedKey)) {
                 if (!retainedIndicesByKey) {
                     // Compound edits need one key scan, retaining only materialized identities.
-                    const retainedKeys = new Set(options.previousIdCache!.values());
+                    const retainedKeys = new Set(Object.values(previousIdCache));
                     retainedIndicesByKey = new Map();
                     const indexedData = getIndexedData(state);
                     for (let nextIndex = 0; nextIndex < dataLength; nextIndex++) {
@@ -588,7 +556,7 @@ function getLayoutStoreSeed(ctx: StateContext, options: LayoutStoreSeedOptions =
             continue;
         }
 
-        if (options.mode === "reconcile") {
+        if (previousIdCache) {
             state.idCache[targetIndex] = key;
             if (state.indexByKey.get(key) === targetIndex) {
                 continue;

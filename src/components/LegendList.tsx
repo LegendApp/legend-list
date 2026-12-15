@@ -487,6 +487,8 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
 
             ctx.state = {
                 averageSizes: {},
+                committedDataKey: dataKey,
+                committedDataLength: dataLength,
                 containerItemGenerations: [],
                 containerItemKeys: new Map(),
                 containerItemMetadata: new Map(),
@@ -582,12 +584,12 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         state.dataSourceNeedsReset = false;
         state.dataSourceAnchorPositions = undefined;
         state.dataSourceMutationApplied = false;
-        state.dataSourcePreviousLength = undefined;
         state.dataSourceResetReason = undefined;
         state.dataSourceSpanInvalidationIndex = undefined;
         state.pendingDataSourceBatches = undefined;
     }
-    const previousDataLength = isFirstLocal ? 0 : (state.dataSourcePreviousLength ?? getDataLength(state));
+    // Array adapters and data sources both read live lengths, including during a versioned in-place edit.
+    const previousDataLength = state.committedDataLength;
     state.indexedData = indexedData;
     const previousAdaptiveRender = state.props.adaptiveRender;
     const previousHideItemsUntilMeasured = state.props.hideItemsUntilMeasured;
@@ -618,12 +620,6 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
             "keyExtractor changed identity without a data change. Pass a stable keyExtractor because item identity is only recomputed during data changes.",
         );
     }
-    const shouldResetFreshDataLayout =
-        !isFirstLocal &&
-        didDataChangeLocal &&
-        state.hasHadNonEmptyData &&
-        (didDataKeyChangeLocal || previousDataLength === 0) &&
-        dataLength > 0;
     if (
         didDataChangeLocal &&
         !initialScrollAtEnd &&
@@ -640,11 +636,16 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         state.didDataChange = true;
         state.previousData = dataSource ? undefined : state.props.data;
     }
-    if (shouldResetFreshDataLayout) {
-        state.freshDataTransitionEpoch += 1;
-    }
     const dataChangeEpoch = state.dataChangeEpoch;
-    const freshDataTransitionEpoch = state.freshDataTransitionEpoch;
+    const startsFreshData =
+        !isFirstLocal &&
+        dataChangeEpoch !== state.handledDataChangeEpoch &&
+        dataLength > 0 &&
+        (previousDataLength === 0 || state.committedDataKey !== dataKey);
+    const preparesFreshArray = startsFreshData && !dataSource;
+    const freshDataTransitionEpoch =
+        state.handledFreshDataTransitionEpoch + (startsFreshData && state.hasHadNonEmptyData ? 1 : 0);
+    state.freshDataTransitionEpoch = freshDataTransitionEpoch;
     const throttleScrollFn = useThrottledOnScroll(onScrollProp, scrollEventThrottle ?? 0);
     const didAnchoredEndSpaceAnchorIndexChange =
         !isFirstLocal &&
@@ -723,6 +724,7 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         recycleItems: !!recycleItems,
         renderItem: renderItem!,
         rtl,
+        showImmediately: IsNewArchitecture && showImmediately,
         snapToIndices,
         stickyHeaderIndicesArr: stickyHeaderIndices ?? [],
         stickyHeaderIndicesSet: useMemo(() => new Set(stickyHeaderIndices ?? []), [stickyHeaderIndices?.join(",")]),
@@ -745,7 +747,6 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
                 onBatch: (batch) => {
                     state.pendingDataSourceBatches ??= [];
                     state.pendingDataSourceBatches.push(batch);
-                    state.dataSourcePreviousLength ??= batch.previousLength;
                     if (!state.dataSourceNeedsReset) {
                         const result = applyDataSourceMutationBatches(ctx, dataSource, [batch]);
                         state.dataSourceMutationApplied = state.dataSourceMutationApplied || result.applied;
@@ -779,7 +780,6 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
                     resetViewabilityTimers(ctx);
                     state.pendingDataSourceBatches ??= [];
                     state.pendingDataSourceBatches.push(batch);
-                    state.dataSourcePreviousLength ??= batch.previousLength;
                     state.dataSourceNeedsReset = true;
                     state.dataSourceResetReason = reason;
                     state.dataSourceSpanInvalidationIndex = 0;
@@ -921,6 +921,8 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         // before committing effects. Consume monotonic epochs so the committed render cannot lose the change.
         const didDataChange = state.handledDataChangeEpoch !== dataChangeEpoch;
         const didStartFreshData = state.handledFreshDataTransitionEpoch !== freshDataTransitionEpoch;
+        state.committedDataKey = dataKey;
+        state.committedDataLength = dataLength;
         state.handledDataChangeEpoch = dataChangeEpoch;
         state.handledFreshDataTransitionEpoch = freshDataTransitionEpoch;
 
@@ -931,6 +933,7 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
             });
         }
         if (didDataChange) {
+            if (preparesFreshArray) set$(ctx, "extraData", extraData);
             restoreItemSizeEstimates(
                 ctx,
                 state.lastLayout?.[horizontal ? "height" : "width"] ??
@@ -1142,7 +1145,6 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
             state.dataSourceNeedsReset = false;
             state.dataSourceAnchorPositions = undefined;
             state.dataSourceMutationApplied = false;
-            state.dataSourcePreviousLength = undefined;
             state.dataSourceResetReason = undefined;
             state.pendingDataComparison = undefined;
             state.pendingDataSourceBatches = undefined;
@@ -1168,7 +1170,7 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
     useLayoutEffect(() => {
         const hadFixedItemSize = !!previousGetFixedItemSize.current;
         previousGetFixedItemSize.current = getFixedItemSize;
-        if (!isFirstLocal && (getFixedItemSize || hadFixedItemSize)) {
+        if (!isFirstLocal && !preparesFreshArray && (getFixedItemSize || hadFixedItemSize)) {
             // Re-resolve fixed sizes while preserving measured sizes and rendered estimates.
             invalidateFixedItemSizes(state);
             state.containerSyncAdjust = undefined;
@@ -1186,7 +1188,7 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         set$(ctx, "extraData", extraData);
         const didToggleOverride = prevHasOverrideItemLayout.current !== hasOverrideItemLayout;
         prevHasOverrideItemLayout.current = hasOverrideItemLayout;
-        if ((hasOverrideItemLayout || didToggleOverride) && numColumnsProp > 1) {
+        if (!preparesFreshArray && (hasOverrideItemLayout || didToggleOverride) && numColumnsProp > 1) {
             state.triggerCalculateItemsInView?.({ forceFullItemPositions: true });
         }
     }, [extraData, hasOverrideItemLayout, numColumnsProp]);

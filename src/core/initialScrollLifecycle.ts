@@ -5,11 +5,10 @@ import {
 import { cancelImperativeScroll, syncScrollActive } from "@/core/cancelImperativeScroll";
 import { checkFinishedScroll } from "@/core/checkFinishedScroll";
 import { clearPreservedInitialScrollTarget, finishInitialScroll } from "@/core/finishInitialScroll";
-import { getDataLength, getIndexedData } from "@/core/IndexedData";
+import { getDataLength } from "@/core/IndexedData";
 import { advanceCurrentInitialScrollSession, setInitialScrollTarget } from "@/core/initialScroll";
 import { schedulePreservedEndAnchorCorrection } from "@/core/initialScrollAnchor";
-import { rebuildLayoutStoreExact, syncLayoutStoreState } from "@/core/layoutStoreLifecycle";
-import { resetLayoutCachesForDataChange } from "@/core/resetLayoutCachesForDataChange";
+import { prepareFreshLayoutStore } from "@/core/prepareDataLayout";
 import { type StateContext, set$ } from "@/state/state";
 import { resetInitialRenderState, setInitialRenderState } from "@/utils/setInitialRenderState";
 
@@ -166,23 +165,11 @@ export function handleInitialScrollDataChange(
         state.initialScroll.previousDataLength = dataLength;
     }
 
+    if (shouldUseLatestInitialScroll && !state.props.dataSource) {
+        prepareFreshLayoutStore(ctx);
+    }
+
     if (useBootstrapInitialScroll) {
-        if (didStartFreshData && !state.didColumnsChange) {
-            resetLayoutCachesForDataChange(state);
-            if (!state.props.dataSource && (state.sizesKnown.size || state.sizes.size)) {
-                // A dataKey can return to an earlier array while retaining its measured keys.
-                const data = getIndexedData(state);
-                for (let index = 0; index < dataLength; index++) {
-                    const key = data.getKey(index);
-                    if (state.sizesKnown.has(key) || state.sizes.has(key)) {
-                        state.idCache[index] = key;
-                        state.indexByKey.set(key, index);
-                    }
-                }
-            }
-            rebuildLayoutStoreExact(ctx);
-            syncLayoutStoreState(ctx);
-        }
         handleBootstrapInitialScrollDataChange(ctx, {
             dataLength,
             didDataChange,

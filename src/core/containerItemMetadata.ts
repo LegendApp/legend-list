@@ -67,6 +67,13 @@ export function resolveContainerItemMetadata(
     return metadata;
 }
 
+export function clearItemSizeHistory(state: InternalState) {
+    state.sizes.clear();
+    state.sizesKnown.clear();
+    state.averageSizes = {};
+    invalidateFixedItemSizes(state);
+}
+
 export function invalidateFixedItemSizes(state: InternalState) {
     for (const key of state.fixedItemSizeKeys ?? []) {
         state.sizesKnown.delete(key);

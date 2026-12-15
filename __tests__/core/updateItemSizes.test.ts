@@ -6,7 +6,9 @@ import * as calculateItemsInViewModule from "../../src/core/calculateItemsInView
 import { invalidateFixedItemSizes } from "../../src/core/containerItemMetadata";
 import * as doMaintainScrollAtEndModule from "../../src/core/doMaintainScrollAtEnd";
 import { interruptMaintainScrollAtEnd } from "../../src/core/finishMaintainScrollAtEnd";
+import { getIndexedData } from "../../src/core/IndexedData";
 import { setLayoutStoreMeasuredSize, syncLayoutStoreStructure } from "../../src/core/layoutStoreLifecycle";
+import * as mvcp from "../../src/core/mvcp";
 import { onScroll } from "../../src/core/onScroll";
 import { scrollToEnd } from "../../src/core/scrollToEnd";
 import {
@@ -288,6 +290,28 @@ describe("updateItemSizes", () => {
         expect(calculateSpy).toHaveBeenCalledTimes(1);
 
         calculateSpy.mockRestore();
+    });
+
+    it("reads each changed item once and takes one anchor snapshot per batch", () => {
+        mockState.props.maintainVisibleContentPosition = normalizeMaintainVisibleContentPosition(true);
+        mockState.props.onItemSizeChanged = mock(() => {});
+        syncLayoutStoreStructure(mockCtx);
+        const calculate = spyOn(calculateItemsInViewModule, "calculateItemsInView").mockImplementation(() => {});
+        const data = spyOn(getIndexedData(mockState), "getItem");
+        const anchor = spyOn(mvcp, "prepareMVCP").mockImplementation(() => undefined);
+        try {
+            updateItemSizesBatch(mockCtx, [
+                { itemKey: "item_0", size: { height: 120, width: 400 } },
+                { itemKey: "item_1", size: { height: 90, width: 400 } },
+            ]);
+            expect(data.mock.calls).toEqual([[0], [1]]);
+            expect(mockState.props.onItemSizeChanged).toHaveBeenCalledTimes(2);
+            expect(anchor).toHaveBeenCalledTimes(1);
+        } finally {
+            data.mockRestore();
+            anchor.mockRestore();
+            calculate.mockRestore();
+        }
     });
 
     for (const scenario of ["growth", "canceling changes", "initial estimate", "throwing callback"] as const) {

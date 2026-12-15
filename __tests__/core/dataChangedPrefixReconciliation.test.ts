@@ -600,15 +600,13 @@ describe("dataChanged prefix reconciliation", () => {
             });
             ctx.state.props.keyExtractor = (_item: TestItem, index: number) => String(index);
             ctx.state.previousData = previousData;
-            const previousIdCache = new Map([
-                [3, "3"],
-                [900, "900"],
-            ]);
+            ctx.state.idCache[3] = "3";
+            ctx.state.idCache[900] = "900";
             ctx.state.sizesKnown.set("3", 45);
             ctx.state.sizesKnown.set("900", 60);
             const getKey = spyOn(getIndexedData(ctx.state), "getKey");
             try {
-                expect(reconcileLayoutStoreDataChange(ctx, { previousIdCache })).toBe(true);
+                expect(reconcileLayoutStoreDataChange(ctx)).toBe(true);
                 const store = ctx.state.layoutStoreRuntime!.store;
                 expect(store.length).toBe(500);
                 expect(store.getSize(3)).toBe(45);

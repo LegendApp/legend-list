@@ -4,6 +4,8 @@ The [architecture review](sparse-layout-architecture.md) uses runtime `e9ab0aff`
 
 ## Reproduce the failures
 
+Use the transition file from `d1993fd2` for the historical comparison below. The current suite runs all of these assertions as ordinary tests without an environment switch.
+
 ```sh
 LIST_STRICT_TRANSITIONS=1 bun test ./__tests__/components/LegendList.datasetTransitions.native.test.tsx
 bun test ./__tests__/components/LegendList.viewabilityDwell.test.tsx
@@ -17,7 +19,7 @@ Strict mode runs ordinary assertions. For comparison, copy the transition file t
 | sparse layout 63 | 8 | 12 |
 | sparse layout 63 with the set-aside experiment | 13 | 7 |
 
-The default suite on Bun 1.3.14 reported 5,198 passing, 7 skipped and 0 unexpected failures. That includes 12 cases registered with `it.failing`. Bun flags an unexpected pass but accepts any thrown error. Check the actual assertion and value in strict mode before and after each change. Convert each fixed case to a normal test. Remove the switch when the last case passes.
+The default suite on Bun 1.3.14 reported 5,198 passing, 7 skipped and 0 unexpected failures. That includes 12 cases registered with `it.failing`. Bun flags an unexpected pass but accepts any thrown error. Strict mode exposed the assertion and observed value for each failure.
 
 | First failing observation on sparse layout 63 | Cases | Expected | Observed | On main |
 | --- | ---: | --- | --- | --- |
@@ -68,3 +70,21 @@ For the work comparison, bundle each built web entry with the same production Re
 | getFixedItemSize | 10,030 | 51 | 10,118 | 252 |
 
 Both landed all five jumps and ended at extent 500,000. First correct frame was 22.5 ms on main and 13.2 ms on sparse. Jump times ranged from 17.0–18.2 ms and 16.7–17.5 ms respectively. One ordered pair under shared load supports a work-count comparison only. Repeat with alternating order and identical machine conditions for timing decisions. This workload supplies an accurate estimate at mount and cannot detect the refill failures above.
+
+## After dataset preparation and measurement changes
+
+All 12 former expected failures pass as ordinary assertions. On the same iOS Fabric simulator, both fill and replacement reported 1,500 points. Both in-place and immutable refills landed on row 8 at offset 400. The measured-key control still lands at 650 in the component suite and Chromium.
+
+The web workload above ran in alternating order against `8d26b836`, with eight mounts and 40 jumps per build. Through five jumps, both builds used 98 renders, 89 key lookups and 252–260 fixed-size calls. Median time to the first correct frame went from 11.95 to 12.20 ms on mount and from 17.0 to 17.1 ms on jumps. The ranges overlapped.
+
+To isolate replacements, alternate the original array with a prebuilt copy whose keys have a different prefix. Change dataKey each time. After eight warmups and two frames, count 80 synchronous React DOM updates per run. Four runs per build gave the same counts per update.
+
+| Calls per replacement | Before | After |
+| --- | ---: | ---: |
+| renderItem | 10 | 10 |
+| keyExtractor | 10,090 | 12 |
+| getFixedItemSize | 10 | 51 |
+
+The replacement samples incoming sizes before choosing the range. That costs extra fixed-size calls and avoids searching all 10,000 rows for old keys. The median of the four per-run means went from 0.384 to 0.367 ms with a constant size callback. Costs can differ with expensive application callbacks. These timings cover production Chromium only.
+
+Using the same [bundle measurement](../benchmarks/bundle-size.mjs), full entries shrank by 115 bytes on native and 140 bytes on web after minification and gzip.
