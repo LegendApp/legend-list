@@ -91,7 +91,9 @@ function reconcileLayoutStorePinnedIndices(
     const { state } = ctx;
     const { alwaysRenderIndicesSet, stickyHeaderIndicesArr } = state.props;
     const pin = state.scrollTargetPinnedRange;
-    if (!alwaysRenderIndicesSet.size && !pin && currentStickyIdx < 0 && destinationStickyIdx < 0) return false;
+    const preparation = !Platform.isWeb ? state.scrollPreparation : undefined;
+    if (!alwaysRenderIndicesSet.size && !pin && !preparation && currentStickyIdx < 0 && destinationStickyIdx < 0)
+        return false;
 
     let didChange = false;
     const prepare = (start: number, end = start) => {
@@ -103,6 +105,23 @@ function reconcileLayoutStorePinnedIndices(
     if (pin) {
         pinRows?.(pin.start, pin.end);
         prepare(pin.start, pin.end);
+    }
+    if (preparation && preparation.generation === state.dataChangeEpoch) {
+        // Resolve the two viewports against current geometry, even if the tail resized in flight.
+        const store = state.layout;
+        // Native checks physical pixels. Rounding up to the next row can leave a visible sliver unmounted.
+        const adjustment = (peek$(ctx, Signal.scrollAdjustPending) ?? 0) - getStartOffsetAdjustment(ctx);
+        const prepareViewport = (offset: number) => {
+            const top = offset + adjustment;
+            const start = Math.max(0, top);
+            const range = store?.findIndexRangeAtOffsets(start, Math.max(start, top + state.scrollLength));
+            if (range) {
+                pinRows?.(range.start, range.end);
+                prepare(range.start, range.end);
+            }
+        };
+        prepareViewport(preparation.source);
+        prepareViewport(preparation.destination);
     }
     const prepareSticky = (position: number, mount: boolean) => {
         for (let i = position; i >= 0 && i >= position - 1; i--) {

@@ -52,6 +52,8 @@ export type {
     ScrollIndexWithOffsetPosition,
     StickyHeaderConfig,
     StyleProp,
+    SynchronousScrollAdapter,
+    SynchronousScrollControllerProps,
     ViewAmountToken,
     ViewabilityAmountCallback,
     ViewabilityCallback,

@@ -10,6 +10,7 @@ import {
 } from "react";
 
 import { ListComponent } from "@/components/ListComponent";
+import { SynchronousScroll } from "@/components/SynchronousScroll";
 import { devChecks } from "@/components/useDevChecks";
 import { resetAdaptiveRender } from "@/core/adaptiveRender";
 import {
@@ -245,6 +246,7 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
         snapToIndices,
         stickyHeaderIndices: stickyHeaderIndicesProp,
         style: styleProp,
+        synchronous,
         useWindowScroll = false,
         scrollElement,
         viewabilityConfig,
@@ -1006,6 +1008,8 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
         dataLength,
     );
     // Only style and sticky changes should invalidate every mounted container.
+    const adapter = !Platform.isWeb && !horizontal && numColumnsProp === 1 ? synchronous : undefined;
+    const Controller = useMemo(() => adapter?.getController(), [adapter]);
     const containerStyle = useMemo(
         () => ({
             anchoredEndSpace: !!anchoredEndSpace,
@@ -1018,6 +1022,7 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
             rtl,
             showImmediately: nextProps.showImmediately,
             stickyHeaderIndicesSet: nextProps.stickyHeaderIndicesSet,
+            synchronous: !!Controller,
         }),
         [
             !!anchoredEndSpace,
@@ -1033,6 +1038,7 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
             rtl,
             nextProps.showImmediately,
             nextProps.stickyHeaderIndicesSet,
+            !!Controller,
         ],
     );
     const refreshControlElement = refreshControl as React.ReactElement<{ progressViewOffset?: number }> | undefined;
@@ -1043,6 +1049,9 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
             <ListComponent
                 {...scrollHandler}
                 {...restProps}
+                {...(Controller && adapter?.getScrollViewNativeID
+                    ? { nativeID: adapter.getScrollViewNativeID(restProps.nativeID) }
+                    : undefined)}
                 alignItemsAtEnd={alignItemsAtEnd}
                 autoscrollToTopThreshold={
                     typeof maintainVisibleContentPositionProp === "object"
@@ -1105,6 +1114,7 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
                 style={style}
                 useWindowScroll={useWindowScrollResolved}
             />
+            {!Platform.isWeb && Controller && <SynchronousScroll Controller={Controller} ctx={ctx} />}
         </ContainerStyleContext.Provider>
     );
 });

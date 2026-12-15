@@ -135,6 +135,21 @@ This path keeps ordinary mount, distant jumps, and precise edits proportional to
 
 ---
 
+### Synchronous scroll (experimental)
+
+Install `@legendapp/list-synchronous-scroll` with a compatible version of Legend List and rebuild your native app. See the [companion setup](packages/synchronous-scroll/README.md) for the platform requirements.
+
+```tsx
+import { LegendList } from "@legendapp/list/react-native";
+import { synchronousScroll } from "@legendapp/list-synchronous-scroll";
+
+<LegendList data={items} renderItem={renderItem} synchronous={synchronousScroll} />;
+```
+
+The same adapter works with the native Animated, Reanimated, keyboard-aware, legacy keyboard, and SectionList exports. Omit the prop to use ordinary scrolling. The native controller is available for opted-in vertical, single-column lists on supported Fabric builds. Apps that use only `@legendapp/list` have no companion package to autolink.
+
+During a gesture the controller can hold the viewport while JavaScript prepares an uncovered destination. A distant move may take longer to appear, especially when JavaScript is busy.
+
 ### Paging at reached edges
 
 Inside their thresholds, `onEndReached` and `onStartReached` fire again when the data length changes, or when a new data array arrives and the content size differs from the size at the last callback. A new array with the same length and content size does not re-arm an edge. An empty page that leaves both unchanged does not automatically request another page.

@@ -93,7 +93,7 @@ function flushLayoutStoreEstimate(
             syncLayoutStoreState(ctx, options?.notifyTotalSize);
             if (adjust) {
                 const mode = getScrollCorrectionMode(ctx, false, "item-size");
-                if (mode !== "animated") {
+                if (mode !== "defer") {
                     const delta =
                         mode === "end" ? getEndCorrection(ctx) : store.getOffset(clampedAnchorIndex) - oldAnchorTop;
                     requestAdjust(ctx, delta, "item-size");

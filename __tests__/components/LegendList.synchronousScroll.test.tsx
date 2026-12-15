@@ -1,0 +1,382 @@
+import { expect, it, mock } from "bun:test";
+import { WorkKey } from "../../src/core/ScheduledWork";
+import "../setup";
+
+import * as React from "react";
+import type { ReactTestRendererJSON } from "react-test-renderer";
+
+import { MutationDataSource } from "../../example/screens/fixtures/MutationDataSource";
+import { Platform } from "../../src/platform/Platform";
+import { LegendList } from "../../src/react-native";
+import { type StateContext, useStateContext } from "../../src/state/state";
+import type { LegendListRef } from "../../src/types.base";
+import type { SynchronousScrollControllerProps } from "../../src/types.react-native";
+import { act, render } from "../helpers/testingLibrary";
+import { installFakeClock } from "../helpers/webScrollHarness";
+
+it.each(["ios", "android", "macos", "windows"] as const)("lets the native adapter decide availability on %s", (os) => {
+    const previous = Platform.OS;
+    Platform.OS = os;
+    const synchronous = { getController: mock(() => undefined) };
+    try {
+        const list = render(<LegendList data={[]} recycleItems renderItem={() => null} synchronous={synchronous} />);
+        expect(synchronous.getController).toHaveBeenCalledTimes(1);
+        list.unmount();
+    } finally {
+        Platform.OS = previous;
+    }
+});
+
+it("passes the native scroll identity through the adapter only when its controller is available", () => {
+    const os = Platform.OS;
+    Platform.OS = "android";
+    const getScrollViewNativeID = mock((nativeID: string | undefined) => `encoded:${nativeID ?? ""}`);
+    const renderScrollComponent = mock((_props: { nativeID?: string }) => null);
+    const enabled = { getController: () => () => null, getScrollViewNativeID };
+    const unavailable = { getController: () => undefined, getScrollViewNativeID };
+    const list = (synchronous: typeof enabled | typeof unavailable | undefined, nativeID?: string) => (
+        <LegendList
+            data={[]}
+            nativeID={nativeID}
+            recycleItems
+            renderItem={() => null}
+            renderScrollComponent={renderScrollComponent}
+            synchronous={synchronous}
+        />
+    );
+    const rendered = render(list(unavailable, "original"));
+    try {
+        expect(renderScrollComponent.mock.calls.at(-1)?.[0].nativeID).toBe("original");
+        expect(getScrollViewNativeID).not.toHaveBeenCalled();
+        rendered.rerender(list(enabled));
+        expect(renderScrollComponent.mock.calls.at(-1)?.[0].nativeID).toBe("encoded:");
+        rendered.rerender(list(enabled, "updated"));
+        expect(renderScrollComponent.mock.calls.at(-1)?.[0].nativeID).toBe("encoded:updated");
+        rendered.rerender(list(undefined, "updated"));
+        expect(renderScrollComponent.mock.calls.at(-1)?.[0].nativeID).toBe("updated");
+    } finally {
+        rendered.unmount();
+        Platform.OS = os;
+    }
+});
+
+it.each([
+    ["array", false, "ios"],
+    ["array", false, "macos"],
+    ["array", true, "ios"],
+    ["data source", false, "ios"],
+] as const)("pins both viewports for %s with paging %s on %s", (mode, pagingEnabled, platform) => {
+    const os = Platform.OS;
+    const clock = installFakeClock();
+    let controller: SynchronousScrollControllerProps | undefined;
+    let scrollProps: any;
+    let ctx: StateContext;
+    const scrollRef = {
+        getScrollableNode: () => ({}),
+        measure: (callback: (x: number, y: number, width: number, height: number) => void) => callback(0, 0, 300, 200),
+        scrollTo: () => {},
+    };
+    function Surface({ ref, ...props }: React.ComponentProps<"div"> & { ref: React.Ref<typeof scrollRef> }) {
+        scrollProps = props;
+        ctx = useStateContext();
+        React.useImperativeHandle(ref, () => scrollRef);
+        return <>{props.children}</>;
+    }
+    function Controller(props: SynchronousScrollControllerProps) {
+        controller = props;
+        return null;
+    }
+    const synchronous = { getController: mock(() => Controller) };
+    const data = Array.from({ length: 100 }, (_, index) => ({ index }));
+    const dataSource = new MutationDataSource({
+        generatedItemFactory: (index) => ({ index }),
+        generatedKeyPrefix: "row-",
+        length: data.length,
+    });
+    const list = (
+        enabled: boolean,
+        dataVersion = 0,
+        adapter: { getController: () => typeof Controller } = synchronous,
+    ) => (
+        <LegendList
+            alwaysRender={{ indices: [99] }}
+            {...(mode === "array" ? { data, dataVersion } : { dataSource })}
+            drawDistance={0}
+            estimatedItemSize={50}
+            estimatedListSize={{ height: 200, width: 300 }}
+            getFixedItemSize={() => 50}
+            pagingEnabled={pagingEnabled}
+            recycleItems
+            renderItem={() => null}
+            renderScrollComponent={(props: any) => <Surface {...props} />}
+            synchronous={enabled ? adapter : undefined}
+        />
+    );
+    Platform.OS = "web";
+    const rendered = render(list(true));
+    try {
+        expect(synchronous.getController).not.toHaveBeenCalled();
+        Platform.OS = platform;
+        rendered.rerender(list(false));
+        expect(synchronous.getController).not.toHaveBeenCalled();
+        rendered.rerender(list(true));
+
+        act(() => {
+            scrollProps.onLayout({ nativeEvent: { layout: { height: 200, width: 300, x: 0, y: 0 } } });
+            clock.advance(300);
+        });
+        expect(synchronous.getController).toHaveBeenCalledTimes(1);
+        expect(scrollProps.pagingEnabled).toBe(pagingEnabled);
+        expect(controller?.scrollViewRef.current).toBe(scrollRef);
+        function hasNativeID(node: ReactTestRendererJSON | string | null, id: string): boolean {
+            return (
+                !!node &&
+                typeof node !== "string" &&
+                (node.props.nativeID === id || !!node.children?.some((child) => hasNativeID(child, id)))
+            );
+        }
+        function scrollTo(y: number) {
+            act(() =>
+                scrollProps.onScroll({
+                    nativeEvent: {
+                        contentOffset: { x: 0, y },
+                        contentSize: { height: 5000, width: 300 },
+                        layoutMeasurement: { height: 200, width: 300 },
+                    },
+                    timeStamp: Date.now(),
+                }),
+            );
+        }
+
+        const mounted = (id: string) => [rendered.toJSON()].flat().some((root) => hasNativeID(root, id));
+        const row = (index: number) => mounted(`legend-list-sync-row:${index}`);
+        expect(mounted("legend-list-sync-row-layer")).toBe(true);
+        expect(row(0)).toBeTruthy();
+        expect(row(40)).toBeFalsy();
+        expect(row(99)).toBeTruthy();
+
+        act(() => controller!.onPrepare(2000, 0));
+        expect(row(0)).toBeTruthy();
+        expect(row(39)).toBeFalsy();
+        expect(row(40)).toBeTruthy();
+        expect(row(99)).toBeTruthy();
+
+        // An upward coast can uncover a fraction of the row before a boundary.
+        act(() => controller!.onPrepare(1999.6, 0));
+        expect(row(39)).toBeTruthy();
+        expect(row(43)).toBeTruthy();
+
+        act(() => controller!.onPrepare(1500, 0));
+        expect(row(0)).toBeTruthy();
+        expect(row(30)).toBeTruthy();
+        expect(row(40)).toBeFalsy();
+        act(() => controller!.onPrepare(2000, pagingEnabled ? 0 : 1850));
+        if (!pagingEnabled) {
+            // Native can advance partway while the rest of the destination is mounting.
+            scrollTo(1925);
+            expect(ctx!.state.scroll).toBe(1925);
+            expect(row(37)).toBeTruthy();
+            expect(row(43)).toBeTruthy();
+        }
+        act(() => controller!.onPrepare(null, 2000));
+        expect(row(43)).toBeTruthy();
+        expect(row(40)).toBeTruthy();
+        scrollTo(2050);
+        act(() => clock.advance(32));
+        expect(ctx!.state.scrollPreparation).toBeUndefined();
+        expect([...ctx!.state.props.alwaysRenderIndicesSet]).toEqual([99]);
+        expect(row(41)).toBeTruthy();
+        expect(row(99)).toBeTruthy();
+
+        act(() => controller!.onPrepare(3000, 2050));
+        expect(row(60)).toBeTruthy();
+        act(() => controller!.onPrepare(null));
+        expect(ctx!.state.scrollPreparation).toBeUndefined();
+        expect([...ctx!.state.props.alwaysRenderIndicesSet]).toEqual([99]);
+
+        act(() => controller!.onPrepare(3000, 2050));
+        act(() => controller!.onPrepare(null, 3000));
+        expect(row(60)).toBeTruthy();
+        act(() => clock.advance(550));
+        expect(ctx!.state.scrollPreparation).toBeUndefined();
+        expect([...ctx!.state.props.alwaysRenderIndicesSet]).toEqual([99]);
+
+        const previous = controller!;
+        const previousGeneration = previous.generation;
+        act(() => controller!.onPrepare(3000, 2050));
+        if (mode === "array") {
+            rendered.rerender(list(true, 1));
+        } else {
+            act(() => dataSource.move(60, 65, 1));
+        }
+        expect(controller!.generation).not.toBe(previousGeneration);
+        expect(ctx!.state.scrollPreparation).toBeUndefined();
+        expect([...ctx!.state.props.alwaysRenderIndicesSet]).toEqual([99]);
+
+        act(() => previous.onPrepare(2000, 0));
+        expect(ctx!.state.scrollPreparation).toBeUndefined();
+        const replaced = controller!;
+        rendered.rerender(list(true, 1, { getController: () => (props) => Controller(props) }));
+        expect(controller!.generation).toBe(replaced.generation);
+        act(() => replaced.onPrepare(2000, 0));
+        expect(ctx!.state.scrollPreparation).toBeUndefined();
+
+        const detached = controller!;
+        act(() => detached.onPrepare(1000, 0));
+        expect(row(20)).toBeTruthy();
+        expect(ctx!.state.scheduledWork.has(WorkKey.scrollPreparation)).toBe(true);
+        rendered.rerender(list(false, 1));
+        act(() => detached.onPrepare(2000, 0));
+        expect(ctx!.state.scheduledWork.has(WorkKey.scrollPreparation)).toBe(false);
+        expect(ctx!.state.scrollPreparation).toBeUndefined();
+        expect(mounted("legend-list-sync-row-layer")).toBe(false);
+        expect(row(40)).toBeFalsy();
+    } finally {
+        rendered.unmount();
+        Platform.OS = os;
+        clock.restore();
+    }
+});
+
+it.each([
+    "held",
+    "queued",
+    "queued landing",
+    "queued cancel",
+    "cancel",
+    "noop",
+    "fallback",
+    "fallback delayed",
+    "fallback later",
+    "shift cancel",
+    "tail resize",
+    "tail resize cancel",
+    "reverse",
+    "explicit",
+    "ios",
+    "disabled",
+    "disable while held",
+] as const)("handles end follow during synchronous preparation (%s)", (scenario) => {
+    const os = Platform.OS;
+    Platform.OS = scenario === "ios" ? "ios" : "macos";
+    const clock = installFakeClock();
+    const listRef = React.createRef<LegendListRef>();
+    let controller: SynchronousScrollControllerProps;
+    let surface: any;
+    const scrollTo = mock(() => {});
+    function Surface({ ref, ...props }: any) {
+        surface = props;
+        React.useImperativeHandle(ref, () => ({
+            getScrollableNode: () => ({}),
+            measure: (callback: any) => callback(0, 0, 300, 200),
+            scrollTo,
+        }));
+        return props.children;
+    }
+    function Controller(props: SynchronousScrollControllerProps) {
+        controller = props;
+        return null;
+    }
+    const data = Array.from({ length: 100 }, (_, i) => i);
+    const list = (enabled: boolean) => (
+        <LegendList
+            data={data}
+            estimatedItemSize={50}
+            estimatedListSize={{ height: 200, width: 300 }}
+            getFixedItemSize={(_, index) => (index === 99 ? undefined : 50)}
+            maintainScrollAtEnd
+            recycleItems
+            ref={listRef}
+            renderItem={() => null}
+            renderScrollComponent={(props: any) => <Surface {...props} />}
+            synchronous={enabled ? { getController: () => Controller } : undefined}
+        />
+    );
+    const rendered = render(list(scenario !== "disabled"));
+    const scroll = (y: number) =>
+        act(() =>
+            surface.onScroll({
+                nativeEvent: {
+                    contentOffset: { x: 0, y },
+                    contentSize: { height: y === 4780 ? 4980 : y === 4800 ? 5000 : 5020, width: 300 },
+                    layoutMeasurement: { height: 200, width: 300 },
+                },
+                timeStamp: Date.now(),
+            }),
+        );
+    const measure = () => act(() => listRef.current!.setItemSize("99", { height: 70, width: 300 }));
+    try {
+        act(() => surface.onLayout({ nativeEvent: { layout: { height: 200, width: 300, x: 0, y: 0 } } }));
+        act(() => clock.advance(300));
+        scroll(4800);
+        scrollTo.mockClear();
+        const queued = scenario.startsWith("queued");
+        if (queued) measure();
+        if (scenario !== "disabled") act(() => controller.onPrepare(2000, 4800));
+        if (scenario === "shift cancel") {
+            // Native clamps the source when the tail shrinks during preparation.
+            act(() => listRef.current!.setItemSize("99", { height: 30, width: 300 }));
+            scroll(4780);
+        }
+        if (!queued) measure();
+        if (scenario.startsWith("tail resize")) {
+            scroll(4820);
+            const cancelled = scenario === "tail resize cancel";
+            if (cancelled) act(() => controller.onPrepare(null));
+            act(() => clock.advance(32));
+            if (!cancelled) act(() => controller.onPrepare(null, 2004));
+            scroll(2004);
+            act(() => clock.advance(80));
+            if (cancelled) expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ y: 4820 }));
+            else expect(scrollTo).not.toHaveBeenCalled();
+            return;
+        }
+        if (scenario === "explicit") {
+            act(() => {
+                void listRef.current!.scrollToOffset({ animated: false, offset: 1000 });
+            });
+            act(() => clock.advance(32));
+            expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ y: 1000 }));
+            return;
+        }
+        if (scenario !== "queued landing" && scenario !== "queued cancel") {
+            act(() => clock.advance(32));
+            if (scenario === "ios" || scenario === "disabled") {
+                expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ y: 4820 }));
+                return;
+            }
+            expect(scrollTo).not.toHaveBeenCalled();
+        }
+        if (scenario === "disable while held") {
+            rendered.rerender(list(false));
+            act(() => clock.advance(32));
+            expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ y: 4820 }));
+            return;
+        }
+        if (scenario === "reverse") act(() => controller.onPrepare(4820, 4780));
+        const cancel = scenario.endsWith("cancel");
+        const landing = scenario === "reverse" ? 4790 : scenario === "noop" ? 4800 : 2000;
+        act(() => controller.onPrepare(null, cancel ? undefined : landing));
+        // The macOS deadline now reports the applied offset before a delayed scroll sample.
+        if (scenario === "fallback delayed") act(() => clock.advance(16));
+        if (scenario === "fallback later") act(() => clock.advance(80));
+        if (scenario.startsWith("fallback")) {
+            scroll(2000);
+            act(() => clock.advance(16));
+            expect(scrollTo).not.toHaveBeenCalledWith(expect.objectContaining({ y: 4820 }));
+        }
+        act(() => clock.advance(32));
+        if (cancel || scenario === "noop" || scenario === "reverse")
+            expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ y: 4820 }));
+        else {
+            expect(scrollTo).not.toHaveBeenCalled();
+            scroll(2000);
+            act(() => clock.advance(550));
+            expect(scrollTo).not.toHaveBeenCalled();
+        }
+    } finally {
+        rendered.unmount();
+        clock.restore();
+        Platform.OS = os;
+    }
+});

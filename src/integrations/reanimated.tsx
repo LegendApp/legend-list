@@ -128,6 +128,7 @@ const ReanimatedScrollBridge = typedMemo(function ReanimatedScrollBridgeComponen
 });
 
 interface PositionComponentInternalProps {
+    nativeID?: string;
     id: number;
     horizontal: boolean;
     style: StyleProp<ViewStyle>;

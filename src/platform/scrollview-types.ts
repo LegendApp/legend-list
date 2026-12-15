@@ -45,6 +45,7 @@ export interface LooseScrollViewProps {
     contentOffset?: { x: number; y: number };
     horizontal?: boolean;
     maintainVisibleContentPosition?: { autoscrollToTopThreshold?: number; minIndexForVisible: number };
+    nativeID?: string;
     onContentSizeChange?: (width: number, height: number) => void;
     onLayout?: (event: LooseLayoutChangeEvent) => void;
     onMomentumScrollBegin?: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;

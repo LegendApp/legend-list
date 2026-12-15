@@ -1,0 +1,17 @@
+import type { ComponentType, RefObject } from "react";
+
+export interface SynchronousScrollControllerProps {
+    scrollViewRef: RefObject<unknown>;
+    onPrepare: (offset: number | null, currentOffset?: number) => void;
+    generation?: number;
+}
+
+export interface SynchronousScrollAdapter {
+    getController(): ComponentType<SynchronousScrollControllerProps> | undefined;
+    /** @internal Identify an opted-in scroll host while preserving its user-provided ID. */
+    getScrollViewNativeID?(nativeID: string | undefined): string | undefined;
+}
+
+export const synchronousScroll: SynchronousScrollAdapter = {
+    getController: () => undefined,
+};

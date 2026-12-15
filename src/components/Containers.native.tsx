@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Animated, type ViewStyle } from "react-native";
+import { Animated, Platform, type ViewStyle } from "react-native";
 
 import { ContainerLayoutCoordinator } from "@/components/ContainerLayoutCoordinator";
 import { ContainerSlot } from "@/components/ContainerSlot";
@@ -126,7 +126,16 @@ const ContainersLayer = /* @__PURE__ */ typedMemo(function ContainersLayer({
     const onLayout = React.useCallback(() => measureRowsSkippedWhileHidden(ctx), [ctx]);
 
     const layer = renderRows && (
-        <Animated.View onLayout={onLayout} pointerEvents={isVisible ? undefined : "none"} style={style}>
+        <Animated.View
+            nativeID={
+                containerStyle?.synchronous && (Platform.OS === "ios" || Platform.OS === "macos")
+                    ? "legend-list-sync-row-layer"
+                    : undefined
+            }
+            onLayout={onLayout}
+            pointerEvents={isVisible ? undefined : "none"}
+            style={style}
+        >
             <GridCellStyle.Provider value={cellStyle}>
                 <ContainerLayoutCoordinator>{children}</ContainerLayoutCoordinator>
             </GridCellStyle.Provider>

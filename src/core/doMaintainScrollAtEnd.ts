@@ -109,6 +109,7 @@ export function doMaintainScrollAtEnd(
     const anchorIndex = state.props.anchoredEndSpace?.anchorIndex;
     const dataLength = getDataLength(state);
     if (
+        (!Platform.isWeb && state.scrollPreparation?.holdEnd) ||
         !didContainersLayout ||
         // Wait for the anchored tail to be measured.
         (anchorIndex !== undefined &&
@@ -172,7 +173,11 @@ export function doMaintainScrollAtEnd(
                     state.scroll !== scrollAtRequest)
             ) {
                 finishMaintainScrollAtEnd(ctx);
-            } else if (state.scrollingTo || state.scrollRequest) {
+            } else if (
+                (!Platform.isWeb && state.scrollPreparation?.holdEnd) ||
+                state.scrollingTo ||
+                state.scrollRequest
+            ) {
                 state.pendingMaintainScrollAtEnd = true;
                 state.maintainingScrollAtEnd = undefined;
             } else if (

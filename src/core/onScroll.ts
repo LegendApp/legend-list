@@ -243,6 +243,14 @@ export function onScroll(ctx: StateContext, event: NativeSyntheticEvent<NativeSc
     const didInteract =
         newScroll !== state.scroll && state.didFinishInitialScroll && !state.scrollingTo && !state.ignoreScrollFromMVCP;
     state.scrollPending = newScroll;
+    const preparation = !Platform.isWeb ? state.scrollPreparation : undefined;
+    if (
+        preparation?.landing !== undefined &&
+        (newScroll - preparation.landing) * Math.sign(preparation.landing - preparation.source) >= -1
+    ) {
+        preparation.release(false);
+        state.scrollForNextCalculateItemsInView = undefined;
+    }
     if (target?.sourceViewport) {
         target.sourceViewport = undefined;
         ctx.syncStickyOffset?.(nativeOffset);

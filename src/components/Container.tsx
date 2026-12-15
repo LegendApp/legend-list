@@ -197,6 +197,11 @@ export const Container = /* @__PURE__ */ typedMemo(function Container<ItemT>({
             horizontal={horizontal}
             id={id}
             key={recycleItems ? undefined : itemKey}
+            nativeID={
+                !Platform.isWeb && containerStyle?.synchronous && renderedItemInfo
+                    ? `legend-list-sync-row:${itemIndex}`
+                    : undefined
+            }
             onLayout={onLayout}
             refView={ref as React.RefObject<any>}
             stickyHeaderConfig={stickyHeaderConfig}

@@ -1,0 +1,89 @@
+# Legend List Synchronous Scroll
+
+This experimental, opt-in adapter works with vertical, single-column Legend Lists
+on Fabric. React still renders asynchronously. Native code checks whether mounted
+rows cover the next viewport. If scrolling would reveal a missing row, the list
+can hold the current view until Fabric mounts that row.
+
+Install this package alongside a build of Legend List that exposes the
+`synchronous` prop. Follow the platform setup below and rebuild the app.
+
+```tsx
+import { LegendList } from "@legendapp/list/react-native";
+import { synchronousScroll } from "@legendapp/list-synchronous-scroll";
+
+<LegendList
+    data={items}
+    keyExtractor={keyExtractor}
+    renderItem={renderItem}
+    synchronous={synchronousScroll}
+/>;
+```
+
+### Platform setup
+
+- **iOS and macOS.** Install the app’s CocoaPods dependencies and rebuild with Fabric.
+- **Android.** Use the explicit registration below. Set `synchronous` on
+  the first mount so Android can create the opted-in native scroll view.
+- **Windows and web.** Lists use ordinary scrolling.
+
+The adapter uses ordinary scrolling when its native controller is unavailable.
+
+On iOS 17.4 and later, a fling can keep moving through already mounted rows
+while React prepares the next viewport. The list can resume as soon as the
+visible rows are ready, even if the offscreen buffer is still rendering.
+This partial movement applies to momentum without paging or snapping. UIKit
+still selects and settles pages. React Native snap intervals and offsets use
+ordinary scrolling on iOS versions below 17.4.
+
+Sticky rows count at their natural position in the list.
+Layouts with gaps, padding, headers, or footers can limit where the controller
+can verify viewport coverage.
+
+### Android registration
+
+This setup was verified with React Native 0.88.1, Fabric, and the standard
+vertical scroll manager. Add this dependency override to the app’s
+`react-native.config.js` to link the Android library and its Fabric descriptor.
+
+```js
+const path = require("node:path");
+const packageName = "@legendapp/list-synchronous-scroll";
+const android = path.resolve(path.dirname(require.resolve(packageName)), "../android");
+
+module.exports = {
+    dependencies: {
+        [packageName]: {
+            platforms: {
+                android: {
+                    sourceDir: android,
+                    packageImportPath: "import dev.legendapp.synchronousscroll.SynchronousScrollPackage;",
+                    packageInstance: "new SynchronousScrollPackage(false)",
+                    libraryName: "LegendListSynchronousScrollSpec",
+                    componentDescriptors: ["LegendListSynchronousScrollComponentDescriptor"],
+                    cmakeListsPath: path.join(android, "build/generated/source/codegen/jni/CMakeLists.txt"),
+                },
+            },
+        },
+    },
+};
+```
+
+In the app’s `MainApplication.kt`, import
+`dev.legendapp.synchronousscroll.SynchronousScrollPackage` and put an enabled
+instance first in the package list.
+
+```kt
+PackageList(this).packages.apply {
+    add(0, SynchronousScrollPackage())
+}
+```
+
+Rebuild the app. A list mounted in ordinary mode needs a remount to enable
+preparation. The native host preserves the caller’s `nativeID`, including an
+empty ID. The Android package reserves `legend-list-sync-scroll:v1:` for
+internal scroll host registration. Android uses ordinary scrolling for overscroll, paging or snap offsets, nested interception,
+clipped subviews, and native vertical padding. RN’s nested ScrollView and
+scroll-view recycling feature flags disable the Android registration. If RN
+ends a fling before the destination is ready, the list stays at its current
+position.

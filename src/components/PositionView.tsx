@@ -18,6 +18,7 @@ interface ExtraPropsFromRN {
 }
 
 interface PositionViewStateProps {
+    nativeID?: string;
     id: number;
     horizontal: boolean;
     style: CSSProperties;
@@ -58,6 +59,7 @@ const PositionViewState = /* @__PURE__ */ typedMemo(function PositionViewState({
 
     const {
         animatedScrollY: _animatedScrollY,
+        nativeID: _nativeID,
         onLayout: _onLayout,
         onLayoutChange: _onLayoutChange,
         stickyHeaderConfig: _stickyHeaderConfig,
@@ -74,6 +76,7 @@ export const PositionViewSticky = /* @__PURE__ */ typedMemo(function PositionVie
     style,
     refView,
     animatedScrollY: _animatedScrollY,
+    nativeID: _nativeID,
     stickyHeaderConfig,
     onLayout: _onLayout,
     onLayoutChange: _onLayoutChange,
@@ -86,6 +89,7 @@ export const PositionViewSticky = /* @__PURE__ */ typedMemo(function PositionVie
     refView: React.RefObject<HTMLDivElement | null>;
     onLayoutChange?: (rectangle: LayoutRectangle, fromLayoutEffect: boolean) => void;
     animatedScrollY?: unknown;
+    nativeID?: string;
     stickyHeaderConfig?: StickyHeaderConfig;
     onLayout?: unknown;
     children: React.ReactNode;

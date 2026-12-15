@@ -1,0 +1,25 @@
+apply plugin: 'com.android.library'
+apply plugin: 'com.facebook.react'
+
+react {
+    libraryName = 'LegendListSynchronousScrollSpec'
+    codegenJavaPackageName = 'dev.legendapp.synchronousscroll'
+}
+
+android {
+    namespace 'dev.legendapp.synchronousscroll'
+    compileSdk rootProject.ext.has('compileSdkVersion') ? rootProject.ext.compileSdkVersion : 35
+
+    defaultConfig {
+        minSdk rootProject.ext.has('minSdkVersion') ? rootProject.ext.minSdkVersion : 24
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'com.facebook.react:react-android'
+}

@@ -1,0 +1,375 @@
+#import <TargetConditionals.h>
+
+#if TARGET_OS_OSX && RCT_NEW_ARCH_ENABLED
+
+#import "PreparationSource.h"
+#import <React/RCTScrollViewComponentView.h>
+#import <React/UIView+ComponentViewProtocol.h>
+#import <objc/runtime.h>
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+#include <react/renderer/components/LegendListSynchronousScrollSpec/ComponentDescriptors.h>
+#include <react/renderer/components/LegendListSynchronousScrollSpec/EventEmitters.h>
+#include <react/renderer/components/LegendListSynchronousScrollSpec/Props.h>
+
+using namespace facebook::react;
+
+@interface LegendListSynchronousScroll : RCTViewComponentView <RCTMountingTransactionObserving>
+- (BOOL)holdScrollToPoint:(NSPoint)point inClip:(NSClipView *)clip;
+- (void)recordWheel:(NSEvent *)event;
+@end
+
+namespace {
+using legendlist::coverageTolerance;
+constexpr NSTimeInterval prepareTimeout = .25;
+constexpr NSTimeInterval wheelProposalWindow = .10;
+
+struct Row {
+    CGFloat start;
+    CGFloat end;
+    NSInteger index;
+};
+
+void collectRows(NSView *view, NSView *document, NSRect viewport, std::vector<Row> &rows, NSRect &rowExtent) {
+    if (view.hidden || view.alphaValue <= .01 || [view isKindOfClass:NSScrollView.class] ||
+        [view isKindOfClass:RCTScrollViewComponentView.class]) return;
+
+    NSRect frame = [document convertRect:view.bounds fromView:view];
+    if ([view isKindOfClass:RCTViewComponentView.class]) {
+        NSString *nativeId = ((RCTViewComponentView *)view).nativeId;
+        if ([nativeId isEqualToString:@"legend-list-sync-row-layer"]) rowExtent = frame;
+        NSString *prefix = @"legend-list-sync-row:";
+        if ([nativeId hasPrefix:prefix]) {
+            NSRect visible = NSIntersectionRect(frame, viewport);
+            if (!NSIsEmptyRect(visible)) {
+                rows.push_back({NSMinY(visible), NSMaxY(visible), [nativeId substringFromIndex:prefix.length].integerValue});
+            }
+            return;
+        }
+    }
+
+    if (view.clipsToBounds) viewport = NSIntersectionRect(viewport, frame);
+    if (NSIsEmptyRect(viewport)) return;
+    for (NSView *child in view.subviews) collectRows(child, document, viewport, rows, rowExtent);
+}
+
+bool coversViewport(NSView *document, NSRect viewport) {
+    if (NSIsEmptyRect(viewport)) return false;
+    std::vector<Row> rows;
+    NSRect rowExtent = viewport;
+    collectRows(document, document, viewport, rows, rowExtent);
+    // Padding and headers outside the virtualized layer have no rows to prepare.
+    viewport = NSIntersectionRect(viewport, rowExtent);
+    if (NSIsEmptyRect(viewport)) return false;
+    std::sort(rows.begin(), rows.end(), [](const Row &a, const Row &b) {
+        return a.start < b.start || (a.start == b.start && a.index < b.index);
+    });
+
+    CGFloat position = NSMinY(viewport);
+    const Row *previous = nullptr;
+    for (const Row &row : rows) {
+        if (row.end <= position) continue;
+        if (row.start > position + coverageTolerance || (previous && row.index != previous->index + 1)) return false;
+        if (row.end >= NSMaxY(viewport) - coverageTolerance) return true;
+        position = row.end;
+        previous = &row;
+    }
+    return false;
+}
+
+NSMapTable<NSScrollView *, LegendListSynchronousScroll *> *scrollControllers() {
+    static auto *controllers = [NSMapTable<NSScrollView *, LegendListSynchronousScroll *> weakToWeakObjectsMapTable];
+    return controllers;
+}
+
+bool installScrollHooks(Class scrollClass) {
+    static bool installed;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        SEL wheel = @selector(scrollWheel:);
+        SEL move = @selector(scrollClipView:toPoint:);
+        Method wheelMethod = class_getInstanceMethod(scrollClass, wheel);
+        Method moveMethod = class_getInstanceMethod(scrollClass, move);
+        if (!wheelMethod || !moveMethod) return;
+
+        auto originalWheel = reinterpret_cast<void (*)(id, SEL, NSEvent *)>(method_getImplementation(wheelMethod));
+        class_replaceMethod(scrollClass, wheel, imp_implementationWithBlock(^(NSScrollView *scroll, NSEvent *event) {
+            [[scrollControllers() objectForKey:scroll] recordWheel:event];
+            originalWheel(scroll, wheel, event);
+        }), method_getTypeEncoding(wheelMethod));
+
+        auto originalMove = reinterpret_cast<void (*)(id, SEL, NSClipView *, NSPoint)>(method_getImplementation(moveMethod));
+        class_replaceMethod(scrollClass, move, imp_implementationWithBlock(^(NSScrollView *scroll, NSClipView *clip, NSPoint point) {
+            if (![[scrollControllers() objectForKey:scroll] holdScrollToPoint:point inClip:clip]) {
+                originalMove(scroll, move, clip, point);
+            }
+        }), method_getTypeEncoding(moveMethod));
+        installed = true;
+    });
+    return installed;
+}
+
+RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
+    if ([root isKindOfClass:RCTScrollViewComponentView.class] &&
+        ((RCTScrollViewComponentView *)root).reactTag.integerValue == tag) {
+        return (RCTScrollViewComponentView *)root;
+    }
+    for (NSView *child in root.subviews) {
+        if (auto *found = findScrollView(child, tag)) return found;
+    }
+    return nil;
+}
+}
+
+@implementation LegendListSynchronousScroll {
+    __weak RCTScrollViewComponentView *_owner;
+    __weak RCTUIScrollView *_scroll;
+    __weak NSClipView *_clip;
+    __weak NSScroller *_scroller;
+    SEL _scrollerAction;
+    NSInteger _scrollTag;
+    double _generation;
+    BOOL _mounting;
+    BOOL _handlingScrollerAction;
+    BOOL _applyingOffset;
+    NSEvent *_wheelEvent;
+    legendlist::PreparationSource _source;
+    NSRect _targetBounds;
+    NSRect _targetViewport;
+    NSTimer *_timer;
+    NSTimeInterval _deadline;
+    CGFloat _requestedOffset;
+}
+
++ (ComponentDescriptorProvider)componentDescriptorProvider {
+    return concreteComponentDescriptorProvider<LegendListSynchronousScrollComponentDescriptor>();
+}
+
+- (instancetype)initWithFrame:(NSRect)frame {
+    if (self = [super initWithFrame:frame]) {
+        static const auto defaults = std::make_shared<const LegendListSynchronousScrollProps>();
+        _props = defaults;
+    }
+    return self;
+}
+
+- (void)emitPrepare:(BOOL)active landed:(BOOL)landed {
+    if (!_eventEmitter) return;
+    auto &emitter = static_cast<const LegendListSynchronousScrollEventEmitter &>(*_eventEmitter);
+    emitter.onPrepare({
+        .active = active,
+        .landed = landed,
+        .offset = _requestedOffset,
+        .currentOffset = _scroll.contentOffset.y,
+    });
+}
+
+- (void)finishPreparation:(BOOL)landed {
+    if (!_timer) return;
+    [_timer invalidate];
+    _timer = nil;
+    if (std::isfinite(_requestedOffset)) [self emitPrepare:NO landed:landed];
+}
+
+- (BOOL)hasAttachedScroll {
+    return self.window && _owner.window == self.window && _owner.reactTag.integerValue == _scrollTag &&
+        [_owner isDescendantOf:self.superview] && _owner.scrollView == _scroll && _scroll.contentView == _clip &&
+        _scroll.documentView == _owner.containerView && [scrollControllers() objectForKey:_scroll] == self;
+}
+
+- (void)restoreScroller {
+    NSScroller *scroller = _scroller;
+    if (scroller.target == self && scroller.action == @selector(handleScroller:)) {
+        scroller.target = _scroll;
+        scroller.action = _scrollerAction;
+    }
+    _scroller = nil;
+    _scrollerAction = nullptr;
+}
+
+- (void)detachScroll {
+    [self finishPreparation:NO];
+    [self restoreScroller];
+    RCTUIScrollView *scroll = _scroll;
+    if (scroll && [scrollControllers() objectForKey:scroll] == self) {
+        [scrollControllers() removeObjectForKey:scroll];
+    }
+    _owner = nil;
+    _scroll = nil;
+    _clip = nil;
+    _wheelEvent = nil;
+}
+
+- (void)resolveScroll {
+    if (![self hasAttachedScroll]) {
+        [self detachScroll];
+        if (!self.window || !_scrollTag) return;
+
+        RCTScrollViewComponentView *owner = findScrollView(self.superview, _scrollTag);
+        RCTUIScrollView *scroll = owner.scrollView;
+        Class scrollClass = NSClassFromString(@"RCTEnhancedScrollView");
+        if (!scrollClass || ![object_getClass(scroll) isSubclassOfClass:scrollClass] ||
+            scroll.documentView != owner.containerView || [scrollControllers() objectForKey:scroll] ||
+            !installScrollHooks(scrollClass)) return;
+        _owner = owner;
+        _scroll = scroll;
+        _clip = scroll.contentView;
+        [scrollControllers() setObject:self forKey:scroll];
+    }
+
+    NSScroller *scroller = _scroll.verticalScroller;
+    if (_scroller == scroller && scroller.target == self && scroller.action == @selector(handleScroller:)) return;
+    [self restoreScroller];
+    if (scroller.target == _scroll && scroller.action) {
+        _scroller = scroller;
+        _scrollerAction = scroller.action;
+        scroller.action = @selector(handleScroller:);
+        scroller.target = self;
+    }
+}
+
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    [self resolveScroll];
+}
+
+- (void)prepareForRecycle {
+    [self detachScroll];
+    _scrollTag = 0;
+    _generation = 0;
+    _mounting = NO;
+    [super prepareForRecycle];
+}
+
+- (void)updateProps:(const Props::Shared &)props oldProps:(const Props::Shared &)oldProps {
+    [super updateProps:props oldProps:oldProps];
+    const auto &next = static_cast<const LegendListSynchronousScrollProps &>(*props);
+    if (_generation != next.generation || _scrollTag != next.scrollTag) [self finishPreparation:NO];
+    _generation = next.generation;
+    if (_scrollTag != next.scrollTag) {
+        _scrollTag = next.scrollTag;
+        [self resolveScroll];
+    }
+}
+
+- (void)mountingTransactionWillMount:(const MountingTransaction &)transaction
+                withSurfaceTelemetry:(const SurfaceTelemetry &)telemetry {
+    _mounting = YES;
+}
+
+- (void)mountingTransactionDidMount:(const MountingTransaction &)transaction
+               withSurfaceTelemetry:(const SurfaceTelemetry &)telemetry {
+    _mounting = NO;
+    [self resolveScroll];
+}
+
+- (void)recordWheel:(NSEvent *)event {
+    if (event.phase & NSEventPhaseCancelled) {
+        _wheelEvent = nil;
+        [self finishPreparation:NO];
+    } else {
+        _wheelEvent = event;
+    }
+}
+
+- (void)handleScroller:(NSScroller *)sender {
+    NSScrollView *target = _scroll;
+    SEL action = _scrollerAction;
+    if (sender != _scroller || !target || !action) return;
+
+    BOOL wasHandling = _handlingScrollerAction;
+    _handlingScrollerAction = YES;
+    @try {
+        [NSApp sendAction:action to:target from:sender];
+    } @finally {
+        _handlingScrollerAction = wasHandling;
+    }
+}
+
+- (void)advancePreparation {
+    if (_mounting || _handlingScrollerAction || _applyingOffset) return;
+    NSClipView *clip = _clip;
+    RCTUIScrollView *scroll = _scroll;
+    NSView *document = _owner.containerView;
+    if (![self hasAttachedScroll] ||
+        !_source.update(clip.bounds, scroll.documentVisibleRect, NSMaxY(document.bounds)) ||
+        !NSEqualRects(_targetBounds, [clip constrainBoundsRect:_targetBounds]) ||
+        !NSEqualRects(_targetViewport, [document convertRect:_targetBounds fromView:clip])) {
+        [self finishPreparation:NO];
+        return;
+    }
+
+    if (NSProcessInfo.processInfo.systemUptime >= _deadline) {
+        NSTimer *timer = _timer;
+        _applyingOffset = YES;
+        [scroll scrollClipView:clip toPoint:_targetBounds.origin];
+        _applyingOffset = NO;
+        // Report the applied offset even if the scroll sample arrives later.
+        if (_timer == timer) [self finishPreparation:YES];
+        return;
+    }
+
+    if (coversViewport(document, _source.viewport) && coversViewport(document, _targetViewport)) {
+        NSTimer *timer = _timer;
+        _applyingOffset = YES;
+        [clip scrollToPoint:_targetBounds.origin];
+        [scroll reflectScrolledClipView:clip];
+        _applyingOffset = NO;
+        if (_timer == timer) {
+            [self finishPreparation:std::abs(scroll.contentOffset.y - NSMinY(_targetViewport)) <= coverageTolerance];
+        }
+    } else if (_requestedOffset != NSMinY(_targetViewport)) {
+        _requestedOffset = NSMinY(_targetViewport);
+        [self emitPrepare:YES landed:NO];
+    }
+}
+
+- (BOOL)holdScrollToPoint:(NSPoint)point inClip:(NSClipView *)clip {
+    // AppKit can consume wheel input on a display-link tick after scrollWheel: returns.
+    const BOOL recentWheel = _wheelEvent && NSApp.currentEvent == _wheelEvent &&
+        NSProcessInfo.processInfo.systemUptime - _wheelEvent.timestamp <= wheelProposalWindow;
+    if ((!_handlingScrollerAction && !recentWheel) || clip != _clip || _mounting ||
+        _applyingOffset || ![self hasAttachedScroll]) return NO;
+
+    NSRect source = clip.bounds;
+    if (point.x != NSMinX(source) || point.y == NSMinY(source) || !std::isfinite(point.y)) {
+        [self finishPreparation:NO];
+        return NO;
+    }
+    NSView *document = _owner.containerView;
+    NSRect target = NSMakeRect(point.x, point.y, NSWidth(source), NSHeight(source));
+    NSRect sourceViewport = _scroll.documentVisibleRect;
+    NSRect targetViewport = [document convertRect:target fromView:clip];
+    CGFloat bottom = NSMaxY(document.bounds);
+    if (_timer && !_source.update(source, sourceViewport, bottom)) [self finishPreparation:NO];
+    if (!NSEqualRects(target, [clip constrainBoundsRect:target]) ||
+        !NSEqualRects(sourceViewport, [document convertRect:source fromView:clip]) ||
+        (!_timer && coversViewport(document, targetViewport)) || !coversViewport(document, sourceViewport)) {
+        [self finishPreparation:NO];
+        return NO;
+    }
+
+    if (!_timer || !NSEqualRects(_targetBounds, target)) {
+        _deadline = NSProcessInfo.processInfo.systemUptime + prepareTimeout;
+    }
+    _targetBounds = target;
+    _targetViewport = targetViewport;
+    if (!_timer) {
+        _source = {source, sourceViewport, bottom, _handlingScrollerAction == YES};
+        _requestedOffset = NAN;
+        __weak LegendListSynchronousScroll *weakSelf = self;
+        _timer = [NSTimer timerWithTimeInterval:1.0 / 60 repeats:YES block:^(NSTimer *timer) {
+            LegendListSynchronousScroll *controller = weakSelf;
+            if (controller) [controller advancePreparation];
+            else [timer invalidate];
+        }];
+        [NSRunLoop.mainRunLoop addTimer:_timer forMode:NSRunLoopCommonModes];
+    }
+    return YES;
+}
+
+@end
+
+#endif

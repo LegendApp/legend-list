@@ -1,0 +1,65 @@
+{
+    "name": "@legendapp/list-synchronous-scroll",
+    "version": "0.1.0",
+    "description": "Experimental native Fabric scroll preparation adapter for Legend List",
+    "license": "MIT",
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/LegendApp/legend-list.git",
+        "directory": "packages/synchronous-scroll"
+    },
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "react-native": "./src/index.native.ts",
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "browser": "./dist/index.js",
+            "react-native": "./src/index.native.ts",
+            "default": "./dist/index.js"
+        },
+        "./package.json": "./package.json"
+    },
+    "files": [
+        "dist/index.js",
+        "dist/index.d.ts",
+        "ios",
+        "android",
+        "macos",
+        "src",
+        "LegendListSynchronousScroll.podspec",
+        "react-native.config.js"
+    ],
+    "scripts": {
+        "build": "tsc --project tsconfig.json",
+        "prepack": "npm run build"
+    },
+    "peerDependencies": {
+        "react": ">=19",
+        "react-native": ">=0.81.5"
+    },
+    "peerDependenciesMeta": {
+        "react-native": {
+            "optional": true
+        }
+    },
+    "devDependencies": {
+        "@types/react": "~19.1.10",
+        "react": "19.1.0",
+        "react-native": "0.81.5",
+        "typescript": "^5.8.3"
+    },
+    "codegenConfig": {
+        "name": "LegendListSynchronousScrollSpec",
+        "type": "components",
+        "jsSrcsDir": "src/specs",
+        "android": {
+            "javaPackageName": "dev.legendapp.synchronousscroll"
+        },
+        "ios": {
+            "componentProvider": {
+                "LegendListSynchronousScroll": "LegendListSynchronousScroll"
+            }
+        }
+    }
+}

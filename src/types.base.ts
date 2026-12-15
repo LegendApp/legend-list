@@ -3,6 +3,18 @@ import type { Key } from "react";
 
 import type { LegendListListenerType, ListenerTypeValueMap } from "@/state/state";
 
+export type SynchronousScrollControllerProps = {
+    generation?: number;
+    scrollViewRef: React.RefObject<unknown>;
+    onPrepare: (offset: number | null, currentOffset?: number) => void;
+};
+
+export type SynchronousScrollAdapter = {
+    getController(): React.ComponentType<SynchronousScrollControllerProps> | undefined;
+    /** @internal Identify an opted-in scroll host while preserving its user-provided ID. */
+    getScrollViewNativeID?(nativeID: string | undefined): string | undefined;
+};
+
 export interface Insets {
     top: number;
     left: number;
@@ -221,6 +233,12 @@ interface LegendListSpecificProps<ItemT, TItemType extends string | undefined> {
      * @default 250
      */
     drawDistance?: number;
+
+    /**
+     * Opt into native scroll preparation with the adapter from
+     * `@legendapp/list-synchronous-scroll`. Unsupported platforms and list layouts use ordinary scrolling.
+     */
+    synchronous?: SynchronousScrollAdapter;
 
     /**
      * Estimated size of each item in pixels, a hint for the first render. After some

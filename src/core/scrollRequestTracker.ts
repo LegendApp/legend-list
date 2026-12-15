@@ -34,6 +34,7 @@ export function startScrollRequest(ctx: StateContext, resolve: () => void, isInt
     const request: ScrollRequest = { resolve, waiting: true };
     // A newer explicit target supersedes automatic end-follow intent.
     if (!isInternal) {
+        if (!Platform.isWeb) state.scrollPreparation?.release();
         state.pendingStartEdgeSeek = undefined;
         // Release the superseded motion now, but stop it and apply its deferred adjustments
         // only if the replacement dispatches nothing: on Android either one cancels the

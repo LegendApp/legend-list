@@ -20,13 +20,13 @@ export function getScrollCorrectionMode(ctx: StateContext, dataChanged?: boolean
         (state.maintainingScrollAtEnd === "pending-animated" || state.maintainingScrollAtEnd === "animated") &&
         peek$(ctx, "isWithinMaintainScrollAtEndThreshold")
     )
-        return "animated";
+        return "defer";
 
     if (!follow || !canFollowEnd(state) || !peek$(ctx, "isFollowingEnd")) return "anchor";
     // A web animation still owns streaming growth between frames, even outside the threshold.
     if (follow.animated) {
         if (!Platform.isWeb) return "anchor";
-        if (state.pendingMaintainScrollAtEnd) return "animated";
+        if (state.pendingMaintainScrollAtEnd) return "defer";
     } else if (
         state.isDragging ||
         state.userScrollContentSize !== undefined ||
@@ -40,7 +40,8 @@ export function getScrollCorrectionMode(ctx: StateContext, dataChanged?: boolean
         : source === "item-size"
           ? follow.onItemLayout
           : source === "layout" && !follow.animated && follow.onLayout;
-    return followsChange ? (follow.animated ? "animated" : "end") : "anchor";
+    if (!followsChange) return "anchor";
+    return follow.animated || (!Platform.isWeb && state.scrollPreparation?.holdEnd) ? "defer" : "end";
 }
 
 // Native and DOM layout already clamp a shrinking end. Only growth needs a write.

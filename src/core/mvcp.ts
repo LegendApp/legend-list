@@ -517,7 +517,7 @@ export function prepareMVCP(
                 ) {
                     return;
                 }
-                if (mode === "animated") return;
+                if (mode === "defer") return;
                 const isDataAdjustment = dataChanged && mvcpData;
                 const autoscrollToStart =
                     isWeb &&

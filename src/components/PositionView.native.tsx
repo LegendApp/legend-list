@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Animated, type LayoutChangeEvent, type StyleProp, View, type ViewStyle } from "react-native";
+import { Animated, type LayoutChangeEvent, Platform, type StyleProp, View, type ViewStyle } from "react-native";
 
 import { GridCellStyle } from "@/components/GridCellStyle.native";
 import { getStickyPushLimit } from "@/components/stickyPositionUtils";
@@ -24,6 +24,7 @@ const PositionViewState = /* @__PURE__ */ typedMemo(function PositionViewState({
     horizontal: boolean;
     style: StyleProp<ViewStyle>;
     refView: React.RefObject<View>;
+    nativeID?: string;
     onLayout: (event: LayoutChangeEvent) => void;
     children: React.ReactNode;
 }) {
@@ -59,6 +60,7 @@ const PositionViewSticky = /* @__PURE__ */ typedMemo(function PositionViewSticky
     animatedScrollY,
     stickyHeaderConfig,
     children,
+    nativeID,
     ...rest
 }: {
     id: number;
@@ -66,6 +68,7 @@ const PositionViewSticky = /* @__PURE__ */ typedMemo(function PositionViewSticky
     style: StyleProp<ViewStyle>;
     refView: React.RefObject<View>;
     animatedScrollY?: Animated.Value;
+    nativeID?: string;
     onLayout: (event: LayoutChangeEvent) => void;
     stickyHeaderConfig?: StickyHeaderConfig;
     children: React.ReactNode;
@@ -200,7 +203,13 @@ const PositionViewSticky = /* @__PURE__ */ typedMemo(function PositionViewSticky
     }, [stickyHeaderConfig?.backdropComponent]);
 
     return (
-        <Animated.View pointerEvents="box-none" ref={refView} style={viewStyle} {...rest}>
+        <Animated.View
+            nativeID={Platform.OS === "ios" && nativeID ? `${nativeID}:${position}` : nativeID}
+            pointerEvents="box-none"
+            ref={refView}
+            style={viewStyle}
+            {...rest}
+        >
             {renderStickyHeaderBackdrop}
             {children}
         </Animated.View>
