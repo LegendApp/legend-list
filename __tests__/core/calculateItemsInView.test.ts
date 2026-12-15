@@ -435,7 +435,6 @@ describe("calculateItemsInView", () => {
         it("honors alwaysRender while the list is outside the viewport", () => {
             setupFixedSizeItems(100, 40);
             mockState.props.hasExternalScroll = true;
-            mockState.props.alwaysRenderIndicesArr = [5];
             mockState.props.alwaysRenderIndicesSet = new Set([5]);
             mockState.scrollLength = 640;
             mockState.scroll = -2000;
@@ -552,7 +551,6 @@ describe("calculateItemsInView", () => {
                     mockState.scrollLength = 300;
                     const pins = pinKind === "alwaysRender" ? [0, 90] : [0, 1];
                     if (pinKind === "alwaysRender") {
-                        mockState.props.alwaysRenderIndicesArr = pins;
                         mockState.props.alwaysRenderIndicesSet = new Set(pins);
                     } else {
                         mockState.scrollTargetPinnedRange = { end: 1, start: 0 };
@@ -2327,7 +2325,6 @@ describe("calculateItemsInView", () => {
             mockState.isFirst = true;
             mockState.props.data = Array.from({ length: itemCount }, (_, index) => ({ value: index }));
             mockState.props.estimatedItemSize = 100;
-            mockState.props.alwaysRenderIndicesArr = [50];
             mockState.props.alwaysRenderIndicesSet = new Set([50]);
             mockState.scroll = 0;
             mockState.scrollLength = 300;
@@ -2837,7 +2834,6 @@ describe("calculateItemsInView", () => {
             const alwaysRender = { bottom: 2, top: 2 };
             mockState.props.alwaysRender = alwaysRender;
             const indices = getAlwaysRenderIndices(alwaysRender, mockState.props.data, mockState.props.keyExtractor!);
-            mockState.props.alwaysRenderIndicesArr = indices;
             mockState.props.alwaysRenderIndicesSet = new Set(indices);
 
             mockState.scroll = 0;
@@ -2861,7 +2857,6 @@ describe("calculateItemsInView", () => {
             };
             mockState.props.alwaysRender = alwaysRender;
             const indices = getAlwaysRenderIndices(alwaysRender, mockState.props.data, mockState.props.keyExtractor!);
-            mockState.props.alwaysRenderIndicesArr = indices;
             mockState.props.alwaysRenderIndicesSet = new Set(indices);
 
             mockState.scroll = 0;
@@ -2884,7 +2879,6 @@ describe("calculateItemsInView", () => {
                 mockState.props.keyExtractor!,
                 mockState.props.anchoredEndSpace.anchorIndex,
             );
-            mockState.props.alwaysRenderIndicesArr = indices;
             mockState.props.alwaysRenderIndicesSet = new Set(indices);
 
             mockState.scroll = 0;

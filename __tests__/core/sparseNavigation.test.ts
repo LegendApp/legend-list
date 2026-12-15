@@ -166,7 +166,6 @@ it("selects the visible window after a distant always-rendered predecessor grows
     const data = Array.from({ length: 200 }, (_, i) => i);
     const sizes = data.map((i) => (i === 50 ? 500 : 100));
     setup({
-        alwaysRenderIndicesArr: [50],
         alwaysRenderIndicesSet: new Set([50]),
         data,
         getFixedItemSize: (_, i) => sizes[i],
@@ -1431,3 +1430,164 @@ for (const request of ["jump", "end", "animated"]) {
         expect(calls).toBeLessThan(1100);
     });
 }
+
+it("reports the same visible identities and events across cached and full passes", () => {
+    const run = (forceFullItemPositions: boolean) => {
+        const events: string[] = [];
+        const { store } = setup({
+            data: Array.from({ length: 30 }, (_, i) => i),
+            drawDistance: 150,
+            onFirstVisibleItemChanged: ({ key }) => events.push(`first ${key}`),
+            onStickyHeaderChange: ({ index }) => events.push(`header ${index}`),
+            stickyHeaderIndicesArr: [0, 4, 15],
+            stickyHeaderIndicesSet: new Set([0, 4, 15]),
+            viewabilityConfig: { startOffset: 30 },
+        });
+        ctx.state.viewabilityConfigCallbackPairs = [
+            {
+                onViewableItemsChanged: ({ viewableItems }) =>
+                    events.push(`visible ${viewableItems.map((item) => item.key).join()}`),
+                viewabilityConfig: { id: "visible", itemVisiblePercentThreshold: 1 },
+            },
+        ];
+        const scan = spyOn(store, "findIndexRangeAtOffsets");
+        try {
+            const frames = [260, 278, 301, 315, 399, 400, 402, 415, 378].map((scroll) => {
+                ctx.state.scroll = scroll;
+                scan.mockClear();
+                calculateItemsInView(ctx, { forceFullItemPositions, scrollVelocity: 0 });
+                const { startNoBuffer, endNoBuffer, idsInView } = ctx.state;
+                return {
+                    cached: !scan.mock.calls.length,
+                    endNoBuffer,
+                    events: events.splice(0),
+                    idsInView,
+                    startNoBuffer,
+                };
+            });
+            expect(frames.some((frame) => frame.cached)).toBe(!forceFullItemPositions);
+            expect(frames.flatMap((frame) => frame.events)).toContain("header 4");
+            expect(frames.flatMap((frame) => frame.events)).toContain("first 3");
+            expect(frames.flatMap((frame) => frame.events).some((event) => event.startsWith("visible "))).toBe(true);
+            return frames.map(({ cached, ...frame }) => frame);
+        } finally {
+            scan.mockRestore();
+            ctx.state.scheduledWork.dispose();
+        }
+    };
+    expect(run(false)).toEqual(run(true));
+});
+
+it("resolves a destination sticky pair before the first header becomes active", () => {
+    const headers = [50, 80];
+    const onStickyHeaderChange = mock();
+    const { ref, scrollTo } = setup({
+        data: Array.from({ length: 200 }, (_, i) => i),
+        drawDistance: 250,
+        getFixedItemSize: (_, i) => (i === 50 ? 2400 : 100),
+        onStickyHeaderChange,
+        stickyHeaderIndicesArr: headers,
+        stickyHeaderIndicesSet: new Set(headers),
+    });
+    calculateItemsInView(ctx);
+    void ref.scrollToEnd({ animated: true });
+    expect(scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ y: 22000 }));
+    expect(onStickyHeaderChange).not.toHaveBeenCalled();
+    expect(ctx.state.startNoBuffer).toBe(0);
+    expect(ctx.state.idsInView).not.toContain("80");
+    expect(ctx.state.containerItemKeys.has("199")).toBe(true);
+});
+
+it("deduplicates overlapping pins and releases a row when its last pin goes away", () => {
+    const headers = [10, 20, 25, 50];
+    setup({
+        alwaysRenderIndicesSet: new Set([10, 12, 20]),
+        data: Array.from({ length: 200 }, (_, i) => i),
+        drawDistance: 0,
+        stickyHeaderIndicesArr: headers,
+        stickyHeaderIndicesSet: new Set(headers),
+    });
+    ctx.state.scrollTargetPinnedRange = { end: 12, start: 10 };
+    jump(2200);
+    const { containerItemKeys, stickyContainerPool } = ctx.state;
+    const slot = containerItemKeys.get("12")!;
+    expect(stickyContainerPool.has(slot)).toBe(true);
+    const keys = Array.from({ length: ctx.values.get("numContainers")! }, (_, i) =>
+        ctx.values.get(`containerItemKey${i}`),
+    ).filter((k) => k !== undefined);
+    expect(keys.length).toBe(containerItemKeys.size);
+    expect(keys).toContain("10");
+    expect(keys).toContain("11");
+    expect(keys).toContain("20");
+    expect(ctx.state.idsInView).not.toContain("12");
+    ctx.state.props.alwaysRenderIndicesSet.clear();
+    jump(6500);
+    expect(containerItemKeys.get("12")).toBe(slot);
+    ctx.state.scrollTargetPinnedRange = undefined;
+    jump(7800);
+    expect(stickyContainerPool.has(slot)).toBe(false);
+});
+
+it("reuses a released pin in the same pass, including the numeric key zero", () => {
+    setup({ data: Array.from({ length: 100 }, (_, i) => i), drawDistance: 0, keyExtractor: undefined });
+    ctx.values.set("numContainers", 5);
+    ctx.state.scrollTargetPinnedRange = { end: 0, start: 0 };
+    jump(3000);
+    const { containerItemKeys } = ctx.state;
+    const slot = containerItemKeys.get(0 as unknown as string);
+    expect(slot).toBeDefined();
+    const count = ctx.values.get("numContainers");
+    ctx.state.scrollTargetPinnedRange = { end: 90, start: 90 };
+    calculateItemsInView(ctx, { forceFullItemPositions: true });
+    expect(ctx.values.get("numContainers")).toBe(count);
+    expect(ctx.values.get(`containerItemIndex${slot}`)).toBe(90);
+    expect(containerItemKeys.has(0 as unknown as string)).toBe(false);
+});
+
+it("retains both windows across a prepend during a distant jump without visiting the gap", () => {
+    let revision = 0;
+    const length = 100000;
+    let reads = 0;
+    const dataSource = {
+        ...source(length),
+        getItem: (index: number) => index - revision,
+        getKey: (index: number) => {
+            reads++;
+            return String(index - revision);
+        },
+        getLength: () => length + revision,
+        getRevision: () => revision,
+    };
+    const { ref } = setup({
+        dataSource,
+        drawDistance: 100,
+        maintainVisibleContentPosition: { data: true, size: true },
+    });
+    ctx.state.scrollAdjustHandler = new ScrollAdjustHandler(ctx);
+    calculateItemsInView(ctx);
+    void ref.scrollToIndex({ animated: true, index: 90000 });
+    revision++;
+    ctx.state.pendingDataSourceBatches = [
+        {
+            length: length + 1,
+            operations: [{ deleteCount: 0, index: 0, insertCount: 1, type: "splice" }],
+            previousLength: length,
+            previousRevision: 0,
+            revision,
+        },
+    ];
+    expect(applyDataSourceMutationBatches(ctx, dataSource, ctx.state.pendingDataSourceBatches).applied).toBe(true);
+    ctx.state.dataChangeEpoch++;
+    ctx.state.dataSourceMutationApplied = true;
+    ctx.state.didDataChange = true;
+    syncLayoutStoreState(ctx);
+    checkResetContainers(ctx, []);
+    expect(ctx.state.scrollingTo?.index).toBe(90001);
+    for (const key of [0, 1, 2, 90000, 90001, 90002]) {
+        const slot = ctx.state.containerItemKeys.get(String(key));
+        expect(ctx.values.get(`containerItemIndex${slot}`)).toBe(key + 1);
+        expect(ctx.values.get(`containerItemData${slot}`)).toBe(key);
+    }
+    expect(ctx.state.containerItemKeys.size).toBeLessThan(25);
+    expect(reads).toBeLessThan(100);
+});

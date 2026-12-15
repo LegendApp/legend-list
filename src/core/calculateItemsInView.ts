@@ -1,8 +1,7 @@
-import { ENABLE_DEBUG_VIEW, MAX_ANIMATED_SCROLL_VIEWPORTS, POSITION_OUT_OF_VIEW } from "@/constants";
-import { IsNative, IsNewArchitecture } from "@/constants-platform";
+import { ENABLE_DEBUG_VIEW, MAX_ANIMATED_SCROLL_VIEWPORTS } from "@/constants";
+import { IsNative } from "@/constants-platform";
 import { evaluateBootstrapInitialScroll } from "@/core/bootstrapInitialScroll";
 import { getScrollRangeEnd } from "@/core/clampScrollOffset";
-import { createContainerItemMetadata, resolveContainerItemMetadata } from "@/core/containerItemMetadata";
 import { getDataSourcePrepend } from "@/core/DataSourceMutationCoordinator";
 import {
     materializeFixedLayoutStoreRange,
@@ -15,7 +14,7 @@ import { getItemSpaceOffset, getStartOffsetAdjustment } from "@/core/getStartOff
 import { getDataItem, getDataLength, getIndexedData } from "@/core/IndexedData";
 import { handleInitialScrollLayoutReady } from "@/core/initialScrollLifecycle";
 import type { LayoutIndexRange, LayoutStore } from "@/core/LayoutStore";
-import { getLayoutOffsetForStore, getLayoutSizeForStore } from "@/core/layoutAccessors";
+import { getLayoutOffsetForStore } from "@/core/layoutAccessors";
 import {
     getActiveLayoutStore,
     materializeLayoutStoreRange,
@@ -27,39 +26,30 @@ import {
 import { prepareMVCP } from "@/core/mvcp";
 import { getObservedScrollOffset } from "@/core/observedScroll";
 import { prepareDataLayout } from "@/core/prepareDataLayout";
+import { reconcileContainers } from "@/core/reconcileContainers";
 import {
     getBufferedRenderEnd,
     getRenderBufferMultiplier,
     getRenderScrollOffset,
     getRenderViewportEnd,
 } from "@/core/renderScrollRange";
-import { scheduleContainerLayout } from "@/core/scheduleContainerLayout";
 import { getScrollTargetViewport, reconcileActiveScrollTarget } from "@/core/scrollTo";
 import { prepareEndScroll, resolveInitialScrollOffset } from "@/core/scrollWindow";
 import { shouldMaintainScrollAtEndOnDataChange } from "@/core/shouldMaintainScrollAtEndOnDataChange";
-import {
-    findCurrentStickyIndex,
-    getStickyHeaderPosition,
-    haveStickyHeadersChanged,
-    notifyStickyHeaderChange,
-} from "@/core/stickyHeaders";
-import { syncMountedContainer } from "@/core/syncMountedContainer";
+import { findCurrentStickyIndex, haveStickyHeadersChanged, notifyStickyHeaderChange } from "@/core/stickyHeaders";
 import { getViewabilityStartOffset, hasViewabilityConsumers, updateViewableItems } from "@/core/viewability";
 import { batchedUpdates } from "@/platform/batchedUpdates";
 import { Platform } from "@/platform/Platform";
 import { getContentSize } from "@/state/getContentSize";
-import { type DeferredListeners, peek$, type StateContext, set$ } from "@/state/state";
+import { peek$, type StateContext, set$ } from "@/state/state";
 import type { InternalState, ScrollAdjustmentSource } from "@/types.internal";
 import { checkAllSizesKnown } from "@/utils/checkAllSizesKnown";
-import { getExpandedContainerPoolSize } from "@/utils/containerPool";
-import { findAvailableContainers } from "@/utils/findAvailableContainers";
 import type { DrawDistanceMode } from "@/utils/getEffectiveDrawDistance";
 import { getEffectiveDrawDistance } from "@/utils/getEffectiveDrawDistance";
 import { getId } from "@/utils/getId";
-import { getItemSize, getKnownOrFixedItemSize } from "@/utils/getItemSize";
+import { getKnownOrFixedItemSize } from "@/utils/getItemSize";
 import { getScrollVelocity } from "@/utils/getScrollVelocity";
 import { hasActiveInitialScroll } from "@/utils/hasActiveInitialScroll";
-import { isNullOrUndefined } from "@/utils/helpers";
 import { isInMVCPActiveMode } from "@/utils/isInMVCPActiveMode";
 import { isHorizontalRTL } from "@/utils/rtl";
 import { setDidLayout } from "@/utils/setDidLayout";
@@ -97,139 +87,12 @@ function scheduleRenderRangeProjectionSettle(ctx: StateContext) {
     state.scheduledWork.timeout(settle, RENDER_RANGE_PROJECTION_SETTLE_DELAY, key);
 }
 
-function isStickyIndexActive(ctx: StateContext, targetIndex: number): boolean {
-    const state = ctx.state;
-    let isActive = false;
-    for (const containerIndex of state.stickyContainerPool) {
-        const key = peek$(ctx, `containerItemKey${containerIndex}`);
-        const itemIndex = key ? state.indexByKey.get(key) : undefined;
-        if (itemIndex === targetIndex) {
-            isActive = true;
-            break;
-        }
-    }
-
-    return isActive;
-}
-
-function handleStickyActivation(
-    ctx: StateContext,
-    stickyArray: number[],
-    currentStickyIdx: number,
-    needNewContainers: number[],
-    needNewContainersSet: Set<number>,
-    startBuffered: number,
-    endBuffered: number,
-): void {
-    const state = ctx.state;
-
-    // Activate current and previous sticky items, but only if they're not already covered by regular buffered range
-    for (let offset = 0; offset <= 1; offset++) {
-        const idx = currentStickyIdx - offset;
-        if (idx < 0) continue;
-
-        const stickyIndex = stickyArray[idx];
-        if (isStickyIndexActive(ctx, stickyIndex)) continue;
-        const stickyId = state.idCache[stickyIndex] ?? getId(state, stickyIndex);
-
-        // Only add if it's not already in the regular buffered range and not already in containers
-        if (
-            stickyId &&
-            !state.containerItemKeys.has(stickyId) &&
-            (stickyIndex < startBuffered || stickyIndex > endBuffered) &&
-            !needNewContainersSet.has(stickyIndex)
-        ) {
-            needNewContainersSet.add(stickyIndex);
-            needNewContainers.push(stickyIndex);
-        }
-    }
-}
-
-function handleStickyRecycling(
-    ctx: StateContext,
-    layout: LayoutStore | undefined,
-    stickyArray: number[],
-    scroll: number,
-    drawDistance: number,
-    currentStickyIdx: number,
-    pendingRemoval: number[],
-    isPinnedRenderIndex: (itemIndex: number) => boolean,
-): void {
-    const state = ctx.state;
-    const sourceKeys = IsNative ? state.scrollingTo?.sourceViewport?.keys : undefined;
-    for (const containerIndex of state.stickyContainerPool) {
-        const itemKey = peek$(ctx, `containerItemKey${containerIndex}`);
-        if (!itemKey || sourceKeys?.has(itemKey)) continue;
-        const itemIndex = state.indexByKey.get(itemKey);
-        if (itemIndex === undefined || isPinnedRenderIndex(itemIndex)) continue;
-
-        const arrayIdx = getStickyHeaderPosition(state, itemIndex);
-        if (arrayIdx === -1) {
-            state.stickyContainerPool.delete(containerIndex);
-            // Pinned rows join the pool without becoming sticky; releasing them must not re-render them.
-            if (peek$(ctx, `containerSticky${containerIndex}`)) {
-                set$(ctx, `containerSticky${containerIndex}`, false);
-            }
-            continue;
-        }
-
-        // Keep current and adjacent sticky items, recycle distant ones
-        const isRecentSticky = arrayIdx >= currentStickyIdx - 1 && arrayIdx <= currentStickyIdx + 1;
-        if (isRecentSticky) continue;
-
-        const nextIndex = stickyArray[arrayIdx + 1];
-        let shouldRecycle = false;
-
-        if (nextIndex) {
-            const nextPos = getLayoutOffsetForStore(layout, nextIndex);
-            shouldRecycle = nextPos !== undefined && scroll > nextPos + drawDistance * 2;
-        } else {
-            const currentId = state.idCache[itemIndex] ?? getId(state, itemIndex);
-            if (currentId) {
-                const currentPos = getLayoutOffsetForStore(layout, itemIndex);
-                const currentSize =
-                    getLayoutSizeForStore(layout, itemIndex) ??
-                    getItemSize(ctx, currentId, itemIndex, getDataItem(state, itemIndex));
-                shouldRecycle = currentPos !== undefined && scroll > currentPos + currentSize + drawDistance * 3;
-            }
-        }
-
-        if (shouldRecycle) {
-            pendingRemoval.push(containerIndex);
-        }
-    }
-}
-
 interface VisibleRangeState {
     endBuffered?: number | null;
     endNoBuffer: number | null;
     firstFullyOnScreenIndex: number | undefined;
     firstVisibleIndex: number | null;
     startNoBuffer: number | null;
-}
-
-function trackVisibleRange(
-    range: VisibleRangeState,
-    i: number,
-    top: number,
-    size: number,
-    scroll: number,
-    scrollBottom: number,
-    firstVisibleScroll: number | null | undefined,
-) {
-    if (range.startNoBuffer === null && top + size > scroll && top <= scrollBottom) {
-        range.startNoBuffer = i;
-    }
-    if (typeof firstVisibleScroll === "number" && range.firstVisibleIndex === null && top + size > firstVisibleScroll) {
-        range.firstVisibleIndex = i;
-    }
-    // Subtract 10px for a little buffer so it can be slightly off screen, but still
-    // require the row to begin within the visible window so we don't anchor to the
-    // next item below an oversized partially visible row.
-    if (range.firstFullyOnScreenIndex === undefined && top >= scroll - 10 && top <= scrollBottom) {
-        range.firstFullyOnScreenIndex = i;
-    }
-    if (range.startNoBuffer !== null && top <= scrollBottom) range.endNoBuffer = i;
 }
 
 function getIdsInVisibleRange(state: InternalState, range: VisibleRangeState) {
@@ -258,11 +121,12 @@ function reconcileLayoutStorePinnedIndices(
     currentStickyIdx: number,
     renderedRange?: LayoutIndexRange,
     destinationStickyIdx = -1,
+    pinRows?: (start: number, end?: number) => void,
 ) {
     const { state } = ctx;
-    const { alwaysRenderIndicesArr, stickyHeaderIndicesArr } = state.props;
+    const { alwaysRenderIndicesSet, stickyHeaderIndicesArr } = state.props;
     const pin = state.scrollTargetPinnedRange;
-    if (!alwaysRenderIndicesArr.length && !pin && currentStickyIdx < 0) return false;
+    if (!alwaysRenderIndicesSet.size && !pin && currentStickyIdx < 0 && destinationStickyIdx < 0) return false;
 
     let didChange = false;
     const prepare = (start: number, end = start) => {
@@ -270,14 +134,21 @@ function reconcileLayoutStorePinnedIndices(
         didChange = materializeFixedLayoutStoreRange(ctx, start, end) || didChange;
         materializeLayoutStoreRange(ctx, start, end);
     };
-    for (const index of alwaysRenderIndicesArr) prepare(index);
-    if (pin) prepare(pin.start, pin.end);
-    const prepareSticky = (position: number) => {
-        if (position >= 0) prepare(stickyHeaderIndicesArr[position]);
-        if (position > 0) prepare(stickyHeaderIndicesArr[position - 1]);
+    for (const index of alwaysRenderIndicesSet) prepare(index);
+    if (pin) {
+        pinRows?.(pin.start, pin.end);
+        prepare(pin.start, pin.end);
+    }
+    const prepareSticky = (position: number, mount: boolean) => {
+        for (let i = position; i >= 0 && i >= position - 1; i--) {
+            const index = stickyHeaderIndicesArr[i];
+            if (mount) pinRows?.(index);
+            prepare(index);
+        }
     };
-    prepareSticky(currentStickyIdx);
-    if (destinationStickyIdx !== currentStickyIdx) prepareSticky(destinationStickyIdx);
+    prepareSticky(currentStickyIdx, true);
+    // Destination sizes can move the landing point. Only the current pair is active.
+    if (destinationStickyIdx !== currentStickyIdx) prepareSticky(destinationStickyIdx, false);
     if (didChange) syncLayoutStoreState(ctx);
     return didChange;
 }
@@ -312,114 +183,100 @@ function maybeEmitFirstVisibleItemChanged(state: InternalState, index: number | 
     onFirstVisibleItemChanged({ index, item: getDataItem(state, index), key });
 }
 
-function finishRange(
-    ctx: StateContext,
-    range: VisibleRangeState,
-    scrollLength: number,
-    viewability: InternalState["viewabilityConfigCallbackPairs"],
-    phase?: "estimated" | "bootstrap" | "ready",
-    finishSticky?: () => void,
-) {
-    if (phase === "estimated") return;
-    if (phase === "bootstrap") {
-        evaluateBootstrapInitialScroll(ctx);
-        return;
-    }
-
-    const { state } = ctx;
-    const { startNoBuffer, endNoBuffer, startBuffered: bufferedStart, endBuffered: bufferedEnd } = range;
-    maybeEmitFirstVisibleItemChanged(state, startNoBuffer);
-
-    if (phase === "ready" && !state.didContainersLayout) {
-        const isInitialLayoutReady = hasActiveInitialScroll(state)
-            ? checkAllSizesKnown(state, state.startBuffered, state.endBuffered)
-            : checkAllSizesKnown(state, state.startNoBuffer, state.endNoBuffer) ||
-              checkAllSizesKnown(state, state.startBuffered, state.endBuffered);
-        if (isInitialLayoutReady) {
-            setDidLayout(ctx);
-            handleInitialScrollLayoutReady(ctx);
-        }
-    }
-
-    // A calculated empty range must clear reported rows and pending dwell.
-    if (viewability) {
-        updateViewableItems(
-            state,
-            ctx,
-            viewability,
-            scrollLength,
-            startNoBuffer ?? 0,
-            endNoBuffer ?? -1,
-            bufferedStart ?? startNoBuffer ?? 0,
-            bufferedEnd ?? endNoBuffer ?? -1,
-        );
-    }
-
-    finishSticky?.();
-}
-
-function updateVisibleRangeForCachedRange(
+// Both paths sample visibility once. Only the full pass replaces the buffer
+// and its scroll limits. The cached pass can stop at the visible bottom.
+function readVisibleRange(
     ctx: StateContext,
     layout: LayoutStore | undefined,
-    viewabilityConfigCallbackPairs: InternalState["viewabilityConfigCallbackPairs"],
-    scrollLength: number,
-    viewability: InternalState["viewabilityConfigCallbackPairs"],
     scroll: number,
     scrollBottom: number,
+    buffer?: { range?: LayoutIndexRange; top: number; bottom: number; contentEnd: number },
 ) {
-    const state = ctx.state;
-    const { endBuffered, startBuffered } = state;
-
-    if (startBuffered === null || endBuffered === null || startBuffered < 0 || endBuffered < startBuffered) {
-        return;
-    }
-
-    const visibleRange: VisibleRangeState = {
+    const { state } = ctx;
+    const visible: VisibleRangeState = {
         endNoBuffer: null,
         firstFullyOnScreenIndex: undefined,
         firstVisibleIndex: null,
         startNoBuffer: null,
     };
-    const startOffset = getViewabilityStartOffset(state.props.viewabilityConfig);
-    const firstVisibleScroll = startOffset >= scrollLength ? null : startOffset > 0 ? scroll + startOffset : undefined;
-
+    const offset = getViewabilityStartOffset(state.props.viewabilityConfig);
+    const firstVisibleScroll = offset >= state.scrollLength ? null : offset > 0 ? scroll + offset : undefined;
     const track = (index: number, top: number, size: number) => {
-        trackVisibleRange(visibleRange, index, top, size, scroll, scrollBottom, firstVisibleScroll);
-    };
-    if (!state.didContainersLayout && state.props.getFixedItemSize) {
-        // Resolving a fixed size can change the tree before the next offset is read.
-        for (let i = startBuffered; i <= endBuffered; i++) {
-            const top = getLayoutOffsetForStore(layout, i);
-            if (top === undefined || top > scrollBottom) break;
-            track(i, top, getVisibleLoopItemSize(ctx, i, layout!.getSize(i), false));
+        if (
+            typeof firstVisibleScroll === "number" &&
+            visible.firstVisibleIndex === null &&
+            top + size > firstVisibleScroll
+        ) {
+            visible.firstVisibleIndex = index;
         }
-    } else {
-        layout?.forEachLayout(startBuffered, endBuffered, track, scrollBottom);
-    }
+        if (top > scrollBottom) return;
+        if (visible.startNoBuffer === null && top + size > scroll) visible.startNoBuffer = index;
+        if (visible.startNoBuffer !== null) visible.endNoBuffer = index;
+        // Allow 10px of clipping, but never anchor to a row below the viewport.
+        if (visible.firstFullyOnScreenIndex === undefined && top >= scroll - 10)
+            visible.firstFullyOnScreenIndex = index;
+    };
 
-    Object.assign(state, visibleRange, {
-        idsInView: getIdsInVisibleRange(state, visibleRange),
-    });
-
-    maybeEmitFirstVisibleItemChanged(
-        state,
-        firstVisibleScroll === undefined ? visibleRange.startNoBuffer : visibleRange.firstVisibleIndex,
-    );
-
-    // An empty item viewport (for example, within a footer) still ends visibility
-    // and must revoke any minimum-view-time credit before a row can reenter.
-    if (viewabilityConfigCallbackPairs) {
-        updateViewableItems(
-            ctx,
-            viewabilityConfigCallbackPairs,
-            scrollLength,
-            visibleRange.startNoBuffer ?? -1,
-            visibleRange.endNoBuffer ?? -1,
-            startBuffered,
+    if (buffer) {
+        const { range, contentEnd } = buffer;
+        let startBuffered: number | null = null;
+        let endBuffered: number | null = null;
+        let nextTop: number | null = null;
+        let nextBottom: number | null = null;
+        if (range && layout) {
+            const { start, end } = range;
+            const initial = hasActiveInitialScroll(state);
+            // Prime the next fixed row before a container is recycled into it.
+            if (end + 1 < layout.length && state.props.getFixedItemSize && (initial || !state.didContainersLayout)) {
+                getKnownOrFixedItemSize(ctx, end + 1);
+            }
+            layout.forEachLayout(start, end, (index, top, layoutSize) => {
+                if (top > buffer.bottom) return;
+                const size = getVisibleLoopItemSize(ctx, index, layoutSize, initial);
+                track(index, top, size);
+                if (startBuffered === null && top + size > buffer.top) {
+                    startBuffered = index;
+                    if (buffer.top >= 0) nextTop = top;
+                }
+                if (startBuffered !== null) {
+                    endBuffered = index;
+                    if (buffer.bottom <= contentEnd) nextBottom = top + size;
+                }
+            });
+        }
+        Object.assign(state, {
             endBuffered,
-            layout,
-        );
+            startBuffered,
+            startBufferedId: startBuffered === null ? null : state.idCache[startBuffered],
+        });
+        // A shared scroll owner can leave this list entirely outside its viewport.
+        if (startBuffered === null && state.props.hasExternalScroll) {
+            if (buffer.bottom < 0) nextBottom = 0;
+            else if (buffer.top > contentEnd) nextTop = contentEnd;
+        }
+        state.scrollForNextCalculateItemsInView =
+            nextTop === null && nextBottom === null ? undefined : { bottom: nextBottom, top: nextTop };
+    } else {
+        const { endBuffered, startBuffered } = state;
+        if (startBuffered === null || endBuffered === null || startBuffered < 0 || endBuffered < startBuffered) return;
+        if (!state.didContainersLayout && state.props.getFixedItemSize) {
+            // Resolving a fixed size can change the tree before the next offset is read.
+            for (let i = startBuffered; i <= endBuffered; i++) {
+                const top = getLayoutOffsetForStore(layout, i);
+                if (top === undefined || top > scrollBottom) break;
+                track(i, top, getVisibleLoopItemSize(ctx, i, layout!.getSize(i), false));
+            }
+        } else {
+            layout?.forEachLayout(startBuffered, endBuffered, track, scrollBottom);
+        }
     }
+
+    state.startNoBuffer = visible.startNoBuffer;
+    state.endNoBuffer = visible.endNoBuffer;
+    state.firstFullyOnScreenIndex = visible.firstFullyOnScreenIndex;
+    state.idsInView = getIdsInVisibleRange(state, visible);
+    if (firstVisibleScroll === undefined) visible.firstVisibleIndex = visible.startNoBuffer;
+    return visible;
 }
 
 export function schedulePendingDataChangeLayout(ctx: StateContext) {
@@ -476,9 +333,8 @@ export function calculateItemsInView(
     }
     batchedUpdates(() => {
         const {
-            containerItemKeys,
             indexByKey,
-            props: { alwaysRenderIndicesArr, alwaysRenderIndicesSet, keyExtractor },
+            props: { alwaysRenderIndicesSet },
             scrollLength,
             viewabilityConfigCallbackPairs: configuredViewabilityConfigCallbackPairs,
         } = state;
@@ -519,9 +375,7 @@ export function calculateItemsInView(
         // Native RTL rows are positioned within the item extent, before the container minimum.
         const includeContentContainerMinSize = Platform.OS === "web" || !isHorizontalRTL(state);
         let totalSize = getContentSize(ctx, includeContentContainerMinSize);
-        let changedContainerIds: Set<number> | undefined;
         const topPad = getStartOffsetAdjustment(ctx);
-        const numColumns = peek$(ctx, "numColumns");
         const speed = params.scrollVelocity ?? getScrollVelocity(state);
 
         ////// Calculate scroll state
@@ -588,6 +442,35 @@ export function calculateItemsInView(
                 set$(ctx, "activeStickyIndex", index);
             }
             return index;
+        };
+        const publishVisibility = (visible: VisibleRangeState | undefined, cached: boolean) => {
+            if (!visible) return;
+            const { startBuffered, endBuffered } = state;
+            maybeEmitFirstVisibleItemChanged(state, visible.firstVisibleIndex);
+            if (!cached && !queuedInitialLayout && !state.didContainersLayout) {
+                const isInitialLayoutReady = hasActiveInitialScroll(state)
+                    ? checkAllSizesKnown(state, state.startBuffered, state.endBuffered)
+                    : checkAllSizesKnown(state, state.startNoBuffer, state.endNoBuffer) ||
+                      checkAllSizesKnown(state, state.startBuffered, state.endBuffered);
+                if (isInitialLayoutReady) {
+                    setDidLayout(ctx);
+                    handleInitialScrollLayoutReady(ctx);
+                }
+            }
+
+            // Even an empty viewport must end any pending minimum-view-time credit.
+            if (viewabilityConfigCallbackPairs) {
+                updateViewableItems(
+                    ctx,
+                    viewabilityConfigCallbackPairs,
+                    scrollLength,
+                    visible.startNoBuffer ?? -1,
+                    visible.endNoBuffer ?? -1,
+                    startBuffered ?? -1,
+                    endBuffered ?? -1,
+                    layout,
+                );
+            }
         };
         const notifySticky = (index: number) => {
             if (index !== previousStickyIndex || didMeasureEstimatedLayout) notifyStickyHeaderChange(state, index);
@@ -698,14 +581,7 @@ export function calculateItemsInView(
                     (stickyHeaderIndicesArr[position] ?? -1) === previousStickyIndex &&
                     (Platform.OS !== "web" || !isInMVCPActiveMode(state))
                 ) {
-                    updateVisibleRangeForCachedRange(
-                        ctx,
-                        layout,
-                        viewabilityConfigCallbackPairs,
-                        scrollLength,
-                        scroll,
-                        scrollBottom,
-                    );
+                    publishVisibility(readVisibleRange(ctx, layout, scroll, scrollBottom), true);
                     notifySticky(publishSticky(position, range));
                     return;
                 }
@@ -767,7 +643,6 @@ export function calculateItemsInView(
         const measuredCountBeforeMVCP = checkFixedSizeMVCP ? layout?.getMeasuredCount() : undefined;
 
         const didReconcile = needsDataLayout && prepareDataLayout(ctx);
-        const { idCache } = state;
         if (params.refreshFixedSizes) {
             rebuildLayoutStoreExact(ctx);
             // The array API refreshes explicit fixed sizes after extraData changes.
@@ -930,6 +805,14 @@ export function calculateItemsInView(
         }
         // Preparing a distant pin can move the viewport across another header. Finish
         // all size changes before selecting containers or publishing a visible range.
+        // Share the prop set until a jump or header adds rows. A normal scroll
+        // never needs a set of the buffered indices.
+        let pinned = alwaysRenderIndicesSet;
+        const pinRows = (start: number, end = start) => {
+            const last = Math.min(dataLength - 1, end);
+            if (pinned === alwaysRenderIndicesSet) pinned = new Set(pinned);
+            for (let i = Math.max(0, start); i <= last; i++) pinned.add(i);
+        };
         let stickyRange = {};
         let currentStickyIdx = currentSticky(stickyRange);
         while (layoutStoreMaterializedRange) {
@@ -956,6 +839,7 @@ export function calculateItemsInView(
                     currentStickyIdx,
                     layoutStoreMaterializedRange,
                     destinationStickyIdx,
+                    pinRows,
                 )
             )
                 break;
@@ -965,362 +849,47 @@ export function calculateItemsInView(
                 scrollBottomBuffered,
             );
             settleViewport();
+            pinned = alwaysRenderIndicesSet;
             stickyRange = {};
             currentStickyIdx = currentSticky(stickyRange);
         }
-        const activeStickyIndex = publishSticky(currentStickyIdx, stickyRange);
-        const firstVisibleItemStartOffset = getViewabilityStartOffset(state.props.viewabilityConfig);
-        const firstVisibleScroll =
-            firstVisibleItemStartOffset >= scrollLength
-                ? null
-                : firstVisibleItemStartOffset > 0
-                  ? scroll + firstVisibleItemStartOffset
-                  : undefined;
-
-        ////// Prepare for loop
-        let startBuffered: number | null = null;
-        let startBufferedId: string | null = null;
-        let endBuffered: number | null = null;
-
-        const contentEnd = totalSize - topPad;
-        let nextTop: number | undefined | null;
-        let nextBottom: number | undefined | null;
-
-        const visibleRange: VisibleRangeState = {
-            endNoBuffer: null,
-            firstFullyOnScreenIndex: undefined,
-            firstVisibleIndex: null,
-            startNoBuffer: null,
-        };
-
-        if (layoutStoreMaterializedRange) {
-            const { start, end } = layoutStoreMaterializedRange;
-            const initial = hasActiveInitialScroll(state);
-            // Prime the next fixed row before a container is recycled into it.
-            if (end + 1 < dataLength && state.props.getFixedItemSize && (initial || !state.didContainersLayout)) {
-                getKnownOrFixedItemSize(ctx, end + 1);
-            }
-            layout!.forEachLayout(start, end, (i, top, layoutSize) => {
-                if (top > scrollBottomBuffered) return;
-                const size = getVisibleLoopItemSize(ctx, i, layoutSize, initial);
-                trackVisibleRange(visibleRange, i, top, size, scroll, scrollBottom, firstVisibleScroll);
-                if (startBuffered === null && top + size > scrollTopBuffered) {
-                    startBuffered = i;
-                    startBufferedId = idCache[i];
-                    nextTop = scrollTopBuffered < 0 ? null : top;
-                }
-                if (startBuffered !== null) {
-                    endBuffered = i;
-                    nextBottom = scrollBottomBuffered > contentEnd ? null : top + size;
-                }
-            });
+        if (!layoutStoreMaterializedRange && state.scrollTargetPinnedRange) {
+            pinRows(state.scrollTargetPinnedRange.start, state.scrollTargetPinnedRange.end);
         }
-
-        visibleRange.endBuffered = endBuffered;
-        visibleRange.startBuffered = startBuffered;
-        Object.assign(state, visibleRange, {
-            idsInView: getIdsInVisibleRange(state, visibleRange),
-            startBufferedId,
-        });
-
-        // Precompute the scroll that will be needed for the range to change
-        // so it can be skipped if not needed
-        if (nextTop !== undefined && nextBottom !== undefined) {
-            state.scrollForNextCalculateItemsInView =
-                isNullOrUndefined(nextTop) && isNullOrUndefined(nextBottom)
-                    ? undefined
-                    : {
-                          bottom: nextBottom,
-                          top: nextTop,
-                      };
-        } else if (state.props.hasExternalScroll) {
-            // A shared owner can keep scrolling while this list is entirely out of range.
-            // Re-enter calculation only when the buffer reaches the list again.
-            if (scrollBottomBuffered < 0) {
-                state.scrollForNextCalculateItemsInView = { bottom: 0, top: null };
-            } else if (scrollTopBuffered > contentEnd) {
-                state.scrollForNextCalculateItemsInView = { bottom: null, top: contentEnd };
-            }
-        }
-
-        let numContainers = prevNumContainers;
-        // Reset containers that aren't used anymore because the data has changed
-        const pendingRemoval: number[] = [];
-        if (didDataChange) {
-            for (let i = 0; i < numContainers; i++) {
-                const itemKey = peek$(ctx, `containerItemKey${i}`);
-                if (!keyExtractor || (itemKey && indexByKey.get(itemKey) === undefined)) {
-                    pendingRemoval.push(i);
-                }
-            }
-        }
-
-        const pin = state.scrollTargetPinnedRange;
+        if (secondFrame) pinRows(secondFrame.start, secondFrame.end);
         const origin = IsNative ? scrollingTo?.sourceViewport?.origin : undefined;
-        const isPinnedRenderIndex = (index: number) =>
-            alwaysRenderIndicesSet.has(index) ||
-            (!!pin && index >= pin.start && index <= pin.end) ||
-            (IsNative && index === origin?.stickyIndex);
-
-        // Container signals notify after the sync loop so each subscriber runs once per pass.
-        const deferred: DeferredListeners = new Map();
-        const syncSticky = (slot: number, index: number) => {
-            const sticky = stickyHeaderIndicesSet.has(index);
-            const signal = `containerSticky${slot}` as const;
-            if (sticky || peek$(ctx, signal)) set$(ctx, signal, sticky, deferred);
-            // The pool also protects non-sticky rows pinned by the list or caller.
-            if (sticky || isPinnedRenderIndex(index)) state.stickyContainerPool.add(slot);
-            else state.stickyContainerPool.delete(slot);
-        };
-        // An already mounted row can become a header without a new allocation.
-        if ((stickyHeadersChanged || (didDataChange && stickyHeaderIndicesSet.size > 0)) && containerItemKeys.size) {
-            for (const [key, slot] of containerItemKeys) {
-                const index = indexByKey.get(key);
-                if (index !== undefined) syncSticky(slot, index);
-            }
-            if (IsNative) set$(ctx, "stickySettle", (peek$(ctx, "stickySettle") ?? 0) + 1, deferred);
+        if (origin) {
+            const top = getItemSpaceOffset(ctx, origin.offset, scrollAdjustPending, topPad);
+            const range = layout?.findIndexRangeAtOffsets(top, top + scrollLength);
+            if (range) pinRows(range.start, range.end);
+            origin.stickyIndex =
+                stickyHeaderIndicesArr[findCurrentStickyIndex(layout, stickyHeaderIndicesArr, top, sorted)] ?? -1;
+            if (origin.stickyIndex >= 0) pinRows(origin.stickyIndex);
         }
-        // Place newly added items into containers
-        if ((startBuffered !== null && endBuffered !== null) || alwaysRenderIndicesArr.length || pin) {
-            const allocationStart = startBuffered ?? 0;
-            const allocationEnd = endBuffered ?? -1;
-            const needNewContainers: number[] = [];
-            let needNewContainersSet: Set<number> | undefined;
-            const addPinnedIndex = (index: number) => {
-                if (index >= 0 && index < dataLength) {
-                    const id = idCache[index] ?? getId(state, index);
-                    const containerIndex = containerItemKeys.get(id);
-                    if (containerIndex !== undefined) {
-                        state.stickyContainerPool.add(containerIndex);
-                    } else if (!isNullOrUndefined(id)) {
-                        needNewContainersSet ??= new Set(needNewContainers);
-                        if (needNewContainersSet.has(index)) return;
-                        needNewContainersSet.add(index);
-                        needNewContainers.push(index);
-                    }
-                }
-            };
-
-            for (let i = allocationStart; i <= allocationEnd; i++) {
-                const id = idCache[i] ?? getId(state, i);
-                if (!containerItemKeys.has(id)) {
-                    needNewContainers.push(i);
-                }
-            }
-
-            for (const index of alwaysRenderIndicesArr) {
-                addPinnedIndex(index);
-            }
-            if (pin) {
-                for (let index = pin.start; index <= pin.end; index++) {
-                    addPinnedIndex(index);
-                }
-            }
-
-            if (secondFrame) {
-                for (let i = secondFrame.start; i <= secondFrame.end; i++) {
-                    if (i < allocationStart || i > allocationEnd) addPinnedIndex(i);
-                }
-            }
-            if (origin) {
-                const top = getItemSpaceOffset(ctx, origin.offset, scrollAdjustPending, topPad);
-                const range = layout?.findIndexRangeAtOffsets(top, top + scrollLength);
-                if (range) for (let i = range.start; i <= range.end; i++) addPinnedIndex(i);
-                origin.stickyIndex =
-                    stickyHeaderIndicesArr[findCurrentStickyIndex(layout, stickyHeaderIndicesArr, top, sorted)] ?? -1;
-                addPinnedIndex(origin.stickyIndex);
-            }
-
-            // Handle sticky item activation
-            if (stickyHeaderIndicesArr.length > 0) {
-                handleStickyActivation(
-                    ctx,
-                    stickyHeaderIndicesArr,
-                    currentStickyIdx,
-                    needNewContainers,
-                    needNewContainersSet ?? new Set(needNewContainers),
-                    allocationStart,
-                    allocationEnd,
-                );
-            }
-
-            if (needNewContainers.length > 0) {
-                const availableContainerAllocations = findAvailableContainers(
-                    ctx,
-                    needNewContainers,
-                    allocationStart,
-                    allocationEnd,
-                    pendingRemoval,
-                    protectedContainerKeys,
-                    // Initial end alignment has no scroll velocity yet. Keep its
-                    // target-side rows first until the initial scroll settles.
-                    // After a pause velocity can be zero on the first movement;
-                    // use its displacement without treating initial insets as motion.
-                    hasActiveInitialScroll(state)
-                        ? initialScroll?.viewPosition === 1
-                        : speed < 0 || (speed === 0 && state.scrollBufferDirection === -1),
-                );
-                for (const allocation of availableContainerAllocations) {
-                    const i = allocation.itemIndex;
-                    const containerIndex = allocation.containerIndex;
-                    const id = idCache[i] ?? getId(state, i);
-
-                    // Remove old key from cache
-                    const oldKey = peek$(ctx, `containerItemKey${containerIndex}`);
-                    if (oldKey && oldKey !== id) {
-                        containerItemKeys!.delete(oldKey);
-                    }
-                    // Publish coherent assignment metadata before reactive signals can render the container.
-                    // The allocated type also seeds fixed-size resolution without calling getItemType again.
-                    state.containerItemMetadata.set(
-                        containerIndex,
-                        createContainerItemMetadata(state, i, indexedData.getItem(i), allocation.itemType),
-                    );
-
-                    if (oldKey !== id) {
-                        changedContainerIds ??= new Set();
-                        changedContainerIds.add(containerIndex);
-                        // Generations distinguish a delayed native measurement from a newer
-                        // assignment even if this physical slot later returns to the same key.
-                        state.containerItemGenerations[containerIndex] =
-                            (state.containerItemGenerations[containerIndex] ?? 0) + 1;
-
-                        // Opted-out lists never publish this signal at all. Containers left
-                        // undefined default to ready in the position components, so an opted-out
-                        // list pays nothing for the feature.
-                        if (state.props.hideItemsUntilMeasured) {
-                            // A dynamic row must stay measurable without painting at its
-                            // provisional recycled position. A cached size or a fixed size means
-                            // measurement has nothing to correct, so those render immediately. The
-                            // cheap check runs first so getFixedItemSize is only called for rows
-                            // we would otherwise hide.
-                            const isLayoutReady =
-                                state.sizesKnown.has(id) ||
-                                resolveContainerItemMetadata(state, containerIndex, i, indexedData.getItem(i))
-                                    .fixedItemSize !== undefined;
-                            set$(ctx, `containerLayoutReady${containerIndex}`, isLayoutReady, deferred);
-                        }
-                    }
-
-                    // Container subscriptions can render synchronously when the key is published.
-                    // Make the reverse lookup available first so getRenderedItem can resolve it.
-                    indexByKey.set(id, i);
-                    set$(ctx, `containerItemKey${containerIndex}`, id, deferred);
-                    set$(ctx, `containerItemIndex${containerIndex}`, i, deferred);
-                    set$(ctx, `containerItemData${containerIndex}`, indexedData.getItem(i), deferred);
-
-                    // Update cache when adding new item
-                    containerItemKeys!.set(id, containerIndex);
-                    state.userScrollAnchorReset?.keys.add(id);
-
-                    syncSticky(containerIndex, i);
-
-                    if (containerIndex >= numContainers) {
-                        numContainers = containerIndex + 1;
-                    }
-                }
-
-                if (numContainers !== prevNumContainers) {
-                    set$(ctx, "numContainers", numContainers);
-                    if (numContainers > peek$(ctx, "numContainersPooled")) {
-                        set$(ctx, "numContainersPooled", getExpandedContainerPoolSize(dataLength, numContainers));
-                    }
-                }
-            }
-
-            if (state.userScrollAnchorReset?.keys.size === 0) {
-                state.userScrollAnchorReset = undefined;
-            }
-        }
-
-        // Handle sticky container recycling
-        const hasStickyContainers = state.stickyContainerPool.size > 0;
-        if (hasStickyContainers) {
-            handleStickyRecycling(
-                ctx,
-                layout,
-                stickyHeaderIndicesArr,
-                scroll,
-                drawDistance,
-                currentStickyIdx,
-                pendingRemoval,
-                isPinnedRenderIndex,
-            );
-        }
-
-        const pendingRemovalSet = pendingRemoval.length > 0 ? new Set(pendingRemoval) : undefined;
-        let didChangePositions = false;
-        let didChangeIndex = false;
-        // Grid spans and RTL positions can change independently of the row tops.
-        const canReuseContainerSync = numColumns === 1 && !isHorizontalRTL(state);
-        const syncOnlyChanged =
-            canReuseContainerSync &&
-            state.containerSyncAdjust === scrollAdjustPending &&
-            !didDataChange &&
-            !state.didDataChange &&
-            !forceFullItemPositions &&
-            !hasStickyContainers;
-        state.containerSyncAdjust = canReuseContainerSync ? scrollAdjustPending : undefined;
-
-        for (let i = 0; i < numContainers; i++) {
-            if (syncOnlyChanged && !changedContainerIds?.has(i)) continue;
-            const itemKey = peek$(ctx, `containerItemKey${i}`);
-
-            // If it's pending removal, then it's not in view anymore
-            if (pendingRemovalSet?.has(i)) {
-                // Update cache when removing item
-                if (itemKey !== undefined) {
-                    containerItemKeys!.delete(itemKey);
-                    changedContainerIds ??= new Set();
-                    changedContainerIds.add(i);
-                    state.containerItemGenerations[i] = (state.containerItemGenerations[i] ?? 0) + 1;
-                }
-
-                // Clear metadata when deallocating this physical container.
-                state.containerItemMetadata.delete(i);
-
-                // Clear sticky state if this was a sticky container
-                if (state.stickyContainerPool.has(i)) {
-                    set$(ctx, `containerSticky${i}`, false, deferred);
-                    // Remove container from sticky pool
-                    state.stickyContainerPool.delete(i);
-                }
-
-                set$(ctx, `containerItemKey${i}`, undefined, deferred);
-                set$(ctx, `containerItemIndex${i}`, undefined, deferred);
-                set$(ctx, `containerItemData${i}`, undefined, deferred);
-                set$(ctx, `containerPosition${i}`, POSITION_OUT_OF_VIEW, deferred);
-                set$(ctx, `containerColumn${i}`, -1, deferred);
-                set$(ctx, `containerSpan${i}`, 1, deferred);
-            } else {
-                const itemIndex = indexByKey.get(itemKey);
-                if (itemIndex !== undefined) {
-                    didChangeIndex ||= peek$(ctx, `containerItemIndex${i}`) !== itemIndex;
-                    didChangePositions =
-                        syncMountedContainer(ctx, i, itemIndex, {
-                            deferred,
-                            layout,
-                            scrollAdjustPending,
-                            updateLayout: true,
-                        }).didChangePosition || didChangePositions;
-                }
-            }
-        }
-
-        for (const [listener, value] of deferred) {
-            listener(value);
-        }
-
-        if (changedContainerIds && (IsNewArchitecture || Platform.OS === "web")) {
-            scheduleContainerLayout(ctx, changedContainerIds);
-        } else if (Platform.OS === "web" && didChangeIndex) {
-            // Retained rows changed order; wake the coordinator to sort DOM order without remeasuring.
-            set$(ctx, "containerLayoutEpoch", (peek$(ctx, "containerLayoutEpoch") ?? 0) + 1);
-        }
-
-        if (Platform.OS === "web" && didChangePositions) {
-            set$(ctx, "lastPositionUpdate", Date.now());
-        }
+        const activeStickyIndex = publishSticky(currentStickyIdx, stickyRange);
+        const visibleRange = readVisibleRange(ctx, layout, scroll, scrollBottom, {
+            bottom: scrollBottomBuffered,
+            contentEnd: totalSize - topPad,
+            range: layoutStoreMaterializedRange,
+            top: scrollTopBuffered,
+        });
+        reconcileContainers(ctx, {
+            currentStickyIdx,
+            dataLength,
+            didDataChange,
+            drawDistance,
+            forceFullItemPositions,
+            pinned,
+            prevNumContainers,
+            protectedContainerKeys,
+            // Initial end alignment has no velocity. After a pause use the last direction.
+            reverse: hasActiveInitialScroll(state)
+                ? initialScroll?.viewPosition === 1
+                : speed < 0 || (speed === 0 && state.scrollBufferDirection === -1),
+            scroll,
+            scrollAdjustPending,
+            stickyHeadersChanged,
+        });
 
         if (preparedScroll !== undefined) {
             result = {
@@ -1340,35 +909,7 @@ export function calculateItemsInView(
             return;
         }
 
-        maybeEmitFirstVisibleItemChanged(
-            state,
-            firstVisibleScroll === undefined ? visibleRange.startNoBuffer : visibleRange.firstVisibleIndex,
-        );
-
-        if (!queuedInitialLayout && !state.didContainersLayout) {
-            const isInitialLayoutReady = hasActiveInitialScroll(state)
-                ? checkAllSizesKnown(state, state.startBuffered, state.endBuffered)
-                : checkAllSizesKnown(state, state.startNoBuffer, state.endNoBuffer) ||
-                  checkAllSizesKnown(state, state.startBuffered, state.endBuffered);
-            if (isInitialLayoutReady) {
-                setDidLayout(ctx);
-                handleInitialScrollLayoutReady(ctx);
-            }
-        }
-
-        if (viewabilityConfigCallbackPairs) {
-            updateViewableItems(
-                ctx,
-                viewabilityConfigCallbackPairs,
-                scrollLength,
-                visibleRange.startNoBuffer ?? -1,
-                visibleRange.endNoBuffer ?? -1,
-                startBuffered ?? -1,
-                endBuffered ?? -1,
-                layout,
-            );
-        }
-
+        publishVisibility(visibleRange, false);
         notifySticky(activeStickyIndex);
     });
     return result;

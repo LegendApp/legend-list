@@ -99,7 +99,6 @@ export function createMockState({
             alignItemsAtEnd: false,
             alignItemsAtEndPaddingEnabled: false,
             alwaysRender: undefined,
-            alwaysRenderIndicesArr: [],
             alwaysRenderIndicesSet: new Set<number>(),
             anchoredEndSpace: undefined,
             anchoredEndSpaceOwner: "list",
