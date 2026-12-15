@@ -330,6 +330,15 @@ export function checkFinishedScrollFallback(ctx: StateContext) {
                 state.hasScrolled && (!isStillScrollingTo.isInitialScroll || completionState.isAtResolvedTarget);
             const shouldRetryUnalignedInitialScroll =
                 isStillScrollingTo.isInitialScroll && !completionState.isAtResolvedTarget;
+            // Fabric can drop an instant jump during the destination commit. The first
+            // native receipt releases the source viewport, even if the offset was clamped.
+            const retryJump =
+                IsNative &&
+                Platform.OS === "ios" &&
+                numChecks === 1 &&
+                !isStillScrollingTo.isScrollToEnd &&
+                isStillScrollingTo.sourceViewport?.jump &&
+                !state.scrollRequest?.waiting;
             const shouldRetryUnalignedIndexScroll =
                 IsNative &&
                 Platform.OS !== "web" &&
@@ -380,7 +389,7 @@ export function checkFinishedScrollFallback(ctx: StateContext) {
                 IsNative && isStillScrollingTo.androidMotion
                     ? numChecks <= maxChecks &&
                       (state.scheduledWork.has("platformScrollCompletion") || completionState.didTargetOffsetChange)
-                    : shouldRetryUnalignedIndexScroll
+                    : shouldRetryUnalignedIndexScroll || retryJump
             ) {
                 // Without native progress a paced request is waiting on its render
                 // window. Send the pinned landing once without starting a fling.

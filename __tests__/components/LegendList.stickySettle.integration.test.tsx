@@ -1580,6 +1580,38 @@ describe("native sticky headers copy the settled offset into the JS value", () =
         }
     });
 
+    it.each(["index", "offset"])("retries a projected iOS %s jump once if native never moved", async (kind) => {
+        Platform.OS = "ios";
+        const list = await mountStickyList({ manualEcho: true, sparse: true, sticky: false, uniform: true });
+        const { state } = list.context();
+        try {
+            list.scroll(500);
+            let pending!: Promise<void>;
+            act(() => {
+                const ref = list.ref.current!;
+                pending =
+                    kind === "index"
+                        ? ref.scrollToIndex({ animated: false, index: 100 })
+                        : ref.scrollToOffset({ animated: false, offset: 10000 });
+            });
+            expect(list.writes).toEqual([10000]);
+            expect(state.scroll).toBe(10000);
+            expect(state.lastNativeScroll).toBe(500);
+            act(() => {
+                state.scheduledWork.flush("checkFinishedScrollFallback");
+            });
+            expect(list.writes).toEqual([10000, 10000]);
+            expect(state.scrollingTo).toBeDefined();
+            list.scroll(10000);
+            await flushFrames();
+            await pending;
+            expect(state.scrollingTo).toBeUndefined();
+            expect(list.writes).toEqual([10000, 10000]);
+        } finally {
+            list.unmount();
+        }
+    });
+
     it("arms the silent fallback only after sending and cancels an uncommitted replacement", async () => {
         Platform.OS = "android";
         const list = await mountStickyList({ manualEcho: true, sparse: true });
