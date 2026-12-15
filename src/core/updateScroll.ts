@@ -210,7 +210,7 @@ export function updateScroll(
             state.scheduledWork.cancel("mvcpRecalculate");
             if (options?.fromLayoutClamp) runCalculateItems();
             else flushSync(runCalculateItems);
-            scheduleFullDrawDistancePrewarm(ctx);
+            if (peek$(ctx, "readyToRender")) scheduleFullDrawDistancePrewarm(ctx);
         } else {
             runCalculateItems();
         }

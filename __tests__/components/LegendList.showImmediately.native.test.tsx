@@ -117,6 +117,33 @@ it("waits for the latest dataKey's rows to paint before widening the buffer", as
     }
 });
 
+it("starts the prewarm delay at measurement even after a jump during replacement", async () => {
+    const list = await mountList("ios", {
+        ...searchResults("a"),
+        drawDistance: 300,
+        estimatedItemSize: 50,
+        getFixedItemSize: undefined,
+        showImmediately: false,
+    });
+    try {
+        list.mount();
+        list.layout(150);
+        list.measureRows(() => 50);
+        list.rerender(searchResults("b"));
+        list.emitScroll(500);
+        list.tick(80);
+        list.measureRows(() => 50);
+        const range = list.renderedRange();
+        expect(range[0]).toBeGreaterThan(0);
+        list.tick(99);
+        expect(list.renderedRange()).toEqual(range);
+        list.tick(1);
+        expect(list.renderedRange()).not.toEqual(range);
+    } finally {
+        list.unmount();
+    }
+});
+
 it("allows a larger buffer after a dataKey reset cancels prewarming at a small draw distance", async () => {
     const list = await mountList("ios", { ...searchResults("a"), drawDistance: 300, showImmediately: false });
     try {
