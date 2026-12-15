@@ -53,52 +53,41 @@ let nextNodeId = 1;
 
 export class SparseSequenceLayoutStore implements MutableLayoutStore {
     private estimatedSize: number;
-    private lengthValue: number;
     protected root?: SequenceNode;
     offsetVersion = 0;
 
     constructor(length: number, estimatedSize: number) {
-        this.lengthValue = normalizeLength(length);
+        normalizeLength(length);
         this.estimatedSize = normalizeSize(estimatedSize);
-        this.root = createUnknownNode(this.lengthValue);
+        this.root = createUnknownNode(length);
     }
 
     get length() {
-        return this.lengthValue;
+        return getLogicalCount(this.root);
     }
 
     findIndexAtOffset(offset: number) {
-        let index: number | undefined;
-        if (this.length > 0 && !Number.isNaN(offset)) {
-            let node = this.root;
-            let logicalIndex = 0;
-            let prefixSize = 0;
-            while (node) {
-                const leftSize = getEffectiveSize(node.left, this.estimatedSize);
-                const leftEnd = prefixSize + leftSize;
-                if (!isLessThanOrEqualOffset(leftEnd, offset)) {
-                    if (node.left) {
-                        node = node.left;
-                    } else {
-                        index = logicalIndex;
-                        break;
-                    }
-                } else {
-                    prefixSize = leftEnd;
-                    logicalIndex += getLogicalCount(node.left);
-                    const pieceSize = getPieceEffectiveSize(node.piece, this.estimatedSize);
-                    const pieceEnd = prefixSize + pieceSize;
-                    if (!isLessThanOrEqualOffset(pieceEnd, offset)) {
-                        index = logicalIndex + findIndexInPiece(node.piece, prefixSize, offset, this.estimatedSize);
-                        break;
-                    }
-                    prefixSize = pieceEnd;
-                    logicalIndex += node.piece.count;
-                    node = node.right;
+        if (Number.isNaN(offset)) return;
+        const estimate = this.estimatedSize;
+        let node = this.root;
+        let logicalIndex = 0;
+        let prefixSize = 0;
+        while (node) {
+            const { left, piece } = node;
+            const leftEnd = prefixSize + getEffectiveSize(left, estimate);
+            if (!isLessThanOrEqualOffset(leftEnd, offset)) {
+                if (!left) return logicalIndex;
+                node = left;
+            } else {
+                logicalIndex += getLogicalCount(left);
+                prefixSize = leftEnd + getPieceEffectiveSize(piece, estimate);
+                if (!isLessThanOrEqualOffset(prefixSize, offset)) {
+                    return logicalIndex + findIndexInPiece(piece, leftEnd, offset, estimate);
                 }
+                logicalIndex += piece.count;
+                node = node.right;
             }
         }
-        return index;
     }
 
     findIndexRangeAtOffsets(startOffset: number, endOffset: number): LayoutIndexRange | undefined {
@@ -126,15 +115,10 @@ export class SparseSequenceLayoutStore implements MutableLayoutStore {
 
     clearKnownSize(index: number) {
         this.assertIndex(index);
-        const located = findPieceAtIndex(this.root, index);
-        const piece = located?.node.piece;
-        const knownSize = located && piece?.type === PIECE_KNOWN ? piece.sizes[located.offset] : undefined;
-        const didChange = knownSize !== undefined && knownSize !== this.estimatedSize;
-        if (knownSize !== undefined) {
-            const [before, fromIndex] = splitTree(this.root, index);
-            const [, after] = splitTree(fromIndex, 1);
-            this.root = joinTrees(joinTrees(before, createUnknownNode(1)), after);
-        }
+        const size = readKnownSize(this.root!, index);
+        if (size === undefined) return false;
+        const didChange = size !== this.estimatedSize;
+        this.root = replaceRange(this.root, index, 1, createUnknownNode(1));
         if (didChange) this.offsetVersion++;
         return didChange;
     }
@@ -151,16 +135,16 @@ export class SparseSequenceLayoutStore implements MutableLayoutStore {
 
     getMeasuredAverageSize() {
         const measuredCount = this.getMeasuredCount();
-        return measuredCount > 0 ? getMeasuredSizeTotal(this.root) / measuredCount : undefined;
+        return measuredCount > 0 ? this.root!.measuredSizeTotal / measuredCount : undefined;
     }
 
     getPositiveMeasuredAverageSize() {
-        const count = getPositiveMeasuredCount(this.root);
-        return count > 0 ? getMeasuredSizeTotal(this.root) / count : undefined;
+        const count = this.root?.positiveMeasuredCount ?? 0;
+        return count > 0 ? this.root!.measuredSizeTotal / count : undefined;
     }
 
     getMeasuredCount() {
-        return getMeasuredCount(this.root);
+        return this.root?.measuredCount ?? 0;
     }
 
     hasIndex(index: number | undefined): index is number {
@@ -169,34 +153,29 @@ export class SparseSequenceLayoutStore implements MutableLayoutStore {
 
     getOffset(index: number) {
         this.assertIndex(index);
-        let node = this.root;
-        let remaining = index;
+        let node = this.root!;
         let offset = 0;
-        while (node) {
-            const leftCount = getLogicalCount(node.left);
-            if (remaining < leftCount) {
-                node = node.left;
-            } else {
-                offset += getEffectiveSize(node.left, this.estimatedSize);
-                remaining -= leftCount;
-                if (remaining < node.piece.count) {
-                    offset += getPiecePrefixSize(node.piece, remaining, this.estimatedSize);
-                    break;
+        while (true) {
+            const left = node.left;
+            if (left) {
+                if (index < left.logicalCount) {
+                    node = left;
+                    continue;
                 }
-                offset += getPieceEffectiveSize(node.piece, this.estimatedSize);
-                remaining -= node.piece.count;
-                node = node.right;
+                offset += getEffectiveSize(left, this.estimatedSize);
+                index -= left.logicalCount;
             }
+            const piece = node.piece;
+            if (index < piece.count) return offset + getPiecePrefixSize(piece, index, this.estimatedSize);
+            offset += getPieceEffectiveSize(piece, this.estimatedSize);
+            index -= piece.count;
+            node = node.right!;
         }
-        return offset;
     }
 
     getSize(index: number) {
         this.assertIndex(index);
-        const located = findPieceAtIndex(this.root, index);
-        return located?.node.piece.type === PIECE_KNOWN
-            ? located.node.piece.sizes[located.offset]!
-            : this.estimatedSize;
+        return readKnownSize(this.root!, index) ?? this.estimatedSize;
     }
 
     getTotalSize() {
@@ -213,20 +192,16 @@ export class SparseSequenceLayoutStore implements MutableLayoutStore {
         const end = Math.min(this.length - 1, Math.trunc(endIndex));
         let after = Infinity;
         if (start <= end) {
-            let prefix = maxOffset === undefined ? this.getOffset(start) : 0;
-            const visit = (node: SequenceNode | undefined, baseIndex: number): boolean => {
+            const visit = (node: SequenceNode | undefined, baseIndex: number, base: number): boolean => {
                 if (!node) return false;
                 const pieceStart = baseIndex + getLogicalCount(node.left);
                 const pieceEnd = pieceStart + node.piece.count;
-                if (start < pieceStart && visit(node.left, baseIndex)) return true;
+                if (start < pieceStart && visit(node.left, baseIndex, base)) return true;
                 const first = Math.max(start, pieceStart);
                 const last = Math.min(end, pieceEnd - 1);
                 // Match getOffset's grouping exactly at fractional viewport boundaries.
-                let pieceOffset = 0;
-                if (maxOffset !== undefined && first <= last) {
-                    pieceOffset = this.getOffset(pieceStart);
-                    prefix = getPiecePrefixSize(node.piece, first - pieceStart, this.estimatedSize);
-                }
+                const pieceOffset = base + getEffectiveSize(node.left, this.estimatedSize);
+                let prefix = first > last ? 0 : getPiecePrefixSize(node.piece, first - pieceStart, this.estimatedSize);
                 for (let index = first; index <= last; index++) {
                     const offset = pieceOffset + prefix;
                     if (maxOffset !== undefined && offset > maxOffset) {
@@ -237,60 +212,59 @@ export class SparseSequenceLayoutStore implements MutableLayoutStore {
                         node.piece.type === PIECE_KNOWN ? node.piece.sizes[index - pieceStart]! : this.estimatedSize;
                     callback(index, offset, size);
                     prefix =
-                        maxOffset !== undefined && node.piece.type === PIECE_UNKNOWN
+                        node.piece.type === PIECE_UNKNOWN
                             ? (index - pieceStart + 1) * this.estimatedSize
                             : prefix + size;
                 }
-                return end >= pieceEnd && visit(node.right, pieceEnd);
+                return (
+                    end >= pieceEnd &&
+                    visit(node.right, pieceEnd, pieceOffset + getPieceEffectiveSize(node.piece, this.estimatedSize))
+                );
             };
-            visit(this.root, 0);
+            visit(this.root, 0, 0);
         }
         return after;
     }
 
     replaceKnownSizeEntries(entries: PrefixLayoutStoreSizeEntry[], estimatedSize = this.estimatedSize) {
         const normalizedEstimate = normalizeSize(estimatedSize);
-        const byIndex = new Map<number, { kind: SizeKind; size: number }>();
-        for (const entry of entries) {
+        let ordered = true;
+        for (let i = 0; i < entries.length; i++) {
+            const entry = entries[i]!;
             this.assertIndex(entry.index);
             normalizeSize(entry.size);
-            const existing = byIndex.get(entry.index);
-            if (entry.type === "measured") {
-                byIndex.set(entry.index, { kind: SIZE_MEASURED, size: entry.size });
-            } else if (existing?.kind !== SIZE_MEASURED) {
-                byIndex.set(entry.index, { kind: SIZE_CACHED, size: entry.size });
-            }
+            if (i && entries[i - 1]!.index >= entry.index) ordered = false;
         }
 
-        const sortedEntries = Array.from(byIndex, ([index, entry]) => ({ index, ...entry })).sort(
-            (first, second) => first.index - second.index,
-        );
+        // Already ordered measurements can go straight into packed runs.
+        if (!ordered) {
+            const byIndex = new Map<number, LayoutStoreSizeEntry>();
+            for (const entry of entries) {
+                if (entry.type === "measured" || byIndex.get(entry.index)?.type !== "measured") {
+                    byIndex.set(entry.index, entry);
+                }
+            }
+            entries = Array.from(byIndex.values()).sort((a, b) => a.index - b.index);
+        }
+
         let root: SequenceNode | undefined;
         let cursor = 0;
-        let entryIndex = 0;
-        while (entryIndex < sortedEntries.length) {
-            const first = sortedEntries[entryIndex]!;
-            if (first.index > cursor) {
-                root = joinTrees(root, createUnknownNode(first.index - cursor));
-                cursor = first.index;
+        for (let i = 0; i < entries.length; ) {
+            const start = entries[i]!.index;
+            if (start > cursor) root = mergeTreesRaw(root, createUnknownNode(start - cursor));
+            let count = 1;
+            while (count < KNOWN_BLOCK_CAPACITY && entries[i + count]?.index === start + count) count++;
+            const sizes = new Float64Array(count);
+            const kinds = new Uint8Array(count);
+            for (let j = 0; j < count; j++) {
+                const entry = entries[i++]!;
+                sizes[j] = entry.size;
+                kinds[j] = entry.type === "measured" ? SIZE_MEASURED : SIZE_CACHED;
             }
-
-            const blockEntries: Array<{ kind: SizeKind; size: number }> = [];
-            while (
-                entryIndex < sortedEntries.length &&
-                sortedEntries[entryIndex]!.index === cursor &&
-                blockEntries.length < KNOWN_BLOCK_CAPACITY
-            ) {
-                const entry = sortedEntries[entryIndex]!;
-                blockEntries.push(entry);
-                cursor++;
-                entryIndex++;
-            }
-            root = joinTrees(root, createKnownNodeFromEntries(blockEntries));
+            root = mergeTreesRaw(root, createNode(createKnownPiece(sizes, kinds, count)));
+            cursor = start + count;
         }
-        if (cursor < this.length) {
-            root = joinTrees(root, createUnknownNode(this.length - cursor));
-        }
+        if (cursor < this.length) root = mergeTreesRaw(root, createUnknownNode(this.length - cursor));
         this.estimatedSize = normalizedEstimate;
         this.root = root;
         this.offsetVersion++;
@@ -299,9 +273,7 @@ export class SparseSequenceLayoutStore implements MutableLayoutStore {
     invalidateRange(index: number, count: number) {
         assertMutationRange(this.length, index, count, "invalidateRange");
         if (count > 0) {
-            const [before, fromIndex] = splitTree(this.root, index);
-            const [, after] = splitTree(fromIndex, count);
-            this.root = joinTrees(joinTrees(before, createUnknownNode(count)), after);
+            this.root = replaceRange(this.root, index, count, createUnknownNode(count));
             this.offsetVersion++;
         }
     }
@@ -331,10 +303,7 @@ export class SparseSequenceLayoutStore implements MutableLayoutStore {
         assertMutationRange(this.length, index, deleteCount, "splice");
         normalizeLength(insertCount);
         if (deleteCount > 0 || insertCount > 0) {
-            const [before, fromIndex] = splitTree(this.root, index);
-            const [, after] = splitTree(fromIndex, deleteCount);
-            this.lengthValue += insertCount - deleteCount;
-            this.root = joinTrees(joinTrees(before, createUnknownNode(insertCount)), after);
+            this.root = replaceRange(this.root, index, deleteCount, createUnknownNode(insertCount));
             this.offsetVersion++;
         }
     }
@@ -350,32 +319,40 @@ export class SparseSequenceLayoutStore implements MutableLayoutStore {
     private setKnownSize(index: number, size: number, kind: SizeKind) {
         this.assertIndex(index);
         const normalizedSize = normalizeSize(size);
-        const located = findPieceAtIndexWithPath(this.root, index);
-        const existingPiece = located?.node.piece;
-        const previousSize =
-            located && existingPiece?.type === PIECE_KNOWN ? existingPiece.sizes[located.offset]! : this.estimatedSize;
-        const didChange = previousSize !== normalizedSize;
-        if (located && existingPiece?.type === PIECE_KNOWN) {
-            const wasMeasured = existingPiece.kinds[located.offset] === SIZE_MEASURED;
-            if (didChange || existingPiece.kinds[located.offset] !== kind) {
-                const previousMeasuredSize = wasMeasured ? previousSize : 0;
-                existingPiece.sizes[located.offset] = normalizedSize;
-                existingPiece.kinds[located.offset] = kind;
-                existingPiece.knownSizeTotal += normalizedSize - previousSize;
-                existingPiece.measuredCount += Number(kind === SIZE_MEASURED) - Number(wasMeasured);
-                const measuredSize = kind === SIZE_MEASURED ? normalizedSize : 0;
-                existingPiece.measuredSizeTotal += measuredSize - previousMeasuredSize;
-                existingPiece.positiveMeasuredCount += Number(measuredSize > 0) - Number(previousMeasuredSize > 0);
-                updatePath(located.path);
-            }
-        } else if (!this.tryAppendKnownToPreviousBlock(index, normalizedSize, kind, located)) {
-            const [before, fromIndex] = splitTree(this.root, index);
-            const [, after] = splitTree(fromIndex, 1);
-            const known = createKnownNodeFromEntries([{ kind, size: normalizedSize }]);
-            this.root = joinTrees(joinTrees(before, known), after);
+        const path: SequenceNode[] = [];
+        const { piece, offset } = findPieceAtIndex(this.root, index, path);
+        const previous = piece.type === PIECE_KNOWN ? piece.sizes[offset]! : this.estimatedSize;
+        const changed = previous !== normalizedSize;
+        if (piece.type === PIECE_KNOWN) {
+            if (!changed && piece.kinds[offset] === kind) return false;
+            const wasMeasured = piece.kinds[offset] === SIZE_MEASURED;
+            const prior = wasMeasured ? previous : 0;
+            const measured = kind === SIZE_MEASURED ? normalizedSize : 0;
+            piece.sizes[offset] = normalizedSize;
+            piece.kinds[offset] = kind;
+            piece.knownSizeTotal += normalizedSize - previous;
+            piece.measuredCount += Number(kind === SIZE_MEASURED) - Number(wasMeasured);
+            piece.measuredSizeTotal += measured - prior;
+            piece.positiveMeasuredCount += Number(measured > 0) - Number(prior > 0);
+            updatePath(path);
+        } else if (
+            piece.count > 1 &&
+            ((offset === 0 && index > 0 && extendBlock(this.root, index - 1, normalizedSize, kind, false)) ||
+                (offset === piece.count - 1 &&
+                    index + 1 < this.length &&
+                    extendBlock(this.root, index + 1, normalizedSize, kind, true)))
+        ) {
+            piece.count--;
+            updatePath(path);
+        } else {
+            const sizes = new Float64Array(1);
+            const kinds = new Uint8Array(1);
+            sizes[0] = normalizedSize;
+            kinds[0] = kind;
+            this.root = replaceRange(this.root, index, 1, createNode(createKnownPiece(sizes, kinds, 1)));
         }
-        if (didChange) this.offsetVersion++;
-        return didChange;
+        if (changed) this.offsetVersion++;
+        return changed;
     }
 
     private assertIndex(index: number) {
@@ -383,42 +360,30 @@ export class SparseSequenceLayoutStore implements MutableLayoutStore {
             throw new RangeError(`PrefixLayoutStore index ${index} is out of bounds for length ${this.length}`);
         }
     }
+}
 
-    private tryAppendKnownToPreviousBlock(
-        index: number,
-        size: number,
-        kind: SizeKind,
-        current: ReturnType<typeof findPieceAtIndexWithPath>,
-    ) {
-        let didAppend = false;
-        const currentPiece = current?.node.piece;
-        if (index > 0 && current?.offset === 0 && currentPiece?.type === PIECE_UNKNOWN && currentPiece.count > 1) {
-            const previous = findPieceAtIndexWithPath(this.root, index - 1);
-            const previousPiece = previous?.node.piece;
-            if (
-                previous &&
-                previousPiece?.type === PIECE_KNOWN &&
-                previous.offset === previousPiece.count - 1 &&
-                previousPiece.count < KNOWN_BLOCK_CAPACITY
-            ) {
-                ensureKnownPieceCapacity(previousPiece, previousPiece.count + 1);
-                previousPiece.sizes[previousPiece.count] = size;
-                previousPiece.kinds[previousPiece.count] = kind;
-                previousPiece.count++;
-                previousPiece.knownSizeTotal += size;
-                if (kind === SIZE_MEASURED) {
-                    previousPiece.measuredCount++;
-                    previousPiece.positiveMeasuredCount += Number(size > 0);
-                    previousPiece.measuredSizeTotal += size;
-                }
-                currentPiece.count--;
-                updatePath(previous.path);
-                updatePath(current.path);
-                didAppend = true;
-            }
-        }
-        return didAppend;
+// Extend either edge of a packed block without splitting the adjacent unknown run.
+function extendBlock(root: SequenceNode | undefined, index: number, size: number, kind: SizeKind, prepend: boolean) {
+    const path: SequenceNode[] = [];
+    const { piece } = findPieceAtIndex(root, index, path);
+    if (piece.type !== PIECE_KNOWN || piece.count === KNOWN_BLOCK_CAPACITY) return false;
+    ensureKnownPieceCapacity(piece, piece.count + 1);
+    if (prepend) {
+        piece.sizes.copyWithin(1, 0, piece.count);
+        piece.kinds.copyWithin(1, 0, piece.count);
     }
+    const at = prepend ? 0 : piece.count;
+    piece.sizes[at] = size;
+    piece.kinds[at] = kind;
+    piece.count++;
+    piece.knownSizeTotal += size;
+    if (kind === SIZE_MEASURED) {
+        piece.measuredCount++;
+        piece.positiveMeasuredCount += Number(size > 0);
+        piece.measuredSizeTotal += size;
+    }
+    updatePath(path);
+    return true;
 }
 
 // Keep the existing internal name as the compatibility seam while the implementation is a
@@ -430,7 +395,7 @@ export class DebugPrefixLayoutStore extends SparseSequenceLayoutStore {
         const stats: PrefixLayoutStoreDebugStats = {
             allocatedKnownSlots: 0,
             knownBlockCount: 0,
-            knownCount: getKnownCount(this.root),
+            knownCount: this.root?.knownCount ?? 0,
             nodeCount: 0,
             unknownRunCount: 0,
         };
@@ -479,71 +444,33 @@ function createUnknownNode(count: number) {
     return count > 0 ? createNode({ count, type: PIECE_UNKNOWN }) : undefined;
 }
 
-function createKnownNodeFromEntries(entries: Array<{ kind: SizeKind; size: number }>) {
-    let node: SequenceNode | undefined;
-    if (entries.length > 0) {
-        const sizes = new Float64Array(entries.length);
-        const kinds = new Uint8Array(entries.length);
-        for (let index = 0; index < entries.length; index++) {
-            sizes[index] = entries[index]!.size;
-            kinds[index] = entries[index]!.kind;
-        }
-        node = createNode(createKnownPiece(sizes, kinds, entries.length));
-    }
-    return node;
-}
+const empty = {
+    knownCount: 0,
+    knownSizeTotal: 0,
+    logicalCount: 0,
+    measuredCount: 0,
+    measuredSizeTotal: 0,
+    positiveMeasuredCount: 0,
+};
 
 function createNode(piece: SequencePiece): SequenceNode {
-    return updateNode({
-        knownCount: 0,
-        knownSizeTotal: 0,
-        logicalCount: 0,
-        measuredCount: 0,
-        measuredSizeTotal: 0,
-        piece,
-        positiveMeasuredCount: 0,
-        priority: getNodePriority(nextNodeId++),
-    });
+    return updateNode({ ...empty, left: undefined, piece, priority: getNodePriority(nextNodeId++), right: undefined });
 }
 
 function updateNode(node: SequenceNode) {
-    const knownPiece = node.piece.type === PIECE_KNOWN ? node.piece : undefined;
-    node.logicalCount = getLogicalCount(node.left) + node.piece.count + getLogicalCount(node.right);
-    node.knownCount = getKnownCount(node.left) + (knownPiece?.count ?? 0) + getKnownCount(node.right);
-    node.knownSizeTotal =
-        getKnownSizeTotal(node.left) + (knownPiece?.knownSizeTotal ?? 0) + getKnownSizeTotal(node.right);
-    node.measuredCount = getMeasuredCount(node.left) + (knownPiece?.measuredCount ?? 0) + getMeasuredCount(node.right);
-    node.positiveMeasuredCount =
-        getPositiveMeasuredCount(node.left) +
-        (knownPiece?.positiveMeasuredCount ?? 0) +
-        getPositiveMeasuredCount(node.right);
-    node.measuredSizeTotal =
-        getMeasuredSizeTotal(node.left) + (knownPiece?.measuredSizeTotal ?? 0) + getMeasuredSizeTotal(node.right);
+    const { left = empty, piece, right = empty } = node;
+    const known = piece.type === PIECE_KNOWN ? piece : empty;
+    node.logicalCount = left.logicalCount + piece.count + right.logicalCount;
+    node.knownCount = left.knownCount + (piece.type === PIECE_KNOWN ? piece.count : 0) + right.knownCount;
+    node.knownSizeTotal = left.knownSizeTotal + known.knownSizeTotal + right.knownSizeTotal;
+    node.measuredCount = left.measuredCount + known.measuredCount + right.measuredCount;
+    node.positiveMeasuredCount = left.positiveMeasuredCount + known.positiveMeasuredCount + right.positiveMeasuredCount;
+    node.measuredSizeTotal = left.measuredSizeTotal + known.measuredSizeTotal + right.measuredSizeTotal;
     return node;
 }
 
 function getLogicalCount(node: SequenceNode | undefined) {
-    return node?.logicalCount ?? 0;
-}
-
-function getKnownCount(node: SequenceNode | undefined) {
-    return node?.knownCount ?? 0;
-}
-
-function getKnownSizeTotal(node: SequenceNode | undefined) {
-    return node?.knownSizeTotal ?? 0;
-}
-
-function getMeasuredCount(node: SequenceNode | undefined) {
-    return node?.measuredCount ?? 0;
-}
-
-function getPositiveMeasuredCount(node: SequenceNode | undefined) {
-    return node?.positiveMeasuredCount ?? 0;
-}
-
-function getMeasuredSizeTotal(node: SequenceNode | undefined) {
-    return node?.measuredSizeTotal ?? 0;
+    return node ? node.logicalCount : 0;
 }
 
 function getEffectiveSize(node: SequenceNode | undefined, estimatedSize: number) {
@@ -551,60 +478,37 @@ function getEffectiveSize(node: SequenceNode | undefined, estimatedSize: number)
 }
 
 function getPieceEffectiveSize(piece: SequencePiece, estimatedSize: number) {
-    let size = piece.count * estimatedSize;
-    if (piece.type === PIECE_KNOWN) {
-        size = piece.knownSizeTotal;
-    }
-    return size;
+    return piece.type === PIECE_KNOWN ? piece.knownSizeTotal : piece.count * estimatedSize;
 }
 
 function getPiecePrefixSize(piece: SequencePiece, count: number, estimatedSize: number) {
-    let size = count * estimatedSize;
-    if (piece.type === PIECE_KNOWN) {
-        size = 0;
-        for (let index = 0; index < count; index++) {
-            size += piece.sizes[index]!;
-        }
-    }
+    if (piece.type === PIECE_UNKNOWN) return count * estimatedSize;
+    let size = 0;
+    const sizes = piece.sizes;
+    for (let i = 0; i < count; i++) size += sizes[i]!;
     return size;
 }
 
-function findPieceAtIndex(root: SequenceNode | undefined, index: number) {
-    let node = root;
-    let remaining = index;
-    while (node) {
-        const leftCount = getLogicalCount(node.left);
-        if (remaining < leftCount) {
-            node = node.left;
-        } else if (remaining < leftCount + node.piece.count) {
-            return { node, offset: remaining - leftCount };
-        } else {
-            remaining -= leftCount + node.piece.count;
-            node = node.right;
-        }
-    }
-    return undefined;
+function readKnownSize(node: SequenceNode, index: number) {
+    const { piece, offset } = findPieceAtIndex(node, index);
+    return piece.type === PIECE_KNOWN ? piece.sizes[offset] : undefined;
 }
 
-function findPieceAtIndexWithPath(root: SequenceNode | undefined, index: number) {
-    let node = root;
-    let remaining = index;
-    const path: SequenceNode[] = [];
-    let result: { node: SequenceNode; offset: number; path: SequenceNode[] } | undefined;
-    while (node) {
-        path.push(node);
-        const leftCount = getLogicalCount(node.left);
-        if (remaining < leftCount) {
-            node = node.left;
-        } else if (remaining < leftCount + node.piece.count) {
-            result = { node, offset: remaining - leftCount, path };
-            break;
+function findPieceAtIndex(root: SequenceNode | undefined, index: number, path?: SequenceNode[]) {
+    // All callers have already checked the logical index.
+    let node = root!;
+    while (true) {
+        if (path) path.push(node);
+        const left = getLogicalCount(node.left);
+        if (index < left) {
+            node = node.left!;
+        } else if (index < left + node.piece.count) {
+            return { offset: index - left, piece: node.piece };
         } else {
-            remaining -= leftCount + node.piece.count;
-            node = node.right;
+            index -= left + node.piece.count;
+            node = node.right!;
         }
     }
-    return result;
 }
 
 function updatePath(path: SequenceNode[]) {
@@ -627,14 +531,20 @@ function ensureKnownPieceCapacity(piece: KnownPiece, count: number) {
 function findIndexInPiece(piece: SequencePiece, prefixSize: number, offset: number, estimatedSize: number) {
     let index = 0;
     if (piece.type === PIECE_KNOWN) {
-        let end = prefixSize;
-        for (let current = 0; current < piece.count; current++) {
-            end += piece.sizes[current]!;
-            if (!isLessThanOrEqualOffset(end, offset)) {
-                index = current;
-                break;
-            }
+        // Accumulate inside the piece, as getOffset does. Adding small sizes to a distant
+        // absolute offset one at a time can make a row miss its own boundary.
+        const { sizes, count } = piece;
+        let end = 0;
+        for (; index + 3 < count; index += 4) {
+            const next = end + sizes[index]! + sizes[index + 1]! + sizes[index + 2]! + sizes[index + 3]!;
+            if (prefixSize + next > offset) break;
+            end = next;
         }
+        for (; index < count; index++) {
+            end += sizes[index]!;
+            if (!isLessThanOrEqualOffset(prefixSize + end, offset)) return index;
+        }
+        return count - 1;
     } else if (estimatedSize > 0) {
         index = Math.max(0, Math.min(piece.count - 1, Math.floor((offset - prefixSize) / estimatedSize)));
         while (index < piece.count - 1 && isLessThanOrEqualOffset(prefixSize + (index + 1) * estimatedSize, offset)) {
@@ -647,13 +557,23 @@ function findIndexInPiece(piece: SequencePiece, prefixSize: number, offset: numb
     return index;
 }
 
+function replaceRange(
+    root: SequenceNode | undefined,
+    index: number,
+    count: number,
+    replacement: SequenceNode | undefined,
+) {
+    const [before, fromIndex] = splitTree(root, index);
+    const [, after] = splitTree(fromIndex, count);
+    return joinTrees(joinTrees(before, replacement), after);
+}
+
 function splitTree(
     root: SequenceNode | undefined,
     leftLogicalCount: number,
 ): [SequenceNode | undefined, SequenceNode | undefined] {
-    if (!root) {
-        return [undefined, undefined];
-    }
+    if (!root || leftLogicalCount === 0) return [undefined, root];
+    if (leftLogicalCount === root.logicalCount) return [root, undefined];
 
     const leftCount = getLogicalCount(root.left);
     if (leftLogicalCount < leftCount) {
@@ -706,48 +626,43 @@ function joinTrees(left: SequenceNode | undefined, right: SequenceNode | undefin
         return left;
     }
 
-    const [leftRest, last] = popRightNode(left);
-    const [first, rightRest] = popLeftNode(right);
-    const mergedPiece = mergePieces(last.piece, first.piece);
-    if (mergedPiece) {
-        last.piece = mergedPiece;
-        return joinTrees(joinTrees(leftRest, updateNode(last)), rightRest);
-    }
-    return mergeTreesRaw(mergeTreesRaw(leftRest, last), mergeTreesRaw(first, rightRest));
+    let first = right;
+    while (first.left) first = first.left;
+    if (mergeIntoLast(left, first.piece)) right = removeFirst(right);
+    return mergeTreesRaw(left, right);
 }
 
-function mergePieces(left: SequencePiece, right: SequencePiece) {
-    let merged: SequencePiece | undefined;
-    if (left.type === PIECE_UNKNOWN && right.type === PIECE_UNKNOWN) {
-        merged = { count: left.count + right.count, type: PIECE_UNKNOWN };
+function removeFirst(node: SequenceNode): SequenceNode | undefined {
+    if (!node.left) return node.right;
+    node.left = removeFirst(node.left);
+    return updateNode(node);
+}
+
+// Only the two boundary pieces can newly fit together. Leave both trees intact on a miss.
+function mergeIntoLast(node: SequenceNode, right: SequencePiece): boolean {
+    const left = node.piece;
+    if (node.right) {
+        if (!mergeIntoLast(node.right, right)) return false;
+    } else if (left.type === PIECE_UNKNOWN && right.type === PIECE_UNKNOWN) {
+        left.count += right.count;
     } else if (
         left.type === PIECE_KNOWN &&
         right.type === PIECE_KNOWN &&
         left.count + right.count <= KNOWN_BLOCK_CAPACITY
     ) {
-        const count = left.count + right.count;
-        let sizes = left.sizes;
-        let kinds = left.kinds;
-        if (sizes.length < count) {
-            sizes = new Float64Array(KNOWN_BLOCK_CAPACITY);
-            kinds = new Uint8Array(KNOWN_BLOCK_CAPACITY);
-            sizes.set(left.sizes.subarray(0, left.count));
-            kinds.set(left.kinds.subarray(0, left.count));
-        }
-        sizes.set(right.sizes.subarray(0, right.count), left.count);
-        kinds.set(right.kinds.subarray(0, right.count), left.count);
-        merged = {
-            count,
-            kinds,
-            knownSizeTotal: left.knownSizeTotal + right.knownSizeTotal,
-            measuredCount: left.measuredCount + right.measuredCount,
-            measuredSizeTotal: left.measuredSizeTotal + right.measuredSizeTotal,
-            positiveMeasuredCount: left.positiveMeasuredCount + right.positiveMeasuredCount,
-            sizes,
-            type: PIECE_KNOWN,
-        };
+        ensureKnownPieceCapacity(left, left.count + right.count);
+        left.sizes.set(right.sizes.subarray(0, right.count), left.count);
+        left.kinds.set(right.kinds.subarray(0, right.count), left.count);
+        left.count += right.count;
+        left.knownSizeTotal += right.knownSizeTotal;
+        left.measuredCount += right.measuredCount;
+        left.measuredSizeTotal += right.measuredSizeTotal;
+        left.positiveMeasuredCount += right.positiveMeasuredCount;
+    } else {
+        return false;
     }
-    return merged;
+    updateNode(node);
+    return true;
 }
 
 function createKnownPiece(sizes: Float64Array, kinds: Uint8Array, count: number): KnownPiece {
@@ -777,43 +692,13 @@ function createKnownPiece(sizes: Float64Array, kinds: Uint8Array, count: number)
 }
 
 function mergeTreesRaw(left: SequenceNode | undefined, right: SequenceNode | undefined): SequenceNode | undefined {
-    let root: SequenceNode | undefined;
-    if (!left) {
-        root = right;
-    } else if (!right) {
-        root = left;
-    } else if (left.priority < right.priority) {
+    if (!left || !right) return left ?? right;
+    if (left.priority < right.priority) {
         left.right = mergeTreesRaw(left.right, right);
-        root = updateNode(left);
-    } else {
-        right.left = mergeTreesRaw(left, right.left);
-        root = updateNode(right);
+        return updateNode(left);
     }
-    return root;
-}
-
-function popRightNode(root: SequenceNode): [SequenceNode | undefined, SequenceNode] {
-    if (root.right) {
-        const [remainingRight, last] = popRightNode(root.right);
-        root.right = remainingRight;
-        return [updateNode(root), last];
-    }
-    const remainingTree = root.left;
-    root.left = undefined;
-    root.right = undefined;
-    return [remainingTree, updateNode(root)];
-}
-
-function popLeftNode(root: SequenceNode): [SequenceNode, SequenceNode | undefined] {
-    if (root.left) {
-        const [first, remainingLeft] = popLeftNode(root.left);
-        root.left = remainingLeft;
-        return [first, updateNode(root)];
-    }
-    const remainingTree = root.right;
-    root.left = undefined;
-    root.right = undefined;
-    return [updateNode(root), remainingTree];
+    right.left = mergeTreesRaw(left, right.left);
+    return updateNode(right);
 }
 
 function visitNodes(node: SequenceNode | undefined, visit: (current: SequenceNode) => void) {

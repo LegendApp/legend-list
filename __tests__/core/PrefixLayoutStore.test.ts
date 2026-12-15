@@ -23,6 +23,49 @@ function nextRandom(seed: number) {
 }
 
 describe("PrefixLayoutStore", () => {
+    it("finds the reported start of each fractional row after a long estimated prefix", () => {
+        const start = 50_000;
+        const store = new PrefixLayoutStore(start + 128, 100);
+        store.replaceKnownSizeEntries(
+            Array.from({ length: 128 }, (_, i) => ({
+                index: start + i,
+                size: 48.11,
+                type: "measured" as const,
+            })),
+        );
+
+        for (let i = start; i < store.length; i++) {
+            expect(store.findIndexAtOffset(store.getOffset(i))).toBe(i);
+        }
+    });
+
+    it("combines unordered entries without changing the input and ignores hints after a measurement", () => {
+        const store = new PrefixLayoutStore(7, 10);
+        const entries = [
+            { index: 5, size: 9, type: "measured" },
+            { index: 1, size: 12, type: "cached" },
+            { index: 4, size: 2, type: "cached" },
+            { index: 5, size: 0, type: "measured" },
+            { index: 4, size: 4, type: "measured" },
+            { index: 5, size: 11, type: "cached" },
+            { index: 1, size: 7, type: "cached" },
+        ] as const;
+        const input = [...entries];
+        store.replaceKnownSizeEntries(input);
+        expect(input).toEqual(entries);
+        expect(Array.from({ length: store.length }, (_, i) => store.getSize(i))).toEqual([10, 7, 10, 10, 4, 0, 10]);
+        expect(store.getMeasuredCount()).toBe(2);
+        expect(store.getPositiveMeasuredAverageSize()).toBe(4);
+        expect(store.findFirstUnmeasuredIndex(4)).toBe(6);
+
+        const version = store.offsetVersion;
+        expect(() => store.replaceKnownSizeEntries([...input, { index: 5, size: -1, type: "cached" }], 30)).toThrow(
+            RangeError,
+        );
+        expect(store.offsetVersion).toBe(version);
+        expect(store.getTotalSize()).toBe(51);
+    });
+
     it("stops at the inclusive offset and preserves fractional offsets across pieces", () => {
         const store = new PrefixLayoutStore(100_000, 31.1);
         store.replaceKnownSizeEntries(
@@ -412,6 +455,27 @@ describe("PrefixLayoutStore", () => {
         expect(store.findIndexAtOffset(5_000_010)).toBe(500_000);
         expect(store.findIndexAtOffset(10_000_024)).toBe(999_999);
         expect(store.findIndexAtOffset(10_000_025)).toBeUndefined();
+    });
+
+    it("extends packed blocks backwards without losing measurement kinds or row boundaries", () => {
+        const store = new DebugPrefixLayoutStore(1_000_000, 48.25);
+        const start = 873_942;
+        const count = 512;
+        for (let i = count - 1; i >= 0; i--) {
+            if (i % 3) store.setMeasuredSize(start + i, i % 7);
+            else store.setCachedSize(start + i, 3.25);
+        }
+        expect(store.getDebugStats().knownBlockCount).toBe(count / 128);
+        expect(store.getMeasuredCount()).toBe(count - Math.ceil(count / 3));
+        let expected = start * 48.25;
+        store.forEachLayout(start, start + count - 1, (index, offset, size) => {
+            const i = index - start;
+            expect(offset).toBe(expected);
+            expect(size).toBe(i % 3 ? i % 7 : 3.25);
+            expect(store.findFirstUnmeasuredIndex(index)).toBe(Math.min(start + count, start + Math.ceil(i / 3) * 3));
+            expected += size;
+        });
+        expect(store.getOffset(start + count)).toBe(expected);
     });
 
     it("packs sequential known sizes into bounded typed-array blocks", () => {
