@@ -1,4 +1,4 @@
-import { findIndexForKey, getIndexedData } from "@/core/IndexedData";
+import { findIndexForKey } from "@/core/IndexedData";
 import type { ContainerItemMetadata, InternalState } from "@/types.internal";
 
 // A physical container outlives its item. Keep its generation through removal and reuse.
@@ -88,7 +88,7 @@ export function invalidateFixedItemSizes(state: InternalState) {
     state.fixedItemSizeKeys?.clear();
     const { getFixedItemSize, getItemType } = state.props;
     if (getFixedItemSize) {
-        const data = getIndexedData(state);
+        const data = state.indexedData;
         for (const key of state.sizesKnown.keys()) {
             const index = findIndexForKey(state, key);
             if (index === undefined) continue;

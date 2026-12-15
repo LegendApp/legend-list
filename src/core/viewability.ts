@@ -1,5 +1,4 @@
 import { getStartOffsetAdjustment } from "@/core/getStartOffsetAdjustment";
-import { getIndexedData } from "@/core/IndexedData";
 import type { LooseScrollViewProps } from "@/platform/scrollview-types";
 import type { StateContext, ViewabilityState } from "@/state/state";
 import type {
@@ -107,7 +106,7 @@ interface VisibleRow {
 // data, layout or viewport may have changed while it was waiting.
 function readRows(ctx: StateContext, start: number, end: number, keys?: string[]) {
     const { state } = ctx;
-    const data = getIndexedData(state);
+    const data = state.indexedData;
     const scroll = state.scroll - getStartOffsetAdjustment(ctx);
     const rows: VisibleRow[] = [];
     state.layoutStoreRuntime?.store.forEachLayout(
@@ -115,7 +114,7 @@ function readRows(ctx: StateContext, start: number, end: number, keys?: string[]
         Math.min(end, data.getLength() - 1),
         (index, offset, size) => {
             const item = data.getItem(index);
-            if (item === undefined && data.kind !== "dataSource") return;
+            if (item === undefined && data.array) return;
             const key = keys?.[index] ?? data.getKey(index);
             rows[index - start] = {
                 containerId: findContainerId(ctx, key),
@@ -310,7 +309,7 @@ function publishViewability(
     if (!previous.size && !entered.length) return;
     // A key outside this range has exited, even at a zero-coverage boundary.
     const changed: ViewToken[] = [];
-    const data = getIndexedData(state);
+    const data = state.indexedData;
     for (const token of previous.values()) {
         const index = state.indexByKey.get(token.key);
         const item = index === undefined ? undefined : data.getItem(index);

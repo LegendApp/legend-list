@@ -8,7 +8,7 @@ import { doMaintainScrollAtEnd } from "@/core/doMaintainScrollAtEnd";
 import { supersedeInitialScroll } from "@/core/finishInitialScroll";
 import { armAppScrollRearm, interruptMaintainScrollAtEnd } from "@/core/finishMaintainScrollAtEnd";
 import { getStartOffsetAdjustment } from "@/core/getStartOffsetAdjustment";
-import { findIndexForKey, getDataLength, getIndexedData } from "@/core/IndexedData";
+import { findIndexForKey, getDataLength } from "@/core/IndexedData";
 import { retargetActiveInitialScrollAtEnd } from "@/core/initialScrollLifecycle";
 import { clearItemSizeEstimates } from "@/core/itemSizeCache";
 import { getLayoutOffset, getLayoutSize } from "@/core/layoutAccessors";
@@ -77,8 +77,8 @@ export function createImperativeHandle(
         state.ignoreScrollFromMVCP !== undefined;
 
     const findItemIndex = (item: unknown) => {
-        const data = getIndexedData(state);
-        const items = data.getLegacyData();
+        const data = state.indexedData;
+        const items = data.array;
         if (items && item !== undefined) return items.indexOf(item);
         const length = data.getLength();
         for (let index = 0; index < length; index++) {
@@ -319,41 +319,46 @@ export function createImperativeHandle(
         getNativeScrollRef: () => refScroller.current!,
         getScrollableNode: () => refScroller.current!.getScrollableNode(),
         getScrollResponder: () => refScroller.current!.getScrollResponder(),
-        getState: () => ({
-            activeStickyIndex: peek$(ctx, "activeStickyIndex"),
-            contentLength: getContentSize(ctx),
-            data: getIndexedData(state).getLegacyData() ?? [],
-            dataKey: state.props.dataKey,
-            distanceFromEnd: Math.max(0, getContentSize(ctx) - getObservedScrollOffset(ctx) - state.scrollLength),
-            elementAtIndex: (index: number) => ctx.viewRefs.get(findContainerId(ctx, getId(state, index)))?.current,
-            end: state.endNoBuffer as number,
-            endBuffered: state.endBuffered,
-            getAverageItemSizes: () => getAverageItemSizes(state),
-            indexByKey: (key: string) => state.indexByKey.get(key),
-            isAtEnd: peek$(ctx, "isAtEnd"),
-            isAtStart: peek$(ctx, "isAtStart"),
-            isEndReached: state.isEndReached!,
-            isFollowingEnd: !!peek$(ctx, "isFollowingEnd"),
-            isNearEnd: peek$(ctx, "isNearEnd"),
-            isNearStart: peek$(ctx, "isNearStart"),
-            isStartReached: state.isStartReached!,
-            isWithinMaintainScrollAtEndThreshold: peek$(ctx, "isWithinMaintainScrollAtEndThreshold"),
-            listen: <T extends LegendListListenerType>(signalName: T, cb: (value: ListenerTypeValueMap[T]) => void) =>
-                listen$(ctx, signalName, cb),
-            listenToPosition: (key: string, cb: (value: number) => void) => listenPosition$(ctx, key, cb),
-            positionAtIndex: (index: number) => getLayoutOffset(ctx, index)!,
-            positionByKey: (key: string) => {
-                const index = state.indexByKey.get(key);
-                return getLayoutOffset(ctx, index);
-            },
-            scroll: state.scroll,
-            scrollLength: state.scrollLength,
-            scrollVelocity: getScrollVelocity(state),
-            sizeAtIndex: (index: number) => state.sizesKnown.get(getId(state, index)),
-            sizes: state.sizesKnown,
-            start: state.startNoBuffer as number,
-            startBuffered: state.startBuffered,
-        }),
+        getState: () => {
+            const contentLength = getContentSize(ctx);
+            return {
+                activeStickyIndex: peek$(ctx, "activeStickyIndex"),
+                contentLength,
+                data: state.indexedData.array ?? [],
+                dataKey: state.props.dataKey,
+                distanceFromEnd: Math.max(0, contentLength - getObservedScrollOffset(ctx) - state.scrollLength),
+                elementAtIndex: (index: number) => ctx.viewRefs.get(findContainerId(ctx, getId(state, index)))?.current,
+                end: state.endNoBuffer as number,
+                endBuffered: state.endBuffered,
+                getAverageItemSizes: () => getAverageItemSizes(state),
+                indexByKey: (key: string) => state.indexByKey.get(key),
+                isAtEnd: peek$(ctx, "isAtEnd"),
+                isAtStart: peek$(ctx, "isAtStart"),
+                isEndReached: state.isEndReached!,
+                isFollowingEnd: !!peek$(ctx, "isFollowingEnd"),
+                isNearEnd: peek$(ctx, "isNearEnd"),
+                isNearStart: peek$(ctx, "isNearStart"),
+                isStartReached: state.isStartReached!,
+                isWithinMaintainScrollAtEndThreshold: peek$(ctx, "isWithinMaintainScrollAtEndThreshold"),
+                listen: <T extends LegendListListenerType>(
+                    signalName: T,
+                    cb: (value: ListenerTypeValueMap[T]) => void,
+                ) => listen$(ctx, signalName, cb),
+                listenToPosition: (key: string, cb: (value: number) => void) => listenPosition$(ctx, key, cb),
+                positionAtIndex: (index: number) => getLayoutOffset(ctx, index)!,
+                positionByKey: (key: string) => {
+                    const index = state.indexByKey.get(key);
+                    return getLayoutOffset(ctx, index);
+                },
+                scroll: state.scroll,
+                scrollLength: state.scrollLength,
+                scrollVelocity: getScrollVelocity(state),
+                sizeAtIndex: (index: number) => state.sizesKnown.get(getId(state, index)),
+                sizes: state.sizesKnown,
+                start: state.startNoBuffer as number,
+                startBuffered: state.startBuffered,
+            };
+        },
         recordInteraction: () => recordViewabilityInteraction(ctx),
         reportContentInset,
         reportContentInsetForScrollInternal: (inset) => reportContentInset(inset, false),
@@ -405,14 +410,14 @@ export function createImperativeHandle(
             let length: number;
             let cachedIndex: number | undefined;
             const lookup = () => {
-                const data = getIndexedData(state);
+                const data = state.indexedData;
                 const revision = state.props.dataSource?.getRevision() ?? state.props.dataVersion;
                 if (
                     data !== scanned ||
                     epoch !== state.dataChangeEpoch ||
                     version !== revision ||
                     length !== data.getLength() ||
-                    (cachedIndex === undefined && data.kind === "dataSource" && state.indexByKey.has(key))
+                    (cachedIndex === undefined && data.source && state.indexByKey.has(key))
                 ) {
                     scanned = data;
                     epoch = state.dataChangeEpoch;

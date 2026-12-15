@@ -86,26 +86,24 @@ describe("updateSnapToOffsets", () => {
         // Mock set$ using spyOn
         setDollarSpy = spyOn(stateModule, "set$").mockImplementation(setStateSpy);
 
-        // Create mock context
-        mockCtx = createMockContext();
-
-        // Create mock state
-        mockState = {
-            idCache: [],
-            props: {
-                data: [
-                    { id: "item1", name: "First" },
-                    { id: "item2", name: "Second" },
-                    { id: "item3", name: "Third" },
-                    { id: "item4", name: "Fourth" },
-                    { id: "item5", name: "Fifth" },
-                    { id: "item6", name: "Sixth" },
-                ],
-                keyExtractor: undefined, // Use index-based keys (default behavior)
-                snapToIndices: [0, 2, 4], // Snap to items 0, 2, and 4
+        mockCtx = createMockContext(
+            {},
+            {
+                props: {
+                    data: [
+                        { id: "item1", name: "First" },
+                        { id: "item2", name: "Second" },
+                        { id: "item3", name: "Third" },
+                        { id: "item4", name: "Fourth" },
+                        { id: "item5", name: "Fifth" },
+                        { id: "item6", name: "Sixth" },
+                    ],
+                    keyExtractor: undefined, // Use index-based keys (default behavior)
+                    snapToIndices: [0, 2, 4], // Snap to items 0, 2, and 4
+                },
             },
-        } as any;
-        mockCtx.state = mockState;
+        );
+        mockState = mockCtx.state;
         setLayoutValues(mockState, "positions", [0, 100, 250, 400, 600, 850]);
     });
 
