@@ -209,6 +209,12 @@ export interface LegendListInternalRef extends LegendListRef {
     reportContentInsetForScrollInternal?: LegendListRef["reportContentInset"];
 }
 
+interface DataSourceChange {
+    anchors?: Map<string, number>;
+    // A reset supersedes every incremental edit before the next commit.
+    batches: DataSourceMutationBatch[] | null;
+}
+
 export interface InternalState {
     viewabilityInsetEnd?: number;
     /** Adjustments requested before the list was ready, applied on the next frame or when it becomes ready. */
@@ -225,9 +231,7 @@ export interface InternalState {
     dataChangeNeedsScrollUpdate: boolean;
     freshDataTransitionEpoch: number;
     handledFreshDataTransitionEpoch: number;
-    dataSourceNeedsReset?: boolean;
-    dataSourceAnchorPositions?: Map<string, number>;
-    dataSourceMutationApplied?: boolean;
+    dataSourceChange?: DataSourceChange;
     dataSourceSpanInvalidationIndex?: number;
     deferredPublicOnScrollEvent?: NativeSyntheticEvent<NativeScrollEvent>;
     didColumnsChange?: boolean;
@@ -309,7 +313,7 @@ export interface InternalState {
     };
     pendingMaintainScrollAtEnd?: boolean;
     pendingDataComparison?: PendingDataComparison;
-    pendingDataSourceBatches?: DataSourceMutationBatch[];
+    pendingDataSourceChange?: DataSourceChange;
     pendingStartEdgeSeek?: { observedOffset?: number };
     pendingTotalSize?: number;
     scrollRequest?: ScrollRequest;

@@ -124,8 +124,9 @@ async function renderReordered(mode: "read" | "later" | "type" | "stable-type", 
                     revision: 1,
                 },
             ]);
-            expect(result.applied).toBe(true);
-            ctx!.state.dataSourceMutationApplied = true;
+            expect(result).toBeUndefined();
+            ctx!.state.dataSourceChange = ctx!.state.pendingDataSourceChange;
+            ctx!.state.pendingDataSourceChange = undefined;
         } else {
             ctx!.state.props.data = currentRows;
             resetLayoutCachesForDataChange(ctx!.state);

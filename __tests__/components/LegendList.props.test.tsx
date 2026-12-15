@@ -369,6 +369,65 @@ describe("LegendList props behavior", () => {
         });
     }
 
+    for (const delivery of ["batched", "first visible", "viewability"] as const) {
+        it(`reconciles grid resets and subsequent edits during ${delivery} delivery`, async () => {
+            const { LegendList } = await import(`../../src/components/LegendList?source-grid-reset-${delivery}`);
+            const source = new MutationDataSource({
+                generatedItemFactory: (index) => ({ id: `original${index}` }),
+                generatedKeyPrefix: "original",
+                length: 6,
+            });
+            const row = (key: string) => ({ item: { id: key }, key });
+            const append = () => {
+                if (source.getLength() === 24) source.splice(24, 0, [row("next")]);
+            };
+            const resetRevision = delivery === "viewability" ? 3 : 2;
+            const subscribe = source.subscribe.bind(source);
+            source.subscribe = (listener) =>
+                subscribe((batch) =>
+                    listener(batch.revision === resetRevision ? { ...batch, operations: [{ type: "reset" }] } : batch),
+                );
+            const rendered = render(
+                <LegendList
+                    dataSource={source}
+                    estimatedItemSize={40}
+                    estimatedListSize={{ height: 400, width: 320 }}
+                    getFixedItemSize={() => 40}
+                    numColumns={3}
+                    onFirstVisibleItemChanged={delivery === "first visible" ? append : undefined}
+                    onViewableItemsChanged={delivery === "viewability" ? append : undefined}
+                    recycleItems
+                    renderItem={() => null}
+                />,
+            );
+            const ctx = await getContextFromRender();
+            try {
+                await act(async () =>
+                    lastListProps.onLayout({ nativeEvent: { layout: { height: 400, width: 320, x: 0, y: 0 } } }),
+                );
+                await act(async () => {
+                    source.splice(6, 0, [row("first")]);
+                    source.splice(
+                        0,
+                        7,
+                        Array.from({ length: 24 }, (_, i) => row(`new${i}`)),
+                    );
+                });
+                const store = ctx.state.layoutStoreRuntime!.store;
+                const nested = delivery !== "batched";
+                expect(store.length).toBe(nested ? 25 : 24);
+                expect(store.getTotalSize()).toBe(nested ? 360 : 320);
+                expect(ctx.state.indexByKey.get("new23")).toBe(23);
+                if (nested) expect(ctx.state.indexByKey.get("next")).toBe(24);
+                await act(async () => source.splice(source.getLength(), 0, [row("tail")]));
+                expect(store.length).toBe(nested ? 26 : 25);
+                expect(store.getOffset(24)).toBe(320);
+            } finally {
+                rendered.unmount();
+            }
+        });
+    }
+
     for (const mode of ["reset", "revision-gap", "changed-key"] as const) {
         it(`recovers readable source state after ${mode} mutations`, async () => {
             let keys = ["a", "b", "c"];
@@ -416,7 +475,7 @@ describe("LegendList props behavior", () => {
                 expect(ctx.state.indexByKey.has("a")).toBe(false);
                 expect(ctx.state.indexByKey.get("replacement")).toBe(0);
                 expect(ctx.state.layoutStoreRuntime?.store.length).toBe(3);
-                expect(ctx.state.pendingDataSourceBatches).toBeUndefined();
+                expect(ctx.state.pendingDataSourceChange).toBeUndefined();
                 // Recovery must rebase the observer too: a later valid mutation
                 // should apply normally, not repeatedly fall back to resetting.
                 await act(async () => {
@@ -433,7 +492,7 @@ describe("LegendList props behavior", () => {
                 await flushAsync();
                 expect(ctx.state.layoutStoreRuntime?.store.length).toBe(4);
                 expect(peek$(ctx, "lastItemKeys")).toEqual(["d"]);
-                expect(ctx.state.pendingDataSourceBatches).toBeUndefined();
+                expect(ctx.state.pendingDataSourceChange).toBeUndefined();
             } finally {
                 rendered.unmount();
             }
@@ -763,7 +822,7 @@ describe("LegendList props behavior", () => {
         await flushAsync();
 
         expect(state.layoutStoreRuntime?.store.length).toBe(4);
-        expect(state.pendingDataSourceBatches).toBeUndefined();
+        expect(state.pendingDataSourceChange).toBeUndefined();
 
         rendered.rerender(<LegendList dataSource={second.source} recycleItems={false} renderItem={renderItem} />);
         await flushAsync();

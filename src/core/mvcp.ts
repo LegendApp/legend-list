@@ -327,7 +327,7 @@ export function prepareMVCP(
             for (const id of anchorCandidateIds) {
                 const index = indexByKey.get(id);
                 if (index !== undefined) {
-                    const previousSourcePosition = state.dataSourceAnchorPositions?.get(id);
+                    const previousSourcePosition = state.dataSourceChange?.anchors?.get(id);
                     // Only the retained suffix has an old position to preserve during a prepend.
                     if (anchorsRetainedPrepend && (index < prependedCount || previousSourcePosition === undefined)) {
                         continue;
@@ -343,7 +343,7 @@ export function prepareMVCP(
         if (targetId !== undefined && prevPosition === undefined) {
             const targetIndex = indexByKey.get(targetId);
             if (targetIndex !== undefined) {
-                prevPosition = state.dataSourceAnchorPositions?.get(targetId) ?? getLayoutOffset(ctx, targetIndex);
+                prevPosition = state.dataSourceChange?.anchors?.get(targetId) ?? getLayoutOffset(ctx, targetIndex);
             }
         }
 

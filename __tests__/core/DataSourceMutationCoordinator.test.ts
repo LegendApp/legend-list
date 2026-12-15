@@ -138,7 +138,8 @@ describe("DataSourceMutationCoordinator", () => {
             createBatch(5, 6, [{ deleteCount: 0, index: 0, insertCount: 1, type: "splice" }]),
         ]);
 
-        expect(result).toEqual({ applied: true, materializedCount: 3 });
+        expect(result).toBeUndefined();
+        expect(ctx.state.indexByKey.size).toBe(3);
         expect(getKey).toHaveBeenCalledTimes(3);
         expect(ctx.state.indexByKey).toEqual(
             new Map([
@@ -148,7 +149,7 @@ describe("DataSourceMutationCoordinator", () => {
             ]),
         );
         expect(ctx.state.idCache[3]).toBe("c");
-        expect(ctx.state.dataSourceAnchorPositions?.get("c")).toBe(20);
+        expect(ctx.state.pendingDataSourceChange?.anchors?.get("c")).toBe(20);
         expect(ctx.values.get("containerDataVersion1")).toBe(1);
         expect(ctx.values.get("activeStickyIndex")).toBe(3);
         expect(ctx.state.scrollTargetPinnedRange).toBeUndefined();
@@ -198,7 +199,7 @@ describe("DataSourceMutationCoordinator", () => {
             ]),
         ]);
 
-        expect(result.applied).toBe(true);
+        expect(result).toBeUndefined();
         expect(ctx.state.indexByKey).toEqual(
             new Map([
                 ["c", 1],
@@ -231,8 +232,7 @@ describe("DataSourceMutationCoordinator", () => {
             createBatch(2, 2, [{ count: 1, index: 1, layout: "preserve", type: "update" }]),
         ]);
 
-        expect(result.applied).toBe(false);
-        expect(result.resetReason).toContain("materialized key b changed");
+        expect(result).toContain("materialized key b changed");
         expect(ctx.state.idCache).toBe(idCache);
         expect(ctx.state.indexByKey.get("b")).toBe(1);
     });
@@ -260,7 +260,8 @@ it("validates only affected materialized keys for update-only batches", () => {
             { count: 2, index: 13, layout: "invalidate", type: "update" },
         ]),
     ]);
-    expect(result).toEqual({ applied: true, materializedCount: 10000 });
+    expect(result).toBeUndefined();
+    expect(ctx.state.indexByKey.size).toBe(10000);
     expect(getKey.mock.calls.map(([index]) => index)).toEqual([12, 13, 14]);
     expect(ctx.state.indexByKey.get("k9999")).toBe(9999);
     expect(ctx.state.idCache[9999]).toBe("k9999");
@@ -282,8 +283,7 @@ it("preserves caches when an update changes an affected key", () => {
     const result = applyDataSourceMutationBatches(ctx, source, [
         createBatch(2, 2, [{ count: 1, index: 0, layout: "invalidate", type: "update" }]),
     ]);
-    expect(result.applied).toBe(false);
-    expect(result.resetReason).toContain("changed at index 0");
+    expect(result).toContain("changed at index 0");
     expect(ctx.state.idCache).toEqual(["a", "b"]);
     expect(ctx.state.indexByKey.get("a")).toBe(0);
 });
@@ -316,7 +316,8 @@ it("skips unmaterialized updates and checks each retained key once across overla
         update(91, "invalidate"),
         update(91),
     ]);
-    expect(result).toEqual({ applied: true, materializedCount: 2 });
+    expect(result).toBeUndefined();
+    expect(ctx.state.indexByKey.size).toBe(2);
     expect(getKey.mock.calls).toEqual([[91]]);
     expect(ctx.state.sizesKnown).toEqual(new Map([["0", 42]]));
     expect(ctx.state.scrollTargetPinnedRange).toEqual({ end: 95, start: 90 });
@@ -335,7 +336,8 @@ it("retains keys cached only by index when a sparse update misses", () => {
     const result = applyDataSourceMutationBatches(ctx, source, [
         createBatch(3, 3, [{ count: 1, index: 2, layout: "preserve", type: "update" }]),
     ]);
-    expect(result).toEqual({ applied: true, materializedCount: 2 });
+    expect(result).toBeUndefined();
+    expect(ctx.state.indexByKey.size).toBe(2);
     expect(ctx.state.indexByKey.get("b")).toBe(1);
 });
 
@@ -359,8 +361,7 @@ it("keeps an inverse-only key visible to an update after another key passes vali
     const result = applyDataSourceMutationBatches(ctx, source, [
         createBatch(2, 2, [{ count: 2, index: 0, layout: "invalidate", type: "update" }]),
     ]);
-    expect(result.applied).toBe(false);
-    expect(result.resetReason).toContain("materialized key b changed at index 1");
+    expect(result).toContain("materialized key b changed at index 1");
     expect(ctx.state.sizesKnown).toEqual(
         new Map([
             ["a", 20],
@@ -404,7 +405,8 @@ it("updates a moved row once at its final index and discards a later deletion", 
             { count: 1, from: 0, to: 2, type: "move" },
         ]),
     ]);
-    expect(result).toEqual({ applied: true, materializedCount: 3 });
+    expect(result).toBeUndefined();
+    expect(ctx.state.indexByKey.size).toBe(3);
     expect(ctx.state.idCache).toEqual(["c", "b", "a"]);
     expect(ctx.state.sizesKnown).toEqual(new Map([["c", 30]]));
     expect(ctx.values.get("containerDataVersion0")).toBe(1);
@@ -420,8 +422,8 @@ it("validates inverse-only cached keys through full reconciliation", () => {
     expect(
         applyDataSourceMutationBatches(ctx, source, [
             createBatch(1, 1, [{ count: 1, index: 0, layout: "preserve", type: "update" }]),
-        ]).applied,
-    ).toBe(false);
+        ]),
+    ).toContain("materialized key a changed");
 });
 
 it("invalidates fixed-size metadata for an in-place item update before publishing the new version", async () => {
@@ -482,7 +484,8 @@ it("applies large update-only batches with overlapping preserve and invalidate r
     }));
     operations.push({ count: 2, index: 19, layout: "preserve", type: "update" });
     const result = applyDataSourceMutationBatches(ctx, source, [createBatch(items.length, items.length, operations)]);
-    expect(result).toEqual({ applied: true, materializedCount: items.length });
+    expect(result).toBeUndefined();
+    expect(ctx.state.indexByKey.size).toBe(items.length);
     expect(getKey).toHaveBeenCalledTimes(2000);
     expect(store.getSize(20)).toBe(10);
     expect(ctx.state.sizesKnown.has("k20")).toBe(false);
@@ -517,8 +520,7 @@ describe("mutation boundaries and event reconciliation", () => {
                     failure === "reset" ? { type: "reset" } : { count: 0, from: 0, to: 0, type: "move" },
                 ]),
             ]);
-            expect(result.applied).toBe(false);
-            expect(result.resetReason).toContain(
+            expect(result).toContain(
                 failure === "throw" ? "unavailable key" : failure === "duplicate" ? "duplicated" : "requested a reset",
             );
             expect([...ctx.state.indexByKey]).toEqual(before);
@@ -590,7 +592,7 @@ describe("mutation boundaries and event reconciliation", () => {
                 { count: 1, from: 1, to: 0, type: "move" },
             ]),
         ]);
-        expect(result.applied).toBe(true);
+        expect(result).toBeUndefined();
         expect(onRemoved).toHaveBeenCalledWith(expect.objectContaining({ isViewable: false, key: "b" }));
         expect(onMoved).toHaveBeenCalledWith(expect.objectContaining({ index: 1, item: items[1], key: "a" }));
         expect(onAmountRemoved).toHaveBeenCalledWith(
@@ -637,8 +639,8 @@ describe("mutation boundaries and event reconciliation", () => {
         expect(
             applyDataSourceMutationBatches(ctx, createSource([]), [
                 createBatch(2, 0, [{ deleteCount: 2, index: 0, insertCount: 0, type: "splice" }]),
-            ]).applied,
-        ).toBe(true);
+            ]),
+        ).toBeUndefined();
         expect(ctx.state.scrollTargetPinnedRange).toBeUndefined();
         expect(ctx.values.get("activeStickyIndex")).toBe(-1);
         expect(ctx.mapViewabilityConfigStates.get("rows")).toMatchObject({
@@ -678,16 +680,16 @@ describe("mutation boundaries and event reconciliation", () => {
         expect(
             applyDataSourceMutationBatches(ctx, source, [
                 createBatch(4, 4, [{ count: 1, index: 2, layout: "invalidate", type: "update" }]),
-            ]).applied,
-        ).toBe(true);
+            ]),
+        ).toBeUndefined();
         expect(ctx.state.dataSourceSpanInvalidationIndex).toBe(2);
         keys = ["d", "a", "b", "c"];
         const movedSource = createSource(keys);
         expect(
             applyDataSourceMutationBatches(ctx, movedSource, [
                 createBatch(4, 4, [{ count: 1, from: 3, to: 0, type: "move" }]),
-            ]).applied,
-        ).toBe(true);
+            ]),
+        ).toBeUndefined();
         expect(runtime.getCachedRowSpans(input)).toEqual([3, 1, 2, 1]);
         expect(ctx.state.dataSourceSpanInvalidationIndex).toBe(0);
         expect(store.getSpan(0)).toBe(3);
@@ -695,8 +697,8 @@ describe("mutation boundaries and event reconciliation", () => {
         expect(
             applyDataSourceMutationBatches(ctx, insertedSource, [
                 createBatch(4, 5, [{ deleteCount: 0, index: 2, insertCount: 1, type: "splice" }]),
-            ]).applied,
-        ).toBe(true);
+            ]),
+        ).toBeUndefined();
         expect(runtime.getCachedRowSpans(input)).toEqual([3, 1, undefined, 2, 1]);
         expect(ctx.state.dataSourceSpanInvalidationIndex).toBe(0);
     });
@@ -737,20 +739,20 @@ it("reuses the original anchor snapshot until reconciliation releases it", () =>
                     createBatch(previousLength, keys.length, [
                         { deleteCount: 0, index: 0, insertCount: 1, type: "splice" },
                     ]),
-                ]).applied,
-            ).toBe(true);
+                ]),
+            ).toBeUndefined();
         };
         prepend("x");
-        const original = ctx.state.dataSourceAnchorPositions;
+        const original = ctx.state.pendingDataSourceChange?.anchors;
         expect(original?.get("b")).toBe(10);
         getOffset.mockClear();
         prepend("y");
-        expect(ctx.state.dataSourceAnchorPositions).toBe(original);
+        expect(ctx.state.pendingDataSourceChange?.anchors).toBe(original);
         expect(getOffset).not.toHaveBeenCalled();
 
-        ctx.state.dataSourceAnchorPositions = undefined;
+        ctx.state.pendingDataSourceChange = undefined;
         prepend("z");
-        expect(ctx.state.dataSourceAnchorPositions?.get("b")).toBe(30);
+        expect(ctx.state.pendingDataSourceChange?.anchors?.get("b")).toBe(30);
         expect(getOffset).toHaveBeenCalledTimes(1);
     } finally {
         getOffset.mockRestore();

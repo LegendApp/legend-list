@@ -26,6 +26,7 @@ import { updateScroll } from "../../src/core/updateScroll";
 import { PixelRatio } from "../../src/platform/PixelRatio.native";
 import { Platform } from "../../src/platform/Platform";
 import type { StateContext } from "../../src/state/state";
+import type { DataSourceMutationBatch } from "../../src/types.base";
 import type { InternalState } from "../../src/types.internal";
 import { createImperativeHandle } from "../../src/utils/createImperativeHandle";
 import { scheduleFullDrawDistancePrewarm } from "../../src/utils/getEffectiveDrawDistance";
@@ -810,7 +811,7 @@ for (const [from, platform] of [
         expect(ctx.state.scrollTargetPinnedRange).toEqual({ end: 103, start: 100 });
         revision++;
         rows.splice(1900, 0, ...rows.splice(from, 1));
-        ctx.state.pendingDataSourceBatches = [
+        const batches: DataSourceMutationBatch[] = [
             {
                 length: rows.length,
                 operations: [{ count: 1, from, to: 1900, type: "move" }],
@@ -819,10 +820,11 @@ for (const [from, platform] of [
                 revision,
             },
         ];
-        const result = applyDataSourceMutationBatches(ctx, dataSource, ctx.state.pendingDataSourceBatches);
-        expect(result.applied).toBe(true);
+        const result = applyDataSourceMutationBatches(ctx, dataSource, batches);
+        expect(result).toBeUndefined();
         ctx.state.dataChangeEpoch++;
-        ctx.state.dataSourceMutationApplied = true;
+        ctx.state.dataSourceChange = ctx.state.pendingDataSourceChange;
+        ctx.state.pendingDataSourceChange = undefined;
         ctx.state.didDataChange = true;
         syncLayoutStoreState(ctx);
         checkResetContainers(ctx, []);
@@ -1122,14 +1124,15 @@ it("matches dense viewports and item alignment through seeded moves and replacem
                 revision,
             },
         ]);
-        expect(result.applied).toBe(true);
+        expect(result).toBeUndefined();
         if (step % 2) store.setMeasuredSize(to, sizes.at(-1)!);
         ctx.state.dataChangeEpoch++;
         ctx.state.didDataChange = true;
-        ctx.state.dataSourceMutationApplied = true;
+        ctx.state.dataSourceChange = ctx.state.pendingDataSourceChange;
+        ctx.state.pendingDataSourceChange = undefined;
         calculateItemsInView(ctx, { dataChanged: true });
         ctx.state.didDataChange = false;
-        ctx.state.dataSourceMutationApplied = false;
+        ctx.state.dataSourceChange = undefined;
         const dense = keys.map((key) => sizes[key]);
         expect(store.getTotalSize()).toBe(sum(dense));
         expectCoverage(dense, keys, ctx.state.scroll);
@@ -1638,7 +1641,7 @@ it("retains both windows across a prepend during a distant jump without visiting
     calculateItemsInView(ctx);
     void ref.scrollToIndex({ animated: true, index: 90000 });
     revision++;
-    ctx.state.pendingDataSourceBatches = [
+    const batches: DataSourceMutationBatch[] = [
         {
             length: length + 1,
             operations: [{ deleteCount: 0, index: 0, insertCount: 1, type: "splice" }],
@@ -1647,9 +1650,10 @@ it("retains both windows across a prepend during a distant jump without visiting
             revision,
         },
     ];
-    expect(applyDataSourceMutationBatches(ctx, dataSource, ctx.state.pendingDataSourceBatches).applied).toBe(true);
+    expect(applyDataSourceMutationBatches(ctx, dataSource, batches)).toBeUndefined();
     ctx.state.dataChangeEpoch++;
-    ctx.state.dataSourceMutationApplied = true;
+    ctx.state.dataSourceChange = ctx.state.pendingDataSourceChange;
+    ctx.state.pendingDataSourceChange = undefined;
     ctx.state.didDataChange = true;
     syncLayoutStoreState(ctx);
     checkResetContainers(ctx, []);
