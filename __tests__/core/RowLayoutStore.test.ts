@@ -443,6 +443,69 @@ describe("RowLayoutStore", () => {
         expect(store.getOffset(2)).toBe(60);
     });
 
+    it("touches only the boundary row when a regular grid grows or shrinks", () => {
+        const store = new RowLayoutStore({ estimatedSize: 100, length: 6001, numColumns: 3 });
+        store.replaceKnownSizeEntries(
+            Array.from({ length: 6001 }, (_, index) => ({ index, size: 50, type: "measured" as const })),
+        );
+        const sizes = (store as unknown as { knownSizes: Map<number, unknown> }).knownSizes;
+        const get = spyOn(sizes, "get");
+        try {
+            expect(store.getTotalSize()).toBe(100050);
+            store.resize(6002);
+            expect(store.getTotalSize()).toBe(100100);
+            store.setMeasuredSize(6001, 140);
+            expect(store.getTotalSize()).toBe(100140);
+            store.resize(6001);
+            expect(store.getMeasuredCount()).toBe(6001);
+            expect(store.getMeasuredAverageSize()).toBe(50);
+            expect(store.getTotalSize()).toBe(100050);
+
+            store.splice(6001, 0, 2);
+            expect(store.getTotalSize()).toBe(100100);
+            store.splice(6000, 3, 1);
+            expect(store.getMeasuredCount()).toBe(6000);
+            expect(store.getTotalSize()).toBe(100100);
+            expect(store.findFirstUnmeasuredIndex()).toBe(6000);
+            expect(get.mock.calls.length).toBeLessThan(30);
+        } finally {
+            get.mockRestore();
+        }
+    });
+
+    it("retains earlier heights when repacking a measured tail", () => {
+        const spans = new Array(300).fill(1);
+        const store = new RowLayoutStore({ estimatedSize: 10, length: spans.length, numColumns: 3, spans });
+        store.replaceKnownSizeEntries(
+            spans.map((_, index) => ({ index, size: index === 299 ? 50 : 20, type: "measured" })),
+        );
+        const sizes = (store as unknown as { knownSizes: Map<number, unknown> }).knownSizes;
+        const get = spyOn(sizes, "get");
+        try {
+            spans[298] = 3;
+            store.resize(300, spans, 3, 298);
+            expect(store.getOffset(298)).toBe(2000);
+            expect(store.getTotalSize()).toBe(2070);
+            spans[298] = 1;
+            store.resize(300, spans, 3, 298);
+            expect(store.getOffset(298)).toBe(1980);
+            expect(store.getTotalSize()).toBe(2030);
+            expect(get.mock.calls.length).toBeLessThan(20);
+        } finally {
+            get.mockRestore();
+        }
+    });
+
+    it("keeps large column and span values through a move", () => {
+        const store = new RowLayoutStore({ estimatedSize: 35, length: 3, numColumns: 65538, spans: [65536, 2, 1] });
+        expect(store.getSpan(0)).toBe(65536);
+        expect(store.getColumn(1)).toBe(65537);
+        store.move(2, 0, 1);
+        expect(store.getColumn(1)).toBe(2);
+        expect(store.getSpan(1)).toBe(65536);
+        expect(store.getOffset(2)).toBe(35);
+    });
+
     it("recomputes sparse partial rows when regular grid length changes", () => {
         const store = new RowLayoutStore({ estimatedSize: 100, length: 3, numColumns: 2 });
         store.setMeasuredSize(2, 40);

@@ -1,4 +1,12 @@
-import type { LayoutIndexRange, LayoutStoreSizeEntry, MutableLayoutStore } from "@/core/LayoutStore";
+import {
+    assertMoveRange,
+    assertMutationRange,
+    type LayoutIndexRange,
+    type LayoutStoreSizeEntry,
+    type MutableLayoutStore,
+    normalizeLength,
+    normalizeSize,
+} from "@/core/LayoutStore";
 
 const PIECE_UNKNOWN = 0;
 const PIECE_KNOWN = 1;
@@ -728,35 +736,6 @@ function getNodePriority(id: number) {
     value = Math.imul(value ^ (value >>> 16), 0x85ebca6b) >>> 0;
     value = Math.imul(value ^ (value >>> 13), 0xc2b2ae35) >>> 0;
     return (value ^ (value >>> 16)) >>> 0;
-}
-
-function assertMoveRange(length: number, from: number, to: number, count: number) {
-    assertMutationRange(length, from, count, "move");
-    if (!Number.isInteger(to) || to < 0 || to > length - count) {
-        throw new RangeError(
-            `PrefixLayoutStore move destination ${to} is invalid for length ${length} and count ${count}`,
-        );
-    }
-}
-
-function assertMutationRange(length: number, index: number, count: number, operation: string) {
-    if (!Number.isInteger(index) || !Number.isInteger(count) || index < 0 || count < 0 || index + count > length) {
-        throw new RangeError(`PrefixLayoutStore ${operation} range ${index}:${count} is invalid for length ${length}`);
-    }
-}
-
-function normalizeLength(length: number) {
-    if (!Number.isInteger(length) || length < 0) {
-        throw new RangeError(`PrefixLayoutStore length must be a non-negative integer. Received ${length}`);
-    }
-    return length;
-}
-
-function normalizeSize(size: number) {
-    if (!Number.isFinite(size) || size < 0) {
-        throw new RangeError(`Layout size must be a finite non-negative number. Received ${size}`);
-    }
-    return size;
 }
 
 function isLessThanOrEqualOffset(prefixSize: number, offset: number) {
