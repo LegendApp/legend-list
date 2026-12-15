@@ -19,6 +19,7 @@ import { finishScrollTo } from "../../src/core/finishScrollTo";
 import { getDataLength } from "../../src/core/IndexedData";
 import { resolveInitialScrollOffset } from "../../src/core/initialScroll";
 import type { ScrollAdjustHandler } from "../../src/core/ScrollAdjustHandler";
+import { scrollToIndex } from "../../src/core/scrollToIndex";
 import { maybeUpdateAnchoredEndSpace } from "../../src/core/updateAnchoredEndSpace";
 import { setFooterSize, setHeaderSize } from "../../src/core/updateContentMetrics";
 import { updateItemSizesBatch } from "../../src/core/updateItemSizes";
@@ -1391,6 +1392,47 @@ describe("LegendList props behavior", () => {
             console.warn = originalWarn;
         }
     });
+
+    for (const columns of [1, 2]) {
+        for (const change of ["estimate", "append", "trim"] as const) {
+            it(`keeps the exact seek prefix after a tail or estimate change (${change}, ${columns} columns)`, async () => {
+                const { LegendList } = await import("../../src/components/LegendList?seek-prefix-update");
+                const data = Array.from({ length: 512 }, (_, id) => ({ id }));
+                const size = mock(({ id }: { id: number }) => 40 + (id % 3) * 10);
+                const key = ({ id }: { id: number }) => String(id);
+                const snapToIndices = [400];
+                const list = (rows: typeof data, estimate = 47) => (
+                    <LegendList
+                        data={rows}
+                        estimatedItemSize={estimate}
+                        getFixedItemSize={size}
+                        keyExtractor={key}
+                        numColumns={columns}
+                        renderItem={() => null}
+                        snapToIndices={snapToIndices}
+                    />
+                );
+                const rendered = render(list(data));
+                act(() => lastListProps.onLayout(layoutEvent));
+                await flushAsync();
+                const ctx = await getContextFromRender();
+                const store = ctx.state.layoutStoreRuntime!.store;
+                act(() => scrollToIndex(ctx, { animated: false, index: 400 }));
+                const offset = store.getOffset(400);
+                expect(ctx.state.idCache[300]).toBeUndefined();
+                size.mockClear();
+
+                if (change === "estimate") rendered.rerender(list(data, 70));
+                else rendered.rerender(list(change === "append" ? [...data, { id: 512 }] : data.slice(0, -5)));
+                await flushAsync();
+                expect(store.getOffset(400)).toBe(offset);
+                expect(ctx.values.get("snapToOffsets")).toEqual([offset]);
+                expect(ctx.state.idCache[300]).toBeUndefined();
+                expect(size.mock.calls.length).toBeLessThan(30);
+                rendered.unmount();
+            });
+        }
+    }
 
     it("syncs public totals after an exact prefix-layout estimate rebuild", async () => {
         const data = [

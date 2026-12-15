@@ -39,7 +39,12 @@ import { resolveIndexedData } from "@/core/IndexedData";
 import { advanceCurrentInitialScrollSession, resolveInitialScrollOffset } from "@/core/initialScroll";
 import { handleInitialScrollDataChange, initializeInitialScrollOnMount } from "@/core/initialScrollLifecycle";
 import { restoreItemSizeEstimates, saveItemSizeEstimates } from "@/core/itemSizeCache";
-import { rebuildLayoutStoreExact, syncLayoutStoreState, syncLayoutStoreStructure } from "@/core/layoutStoreLifecycle";
+import {
+    commitEstimateChange,
+    rebuildLayoutStoreExact,
+    syncLayoutStoreState,
+    syncLayoutStoreStructure,
+} from "@/core/layoutStoreLifecycle";
 import { onScroll } from "@/core/onScroll";
 import { resetLayoutCachesForDataChange } from "@/core/resetLayoutCachesForDataChange";
 import { ScheduledWork } from "@/core/ScheduledWork";
@@ -579,7 +584,7 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
 
     let previousInputs: InternalState["props"] | undefined;
     let refreshFixedSizes = false;
-    let refreshSpans = false;
+    let refreshGeometry = false;
     const startsFreshData =
         !isFirstLocal && dataLength > 0 && (state.committedDataLength === 0 || state.props.dataKey !== dataKey);
     const preparesFreshArray = startsFreshData && !dataSource;
@@ -656,7 +661,7 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         const fixed = !!nextProps.getFixedItemSize;
         refreshFixedSizes =
             !isFirstLocal && !preparesFreshArray && (fixed !== !!previous.getFixedItemSize || (fixed && extraChanged));
-        refreshSpans =
+        refreshGeometry =
             !isFirstLocal &&
             !preparesFreshArray &&
             numColumnsProp > 1 &&
@@ -669,17 +674,13 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         set$(ctx, "extraData", extraData);
         if (dataChanged || state.didColumnsChange) state.lastBatchingAction = Date.now();
 
-        if (
-            !isFirstLocal &&
-            !dataChanged &&
-            !state.didColumnsChange &&
-            !refreshSpans &&
-            !refreshFixedSizes &&
-            (previous.estimatedItemSize !== estimatedItemSize ||
-                previous.hasReliableKeyExtractor !== nextProps.hasReliableKeyExtractor)
-        ) {
-            rebuildLayoutStoreExact(ctx);
-            syncLayoutStoreState(ctx);
+        if (!isFirstLocal && !dataChanged && !state.didColumnsChange && !refreshGeometry && !refreshFixedSizes) {
+            if (previous.hasReliableKeyExtractor !== nextProps.hasReliableKeyExtractor) {
+                rebuildLayoutStoreExact(ctx);
+                syncLayoutStoreState(ctx);
+            } else if (previous.estimatedItemSize !== estimatedItemSize) {
+                refreshGeometry = commitEstimateChange(ctx);
+            }
         } else if (isFirstLocal || !state.scrollLength || !state.layoutStoreRuntime) {
             syncLayoutStoreStructure(ctx);
         }
@@ -893,7 +894,7 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
             previous,
             memoizedLastItemKeys,
             refreshFixedSizes,
-            refreshSpans,
+            refreshGeometry,
             !usesBootstrapInitialScroll && !hasInitialScrollOffset,
         );
     });

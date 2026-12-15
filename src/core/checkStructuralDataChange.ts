@@ -32,7 +32,13 @@ export function checkStructuralDataChange(
         if (!equal) return true;
     }
     state.pendingDataComparison = undefined;
-    return false;
+    // Fixed seeks can also resolve sizes without creating keys.
+    const store = state.layoutStoreRuntime?.store;
+    return !!(
+        state.props.getFixedItemSize &&
+        store &&
+        !store.everyKnownIndex((i) => previousData[i] === dataProp[i] || idCache[i] !== undefined)
+    );
 }
 
 // Structural checks and mounted slots can both inspect the same item during one commit.

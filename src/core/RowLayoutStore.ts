@@ -134,6 +134,11 @@ export class RowLayoutStore implements MutableLayoutStore {
         return this.positiveMeasuredCount > 0 ? this.measuredSizeTotal / this.positiveMeasuredCount : undefined;
     }
 
+    everyKnownIndex(matches: (index: number) => boolean) {
+        for (const index of this.knownSizes.keys()) if (!matches(index)) return false;
+        return true;
+    }
+
     findFirstUnmeasuredIndex(fromIndex = 0): number | undefined {
         if (fromIndex < this.length && this.measuredCount < this.length) {
             let row = this.rowLayout.findFirstUnmeasuredIndex(this.getRowIndex(fromIndex));

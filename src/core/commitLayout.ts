@@ -51,7 +51,7 @@ export function commitLayout(
     previous: InternalState["props"],
     lastItemKeys: string[],
     refreshFixedSizes: boolean,
-    refreshSpans: boolean,
+    refreshGeometry: boolean,
     defaultStart: boolean,
 ) {
     const { state } = ctx;
@@ -125,13 +125,13 @@ export function commitLayout(
             checkResetContainers(ctx, nextProps.data, { didColumnsChange: columnsChanged, refreshFixedSizes });
         } else if (
             refreshFixedSizes ||
-            refreshSpans ||
+            refreshGeometry ||
             previous.alwaysRenderIndicesSet !== nextProps.alwaysRenderIndicesSet ||
             previous.anchoredEndSpace?.anchorIndex !== anchoredEndSpace?.anchorIndex ||
             previous.stickyHeaderIndicesSet !== nextProps.stickyHeaderIndicesSet
         ) {
             state.scrollForNextCalculateItemsInView = undefined;
-            const geometry = refreshFixedSizes || refreshSpans;
+            const geometry = refreshFixedSizes || refreshGeometry;
             state.triggerCalculateItemsInView?.({
                 doMVCP: geometry,
                 forceFullItemPositions: geometry,
@@ -152,7 +152,7 @@ export function commitLayout(
             previous.stylePaddingLeft !== nextProps.stylePaddingLeft ||
             previous.stylePaddingRight !== nextProps.stylePaddingRight ||
             refreshFixedSizes ||
-            refreshSpans)
+            refreshGeometry)
     )
         maybeUpdateAnchoredEndSpace(ctx);
     if (dataChanged) finishDataChange(state);

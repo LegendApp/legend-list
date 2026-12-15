@@ -280,6 +280,26 @@ export function reconcileLayoutStoreDataChange(ctx: StateContext) {
     const runtime = state.layoutStoreRuntime;
     if (!runtime) return false;
 
+    const { previousData, indexedData, idCache } = state;
+    const data = indexedData.array;
+    if (
+        state.props.getFixedItemSize &&
+        !state.didColumnsChange &&
+        previousData &&
+        data &&
+        previousData !== data &&
+        Object.keys(idCache).every((slot) => {
+            const i = Number(slot);
+            return (
+                i < data.length &&
+                previousData[i] === data[i] &&
+                (!state.dataChangeKeyExtractorChanged || indexedData.getKey(i) === idCache[i])
+            );
+        }) &&
+        runtime.store.everyKnownIndex((i) => previousData[i] === data[i])
+    )
+        return true;
+
     const didFlush = runtime.didFlushInitialEstimate;
     const previous = resetLayoutIdentities(state);
     const seed = getLayoutStoreSeed(ctx, previous);
@@ -330,6 +350,25 @@ export function syncActiveRowLayoutStoreSpans(ctx: StateContext) {
         runtime?.clearRowSpanCache();
     }
 
+    return false;
+}
+
+// A hint can change the unmeasured viewport until the list has learned its own estimate.
+export function commitEstimateChange(ctx: StateContext) {
+    const runtime = ctx.state.layoutStoreRuntime;
+    if (
+        runtime &&
+        (runtime.didFlushInitialEstimate ||
+            (runtime.store.getMeasuredCount() >= INITIAL_ESTIMATE_FLUSH_MIN_MEASUREMENTS &&
+                runtime.store.getPositiveMeasuredAverageSize()))
+    ) {
+        runtime.propEstimatedSize = getLayoutStorePropEstimatedSize(ctx);
+    } else if (ctx.state.scrollLength && peek$(ctx, "numContainers")) {
+        return true;
+    } else {
+        syncLayoutStoreStructure(ctx);
+        syncLayoutStoreState(ctx);
+    }
     return false;
 }
 
