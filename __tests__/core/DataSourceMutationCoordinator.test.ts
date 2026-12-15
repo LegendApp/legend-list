@@ -98,7 +98,6 @@ describe("DataSourceMutationCoordinator", () => {
             },
             {
                 containerItemKeys: new Map([["c", 1]]),
-                dataSourcePreviousLength: 5,
                 endBuffered: 4,
                 endNoBuffer: 4,
                 firstFullyOnScreenIndex: 2,

@@ -14,10 +14,6 @@ import TestRenderer, { act, type ReactTestRenderer } from "../helpers/testRender
 import { installFakeClock } from "../helpers/webScrollHarness";
 import { Empty, mountList } from "./LegendList.showImmediately.cases";
 
-// Run with LIST_STRICT_TRANSITIONS=1 to see the original assertion failures.
-const knownFailure =
-    process.env.LIST_STRICT_TRANSITIONS === "1" ? it : (it as typeof it & { failing: typeof it }).failing;
-
 it.each([true, false])(
     "emits one sticky callback after committed layout (measured before fill: %s)",
     async (measured) => {
@@ -56,8 +52,7 @@ it.each([true, false])(
 );
 
 for (const measured of [true, false]) {
-    const check = measured ? it : knownFailure;
-    check(`preserves bootstrap sticky callback suppression (measured before fill: ${measured})`, async () => {
+    it(`preserves bootstrap sticky callback suppression (measured before fill: ${measured})`, async () => {
         const sticky: number[] = [];
         const list = await mountList("ios", {
             data: [],
@@ -86,7 +81,7 @@ for (const measured of [true, false]) {
     });
 }
 
-knownFailure("does not replay prepared fill notifications when Suspense reveals the same list", async () => {
+it("does not replay prepared fill notifications when Suspense reveals the same list", async () => {
     const { LegendList } = await import("../../src/components/LegendList?show-immediately");
     const clock = installFakeClock();
     const ref = createRef<LegendListRef>();
@@ -150,7 +145,7 @@ knownFailure("does not replay prepared fill notifications when Suspense reveals 
 });
 
 for (const keyed of [true, false]) {
-    knownFailure(`keeps a retained estimated fill visible while rows measure (explicit keys: ${keyed})`, async () => {
+    it(`keeps a retained estimated fill visible while rows measure (explicit keys: ${keyed})`, async () => {
         const nextData = ["new-0", "new-1", "new-2", "new-3"];
         const effects: Array<{
             committedData: boolean;
@@ -202,7 +197,7 @@ for (const keyed of [true, false]) {
     });
 }
 
-knownFailure("recalculates a retained fill when its first row measures during commit", async () => {
+it("recalculates a retained fill when its first row measures during commit", async () => {
     function Row({ item }: { item: string }) {
         const ctx = useStateContext();
         useLayoutEffect(() => {
@@ -288,8 +283,7 @@ it("retains measured rows above a refilled index target with recycling", async (
 
 for (const showImmediately of [false, true]) {
     for (const mode of ["mount", "fill", "replace"] as const) {
-        const check = mode === "mount" ? it : knownFailure;
-        check(`uses uniform fixed sizes on ${mode} (showImmediately: ${showImmediately})`, async () => {
+        it(`uses uniform fixed sizes on ${mode} (showImmediately: ${showImmediately})`, async () => {
             const next = rows.map((key) => `new-${key}`);
             const list = await mountList("ios", {
                 data: mode === "mount" ? next : mode === "fill" ? [] : rows,
@@ -314,43 +308,39 @@ for (const showImmediately of [false, true]) {
     }
 
     for (const mutate of [true, false]) {
-        const check = mutate ? knownFailure : it;
-        check(
-            `replays the index after an empty version (in place: ${mutate}, showImmediately: ${showImmediately})`,
-            async () => {
-                installNativeScrollSurface();
-                const data = rows.slice();
-                const list = await mountList("ios", {
-                    data,
-                    dataVersion: 0,
-                    estimatedItemSize: 50,
-                    initialScrollIndex: 8,
-                    showImmediately,
-                });
-                try {
-                    list.mount();
-                    list.layout(150);
-                    settle(list);
-                    expect(list.offset()).toBe(400);
-                    list.emitScroll(400);
-                    if (mutate) data.length = 0;
-                    list.rerender({ data: mutate ? data : [], dataVersion: 1 });
-                    list.emitScroll(0);
-                    settle(list);
-                    if (mutate) data.push(...rows);
-                    list.rerender({ data: mutate ? data : rows.slice(), dataVersion: 2 });
-                    settle(list);
-                    expect(list.ref.current!.getState().scroll).toBe(400);
-                    expect(list.offset()).toBe(400);
-                } finally {
-                    list.unmount();
-                }
-            },
-        );
+        it(`replays the index after an empty version (in place: ${mutate}, showImmediately: ${showImmediately})`, async () => {
+            installNativeScrollSurface();
+            const data = rows.slice();
+            const list = await mountList("ios", {
+                data,
+                dataVersion: 0,
+                estimatedItemSize: 50,
+                initialScrollIndex: 8,
+                showImmediately,
+            });
+            try {
+                list.mount();
+                list.layout(150);
+                settle(list);
+                expect(list.offset()).toBe(400);
+                list.emitScroll(400);
+                if (mutate) data.length = 0;
+                list.rerender({ data: mutate ? data : [], dataVersion: 1 });
+                list.emitScroll(0);
+                settle(list);
+                if (mutate) data.push(...rows);
+                list.rerender({ data: mutate ? data : rows.slice(), dataVersion: 2 });
+                settle(list);
+                expect(list.ref.current!.getState().scroll).toBe(400);
+                expect(list.offset()).toBe(400);
+            } finally {
+                list.unmount();
+            }
+        });
     }
 }
 
-knownFailure("keeps estimated rows visible when another page arrives before measurement", async () => {
+it("keeps estimated rows visible when another page arrives before measurement", async () => {
     const list = await mountList("ios", {
         data: [],
         estimatedItemSize: 50,
@@ -371,6 +361,102 @@ knownFailure("keeps estimated rows visible when another page arrives before meas
         const second = list.nativeContentStyle()?.opacity;
         settle(list, () => list.measureRows(() => 50));
         expect([first, second, list.nativeContentStyle()?.opacity]).toEqual([1, 1, 1]);
+    } finally {
+        list.unmount();
+    }
+});
+
+it("bounds key lookups when refilling a large array after measuring a previous page", async () => {
+    let reads = 0;
+    const list = await mountList("ios", {
+        data: rows,
+        estimatedItemSize: 50,
+        getFixedItemSize: undefined,
+        keyExtractor: (item) => {
+            reads++;
+            return item;
+        },
+        maintainVisibleContentPosition: false,
+    });
+    try {
+        list.mount();
+        list.layout(150);
+        list.measureRows(() => 80);
+        list.rerender({ data: [] });
+        reads = 0;
+        list.rerender({ data: Array.from({ length: 100_000 }, (_, index) => String(index)) });
+        expect(list.ref.current!.getState().positionAtIndex(1)).toBe(80);
+        expect(reads).toBeLessThan(100);
+    } finally {
+        list.unmount();
+    }
+});
+
+it.each([true, false])("bounds key and fixed-size lookups on replacement (reused keys: %s)", async (reuseKeys) => {
+    let keys = 0;
+    let reads = 0;
+    const list = await mountList("ios", {
+        data: rows,
+        getFixedItemSize: (item) => {
+            reads++;
+            return item.startsWith("new-") ? 75 : 50;
+        },
+        keyExtractor: (item) => {
+            keys++;
+            return reuseKeys ? item.replace("new-", "") : item;
+        },
+    });
+    try {
+        list.mount();
+        list.layout(150);
+        settle(list);
+        keys = reads = 0;
+        list.rerender({
+            data: Array.from({ length: 10_000 }, (_, index) => `new-${index}`),
+            dataKey: "next",
+            extraData: reuseKeys ? "changed" : undefined,
+        });
+        settle(list);
+        const state = list.ref.current!.getState();
+        expect(state.positionAtIndex(1)).toBe(75);
+        expect(state.contentLength).toBe(750_000);
+        expect(keys).toBeLessThan(100);
+        expect(reads).toBeLessThan(100);
+    } finally {
+        list.unmount();
+    }
+});
+
+it("samples the new geometry when the first fill also changes columns", async () => {
+    const list = await mountList("ios", { data: [], getFixedItemSize: () => 50 });
+    try {
+        list.mount();
+        list.layout(150);
+        list.rerender({ data: rows, numColumns: 2 });
+        settle(list);
+        const state = list.ref.current!.getState();
+        expect(state.positionAtIndex(2)).toBe(50);
+        expect(state.contentLength).toBe(750);
+    } finally {
+        list.unmount();
+    }
+});
+
+it("uses incoming fixed sizes over a retained dynamic measurement with the same key", async () => {
+    const list = await mountList("ios", {
+        data: rows,
+        estimatedItemSize: 50,
+        getFixedItemSize: undefined,
+    });
+    try {
+        list.mount();
+        list.layout(150);
+        list.measureRows(() => 80);
+        list.rerender({ data: rows, dataKey: "other", getFixedItemSize: () => 75 });
+        settle(list);
+        const state = list.ref.current!.getState();
+        expect(state.positionAtIndex(1)).toBe(75);
+        expect(state.contentLength).toBe(2250);
     } finally {
         list.unmount();
     }

@@ -1,5 +1,5 @@
-import { calculateItemsInView, type PreparedRange } from "@/core/calculateItemsInView";
-import { invalidateFixedItemSizes } from "@/core/containerItemMetadata";
+import { calculateItemsInView } from "@/core/calculateItemsInView";
+import { clearItemSizeHistory } from "@/core/containerItemMetadata";
 import { doMaintainScrollAtEnd } from "@/core/doMaintainScrollAtEnd";
 import { clearLayoutStoreKnownSizes } from "@/core/layoutStoreLifecycle";
 import { shouldMaintainScrollAtEndOnDataChange } from "@/core/shouldMaintainScrollAtEndOnDataChange";
@@ -20,13 +20,8 @@ export function checkResetContainers(
     const { previousData } = state;
     const { maintainScrollAtEnd } = state.props;
 
-    if (didColumnsChange) {
-        state.sizes.clear();
-        state.sizesKnown.clear();
-        invalidateFixedItemSizes(state);
-        for (const key in state.averageSizes) {
-            delete state.averageSizes[key];
-        }
+    if (didColumnsChange && (!state.didDataChange || state.layoutDataChangeEpoch !== state.dataChangeEpoch)) {
+        clearItemSizeHistory(state);
         clearLayoutStoreKnownSizes(ctx);
         state.scrollForNextCalculateItemsInView = undefined;
     }

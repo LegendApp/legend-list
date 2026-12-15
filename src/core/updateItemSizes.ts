@@ -88,17 +88,10 @@ export function batchItemSizeUpdates(runUpdates: () => void) {
 interface ItemSizeUpdateResult {
     applyMVCPAdjustment?: () => void;
     didChange?: boolean;
+    didMeasure?: boolean;
     didMeasureUserScrollAnchorResetItem?: boolean;
     needsRecalculate?: boolean;
     shouldMaintainScrollAtEnd?: boolean;
-}
-
-function mergeItemSizeUpdateResult(result: ItemSizeUpdateResult, next: ItemSizeUpdateResult) {
-    result.applyMVCPAdjustment ??= next.applyMVCPAdjustment;
-    result.didChange ||= next.didChange;
-    result.didMeasureUserScrollAnchorResetItem ||= next.didMeasureUserScrollAnchorResetItem;
-    result.needsRecalculate ||= next.needsRecalculate;
-    result.shouldMaintainScrollAtEnd ||= next.shouldMaintainScrollAtEnd;
 }
 
 function flushItemSizeUpdates(ctx: StateContext, result: ItemSizeUpdateResult) {
@@ -202,22 +195,13 @@ export function updateItemSizesBatch(ctx: StateContext, measurements: ItemSizeMe
                     (measurement.generation === undefined ||
                         (state.containerItemGenerations[measurement.containerId] ?? 0) === measurement.generation));
             if (ownsMeasuredItem) {
-                let index = state.indexByKey.get(measurement.itemKey);
-                if (index === undefined && measurement.containerId === undefined) {
-                    index = findIndexForKey(state, measurement.itemKey);
-                    if (index !== undefined) {
-                        state.indexByKey.set(measurement.itemKey, index);
-                        state.idCache[index] = measurement.itemKey;
-                    }
-                }
-                const itemData = index === undefined ? undefined : getDataItem(state, index);
-                const metadata =
-                    measurement.containerId !== undefined && index !== undefined && itemData !== undefined
-                        ? resolveContainerItemMetadata(state, measurement.containerId, index, itemData)
-                        : undefined;
-                const nextResult = applyItemSize(ctx, measurement.itemKey, measurement.size, metadata);
-                mergeItemSizeUpdateResult(result, nextResult);
+                updateOneItemSize(ctx, measurement.itemKey, measurement.size, result, measurement.containerId);
             }
+        }
+        if (result.didMeasure && !state.didContainersLayout) {
+            const ready = checkAllSizesKnown(state, state.startBuffered, state.endBuffered);
+            result.needsRecalculate ||= ready;
+            result.shouldMaintainScrollAtEnd &&= ready;
         }
         // The batch anchor already covers changes to both measurements and the estimate.
         if (
@@ -246,67 +230,73 @@ export function updateItemSizesBatch(ctx: StateContext, measurements: ItemSizeMe
     flushItemSizeUpdates(ctx, result);
 }
 
-function applyItemSize(
+export function updateOneItemSize(
     ctx: StateContext,
     itemKey: string,
-    sizeObj: { width: number; height: number },
-    resolvedMeasurementItem?: ResolvedItemSize,
+    sizeObj: ItemSizeMeasurement["size"],
+    batch?: ItemSizeUpdateResult,
+    containerId?: number,
 ) {
     const state = ctx.state;
-    const wasPendingEndMeasurement = !!state.pendingEndMeasurements?.delete(itemKey);
-    const userScrollAnchorReset = state.userScrollAnchorReset;
-    const didMeasureUserScrollAnchorResetItem = !!userScrollAnchorReset?.keys.delete(itemKey);
-    const {
-        didContainersLayout,
-        sizesKnown,
-        props: { getFixedItemSize, getItemType, horizontal, onItemSizeChanged, maintainScrollAtEnd },
-    } = state;
-    if (!state.props.dataSource && !state.props.data) return { didMeasureUserScrollAnchorResetItem };
+    const { sizesKnown, props } = state;
+    if (!props.dataSource && !props.data) return 0;
 
-    const index = state.indexByKey.get(itemKey)!;
-    const itemData = index === undefined ? undefined : getDataItem(state, index);
-    // Unloaded placeholders still contribute measured geometry, but cannot be
-    // passed to callbacks whose contract requires a loaded item.
-    if (getFixedItemSize && itemData !== undefined) {
-        if (!resolvedMeasurementItem?.didResolveFixedItemSize) {
-            const type = resolvedMeasurementItem?.itemType ?? (getItemType ? (getItemType(itemData, index) ?? "") : "");
-            resolvedMeasurementItem = {
-                didResolveFixedItemSize: true,
-                fixedItemSize: getFixedItemSize(itemData, index, type),
-                itemType: type,
-            };
-        }
-        const size = resolvedMeasurementItem.fixedItemSize;
-        if (size !== undefined && size === sizesKnown.get(itemKey)) {
-            updateOtherAxisSizeIfNeeded(ctx, sizeObj, horizontal);
-            return { didMeasureUserScrollAnchorResetItem };
+    let index = state.indexByKey.get(itemKey);
+    if (index === undefined && batch && containerId === undefined) {
+        index = findIndexForKey(state, itemKey);
+        if (index !== undefined) {
+            state.indexByKey.set(itemKey, index);
+            state.idCache[index] = itemKey;
         }
     }
+    const itemData = index === undefined ? undefined : getDataItem(state, index);
+    let resolved: ResolvedItemSize | undefined;
+    if (itemData !== undefined && index !== undefined) {
+        if (containerId !== undefined) {
+            resolved = resolveContainerItemMetadata(state, containerId, index, itemData);
+        } else if (props.getFixedItemSize) {
+            const itemType = props.getItemType?.(itemData, index) ?? "";
+            resolved = {
+                didResolveFixedItemSize: true,
+                fixedItemSize: props.getFixedItemSize(itemData, index, itemType),
+                itemType,
+            };
+        }
+    }
+    if (!batch) return writeItemSize(ctx, itemKey, index, itemData, sizeObj, resolved, true);
 
-    // Need to calculate if haven't all laid out yet
-    let needsRecalculate = !didContainersLayout;
-
+    const wasPendingEndMeasurement = !!state.pendingEndMeasurements?.delete(itemKey);
+    if (state.userScrollAnchorReset?.keys.delete(itemKey)) batch.didMeasureUserScrollAnchorResetItem = true;
+    const { horizontal, maintainScrollAtEnd } = props;
+    if (resolved?.fixedItemSize !== undefined && resolved.fixedItemSize === sizesKnown.get(itemKey)) {
+        updateOtherAxisSizeIfNeeded(ctx, sizeObj, horizontal);
+        return 0;
+    }
     const prevSizeKnown = state.sizesKnown.get(itemKey);
     const didMeasurePendingEnd = prevSizeKnown === undefined && !!state.pendingMaintainScrollAtEnd;
 
     // Measurements must use the item-size path: generic adjustments suppress
     // native scroll events and can swallow the next offset in a scrollbar drag.
-    const applyMVCPAdjustment = state.props.maintainVisibleContentPosition.size
-        ? prepareMVCP(ctx, false, "item-size")
-        : undefined;
-    const diff = updateOneItemSize(ctx, itemKey, sizeObj, resolvedMeasurementItem, false);
+    if (!batch.didMeasure && state.props.maintainVisibleContentPosition.size) {
+        batch.applyMVCPAdjustment = prepareMVCP(ctx, false, "item-size");
+    }
+    const diff = writeItemSize(ctx, itemKey, index, itemData, sizeObj, resolved, false);
 
     const size = sizesKnown.get(itemKey);
     if (diff !== 0 && size !== undefined) {
         // Check if item is in view
         const { startBuffered, endBuffered } = state;
-        needsRecalculate ||= index >= startBuffered && index <= endBuffered;
-        needsRecalculate ||= state.containerItemKeys.has(itemKey);
+        batch.didChange = true;
+        if (state.didContainersLayout || state.props.showImmediately) {
+            batch.needsRecalculate ||=
+                (index !== undefined && index >= startBuffered && index <= endBuffered) ||
+                state.containerItemKeys.has(itemKey);
+        }
 
         // Call onItemSizeChanged callback
-        onItemSizeChanged?.({
-            index,
-            itemData: getDataItem(state, index),
+        props.onItemSizeChanged?.({
+            index: index!,
+            itemData,
             itemKey,
             previous: size - diff,
             size,
@@ -314,68 +304,36 @@ function applyItemSize(
     }
     updateOtherAxisSizeIfNeeded(ctx, sizeObj, horizontal);
 
-    if (didContainersLayout || checkAllSizesKnown(state, state.startBuffered, state.endBuffered)) {
-        const canMaintainScrollAtEnd =
-            ((diff !== 0 && prevSizeKnown !== size) || didMeasurePendingEnd) &&
-            (!!maintainScrollAtEnd?.onItemLayout || wasPendingEndMeasurement || !!state.pendingMaintainScrollAtEnd);
-        return {
-            applyMVCPAdjustment: diff !== 0 ? applyMVCPAdjustment : undefined,
-            didChange: diff !== 0,
-            didMeasureUserScrollAnchorResetItem,
-            needsRecalculate,
-            shouldMaintainScrollAtEnd: canMaintainScrollAtEnd,
-        };
-    }
-
-    return {
-        applyMVCPAdjustment: diff !== 0 ? applyMVCPAdjustment : undefined,
-        didChange: diff !== 0,
-        didMeasureUserScrollAnchorResetItem,
-    };
+    batch.didMeasure = true;
+    batch.shouldMaintainScrollAtEnd ||=
+        ((diff !== 0 && prevSizeKnown !== size) || didMeasurePendingEnd) &&
+        (!!maintainScrollAtEnd?.onItemLayout || wasPendingEndMeasurement || !!state.pendingMaintainScrollAtEnd);
+    return diff;
 }
 
-export function updateOneItemSize(
+function writeItemSize(
     ctx: StateContext,
     itemKey: string,
-    sizeObj: { width: number; height: number },
-    resolvedMeasurementItem?: ResolvedItemSize,
-    notifyTotalSize = true,
+    index: number | undefined,
+    itemData: any,
+    sizeObj: ItemSizeMeasurement["size"],
+    resolved: ResolvedItemSize | undefined,
+    notifyTotalSize: boolean,
 ) {
     const state = ctx.state;
     const {
-        indexByKey,
         sizesKnown,
         averageSizes,
-        props: { horizontal, getItemType, getFixedItemSize },
+        props: { horizontal, getItemType },
     } = state;
-    if (!state.props.dataSource && !state.props.data) return 0;
-
-    const index = indexByKey.get(itemKey);
     const layoutStore = getActiveLayoutStore(ctx);
-    if (layoutStore && !layoutStore.hasIndex(index)) {
-        return 0;
-    }
-
-    const itemIndex = index as number;
-    const itemData = getDataItem(state, itemIndex);
-    let itemType = resolvedMeasurementItem?.itemType;
-    let fixedItemSize = resolvedMeasurementItem?.fixedItemSize;
-    if (itemData !== undefined && getFixedItemSize && !resolvedMeasurementItem?.didResolveFixedItemSize) {
-        itemType = getItemType ? (getItemType(itemData, itemIndex) ?? "") : "";
-        fixedItemSize = getFixedItemSize(itemData, itemIndex, itemType);
-    }
-    const resolvedItemSize =
-        resolvedMeasurementItem?.didResolveFixedItemSize || itemType !== undefined || fixedItemSize !== undefined
-            ? {
-                  didResolveFixedItemSize: resolvedMeasurementItem?.didResolveFixedItemSize,
-                  fixedItemSize,
-                  itemType,
-              }
-            : undefined;
+    if (layoutStore && !layoutStore.hasIndex(index)) return 0;
+    const fixedItemSize = resolved?.fixedItemSize;
+    let itemType = resolved?.itemType;
     const prevSize =
         layoutStore && index !== undefined
             ? layoutStore.getSize(index)
-            : getItemSize(ctx, itemKey, itemIndex, itemData, notifyTotalSize, resolvedItemSize);
+            : getItemSize(ctx, itemKey, index!, itemData, notifyTotalSize, resolved);
     const rawSize = normalizeLayoutSize(horizontal ? sizeObj.width : sizeObj.height);
     if (fixedItemSize === undefined) {
         state.fixedItemSizeKeys?.delete(itemKey);
@@ -400,7 +358,7 @@ export function updateOneItemSize(
     // Don't update averages if size is 0, because it likely is rendering conditionally
     // and that shouldn't affect averages.
     if (fixedItemSize === undefined && size > 0) {
-        itemType ??= itemData !== undefined && getItemType ? (getItemType(itemData, itemIndex) ?? "") : "";
+        itemType ??= itemData !== undefined && getItemType ? (getItemType(itemData, index!) ?? "") : "";
         let averages = averageSizes[itemType];
         if (!averages) {
             averages = averageSizes[itemType] = { avg: 0, num: 0 };
