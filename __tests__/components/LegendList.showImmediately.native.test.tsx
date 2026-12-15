@@ -163,6 +163,7 @@ it("allows a larger buffer after a dataKey reset cancels prewarming at a small d
 
 it("reuses spare containers and grows the pool when shorter rows need more slots", async () => {
     const list = await mountList("ios", { ...searchResults("a"), drawDistance: 300, showImmediately: false });
+    const warn = spyOn(console, "warn");
     const prewarm = () => {
         list.tick(100);
         for (let frame = 0; frame < 3; frame++) list.tick();
@@ -184,7 +185,9 @@ it("reuses spare containers and grows the pool when shorter rows need more slots
         prewarm();
         expect(list.rows().length).toBeGreaterThan(pooled);
         expect(peek$(list.context(), "numContainersPooled")).toBeGreaterThanOrEqual(list.rows().length);
+        expect(warn).not.toHaveBeenCalledWith(expect.stringContaining("estimatedItemSize"), expect.anything());
     } finally {
+        warn.mockRestore();
         list.unmount();
     }
 });
