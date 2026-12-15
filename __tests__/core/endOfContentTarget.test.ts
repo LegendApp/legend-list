@@ -110,7 +110,6 @@ describe("end-of-content vs item-aligned offsets", () => {
                               passCount: 0,
                               scroll: 0,
                               seedContentOffset: 0,
-                              targetIndexSeed: 0,
                           }
                         : undefined,
                 },
@@ -246,7 +245,7 @@ describe("end-of-content vs item-aligned offsets", () => {
                 dataLength: ROWS,
                 didDataChange: true,
                 initialScrollAtEnd: false,
-                previousDataLength: ROWS,
+                replay: false,
                 stylePaddingEnd: 24,
             });
 
@@ -266,7 +265,7 @@ describe("end-of-content vs item-aligned offsets", () => {
                 dataLength: ROWS + 4,
                 didDataChange: true,
                 initialScrollAtEnd: false,
-                previousDataLength: ROWS,
+                replay: false,
                 stylePaddingEnd: 24,
             });
 

@@ -3,7 +3,6 @@ import "../setup";
 
 import { finishInitialScroll } from "../../src/core/finishInitialScroll";
 import { setInitialScrollTarget } from "../../src/core/initialScroll";
-import { initialScrollCompletion, initialScrollWatchdog } from "../../src/core/initialScrollSession";
 import { createMockContext } from "../__mocks__/createMockContext";
 import { createMockState } from "../__mocks__/createMockState";
 
@@ -45,14 +44,12 @@ describe("initialScrollSession", () => {
                 contentOffset: 120,
                 index: 0,
                 kind: "offset",
-                previousDataLength: 4,
                 viewOffset: 0,
             },
         });
 
         expect(state.initialScroll ?? state.initialScrollAnchor).toMatchObject({
             kind: "offset",
-            previousDataLength: 4,
         });
     });
 
@@ -64,12 +61,10 @@ describe("initialScrollSession", () => {
                     passCount: 3,
                     scroll: 250,
                     seedContentOffset: 0,
-                    targetIndexSeed: 5,
                 },
                 contentOffset: 250,
                 index: 5,
                 kind: "index",
-                previousDataLength: 8,
                 viewOffset: 12,
             },
         });
@@ -80,10 +75,8 @@ describe("initialScrollSession", () => {
                 passCount: 3,
                 scroll: 250,
                 seedContentOffset: 0,
-                targetIndexSeed: 5,
             },
             kind: "index",
-            previousDataLength: 8,
         });
     });
 
@@ -93,7 +86,6 @@ describe("initialScrollSession", () => {
             {
                 initialScroll: {
                     kind: "offset",
-                    previousDataLength: 0,
                 } as any,
             },
         );
@@ -117,7 +109,6 @@ describe("initialScrollSession", () => {
                     contentOffset: 220,
                     index: 0,
                     kind: "offset",
-                    previousDataLength: 0,
                     viewOffset: 0,
                 },
 
@@ -136,33 +127,20 @@ describe("initialScrollSession", () => {
         });
     });
 
-    it("preserves offset sessions when completion metadata is recorded", () => {
-        const state = createMockState({
-            initialScroll: {
-                contentOffset: 220,
-                index: 0,
-                kind: "offset",
-                previousDataLength: 3,
-                viewOffset: 0,
-            },
-        });
-
-        initialScrollWatchdog.set(state, {
-            targetOffset: 220,
-        });
-        initialScrollCompletion.markInitialScrollNativeDispatch(state);
-        initialScrollCompletion.markSilentInitialScrollRetry(state);
-
-        expect(state.initialScroll ?? state.initialScrollAnchor).toMatchObject({
-            completion: {
-                didDispatchNativeScroll: true,
-                didRetrySilentInitialScroll: true,
-                watchdog: {
-                    targetOffset: 220,
+    it("discards completed native work while retaining an empty list's offset for replay", () => {
+        const ctx = createMockContext(
+            {},
+            {
+                initialScroll: {
+                    completion: { nativeDispatch: "retried", pendingOffset: 220 },
+                    contentOffset: 220,
+                    kind: "offset",
                 },
+                props: { data: [] },
             },
-            kind: "offset",
-            previousDataLength: 3,
-        });
+        );
+        finishInitialScroll(ctx, { preserveTarget: true });
+        expect(ctx.state.initialScroll).toMatchObject({ contentOffset: 220, kind: "offset" });
+        expect(ctx.state.initialScroll?.completion).toBeUndefined();
     });
 });

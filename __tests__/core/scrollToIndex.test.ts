@@ -695,9 +695,7 @@ describe("scrollToIndex", () => {
                 });
 
                 expect(mockState.hasScrolled).toBe(false);
-                expect(mockState.initialScroll?.completion?.watchdog).toEqual({
-                    targetOffset: 300,
-                });
+                expect(mockState.initialScroll?.completion?.pendingOffset).toBe(300);
             } finally {
                 Platform.OS = previousPlatform;
             }

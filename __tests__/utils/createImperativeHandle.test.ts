@@ -284,7 +284,6 @@ describe("createImperativeHandle.scrollToEnd", () => {
                 initialScroll: {
                     index: 2,
                     kind: "index",
-                    previousDataLength: 3,
                     viewPosition: 1,
                 },
 
@@ -627,7 +626,6 @@ describe("createImperativeHandle.scrollToEnd", () => {
                     },
                     index: 2,
                     kind: "index",
-                    previousDataLength: 3,
                     viewPosition: 1,
                 },
 

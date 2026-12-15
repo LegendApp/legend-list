@@ -596,7 +596,6 @@ describe("calculateItemsInView", () => {
                         passCount: 0,
                         scroll: 9500,
                         seedContentOffset: 9500,
-                        targetIndexSeed: 97,
                     },
                     index: 97,
                     kind: "index",
@@ -940,10 +939,8 @@ describe("calculateItemsInView", () => {
                     mountFrameCount: 0,
                     passCount: 0,
                     scroll: 250,
-                    targetIndexSeed: 5,
                 },
                 kind: "index",
-                previousDataLength: 0,
             } as any;
 
             for (let i = 0; i < 10; i++) {
@@ -2557,10 +2554,8 @@ describe("calculateItemsInView", () => {
                     mountFrameCount: 0,
                     passCount: 0,
                     scroll: 250,
-                    targetIndexSeed: 5,
                 },
                 kind: "index",
-                previousDataLength: 0,
             } as any;
 
             for (let i = 0; i < 10; i++) {
@@ -2596,10 +2591,8 @@ describe("calculateItemsInView", () => {
                     mountFrameCount: 0,
                     passCount: 0,
                     scroll: 250,
-                    targetIndexSeed: 5,
                 },
                 kind: "index",
-                previousDataLength: 0,
             } as any;
             mockState.viewabilityConfigCallbackPairs = [{ onViewableItemsChanged: () => {}, viewabilityConfig: {} }];
 

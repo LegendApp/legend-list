@@ -4,7 +4,6 @@ import { checkFinishedScroll, getCurrentTargetOffset } from "@/core/checkFinishe
 import { clampScrollOffset } from "@/core/clampScrollOffset";
 import { armAppScrollRearm } from "@/core/finishMaintainScrollAtEnd";
 import { clearFinishedBootstrapInitialScrollTargetIfMovedAway } from "@/core/initialScrollAnchor";
-import { initialScrollWatchdog } from "@/core/initialScrollSession";
 import { scrollTo } from "@/core/scrollTo";
 import { maybeUpdateAnchoredEndSpace } from "@/core/updateAnchoredEndSpace";
 import { areInsetsEqual } from "@/core/updateContentMetrics";
@@ -18,18 +17,10 @@ import { hasActiveInitialScroll } from "@/utils/hasActiveInitialScroll";
 import { toLogicalHorizontalOffset } from "@/utils/rtl";
 
 function trackInitialScrollNativeProgress(state: StateContext["state"], newScroll: number) {
-    const initialNativeScrollWatchdog = initialScrollWatchdog.get(state);
-    const didInitialScrollReachTarget =
-        !!initialNativeScrollWatchdog && initialScrollWatchdog.didReachTarget(newScroll, initialNativeScrollWatchdog);
-
-    if (didInitialScrollReachTarget) {
-        initialScrollWatchdog.clear(state);
-        return;
-    }
-
-    if (initialNativeScrollWatchdog) {
-        state.hasScrolled = false;
-    }
+    const completion = state.initialScroll?.completion;
+    if (completion?.pendingOffset === undefined) return;
+    if (Math.abs(newScroll - completion.pendingOffset) <= 1) completion.pendingOffset = undefined;
+    else state.hasScrolled = false;
 }
 
 function shouldDeferPublicOnScroll(state: StateContext["state"]) {

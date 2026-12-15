@@ -107,13 +107,12 @@ export interface ScrollTarget {
     viewPositionFallback?: "start" | "end";
 }
 
-type BootstrapInitialScrollSession = {
+export type BootstrapInitialScrollSession = {
     mountFrameCount: number;
     passCount: number;
     needsReevaluation?: boolean;
     scroll: number;
     seedContentOffset: number;
-    targetIndexSeed?: number;
     visibleIndices?: readonly number[];
 };
 
@@ -146,19 +145,13 @@ export type InternalScrollTarget = ScrollTarget & {
     waitForInitialScrollCompletionFrame?: boolean;
 };
 
-type InitialScrollSessionCompletion = {
-    didDispatchNativeScroll?: boolean;
-    didRetrySilentInitialScroll?: boolean;
-    watchdog?: {
-        targetOffset: number;
-    };
-};
-
 interface InternalInitialScrollTarget extends ScrollIndexWithOffsetAndContentOffset {
     kind?: "index" | "end" | "offset";
     bootstrap?: BootstrapInitialScrollSession;
-    completion?: InitialScrollSessionCompletion;
-    previousDataLength?: number;
+    completion?: {
+        pendingOffset?: number;
+        nativeDispatch?: "sent" | "retried";
+    };
     preserveForBottomPadding?: boolean;
     preserveForFooterLayout?: boolean;
 }

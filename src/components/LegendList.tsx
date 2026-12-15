@@ -370,60 +370,42 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         !hasInitialScrollOffset &&
         isHorizontalRTLProps({ horizontal, rtl });
     const initialInsetTop = Platform.OS === "ios" && !horizontal ? Math.max(0, contentInset?.top ?? 0) : 0;
-    const initialScrollUsesOffsetOnly =
-        !initialScrollAtEnd &&
-        !hasInitialScrollIndex &&
-        (hasInitialScrollOffset || shouldInitializeHorizontalRTL || initialInsetTop > 0);
     const usesBootstrapInitialScroll = initialScrollAtEnd || hasInitialScrollIndex;
-    const shouldBottomAlignNumericInitialScrollIndex =
-        typeof initialScrollIndexProp === "number" &&
-        !hasInitialScrollOffset &&
-        dataLength > 1 &&
-        initialScrollIndexProp >= dataLength - 1;
-    const initialScrollProp: InternalState["initialScroll"] = initialScrollAtEnd
-        ? {
-              index: Math.max(0, dataLength - 1),
-              kind: "end",
-              preserveForBottomPadding: true,
-              viewOffset: getEndAlignedViewOffset(stylePaddingEndState),
-              viewPosition: 1,
-          }
-        : hasInitialScrollIndex
-          ? typeof initialScrollIndexProp === "object"
-              ? {
-                    index: initialScrollIndexProp.index ?? 0,
-                    preserveForBottomPadding:
-                        initialScrollIndexProp.viewOffset === undefined &&
-                        initialScrollIndexProp.viewPosition === 1 &&
-                        initialScrollIndexProp.viewPositionFallback === undefined
-                            ? true
-                            : undefined,
-                    viewOffset:
-                        initialScrollIndexProp.viewOffset ??
-                        (initialScrollIndexProp.viewPosition === 1 &&
-                        initialScrollIndexProp.viewPositionFallback === undefined
-                            ? getEndAlignedViewOffset(stylePaddingEndState)
-                            : 0),
-                    viewPosition: initialScrollIndexProp.viewPosition ?? 0,
-                    viewPositionFallback: initialScrollIndexProp.viewPositionFallback,
-                }
-              : {
-                    index: initialScrollIndexProp ?? 0,
-                    preserveForBottomPadding: shouldBottomAlignNumericInitialScrollIndex ? true : undefined,
-                    viewOffset:
-                        initialScrollOffsetProp ??
-                        (shouldBottomAlignNumericInitialScrollIndex
-                            ? getEndAlignedViewOffset(stylePaddingEndState)
-                            : 0),
-                    viewPosition: shouldBottomAlignNumericInitialScrollIndex ? 1 : undefined,
-                }
-          : initialScrollUsesOffsetOnly
-            ? {
-                  contentOffset: initialScrollOffsetProp ?? -initialInsetTop,
-                  index: 0,
-                  viewOffset: 0,
-              }
-            : undefined;
+    let initialScrollProp: InternalState["initialScroll"];
+    if (initialScrollAtEnd) {
+        initialScrollProp = {
+            index: Math.max(0, dataLength - 1),
+            kind: "end",
+            preserveForBottomPadding: true,
+            viewOffset: getEndAlignedViewOffset(stylePaddingEndState),
+            viewPosition: 1,
+        };
+    } else if (hasInitialScrollIndex) {
+        const numeric = typeof initialScrollIndexProp === "number";
+        const viewPosition = numeric
+            ? !hasInitialScrollOffset && dataLength > 1 && initialScrollIndexProp >= dataLength - 1
+                ? 1
+                : undefined
+            : (initialScrollIndexProp.viewPosition ?? 0);
+        const viewPositionFallback = numeric ? undefined : initialScrollIndexProp.viewPositionFallback;
+        const viewOffset = numeric ? initialScrollOffsetProp : initialScrollIndexProp.viewOffset;
+        const alignEnd = viewPosition === 1 && viewPositionFallback === undefined;
+        initialScrollProp = {
+            index: numeric ? initialScrollIndexProp : (initialScrollIndexProp.index ?? 0),
+            kind: "index",
+            preserveForBottomPadding: alignEnd && viewOffset === undefined ? true : undefined,
+            viewOffset: viewOffset ?? (alignEnd ? getEndAlignedViewOffset(stylePaddingEndState) : 0),
+            viewPosition,
+            viewPositionFallback,
+        };
+    } else if (hasInitialScrollOffset || shouldInitializeHorizontalRTL || initialInsetTop > 0) {
+        initialScrollProp = {
+            contentOffset: initialScrollOffsetProp ?? -initialInsetTop,
+            index: 0,
+            kind: "offset",
+            viewOffset: 0,
+        };
+    }
 
     const [, scheduleImperativeScrollCommit] = React.useReducer((value: number) => value + 1, 0);
     const [, scheduleDataSourceCommit] = React.useReducer((value: number) => value + 1, 0);
@@ -512,13 +494,7 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
                 idsInView: [],
                 indexByKey: new Map(),
                 indexedData,
-                initialScroll: initialScrollProp
-                    ? {
-                          ...initialScrollProp,
-                          kind: initialScrollAtEnd ? "end" : initialScrollUsesOffsetOnly ? "offset" : "index",
-                          previousDataLength: dataLength,
-                      }
-                    : undefined,
+                initialScroll: initialScrollProp,
                 isEndReached: null,
                 isFirst: true,
                 isStartReached: null,
@@ -868,10 +844,7 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         }
 
         const resolvedOffset = initialScroll.contentOffset ?? resolveInitialScrollOffset(ctx, initialScroll);
-        return usesBootstrapInitialScroll &&
-            !!state.initialScroll &&
-            state.initialScroll.kind !== "offset" &&
-            Platform.OS === "web"
+        return usesBootstrapInitialScroll && initialScroll.kind !== "offset" && Platform.OS === "web"
             ? undefined
             : resolvedOffset;
     }, [usesBootstrapInitialScroll]);
@@ -895,11 +868,8 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
     useLayoutEffect(() => {
         initializeInitialScrollOnMount(ctx, {
             alwaysDispatchInitialScroll: shouldInitializeHorizontalRTL,
-            dataLength,
             hasFooterComponent: !!ListFooterComponent,
             initialContentOffset,
-            initialScrollAtEnd,
-            useBootstrapInitialScroll: usesBootstrapInitialScroll,
         });
     }, []);
 
@@ -946,11 +916,6 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
             didStartFreshData,
             initialScrollAtEnd,
             latestInitialScroll: initialScrollProp,
-            latestInitialScrollSessionKind: initialScrollAtEnd
-                ? "end"
-                : initialScrollUsesOffsetOnly
-                  ? "offset"
-                  : "index",
             stylePaddingEnd: stylePaddingEndState,
             useBootstrapInitialScroll: usesBootstrapInitialScroll,
         });

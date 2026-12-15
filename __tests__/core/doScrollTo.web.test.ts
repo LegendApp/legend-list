@@ -77,7 +77,7 @@ describe("doScrollTo (web)", () => {
                 {
                     didContainersLayout: true,
                     horizontalRTLScrollType: rtlMode,
-                    initialScroll: { index: 75, kind: "index", previousDataLength: 151, viewPosition: 0 },
+                    initialScroll: { index: 75, kind: "index", viewPosition: 0 },
                     positions: Array.from({ length: 151 }, (_, index) => index * 100),
                     props: {
                         data: Array.from({ length: 151 }, (_, index) => index),
@@ -155,7 +155,7 @@ describe("doScrollTo (web)", () => {
             { totalSize: 1000 },
             {
                 didContainersLayout: true,
-                initialScroll: { ...target, kind: "index", previousDataLength: 10 },
+                initialScroll: { ...target, kind: "index" },
                 positions: Array.from({ length: 10 }, (_, index) => index * 100),
                 props: { data: Array.from({ length: 10 }, (_, index) => index), getFixedItemSize: () => 100 },
                 scrollLength: 300,

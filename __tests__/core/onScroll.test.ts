@@ -191,7 +191,7 @@ describe("onScroll", () => {
                 index: 2,
                 viewOffset: 0,
             } as any;
-            mockState.initialScroll = { ...mockState.initialScroll, kind: "index", previousDataLength: 0 } as any;
+            mockState.initialScroll = { ...mockState.initialScroll, kind: "index" } as any;
 
             try {
                 onScroll(mockCtx, mockScrollEvent);
@@ -218,7 +218,7 @@ describe("onScroll", () => {
                 preserveForFooterLayout: true,
                 viewOffset: 0,
             } as any;
-            mockState.initialScroll = { ...mockState.initialScroll, kind: "index", previousDataLength: 1 } as any;
+            mockState.initialScroll = { ...mockState.initialScroll, kind: "index" } as any;
 
             try {
                 onScroll(mockCtx, mockScrollEvent);
@@ -241,12 +241,9 @@ describe("onScroll", () => {
             mockState.initialScroll = {
                 ...mockState.initialScroll,
                 completion: {
-                    watchdog: {
-                        targetOffset: 220,
-                    },
+                    pendingOffset: 220,
                 },
                 kind: "index",
-                previousDataLength: 0,
             };
             setScrollingTo({ animated: false, index: 5, isInitialScroll: true, offset: 220 });
             mockState.scroll = 220;
@@ -254,9 +251,7 @@ describe("onScroll", () => {
 
             onScroll(mockCtx, mockScrollEvent);
 
-            expect(mockState.initialScroll?.completion?.watchdog).toEqual({
-                targetOffset: 220,
-            });
+            expect(mockState.initialScroll?.completion?.pendingOffset).toBe(220);
             expect(mockState.hasScrolled).toBe(false);
         });
 
@@ -264,12 +259,9 @@ describe("onScroll", () => {
             mockState.initialScroll = {
                 ...mockState.initialScroll,
                 completion: {
-                    watchdog: {
-                        targetOffset: 220,
-                    },
+                    pendingOffset: 220,
                 },
                 kind: "index",
-                previousDataLength: 0,
             };
             setScrollingTo({ animated: false, index: 5, isInitialScroll: true, offset: 220 });
             mockState.scroll = 220;
@@ -277,9 +269,7 @@ describe("onScroll", () => {
 
             onScroll(mockCtx, mockScrollEvent);
 
-            expect(mockState.initialScroll?.completion?.watchdog).toEqual({
-                targetOffset: 220,
-            });
+            expect(mockState.initialScroll?.completion?.pendingOffset).toBe(220);
             expect(mockState.hasScrolled).toBe(false);
         });
 
@@ -311,12 +301,9 @@ describe("onScroll", () => {
             mockState.initialScroll = {
                 ...mockState.initialScroll,
                 completion: {
-                    watchdog: {
-                        targetOffset: 220,
-                    },
+                    pendingOffset: 220,
                 },
                 kind: "index",
-                previousDataLength: 0,
             };
             setScrollingTo({ animated: false, index: 5, isInitialScroll: true, offset: 220 });
             mockState.scroll = 0;
@@ -324,7 +311,7 @@ describe("onScroll", () => {
 
             onScroll(mockCtx, mockScrollEvent);
 
-            expect(mockState.initialScroll?.completion?.watchdog).toBeUndefined();
+            expect(mockState.initialScroll?.completion?.pendingOffset).toBeUndefined();
             expect(mockState.hasScrolled).toBe(true);
         });
     });

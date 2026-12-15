@@ -8,7 +8,6 @@ import {
     scheduleAndroidScroll,
 } from "@/core/doScrollParams";
 import { getCurrentTargetOffset } from "@/core/getCurrentTargetOffset";
-import { initialScrollCompletion } from "@/core/initialScrollSession";
 import { notifyStickyHeaderChange } from "@/core/stickyHeaders";
 import { peek$, type StateContext, set$ } from "@/state/state";
 import type { InternalScrollTarget } from "@/types.internal";
@@ -271,8 +270,9 @@ export function doScrollTo(ctx: StateContext, params: DoScrollToParams) {
     }
     if (source) source.awaitingCommit = false;
     scroller.scrollTo({ animated: isAnimated, ...point });
-    if (isInitialScroll) {
-        initialScrollCompletion.markInitialScrollNativeDispatch(state);
+    if (isInitialScroll && state.initialScroll) {
+        state.initialScroll.completion ??= {};
+        state.initialScroll.completion.nativeDispatch ??= "sent";
     }
 
     if (isAnimated && Math.abs(state.scroll - offset) <= 1) {

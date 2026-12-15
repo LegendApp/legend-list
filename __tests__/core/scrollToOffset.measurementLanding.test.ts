@@ -36,7 +36,7 @@ for (const platform of ["ios", "android", "web"] as const) {
                 h.state.didFinishInitialScroll = !initial;
                 h.browser.moveTo(3000);
                 if (initial) {
-                    h.state.initialScroll = { contentOffset: offset, kind: "offset", previousDataLength: 100 };
+                    h.state.initialScroll = { contentOffset: offset, kind: "offset" };
                 }
                 scrollTo(h.ctx, { animated: true, forceScroll: true, isInitialScroll: initial, offset });
                 // A previous selected slot shrinks while the absolute request is still moving.

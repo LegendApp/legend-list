@@ -592,7 +592,6 @@ describe("keyed navigation through layout changes", () => {
                 didStartFreshData: true,
                 initialScrollAtEnd: false,
                 latestInitialScroll: undefined,
-                latestInitialScrollSessionKind: "index",
                 stylePaddingEnd: 0,
                 useBootstrapInitialScroll: false,
             });
@@ -675,7 +674,7 @@ describe("end maintenance request ownership", () => {
             ctx.state.didFinishInitialScroll = false;
             ctx.values.set("readyToRender", false);
             ctx.values.set("isFollowingEnd", false);
-            ctx.state.initialScroll = { ...ctx.state.initialScrollAnchor, kind: "index", previousDataLength: 3 };
+            ctx.state.initialScroll = { ...ctx.state.initialScrollAnchor, kind: "index" };
 
             try {
                 dispatchInitialScroll(ctx, {
@@ -705,8 +704,7 @@ describe("end maintenance request ownership", () => {
                         didDataChange: true,
                         didStartFreshData: true,
                         initialScrollAtEnd: false,
-                        latestInitialScroll: { contentOffset: 0, index: 0 },
-                        latestInitialScrollSessionKind: "offset",
+                        latestInitialScroll: { contentOffset: 0, index: 0, kind: "offset" },
                         stylePaddingEnd: 0,
                         useBootstrapInitialScroll: false,
                     });
@@ -754,7 +752,6 @@ describe("end maintenance request ownership", () => {
                 ...ctx.state.initialScroll,
                 completion: {},
                 kind: "index",
-                previousDataLength: 3,
             };
             ctx.values.set("isFollowingEnd", false);
             try {
@@ -777,7 +774,6 @@ describe("end maintenance request ownership", () => {
             ...ctx.state.initialScroll,
             bootstrap: { mountFrameCount: 0, passCount: 0, scroll: 200, seedContentOffset: 200 },
             kind: "index",
-            previousDataLength: 3,
         };
         try {
             updateItemSizes(ctx, { itemKey: "tail", size: { height: 122, width: 200 } });

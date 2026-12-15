@@ -14,7 +14,6 @@ import {
 import { getCurrentTargetOffset, getMaintainedWebEndOffset } from "@/core/getCurrentTargetOffset";
 import { getItemSpaceOffset } from "@/core/getStartOffsetAdjustment";
 import { getDataLength } from "@/core/IndexedData";
-import { initialScrollCompletion, initialScrollWatchdog } from "@/core/initialScrollSession";
 import { getActiveLayoutStore, syncLayoutStoreState } from "@/core/layoutStoreLifecycle";
 import { cancelNativeScrollToStart } from "@/core/nativeScrollToStart";
 import { prepareEndScroll } from "@/core/scrollWindow";
@@ -25,38 +24,6 @@ import { getDistanceFromStart } from "@/utils/edgeReachedGate";
 import { getItemSizeAtIndex } from "@/utils/getItemSize";
 
 type InternalScrollTarget = NonNullable<StateContext["state"]["scrollingTo"]>;
-
-function syncInitialScrollNativeWatchdog(
-    state: StateContext["state"],
-    options: {
-        isInitialScroll: boolean | undefined;
-        requestedOffset: number;
-        targetOffset: number;
-    },
-) {
-    const { isInitialScroll, requestedOffset, targetOffset } = options;
-    const existingWatchdog = initialScrollWatchdog.get(state);
-    const shouldWatchInitialNativeScroll =
-        !state.didFinishInitialScroll &&
-        (isInitialScroll || !!existingWatchdog) &&
-        initialScrollWatchdog.hasNonZeroTargetOffset(targetOffset);
-    const shouldClearInitialNativeScrollWatchdog =
-        !state.didFinishInitialScroll &&
-        !!existingWatchdog &&
-        initialScrollWatchdog.isAtZeroTargetOffset(requestedOffset);
-
-    if (shouldWatchInitialNativeScroll) {
-        state.hasScrolled = false;
-        initialScrollWatchdog.set(state, {
-            targetOffset,
-        });
-        return;
-    }
-
-    if (shouldClearInitialNativeScrollWatchdog) {
-        initialScrollWatchdog.clear(state);
-    }
-}
 
 export function findVisibleItemIndex(ctx: StateContext, viewportStart: number, viewportEnd: number) {
     const store = getActiveLayoutStore(ctx);
@@ -138,9 +105,8 @@ export function scrollTo(
         target?.index !== undefined && target.landingRetries === undefined && !!state.props.getFixedItemSize;
     if (target) {
         state.pendingStartEdgeSeek = undefined;
-        if (isInitialScroll) {
-            initialScrollCompletion.resetFlags(state);
-        }
+        if (isInitialScroll && state.initialScroll?.completion)
+            state.initialScroll.completion.nativeDispatch = undefined;
         if (IsNative) target.sourceViewport = state.scrollingTo?.sourceViewport;
         state.scrollingTo = target;
         if (!isInitialScroll) {
@@ -174,7 +140,18 @@ export function scrollTo(
         }
 
         // A non-zero initial target completes only after observing that target or exhausting native retries.
-        syncInitialScrollNativeWatchdog(state, { isInitialScroll, requestedOffset: offset, targetOffset });
+        const initial = state.initialScroll;
+        if (!state.didFinishInitialScroll && (isInitialScroll || initial?.completion?.pendingOffset !== undefined)) {
+            if (targetOffset > 1) {
+                state.hasScrolled = false;
+                if (initial) {
+                    initial.completion ??= {};
+                    initial.completion.pendingOffset = targetOffset;
+                }
+            } else if (offset <= 1 && initial?.completion) {
+                initial.completion.pendingOffset = undefined;
+            }
+        }
 
         if (!isInitialScroll && target && Math.abs(state.scroll - targetOffset) > 1) {
             if (animated) {

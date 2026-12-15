@@ -177,12 +177,9 @@ describe("checkFinishedScrollFallback", () => {
                 hasScrolled: false,
                 initialScroll: {
                     completion: {
-                        watchdog: {
-                            targetOffset: 220,
-                        },
+                        pendingOffset: 220,
                     },
                     kind: "offset",
-                    previousDataLength: 0,
                 },
                 scrollingTo: {
                     animated: false,
@@ -212,12 +209,9 @@ describe("checkFinishedScrollFallback", () => {
                 hasScrolled: false,
                 initialScroll: {
                     completion: {
-                        watchdog: {
-                            targetOffset: 220,
-                        },
+                        pendingOffset: 220,
                     },
                     kind: "offset",
-                    previousDataLength: 0,
                 },
                 scrollingTo: {
                     animated: false,
@@ -786,12 +780,9 @@ describe("checkFinishedScrollFallback", () => {
                 hasScrolled: false,
                 initialScroll: {
                     completion: {
-                        watchdog: {
-                            targetOffset: 220,
-                        },
+                        pendingOffset: 220,
                     },
                     kind: "offset",
-                    previousDataLength: 0,
                 } as any,
                 refScroller: {
                     current: {
@@ -831,13 +822,10 @@ describe("checkFinishedScrollFallback", () => {
                 hasScrolled: false,
                 initialScroll: {
                     completion: {
-                        didDispatchNativeScroll: true,
-                        watchdog: {
-                            targetOffset: 220,
-                        },
+                        nativeDispatch: "sent",
+                        pendingOffset: 220,
                     },
                     kind: "offset",
-                    previousDataLength: 0,
                 } as any,
                 refScroller: {
                     current: {
@@ -865,11 +853,8 @@ describe("checkFinishedScrollFallback", () => {
             { animated: false, x: 0, y: 220 },
         ]);
         expect(ctx.state.initialScroll?.completion).toMatchObject({
-            didDispatchNativeScroll: true,
-            didRetrySilentInitialScroll: true,
-            watchdog: {
-                targetOffset: 220,
-            },
+            nativeDispatch: "retried",
+            pendingOffset: 220,
         });
         expect(ctx.state.scrollingTo).toBeDefined();
 
@@ -897,13 +882,10 @@ describe("checkFinishedScrollFallback", () => {
                 hasScrolled: false,
                 initialScroll: {
                     completion: {
-                        didDispatchNativeScroll: true,
-                        watchdog: {
-                            targetOffset: 220,
-                        },
+                        nativeDispatch: "sent",
+                        pendingOffset: 220,
                     },
                     kind: "offset",
-                    previousDataLength: 0,
                 } as any,
                 refScroller: {
                     current: {
@@ -964,13 +946,10 @@ describe("checkFinishedScrollFallback", () => {
                 hasScrolled: false,
                 initialScroll: {
                     completion: {
-                        didDispatchNativeScroll: true,
-                        watchdog: {
-                            targetOffset: 220,
-                        },
+                        nativeDispatch: "sent",
+                        pendingOffset: 220,
                     },
                     kind: "index",
-                    previousDataLength: 0,
                 } as any,
                 positions: Object.assign([], { 99: 220 }),
                 props: { data: Array.from({ length: 100 }, (_, id) => ({ id })) } as any,
@@ -1024,9 +1003,8 @@ describe("checkFinishedScrollFallback", () => {
                 didContainersLayout: true,
                 hasScrolled: true,
                 initialScroll: {
-                    completion: { watchdog: { startScroll: 0, targetOffset: 1578 } },
+                    completion: { pendingOffset: 1578 },
                     kind: "index",
-                    previousDataLength: 0,
                 } as any,
                 positions: Object.assign([], { 37: 1618 }),
                 props: { data: Array.from({ length: 100 }, (_, id) => ({ id })) } as any,
@@ -1057,7 +1035,7 @@ describe("checkFinishedScrollFallback", () => {
         expect(scrollToCalls).toEqual([{ animated: false, x: 0, y: 1542 }]);
         // The retry already lands on the adjusted target, so the queued adjustment must not shift it again
         expect(ctx.state.initialMountAdjusts).toBeUndefined();
-        expect(ctx.state.initialScroll?.completion?.watchdog?.targetOffset).toBe(1542);
+        expect(ctx.state.initialScroll?.completion?.pendingOffset).toBe(1542);
         expect(ctx.state.scrollingTo).toBeDefined();
     });
 
@@ -1071,13 +1049,10 @@ describe("checkFinishedScrollFallback", () => {
                 hasScrolled: false,
                 initialScroll: {
                     completion: {
-                        didDispatchNativeScroll: true,
-                        watchdog: {
-                            targetOffset: 39715,
-                        },
+                        nativeDispatch: "sent",
+                        pendingOffset: 39715,
                     },
                     kind: "index",
-                    previousDataLength: 100,
                 } as any,
                 refScroller: {
                     current: {
@@ -1119,10 +1094,9 @@ describe("checkFinishedScrollFallback", () => {
                 hasScrolled: true,
                 initialScroll: {
                     completion: {
-                        didDispatchNativeScroll: true,
+                        nativeDispatch: "sent",
                     },
                     kind: "index",
-                    previousDataLength: 2,
                 } as any,
                 refScroller: {
                     current: {
@@ -1161,12 +1135,9 @@ describe("checkFinishedScrollFallback", () => {
                 hasScrolled: false,
                 initialScroll: {
                     completion: {
-                        watchdog: {
-                            targetOffset: 36,
-                        },
+                        pendingOffset: 36,
                     },
                     kind: "offset",
-                    previousDataLength: 0,
                 } as any,
                 props: {
                     data: [{ id: "item-1" }],
@@ -1207,12 +1178,9 @@ describe("checkFinishedScrollFallback", () => {
                 hasScrolled: false,
                 initialScroll: {
                     completion: {
-                        watchdog: {
-                            targetOffset: 220,
-                        },
+                        pendingOffset: 220,
                     },
                     kind: "offset",
-                    previousDataLength: 0,
                 } as any,
                 refScroller: {
                     current: {
@@ -1249,12 +1217,9 @@ describe("checkFinishedScrollFallback", () => {
                 hasScrolled: false,
                 initialScroll: {
                     completion: {
-                        watchdog: {
-                            targetOffset: 36,
-                        },
+                        pendingOffset: 36,
                     },
                     kind: "offset",
-                    previousDataLength: 0,
                 } as any,
                 props: {
                     data: [],
