@@ -4,7 +4,7 @@ import * as React from "react";
 import { POSITION_OUT_OF_VIEW } from "@/constants";
 import type { LayoutRectangle } from "@/platform/platform-types";
 import * as slotSignal from "@/state/slotSignals";
-import { useArr$ } from "@/state/state";
+import { useArr$, useSelector$ } from "@/state/state";
 import type { StickyHeaderConfig } from "@/types.base";
 import { typedMemo } from "@/types.internal";
 import { getComponent } from "@/utils/getComponent";
@@ -46,7 +46,7 @@ const PositionViewState = typedMemo(function PositionViewState({
     refView,
     ...props
 }: PositionViewStateProps) {
-    const [position = POSITION_OUT_OF_VIEW] = useArr$([slotSignal.position(id)]);
+    const position = useSelector$(slotSignal.position(id)) ?? POSITION_OUT_OF_VIEW;
 
     // Merge to a single CSSProperties object and avoid RN-style transform arrays
     const composed: CSSProperties = isArray(style)

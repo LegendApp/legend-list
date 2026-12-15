@@ -3,7 +3,7 @@ import * as React from "react";
 
 import { Container } from "@/components/Container";
 import * as slotSignal from "@/state/slotSignals";
-import { useArr$ } from "@/state/state";
+import { useSelector$ } from "@/state/state";
 import type { StickyHeaderConfig } from "@/types.base";
 import { type GetRenderedItem, typedMemo } from "@/types.internal";
 
@@ -30,7 +30,7 @@ export function ContainerSlotBase<ItemT>({
     stickyHeaderConfig,
     ContainerComponent = Container,
 }: ContainerSlotProps<ItemT>) {
-    const [itemKey] = useArr$([slotSignal.key(id)]);
+    const itemKey = useSelector$(slotSignal.key(id));
 
     if (itemKey === undefined) {
         return null;

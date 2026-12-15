@@ -86,7 +86,7 @@ function scheduleViewabilityConfigWarning(
 }
 
 export function useAdaptiveRender(): AdaptiveRender {
-    const [mode] = useArr$(["adaptiveRender"]);
+    const mode = useSelector$("adaptiveRender");
     return mode;
 }
 
@@ -252,7 +252,7 @@ export function useRecyclingState<ItemT>(valueOrFun: ((info: LegendListRecycling
 export function useIsLastItem(): boolean {
     const containerContext = useContextContainer();
     const containerId = containerContext?.containerId ?? NO_CONTAINER_ID;
-    const [itemKey] = useArr$([slotSignal.key(containerId)]);
+    const itemKey = useSelector$(slotSignal.key(containerId));
 
     const isLast = useSelector$("lastItemKeys", (lastItemKeys) => {
         // Fail gracefully if used outside context
@@ -266,7 +266,7 @@ export function useIsLastItem(): boolean {
 }
 
 export function useListScrollSize(): { width: number; height: number } {
-    const [scrollSize] = useArr$(["scrollSize"]);
+    const scrollSize = useSelector$("scrollSize");
     return scrollSize;
 }
 

@@ -11,7 +11,7 @@ import { measureRowsSkippedWhileHidden } from "@/core/scheduleContainerLayout";
 import { useFreshDataTransitionVisibility } from "@/hooks/useFreshDataTransitionVisibility";
 import { useValue$ } from "@/hooks/useValue$";
 import * as slotSignal from "@/state/slotSignals";
-import { ContainerStyleContext, peek$, useArr$, useStateContext } from "@/state/state";
+import { ContainerStyleContext, peek$, useArr$, useSelector$, useStateContext } from "@/state/state";
 import { typedMemo } from "@/types.internal";
 import { hasActiveInitialScroll } from "@/utils/hasActiveInitialScroll";
 
@@ -21,7 +21,7 @@ const isFabric = IsNewArchitecture;
 // extent until row positions commit, while the Animated size grows it at once so
 // end space set outside React (anchored end space) never outruns the content.
 // Old architecture keeps both on the Animated update path.
-const useCommittedMinSize = isFabric ? () => useArr$(["totalSize"])[0] : () => undefined;
+const useCommittedMinSize = isFabric ? () => useSelector$("totalSize") : () => undefined;
 
 interface ContainersLayerProps {
     children: React.ReactNode;
