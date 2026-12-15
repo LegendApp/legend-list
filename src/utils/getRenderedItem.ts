@@ -13,7 +13,7 @@ export function getRenderedItem(ctx: StateContext, key: string, containerId: num
         throw new TypeError("LegendList data is unavailable");
     }
 
-    const metadata = state.containerItemMetadata.get(containerId);
+    const metadata = state.containerSlots[containerId]?.item;
 
     const useAssignedGeneration = metadata && metadata.dataChangeEpoch !== state.dataChangeEpoch;
     const {

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+import { getContainerSlot } from "../../src/core/containerItemMetadata";
 import "../setup"; // Import global test setup
 
 import { Platform } from "@/platform/Platform";
@@ -15,7 +16,7 @@ describe("findAvailableContainers", () => {
     const containerIndices = (allocations: ReturnType<typeof findAvailableContainers>) =>
         allocations.map((allocation) => allocation.containerIndex);
     const setContainerItemType = (containerIndex: number, itemType: string) => {
-        mockState.containerItemMetadata.set(containerIndex, {
+        getContainerSlot(mockState, containerIndex).item = {
             data: [],
             dataChangeEpoch: 0,
             getFixedItemSize: undefined,
@@ -23,13 +24,13 @@ describe("findAvailableContainers", () => {
             itemData: undefined,
             itemIndex: -1,
             itemType,
-        });
+        };
     };
 
     beforeEach(() => {
         ctx = createMockContext();
         mockState = {
-            containerItemMetadata: new Map(),
+            containerSlots: [],
             indexByKey: new Map(),
             props: {
                 data: Array.from({ length: 100 }, (_, id) => ({ id })),
@@ -186,7 +187,7 @@ describe("findAvailableContainers", () => {
                         allocation.itemType === "header",
                     );
                     if (allocation.containerIndex < 5) {
-                        expect(mockState.containerItemMetadata.get(allocation.containerIndex)?.itemType).toBe(
+                        expect(mockState.containerSlots[allocation.containerIndex]?.item?.itemType).toBe(
                             allocation.itemType,
                         );
                     }

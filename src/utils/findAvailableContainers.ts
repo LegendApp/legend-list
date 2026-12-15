@@ -36,7 +36,7 @@ export function findAvailableContainers(
 
     const numContainers = peek$(ctx, "numContainers");
     const state = ctx.state;
-    const { containerItemMetadata, stickyContainerPool } = state;
+    const { containerSlots, stickyContainerPool } = state;
     const { getItemType } = state.props;
     const hasItemTypes = !!getItemType;
     const shouldAvoidAssignedContainerReuse = state.props.recycleItems && !!state.props.hasItemLayoutAnimationInternal;
@@ -122,7 +122,7 @@ export function findAvailableContainers(
                     const { containerIndex } = candidates[i];
                     if (
                         containerIndex < 0 ||
-                        (matches && !matches(containerItemMetadata.get(containerIndex)?.itemType, request.itemType))
+                        (matches && !matches(containerSlots[containerIndex]?.item?.itemType, request.itemType))
                     )
                         continue;
                     request.containerIndex = containerIndex;

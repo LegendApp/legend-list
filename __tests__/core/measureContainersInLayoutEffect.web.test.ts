@@ -314,7 +314,7 @@ describe("measureContainersInLayoutEffect web", () => {
         const { ctx } = setupCachedReturn(122);
         const state = ctx.state;
         const containerId = state.containerItemKeys.get("tail")!;
-        const generation = state.containerItemGenerations[containerId];
+        const generation = state.containerSlots[containerId]?.generation;
         ctx.values.set("numContainers", 1);
         ctx.values.set("numContainersPooled", 1);
         ctx.viewRefs.set(containerId, {
@@ -332,7 +332,7 @@ describe("measureContainersInLayoutEffect web", () => {
                     state.scroll = 200;
                     calculateItemsInViewModule.calculateItemsInView(ctx, { forceFullItemPositions: true });
                     expect(peek$(ctx, `containerItemKey${containerId}`)).toBe("tail");
-                    expect(state.containerItemGenerations[containerId]).toBeGreaterThan(generation!);
+                    expect(state.containerSlots[containerId]?.generation).toBeGreaterThan(generation!);
                     state.initialScroll = target;
                     state.initialScroll = session;
                     state.didContainersLayout = false;

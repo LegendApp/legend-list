@@ -15,6 +15,7 @@ export interface RowSpanCacheInput {
 }
 
 export class LayoutStoreRuntime {
+    containerVersion?: number;
     didFlushInitialEstimate = false;
     pendingEstimateMeasurements = 0;
     positionListenerOffsets?: Map<string, number>;

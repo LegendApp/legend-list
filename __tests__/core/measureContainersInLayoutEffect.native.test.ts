@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
+import { getContainerSlot } from "../../src/core/containerItemMetadata";
 import "../setup";
 
 import * as calculateItemsInViewModule from "../../src/core/calculateItemsInView";
@@ -294,7 +295,7 @@ describe("measureContainersInLayoutEffect", () => {
         } as any);
         const itemData = ctx.state.props.data![0];
         const itemType = ctx.state.props.getItemType(itemData, 0);
-        ctx.state.containerItemMetadata.set(0, createContainerItemMetadata(ctx.state, 0, itemData, itemType));
+        getContainerSlot(ctx.state, 0).item = createContainerItemMetadata(ctx.state, 0, itemData, itemType);
 
         measureContainersInLayoutEffect(ctx, new Set([0]));
         measureContainersInLayoutEffect(ctx, new Set([0]));
@@ -326,7 +327,7 @@ describe("measureContainersInLayoutEffect", () => {
         } as any);
         const itemData = ctx.state.props.data![0];
         const itemType = ctx.state.props.getItemType(itemData, 0);
-        ctx.state.containerItemMetadata.set(0, createContainerItemMetadata(ctx.state, 0, itemData, itemType));
+        getContainerSlot(ctx.state, 0).item = createContainerItemMetadata(ctx.state, 0, itemData, itemType);
 
         measureContainersInLayoutEffect(ctx, new Set([0]));
         measureContainersInLayoutEffect(ctx, new Set([0]));
@@ -351,7 +352,7 @@ describe("measureContainersInLayoutEffect", () => {
         };
         const itemData = ctx.state.props.data![0];
         const itemType = ctx.state.props.getItemType(itemData, 0);
-        ctx.state.containerItemMetadata.set(0, createContainerItemMetadata(ctx.state, 0, itemData, itemType));
+        getContainerSlot(ctx.state, 0).item = createContainerItemMetadata(ctx.state, 0, itemData, itemType);
         ctx.viewRefs.set(0, {
             current: {
                 measure: (callback: any) => {
@@ -375,8 +376,8 @@ describe("measureContainersInLayoutEffect", () => {
         expect(itemTypeCalls).toBe(2);
         expect(fixedSizeCalls).toBe(3);
         expect(measureCalls).toBe(1);
-        expect(ctx.state.containerItemMetadata.get(0)?.didResolveFixedItemSize).toBe(false);
-        expect(ctx.state.containerItemMetadata.get(0)?.fixedItemSize).toBeUndefined();
+        expect(ctx.state.containerSlots[0]?.item?.didResolveFixedItemSize).toBe(false);
+        expect(ctx.state.containerSlots[0]?.item?.fixedItemSize).toBeUndefined();
     });
 
     it("resolves pending anchor-reset keys when their fixed measurement is skipped", () => {
@@ -565,9 +566,9 @@ describe("measureContainersInLayoutEffect", () => {
 
         measureContainersInLayoutEffect(ctx, new Set([0]));
         ctx.values.set("containerItemKey0", "item_1");
-        ctx.state.containerItemGenerations[0] = 1;
+        getContainerSlot(ctx.state, 0).generation = 1;
         ctx.values.set("containerItemKey0", "item_0");
-        ctx.state.containerItemGenerations[0] = 2;
+        getContainerSlot(ctx.state, 0).generation = 2;
         measureContainersInLayoutEffect(ctx, new Set([0]));
 
         expect(measureCallbacks).toHaveLength(2);
@@ -593,7 +594,7 @@ describe("measureContainersInLayoutEffect", () => {
         measureContainersInLayoutEffect(ctx, new Set([0]));
         ctx.values.set("containerItemKey0", "item_1");
         ctx.values.set("containerLayoutReady0", false);
-        ctx.state.containerItemGenerations[0] = (ctx.state.containerItemGenerations[0] ?? 0) + 1;
+        getContainerSlot(ctx.state, 0).generation++;
 
         measureCallbacks[0](0, 0, 400, 160);
 

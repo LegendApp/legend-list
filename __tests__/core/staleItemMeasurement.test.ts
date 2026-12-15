@@ -51,7 +51,7 @@ describe("measurement during data replacement", () => {
         updateItemSizes(ctx, { containerId: 0, itemKey: "pinned", size });
         expect(ctx.state.sizesKnown.get("pinned")).toBe(75);
         expect(fixed).not.toHaveBeenCalled();
-        expect(ctx.state.containerItemMetadata.has(0)).toBe(false);
+        expect(!!ctx.state.containerSlots[0]?.item).toBe(false);
         ctx.state.props.data = [pinned];
         await Promise.resolve();
         expect(retry).toHaveBeenCalledTimes(1);

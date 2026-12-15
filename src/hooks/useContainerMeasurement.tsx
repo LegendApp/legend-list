@@ -57,7 +57,7 @@ function scheduleWebShrinkMeasurement(state: ContainerMeasurementState, confirmM
 export function processContainerLayout({ containerId, ctx, rectangle, ref, state }: ProcessContainerLayoutOptions) {
     const listState = ctx.state;
     const currentItemKey = state.itemKey;
-    const generation = listState.containerItemGenerations[containerId] ?? 0;
+    const generation = listState.containerSlots[containerId]?.generation ?? 0;
     state.didLayout = true;
     measureRowsSkippedWhileHidden(ctx);
     let layout: { height: number; width: number } = rectangle;
@@ -70,7 +70,10 @@ export function processContainerLayout({ containerId, ctx, rectangle, ref, state
     const previousSize = Platform.OS === "web" ? coreKnownSize : localPreviousSize;
 
     const applyLayout = () => {
-        if (state.itemKey !== currentItemKey || (listState.containerItemGenerations[containerId] ?? 0) !== generation) {
+        if (
+            state.itemKey !== currentItemKey ||
+            (listState.containerSlots[containerId]?.generation ?? 0) !== generation
+        ) {
             return;
         }
         state.lastSize = layout;
