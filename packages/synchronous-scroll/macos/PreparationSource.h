@@ -16,11 +16,10 @@ struct PreparationSource {
     bool update(NSRect nextBounds, NSRect nextViewport, CGFloat nextBottom) {
         if (NSEqualRects(bounds, nextBounds) && NSEqualRects(viewport, nextViewport)) return true;
 
-        // MVCP can move the tail while the scroller is waiting for destination rows.
+        // Measuring rows above an anchor shifts the viewport and document bottom together.
         CGFloat dy = NSMinY(nextBounds) - NSMinY(bounds);
-        if (!scroller || documentBottom == nextBottom ||
-            std::abs(documentBottom - NSMaxY(viewport)) > coverageTolerance ||
-            std::abs(nextBottom - NSMaxY(nextViewport)) > coverageTolerance ||
+        CGFloat growth = nextBottom - documentBottom;
+        if (!scroller || growth == 0 || std::abs(dy - growth) > coverageTolerance ||
             !NSEqualRects(NSOffsetRect(bounds, 0, dy), nextBounds) ||
             !NSEqualRects(NSOffsetRect(viewport, 0, dy), nextViewport)) return false;
 
