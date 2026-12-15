@@ -1,14 +1,8 @@
+import { type ContainerAllocation, createContainerAllocation, type PreparedItems } from "@/core/containerItemMetadata";
 import { Platform } from "@/platform/Platform";
 import * as slotSignal from "@/state/slotSignals";
 import { peek$, type StateContext } from "@/state/state";
 import { IS_DEV } from "@/utils/devEnvironment";
-
-export interface ContainerAllocation {
-    containerIndex: number;
-    itemData: any;
-    itemIndex: number;
-    itemType?: string;
-}
 
 interface AvailableContainer {
     containerIndex: number;
@@ -28,6 +22,7 @@ export function findAvailableContainers(
     protectedKeys?: Set<string>,
     reverseItemOrder = false,
     pinned?: Set<number>,
+    prepared?: PreparedItems,
 ): ContainerAllocation[] {
     const numNeeded = needNewContainers.length;
     if (numNeeded === 0) {
@@ -37,13 +32,12 @@ export function findAvailableContainers(
     const numContainers = peek$(ctx, "numContainers");
     const state = ctx.state;
     const { containerSlots, stickyContainerPool } = state;
-    const { getItemType, stickyHeaderIndicesSet, recycleItems } = state.props;
+    const { stickyHeaderIndicesSet, recycleItems } = state.props;
     const canReuseAssigned = !recycleItems || !state.props.hasItemLayoutAnimationInternal;
     // Recycling a focused web row would move focus onto another item and force the DOM sort
     // to carry every other row past it, so keep that row mounted while its item exists.
     const focusedContainerIndex = Platform.OS === "web" ? getFocusedContainerIndex(ctx) : undefined;
 
-    const data = state.indexedData;
     const allocations = new Array<ContainerAllocation>(numNeeded);
     // Group requests once for both exact matches and React child order.
     const createPool = () => ({
@@ -57,14 +51,8 @@ export function findAvailableContainers(
     const forIndex = (index: number) => (sticky && stickyHeaderIndicesSet.has(index) ? sticky : normal);
     for (let order = 0; order < numNeeded; order++) {
         const itemIndex = needNewContainers[order];
-        const itemData = data.getItem(itemIndex);
-        const itemType = itemData !== undefined ? getItemType?.(itemData, itemIndex) : undefined;
-        const request = {
-            containerIndex: -1,
-            itemData,
-            itemIndex,
-            itemType: getItemType ? (itemType !== undefined ? String(itemType) : "") : undefined,
-        };
+        const request = prepared?.get(itemIndex) ?? createContainerAllocation(state, itemIndex);
+        if (request.itemType !== undefined) request.itemType = String(request.itemType);
         allocations[order] = request;
         const { groups } = forIndex(itemIndex);
         const group = groups.get(request.itemType);

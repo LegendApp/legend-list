@@ -1,10 +1,6 @@
 import { POSITION_OUT_OF_VIEW } from "@/constants";
 import { IsNative, IsNewArchitecture } from "@/constants-platform";
-import {
-    createContainerItemMetadata,
-    getContainerSlot,
-    resolveContainerItemMetadata,
-} from "@/core/containerItemMetadata";
+import { getContainerSlot, type PreparedItems } from "@/core/containerItemMetadata";
 import { getLayoutOffsetForStore } from "@/core/layoutAccessors";
 import { scheduleContainerLayout } from "@/core/scheduleContainerLayout";
 import { getStickyHeaderPosition } from "@/core/stickyHeaders";
@@ -16,6 +12,7 @@ import { getExpandedContainerPoolSize } from "@/utils/containerPool";
 import { findAvailableContainers } from "@/utils/findAvailableContainers";
 import { isSparePoolPending } from "@/utils/getEffectiveDrawDistance";
 import { getId } from "@/utils/getId";
+import { resolveFixedItemSize } from "@/utils/layoutMeasurement";
 import { isHorizontalRTL } from "@/utils/rtl";
 
 interface ContainerRange {
@@ -25,6 +22,7 @@ interface ContainerRange {
     drawDistance: number;
     forceFullItemPositions?: boolean;
     pinned: Set<number>;
+    prepared?: PreparedItems;
     prevNumContainers: number;
     protectedContainerKeys?: Set<string>;
     reverse: boolean;
@@ -139,20 +137,14 @@ export function reconcileContainers(ctx: StateContext, range: ContainerRange) {
                 protectedContainerKeys,
                 range.reverse,
                 pinned,
+                range.prepared,
             );
             for (const allocation of availableContainerAllocations) {
-                const { containerIndex, itemData, itemIndex: i, itemType } = allocation;
+                const { containerIndex, itemData, itemIndex: i } = allocation;
                 const id = idCache[i] ?? getId(state, i);
 
                 const oldKey = peek$(ctx, slotSignal.key(containerIndex));
-                // Publish coherent assignment metadata before reactive signals can render the container.
-                // The allocated type also seeds fixed-size resolution without calling getItemType again.
-                getContainerSlot(state, containerIndex).item = createContainerItemMetadata(
-                    state,
-                    i,
-                    itemData,
-                    itemType,
-                );
+                getContainerSlot(state, containerIndex).item = allocation;
 
                 if (oldKey !== id) {
                     if (oldKey !== undefined) containerItemKeys.delete(oldKey);
@@ -161,8 +153,7 @@ export function reconcileContainers(ctx: StateContext, range: ContainerRange) {
                     if (state.props.hideItemsUntilMeasured) {
                         const isLayoutReady =
                             state.sizesKnown.has(id) ||
-                            resolveContainerItemMetadata(state, containerIndex, i, itemData).fixedItemSize !==
-                                undefined;
+                            resolveFixedItemSize(state, i, itemData, allocation) !== undefined;
                         set$(ctx, slotSignal.layoutReady(containerIndex), isLayoutReady, deferred);
                     }
                 }

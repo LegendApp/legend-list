@@ -2,6 +2,7 @@ import { ENABLE_DEBUG_VIEW, MAX_ANIMATED_SCROLL_VIEWPORTS } from "@/constants";
 import { IsNative } from "@/constants-platform";
 import { evaluateBootstrapInitialScroll } from "@/core/bootstrapInitialScroll";
 import { getScrollRangeEnd } from "@/core/clampScrollOffset";
+import type { PreparedItems } from "@/core/containerItemMetadata";
 import { invalidateFixedItemSizes } from "@/core/containerItemMetadata";
 import { getDataSourcePrepend } from "@/core/DataSourceMutationCoordinator";
 import {
@@ -82,6 +83,7 @@ function scheduleRenderRangeProjectionSettle(ctx: StateContext) {
 function reconcileLayoutStorePinnedIndices(
     ctx: StateContext,
     currentStickyIdx: number,
+    prepared: PreparedItems | undefined,
     renderedRange?: LayoutIndexRange,
     destinationStickyIdx = -1,
     pinRows?: (start: number, end?: number) => void,
@@ -94,7 +96,7 @@ function reconcileLayoutStorePinnedIndices(
     let didChange = false;
     const prepare = (start: number, end = start) => {
         if (renderedRange && start >= renderedRange.start && end <= renderedRange.end) return;
-        didChange = materializeFixedLayoutStoreRange(ctx, start, end) || didChange;
+        didChange = materializeFixedLayoutStoreRange(ctx, start, end, prepared) || didChange;
         materializeLayoutStoreRange(ctx, start, end);
     };
     for (const index of alwaysRenderIndicesSet) prepare(index);
@@ -114,12 +116,6 @@ function reconcileLayoutStorePinnedIndices(
     if (destinationStickyIdx !== currentStickyIdx) prepareSticky(destinationStickyIdx, false);
     if (didChange) syncLayoutStoreState(ctx);
     return didChange;
-}
-
-function materializeLayoutStoreOffsetRange(ctx: StateContext, startOffset: number, endOffset: number) {
-    const { didChange, range } = materializeFixedLayoutStoreRangeAtOffsets(ctx, startOffset, endOffset);
-    if (didChange) syncLayoutStoreState(ctx);
-    return range && materializeLayoutStoreRange(ctx, range.start, range.end);
 }
 
 function maybeEmitFirstVisibleItemChanged(state: InternalState, index: number | null) {
@@ -652,15 +648,21 @@ export function calculateItemsInView(
             prepareEndScroll(ctx);
         }
 
+        // Share rows only within this pass. A seek can inspect a much larger prefix outside this window.
+        const source = indexedData.source && state.props.getFixedItemSize ? indexedData : undefined;
+        const prepared: PreparedItems | undefined = source ? new Map() : undefined;
+        const revision = source?.getRevision();
+        const prepareWindow = (start: number, end: number) => {
+            const { didChange, range } = materializeFixedLayoutStoreRangeAtOffsets(ctx, start, end, prepared);
+            if (didChange) syncLayoutStoreState(ctx);
+            return range && materializeLayoutStoreRange(ctx, range.start, range.end);
+        };
+
         const secondFrame =
             secondFrameStart !== undefined && !didReconcile
-                ? materializeLayoutStoreOffsetRange(ctx, secondFrameStart, secondFrameStart + 2 * scrollLength)
+                ? prepareWindow(secondFrameStart, secondFrameStart + 2 * scrollLength)
                 : undefined;
-        let layoutStoreMaterializedRange = materializeLayoutStoreOffsetRange(
-            ctx,
-            scrollTopBuffered,
-            scrollBottomBuffered,
-        );
+        let layoutStoreMaterializedRange = prepareWindow(scrollTopBuffered, scrollBottomBuffered);
         syncLayoutStoreState(ctx);
 
         // Each newly exposed row can shrink the reachable end again.
@@ -684,11 +686,7 @@ export function calculateItemsInView(
                 }
                 if (scroll === previous) break;
                 updateScrollRange();
-                layoutStoreMaterializedRange = materializeLayoutStoreOffsetRange(
-                    ctx,
-                    scrollTopBuffered,
-                    scrollBottomBuffered,
-                );
+                layoutStoreMaterializedRange = prepareWindow(scrollTopBuffered, scrollBottomBuffered);
                 totalSize = getContentSize(ctx, includeContentContainerMinSize);
             }
         };
@@ -746,11 +744,15 @@ export function calculateItemsInView(
                           do {
                               const start = scrollTopBuffered;
                               const end = scrollBottomBuffered;
-                              materializeLayoutStoreOffsetRange(ctx, start, end);
+                              prepareWindow(start, end);
                               projectViewport();
 
                               // The translated viewport can cross a sticky boundary as fixed sizes settle.
-                              const didChangePinnedSizes = reconcileLayoutStorePinnedIndices(ctx, currentSticky());
+                              const didChangePinnedSizes = reconcileLayoutStorePinnedIndices(
+                                  ctx,
+                                  currentSticky(),
+                                  prepared,
+                              );
                               if (didChangePinnedSizes) projectViewport();
                               needsMaterialization =
                                   didChangePinnedSizes || start !== scrollTopBuffered || end !== scrollBottomBuffered;
@@ -789,11 +791,7 @@ export function calculateItemsInView(
         ) {
             scrollTopBuffered = Math.min(scrollTopBuffered, observedItemOffset);
             scrollBottomBuffered = Math.max(scrollBottomBuffered, observedItemOffset + scrollLength);
-            layoutStoreMaterializedRange = materializeLayoutStoreOffsetRange(
-                ctx,
-                scrollTopBuffered,
-                scrollBottomBuffered,
-            );
+            layoutStoreMaterializedRange = prepareWindow(scrollTopBuffered, scrollBottomBuffered);
             settleViewport();
         }
         // Preparing a distant pin can move the viewport across another header. Finish
@@ -830,17 +828,14 @@ export function calculateItemsInView(
                 !reconcileLayoutStorePinnedIndices(
                     ctx,
                     currentStickyIdx,
+                    prepared,
                     layoutStoreMaterializedRange,
                     destinationStickyIdx,
                     pinRows,
                 )
             )
                 break;
-            layoutStoreMaterializedRange = materializeLayoutStoreOffsetRange(
-                ctx,
-                scrollTopBuffered,
-                scrollBottomBuffered,
-            );
+            layoutStoreMaterializedRange = prepareWindow(scrollTopBuffered, scrollBottomBuffered);
             settleViewport();
             pinned = alwaysRenderIndicesSet;
             stickyRange = {};
@@ -860,6 +855,8 @@ export function calculateItemsInView(
             if (origin.stickyIndex >= 0) pinRows(origin.stickyIndex);
         }
         const activeStickyIndex = publishSticky(currentStickyIdx, stickyRange);
+        // A source reset or structural edit from a listener schedules its own layout.
+        if (state.pendingDataSourceChange) return;
         const firstVisibleIndex = readVisibleRange(ctx, layout, scroll, scrollBottom, {
             bottom: scrollBottomBuffered,
             contentEnd: totalSize - topPad,
@@ -873,6 +870,8 @@ export function calculateItemsInView(
             drawDistance,
             forceFullItemPositions,
             pinned,
+            // A position or sticky-header listener can edit the source during this pass.
+            prepared: source === state.indexedData && revision === source.getRevision() ? prepared : undefined,
             prevNumContainers,
             protectedContainerKeys,
             // Initial end alignment has no velocity. After a pause use the last direction.

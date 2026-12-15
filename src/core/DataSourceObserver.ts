@@ -52,10 +52,10 @@ export function observeDataSource(
 ) {
     if (adapter.subscription) return adapter.subscription.stop;
     const { source } = adapter;
-    let revision = initialRevision;
     let unsubscribe: (() => void) | undefined;
     const current = {
         length: initialLength,
+        revision: initialRevision,
         stop() {
             if (adapter.subscription === current) {
                 adapter.subscription = undefined;
@@ -65,13 +65,12 @@ export function observeDataSource(
     };
     const sync = (batch?: DataSourceMutationBatch) => {
         if (adapter.subscription !== current) return;
-        const previousLength = current.length;
-        const previousRevision = revision;
+        const { length: previousLength, revision: previousRevision } = current;
         const length = source.getLength();
-        const nextRevision = source.getRevision();
+        const revision = source.getRevision();
         // Item readers, including those called from a reset, use the same bounds as the observer.
         current.length = length;
-        revision = nextRevision;
+        current.revision = revision;
         if (batch) {
             receive(batch, validateDataSourceMutationBatch(revision, length, batch, previousRevision, previousLength));
         } else if (length !== previousLength || revision !== previousRevision) {

@@ -26,7 +26,7 @@ import { updateItemSizesBatch } from "../../src/core/updateItemSizes";
 import { updateScroll } from "../../src/core/updateScroll";
 import { Platform } from "../../src/platform/Platform";
 import * as screenReader from "../../src/platform/screenReader";
-import { listen$, peek$, type StateContext, set$, useArr$ } from "../../src/state/state";
+import { listen$, listenPosition$, peek$, type StateContext, set$, useArr$ } from "../../src/state/state";
 import type { DataSourceMutationBatch, LegendListDataSource } from "../../src/types.base";
 import { getKnownOrFixedItemSize } from "../../src/utils/getItemSize";
 import { clearWarnDevOnceForTests } from "../../src/utils/helpers";
@@ -698,6 +698,100 @@ describe("LegendList props behavior", () => {
             rendered.unmount();
         }
     });
+
+    it("drops prepared source rows when a position listener updates an incoming item", async () => {
+        const source = new MutationDataSource({
+            generatedItemFactory: (index) => ({ title: String(index) }),
+            generatedKeyPrefix: "k",
+            length: 1000,
+        });
+        const { LegendList } = await import("../../src/components/LegendList?source-window-update");
+        const rendered = render(
+            <LegendList
+                dataSource={source}
+                estimatedItemSize={40}
+                getFixedItemSize={() => 40}
+                getItemType={(item) => item.title}
+                onViewableItemsChanged={() => {}}
+                recycleItems
+                renderItem={() => null}
+            />,
+        );
+        const ctx = await getContextFromRender();
+        try {
+            await act(async () => lastListProps.onLayout(layoutEvent));
+            await flushAsync();
+            const next = { title: "loaded" };
+            const stop = listenPosition$(ctx, "k200", () => {
+                stop();
+                source.update(201, next, "preserve");
+            });
+            act(() => updateScroll(ctx, 8000, true, { fromNativeScrollEvent: true }));
+            await flushAsync();
+            expect(source.getItem(201)).toBe(next);
+            const slot = ctx.state.containerItemKeys.get("k201")!;
+            expect(ctx.state.containerSlots[slot]?.item?.itemData).toBe(next);
+            expect(ctx.state.containerSlots[slot]?.item?.itemType).toBe("loaded");
+            const visible = ctx.mapViewabilityConfigStates.get("")!.viewableItems;
+            expect(visible.find((t) => t.key === "k201")?.item).toBe(next);
+        } finally {
+            rendered.unmount();
+        }
+    });
+
+    it.each(["splice", "reset"])(
+        "drops the old window after a position listener shrinks the source with a %s",
+        async (change) => {
+            const source = new MutationDataSource({
+                generatedItemFactory: (index) => ({ title: String(index) }),
+                generatedKeyPrefix: "k",
+                length: 1000,
+            });
+            if (change === "reset") {
+                const subscribe = source.subscribe.bind(source);
+                source.subscribe = (listener) =>
+                    subscribe((batch) => listener({ ...batch, operations: [{ type: "reset" }] }));
+            }
+            const { LegendList } = await import("../../src/components/LegendList?source-window-shrink");
+            const rendered = render(
+                <LegendList
+                    dataSource={source}
+                    estimatedItemSize={40}
+                    getFixedItemSize={() => 40}
+                    getItemType={(item) => item.title}
+                    onViewableItemsChanged={() => {}}
+                    recycleItems
+                    renderItem={() => null}
+                />,
+            );
+            const ctx = await getContextFromRender();
+            try {
+                await act(async () => lastListProps.onLayout(layoutEvent));
+                await flushAsync();
+                const stop = listenPosition$(ctx, "k200", () => {
+                    stop();
+                    source.splice(10, 990, []);
+                });
+                act(() => {
+                    updateScroll(ctx, 8000, true, { fromNativeScrollEvent: true });
+                    expect(source.getLength()).toBe(10);
+                    for (const slot of ctx.state.containerSlots) {
+                        if (slot?.item) expect(slot.item.itemIndex).toBeLessThan(10);
+                    }
+                });
+                await flushAsync();
+                // The native scroll view clamps to 400px of content minus the 200px viewport.
+                act(() => updateScroll(ctx, 200, true, { fromNativeScrollEvent: true }));
+                const visible = ctx.mapViewabilityConfigStates.get("")!.viewableItems;
+                expect(visible[0]?.key).toBe("k5");
+                expect(
+                    visible.every((t) => t.index !== null && t.index < 10 && t.item === source.getItem(t.index)),
+                ).toBe(true);
+            } finally {
+                rendered.unmount();
+            }
+        },
+    );
 
     it("publishes content-only edits to the affected rows without recommitting the list", async () => {
         const source = new MutationDataSource({
