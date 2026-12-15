@@ -1,4 +1,3 @@
-import { getIndexedData } from "@/core/IndexedData";
 import { Platform } from "@/platform/Platform";
 import { peek$, type StateContext } from "@/state/state";
 import { IS_DEV } from "@/utils/devEnvironment";
@@ -44,7 +43,7 @@ export function findAvailableContainers(
     // to carry every other row past it, so keep that row mounted while its item exists.
     const focusedContainerIndex = Platform.OS === "web" ? getFocusedContainerIndex(ctx) : undefined;
 
-    const data = getIndexedData(state);
+    const data = state.indexedData;
     const allocations = new Array<ContainerAllocation>(numNeeded);
     const normalRequests: ContainerAllocation[] = [];
     const stickyRequests: ContainerAllocation[] = [];

@@ -189,6 +189,34 @@ describe("createImperativeHandle.scrollToEnd", () => {
         expect(state.contentLength).toBe(24 + 12 + 8 + 16 + 200 + 10);
     });
 
+    it("reads the source length once per snapshot only when a trailing gap can affect it", () => {
+        const getLength = mock(() => 3);
+        const ctx = createMockContext(
+            { totalSize: 180 },
+            {
+                props: {
+                    dataSource: {
+                        getItem: (index) => index,
+                        getKey: String,
+                        getLength,
+                        getRevision: () => 0,
+                        subscribe: () => () => {},
+                    },
+                },
+                scroll: 20,
+                scrollLength: 100,
+            },
+        );
+        const handle = createImperativeHandle(ctx);
+        getLength.mockClear();
+        expect(handle.getState()).toMatchObject({ contentLength: 180, distanceFromEnd: 60 });
+        expect(getLength).not.toHaveBeenCalled();
+
+        ctx.scrollAxisGap = 8;
+        expect(handle.getState()).toMatchObject({ contentLength: 172, distanceFromEnd: 52 });
+        expect(getLength).toHaveBeenCalledTimes(1);
+    });
+
     it("returns average item sizes by public item type keys", () => {
         const ctx = createMockContext(
             {},

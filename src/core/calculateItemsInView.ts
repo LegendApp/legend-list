@@ -12,7 +12,7 @@ import {
 } from "@/core/fixedLayoutMaterialization";
 import { getCurrentTargetOffset } from "@/core/getCurrentTargetOffset";
 import { getItemSpaceOffset, getStartOffsetAdjustment } from "@/core/getStartOffsetAdjustment";
-import { getDataItem, getDataLength, getIndexedData } from "@/core/IndexedData";
+import { getDataItem, getDataLength } from "@/core/IndexedData";
 import { handleInitialScrollLayoutReady } from "@/core/initialScrollLifecycle";
 import type { LayoutIndexRange, LayoutStore } from "@/core/LayoutStore";
 import { getLayoutOffsetForStore } from "@/core/layoutAccessors";
@@ -316,7 +316,7 @@ export function calculateItemsInView(
         state.layoutDataChangeEpoch !== state.dataChangeEpoch &&
         !state.dataSourceMutationApplied
     ) {
-        const indexedData = getIndexedData(state);
+        const indexedData = state.indexedData;
         const count = indexedData.getLength();
         for (const key of state.containerItemKeys.keys()) {
             const index = state.indexByKey.get(key);
@@ -334,8 +334,8 @@ export function calculateItemsInView(
             props: { alwaysRenderIndicesSet },
             scrollLength,
         } = state;
-        const indexedData = getIndexedData(state);
-        const legacyData = indexedData.getLegacyData();
+        const indexedData = state.indexedData;
+        const legacyData = indexedData.array;
         const stickyHeaderIndicesArr = state.props.stickyHeaderIndicesArr || [];
         const stickyHeaderIndicesSet = state.props.stickyHeaderIndicesSet || EMPTY_INDEX_SET;
         const drawDistance = getEffectiveDrawDistance(ctx, params.drawDistanceMode);

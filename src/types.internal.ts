@@ -250,7 +250,7 @@ export interface InternalState {
     hasScrolled?: boolean;
     hasViewabilityInteraction?: boolean;
     idCache: string[];
-    indexedData?: IndexedData<any>;
+    indexedData: IndexedData<any>;
     idsInView: string[];
     ignoreScrollFromMVCP?: { lt?: number; gt?: number };
     ignoreScrollFromMVCPIgnored?: boolean;

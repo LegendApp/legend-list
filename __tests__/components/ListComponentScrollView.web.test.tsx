@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, jest, mock, spyOn } from "
 import "../setup";
 
 import { doMaintainScrollAtEnd } from "@/core/doMaintainScrollAtEnd";
-import { ScheduledWork } from "@/core/ScheduledWork";
 import { Platform } from "@/platform/Platform";
 import { set$ } from "@/state/state";
 import { normalizeMaintainScrollAtEnd } from "@/utils/normalizeMaintainScrollAtEnd";
@@ -11,6 +10,7 @@ import * as webScrollUtils from "../../src/components/webScrollUtils";
 import * as cancellationModule from "../../src/core/cancelScroll";
 import { clearWarnDevOnceForTests } from "../../src/utils/helpers";
 import { createMockContext } from "../__mocks__/createMockContext";
+import { createMockState } from "../__mocks__/createMockState";
 import TestRenderer, { act } from "../helpers/testRenderer";
 
 type ScrollListener = (_event: Event) => void;
@@ -59,24 +59,7 @@ const scrollableNode = {
 };
 const mockCtx = {
     listeners: new Map(),
-    state: {
-        anchoredEndSpaceSize: undefined as number | undefined,
-        dataChangeNeedsScrollUpdate: false,
-        didFinishInitialScroll: true,
-        initialScroll: {
-            ...(undefined as Record<string, unknown> | undefined),
-            ...(undefined as { kind?: string } | undefined),
-        },
-
-        mvcpAnchorLock: undefined as { expiresAt: number } | undefined,
-        props: {
-            anchoredEndSpace: undefined as { anchorIndex: number } | undefined,
-            contentInsetEndAdjustment: undefined as number | undefined,
-        },
-        refScroller: { current: null },
-        scheduledWork: new ScheduledWork(),
-        scrollingTo: undefined as { animated?: boolean } | undefined,
-    },
+    state: createMockState({ didFinishInitialScroll: true }),
     values: new Map(),
 } as any;
 

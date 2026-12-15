@@ -1,6 +1,5 @@
 import { clearItemSizeHistory } from "@/core/containerItemMetadata";
 import { sampleFixedItemSizes } from "@/core/fixedLayoutMaterialization";
-import { getIndexedData } from "@/core/IndexedData";
 import {
     rebuildLayoutStoreExact,
     reconcileLayoutStoreDataChange,
@@ -30,7 +29,7 @@ export function prepareFreshLayoutStore(ctx: StateContext) {
     const hasHistory = sizesKnown.size || sizes.size;
     const needsPrefix = state.initialScroll && state.initialScroll.kind !== "offset";
     if (hasHistory) {
-        const data = getIndexedData(state);
+        const data = state.indexedData;
         const length = data.getLength();
         if (props.hasReliableKeyExtractor) {
             // An index or end target can depend on any retained key. Otherwise revisit only the leading window and previously materialized slots.

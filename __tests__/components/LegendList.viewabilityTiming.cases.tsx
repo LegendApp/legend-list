@@ -2,7 +2,6 @@ import { expect, mock, test } from "bun:test";
 import "../setup";
 import React from "react";
 
-import { getIndexedData } from "../../src/core/IndexedData";
 import { resetViewabilityTimers } from "../../src/core/viewability";
 import { type StateContext, set$, useStateContext } from "../../src/state/state";
 import type { DataSourceMutationBatch } from "../../src/types.base";
@@ -120,7 +119,7 @@ for (const mode of ["array", "source"] as const) {
         test(`preserves pending visibility across ${mode} rerenders changing ${change}`, async () => {
             const s = await mountScenario(mode);
             try {
-                const adapter = getIndexedData(s.ctx.state);
+                const adapter = s.ctx.state.indexedData;
                 const replacement = mock((_info: any) => {});
                 await s.advance(50);
                 await s.rerender(
@@ -132,7 +131,7 @@ for (const mode of ["array", "source"] as const) {
                             ? { extraData: 1 }
                             : { testID: "parent-rerender" },
                 );
-                expect(getIndexedData(s.ctx.state)).toBe(adapter);
+                expect(s.ctx.state.indexedData).toBe(adapter);
                 expect(s.clock.pending.size).toBe(1);
                 await s.advance(99);
                 expect(s.callback).not.toHaveBeenCalled();

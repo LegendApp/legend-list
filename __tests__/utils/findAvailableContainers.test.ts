@@ -28,17 +28,16 @@ describe("findAvailableContainers", () => {
     };
 
     beforeEach(() => {
-        ctx = createMockContext();
-        mockState = {
-            containerSlots: [],
-            indexByKey: new Map(),
-            props: {
-                data: Array.from({ length: 100 }, (_, id) => ({ id })),
-                stickyHeaderIndicesSet: new Set(),
+        ctx = createMockContext(
+            {},
+            {
+                props: {
+                    data: Array.from({ length: 100 }, (_, id) => ({ id })),
+                    stickyHeaderIndicesSet: new Set(),
+                },
             },
-            stickyContainerPool: new Set(),
-        } as unknown as InternalState;
-        ctx.state = mockState;
+        );
+        mockState = ctx.state;
     });
 
     it("resolves types once from current data and preserves type normalization", () => {

@@ -1,7 +1,6 @@
 import { POSITION_OUT_OF_VIEW } from "@/constants";
 import { getDataComparison } from "@/core/checkStructuralDataChange";
 import { updateContainerItemMetadata } from "@/core/containerItemMetadata";
-import { getIndexedData } from "@/core/IndexedData";
 import type { LayoutStore } from "@/core/LayoutStore";
 import { type DeferredListeners, peek$, type StateContext, set$ } from "@/state/state";
 import { getId } from "@/utils/getId";
@@ -26,9 +25,9 @@ export function syncMountedContainer(
     // A new assignment already published this exact item and its type. A source
     // may return a different object on a second read, even in the same pass.
     const assigned = options?.assigned ? state.containerSlots[containerIndex]?.item : undefined;
-    const indexedData = getIndexedData(state);
+    const indexedData = state.indexedData;
     const item = assigned ? assigned.itemData : indexedData.getItem(itemIndex);
-    if (item === undefined && indexedData.kind === "array") {
+    if (item === undefined && indexedData.array) {
         return { didChangePosition: false, didRefreshData: false };
     }
     if (!assigned) updateContainerItemMetadata(state, containerIndex, itemIndex, item);
@@ -68,7 +67,7 @@ export function syncMountedContainer(
     set$(ctx, `containerItemIndex${containerIndex}`, itemIndex, deferred);
     const prevData = peek$(ctx, `containerItemData${containerIndex}`);
     if (prevData !== item) {
-        const data = indexedData.getLegacyData();
+        const data = indexedData.array;
         const comparison = data && getDataComparison(state, data);
         const cached = comparison?.byIndex[itemIndex];
         let equal = cached === 1;

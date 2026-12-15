@@ -1,3 +1,4 @@
+import { resolveIndexedData } from "@/core/IndexedData";
 import { ScheduledWork } from "../../src/core/ScheduledWork";
 import type { MaintainScrollAtEndOptions } from "../../src/types.base";
 import type { InternalState } from "../../src/types.internal";
@@ -143,6 +144,22 @@ export function createMockState({
             ...(overrides.props ?? {}),
         },
     } as unknown as InternalState & Record<string, unknown>;
+
+    // Tests change props directly. Mirror the adapter selection performed by LegendList on commit.
+    let indexedData = overrides.indexedData;
+    const empty: never[] = [];
+    Object.defineProperty(state, "indexedData", {
+        configurable: true,
+        enumerable: true,
+        get() {
+            const { data, dataSource, keyExtractor } = state.props;
+            indexedData = resolveIndexedData(indexedData, data ?? empty, dataSource, keyExtractor);
+            return indexedData;
+        },
+        set(value) {
+            indexedData = value;
+        },
+    });
 
     const props = state.props as InternalState["props"] & { maintainScrollAtEnd?: unknown };
     let maintainScrollAtEnd = normalizeMaintainScrollAtEnd(

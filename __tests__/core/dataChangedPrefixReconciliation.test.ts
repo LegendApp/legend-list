@@ -1,7 +1,6 @@
 import { calculateItemsInView } from "@/core/calculateItemsInView";
 import { checkResetContainers } from "@/core/checkResetContainers";
 import * as doScrollToModule from "@/core/doScrollTo";
-import { getIndexedData } from "@/core/IndexedData";
 import {
     maybeFlushInitialLayoutStoreEstimate,
     reconcileLayoutStoreDataChange,
@@ -604,7 +603,7 @@ describe("dataChanged prefix reconciliation", () => {
             ctx.state.idCache[900] = "900";
             ctx.state.sizesKnown.set("3", 45);
             ctx.state.sizesKnown.set("900", 60);
-            const getKey = spyOn(getIndexedData(ctx.state), "getKey");
+            const getKey = spyOn(ctx.state.indexedData, "getKey");
             try {
                 expect(reconcileLayoutStoreDataChange(ctx)).toBe(true);
                 const store = ctx.state.layoutStoreRuntime!.store;

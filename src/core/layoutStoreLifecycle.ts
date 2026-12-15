@@ -1,5 +1,5 @@
 import { addTotalSize } from "@/core/addTotalSize";
-import { getDataItem, getDataLength, getIndexedData } from "@/core/IndexedData";
+import { getDataItem, getDataLength } from "@/core/IndexedData";
 import type { LayoutStoreSizeEntry } from "@/core/LayoutStore";
 import { LayoutStoreRuntime, type RowSpanCacheInput } from "@/core/LayoutStoreRuntime";
 import { PrefixLayoutStore } from "@/core/PrefixLayoutStore";
@@ -301,7 +301,7 @@ export function syncActiveRowLayoutStoreSpans(ctx: StateContext) {
     const { numColumns, overrideItemLayout } = state.props;
 
     if (runtime && store instanceof RowLayoutStore && overrideItemLayout && numColumns > 1) {
-        const data = getIndexedData(state);
+        const data = state.indexedData;
         const extraData = peek$(ctx, "extraData");
         const cacheInput = getRowSpanCacheInput(state, extraData);
         const cachedSpans = runtime.getCachedRowSpans(cacheInput);
@@ -373,7 +373,7 @@ export function syncLayoutStoreStructure(ctx: StateContext) {
 function getRowSpanCacheInput(state: InternalState, extraData: unknown): RowSpanCacheInput {
     const { dataKey, dataVersion, numColumns, overrideItemLayout } = state.props;
     return {
-        data: getIndexedData(state),
+        data: state.indexedData,
         dataKey,
         dataVersion,
         extraData,
@@ -495,7 +495,7 @@ function getLayoutStoreSeed(ctx: StateContext, previousIdCache?: string[]): Layo
                     // Compound edits need one key scan, retaining only materialized identities.
                     const retainedKeys = new Set(Object.values(previousIdCache));
                     retainedIndicesByKey = new Map();
-                    const indexedData = getIndexedData(state);
+                    const indexedData = state.indexedData;
                     for (let nextIndex = 0; nextIndex < dataLength; nextIndex++) {
                         const nextKey = indexedData.getKey(nextIndex);
                         if (retainedKeys.has(nextKey)) {

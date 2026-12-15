@@ -1,7 +1,7 @@
 import { IsNative, IsNewArchitecture } from "@/constants-platform";
 import { getViewPositionOffset } from "@/core/calculateOffsetWithOffsetPosition";
 import { getContentInsetTop, getScrollRangeEnd } from "@/core/clampScrollOffset";
-import { getDataItem, getDataLength, getLegacyData } from "@/core/IndexedData";
+import { getDataItem, getDataLength } from "@/core/IndexedData";
 import { getLayoutOffset } from "@/core/layoutAccessors";
 import { hasNativeScrollToStart } from "@/core/nativeScrollToStart";
 import { getObservedScrollOffset } from "@/core/observedScroll";
@@ -357,7 +357,7 @@ export function prepareMVCP(
             let anchorIdForLock = anchorLock?.id;
             let anchorPositionForLock: number | undefined;
             let skipTargetAnchor = false;
-            const data = getLegacyData(state) ?? [];
+            const data = state.indexedData.array ?? [];
 
             // Respect shouldRestorePosition for locked anchors when data changes invalidate the old target.
             const shouldValidateLockedAnchor =

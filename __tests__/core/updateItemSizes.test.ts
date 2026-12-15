@@ -6,7 +6,6 @@ import * as calculateItemsInViewModule from "../../src/core/calculateItemsInView
 import { invalidateFixedItemSizes } from "../../src/core/containerItemMetadata";
 import * as doMaintainScrollAtEndModule from "../../src/core/doMaintainScrollAtEnd";
 import { interruptMaintainScrollAtEnd } from "../../src/core/finishMaintainScrollAtEnd";
-import { getIndexedData } from "../../src/core/IndexedData";
 import { setLayoutStoreMeasuredSize, syncLayoutStoreStructure } from "../../src/core/layoutStoreLifecycle";
 import * as mvcp from "../../src/core/mvcp";
 import { onScroll } from "../../src/core/onScroll";
@@ -297,7 +296,7 @@ describe("updateItemSizes", () => {
         mockState.props.onItemSizeChanged = mock(() => {});
         syncLayoutStoreStructure(mockCtx);
         const calculate = spyOn(calculateItemsInViewModule, "calculateItemsInView").mockImplementation(() => {});
-        const data = spyOn(getIndexedData(mockState), "getItem");
+        const data = spyOn(mockState.indexedData, "getItem");
         const anchor = spyOn(mvcp, "prepareMVCP").mockImplementation(() => undefined);
         try {
             updateItemSizesBatch(mockCtx, [

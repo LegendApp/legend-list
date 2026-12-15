@@ -1,6 +1,6 @@
 import { EDGE_POSITION_EPSILON } from "@/constants";
 import { getContentInsetTop } from "@/core/clampScrollOffset";
-import { getDataLength, getLegacyData } from "@/core/IndexedData";
+import { getDataLength } from "@/core/IndexedData";
 import { getContentSize } from "@/state/getContentSize";
 import type { StateContext } from "@/state/state";
 import type { ThresholdSnapshot } from "@/types.internal";
@@ -110,7 +110,7 @@ export function getThresholdSnapshot(ctx: StateContext, contentSize = getContent
     const { dataSource } = state.props;
     return {
         contentSize,
-        data: getLegacyData(state) ?? dataSource,
+        data: state.indexedData.array ?? dataSource,
         dataLength: getDataLength(state),
         dataRevision: dataSource?.getRevision(),
         scroll: state.scroll,
@@ -137,7 +137,7 @@ export function beginReachedEdgeUserScroll(ctx: StateContext, scrollDelta: numbe
     const snapshot = state[snapshotKey];
     if (
         snapshot?.didRearmForData &&
-        snapshot.data === (getLegacyData(state) ?? state.props.dataSource) &&
+        snapshot.data === (state.indexedData.array ?? state.props.dataSource) &&
         snapshot.dataRevision === state.props.dataSource?.getRevision()
     ) {
         // New content was already delivered without waiting for this gesture.
