@@ -29,7 +29,7 @@ export function getEffectiveDrawDistance(ctx: StateContext, mode?: DrawDistanceM
         : Math.min(drawDistance, ctx.state.drawDistanceLimit ?? drawDistance);
 }
 
-// Defer new spare capacity until the first post-paint widen.
+// Until the first post-paint widen runs, the pool holds only the containers in use; the widen adds the spare.
 export function isSparePoolPending(state: InternalState) {
     return !state.didFullDrawDistancePrewarm && state.props.drawDistance > INITIAL_DRAW_DISTANCE;
 }
@@ -56,8 +56,7 @@ export function scheduleFullDrawDistancePrewarm(ctx: StateContext) {
                     : offset;
             }
         }
-        // A fresh dataset can inherit spare slots from the previous full render window.
-        if (isSparePoolPending(state) && peek$(ctx, "numContainersPooled") <= peek$(ctx, "numContainers")) {
+        if (isSparePoolPending(state)) {
             const pooled = getInitialContainerPoolSize(getDataLength(state), peek$(ctx, "numContainers"));
             if (pooled > peek$(ctx, "numContainersPooled")) {
                 set$(ctx, "numContainersPooled", pooled);
