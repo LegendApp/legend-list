@@ -3,6 +3,7 @@
 #if TARGET_OS_OSX && RCT_NEW_ARCH_ENABLED
 
 #import "PreparationSource.h"
+#import <QuartzCore/CATransaction.h>
 #import <React/RCTScrollViewComponentView.h>
 #import <React/UIView+ComponentViewProtocol.h>
 #import <objc/runtime.h>
@@ -139,8 +140,6 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
     NSRect _targetBounds;
     NSRect _targetViewport;
     NSTimer *_timer;
-    NSTimeInterval _deadline;
-    CGFloat _requestedOffset;
 }
 
 + (ComponentDescriptorProvider)componentDescriptorProvider {
@@ -161,7 +160,7 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
     emitter.onPrepare({
         .active = active,
         .landed = landed,
-        .offset = _requestedOffset,
+        .offset = NSMinY(_targetViewport),
         .currentOffset = _scroll.contentOffset.y,
     });
 }
@@ -170,7 +169,7 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
     if (!_timer) return;
     [_timer invalidate];
     _timer = nil;
-    if (std::isfinite(_requestedOffset)) [self emitPrepare:NO landed:landed];
+    [self emitPrepare:NO landed:landed];
 }
 
 - (BOOL)hasAttachedScroll {
@@ -263,6 +262,16 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
                withSurfaceTelemetry:(const SurfaceTelemetry &)telemetry {
     _mounting = NO;
     [self resolveScroll];
+    if (!_timer) return;
+
+    // Mounted rows can still be blank until Core Animation commits their layers.
+    // A newer destination or a recycled controller invalidates this completion.
+    NSTimer *request = _timer;
+    [CATransaction begin];
+    [CATransaction setCompletionBlock:^{
+        if (self->_timer == request) [self advancePreparation:NO];
+    }];
+    [CATransaction commit];
 }
 
 - (void)recordWheel:(NSEvent *)event {
@@ -288,7 +297,7 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
     }
 }
 
-- (void)advancePreparation {
+- (void)advancePreparation:(BOOL)timedOut {
     if (_mounting || _handlingScrollerAction || _applyingOffset) return;
     NSClipView *clip = _clip;
     RCTUIScrollView *scroll = _scroll;
@@ -301,7 +310,7 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
         return;
     }
 
-    if (NSProcessInfo.processInfo.systemUptime >= _deadline) {
+    if (timedOut) {
         NSTimer *timer = _timer;
         _applyingOffset = YES;
         [scroll scrollClipView:clip toPoint:_targetBounds.origin];
@@ -320,9 +329,6 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
         if (_timer == timer) {
             [self finishPreparation:std::abs(scroll.contentOffset.y - NSMinY(_targetViewport)) <= coverageTolerance];
         }
-    } else if (_requestedOffset != NSMinY(_targetViewport)) {
-        _requestedOffset = NSMinY(_targetViewport);
-        [self emitPrepare:YES landed:NO];
     }
 }
 
@@ -346,27 +352,25 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
     if (_timer && !_source.update(source, sourceViewport, bottom)) [self finishPreparation:NO];
     if (!NSEqualRects(target, [clip constrainBoundsRect:target]) ||
         !NSEqualRects(sourceViewport, [document convertRect:source fromView:clip]) ||
-        (!_timer && coversViewport(document, targetViewport)) || !coversViewport(document, sourceViewport)) {
+        coversViewport(document, targetViewport) || !coversViewport(document, sourceViewport)) {
         [self finishPreparation:NO];
         return NO;
     }
 
-    if (!_timer || !NSEqualRects(_targetBounds, target)) {
-        _deadline = NSProcessInfo.processInfo.systemUptime + prepareTimeout;
-    }
+    if (_timer && NSEqualRects(_targetBounds, target) && NSEqualRects(_targetViewport, targetViewport)) return YES;
+
+    if (!_timer) _source = {source, sourceViewport, bottom, _handlingScrollerAction == YES};
     _targetBounds = target;
     _targetViewport = targetViewport;
-    if (!_timer) {
-        _source = {source, sourceViewport, bottom, _handlingScrollerAction == YES};
-        _requestedOffset = NAN;
-        __weak LegendListSynchronousScroll *weakSelf = self;
-        _timer = [NSTimer timerWithTimeInterval:1.0 / 60 repeats:YES block:^(NSTimer *timer) {
-            LegendListSynchronousScroll *controller = weakSelf;
-            if (controller) [controller advancePreparation];
-            else [timer invalidate];
-        }];
-        [NSRunLoop.mainRunLoop addTimer:_timer forMode:NSRunLoopCommonModes];
-    }
+
+    // Fabric mount notifications drive readiness. Only use the timer if no mount covers the destination.
+    [_timer invalidate];
+    __weak LegendListSynchronousScroll *weakSelf = self;
+    _timer = [NSTimer timerWithTimeInterval:prepareTimeout repeats:NO block:^(NSTimer *timer) {
+        [weakSelf advancePreparation:YES];
+    }];
+    [NSRunLoop.mainRunLoop addTimer:_timer forMode:NSRunLoopCommonModes];
+    [self emitPrepare:YES landed:NO];
     return YES;
 }
 
