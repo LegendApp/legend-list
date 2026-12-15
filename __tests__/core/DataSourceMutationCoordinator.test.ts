@@ -288,6 +288,132 @@ it("preserves caches when an update changes an affected key", () => {
     expect(ctx.state.indexByKey.get("a")).toBe(0);
 });
 
+it("skips unmaterialized updates and checks each retained key once across overlapping updates", () => {
+    const getKey = mock((index: number) => String(index));
+    const source = { ...createSource([], getKey), getLength: () => 1000000 };
+    const ctx = createMockContext(
+        {},
+        {
+            indexByKey: new Map([
+                ["0", 0],
+                ["91", 91],
+            ]),
+            props: { dataSource: source },
+            scrollTargetPinnedRange: { end: 95, start: 90 },
+            sizesKnown: new Map([
+                ["0", 42],
+                ["91", 21],
+            ]),
+        },
+    );
+    ctx.state.idCache[0] = "0";
+    ctx.state.idCache[91] = "91";
+    const update = (index: number, layout: "preserve" | "invalidate" = "preserve") =>
+        createBatch(1000000, 1000000, [{ count: 1, index, layout, type: "update" }]);
+    const result = applyDataSourceMutationBatches(ctx, source, [
+        update(500000),
+        update(91),
+        update(91, "invalidate"),
+        update(91),
+    ]);
+    expect(result).toEqual({ applied: true, materializedCount: 2 });
+    expect(getKey.mock.calls).toEqual([[91]]);
+    expect(ctx.state.sizesKnown).toEqual(new Map([["0", 42]]));
+    expect(ctx.state.scrollTargetPinnedRange).toEqual({ end: 95, start: 90 });
+});
+
+it("retains keys cached only by index when a sparse update misses", () => {
+    const source = createSource(["a", "b", "c"]);
+    const ctx = createMockContext(
+        {},
+        {
+            idCache: ["a", "b"],
+            indexByKey: new Map([["a", 0]]),
+            props: { dataSource: source },
+        },
+    );
+    const result = applyDataSourceMutationBatches(ctx, source, [
+        createBatch(3, 3, [{ count: 1, index: 2, layout: "preserve", type: "update" }]),
+    ]);
+    expect(result).toEqual({ applied: true, materializedCount: 2 });
+    expect(ctx.state.indexByKey.get("b")).toBe(1);
+});
+
+it("keeps an inverse-only key visible to an update after another key passes validation", () => {
+    const source = createSource(["a", "changed"]);
+    const ctx = createMockContext(
+        {},
+        {
+            idCache: ["a"],
+            indexByKey: new Map([
+                ["a", 0],
+                ["b", 1],
+            ]),
+            props: { dataSource: source },
+            sizesKnown: new Map([
+                ["a", 20],
+                ["b", 30],
+            ]),
+        },
+    );
+    const result = applyDataSourceMutationBatches(ctx, source, [
+        createBatch(2, 2, [{ count: 2, index: 0, layout: "invalidate", type: "update" }]),
+    ]);
+    expect(result.applied).toBe(false);
+    expect(result.resetReason).toContain("materialized key b changed at index 1");
+    expect(ctx.state.sizesKnown).toEqual(
+        new Map([
+            ["a", 20],
+            ["b", 30],
+        ]),
+    );
+    expect(ctx.state.indexByKey.get("b")).toBe(1);
+});
+
+it("updates a moved row once at its final index and discards a later deletion", () => {
+    const source = createSource(["c", "b", "a"]);
+    const ctx = createMockContext(
+        { containerItemData0: { id: "b" } },
+        {
+            containerItemKeys: new Map([
+                ["b", 0],
+                ["d", 1],
+            ]),
+            idCache: ["a", "b", "c", "d"],
+            indexByKey: new Map([
+                ["a", 0],
+                ["b", 1],
+                ["c", 2],
+                ["d", 3],
+            ]),
+            props: { dataSource: source },
+            sizesKnown: new Map([
+                ["b", 20],
+                ["c", 30],
+                ["d", 40],
+            ]),
+        },
+    );
+    const result = applyDataSourceMutationBatches(ctx, source, [
+        createBatch(4, 4, [
+            { count: 1, from: 1, to: 3, type: "move" },
+            { count: 2, index: 2, layout: "invalidate", type: "update" },
+        ]),
+        createBatch(4, 3, [
+            { deleteCount: 1, index: 2, insertCount: 0, type: "splice" },
+            { count: 1, from: 0, to: 2, type: "move" },
+        ]),
+    ]);
+    expect(result).toEqual({ applied: true, materializedCount: 3 });
+    expect(ctx.state.idCache).toEqual(["c", "b", "a"]);
+    expect(ctx.state.sizesKnown).toEqual(new Map([["c", 30]]));
+    expect(ctx.values.get("containerDataVersion0")).toBe(1);
+    expect(ctx.state.containerSlots[0]?.generation).toBe(1);
+    expect(ctx.state.containerSlots[0]?.item?.itemIndex).toBe(1);
+    expect(ctx.state.containerItemKeys.has("d")).toBe(false);
+    expect(ctx.state.containerSlots[1]).toBeUndefined();
+});
+
 it("validates inverse-only cached keys through full reconciliation", () => {
     const source = createSource(["changed"]);
     const ctx = createMockContext({}, { idCache: [], indexByKey: new Map([["a", 0]]), props: { dataSource: source } });
