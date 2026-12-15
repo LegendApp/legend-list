@@ -8,7 +8,6 @@ import * as doMaintainScrollAtEndModule from "../../src/core/doMaintainScrollAtE
 import { handleLayout } from "../../src/core/handleLayout";
 import { getLayoutOffset } from "../../src/core/layoutAccessors";
 import { rebuildLayoutStoreExact } from "../../src/core/layoutStoreLifecycle";
-import { getScrollRequestTracker } from "../../src/core/scrollRequestTracker";
 import * as scrollToIndexModule from "../../src/core/scrollToIndex";
 import type { StateContext } from "../../src/state/state";
 import type { InternalState } from "../../src/types.internal";
@@ -323,10 +322,9 @@ describe("handleLayout", () => {
                 mockState.didContainersLayout = true;
                 mockState.didFinishInitialScroll = true;
                 mockState.props.maintainScrollAtEnd = true;
-                getScrollRequestTracker(mockCtx).runNowIfIdle = () => {
-                    return new Promise<void>(() => {
-                        scrollToEndCalls++;
-                    });
+                mockCtx.scrollToEnd = () => {
+                    scrollToEndCalls++;
+                    return true;
                 };
                 mockCtx.values.set("isWithinMaintainScrollAtEndThreshold", true);
                 mockLayout.height = 400;

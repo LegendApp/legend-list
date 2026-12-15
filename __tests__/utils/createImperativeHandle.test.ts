@@ -10,7 +10,7 @@ import { rearmEndFollowIfSettled } from "../../src/core/finishMaintainScrollAtEn
 import { finishScrollTo } from "../../src/core/finishScrollTo";
 import * as initialScrollLifecycleModule from "../../src/core/initialScrollLifecycle";
 import { rebuildLayoutStoreExact } from "../../src/core/layoutStoreLifecycle";
-import { getScrollRequestTracker } from "../../src/core/scrollRequestTracker";
+import { runScrollIfIdle } from "../../src/core/scrollRequestTracker";
 import { scrollToEnd } from "../../src/core/scrollToEnd";
 import * as scrollToIndexModule from "../../src/core/scrollToIndex";
 import { updateItemSizesBatch } from "../../src/core/updateItemSizes";
@@ -86,15 +86,14 @@ describe("createImperativeHandle.scrollToEnd", () => {
             props: { data: [1] },
         } as any);
 
-        await getScrollRequestTracker(ctx).runNowIfIdle(() => scrollToEnd(ctx, { animated: false }));
+        await runScrollIfIdle(ctx, () => scrollToEnd(ctx, { animated: false }));
 
         expect(scrollToIndexSpy).toHaveBeenCalledWith(
             ctx,
             expect.objectContaining({ animated: false, index: 0, viewPosition: 1 }),
         );
         expect(ctx.state.scheduledWork.has("imperativeScrollReady")).toBe(false);
-        expect(ctx.state.scrollRequest?.end).toBeUndefined();
-        expect(ctx.state.runPendingScrollToEnd).toBeUndefined();
+        expect(ctx.state.scrollRequest?.pendingEnd).toBeUndefined();
     });
 
     it("resolves tracked internal end scrolls through the shared completion owner", async () => {
@@ -104,7 +103,7 @@ describe("createImperativeHandle.scrollToEnd", () => {
         const ctx = createMockContext({}, { didFinishInitialScroll: true, props: { data: [1] } });
         createImperativeHandle(ctx);
 
-        const scrollPromise = getScrollRequestTracker(ctx).runNowIfIdle(() => scrollToEnd(ctx, { animated: true }));
+        const scrollPromise = runScrollIfIdle(ctx, () => scrollToEnd(ctx, { animated: true }));
         let resolved = false;
         void scrollPromise.then(() => {
             resolved = true;
@@ -112,7 +111,7 @@ describe("createImperativeHandle.scrollToEnd", () => {
         await Promise.resolve();
 
         expect(resolved).toBe(false);
-        expect(ctx.state.scrollRequest?.end).toBeUndefined();
+        expect(ctx.state.scrollRequest?.pendingEnd).toBeUndefined();
 
         finishScrollTo(ctx);
         await scrollPromise;
@@ -132,7 +131,7 @@ describe("createImperativeHandle.scrollToEnd", () => {
             imperativeResolved = true;
         });
 
-        await getScrollRequestTracker(ctx).runNowIfIdle(() => scrollToEnd(ctx, { animated: true }));
+        await runScrollIfIdle(ctx, () => scrollToEnd(ctx, { animated: true }));
 
         expect(imperativeResolved).toBe(false);
         expect(ctx.state.scrollingTo).toBe(imperativeTarget);
@@ -156,13 +155,13 @@ describe("createImperativeHandle.scrollToEnd", () => {
             imperativeResolved = true;
         });
 
-        await getScrollRequestTracker(ctx).runNowIfIdle(() => scrollToEnd(ctx, { animated: true }));
+        await runScrollIfIdle(ctx, () => scrollToEnd(ctx, { animated: true }));
 
         expect(imperativeResolved).toBe(false);
-        expect(ctx.state.scrollRequest?.end).toBeDefined();
+        expect(ctx.state.scrollRequest?.pendingEnd).toBeDefined();
         expect(scrollToIndexSpy).not.toHaveBeenCalled();
 
-        ctx.state.runPendingScrollToEnd?.();
+        ctx.state.scrollRequest?.pendingEnd?.();
         finishScrollTo(ctx);
         await imperativePromise;
         expect(imperativeResolved).toBe(true);
@@ -648,7 +647,7 @@ describe("createImperativeHandle.scrollToEnd", () => {
             expect(ctx.state.initialScroll ?? ctx.state.initialScrollAnchor).toBeUndefined();
             expect(ctx.state.initialScroll ?? ctx.state.initialScrollAnchor).toBeUndefined();
             expect(ctx.state.scrollingTo).toBeUndefined();
-            expect(ctx.state.scrollRequest?.end).toBeDefined();
+            expect(ctx.state.scrollRequest?.pendingEnd).toBeDefined();
             expect(scheduleCommit).toHaveBeenCalledTimes(1);
 
             cancelImperativeScroll(ctx.state);
@@ -1272,27 +1271,29 @@ describe("createImperativeHandle.scrollToEnd", () => {
         });
 
         expect(scheduleCommit).toHaveBeenCalledTimes(1);
-        expect(ctx.state.scrollRequest?.end).toBeDefined();
+        expect(ctx.state.scrollRequest?.pendingEnd).toBeDefined();
 
         cancelImperativeScroll(ctx.state);
         cancelImperativeScroll(ctx.state);
         await promise;
 
         expect(resolveCount).toBe(1);
-        expect(ctx.state.scrollRequest?.end).toBeUndefined();
+        expect(ctx.state.scrollRequest?.pendingEnd).toBeUndefined();
         expect(ctx.state.scrollRequest).toBeUndefined();
         expect(scrollToIndexSpy).not.toHaveBeenCalled();
     });
 
-    it("keeps the deferred scroll runner installed when cleanup replays on a live state", async () => {
+    it("can queue a fresh end scroll when cleanup replays on a live state", async () => {
         const ctx = createMockContext({}, { props: { data: [1, 2, 3] } } as any);
-        const handle = createImperativeHandle(ctx);
-        const runner = ctx.state.runPendingScrollToEnd;
-
+        const handle = createImperativeHandle(ctx, () => {});
+        const canceled = handle.scrollToEnd({ animated: false });
+        const stale = ctx.state.scrollRequest!.pendingEnd!;
         cancelImperativeScroll(ctx.state);
+        await canceled;
         const promise = handle.scrollToEnd({ animated: true });
-
-        expect(ctx.state.runPendingScrollToEnd).toBe(runner);
+        stale();
+        expect(scrollToIndexSpy).not.toHaveBeenCalled();
+        ctx.state.scrollRequest!.pendingEnd!();
         expect(scrollToIndexSpy).toHaveBeenCalledWith(
             ctx,
             expect.objectContaining({

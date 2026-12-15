@@ -4,7 +4,7 @@ import "../setup";
 import { cancelImperativeScroll } from "../../src/core/cancelImperativeScroll";
 import { cancelScroll, interruptUserScroll } from "../../src/core/cancelScroll";
 import { finishScrollTo } from "../../src/core/finishScrollTo";
-import { getScrollRequestTracker } from "../../src/core/scrollRequestTracker";
+import { dispatchScrollRequest, startScrollRequest } from "../../src/core/scrollRequestTracker";
 import { Platform } from "../../src/platform/Platform";
 import { createMockContext } from "../__mocks__/createMockContext";
 
@@ -34,26 +34,24 @@ function createScrollingContext(scrollingTo: Record<string, unknown> | undefined
 describe("cancelScroll", () => {
     it("retires queued dispatch on teardown even without user input", () => {
         const { ctx } = createScrollingContext(undefined);
-        const tracker = getScrollRequestTracker(ctx);
         const resolve = mock(() => {});
         const dispatch = mock(() => true);
-        const request = tracker.start(resolve);
+        const request = startScrollRequest(ctx, resolve);
         cancelImperativeScroll(ctx.state);
         cancelImperativeScroll(ctx.state);
-        tracker.runNow(request, dispatch);
+        dispatchScrollRequest(ctx, request, dispatch);
         expect(dispatch).not.toHaveBeenCalled();
         expect(resolve).toHaveBeenCalledTimes(1);
     });
 
     it.each([false, "unreachable"] as const)("preserves a replacement started inside a %s request", (result) => {
         const { ctx } = createScrollingContext(undefined);
-        const tracker = getScrollRequestTracker(ctx);
         const resolve = mock(() => {});
         const next = mock(() => {});
-        const request = tracker.start(resolve);
-        tracker.runNow(request, () => {
-            const replacement = tracker.start(next);
-            tracker.runNow(replacement, () => {
+        const request = startScrollRequest(ctx, resolve);
+        dispatchScrollRequest(ctx, request, () => {
+            const replacement = startScrollRequest(ctx, next);
+            dispatchScrollRequest(ctx, replacement, () => {
                 ctx.state.scrollingTo = { offset: 500 };
                 ctx.state.scrollTargetPinnedRange = { end: 7, start: 5 };
                 return true;
@@ -71,11 +69,10 @@ describe("cancelScroll", () => {
 
     it("ignores completion from a target replaced by a synchronous retry", () => {
         const { ctx } = createScrollingContext({ offset: 10 });
-        const tracker = getScrollRequestTracker(ctx);
         const next = mock(() => {});
         ctx.state.scheduledWork.frame(() => {
-            const replacement = tracker.start(next);
-            tracker.runNow(replacement, () => {
+            const replacement = startScrollRequest(ctx, next);
+            dispatchScrollRequest(ctx, replacement, () => {
                 ctx.state.scrollingTo = { offset: 600 };
                 return true;
             });
@@ -240,8 +237,7 @@ describe("cancelScroll", () => {
         Platform.OS = platform;
         const { ctx, scrollTo } = createScrollingContext({ animated: true, offset: 900 });
         const resolve = mock(() => {});
-        const tracker = getScrollRequestTracker(ctx);
-        const request = tracker.start(resolve);
+        const request = startScrollRequest(ctx, resolve);
         const commit = mock(() => {});
         ctx.state.scrollAdjustHandler.commitPendingAdjust = commit;
         expect(ctx.state.scrollingTo).toBeUndefined();
@@ -261,7 +257,7 @@ describe("cancelScroll", () => {
         expect(resolve).toHaveBeenCalledTimes(1);
         expect(!!ctx.state.scrollRequest?.waiting).toBe(false);
         expect(ctx.state.scrollRequest).not.toBe(request);
-        tracker.runNow(request, () => {
+        dispatchScrollRequest(ctx, request, () => {
             throw new Error("cancelled replacement must not dispatch");
         });
         ctx.state.scheduledWork.dispose();

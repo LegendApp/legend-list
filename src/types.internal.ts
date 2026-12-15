@@ -18,7 +18,6 @@ import type {
     NativeScrollEvent,
     NativeSyntheticEvent,
     ScrollIndexWithOffsetAndContentOffset,
-    ScrollToEndOptions,
     ViewabilityConfigCallbackPairs,
     ViewStyle,
 } from "@/types.base";
@@ -84,7 +83,7 @@ export type MaintainingScrollAtEndState = "pending-instant" | "pending-animated"
 export interface ScrollRequest {
     resolve: () => void;
     waiting?: boolean;
-    end?: ScrollToEndOptions;
+    pendingEnd?: () => void;
     stopAnimation?: boolean;
     motionOrigin?: number;
     supersededOffsets?: { min: number; max: number; origin: number };
@@ -312,7 +311,6 @@ export interface InternalState {
     pendingStartEdgeSeek?: { observedOffset?: number };
     pendingTotalSize?: number;
     scrollRequest?: ScrollRequest;
-    runPendingScrollToEnd?: () => void;
     layoutStoreRuntime?: LayoutStoreRuntime;
     containerSyncAdjust?: number;
     previousData?: readonly unknown[];

@@ -397,6 +397,31 @@ describe("imperative scroll results", () => {
         });
     }
 
+    it.each(["scrollToKey", "scrollToItem", "scrollItemIntoView"] as const)(
+        "keeps the replacement's key when a scroller redirects %s during dispatch",
+        async (method) => {
+            const { browser, clock, ref, state } = harness!;
+            state.props.keyExtractor = (item: { id: number }) => `item_${item.id}`;
+            const scroller = state.refScroller.current!;
+            const send = scroller.scrollTo;
+            let redirected: Promise<void> | undefined;
+            scroller.scrollTo = () => {
+                scroller.scrollTo = send;
+                redirected = ref.scrollToKey({ animated: true, key: "item_20" });
+            };
+            const first =
+                method === "scrollToKey"
+                    ? ref.scrollToKey({ animated: true, key: "item_50" })
+                    : ref[method]({ animated: true, item: state.props.data[50] });
+            expect(state.scrollingTo?.key).toBe("item_20");
+            reconcileActiveScrollTarget(harness!.ctx);
+            browser.runToEnd();
+            clock.advance(100);
+            await Promise.all([first, redirected]);
+            expect(browser.offset).toBe(2000);
+        },
+    );
+
     for (const method of ["scrollToItem", "scrollItemIntoView"] as const) {
         it(`settles a missing ${method} item`, async () => {
             const h = harness!;

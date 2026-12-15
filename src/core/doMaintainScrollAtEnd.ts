@@ -6,7 +6,7 @@ import { getDataLength } from "@/core/IndexedData";
 import { hasNativeScrollToStart } from "@/core/nativeScrollToStart";
 import { getObservedScrollOffset } from "@/core/observedScroll";
 import { canFollowEnd } from "@/core/scrollCorrection";
-import { getScrollRequestTracker } from "@/core/scrollRequestTracker";
+import { runScrollIfIdle } from "@/core/scrollRequestTracker";
 import { isWebScrollAwayFromEnd, updateScroll } from "@/core/updateScroll";
 import { Platform } from "@/platform/Platform";
 import { getContentSize } from "@/state/getContentSize";
@@ -193,7 +193,7 @@ export function doMaintainScrollAtEnd(
                 finishMaintainScrollAtEnd(ctx);
             } else {
                 state.maintainingScrollAtEnd = activeState;
-                const scrollPromise = getScrollRequestTracker(ctx).runNowIfIdle(() =>
+                const scrollPromise = runScrollIfIdle(ctx, () =>
                     ctx.scrollToEnd!({ animated: maintainScrollAtEnd.animated, viewOffset: options?.viewOffset }),
                 );
 

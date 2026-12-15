@@ -136,7 +136,7 @@ describe("end following while an imperative request waits for layout", () => {
         expect(ctx.state.pendingMaintainScrollAtEnd).toBe(false);
 
         ctx.state.didDataChange = true;
-        ctx.state.runPendingScrollToEnd?.();
+        ctx.state.scrollRequest?.pendingEnd?.();
         ctx.state.props.data = [...ctx.state.props.data, { id: "c" }];
         setLayoutValues(ctx.state, "positions", [0, 500, 1000]);
         set$(ctx, "totalSize", 1500);

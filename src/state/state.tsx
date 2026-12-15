@@ -2,7 +2,6 @@ import * as React from "react";
 import { useSyncExternalStore } from "use-sync-external-store/shim";
 
 import type { DoScrollToParams } from "@/core/doScrollParams";
-import type { ScrollRequestTracker } from "@/core/scrollRequestTracker";
 import { type AnimatedValue, createAnimatedValue } from "@/platform/Animated";
 import type { LooseView } from "@/platform/scrollview-types";
 import type {
@@ -173,7 +172,6 @@ export interface StateContext {
     positionListeners: Map<string, Set<(value: any) => void>>;
     state: InternalState;
     scrollAxisGap: number;
-    scrollRequestTracker?: ScrollRequestTracker;
     clearTemporaryScrollAdjust?: () => void;
     // Late-bound by LegendList so lower-level scroll modules can call back up without import cycles.
     doMaintainScrollAtEnd?: () => boolean;

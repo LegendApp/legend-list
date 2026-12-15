@@ -293,7 +293,7 @@ describe("screen reader scroll ownership", () => {
                 s.scheduledWork.timeout(() => {}, 500, "endFollowRearm");
             }
             if (owner === "end-measurements") s.pendingEndMeasurements = new Set(["unmeasured"]);
-            if (owner === "queued-end") s.scrollRequest = { end: {}, resolve: () => {}, waiting: true };
+            if (owner === "queued-end") s.scrollRequest = { pendingEnd: () => {}, resolve: () => {}, waiting: true };
             if (owner === "mvcp-ignore") s.ignoreScrollFromMVCP = { gt: 0, lt: 700 };
             scroll(650);
             scroll(600);
