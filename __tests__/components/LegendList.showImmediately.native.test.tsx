@@ -120,6 +120,51 @@ it.each(
     }
 });
 
+function searchResults(dataKey: string) {
+    return { data: Array.from({ length: 100 }, (_, index) => dataKey + index), dataKey };
+}
+
+it("waits for the latest dataKey's rows to paint before widening the buffer", async () => {
+    const list = await mountList("ios", { ...searchResults("a"), drawDistance: 300, showImmediately: false });
+    try {
+        list.mount();
+        list.layout(150);
+        list.tick(96);
+        list.rerender(searchResults("b"));
+        const firstRows = list.rows();
+        expect(firstRows.map(([key]) => key)).toEqual(["b0", "b1", "b2", "b3", "b4"]);
+        list.tick(99);
+        expect(list.rows()).toEqual(firstRows);
+        list.tick(1);
+        expect(list.rows().length).toBeGreaterThan(firstRows.length);
+    } finally {
+        list.unmount();
+    }
+});
+
+it("reuses spare containers when prewarming a replacement dataset", async () => {
+    const list = await mountList("ios", { ...searchResults("a"), drawDistance: 300, showImmediately: false });
+    const prewarm = () => {
+        list.tick(100);
+        for (let frame = 0; frame < 3; frame++) list.tick();
+    };
+    try {
+        list.mount();
+        list.layout(150);
+        prewarm();
+        const pooled = peek$(list.context(), "numContainersPooled");
+        const populated = list.rows().length;
+        expect(pooled).toBeGreaterThan(peek$(list.context(), "numContainers"));
+        list.rerender(searchResults("b"));
+        expect(list.rows().length).toBeLessThan(populated);
+        prewarm();
+        expect(list.rows()).toHaveLength(populated);
+        expect(peek$(list.context(), "numContainersPooled")).toBe(pooled);
+    } finally {
+        list.unmount();
+    }
+});
+
 it("renders a disjoint fling viewport and its sticky header before draw-distance prewarm", async () => {
     const list = await mountList("ios", {
         drawDistance: 300,
