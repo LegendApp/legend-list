@@ -54,6 +54,7 @@ describe("checkStructuralDataChange", () => {
         const didChange = checkStructuralDataChange(state, newData, previousData);
 
         expect(didChange).toBe(false);
+        expect(state.pendingDataComparison).toBeUndefined();
     });
 
     it("returns true when item keys differ for a changed item", () => {

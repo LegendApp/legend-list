@@ -31,6 +31,7 @@ export function checkStructuralDataChange(
         state.pendingDataComparison.byIndex[i] = equal ? 1 : 2;
         if (!equal) return true;
     }
+    state.pendingDataComparison = undefined;
     return false;
 }
 
@@ -39,7 +40,6 @@ export function getDataComparison(state: InternalState, data: readonly unknown[]
     const { previousData, pendingDataComparison: existing } = state;
     if (!previousData) return;
     if (existing?.previousData === previousData && existing.nextData === data) return existing;
-    const comparison = { byIndex: [], nextData: data, previousData };
-    state.pendingDataComparison = comparison;
+    state.pendingDataComparison = { byIndex: [], nextData: data, previousData };
     return state.pendingDataComparison;
 }
