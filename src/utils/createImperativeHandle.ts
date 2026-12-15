@@ -15,7 +15,7 @@ import { getLayoutOffset, getLayoutSize } from "@/core/layoutAccessors";
 import { clearLayoutStoreKnownSizes, rebuildLayoutStoreExact, syncLayoutStoreState } from "@/core/layoutStoreLifecycle";
 import { getObservedScrollOffset } from "@/core/observedScroll";
 import { triggerMountedContainerLayouts } from "@/core/scheduleContainerLayout";
-import { getScrollRequestTracker, type ScrollRequestRun } from "@/core/scrollRequestTracker";
+import { dispatchScrollRequest, type ScrollRequestRun, startScrollRequest } from "@/core/scrollRequestTracker";
 import { findVisibleItemIndex, scrollTo } from "@/core/scrollTo";
 import { scrollToEnd } from "@/core/scrollToEnd";
 import { scrollToIndex } from "@/core/scrollToIndex";
@@ -67,7 +67,6 @@ export function createImperativeHandle(
     scheduleImperativeScrollCommit?: () => void,
 ): LegendListInternalRef {
     const state = ctx.state;
-    const scrollRequestTracker = getScrollRequestTracker(ctx);
     const IMPERATIVE_SCROLL_SETTLE_MAX_WAIT_MS = 800;
     const IMPERATIVE_SCROLL_SETTLE_STABLE_FRAMES = 2;
 
@@ -79,7 +78,10 @@ export function createImperativeHandle(
 
     const findItemIndex = (item: unknown) => {
         const data = getIndexedData(state);
-        for (let index = 0; index < data.getLength(); index++) {
+        const items = data.getLegacyData();
+        if (items && item !== undefined) return items.indexOf(item);
+        const length = data.getLength();
+        for (let index = 0; index < length; index++) {
             if (data.getItem(index) === item) return index;
         }
         return -1;
@@ -103,9 +105,8 @@ export function createImperativeHandle(
         return areKnownOrFixedItemSizesAvailable(ctx, anchorIndex, dataLength - 1);
     };
 
-    const runScrollRequest = (request: ScrollRequest, run: ScrollRequestRun, isReady: () => boolean) => {
+    const runWhenReady = (request: ScrollRequest, run: ScrollRequestRun, isReady?: () => boolean) => {
         if (state.scrollRequest !== request) return;
-        const runNow = () => scrollRequestTracker.runNow(request, run);
         // Android's native animator can overwrite an instant scrollTo. Wait for
         // momentum alongside layout, including a queued begin on a same-turn replacement.
         const waitForFling =
@@ -113,8 +114,8 @@ export function createImperativeHandle(
             request.stopAnimation &&
             state.androidContentSize !== undefined &&
             request.motionOrigin === undefined;
-        if (!waitForFling && !isSettlingAfterDataChange() && isReady()) {
-            runNow();
+        if (!waitForFling && !isSettlingAfterDataChange() && (!isReady || isReady())) {
+            dispatchScrollRequest(ctx, request, run);
             return;
         }
 
@@ -127,11 +128,7 @@ export function createImperativeHandle(
                 return;
             }
 
-            if (isSettlingAfterDataChange() || !isReady()) {
-                stableFrames = 0;
-            } else {
-                stableFrames += 1;
-            }
+            stableFrames = isSettlingAfterDataChange() || (isReady && !isReady()) ? 0 : stableFrames + 1;
 
             const elapsed = Date.now() - startedAt;
             const moving =
@@ -140,7 +137,7 @@ export function createImperativeHandle(
                 (!moving && stableFrames >= IMPERATIVE_SCROLL_SETTLE_STABLE_FRAMES) ||
                 elapsed >= IMPERATIVE_SCROLL_SETTLE_MAX_WAIT_MS
             ) {
-                runNow();
+                dispatchScrollRequest(ctx, request, run);
                 return;
             }
 
@@ -150,32 +147,29 @@ export function createImperativeHandle(
         if (state.scrollRequest === request) state.scheduledWork.frame(check, "imperativeScrollReady");
     };
 
-    const runScrollWithPromise = (run: ScrollRequestRun, isReady = () => true) =>
+    const runScrollWithPromise = (run: ScrollRequestRun, isReady?: () => boolean, toEnd = false) =>
         new Promise<void>((resolve) => {
-            if (state.isUnmounted) {
-                resolve();
-                return;
-            }
-            const request = scrollRequestTracker.start(resolve);
+            if (state.isUnmounted) return resolve();
+            const request = startScrollRequest(ctx, resolve);
             if (request !== state.scrollRequest) return;
+
+            if (toEnd) {
+                // Only this request can consume the end after the next props commit.
+                request.pendingEnd = () => {
+                    request.pendingEnd = undefined;
+                    runWhenReady(request, run, isReady);
+                };
+                state.endFollowInterrupted = false;
+                if (state.props.maintainScrollAtEnd) set$(ctx, "isFollowingEnd", true);
+                scheduleImperativeScrollCommit?.();
+            }
             supersedeInitialScroll(ctx);
-            runScrollRequest(request, run, isReady);
+            if (!toEnd) runWhenReady(request, run, isReady);
+            else if (!scheduleImperativeScrollCommit) request.pendingEnd?.();
         });
 
-    state.runPendingScrollToEnd = () => {
-        const request = state.scrollRequest;
-        if (!request?.end) return;
-        const options = request.end;
-        request.end = undefined;
-        runScrollRequest(
-            request,
-            () => (getDataLength(state) === 0 ? "unreachable" : scrollToEnd(ctx, options)),
-            () => isScrollToIndexReady(getDataLength(state) - 1, true),
-        );
-    };
-
     const scrollIndexIntoView = (
-        options: Parameters<LegendListRef["scrollIndexIntoView"]>[0],
+        options: Parameters<LegendListRef["scrollIndexIntoView"]>[0] & { key?: string },
     ): boolean | "unreachable" => {
         const { index, itemOffset, itemLength, viewportMargin, ...rest } = options;
         if (index < 0 || index >= getDataLength(state)) return "unreachable";
@@ -208,6 +202,20 @@ export function createImperativeHandle(
         }
         return false;
     };
+
+    const navigateToItem = (
+        { item, ...props }: Parameters<LegendListRef["scrollToItem" | "scrollItemIntoView"]>[0],
+        intoView: boolean,
+    ) =>
+        runScrollWithPromise(() => {
+            const index = findItemIndex(item);
+            if (index < 0) return "unreachable";
+            // The scroller may dispatch a replacement before returning.
+            const target = { ...props, index, key: state.props.keyExtractor ? getId(state, index) : undefined };
+            if (intoView) return scrollIndexIntoView(target);
+            scrollToIndex(ctx, target);
+            return true;
+        });
 
     const refScroller = state.refScroller;
     const clearCaches = (options?: Parameters<LegendListRef["clearCaches"]>[0]) => {
@@ -372,35 +380,13 @@ export function createImperativeHandle(
             }
         },
         scrollIndexIntoView: (options) => runScrollWithPromise(() => scrollIndexIntoView(options)),
-        scrollItemIntoView: ({ item, ...props }) =>
-            runScrollWithPromise(() => {
-                const index = findItemIndex(item);
-                if (index !== -1) {
-                    const result = scrollIndexIntoView({ index, ...props });
-                    if (result === true && state.scrollingTo && state.props.keyExtractor)
-                        state.scrollingTo.key = getId(state, index);
-                    return result;
-                }
-                return "unreachable";
-            }),
+        scrollItemIntoView: (options) => navigateToItem(options, true),
         scrollToEnd: (options) =>
-            new Promise<void>((resolve) => {
-                if (state.isUnmounted) {
-                    resolve();
-                    return;
-                }
-                const request = scrollRequestTracker.start(resolve);
-                if (request !== state.scrollRequest) return;
-                request.end = options ?? {};
-                state.endFollowInterrupted = false;
-                if (state.props.maintainScrollAtEnd) set$(ctx, "isFollowingEnd", true);
-
-                scheduleImperativeScrollCommit?.();
-                supersedeInitialScroll(ctx);
-                if (!scheduleImperativeScrollCommit && state.scrollRequest === request) {
-                    state.runPendingScrollToEnd?.();
-                }
-            }),
+            runScrollWithPromise(
+                () => scrollToEnd(ctx, options) || "unreachable",
+                () => isScrollToIndexReady(getDataLength(state) - 1, true),
+                true,
+            ),
         scrollToIndex: (params) =>
             runScrollWithPromise(
                 () => {
@@ -410,16 +396,7 @@ export function createImperativeHandle(
                 },
                 params.index >= 0 ? () => isScrollToIndexReady(params.index) : undefined,
             ),
-        scrollToItem: ({ item, ...props }) =>
-            runScrollWithPromise(() => {
-                const index = findItemIndex(item);
-                if (index !== -1) {
-                    scrollToIndex(ctx, { index, ...props });
-                    if (state.scrollingTo && state.props.keyExtractor) state.scrollingTo.key = getId(state, index);
-                    return true;
-                }
-                return "unreachable";
-            }),
+        scrollToItem: (options) => navigateToItem(options, false),
         scrollToKey: ({ key, ...params }) => {
             // Readiness can span many frames. Reuse a lookup until the data or keys change.
             let scanned: typeof state.indexedData;
@@ -449,8 +426,7 @@ export function createImperativeHandle(
                 () => {
                     const index = lookup();
                     if (index === undefined) return "unreachable";
-                    scrollToIndex(ctx, { ...params, index });
-                    if (state.scrollingTo) state.scrollingTo.key = getId(state, index);
+                    scrollToIndex(ctx, { ...params, index, key: getId(state, index) });
                     return true;
                 },
                 () => {

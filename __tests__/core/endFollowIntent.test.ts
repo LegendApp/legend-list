@@ -18,7 +18,7 @@ import { finishScrollTo } from "../../src/core/finishScrollTo";
 import { dispatchInitialScroll } from "../../src/core/initialScroll";
 import { handleInitialScrollDataChange } from "../../src/core/initialScrollLifecycle";
 import { resetLayoutCachesForDataChange } from "../../src/core/resetLayoutCachesForDataChange";
-import { getScrollRequestTracker } from "../../src/core/scrollRequestTracker";
+import { dispatchScrollRequest, runScrollIfIdle, startScrollRequest } from "../../src/core/scrollRequestTracker";
 import { scrollToEnd } from "../../src/core/scrollToEnd";
 import { updateItemSizes, updateOneItemSize } from "../../src/core/updateItemSizes";
 import { updateScroll } from "../../src/core/updateScroll";
@@ -369,21 +369,19 @@ describe("scroll ownership boundaries", () => {
         const ctx = createMockContext({}, { props: { data: ["a"] } });
         const pendingEndMeasurements = new Set(["a"]);
         Object.assign(ctx.state, { pendingEndMeasurements });
-        const tracker = getScrollRequestTracker(ctx);
-        await tracker.runNowIfIdle(() => false);
+        await runScrollIfIdle(ctx, () => false);
         expect(ctx.state.pendingEndMeasurements).toBe(pendingEndMeasurements);
-        tracker.start(() => {});
+        startScrollRequest(ctx, () => {});
         expect(ctx.state.pendingEndMeasurements).toBeUndefined();
     });
 
     for (const isDragging of [false, true]) {
         it(`marks scrolling active from request start until it settles (dragging: ${isDragging})`, () => {
             const ctx = createMockContext({}, { isDragging, props: { data: ["a"] } });
-            const tracker = getScrollRequestTracker(ctx);
             const resolve = mock(() => {});
-            const request = tracker.start(resolve);
+            const request = startScrollRequest(ctx, resolve);
             expect(ctx.values.get("isScrollActive")).toBe(true);
-            tracker.runNow(request, () => {
+            dispatchScrollRequest(ctx, request, () => {
                 ctx.state.scrollingTo = { animated: false, offset: 100 };
                 return true;
             });
@@ -814,9 +812,7 @@ describe("end maintenance request ownership", () => {
         const { ctx, frames, observed } = setupMeasuredEnd();
         const data = ctx.state.props.data;
         try {
-            const earlierRequest = getScrollRequestTracker(ctx).runNowIfIdle(() =>
-                scrollToEnd(ctx, { animated: false }),
-            );
+            const earlierRequest = runScrollIfIdle(ctx, () => scrollToEnd(ctx, { animated: false }));
             const earlierResolve = ctx.state.scrollRequest?.resolve;
             updateItemSizes(ctx, { itemKey: "tail", size: { height: 104, width: 200 } });
             await Promise.resolve();
@@ -849,9 +845,7 @@ describe("end maintenance request ownership", () => {
             updateOneItemSize(ctx, "tail", { height: 104, width: 200 });
             follow.doMaintainScrollAtEnd(ctx);
             expect(ctx.state.maintainingScrollAtEnd).toBe("pending-instant");
-            const earlierRequest = getScrollRequestTracker(ctx).runNowIfIdle(() =>
-                scrollToEnd(ctx, { animated: false }),
-            );
+            const earlierRequest = runScrollIfIdle(ctx, () => scrollToEnd(ctx, { animated: false }));
             // The queued maintenance frame yields to the explicit end request.
             for (let count = 0; ctx.state.maintainingScrollAtEnd && count < 10; count++) frames.shift()?.(count * 16);
             expect(ctx.state.pendingMaintainScrollAtEnd).toBe(true);
@@ -890,10 +884,9 @@ describe("end follow rearm after settling", () => {
     }
 
     function settleExplicitScroll(ctx: ReturnType<typeof setupAtEnd>, offset: number) {
-        const tracker = getScrollRequestTracker(ctx);
         const resolve = mock(() => {});
-        const request = tracker.start(resolve);
-        tracker.runNow(request, () => {
+        const request = startScrollRequest(ctx, resolve);
+        dispatchScrollRequest(ctx, request, () => {
             ctx.state.scrollingTo = { animated: false, offset };
             return true;
         });

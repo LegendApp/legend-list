@@ -3,7 +3,8 @@ import "../setup"; // Import global test setup
 
 import { doMaintainScrollAtEnd } from "../../src/core/doMaintainScrollAtEnd";
 import { finishScrollTo } from "../../src/core/finishScrollTo";
-import { getScrollRequestTracker } from "../../src/core/scrollRequestTracker";
+import * as requests from "../../src/core/scrollRequestTracker";
+import { startScrollRequest } from "../../src/core/scrollRequestTracker";
 import * as scrollToEndModule from "../../src/core/scrollToEnd";
 import { updateContentMetricsState } from "../../src/core/updateContentMetricsState";
 import { updateScroll } from "../../src/core/updateScroll";
@@ -16,7 +17,7 @@ import { createMockContext } from "../__mocks__/createMockContext";
 describe("doMaintainScrollAtEnd", () => {
     let mockCtx: StateContext;
     let mockState: InternalState;
-    let mockRunTrackedScrollToEnd: ReturnType<typeof mock>;
+    let mockRunTrackedScrollToEnd: ReturnType<typeof spyOn>;
     let scrollToEndSpy: ReturnType<typeof spyOn>;
     let pendingScrollResolves: Array<() => void> = [];
     let rafCallback: ((time?: number) => void) | null = null;
@@ -36,7 +37,7 @@ describe("doMaintainScrollAtEnd", () => {
         });
 
         scrollToEndSpy = spyOn(scrollToEndModule, "scrollToEnd").mockReturnValue(true);
-        mockRunTrackedScrollToEnd = mock((run: () => boolean) => {
+        mockRunTrackedScrollToEnd = spyOn(requests, "runScrollIfIdle").mockImplementation((_, run) => {
             run();
             return new Promise<void>((resolve) => {
                 pendingScrollResolves.push(resolve);
@@ -60,7 +61,6 @@ describe("doMaintainScrollAtEnd", () => {
             },
         );
         mockCtx.scrollToEnd = (options) => scrollToEndModule.scrollToEnd(mockCtx, options);
-        getScrollRequestTracker(mockCtx).runNowIfIdle = mockRunTrackedScrollToEnd;
 
         mockState = mockCtx.state;
     });
@@ -71,6 +71,7 @@ describe("doMaintainScrollAtEnd", () => {
         pendingScrollResolves = [];
 
         globalThis.requestAnimationFrame = originalRAF;
+        mockRunTrackedScrollToEnd.mockRestore();
         scrollToEndSpy.mockRestore();
     });
 
@@ -171,7 +172,7 @@ describe("doMaintainScrollAtEnd", () => {
             doMaintainScrollAtEnd(mockCtx);
             expect(mockState.pendingMaintainScrollAtEnd).toBe(true);
 
-            getScrollRequestTracker(mockCtx).start(() => {});
+            startScrollRequest(mockCtx, () => {});
 
             expect(mockState.pendingMaintainScrollAtEnd).toBe(false);
             expect(mockState.maintainingScrollAtEnd).toBeUndefined();

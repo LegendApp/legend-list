@@ -13,7 +13,7 @@ import * as platformScroll from "../../src/core/doScrollTo";
 import { doScrollTo as doNativeScrollTo } from "../../src/core/doScrollTo.native";
 import { handleLayout } from "../../src/core/handleLayout";
 import { onScroll } from "../../src/core/onScroll";
-import { getScrollRequestTracker } from "../../src/core/scrollRequestTracker";
+import { runScrollIfIdle } from "../../src/core/scrollRequestTracker";
 import { scrollToEnd } from "../../src/core/scrollToEnd";
 import { updateItemSizesBatch } from "../../src/core/updateItemSizes";
 import { Platform } from "../../src/platform/Platform";
@@ -330,7 +330,7 @@ describe.each(["ios", "android"] as const)("first estimated end landing (%s)", (
         } as never;
         calculateItemsInView(ctx);
         let resolved = false;
-        const promise = getScrollRequestTracker(ctx).runNowIfIdle(() => scrollToEnd(ctx, { animated }));
+        const promise = runScrollIfIdle(ctx, () => scrollToEnd(ctx, { animated }));
         void promise.then(() => {
             resolved = true;
         });

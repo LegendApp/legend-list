@@ -269,7 +269,7 @@ export function prepareMVCP(
     }
     // A deferred scrollToEnd has not become state.scrollingTo yet. On web, data MVCP would otherwise
     // preserve the old visible anchor with an instant ScrollAdjust before the intended end scroll can animate.
-    if (isWeb && dataChanged && state.scrollRequest?.end && scrollingTo === undefined) {
+    if (isWeb && dataChanged && state.scrollRequest?.pendingEnd && scrollingTo === undefined) {
         state.mvcpAnchorLock = undefined;
         return undefined;
     }
@@ -543,7 +543,7 @@ export function prepareMVCP(
 
                 if (autoscrollToStart) {
                     state.scheduledWork.frame(() => {
-                        if (!state.scrollingTo && !state.scrollRequest?.end && !hasNativeScrollToStart(ctx)) {
+                        if (!state.scrollingTo && !state.scrollRequest?.pendingEnd && !hasNativeScrollToStart(ctx)) {
                             state.mvcpAnchorLock = undefined;
                             ctx.scrollTo!({ animated: true, offset: 0 });
                         }

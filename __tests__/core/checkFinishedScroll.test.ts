@@ -5,7 +5,7 @@ import { interruptUserScroll } from "../../src/core/cancelScroll";
 import { checkFinishedScroll, checkFinishedScrollFallback } from "../../src/core/checkFinishedScroll";
 import { doScrollTo } from "../../src/core/doScrollTo.native";
 import { finishScrollTo } from "../../src/core/finishScrollTo";
-import { getScrollRequestTracker } from "../../src/core/scrollRequestTracker";
+import { runScrollIfIdle, startScrollRequest } from "../../src/core/scrollRequestTracker";
 import { Platform } from "../../src/platform/Platform";
 import { requestAdjust } from "../../src/utils/requestAdjust";
 import { createMockContext } from "../__mocks__/createMockContext";
@@ -324,7 +324,7 @@ describe("checkFinishedScrollFallback", () => {
             ctx.scrollToEnd = mock(() => false);
             const target = ctx.state.scrollingTo;
             ctx.state.scrollingTo = undefined;
-            const completion = getScrollRequestTracker(ctx).runNowIfIdle(() => {
+            const completion = runScrollIfIdle(ctx, () => {
                 ctx.state.scrollingTo = target;
                 return true;
             });
@@ -407,8 +407,7 @@ describe("checkFinishedScrollFallback", () => {
                     scrollRequest: { resolve: resolve },
                 },
             );
-            const tracker = getScrollRequestTracker(ctx);
-            const request = queuedReplacement ? tracker.start(resolve) : undefined;
+            const request = queuedReplacement ? startScrollRequest(ctx, resolve) : undefined;
             resolve.mockClear();
             checkFinishedScrollFallback(ctx);
             flushTimers(1);

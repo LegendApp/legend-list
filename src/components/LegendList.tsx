@@ -377,8 +377,7 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         };
     }
 
-    const [, scheduleImperativeScrollCommit] = React.useReducer((value: number) => value + 1, 0);
-    const [, scheduleDataSourceCommit] = React.useReducer((value: number) => value + 1, 0);
+    const [, scheduleCommit] = React.useReducer((value: number) => value + 1, 0);
 
     const columnStyle = columnWrapperStyle || createColumnWrapperStyle(contentContainerStyle);
     const scrollAxisGap = horizontal
@@ -714,7 +713,7 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
                         `Resetting data-source state because ${reset}.`,
                     );
             }
-            scheduleDataSourceCommit();
+            scheduleCommit();
         };
         const observer = new DataSourceObserver(
             dataSource,
@@ -966,7 +965,7 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         }
     });
 
-    useImperativeHandle(forwardedRef, () => createImperativeHandle(ctx, scheduleImperativeScrollCommit), []);
+    useImperativeHandle(forwardedRef, () => createImperativeHandle(ctx, scheduleCommit), []);
 
     useEffect(() => {
         return () => {
@@ -977,8 +976,7 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
 
     // Run pending scroll to end after props have settled.
     useLayoutEffect(() => {
-        sizeCacheOwnerRef.current = sizeCacheOwner;
-        state.runPendingScrollToEnd?.();
+        state.scrollRequest?.pendingEnd?.();
     });
 
     useEffect(() => {

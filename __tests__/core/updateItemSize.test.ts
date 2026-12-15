@@ -11,7 +11,6 @@ import {
     syncLayoutStoreState,
     syncLayoutStoreStructure,
 } from "../../src/core/layoutStoreLifecycle";
-import { getScrollRequestTracker } from "../../src/core/scrollRequestTracker";
 import { updateItemSizes, updateOneItemSize } from "../../src/core/updateItemSizes";
 import type { StateContext } from "../../src/state/state";
 import type { InternalState } from "../../src/types.internal";
@@ -468,13 +467,13 @@ describe("item size update functions", () => {
                     rafCallback = callback;
                     return 1;
                 });
-                runTrackedScrollToEnd = mock(() => new Promise<void>(() => {}));
+                runTrackedScrollToEnd = mock(() => true);
 
                 mockState.props.maintainScrollAtEnd = {
                     animated: false,
                     on: { itemLayout: true },
                 };
-                getScrollRequestTracker(mockCtx).runNowIfIdle = () => runTrackedScrollToEnd();
+                mockCtx.scrollToEnd = () => runTrackedScrollToEnd();
                 mockState.props.data = Array.from({ length: 10 }, (_, index) => ({ id: `item${index + 1}` }));
                 syncLayoutStoreStructure(mockCtx);
                 syncLayoutStoreState(mockCtx);

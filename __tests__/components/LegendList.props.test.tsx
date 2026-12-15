@@ -940,7 +940,7 @@ describe("LegendList props behavior", () => {
         );
         const ctx = await getContextFromRender();
 
-        expect(ctx.state.runPendingScrollToEnd).toBeUndefined();
+        expect(ctx.state.scrollRequest).toBeUndefined();
         expect(typeof ctx.scrollToEnd).toBe("function");
         rendered.unmount();
     });
@@ -1158,7 +1158,7 @@ describe("LegendList props behavior", () => {
             const lifecycleState = state as any;
             lifecycleState.scheduledWork.register("checkFinishedScrollFrame", () => cancelAnimationFrame(0));
             lifecycleState.scheduledWork.register("platformScrollCompletion", cancelPlatformCompletion);
-            lifecycleState.scrollRequest = { end: {}, resolve: resolveScroll, waiting: true };
+            lifecycleState.scrollRequest = { pendingEnd: () => {}, resolve: resolveScroll, waiting: true };
             lifecycleState.scrollingTo = { animated: false, offset: 100 };
             lifecycleState.scrollTargetPinnedRange = { end: 1, start: 0 };
 
@@ -1168,7 +1168,7 @@ describe("LegendList props behavior", () => {
             expect(cancelPlatformCompletion).toHaveBeenCalledTimes(1);
             expect(resolveScroll).toHaveBeenCalledTimes(1);
             expect(lifecycleState.scrollRequest).toBeUndefined();
-            expect(lifecycleState.scrollRequest?.end).toBeUndefined();
+            expect(lifecycleState.scrollRequest?.pendingEnd).toBeUndefined();
             expect(lifecycleState.scrollingTo).toBeUndefined();
             expect(lifecycleState.scrollTargetPinnedRange).toBeUndefined();
             expect(peek$(ctx, "isScrollActive")).toBe(false);
