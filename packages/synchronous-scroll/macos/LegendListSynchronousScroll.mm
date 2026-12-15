@@ -8,7 +8,6 @@
 #import <React/UIView+ComponentViewProtocol.h>
 #import <objc/runtime.h>
 
-#include <algorithm>
 #include <cmath>
 #include <vector>
 #include <react/renderer/components/LegendListSynchronousScrollSpec/ComponentDescriptors.h>
@@ -27,11 +26,7 @@ using legendlist::coverageTolerance;
 constexpr NSTimeInterval prepareTimeout = .25;
 constexpr NSTimeInterval wheelProposalWindow = .10;
 
-struct Row {
-    CGFloat start;
-    CGFloat end;
-    NSInteger index;
-};
+using legendlist::Row;
 
 void collectRows(NSView *view, NSView *document, NSRect viewport, std::vector<Row> &rows, NSRect &rowExtent) {
     if (view.hidden || view.alphaValue <= .01 || [view isKindOfClass:NSScrollView.class] ||
@@ -56,28 +51,14 @@ void collectRows(NSView *view, NSView *document, NSRect viewport, std::vector<Ro
     for (NSView *child in view.subviews) collectRows(child, document, viewport, rows, rowExtent);
 }
 
-bool coversViewport(NSView *document, NSRect viewport) {
+bool coversViewport(NSView *document, NSRect viewport, bool scrollerSource = false) {
     if (NSIsEmptyRect(viewport)) return false;
     std::vector<Row> rows;
     NSRect rowExtent = viewport;
     collectRows(document, document, viewport, rows, rowExtent);
     // Padding and headers outside the virtualized layer have no rows to prepare.
     viewport = NSIntersectionRect(viewport, rowExtent);
-    if (NSIsEmptyRect(viewport)) return false;
-    std::sort(rows.begin(), rows.end(), [](const Row &a, const Row &b) {
-        return a.start < b.start || (a.start == b.start && a.index < b.index);
-    });
-
-    CGFloat position = NSMinY(viewport);
-    const Row *previous = nullptr;
-    for (const Row &row : rows) {
-        if (row.end <= position) continue;
-        if (row.start > position + coverageTolerance || (previous && row.index != previous->index + 1)) return false;
-        if (row.end >= NSMaxY(viewport) - coverageTolerance) return true;
-        position = row.end;
-        previous = &row;
-    }
-    return false;
+    return legendlist::hasRowCoverage(viewport, rows, scrollerSource);
 }
 
 NSMapTable<NSScrollView *, LegendListSynchronousScroll *> *scrollControllers() {
@@ -327,7 +308,7 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
         return;
     }
 
-    if (coversViewport(document, _source.viewport) && coversViewport(document, _targetViewport)) {
+    if (coversViewport(document, _source.viewport, _source.scroller) && coversViewport(document, _targetViewport)) {
         NSTimer *timer = _timer;
         _applyingOffset = YES;
         [clip scrollToPoint:_targetBounds.origin];
@@ -359,7 +340,7 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
     if (_timer && !_source.update(source, sourceViewport, bottom, [self scrollAnchorY])) [self finishPreparation:NO];
     if (!NSEqualRects(target, [clip constrainBoundsRect:target]) ||
         !NSEqualRects(sourceViewport, [document convertRect:source fromView:clip]) ||
-        coversViewport(document, targetViewport) || !coversViewport(document, sourceViewport)) {
+        coversViewport(document, targetViewport) || !coversViewport(document, sourceViewport, _handlingScrollerAction)) {
         [self finishPreparation:NO];
         return NO;
     }

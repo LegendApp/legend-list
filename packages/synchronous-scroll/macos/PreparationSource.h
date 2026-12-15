@@ -2,10 +2,43 @@
 
 #ifdef __cplusplus
 #import <AppKit/AppKit.h>
+#include <algorithm>
 #include <cmath>
+#include <vector>
 
 namespace legendlist {
 constexpr CGFloat coverageTolerance = 1;
+
+struct Row {
+    CGFloat start;
+    CGFloat end;
+    NSInteger index;
+};
+
+inline bool hasRowCoverage(NSRect viewport, std::vector<Row> &rows, bool scrollerSource) {
+    // An anchor correction can expose a strip at either edge. Keep the remaining rows
+    // on screen while preparing the jump. Destinations and wheel input need full coverage.
+    if (NSIsEmptyRect(viewport)) return false;
+    if (scrollerSource) {
+        return std::any_of(rows.begin(), rows.end(), [&](const Row &row) {
+            return row.start < NSMaxY(viewport) && row.end > NSMinY(viewport);
+        });
+    }
+    std::sort(rows.begin(), rows.end(), [](const Row &a, const Row &b) {
+        return a.start < b.start || (a.start == b.start && a.index < b.index);
+    });
+
+    CGFloat position = NSMinY(viewport);
+    const Row *previous = nullptr;
+    for (const Row &row : rows) {
+        if (row.end <= position) continue;
+        if (row.start > position + coverageTolerance || (previous && row.index != previous->index + 1)) return false;
+        if (row.end >= NSMaxY(viewport) - coverageTolerance) return true;
+        position = row.end;
+        previous = &row;
+    }
+    return false;
+}
 
 struct PreparationSource {
     NSRect bounds;

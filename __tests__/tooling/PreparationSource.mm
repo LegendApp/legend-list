@@ -2,6 +2,23 @@
 #include <cassert>
 
 int main() {
+    // The next drag arrived with the top 24 points of a 716-point viewport unmounted.
+    const NSRect viewport = NSMakeRect(0, 50836, 1146, 716);
+    std::vector<legendlist::Row> rows{{50860, 50929, 644}, {50929, 51552, 645}};
+    assert(legendlist::hasRowCoverage(viewport, rows, true));
+    assert(!legendlist::hasRowCoverage(viewport, rows, false));
+    rows = {{50836, 51537, 644}};
+    assert(legendlist::hasRowCoverage(viewport, rows, true));
+    assert(!legendlist::hasRowCoverage(viewport, rows, false));
+    rows.push_back({51537, 51552, 645});
+    assert(legendlist::hasRowCoverage(viewport, rows, false));
+    rows.back().index = 646;
+    assert(!legendlist::hasRowCoverage(viewport, rows, false));
+    assert(!legendlist::hasRowCoverage(NSZeroRect, rows, true));
+    rows.clear();
+    assert(!legendlist::hasRowCoverage(viewport, rows, true));
+    assert(!legendlist::hasRowCoverage(viewport, rows, false));
+
     const NSRect tail = NSMakeRect(0, 154435, 462, 644);
     const NSRect shifted = NSOffsetRect(tail, 0, 17);
     legendlist::PreparationSource source{tail, tail, 155079, true};
