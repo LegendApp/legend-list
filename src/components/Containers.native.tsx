@@ -10,6 +10,7 @@ import { checkFinishedScrollFallback } from "@/core/checkFinishedScroll";
 import { measureRowsSkippedWhileHidden } from "@/core/scheduleContainerLayout";
 import { useFreshDataTransitionVisibility } from "@/hooks/useFreshDataTransitionVisibility";
 import { useValue$ } from "@/hooks/useValue$";
+import * as slotSignal from "@/state/slotSignals";
 import { ContainerStyleContext, peek$, useArr$, useStateContext } from "@/state/state";
 import { typedMemo } from "@/types.internal";
 import { hasActiveInitialScroll } from "@/utils/hasActiveInitialScroll";
@@ -57,7 +58,7 @@ const ContainersLayer = typedMemo(function ContainersLayer({
         "otherAxisSize",
         "footerSize",
         "stickySettle",
-        ...(gridStart === undefined ? [] : [`containerPosition${gridStart}` as const]),
+        ...(gridStart === undefined ? [] : [slotSignal.position(gridStart)]),
     ]);
     const jump = ctx.state.scrollingTo?.sourceViewport?.jump;
     React.useLayoutEffect(() => {
@@ -178,10 +179,7 @@ export const Containers = typedMemo(function Containers<ItemT>({
         flowColumns
             ? [
                   "numContainersPooled",
-                  ...Array.from(
-                      { length: peek$(ctx, "numContainersPooled") },
-                      (_, id) => `containerItemIndex${id}` as const,
-                  ),
+                  ...Array.from({ length: peek$(ctx, "numContainersPooled") }, (_, id) => slotSignal.index(id)),
               ]
             : ["numContainersPooled"],
     );

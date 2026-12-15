@@ -7,6 +7,7 @@ import {
     ownsContainer,
     updateItemSizesBatch,
 } from "@/core/updateItemSizes";
+import * as slotSignal from "@/state/slotSignals";
 import { peek$, type StateContext } from "@/state/state";
 import { getId } from "@/utils/getId";
 
@@ -22,7 +23,7 @@ export function measureContainersInLayoutEffect(
 
     for (const containerId of containerIds) {
         const viewRef = ctx.viewRefs.get(containerId);
-        const itemKey = peek$(ctx, `containerItemKey${containerId}`);
+        const itemKey = peek$(ctx, slotSignal.key(containerId));
         const element = viewRef?.current as HTMLElement | null;
         if (itemKey !== undefined && element && isContainerItemCurrent(ctx, containerId, itemKey)) {
             const generation = ctx.state.containerSlots[containerId]?.generation ?? 0;

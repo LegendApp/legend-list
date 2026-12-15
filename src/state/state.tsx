@@ -22,48 +22,7 @@ import type { InternalScrollTarget, InternalState, MaintainVisibleContentPositio
 // once for each unique name. So we don't need to manage a Set of listeners or dispose them,
 // which saves needing useEffect hooks or managing listeners in a Set.
 
-export type ListenerType =
-    | "activeStickyIndex"
-    | "alignItemsAtEndPadding"
-    | "anchoredEndSpaceSize"
-    | "containerLayoutEpoch"
-    | "debugComputedScroll"
-    | "debugRawScroll"
-    | "extraData"
-    | "footerSize"
-    | "headerSize"
-    | "lastItemKeys"
-    | "lastPositionUpdate"
-    | "maintainVisibleContentPosition"
-    | "numColumns"
-    | "numContainers"
-    | "numContainersPooled"
-    | "otherAxisSize"
-    | "readyToRender"
-    | "isScrollActive"
-    | "scrollAdjust"
-    | "scrollAdjustPending"
-    | "scrollAdjustUserOffset"
-    | "scrollSize"
-    | "snapToOffsets"
-    | "stickySettle"
-    | "stylePaddingTop"
-    | "totalSize"
-    | "isFollowingEnd"
-    | "isAtEnd"
-    | "isAtStart"
-    | "isNearEnd"
-    | "isNearStart"
-    | "isWithinMaintainScrollAtEndThreshold"
-    | "adaptiveRender"
-    | `containerColumn${number}`
-    | `containerDataVersion${number}`
-    | `containerSpan${number}`
-    | `containerItemData${number}`
-    | `containerItemIndex${number}`
-    | `containerItemKey${number}`
-    | `containerLayoutReady${number}`
-    | `containerPosition${number}`;
+export type ListenerType = keyof ListenerTypeValueMap;
 
 export type LegendListListenerType = Extract<
     ListenerType,
@@ -93,7 +52,6 @@ export type ListenerTypeValueMap = {
     alignItemsAtEndPadding: number;
     anchoredEndSpaceSize: number;
     containerLayoutEpoch: number;
-    animatedScrollY: any;
     debugComputedScroll: number;
     debugRawScroll: number;
     extraData: any;
@@ -123,22 +81,14 @@ export type ListenerTypeValueMap = {
     stylePaddingTop: number;
     totalSize: number;
     adaptiveRender: "normal" | "light";
-} & {
-    [K in ListenerType as K extends `containerDataVersion${number}` ? K : never]: number;
-} & {
-    [K in ListenerType as K extends `containerItemKey${number}` ? K : never]: string;
-} & {
-    [K in ListenerType as K extends `containerLayoutReady${number}` ? K : never]: boolean;
-} & {
-    [K in ListenerType as K extends `containerItemData${number}` ? K : never]: any;
-} & {
-    [K in ListenerType as K extends `containerItemIndex${number}` ? K : never]: number;
-} & {
-    [K in ListenerType as K extends `containerPosition${number}` ? K : never]: number;
-} & {
-    [K in ListenerType as K extends `containerColumn${number}` ? K : never]: number;
-} & {
-    [K in ListenerType as K extends `containerSpan${number}` ? K : never]: number;
+    [key: `containerColumn${number}`]: number;
+    [key: `containerDataVersion${number}`]: number;
+    [key: `containerItemData${number}`]: any;
+    [key: `containerItemIndex${number}`]: number;
+    [key: `containerItemKey${number}`]: string;
+    [key: `containerLayoutReady${number}`]: boolean;
+    [key: `containerPosition${number}`]: number;
+    [key: `containerSpan${number}`]: number;
 };
 
 export interface ViewabilityState {

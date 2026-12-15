@@ -7,6 +7,7 @@ import { POSITION_OUT_OF_VIEW } from "@/constants";
 import { IsNewArchitecture } from "@/constants-platform";
 import { getNativeScrollPoint } from "@/core/doScrollParams";
 import { useValue$ } from "@/hooks/useValue$";
+import * as slotSignal from "@/state/slotSignals";
 import { useArr$, useStateContext } from "@/state/state";
 import type { StickyHeaderConfig } from "@/types.base";
 import { typedMemo } from "@/types.internal";
@@ -29,9 +30,9 @@ const PositionViewState = typedMemo(function PositionViewState({
 }) {
     const gridCell = React.useContext(GridCellStyle);
     const [position = POSITION_OUT_OF_VIEW, _itemKey, layoutReady = true] = useArr$([
-        `containerPosition${id}`,
-        `containerItemKey${id}`,
-        `containerLayoutReady${id}`,
+        slotSignal.position(id),
+        slotSignal.key(id),
+        slotSignal.layoutReady(id),
     ]);
 
     // Fabric cannot re-enter the current commit when layout measurement corrects an estimated
@@ -68,7 +69,7 @@ const PositionViewAnimated = typedMemo(function PositionViewAnimated({
     onLayout: (event: LayoutChangeEvent) => void;
     children: React.ReactNode;
 }) {
-    const position$ = useValue$(`containerPosition${id}`, {
+    const position$ = useValue$(slotSignal.position(id), {
         getValue: (v) => v ?? POSITION_OUT_OF_VIEW,
     });
 
@@ -106,12 +107,12 @@ const PositionViewSticky = typedMemo(function PositionViewSticky({
         itemKey,
         itemIndex,
     ] = useArr$([
-        `containerPosition${id}`,
+        slotSignal.position(id),
         "alignItemsAtEndPadding",
         "headerSize",
         "stylePaddingTop",
-        `containerItemKey${id}`,
-        `containerItemIndex${id}`,
+        slotSignal.key(id),
+        slotSignal.index(id),
         "totalSize",
         // Re-render when a scroll settles so the commit carries the settled offset.
         "stickySettle",

@@ -13,6 +13,7 @@ import {
 import { IsNewArchitecture } from "@/constants-platform";
 import { hasViewabilityConsumers, requestViewabilityRecalculation, resetViewabilityTimers } from "@/core/viewability";
 import { useLatestRef } from "@/hooks/useLatestRef";
+import * as slotSignal from "@/state/slotSignals";
 import { listen$, peek$, useArr$, useSelector$, useStateContext } from "@/state/state";
 import type {
     AdaptiveRender,
@@ -38,9 +39,9 @@ function useContextContainer(): ContextContainerType | null {
 function useContainerItemSignals(containerContext: ContextContainerType | null) {
     const containerId = containerContext?.containerId ?? NO_CONTAINER_ID;
     const [itemKey, itemIndex, item] = useArr$([
-        `containerItemKey${containerId}`,
-        `containerItemIndex${containerId}`,
-        `containerItemData${containerId}`,
+        slotSignal.key(containerId),
+        slotSignal.index(containerId),
+        slotSignal.data(containerId),
     ]);
 
     return {
@@ -251,7 +252,7 @@ export function useRecyclingState<ItemT>(valueOrFun: ((info: LegendListRecycling
 export function useIsLastItem(): boolean {
     const containerContext = useContextContainer();
     const containerId = containerContext?.containerId ?? NO_CONTAINER_ID;
-    const [itemKey] = useArr$([`containerItemKey${containerId}`]);
+    const [itemKey] = useArr$([slotSignal.key(containerId)]);
 
     const isLast = useSelector$("lastItemKeys", (lastItemKeys) => {
         // Fail gracefully if used outside context

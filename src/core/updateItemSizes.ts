@@ -13,6 +13,7 @@ import { prepareMVCP } from "@/core/mvcp";
 import { setSize } from "@/core/setSize";
 import { maybeUpdateAnchoredEndSpace } from "@/core/updateAnchoredEndSpace";
 import { Platform } from "@/platform/Platform";
+import * as slotSignal from "@/state/slotSignals";
 import { peek$, type StateContext, set$ } from "@/state/state";
 import { checkAllSizesKnown } from "@/utils/checkAllSizesKnown";
 import { checkThresholds } from "@/utils/checkThresholds";
@@ -155,7 +156,7 @@ export function updateItemSizes(ctx: StateContext, measurement: ItemSizeMeasurem
 export function ownsContainer(ctx: StateContext, containerId: number, itemKey: string, generation?: number) {
     return (
         (generation === undefined || (ctx.state.containerSlots[containerId]?.generation ?? 0) === generation) &&
-        peek$(ctx, `containerItemKey${containerId}`) === itemKey
+        peek$(ctx, slotSignal.key(containerId)) === itemKey
     );
 }
 

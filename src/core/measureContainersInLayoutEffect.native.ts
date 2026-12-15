@@ -8,6 +8,7 @@ import {
     updateItemSizes,
     updateItemSizesBatch,
 } from "@/core/updateItemSizes";
+import * as slotSignal from "@/state/slotSignals";
 import { peek$, type StateContext, set$ } from "@/state/state";
 import { isListHidden } from "@/utils/isListHidden";
 
@@ -21,7 +22,7 @@ function resolveSkippedAnchorReset(ctx: StateContext, itemKey: string) {
 
 function revealMeasuredGeneration(ctx: StateContext, containerId: number, itemKey: string, generation: number) {
     if (ctx.state.props.hideItemsUntilMeasured && ownsContainer(ctx, containerId, itemKey, generation))
-        set$(ctx, `containerLayoutReady${containerId}`, true);
+        set$(ctx, slotSignal.layoutReady(containerId), true);
 }
 
 export function measureContainersInLayoutEffect(
@@ -36,7 +37,7 @@ export function measureContainersInLayoutEffect(
 
     for (const containerId of containerIds) {
         const view = ctx.viewRefs.get(containerId)?.current;
-        const itemKey = peek$(ctx, `containerItemKey${containerId}`);
+        const itemKey = peek$(ctx, slotSignal.key(containerId));
         if (itemKey !== undefined) {
             // Assignment changes also advance this token. Advancing it for every pass
             // prevents an older same-key callback from overwriting a newer measurement.

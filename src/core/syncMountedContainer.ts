@@ -2,6 +2,7 @@ import { POSITION_OUT_OF_VIEW } from "@/constants";
 import { getDataComparison } from "@/core/checkStructuralDataChange";
 import { updateContainerItemMetadata } from "@/core/containerItemMetadata";
 import type { LayoutStore } from "@/core/LayoutStore";
+import * as slotSignal from "@/state/slotSignals";
 import { type DeferredListeners, peek$, type StateContext, set$ } from "@/state/state";
 import { getId } from "@/utils/getId";
 import { isHorizontalRTL, toPhysicalHorizontalItemPosition } from "@/utils/rtl";
@@ -41,7 +42,7 @@ export function syncMountedContainer(
     if (updateLayout) {
         const layout: LayoutStore | undefined = options?.layout ?? state.layoutStoreRuntime?.store;
         if (!layout?.hasIndex(itemIndex)) {
-            set$(ctx, `containerPosition${containerIndex}`, POSITION_OUT_OF_VIEW, deferred);
+            set$(ctx, slotSignal.position(containerIndex), POSITION_OUT_OF_VIEW, deferred);
             return { didChangePosition: false, didRefreshData: false };
         }
 
@@ -54,18 +55,18 @@ export function syncMountedContainer(
                   peek$(ctx, "totalSize"),
               )
             : logicalPosition;
-        if (position > POSITION_OUT_OF_VIEW && position !== peek$(ctx, `containerPosition${containerIndex}`)) {
-            set$(ctx, `containerPosition${containerIndex}`, position, deferred);
+        if (position > POSITION_OUT_OF_VIEW && position !== peek$(ctx, slotSignal.position(containerIndex))) {
+            set$(ctx, slotSignal.position(containerIndex), position, deferred);
             didChangePosition = true;
         }
-        set$(ctx, `containerColumn${containerIndex}`, layout.getColumn?.(itemIndex) ?? 1, deferred);
-        set$(ctx, `containerSpan${containerIndex}`, layout.getSpan?.(itemIndex) ?? 1, deferred);
+        set$(ctx, slotSignal.column(containerIndex), layout.getColumn?.(itemIndex) ?? 1, deferred);
+        set$(ctx, slotSignal.span(containerIndex), layout.getSpan?.(itemIndex) ?? 1, deferred);
     }
 
     if (assigned) return { didChangePosition, didRefreshData };
 
-    set$(ctx, `containerItemIndex${containerIndex}`, itemIndex, deferred);
-    const prevData = peek$(ctx, `containerItemData${containerIndex}`);
+    set$(ctx, slotSignal.index(containerIndex), itemIndex, deferred);
+    const prevData = peek$(ctx, slotSignal.data(containerIndex));
     if (prevData !== item) {
         const data = indexedData.array;
         const comparison = data && getDataComparison(state, data);
@@ -77,13 +78,13 @@ export function syncMountedContainer(
             prevData !== undefined &&
             itemsAreEqual &&
             keyExtractor &&
-            keyExtractor(prevData, itemIndex) === (peek$(ctx, `containerItemKey${containerIndex}`) ?? itemKey)
+            keyExtractor(prevData, itemIndex) === (peek$(ctx, slotSignal.key(containerIndex)) ?? itemKey)
         ) {
             equal = itemsAreEqual(prevData, item, itemIndex, data);
             if (comparison) comparison.byIndex[itemIndex] = equal ? 1 : 2;
         }
         if (!equal) {
-            set$(ctx, `containerItemData${containerIndex}`, item, deferred);
+            set$(ctx, slotSignal.data(containerIndex), item, deferred);
             didRefreshData = true;
         }
     }
