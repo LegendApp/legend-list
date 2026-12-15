@@ -487,6 +487,30 @@ describe("animated web scrolls resolve only once landed", () => {
     });
 
     describe("interruption and supersession", () => {
+        it("keeps the replacement animation when a custom scroller starts it during an instant write", async () => {
+            const h = setup();
+            const scroller = h.state.refScroller.current!;
+            const write = scroller.scrollTo.bind(scroller);
+            let replacement: Promise<void> | undefined;
+            scroller.scrollTo = (params) => {
+                scroller.scrollTo = write;
+                write(params);
+                replacement = h.ref.scrollToOffset({ animated: true, offset: 3000 });
+            };
+
+            const first = trackScroll(h.ref.scrollToOffset({ animated: false, offset: 500 }));
+            await flushMicrotasks();
+            expect(first.resolved).toBe(true);
+            expect(replacement).toBeDefined();
+            const second = trackScroll(replacement!);
+            h.clock.tick();
+            expect(h.scrollToCalls).toHaveLength(2);
+            await runUntilResolved(h, second);
+            expect(second.resolved).toBe(true);
+            expect(h.browser.offset).toBe(3000);
+            expect(h.scrollToCalls).toHaveLength(2);
+        });
+
         it("detects keyboard scrolling toward the target before any animation progress", async () => {
             const h = setup();
             const scroll = trackScroll(h.ref.scrollToIndex({ animated: true, index: 50 }));

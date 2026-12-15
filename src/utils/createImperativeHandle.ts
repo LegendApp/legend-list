@@ -1,4 +1,5 @@
-import { EDGE_POSITION_EPSILON } from "@/constants";
+import { EDGE_POSITION_EPSILON, USER_MOMENTUM_WAIT_TIMEOUT_MS } from "@/constants";
+import { IsNative } from "@/constants-platform";
 import { calculateOffsetForIndex } from "@/core/calculateOffsetForIndex";
 import { cancelScroll } from "@/core/cancelScroll";
 import { getContentInsetTop } from "@/core/clampScrollOffset";
@@ -105,12 +106,20 @@ export function createImperativeHandle(
     const runScrollRequest = (request: ScrollRequest, run: ScrollRequestRun, isReady: () => boolean) => {
         if (state.scrollRequest !== request) return;
         const runNow = () => scrollRequestTracker.runNow(request, run);
-        if (!isSettlingAfterDataChange() && isReady()) {
+        // Android's native animator can overwrite an instant scrollTo. Wait for
+        // momentum alongside layout, including a queued begin on a same-turn replacement.
+        const waitForFling =
+            IsNative &&
+            request.stopAnimation &&
+            state.androidContentSize !== undefined &&
+            request.motionOrigin === undefined;
+        if (!waitForFling && !isSettlingAfterDataChange() && isReady()) {
             runNow();
             return;
         }
 
         const startedAt = Date.now();
+        const queued = waitForFling && !state.isMomentumScrolling;
         let stableFrames = 0;
 
         const check = () => {
@@ -124,8 +133,13 @@ export function createImperativeHandle(
                 stableFrames += 1;
             }
 
-            const timedOut = Date.now() - startedAt >= IMPERATIVE_SCROLL_SETTLE_MAX_WAIT_MS;
-            if (stableFrames >= IMPERATIVE_SCROLL_SETTLE_STABLE_FRAMES || timedOut) {
+            const elapsed = Date.now() - startedAt;
+            const moving =
+                waitForFling && (state.isMomentumScrolling || (queued && elapsed < USER_MOMENTUM_WAIT_TIMEOUT_MS));
+            if (
+                (!moving && stableFrames >= IMPERATIVE_SCROLL_SETTLE_STABLE_FRAMES) ||
+                elapsed >= IMPERATIVE_SCROLL_SETTLE_MAX_WAIT_MS
+            ) {
                 runNow();
                 return;
             }
