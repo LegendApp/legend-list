@@ -993,15 +993,14 @@ describe.each([false, true])("native end following during momentum (screen reade
                 list.scroll(offset + 14);
                 list.endDrag();
                 list.beginMomentum();
-                // Commit an append and the fallback together, as an app's native
-                // momentum-begin callback can do. Hidden layout effects cannot follow.
+                // The fallback commits while the list update is still suspended.
                 list.setSuspended(true, 1);
                 expect(list.ref.current).toBeNull();
                 expect(handle.getState().contentLength).toBe(8000);
                 // UIKit can still deliver its final frame and end to the hidden view.
                 now += 1;
                 list.scroll(offset);
-                expect(handle.getState().contentLength).toBe(8080);
+                expect(handle.getState().contentLength).toBe(8000);
                 list.endMomentum(offset);
                 expect(list.events).toEqual(["dragBegin", "dragEnd", "momentumBegin", "momentumEnd"]);
                 expect(list.writes).toEqual([]);
@@ -1012,6 +1011,7 @@ describe.each([false, true])("native end following during momentum (screen reade
                     await new Promise((resolve) => setTimeout(resolve, 150));
                 });
                 await flushFrames();
+                expect(handle.getState().contentLength).toBe(8080);
                 // Credit the appended 80px for the reader 67px from the old end,
                 // inside the 125px threshold, while preserving a reader farther away.
                 expect(list.writes.map(({ y }) => y)).toEqual(offset === 7433 ? [7580] : []);

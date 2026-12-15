@@ -7,7 +7,6 @@ import { getStickyPushLimit } from "../../src/components/stickyPositionUtils";
 import { POSITION_OUT_OF_VIEW } from "../../src/constants";
 import { IsNewArchitecture } from "../../src/constants-platform";
 import { useCombinedRef } from "../../src/hooks/useCombinedRef";
-import { useStableRenderComponent } from "../../src/hooks/useStableRenderComponent";
 import { peek$, useArr$, useStateContext } from "../../src/state/state";
 import { typedMemo } from "../../src/types.internal";
 import { getComponent } from "../../src/utils/getComponent";
@@ -56,7 +55,6 @@ const registerLegendListModuleMock = () =>
             typedMemo,
             useArr$,
             useCombinedRef,
-            useStableRenderComponent,
             useStateContext,
         },
         LegendList: LegendListMock,

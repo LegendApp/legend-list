@@ -194,7 +194,18 @@ export interface StateContext {
 }
 
 const ContextState = React.createContext<StateContext | null>(null);
-export const StickyIndicesContext = React.createContext<ReadonlySet<number> | undefined>(undefined);
+type ContainerStyle = Pick<StateContext, "columnWrapperStyle" | "animatedScrollY"> &
+    Pick<
+        InternalState["props"],
+        | "contentContainerAlignItems"
+        | "contentExtentComponentInternal"
+        | "horizontal"
+        | "positionComponentInternal"
+        | "rtl"
+        | "showImmediately"
+        | "stickyHeaderIndicesSet"
+    > & { anchoredEndSpace: boolean };
+export const ContainerStyleContext = React.createContext<ContainerStyle | undefined>(undefined);
 const SIGNAL_NAMES_SEPARATOR = "\0";
 type NonEmptySignalNames = readonly [ListenerType, ...ListenerType[]];
 

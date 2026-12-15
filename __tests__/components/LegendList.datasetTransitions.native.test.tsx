@@ -1,7 +1,7 @@
 import { expect, it, spyOn } from "bun:test";
 import "../setup";
 
-import { cloneElement, createRef, Suspense, useLayoutEffect } from "react";
+import { cloneElement, createRef, Suspense, startTransition, useLayoutEffect } from "react";
 import { Animated } from "react-native";
 
 import * as platformScroll from "../../src/core/doScrollTo";
@@ -80,6 +80,83 @@ for (const measured of [true, false]) {
         }
     });
 }
+
+it.each(["dataset", "columns"])("keeps the committed list when React abandons a %s update", async (change) => {
+    const { LegendList } = await import("../../src/components/LegendList?show-immediately");
+    const clock = installFakeClock();
+    const ref = createRef<LegendListRef>();
+    const data = Array.from({ length: 100 }, (_, index) => `a${index}`);
+    const viewport = { height: 150, width: 250, x: 0, y: 0 };
+    const pending = new Promise<never>(() => {});
+    let suspended = false;
+    const scrolls: string[] = [];
+    let surface: LooseScrollViewProps;
+    function Gate() {
+        suspended = true;
+        throw pending;
+    }
+    const original = (
+        <LegendList
+            data={data}
+            drawDistance={0}
+            estimatedItemSize={50}
+            estimatedListSize={viewport}
+            getFixedItemSize={() => 50}
+            keyExtractor={(item) => item}
+            onScroll={() => scrolls.push("original")}
+            recycleItems
+            ref={ref}
+            renderItem={({ item }) => <div data-row={item} />}
+            renderScrollComponent={(props) => {
+                surface = props;
+                return <>{props.children}</>;
+            }}
+            showImmediately
+        />
+    );
+    const next = cloneElement(original, {
+        ...(change === "dataset" ? { data: data.map((item) => `b${item}`) } : { numColumns: 2 }),
+        onScroll: () => scrolls.push("proposed"),
+    });
+    const app = (list: typeof original, suspend = false) => (
+        <Suspense fallback={null}>
+            {list}
+            {suspend && <Gate />}
+        </Suspense>
+    );
+    let renderer: ReactTestRenderer | undefined;
+    try {
+        act(() => {
+            renderer = TestRenderer.create(app(original));
+        });
+        act(() => surface.onLayout!({ nativeEvent: { layout: viewport } }));
+        const mounted = surface!;
+        act(() => startTransition(() => renderer!.update(app(next, true))));
+        expect(suspended).toBe(true);
+        expect(ref.current!.getState().data).toBe(data);
+        expect(ref.current!.getState().positionAtIndex(1)).toBe(50);
+
+        // Reuse the exact element so another render cannot repair a leaked update.
+        act(() => renderer!.update(app(original)));
+        act(() =>
+            mounted.onScroll!({
+                nativeEvent: {
+                    contentOffset: { x: 0, y: 1000 },
+                    contentSize: { height: 5000, width: 250 },
+                    layoutMeasurement: viewport,
+                },
+            }),
+        );
+        expect(scrolls).toEqual(["original"]);
+        expect(renderer!.root.findAllByProps({ "data-row": "a20" })).toHaveLength(1);
+        act(() => renderer!.update(app(next)));
+        expect(ref.current!.getState().data).toBe(next.props.data);
+        expect(ref.current!.getState().positionAtIndex(1)).toBe(change === "columns" ? 0 : 50);
+    } finally {
+        act(() => renderer?.unmount());
+        clock.restore();
+    }
+});
 
 it("does not replay prepared fill notifications when Suspense reveals the same list", async () => {
     const { LegendList } = await import("../../src/components/LegendList?show-immediately");

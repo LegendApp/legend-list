@@ -1,14 +1,13 @@
-// biome-ignore lint/style/useImportType: Leaving this out makes it crash in some environments
 import * as React from "react";
 
 import { ContainerLayoutCoordinator } from "@/components/ContainerLayoutCoordinator";
 import { ContainerSlot } from "@/components/ContainerSlot";
 import { useFreshDataTransitionVisibility } from "@/hooks/useFreshDataTransitionVisibility";
-import { useArr$, useStateContext } from "@/state/state";
+import { ContainerStyleContext, useArr$, useStateContext } from "@/state/state";
 import type { StickyHeaderConfig } from "@/types.base";
 import { type GetRenderedItem, typedMemo } from "@/types.internal";
 import { hasActiveInitialScroll } from "@/utils/hasActiveInitialScroll";
-import { isHorizontalRTL } from "@/utils/rtl";
+import { isHorizontalRTLProps } from "@/utils/rtl";
 
 export interface ContainersProps<ItemT> {
     contentRowGap?: number;
@@ -38,10 +37,12 @@ const ContainersInner = typedMemo(function ContainersInner({
     children,
 }: ContainersInnerProps) {
     const ctx = useStateContext();
-    const columnWrapperStyle = ctx.columnWrapperStyle;
-    const isHorizontalRTLList = isHorizontalRTL(ctx.state);
+    const containerStyle = React.useContext(ContainerStyleContext);
+    const { columnWrapperStyle } = containerStyle ?? ctx;
+    const props = containerStyle ?? ctx.state.props;
+    const isHorizontalRTLList = isHorizontalRTLProps(props);
     const [otherAxisSize, readyToRender, totalSize] = useArr$(["otherAxisSize", "readyToRender", "totalSize"]);
-    const showEstimatedItems = !!ctx.state.props.showImmediately && !hasActiveInitialScroll(ctx.state);
+    const showEstimatedItems = !!props.showImmediately && !hasActiveInitialScroll(ctx.state);
     const canShowItems = !!readyToRender || showEstimatedItems;
     const isVisible = useFreshDataTransitionVisibility(canShowItems, freshDataTransitionEpoch);
 

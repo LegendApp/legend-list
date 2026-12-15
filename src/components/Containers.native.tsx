@@ -10,7 +10,7 @@ import { checkFinishedScrollFallback } from "@/core/checkFinishedScroll";
 import { measureRowsSkippedWhileHidden } from "@/core/scheduleContainerLayout";
 import { useFreshDataTransitionVisibility } from "@/hooks/useFreshDataTransitionVisibility";
 import { useValue$ } from "@/hooks/useValue$";
-import { peek$, useArr$, useStateContext } from "@/state/state";
+import { ContainerStyleContext, peek$, useArr$, useStateContext } from "@/state/state";
 import { typedMemo } from "@/types.internal";
 import { hasActiveInitialScroll } from "@/utils/hasActiveInitialScroll";
 
@@ -43,12 +43,14 @@ const ContainersLayer = typedMemo(function ContainersLayer({
     renderRows,
 }: ContainersLayerProps) {
     const ctx = useStateContext();
-    const columnWrapperStyle = ctx.columnWrapperStyle;
+    const containerStyle = React.useContext(ContainerStyleContext);
+    const { columnWrapperStyle } = containerStyle ?? ctx;
+    const props = containerStyle ?? ctx.state.props;
     const animatedSize = useValue$("totalSize");
     const minSize = useCommittedMinSize();
     // Without end space set outside React, the committed size already lands with the row positions.
     // An attached Animated size would add a Fabric setNativeProps commit per change.
-    const size = isFabric && !ctx.state.props.anchoredEndSpace ? minSize : animatedSize;
+    const size = isFabric && !props.anchoredEndSpace ? minSize : animatedSize;
     const [readyToRender, numColumns, otherAxisSize = 0, footerSize = 0, , gridTop] = useArr$([
         "readyToRender",
         "numColumns",
@@ -68,7 +70,7 @@ const ContainersLayer = typedMemo(function ContainersLayer({
         });
         if (ctx.state.scrollingTo?.sourceViewport?.jump?.dispatch) checkFinishedScrollFallback(ctx);
     }, [ctx, jump]);
-    const showEstimatedItems = !!ctx.state.props.showImmediately && !hasActiveInitialScroll(ctx.state);
+    const showEstimatedItems = !!props.showImmediately && !hasActiveInitialScroll(ctx.state);
     const canShowItems = !!readyToRender || showEstimatedItems;
     const isVisible = useFreshDataTransitionVisibility(canShowItems, freshDataTransitionEpoch);
 
@@ -138,7 +140,7 @@ const ContainersLayer = typedMemo(function ContainersLayer({
             </GridCellStyle.Provider>
         </Animated.View>
     );
-    const ContentExtent = isFabric && !horizontal ? ctx.state.props.contentExtentComponentInternal : undefined;
+    const ContentExtent = isFabric && !horizontal ? props.contentExtentComponentInternal : undefined;
 
     if (ContentExtent) {
         const rowsExtent = renderRows ? Math.max(0, (minSize ?? 0) - gapY) : 0;
@@ -146,7 +148,7 @@ const ContainersLayer = typedMemo(function ContainersLayer({
         return (
             <ContentExtent
                 committedSize={rowsExtent + footerExtent}
-                contentAlignItems={ctx.state.props.contentContainerAlignItems}
+                contentAlignItems={props.contentContainerAlignItems}
                 contentRowGap={contentRowGap}
                 footer={footer}
             >

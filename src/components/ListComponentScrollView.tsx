@@ -25,6 +25,7 @@ import {
 import type { LayoutRectangle, NativeSyntheticEvent } from "@/platform/platform-types";
 import { StyleSheet } from "@/platform/StyleSheet";
 import { listen$, peek$, useArr$, useStateContext } from "@/state/state";
+import type { InternalState } from "@/types.internal";
 import { IS_DEV } from "@/utils/devEnvironment";
 import { hasActiveInitialScroll } from "@/utils/hasActiveInitialScroll";
 import { warnDevOnce } from "@/utils/helpers";
@@ -75,6 +76,7 @@ export interface ScrollViewMethods {
 }
 
 export interface ListComponentScrollViewProps {
+    listProps?: InternalState["props"];
     className?: string;
     contentContainerClassName?: string;
     horizontal?: boolean;
@@ -166,6 +168,7 @@ export const ListComponentScrollView = forwardRef(function ListComponentScrollVi
         horizontal = false,
         contentOffset,
         maintainVisibleContentPosition,
+        listProps,
         onScroll,
         onInternalScrollEnd,
         onMomentumScrollBegin: _onMomentumScrollBegin,
@@ -749,8 +752,9 @@ export const ListComponentScrollView = forwardRef(function ListComponentScrollVi
             : {}),
     };
 
-    const contentInsetEndAdjustment = Math.max(0, ctx.state.props.contentInsetEndAdjustment ?? 0);
-    const anchoredEndInset = ctx.state.props.anchoredEndSpace && anchoredEndSpaceSize ? anchoredEndSpaceSize : 0;
+    const inputs = listProps ?? ctx.state.props;
+    const contentInsetEndAdjustment = Math.max(0, inputs.contentInsetEndAdjustment ?? 0);
+    const anchoredEndInset = inputs.anchoredEndSpace && anchoredEndSpaceSize ? anchoredEndSpaceSize : 0;
     const renderedContentInsetEndAdjustment = Math.max(0, contentInsetEndAdjustment - anchoredEndInset);
     const contentInsetEndAdjustmentSpacerStyle: CSSProperties | undefined = renderedContentInsetEndAdjustment
         ? horizontal

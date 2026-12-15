@@ -27,18 +27,32 @@ export function useStickyScrollHandler(
     onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) => void,
     refScrollView: Ref<LooseScrollView | null>,
     customScrollView = false,
+    dataLength = getDataLength(ctx.state),
 ) {
     const viewRef = useRef<LooseScrollView | null>(null);
     const attachmentRef = useRef<{ detach: () => void } | undefined>(undefined);
     const targetRef = useRef<unknown>(undefined);
     const generationRef = useRef(0);
-    const isNativeSticky = stickyHeaderIndices?.some((index) => index >= 0 && index < getDataLength(ctx.state));
+    const isNativeSticky = stickyHeaderIndices?.some((index) => index >= 0 && index < dataLength);
     const detach = useCallback(() => {
         generationRef.current++;
         attachmentRef.current?.detach();
         attachmentRef.current = undefined;
         targetRef.current = undefined;
     }, []);
+    // Start newly enabled headers at the observed position in their first commit.
+    // The previous native value may have been detached while headers were off.
+    const driver = useMemo(() => {
+        const state = ctx.state;
+        const { lastNativeScroll } = state;
+        if (!isNativeSticky || lastNativeScroll === undefined) return ctx.animatedScrollY;
+        return createAnimatedValue(
+            horizontal
+                ? toNativeHorizontalOffset(state, lastNativeScroll, state.nativeScrollGeometry?.content)
+                : lastNativeScroll,
+        );
+    }, [ctx, horizontal, isNativeSticky]);
+
     const attachRef = useLatestRef((target?: ReturnType<LooseScrollView["getScrollableNode"]>) => {
         detach();
         const nativeTarget = isNativeSticky ? (target ?? viewRef.current?.getScrollableNode()) : undefined;
@@ -77,23 +91,10 @@ export function useStickyScrollHandler(
     // the native event connection. Removing the last header can recreate the
     // native node. Rebind before the parent can start a scroll in layout.
     useLayoutEffect(() => {
+        ctx.animatedScrollY = driver;
         attachRef.current();
         return detach;
     });
-
-    // Start newly enabled headers at the observed position in their first commit.
-    // The previous native value may have been detached while headers were off.
-    const driver = useMemo(() => {
-        const state = ctx.state;
-        const { lastNativeScroll } = state;
-        if (!isNativeSticky || lastNativeScroll === undefined) return ctx.animatedScrollY;
-        return createAnimatedValue(
-            horizontal
-                ? toNativeHorizontalOffset(state, lastNativeScroll, state.nativeScrollGeometry?.content)
-                : lastNativeScroll,
-        );
-    }, [ctx, horizontal, isNativeSticky]);
-    ctx.animatedScrollY = driver;
 
     // With no JS value listener, the JS copy of the offset stays stale, and Fabric
     // writes the transform it derives into the shadow tree when a scroll ends. Copy
@@ -149,5 +150,5 @@ export function useStickyScrollHandler(
         return { fadingEdgeLength: offset.interpolate({ inputRange: [0, 1], outputRange: [0, 0] }) };
     }, [customScrollView, driver, isNativeSticky]);
 
-    return { ...scrollViewProps, onScroll, refScrollView: ref };
+    return { ...scrollViewProps, animatedScrollY: driver, onScroll, refScrollView: ref };
 }

@@ -27,19 +27,8 @@ type LegendListDevProps = {
 
 function useDevChecksImpl(props: LegendListDevProps) {
     const ctx = useStateContext();
-    const {
-        anchoredEndSpace,
-        childrenMode,
-        keyExtractor,
-        numColumns,
-        renderScrollComponent,
-        scrollElement,
-        useWindowScroll,
-    } = props;
+    const { anchoredEndSpace, numColumns, renderScrollComponent, scrollElement, useWindowScroll } = props;
     const hasAnchoredEndSpace = !!anchoredEndSpace;
-    const shouldWarnAboutIndexKeys =
-        !keyExtractor && !ctx.state.props.dataSource && !ctx.state.isFirst && ctx.state.didDataChange && !childrenMode;
-
     // Lets dev tooling (layout invariant checks in tests and example apps) observe mounted lists.
     useEffect(() => (globalThis as DevHookGlobal).__LEGEND_LIST_DEV_HOOK__?.(ctx), [ctx]);
 
@@ -60,15 +49,6 @@ function useDevChecksImpl(props: LegendListDevProps) {
             );
         }
     }, [renderScrollComponent, scrollElement, useWindowScroll]);
-
-    useEffect(() => {
-        if (shouldWarnAboutIndexKeys) {
-            warnDevOnce(
-                "keyExtractor",
-                "Without a keyExtractor, measured sizes stay with their index. Appends keep layout, but inserts, removals, and reorders move content to rows with the wrong size. Pass a keyExtractor that returns a stable unique id.",
-            );
-        }
-    }, [shouldWarnAboutIndexKeys]);
 
     useEffect(() => {
         const state = ctx.state;

@@ -28,7 +28,7 @@ import {
     type StickyHeaderConfig,
 } from "@legendapp/list/react-native";
 
-const { POSITION_OUT_OF_VIEW, typedMemo, useArr$, useCombinedRef, useStableRenderComponent } = internal;
+const { POSITION_OUT_OF_VIEW, typedMemo, useArr$, useCombinedRef } = internal;
 const { peek$, useStateContext } = internal;
 
 type KeysToOmit =
@@ -88,6 +88,10 @@ const ScrollView =
         ? Reanimated.createAnimatedComponent<React.ComponentType<ScrollViewProps>>(Animated.ScrollView)
         : Reanimated.ScrollView;
 
+function CustomScrollComponent({ renderScrollComponent, forwardedRef, ...props }: ReanimatedScrollBridgeProps) {
+    return renderScrollComponent!({ ...props, ref: forwardedRef, scrollEventThrottle: 1 });
+}
+
 const ReanimatedScrollBridge = typedMemo(function ReanimatedScrollBridgeComponent({
     forwardedRef,
     scrollOffset,
@@ -107,21 +111,18 @@ const ReanimatedScrollBridge = typedMemo(function ReanimatedScrollBridgeComponen
         };
     }, [animatedScrollRef, scrollOffset]);
 
-    const CustomScrollComponent = useStableRenderComponent<
-        ReanimatedScrollViewProps,
-        ReanimatedScrollRenderProps,
-        AnimatedScrollView
-    >(renderScrollComponent, (scrollViewProps: ReanimatedScrollViewProps, ref) => ({
-        ...scrollViewProps,
-        ref,
-        scrollEventThrottle: 1,
-    }));
-    const ScrollComponent = renderScrollComponent ? CustomScrollComponent : ScrollView;
-
     return (
         <>
             {ScrollOffsetTracker && <ScrollOffsetTracker />}
-            <ScrollComponent {...props} ref={combinedRef} />
+            {renderScrollComponent ? (
+                <CustomScrollComponent
+                    {...props}
+                    forwardedRef={combinedRef}
+                    renderScrollComponent={renderScrollComponent}
+                />
+            ) : (
+                <ScrollView {...props} ref={combinedRef} />
+            )}
         </>
     );
 });

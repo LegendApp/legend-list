@@ -216,7 +216,6 @@ export interface InternalState {
     anchoredEndSpaceReadyAnchorKey?: string;
     averageSizes: AverageSizes;
     containerItemKeys: Map<string, number>;
-    committedDataKey?: Key;
     committedDataLength: number;
     containerItemGenerations: Array<number | undefined>;
     containerItemMetadata: Map<number, ContainerItemMetadata>;
@@ -224,12 +223,10 @@ export interface InternalState {
     dataChangeKeyExtractorChanged?: boolean;
     dataChangeNeedsScrollUpdate: boolean;
     freshDataTransitionEpoch: number;
-    handledDataChangeEpoch: number;
     handledFreshDataTransitionEpoch: number;
     dataSourceNeedsReset?: boolean;
     dataSourceAnchorPositions?: Map<string, number>;
     dataSourceMutationApplied?: boolean;
-    dataSourceResetReason?: string;
     dataSourceSpanInvalidationIndex?: number;
     deferredPublicOnScrollEvent?: NativeSyntheticEvent<NativeScrollEvent>;
     didColumnsChange?: boolean;
