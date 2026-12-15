@@ -220,8 +220,7 @@ export interface InternalState {
     averageSizes: AverageSizes;
     containerItemKeys: Map<string, number>;
     committedDataLength: number;
-    containerItemGenerations: Array<number | undefined>;
-    containerItemMetadata: Map<number, ContainerItemMetadata>;
+    containerSlots: Array<{ generation: number; item?: ContainerItemMetadata }>;
     dataChangeEpoch: number;
     dataChangeKeyExtractorChanged?: boolean;
     dataChangeNeedsScrollUpdate: boolean;
@@ -348,7 +347,6 @@ export interface InternalState {
     startNoBuffer: number | null;
     startReachedSnapshot: ThresholdSnapshot | undefined;
     stickyContainerPool: Set<number>;
-    stickyContainers: Map<number, number>;
     stickyScrollRange?: {
         currentIndex: number;
         indices: Set<number>;

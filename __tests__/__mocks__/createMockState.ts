@@ -21,9 +21,8 @@ export function createMockState({
         anchoredEndSpaceSize: undefined,
         averageSizes: {},
         // Core calculateItemsInView properties
-        containerItemGenerations: [],
         containerItemKeys: new Map(),
-        containerItemMetadata: new Map(),
+        containerSlots: [],
         contentInsetOverride: undefined,
         dataChangeEpoch: 0,
         dataChangeKeyExtractorChanged: false,
@@ -89,7 +88,6 @@ export function createMockState({
         startReachedSnapshot: undefined,
         // Sticky container setup (empty by default)
         stickyContainerPool: new Set(),
-        stickyContainers: new Map(),
         totalSize: 1000,
         triggerCalculateItemsInView: () => {},
         viewabilityConfigCallbackPairs: undefined,

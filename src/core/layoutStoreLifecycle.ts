@@ -98,7 +98,6 @@ function flushLayoutStoreEstimate(
             const adjust = canCorrectAnchor && options?.adjustAnchor !== false;
             const oldAnchorTop = adjust ? store.getOffset(clampedAnchorIndex) : 0;
             store.setEstimatedSize(estimatedSize);
-            state.containerSyncAdjust = undefined;
             syncLayoutStoreState(ctx, options?.notifyTotalSize);
             if (adjust) {
                 const mode = getScrollCorrectionMode(ctx, false, "item-size");
@@ -273,7 +272,6 @@ export function setLayoutStoreMeasuredSize(
         if (didChange) {
             // Before every row is measured, the next scroll can be the first chance to sync positions.
             ctx.state.scrollForNextCalculateItemsInView = undefined;
-            ctx.state.containerSyncAdjust = undefined;
             syncLayoutStoreState(ctx, notifyTotalSize);
         }
         didSet = true;
@@ -414,7 +412,6 @@ export function rebuildLayoutStoreExact(ctx: StateContext) {
         const seed = getLayoutStoreSeed(ctx);
         store.replaceKnownSizeEntries(seed.sizeEntries, seed.estimatedSize);
     }
-    state.containerSyncAdjust = undefined;
     return state.layoutStoreRuntime?.store;
 }
 

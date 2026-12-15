@@ -25,7 +25,7 @@ export function syncMountedContainer(
     } = state;
     // A new assignment already published this exact item and its type. A source
     // may return a different object on a second read, even in the same pass.
-    const assigned = options?.assigned ? state.containerItemMetadata.get(containerIndex) : undefined;
+    const assigned = options?.assigned ? state.containerSlots[containerIndex]?.item : undefined;
     const indexedData = getIndexedData(state);
     const item = assigned ? assigned.itemData : indexedData.getItem(itemIndex);
     if (item === undefined && indexedData.kind === "array") {

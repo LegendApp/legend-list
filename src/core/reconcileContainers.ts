@@ -1,6 +1,10 @@
 import { POSITION_OUT_OF_VIEW } from "@/constants";
 import { IsNative, IsNewArchitecture } from "@/constants-platform";
-import { createContainerItemMetadata, resolveContainerItemMetadata } from "@/core/containerItemMetadata";
+import {
+    createContainerItemMetadata,
+    getContainerSlot,
+    resolveContainerItemMetadata,
+} from "@/core/containerItemMetadata";
 import { getLayoutOffsetForStore } from "@/core/layoutAccessors";
 import { scheduleContainerLayout } from "@/core/scheduleContainerLayout";
 import { getStickyHeaderPosition } from "@/core/stickyHeaders";
@@ -95,7 +99,7 @@ export function reconcileContainers(ctx: StateContext, range: ContainerRange) {
         changedContainerIds ??= new Set();
         changedContainerIds.add(slot);
         // Reject late native measurements even if a slot returns to the same key.
-        state.containerItemGenerations[slot] = (state.containerItemGenerations[slot] ?? 0) + 1;
+        getContainerSlot(state, slot).generation++;
     };
 
     let numContainers = prevNumContainers;
@@ -170,9 +174,11 @@ export function reconcileContainers(ctx: StateContext, range: ContainerRange) {
                 const oldKey = peek$(ctx, `containerItemKey${containerIndex}`);
                 // Publish coherent assignment metadata before reactive signals can render the container.
                 // The allocated type also seeds fixed-size resolution without calling getItemType again.
-                state.containerItemMetadata.set(
-                    containerIndex,
-                    createContainerItemMetadata(state, i, itemData, itemType),
+                getContainerSlot(state, containerIndex).item = createContainerItemMetadata(
+                    state,
+                    i,
+                    itemData,
+                    itemType,
                 );
 
                 if (oldKey !== id) {
@@ -226,21 +232,24 @@ export function reconcileContainers(ctx: StateContext, range: ContainerRange) {
 
     let didChangePositions = false;
     let didChangeIndex = false;
-    // Grid spans and RTL positions can change independently of the row tops.
-    const canReuseContainerSync = peek$(ctx, "numColumns") === 1 && !isHorizontalRTL(state);
+    // The store advances its version when offsets or grid topology change.
+    // Mirrored positions also depend on the physical width and individual item sizes.
+    const runtime = state.layoutStoreRuntime;
+    const canReuse = runtime && !isHorizontalRTL(state);
     const syncOnlyChanged =
-        canReuseContainerSync &&
+        canReuse &&
+        runtime.containerVersion === runtime.store.offsetVersion &&
         state.containerSyncAdjust === scrollAdjustPending &&
         !didDataChange &&
         !state.didDataChange &&
         !range.forceFullItemPositions &&
+        !pendingRemoval &&
         !state.stickyContainerPool.size;
-    state.containerSyncAdjust = canReuseContainerSync ? scrollAdjustPending : undefined;
+    if (runtime) runtime.containerVersion = runtime.store.offsetVersion;
+    state.containerSyncAdjust = canReuse ? scrollAdjustPending : undefined;
 
-    const syncCount = syncOnlyChanged && !changedContainerIds ? 0 : numContainers;
-    for (let i = 0; i < syncCount; i++) {
+    const syncSlot = (i: number) => {
         const assigned = changedContainerIds?.has(i);
-        if (syncOnlyChanged && !assigned) continue;
         const itemKey = peek$(ctx, `containerItemKey${i}`);
 
         if (pendingRemoval?.has(i)) {
@@ -249,7 +258,7 @@ export function reconcileContainers(ctx: StateContext, range: ContainerRange) {
                 markChanged(i);
             }
 
-            state.containerItemMetadata.delete(i);
+            getContainerSlot(state, i).item = undefined;
 
             if (state.stickyContainerPool.delete(i)) {
                 set$(ctx, `containerSticky${i}`, false, deferred);
@@ -274,6 +283,11 @@ export function reconcileContainers(ctx: StateContext, range: ContainerRange) {
                     }).didChangePosition || didChangePositions;
             }
         }
+    };
+    if (syncOnlyChanged) {
+        if (changedContainerIds) for (const id of changedContainerIds) syncSlot(id);
+    } else {
+        for (let i = 0; i < numContainers; i++) syncSlot(i);
     }
 
     for (const [listener, value] of deferred) {

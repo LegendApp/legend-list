@@ -68,7 +68,6 @@ export function materializePrependedPredecessor(ctx: StateContext, index: number
         store instanceof PrefixLayoutStore &&
         store.findFirstUnknownIndex(index) === index &&
         materializeLayoutStoreItem(ctx, store, index, "grow");
-    if (didChange) state.containerSyncAdjust = undefined;
     return didChange;
 }
 
@@ -93,7 +92,6 @@ export function materializeFixedLayoutStoreRange(ctx: StateContext, startIndex: 
         }
     }
 
-    if (didChange) state.containerSyncAdjust = undefined;
     return didChange;
 }
 
@@ -110,7 +108,6 @@ export function materializeFixedLayoutStorePrefix(ctx: StateContext, index: numb
         ) {
             didChange = materializeLayoutStoreItem(ctx, store, next) || didChange;
         }
-        if (didChange) ctx.state.containerSyncAdjust = undefined;
     }
     return didChange;
 }
@@ -198,7 +195,6 @@ export function materializeStartSeekPrefix(
     ) {
         didChange = materializeLayoutStoreItem(ctx, store, index, "replace") || didChange;
     }
-    if (didChange) state.containerSyncAdjust = undefined;
     return didChange;
 }
 

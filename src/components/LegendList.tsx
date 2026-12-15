@@ -448,9 +448,8 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         ctx.state = {
             averageSizes: {},
             committedDataLength: dataLength,
-            containerItemGenerations: [],
             containerItemKeys: new Map(),
-            containerItemMetadata: new Map(),
+            containerSlots: [],
             contentInsetOverride: undefined,
             dataChangeEpoch: 0,
             dataChangeKeyExtractorChanged: false,
@@ -500,7 +499,6 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
             startNoBuffer: -1,
             startReachedSnapshot: undefined,
             stickyContainerPool: new Set(),
-            stickyContainers: new Map(),
             totalSize: 0,
             viewabilityConfigCallbackPairs: undefined as never,
         };

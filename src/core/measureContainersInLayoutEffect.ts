@@ -1,7 +1,12 @@
 import { evaluateBootstrapInitialScroll } from "@/core/bootstrapInitialScroll";
 import { getScrollRangeEnd } from "@/core/clampScrollOffset";
 import { measureContainerLayoutSize, setContainerLayoutBaseline } from "@/core/containerLayoutBaseline";
-import { type ItemSizeMeasurement, isContainerItemCurrent, updateItemSizesBatch } from "@/core/updateItemSizes";
+import {
+    type ItemSizeMeasurement,
+    isContainerItemCurrent,
+    ownsContainer,
+    updateItemSizesBatch,
+} from "@/core/updateItemSizes";
 import { peek$, type StateContext } from "@/state/state";
 import { getId } from "@/utils/getId";
 
@@ -20,7 +25,7 @@ export function measureContainersInLayoutEffect(
         const itemKey = peek$(ctx, `containerItemKey${containerId}`);
         const element = viewRef?.current as HTMLElement | null;
         if (itemKey !== undefined && element && isContainerItemCurrent(ctx, containerId, itemKey)) {
-            const generation = ctx.state.containerItemGenerations[containerId] ?? 0;
+            const generation = ctx.state.containerSlots[containerId]?.generation ?? 0;
             const size = measureContainerLayoutSize(element);
             if (!size) continue;
             // ResizeObserver uses this same border-box baseline to recognize the
@@ -51,12 +56,7 @@ export function measureContainersInLayoutEffect(
             if (bootstrap?.visibleIndices?.length && state.dataChangeEpoch === dataChangeEpoch) {
                 const measuredKeys = new Set<string>();
                 for (const { containerId, generation, itemKey } of measurements) {
-                    if (
-                        peek$(ctx, `containerItemKey${containerId}`) === itemKey &&
-                        (state.containerItemGenerations[containerId] ?? 0) === generation
-                    ) {
-                        measuredKeys.add(itemKey);
-                    }
+                    if (ownsContainer(ctx, containerId, itemKey, generation)) measuredKeys.add(itemKey);
                 }
                 const isCurrentViewportMeasured = bootstrap.visibleIndices.every((index) =>
                     measuredKeys.has(getId(state, index)),

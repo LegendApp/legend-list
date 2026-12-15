@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
+import { getContainerSlot } from "../../src/core/containerItemMetadata";
 import { getLayoutValue, setLayoutValue } from "../helpers/layoutStore";
 import "../setup";
 
@@ -399,12 +400,12 @@ describe("createImperativeHandle.scrollToEnd", () => {
         const metadata = createContainerItemMetadata(ctx.state, 0, item, "row");
         metadata.didResolveFixedItemSize = true;
         metadata.fixedItemSize = 40;
-        ctx.state.containerItemMetadata.set(0, metadata);
+        getContainerSlot(ctx.state, 0).item = metadata;
 
         createImperativeHandle(ctx).clearCaches();
 
-        expect(ctx.state.containerItemMetadata.get(0)?.itemType).toBe("row");
-        expect(ctx.state.containerItemMetadata.get(0)?.fixedItemSize).toBeUndefined();
+        expect(ctx.state.containerSlots[0]?.item?.itemType).toBe("row");
+        expect(ctx.state.containerSlots[0]?.item?.fixedItemSize).toBeUndefined();
     });
 
     it("clearCaches leaves variable fixed-size offsets estimated until rows are materialized", () => {

@@ -363,7 +363,7 @@ it("applies large update-only batches with overlapping preserve and invalidate r
     expect(ctx.state.sizesKnown.has("k20")).toBe(false);
     expect(store.getSize(4999)).toBe(30);
     expect(ctx.values.get("containerDataVersion0")).toBe(1);
-    expect(ctx.state.containerItemGenerations[0]).toBe(1);
+    expect(ctx.state.containerSlots[0]?.generation).toBe(1);
     expect(ctx.state.idCache[4999]).toBe("k4999");
 });
 

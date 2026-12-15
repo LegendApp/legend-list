@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { getContainerSlot } from "../../src/core/containerItemMetadata";
 import "../setup";
 
 import { checkStructuralDataChange } from "../../src/core/checkStructuralDataChange";
@@ -130,7 +131,7 @@ describe("syncMountedContainer", () => {
                 },
             },
         );
-        ctx.state.containerItemMetadata.set(0, createContainerItemMetadata(ctx.state, 0, retainedItem, "row"));
+        getContainerSlot(ctx.state, 0).item = createContainerItemMetadata(ctx.state, 0, retainedItem, "row");
         set$(ctx, "containerItemKey0", "retained");
         set$(ctx, "containerItemIndex0", 0);
         set$(ctx, "containerItemData0", retainedItem);
@@ -140,7 +141,7 @@ describe("syncMountedContainer", () => {
         ctx.state.props.data = nextData;
 
         const result = syncMountedContainer(ctx, 0, 1, { updateLayout: false });
-        const metadata = ctx.state.containerItemMetadata.get(0);
+        const metadata = ctx.state.containerSlots[0]?.item;
 
         expect(result.didRefreshData).toBe(false);
         expect(peek$(ctx, "containerItemIndex0")).toBe(1);

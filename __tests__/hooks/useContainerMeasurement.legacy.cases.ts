@@ -1,4 +1,5 @@
 import { expect, it, mock, spyOn } from "bun:test";
+import { getContainerSlot } from "../../src/core/containerItemMetadata";
 import "../setup";
 mock.module("@/constants-platform", () => ({ IsNewArchitecture: false }));
 const { processContainerLayout } = await import("../../src/hooks/useContainerMeasurement");
@@ -16,7 +17,7 @@ it("rejects a delayed native measure after same-key invalidation without overwri
         },
     );
     ctx.state.containerItemKeys.set("item_0", 0);
-    ctx.state.containerItemGenerations[0] = 1;
+    getContainerSlot(ctx.state, 0).generation = 1;
     const calculate = spyOn(calculateModule, "calculateItemsInView").mockImplementation(() => {});
     let measure: (x: number, y: number, width: number, height: number) => void;
     const state = { didLayout: false, horizontal: false, itemKey: "item_0", lastSize: { height: 100, width: 400 } };
@@ -34,7 +35,7 @@ it("rejects a delayed native measure after same-key invalidation without overwri
             },
             state,
         });
-        ctx.state.containerItemGenerations[0] = 2;
+        getContainerSlot(ctx.state, 0).generation = 2;
         measure!(0, 0, 400, 250);
         expect(ctx.state.sizesKnown.has("item_0")).toBe(false);
         expect(state.lastSize.height).toBe(100);

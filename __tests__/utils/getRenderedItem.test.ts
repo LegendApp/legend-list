@@ -1,6 +1,7 @@
 import React from "react";
 
 import { beforeEach, describe, expect, it, mock } from "bun:test";
+import { getContainerSlot } from "../../src/core/containerItemMetadata";
 import "../setup"; // Import global test setup
 import { Text } from "react-native";
 
@@ -396,9 +397,11 @@ describe("getRenderedItem", () => {
             mockState.props.data = previousData;
             mockState.props.renderItem = renderItem;
             mockState.indexByKey = new Map(previousData.map((item, index) => [item.id, index]));
-            mockState.containerItemMetadata.set(
-                7,
-                createContainerItemMetadata(mockState, 1, previousData[1], "existing"),
+            getContainerSlot(mockState, 7).item = createContainerItemMetadata(
+                mockState,
+                1,
+                previousData[1],
+                "existing",
             );
 
             mockState.dataChangeEpoch += 1;
@@ -434,9 +437,11 @@ describe("getRenderedItem", () => {
             mockState.dataChangeEpoch = 1;
             mockState.props.data = nextData;
             mockState.indexByKey = new Map(previousData.map((item, index) => [item.id, index]));
-            mockState.containerItemMetadata.set(
-                7,
-                createContainerItemMetadata(mockState, 3, previousData[1], "existing"),
+            getContainerSlot(mockState, 7).item = createContainerItemMetadata(
+                mockState,
+                3,
+                previousData[1],
+                "existing",
             );
 
             const result = getRenderedItem(mockCtx, "existing-1", 7);
@@ -449,7 +454,7 @@ describe("getRenderedItem", () => {
             const data = [{ id: "assigned", name: "Assigned" }];
             mockState.props.data = data;
             mockState.indexByKey.clear();
-            mockState.containerItemMetadata.set(4, createContainerItemMetadata(mockState, 0, data[0], "row"));
+            getContainerSlot(mockState, 4).item = createContainerItemMetadata(mockState, 0, data[0], "row");
 
             const result = getRenderedItem(mockCtx, "assigned", 4);
 
@@ -462,7 +467,7 @@ describe("getRenderedItem", () => {
             const nextData = [{ id: "stable", name: "After" }];
             mockState.props.data = previousData;
             mockState.indexByKey = new Map([["stable", 0]]);
-            mockState.containerItemMetadata.set(2, createContainerItemMetadata(mockState, 0, previousData[0], "row"));
+            getContainerSlot(mockState, 2).item = createContainerItemMetadata(mockState, 0, previousData[0], "row");
             mockState.props.data = nextData;
 
             const result = getRenderedItem(mockCtx, "stable", 2);

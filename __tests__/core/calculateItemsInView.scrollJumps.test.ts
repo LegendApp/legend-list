@@ -135,7 +135,7 @@ describe("calculateItemsInView far scroll jumps", () => {
                 expect(reads.mock.calls.length).toBe(state.containerItemKeys.size);
                 for (const [key, slot] of state.containerItemKeys) {
                     const item = ctx.values.get(`containerItemData${slot}`);
-                    expect(state.containerItemMetadata.get(slot)?.itemData).toBe(item);
+                    expect(state.containerSlots[slot]?.item?.itemData).toBe(item);
                     expect(item).toEqual({ id: key });
                 }
             } finally {

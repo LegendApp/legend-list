@@ -66,28 +66,47 @@ async function renderScrollableList(listProps: Record<string, unknown> = {}) {
 }
 
 describe("calculateItemsInView container sync", () => {
-    it("syncs only newly assigned containers while positions are unchanged", async () => {
-        const list = await renderScrollableList();
-        const sync = spyOn(syncModule, "syncMountedContainer");
-        let assigned = 0;
-        const realSet = stateModule.set$;
-        spyOn(stateModule, "set$").mockImplementation((ctx, key, value) => {
-            if (key.startsWith("containerItemKey") && stateModule.peek$(ctx, key) !== value) assigned++;
-            realSet(ctx, key, value);
-        });
+    it.each([1, 2])(
+        "syncs only newly assigned containers while positions are unchanged in %i columns",
+        async (numColumns) => {
+            const list = await renderScrollableList({ numColumns });
+            const sync = spyOn(syncModule, "syncMountedContainer");
+            let assigned = 0;
+            const realSet = stateModule.set$;
+            spyOn(stateModule, "set$").mockImplementation((ctx, key, value) => {
+                if (key.startsWith("containerItemKey") && stateModule.peek$(ctx, key) !== value) assigned++;
+                realSet(ctx, key, value);
+            });
 
-        let velocity = 8;
-        let offset = 0;
-        while (velocity > 0.05) {
-            offset += velocity * 16;
-            velocity *= 0.998 ** 16;
-            list.scrollTo(offset);
+            let velocity = 8;
+            let offset = 0;
+            while (velocity > 0.05) {
+                offset += velocity * 16;
+                velocity *= 0.998 ** 16;
+                list.scrollTo(offset);
+            }
+
+            expect(assigned).toBeGreaterThan(0);
+            expect(sync.mock.calls.length).toBe(assigned);
+            list.result.unmount();
+            list.clock.restore();
+        },
+    );
+
+    it("restores logical positions after leaving horizontal RTL with unchanged row offsets", async () => {
+        const list = await renderScrollableList({ horizontal: true, rtl: true });
+        const { ctx } = list;
+        try {
+            const slot = ctx.state.containerItemKeys.get("0")!;
+            expect(stateModule.peek$(ctx, `containerPosition${slot}`)).toBe((N - 1) * SIZE);
+            ctx.state.props.rtl = false;
+            ctx.state.scrollForNextCalculateItemsInView = undefined;
+            act(() => ctx.state.triggerCalculateItemsInView?.());
+            expect(stateModule.peek$(ctx, `containerPosition${slot}`)).toBe(0);
+        } finally {
+            list.result.unmount();
+            list.clock.restore();
         }
-
-        expect(assigned).toBeGreaterThan(0);
-        expect(sync.mock.calls.length).toBe(assigned);
-        list.result.unmount();
-        list.clock.restore();
     });
 
     it("notifies each container subscriber once per recycle", async () => {

@@ -1,6 +1,12 @@
 import { findIndexForKey, getIndexedData } from "@/core/IndexedData";
 import type { ContainerItemMetadata, InternalState } from "@/types.internal";
 
+// A physical container outlives its item. Keep its generation through removal and reuse.
+export function getContainerSlot(state: InternalState, id: number) {
+    state.containerSlots[id] ??= { generation: 0 };
+    return state.containerSlots[id];
+}
+
 export function createContainerItemMetadata(
     state: InternalState,
     itemIndex: number,
@@ -27,7 +33,8 @@ export function updateContainerItemMetadata(
     itemType?: string,
 ) {
     const { getItemType } = state.props;
-    const previousMetadata = state.containerItemMetadata.get(containerId);
+    const slot = getContainerSlot(state, containerId);
+    const previousMetadata = slot.item;
     if (
         previousMetadata?.dataChangeEpoch === state.dataChangeEpoch &&
         previousMetadata.getItemType === getItemType &&
@@ -40,7 +47,7 @@ export function updateContainerItemMetadata(
     const resolvedItemType =
         itemType ?? (itemData !== undefined && getItemType ? (getItemType(itemData, itemIndex) ?? "") : undefined);
     const metadata = createContainerItemMetadata(state, itemIndex, itemData, resolvedItemType);
-    state.containerItemMetadata.set(containerId, metadata);
+    slot.item = metadata;
     return metadata;
 }
 
@@ -91,7 +98,9 @@ export function invalidateFixedItemSizes(state: InternalState) {
             }
         }
     }
-    for (const metadata of state.containerItemMetadata.values()) {
+    for (const slot of state.containerSlots) {
+        const metadata = slot?.item;
+        if (!metadata) continue;
         metadata.didResolveFixedItemSize = false;
         metadata.fixedItemSize = undefined;
     }
@@ -100,8 +109,9 @@ export function invalidateFixedItemSizes(state: InternalState) {
 // A reset can retain container keys while replacing the content they measured.
 // Revoke callbacks immediately, before the queued render/layout measures the new content.
 export function invalidateContainerMeasurements(state: InternalState) {
-    for (let id = 0; id < state.containerItemGenerations.length; id++) {
-        state.containerItemGenerations[id] = (state.containerItemGenerations[id] ?? 0) + 1;
+    for (const slot of state.containerSlots) {
+        if (!slot) continue;
+        slot.generation++;
+        slot.item = undefined;
     }
-    state.containerItemMetadata.clear();
 }

@@ -1,4 +1,4 @@
-import { updateContainerItemMetadata } from "@/core/containerItemMetadata";
+import { getContainerSlot, updateContainerItemMetadata } from "@/core/containerItemMetadata";
 import { transformMoveIndex } from "@/core/LayoutStore";
 import { getLayoutOffset } from "@/core/layoutAccessors";
 import { notifyPosition$, peek$, type StateContext, set$ } from "@/state/state";
@@ -369,8 +369,9 @@ export function applyDataSourceMutationBatches(
             const item = source.getItem(index);
             if (invalidatedKeys.has(key)) {
                 // Reject callbacks from the old content even before the next layout pass.
-                state.containerItemGenerations[containerId] = (state.containerItemGenerations[containerId] ?? 0) + 1;
-                state.containerItemMetadata.delete(containerId);
+                const slot = getContainerSlot(state, containerId);
+                slot.generation++;
+                slot.item = undefined;
             }
             updateContainerItemMetadata(state, containerId, index, item);
             // Retained sync publishes the index after allocation, so Container can reuse its render cache.

@@ -152,8 +152,15 @@ export function updateItemSizes(ctx: StateContext, measurement: ItemSizeMeasurem
     }
 }
 
-export function isContainerItemCurrent(ctx: StateContext, containerId: number, itemKey: string) {
-    if (peek$(ctx, `containerItemKey${containerId}`) !== itemKey) return false;
+export function ownsContainer(ctx: StateContext, containerId: number, itemKey: string, generation?: number) {
+    return (
+        (generation === undefined || (ctx.state.containerSlots[containerId]?.generation ?? 0) === generation) &&
+        peek$(ctx, `containerItemKey${containerId}`) === itemKey
+    );
+}
+
+export function isContainerItemCurrent(ctx: StateContext, containerId: number, itemKey: string, generation?: number) {
+    if (!ownsContainer(ctx, containerId, itemKey, generation)) return false;
     const state = ctx.state;
     const index = state.indexByKey.get(itemKey);
     if (
@@ -188,14 +195,9 @@ export function updateItemSizesBatch(ctx: StateContext, measurements: ItemSizeMe
                 continue;
             // Recheck ownership after collection: recycling or invalidation can happen during a batch.
             // Explicit imperative sizes have no container id and bypass the assignment check.
-            const ownsMeasuredItem =
-                measurement.containerId === undefined ||
-                (isContainerItemCurrent(ctx, measurement.containerId, measurement.itemKey) &&
-                    (measurement.generation === undefined ||
-                        (state.containerItemGenerations[measurement.containerId] ?? 0) === measurement.generation));
-            if (ownsMeasuredItem) {
-                updateOneItemSize(ctx, measurement.itemKey, measurement.size, result, measurement.containerId);
-            }
+            const { containerId, itemKey, generation } = measurement;
+            if (containerId === undefined || isContainerItemCurrent(ctx, containerId, itemKey, generation))
+                updateOneItemSize(ctx, itemKey, measurement.size, result, containerId);
         }
         if (result.didMeasure && !state.didContainersLayout) {
             const ready = checkAllSizesKnown(state, state.startBuffered, state.endBuffered);
