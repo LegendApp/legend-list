@@ -186,15 +186,12 @@ export function useContainerMeasurement({
         }
     }, [layoutRenderCount, onLayoutChange]);
 
-    const { onLayout } = useOnLayoutSync(
-        {
-            measureInLayoutEffect: !IsNewArchitecture,
-            onLayoutChange,
-            ref,
-            webLayoutResync: () => isInMVCPActiveMode(ctx.state),
-        },
-        [itemKey, layoutRenderCount],
-    );
+    const { onLayout } = useOnLayoutSync({
+        measureInLayoutEffect: !IsNewArchitecture,
+        onLayoutChange,
+        ref,
+        webLayoutResync: () => isInMVCPActiveMode(ctx.state),
+    });
 
     useEffect(() => {
         if (!IsNewArchitecture) {

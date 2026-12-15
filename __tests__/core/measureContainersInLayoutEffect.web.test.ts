@@ -3,7 +3,7 @@ import "../setup";
 
 import * as calculateItemsInViewModule from "../../src/core/calculateItemsInView";
 import { cancelScroll } from "../../src/core/cancelScroll";
-import { getContainerLayoutBaseline } from "../../src/core/containerLayoutBaseline";
+import { getObservedBox } from "../../src/core/containerLayoutBaseline";
 import { handleInitialScrollDataChange } from "../../src/core/initialScrollLifecycle";
 import { Platform } from "../../src/platform/Platform";
 import { peek$ } from "../../src/state/state";
@@ -362,7 +362,7 @@ describe("measureContainersInLayoutEffect web", () => {
         try {
             measureContainersInLayoutEffect(ctx);
             await Promise.resolve();
-            expect(getContainerLayoutBaseline(element)?.width).toBe(240);
+            expect(getObservedBox(element).size?.width).toBe(240);
             expect(ctx.state.sizesKnown.get("tail")).toBe(146);
             expect(ctx.state.scrollingTo?.targetOffset).toBe(246);
         } finally {
@@ -403,7 +403,7 @@ describe("measureContainersInLayoutEffect web", () => {
         measureContainersInLayoutEffect(ctx);
 
         expect(getBoundingClientRect).toHaveBeenCalledTimes(1);
-        expect(getContainerLayoutBaseline(element)).toBe(rect);
+        expect(getObservedBox(element).size).toBe(rect);
         expect(ctx.state.sizesKnown.get("item_0")).toBe(180);
         expect(calculateSpy).toHaveBeenCalledTimes(1);
         calculateSpy.mockRestore();
@@ -444,7 +444,7 @@ describe("measureContainersInLayoutEffect web", () => {
         }
 
         expect(ctx.state.sizesKnown.get("item_0")).toBe(50);
-        expect(getContainerLayoutBaseline(element)).toEqual({ height: 50, width: 400 });
+        expect(getObservedBox(element).size).toEqual({ height: 50, width: 400 });
         calculateSpy.mockRestore();
     });
 

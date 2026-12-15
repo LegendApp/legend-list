@@ -5,21 +5,18 @@ import type { LayoutChangeEvent, LayoutRectangle, View } from "react-native";
 
 import { IsNewArchitecture } from "@/constants-platform";
 
-export function useOnLayoutSync<T extends View = View>(
-    {
-        ref,
-        measureInLayoutEffect = true,
-        onLayoutProp,
-        onLayoutChange,
-    }: {
-        ref: React.RefObject<T | null>;
-        measureInLayoutEffect?: boolean;
-        webExternalScroll?: boolean;
-        onLayoutProp?: (event: LayoutChangeEvent) => void;
-        onLayoutChange: (rectangle: LayoutRectangle, fromLayoutEffect: boolean) => void;
-    },
-    deps: any[] = [],
-): { onLayout: (event: LayoutChangeEvent) => void } {
+export function useOnLayoutSync<T extends View = View>({
+    ref,
+    measureInLayoutEffect = true,
+    onLayoutProp,
+    onLayoutChange,
+}: {
+    ref: React.RefObject<T | null>;
+    measureInLayoutEffect?: boolean;
+    webExternalScroll?: boolean;
+    onLayoutProp?: (event: LayoutChangeEvent) => void;
+    onLayoutChange: (rectangle: LayoutRectangle, fromLayoutEffect: boolean) => void;
+}): { onLayout: (event: LayoutChangeEvent) => void } {
     const onLayout = useCallback(
         (event: LayoutChangeEvent) => {
             const { layout } = event.nativeEvent;
@@ -37,7 +34,7 @@ export function useOnLayoutSync<T extends View = View>(
                     onLayoutChange({ height, width, x, y }, true);
                 });
             }
-        }, [measureInLayoutEffect, ...deps]);
+        }, [measureInLayoutEffect]);
     }
 
     return { onLayout };
