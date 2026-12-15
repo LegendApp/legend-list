@@ -449,6 +449,29 @@ it("invalidates fixed-size metadata for an in-place item update before publishin
     expect(resolveContainerItemMetadata(ctx.state, 0, 0, item).fixedItemSize).toBe(90);
 });
 
+it("refreshes a broad content range in a sparse source without scheduling layout", () => {
+    const getItem = mock((index: number) => ({ id: String(index) }));
+    const source = { ...createSource([]), getItem, getKey: String, getLength: () => 100000 };
+    const ctx = createMockContext(
+        {},
+        {
+            containerItemKeys: new Map([["3000", 0]]),
+            idCache: Object.assign([], { 3000: "3000" }),
+            indexByKey: new Map([["3000", 3000]]),
+            props: { dataSource: source },
+            scrollTargetPinnedRange: { end: 3001, start: 2999 },
+        },
+    );
+    const result = applyDataSourceMutationBatches(ctx, source, [
+        createBatch(100000, 100000, [{ count: 100000, index: 0, layout: "preserve", type: "update" }]),
+    ]);
+    expect(result).toBeUndefined();
+    expect(getItem.mock.calls).toEqual([[3000]]);
+    expect(ctx.values.get("containerItemData0")).toEqual({ id: "3000" });
+    expect(ctx.state.pendingDataSourceChange).toBeUndefined();
+    expect(ctx.state.scrollTargetPinnedRange).toEqual({ end: 3001, start: 2999 });
+});
+
 it("applies large update-only batches with overlapping preserve and invalidate ranges once per mounted item", () => {
     const items = Array.from({ length: 5000 }, (_, index) => ({ id: `k${index}` }));
     const getKey = mock((index: number) => items[index].id);

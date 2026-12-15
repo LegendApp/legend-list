@@ -638,6 +638,122 @@ describe("LegendList props behavior", () => {
         }
     });
 
+    it("publishes content-only edits to the affected rows without recommitting the list", async () => {
+        const source = new MutationDataSource({
+            generatedItemFactory: (index) => ({ title: String(index) }),
+            generatedKeyPrefix: "k",
+            length: 10000,
+        });
+        const getItem = mock(source.getItem.bind(source));
+        source.getItem = getItem;
+        const onViewableItemsChanged = mock(() => {});
+        const { LegendList } = await import("../../src/components/LegendList?source-content-update");
+        const rendered = render(
+            <LegendList
+                dataSource={source}
+                estimatedItemSize={40}
+                onViewableItemsChanged={onViewableItemsChanged}
+                recycleItems
+                renderItem={() => null}
+            />,
+        );
+        const ctx = await getContextFromRender();
+        try {
+            await act(async () => lastListProps.onLayout(layoutEvent));
+            await flushAsync();
+            const before = lastListProps;
+            const row = ctx.state.containerItemKeys.get("k1")!;
+            const current = ctx.mapViewabilityConfigStates.get("")!;
+            const original = current.viewableItems;
+            const amount = ctx.mapViewabilityAmountValues.get(row)!;
+            const onAmount = mock(() => {});
+            const onVisible = mock(() => {});
+            ctx.mapViewabilityAmountCallbacks.set(row, new Set([onAmount]));
+            ctx.mapViewabilityCallbacks.set(`${row}:`, new Set([onVisible]));
+            onViewableItemsChanged.mockClear();
+            getItem.mockClear();
+
+            await act(async () => source.update(9876, { title: "unseen" }, "preserve"));
+            expect(getItem).not.toHaveBeenCalled();
+            expect(lastListProps === before).toBe(true);
+
+            const next = { title: "loaded" };
+            await act(async () => source.update(1, next, "preserve"));
+            expect(getItem.mock.calls.every(([index]) => index === 1)).toBe(true);
+            expect(lastListProps === before).toBe(true);
+            expect(peek$(ctx, `containerItemData${row}`)).toBe(next);
+            expect(original[1].item).toEqual({ title: "1" });
+            expect(current.viewableItems[1].item).toBe(next);
+            expect(onVisible).toHaveBeenCalledWith(current.viewableItems[1]);
+            expect(onAmount).toHaveBeenCalledWith({ ...amount, item: next });
+            expect(ctx.mapViewabilityAmountValues.get(row)?.item).toBe(next);
+            expect(onViewableItemsChanged).not.toHaveBeenCalled();
+
+            const version = peek$(ctx, `containerDataVersion${row}`)!;
+            next.title = "edited";
+            await act(async () => source.update(1, next, "preserve"));
+            expect(peek$(ctx, `containerDataVersion${row}`)).toBe(version + 1);
+            expect(onVisible).toHaveBeenCalledTimes(1);
+            expect(onAmount).toHaveBeenCalledTimes(1);
+            expect(lastListProps === before).toBe(true);
+
+            const final = { title: "from the row callback" };
+            onVisible.mockImplementationOnce(() => source.update(1, final, "preserve"));
+            await act(async () => source.update(1, { title: "first" }, "preserve"));
+            expect(current.viewableItems[1].item).toBe(final);
+            expect(current.byContainer[row]?.item).toBe(final);
+            expect(ctx.mapViewabilityAmountValues.get(row)?.item).toBe(final);
+            expect(lastListProps === before).toBe(true);
+
+            await act(async () => source.update(1, { title: "resized" }, "invalidate"));
+            expect(lastListProps === before).toBe(false);
+        } finally {
+            rendered.unmount();
+        }
+    });
+
+    it("stops reading the old visible range when a row listener resets to a shorter source", async () => {
+        const source = new MutationDataSource({
+            generatedItemFactory: (index) => ({ title: String(index) }),
+            generatedKeyPrefix: "k",
+            length: 60,
+        });
+        const subscribe = source.subscribe.bind(source);
+        source.subscribe = (fn) =>
+            subscribe((batch) => fn(batch.length === 1 ? { ...batch, operations: [{ type: "reset" }] } : batch));
+        const { LegendList } = await import("../../src/components/LegendList?source-row-reset");
+        const rendered = render(
+            <LegendList
+                dataSource={source}
+                estimatedItemSize={40}
+                onViewableItemsChanged={() => {}}
+                recycleItems
+                renderItem={() => null}
+            />,
+        );
+        const ctx = await getContextFromRender();
+        try {
+            await act(async () => lastListProps.onLayout(layoutEvent));
+            const id = ctx.state.containerItemKeys.get("k2")!;
+            ctx.mapViewabilityCallbacks.set(
+                `${id}:`,
+                new Set([
+                    ({ isViewable }) => {
+                        if (isViewable) {
+                            source.splice(1, 59, []);
+                            expect(lastListProps.getRenderedItem("k2", id)).toBeNull();
+                        }
+                    },
+                ]),
+            );
+            await act(async () => source.update(2, { title: "loaded" }, "preserve"));
+            expect(ctx.state.committedDataLength).toBe(1);
+            expect(ctx.mapViewabilityConfigStates.get("")?.viewableItems.map((item) => item.key)).toEqual(["k0"]);
+        } finally {
+            rendered.unmount();
+        }
+    });
+
     it("updates last-item identity after same-length source moves and replacements", async () => {
         const source = new MutationDataSource({
             generatedItemFactory: (index) => ({ id: `item-${index}` }),

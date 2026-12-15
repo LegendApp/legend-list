@@ -870,6 +870,7 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
                 state.layoutStoreRuntime?.clearRowSpanCache();
                 if (reset !== "the data source requested a reset") devChecks?.resetDataSource(!!invalid, reset);
             } else {
+                if (!state.pendingDataSourceChange) return;
                 if (!state.layoutStoreRuntime) syncLayoutStoreStructure(ctx);
                 if (state.dataSourceSpanInvalidationIndex === undefined) syncLayoutStoreState(ctx);
             }

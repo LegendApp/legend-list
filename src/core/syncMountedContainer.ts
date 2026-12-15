@@ -7,6 +7,11 @@ import { type DeferredListeners, peek$, type StateContext, set$ } from "@/state/
 import { getId } from "@/utils/getId";
 import { isHorizontalRTL, toPhysicalHorizontalItemPosition } from "@/utils/rtl";
 
+export function refreshContainerData(ctx: StateContext, id: number, deferred?: DeferredListeners) {
+    const versionKey = slotSignal.dataVersion(id);
+    set$(ctx, versionKey, (peek$(ctx, versionKey) ?? 0) + 1, deferred);
+}
+
 export function syncMountedContainer(
     ctx: StateContext,
     containerIndex: number,
@@ -67,7 +72,11 @@ export function syncMountedContainer(
 
     set$(ctx, slotSignal.index(containerIndex), itemIndex, deferred);
     const prevData = peek$(ctx, slotSignal.data(containerIndex));
-    if (prevData !== item) {
+    if (state.dataSourceChange?.batches === null && Object.is(prevData, item)) {
+        // A reset can replace the contents of a retained object in place.
+        refreshContainerData(ctx, containerIndex, deferred);
+        didRefreshData = true;
+    } else if (prevData !== item) {
         const data = indexedData.array;
         const comparison = data && getDataComparison(state, data);
         const cached = comparison?.byIndex[itemIndex];

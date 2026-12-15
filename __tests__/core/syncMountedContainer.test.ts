@@ -11,6 +11,28 @@ import { createMockContext } from "../__mocks__/createMockContext";
 import { clearLayoutValues, getLayoutValue, setLayoutValue } from "../helpers/layoutStore";
 
 describe("syncMountedContainer", () => {
+    it("refreshes a row mutated in place during a source reset", () => {
+        const row = { id: "a", label: "initial" };
+        const dataSource = {
+            getItem: () => row,
+            getKey: () => row.id,
+            getLength: () => 1,
+            getRevision: () => 1,
+            subscribe: () => () => {},
+        };
+        const ctx = createMockContext(
+            { containerItemData0: row, containerItemKey0: row.id },
+            { dataSourceChange: { batches: null }, props: { dataSource } },
+        );
+        row.label = "changed";
+        expect(syncMountedContainer(ctx, 0, 0, { updateLayout: false }).didRefreshData).toBe(true);
+        expect(peek$(ctx, "containerDataVersion0")).toBe(1);
+
+        ctx.state.dataSourceChange = undefined;
+        expect(syncMountedContainer(ctx, 0, 0, { updateLayout: false }).didRefreshData).toBe(false);
+        expect(peek$(ctx, "containerDataVersion0")).toBe(1);
+    });
+
     it("reuses cached equality results prepared before a later changed item", () => {
         const previousData = [
             { id: "item-1", label: "Alpha", version: 1 },
