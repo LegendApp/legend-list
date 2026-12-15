@@ -4,6 +4,7 @@ import type { LayoutStoreSizeEntry } from "@/core/LayoutStore";
 import { type ActiveLayoutStore, LayoutStoreRuntime, type RowSpanCacheInput } from "@/core/LayoutStoreRuntime";
 import { PrefixLayoutStore } from "@/core/PrefixLayoutStore";
 import { RowLayoutStore } from "@/core/RowLayoutStore";
+import { getEndCorrection, getScrollCorrectionMode } from "@/core/scrollCorrection";
 import { notifyPosition$, peek$, type StateContext } from "@/state/state";
 import type { InternalState } from "@/types.internal";
 import { getId } from "@/utils/getId";
@@ -93,15 +94,19 @@ function flushLayoutStoreEstimate(
         const canCorrectAnchor = state.didContainersLayout && state.props.maintainVisibleContentPosition.size;
         if (!options?.requireAnchorCorrection || anchorIndex === 0 || canCorrectAnchor) {
             const clampedAnchorIndex = Math.min(Math.max(anchorIndex, 0), store.length - 1);
-            const oldAnchorTop = store.getOffset(clampedAnchorIndex);
+            // A batch that captured MVCP already includes the estimate in its displacement.
+            const adjust = canCorrectAnchor && options?.adjustAnchor !== false;
+            const oldAnchorTop = adjust ? store.getOffset(clampedAnchorIndex) : 0;
             store.setEstimatedSize(estimatedSize);
             state.containerSyncAdjust = undefined;
             syncLayoutStoreState(ctx, options?.notifyTotalSize);
-            const newAnchorTop = store.getOffset(clampedAnchorIndex);
-            const positionDiff = newAnchorTop - oldAnchorTop;
-
-            if (canCorrectAnchor && options?.adjustAnchor !== false) {
-                requestAdjust(ctx, positionDiff);
+            if (adjust) {
+                const mode = getScrollCorrectionMode(ctx, false, "item-size");
+                if (mode !== "animated") {
+                    const delta =
+                        mode === "end" ? getEndCorrection(ctx) : store.getOffset(clampedAnchorIndex) - oldAnchorTop;
+                    requestAdjust(ctx, delta, "item-size");
+                }
             }
 
             const range = getMaterializeRange(state, clampedAnchorIndex, clampedAnchorIndex);
@@ -172,7 +177,8 @@ function shouldDeferPeriodicEstimateFlush(state: InternalState) {
         hasActiveInitialScroll(state) ||
         !!state.queuedInitialLayout ||
         !!state.scrollingTo ||
-        !!state.scrollRequest?.end ||
+        !!state.scrollRequest ||
+        !!state.pendingNativeMVCPAdjust ||
         !!state.userScrollAnchorReset?.keys.size ||
         hasActiveMVCPAnchorLock(state) ||
         recentScrollAge < PERIODIC_ESTIMATE_FLUSH_DELAY ||
