@@ -23,10 +23,9 @@ import { calculateItemsInView } from "@/core/calculateItemsInView";
 import { cancelImperativeScroll, syncScrollActive } from "@/core/cancelImperativeScroll";
 import { interruptUserScroll } from "@/core/cancelScroll";
 import { checkFinishedScrollFallback } from "@/core/checkFinishedScroll";
-import { checkResetContainers } from "@/core/checkResetContainers";
 import { checkStructuralDataChange } from "@/core/checkStructuralDataChange";
-import { getContentInsetTop } from "@/core/clampScrollOffset";
-import { invalidateContainerMeasurements, invalidateFixedItemSizes } from "@/core/containerItemMetadata";
+import { commitLayout, finishDataChange, publishViewport } from "@/core/commitLayout";
+import { invalidateContainerMeasurements } from "@/core/containerItemMetadata";
 import { resetContainerLayoutReady } from "@/core/containerLayoutReady";
 import { applyDataSourceMutationBatches } from "@/core/DataSourceMutationCoordinator";
 import { DataSourceObserver } from "@/core/DataSourceObserver";
@@ -35,9 +34,8 @@ import { doMaintainScrollAtEnd } from "@/core/doMaintainScrollAtEnd";
 import { doScrollTo } from "@/core/doScrollTo";
 import { getEndAlignedViewOffset } from "@/core/endOfContentTarget";
 import { clearInitialScrollAnchor, clearPreservedInitialScrollTarget } from "@/core/finishInitialScroll";
-import { finishMaintainScrollAtEnd } from "@/core/finishMaintainScrollAtEnd";
 import { handleLayout } from "@/core/handleLayout";
-import { getDataLength, resolveIndexedData } from "@/core/IndexedData";
+import { resolveIndexedData } from "@/core/IndexedData";
 import { advanceCurrentInitialScrollSession, resolveInitialScrollOffset } from "@/core/initialScroll";
 import { handleInitialScrollDataChange, initializeInitialScrollOnMount } from "@/core/initialScrollLifecycle";
 import { restoreItemSizeEstimates, saveItemSizeEstimates } from "@/core/itemSizeCache";
@@ -48,10 +46,7 @@ import { ScheduledWork } from "@/core/ScheduledWork";
 import { ScrollAdjustHandler } from "@/core/ScrollAdjustHandler";
 import { scrollTo } from "@/core/scrollTo";
 import { scrollToEnd } from "@/core/scrollToEnd";
-import { haveStickyHeadersChanged } from "@/core/stickyHeaders";
 import { maybeUpdateAnchoredEndSpace } from "@/core/updateAnchoredEndSpace";
-import { updateContentInsetEndAdjustment } from "@/core/updateContentInsetEndAdjustment";
-import { updateContentMetricsState } from "@/core/updateContentMetricsState";
 import { updateScroll } from "@/core/updateScroll";
 import { armUserScrollSettle, settleUserScroll } from "@/core/userMomentum";
 import { useWrapIfItem } from "@/core/useWrapIfItem";
@@ -77,6 +72,7 @@ import { useStickyScrollHandler } from "@/platform/useStickyScrollHandler";
 import { getContentSize } from "@/state/getContentSize";
 import { ContainerStyleContext, listen$, peek$, StateProvider, set$, useStateContext } from "@/state/state";
 import type {
+    DataSourceMutationBatch,
     LegendListDataSource,
     LegendListMetrics,
     LegendListRef,
@@ -91,7 +87,6 @@ import type {
 } from "@/types.internal";
 import { typedForwardRef, typedMemo } from "@/types.internal";
 import type { StylesAsSharedValue } from "@/typesInternal";
-import { checkThresholds } from "@/utils/checkThresholds";
 import { createColumnWrapperStyle } from "@/utils/createColumnWrapperStyle";
 import { createImperativeHandle } from "@/utils/createImperativeHandle";
 import { IS_DEV } from "@/utils/devEnvironment";
@@ -102,12 +97,9 @@ import { extractPadding, isArray, warnDevOnce } from "@/utils/helpers";
 import { normalizeLayoutSize } from "@/utils/layoutMeasurement";
 import { normalizeMaintainScrollAtEnd } from "@/utils/normalizeMaintainScrollAtEnd";
 import { normalizeMaintainVisibleContentPosition } from "@/utils/normalizeMaintainVisibleContentPosition";
-import { requestAdjust } from "@/utils/requestAdjust";
 import { getStylePaddingEnd, isHorizontalRTLProps } from "@/utils/rtl";
 import { resetInitialRenderState } from "@/utils/setInitialRenderState";
-import { setPaddingTop } from "@/utils/setPaddingTop";
 import { useThrottledOnScroll } from "@/utils/throttledOnScroll";
-import { updateSnapToOffsets } from "@/utils/updateSnapToOffsets";
 
 export const LegendList = typedMemo(
     // biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
@@ -403,7 +395,7 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
     }
 
     const [, scheduleImperativeScrollCommit] = React.useReducer((value: number) => value + 1, 0);
-    const [sourceUpdate, scheduleDataSourceCommit] = React.useReducer((value: number) => value + 1, 0);
+    const [, scheduleDataSourceCommit] = React.useReducer((value: number) => value + 1, 0);
 
     const columnStyle = columnWrapperStyle || createColumnWrapperStyle(contentContainerStyle);
     const scrollAxisGap = horizontal
@@ -415,7 +407,6 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
     const combinedRef = useCombinedRef(refScroller, refScrollView);
     const stickyHeaderIndices = stickyHeaderIndicesProp;
     const contentInsetEndAdjustmentResolved = Platform.OS === "web" ? contentInsetEndAdjustment : undefined;
-    const previousContentInsetEndAdjustmentRef = useRef(contentInsetEndAdjustmentResolved);
     const alwaysRenderIndices = useMemo(() => {
         const indices = getAlwaysRenderIndices(alwaysRender, indexedData, keyExtractor, anchoredEndSpace?.anchorIndex);
         return { key: indices.join(","), set: new Set(indices) };
@@ -443,7 +434,6 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
     const sizeCacheOwnerRef = useRef<object | undefined>(undefined);
     // Separator measurements depend on tail membership; keep them instance-local.
     const sizeCacheOwner = dataSource || props.ItemSeparatorComponent ? undefined : (keyExtractorProp ?? dataProp);
-    const hasOverrideItemLayout = !!overrideItemLayout;
 
     if (!ctx.state) {
         const shouldEstimateInitialLayout = IsNewArchitecture && showImmediately;
@@ -526,7 +516,6 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         internalState.reprocessCurrentScroll = () => updateScroll(ctx, internalState.scroll, true);
 
         set$(ctx, "maintainVisibleContentPosition", maintainVisibleContentPositionConfig);
-        set$(ctx, "extraData", extraData);
         if (estimatedHeaderSize !== undefined) {
             set$(ctx, "headerSize", estimatedHeaderSize);
         }
@@ -544,7 +533,7 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         alignItemsAtEnd,
         alignItemsAtEndPaddingEnabled: useAlignItemsAtEndPadding,
         alwaysRender,
-        alwaysRenderIndicesSet: alwaysRenderIndices.set,
+        alwaysRenderIndicesSet: useMemo(() => alwaysRenderIndices.set, [alwaysRenderIndices.key]),
         anchoredEndSpace,
         anchoredEndSpaceOwner,
         animatedProps: animatedPropsInternal,
@@ -606,16 +595,14 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         viewabilityConfig,
     };
 
-    const hadFixedItemSize = !!state.props.getFixedItemSize;
-    const didToggleOverride = !isFirstLocal && !!state.props.overrideItemLayout !== hasOverrideItemLayout;
+    let previousInputs: InternalState["props"] | undefined;
+    let refreshFixedSizes = false;
+    let refreshSpans = false;
     const startsFreshData =
         !isFirstLocal && dataLength > 0 && (state.committedDataLength === 0 || state.props.dataKey !== dataKey);
     const preparesFreshArray = startsFreshData && !dataSource;
     const freshDataTransitionEpoch =
         state.freshDataTransitionEpoch + (startsFreshData && state.hasHadNonEmptyData ? 1 : 0);
-    const didAnchoredEndSpaceAnchorIndexChange =
-        !isFirstLocal && state.props.anchoredEndSpace?.anchorIndex !== anchoredEndSpace?.anchorIndex;
-
     const commitInputs = () => {
         const previous = state.props;
         if (previous === nextProps) return;
@@ -624,11 +611,8 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         if (sourceChanged) {
             invalidateContainerMeasurements(state);
             resetViewabilityTimers(ctx);
-            state.dataSourceNeedsReset = false;
-            state.dataSourceAnchorPositions = undefined;
-            state.dataSourceMutationApplied = false;
+            finishDataChange(state);
             state.dataSourceSpanInvalidationIndex = undefined;
-            state.pendingDataSourceBatches = undefined;
         }
         const axisChanged =
             !isFirstLocal && (previous.horizontal !== !!horizontal || ctx.scrollAxisGap !== nextScrollAxisGap);
@@ -685,23 +669,36 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         state.didDataChange = dataChanged;
         state.freshDataTransitionEpoch = freshDataTransitionEpoch;
         state.committedDataLength = dataLength;
+        previousInputs = previous;
+        const extraChanged = !Object.is(peek$(ctx, "extraData"), extraData);
+        const fixed = !!nextProps.getFixedItemSize;
+        refreshFixedSizes =
+            !isFirstLocal && !preparesFreshArray && (fixed !== !!previous.getFixedItemSize || (fixed && extraChanged));
+        refreshSpans =
+            !isFirstLocal &&
+            !preparesFreshArray &&
+            numColumnsProp > 1 &&
+            (!!previous.overrideItemLayout !== !!overrideItemLayout || (!!overrideItemLayout && extraChanged));
         state.props = nextProps;
         state.indexedData = indexedData;
         ctx.scrollAxisGap = nextScrollAxisGap;
         ctx.columnWrapperStyle = columnStyle;
         sizeCacheOwnerRef.current = sizeCacheOwner;
+        set$(ctx, "extraData", extraData);
         if (dataChanged || state.didColumnsChange) state.lastBatchingAction = Date.now();
 
         if (
             !isFirstLocal &&
             !dataChanged &&
-            (axisChanged ||
-                previous.estimatedItemSize !== estimatedItemSize ||
+            !state.didColumnsChange &&
+            !refreshSpans &&
+            !refreshFixedSizes &&
+            (previous.estimatedItemSize !== estimatedItemSize ||
                 previous.hasReliableKeyExtractor !== nextProps.hasReliableKeyExtractor)
         ) {
             rebuildLayoutStoreExact(ctx);
             syncLayoutStoreState(ctx);
-        } else if (isFirstLocal || dataSource || !dataChanged || !state.scrollLength) {
+        } else if (isFirstLocal || !state.scrollLength || !state.layoutStoreRuntime) {
             syncLayoutStoreStructure(ctx);
         }
         if (previous.adaptiveRender && !experimental_adaptiveRender) resetAdaptiveRender(ctx);
@@ -713,51 +710,36 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
             return;
         }
 
+        const receive = (batch: DataSourceMutationBatch, invalid?: string) => {
+            state.pendingDataSourceBatches ??= [];
+            state.pendingDataSourceBatches.push(batch);
+            let reset = invalid;
+            if (!reset && !state.dataSourceNeedsReset) {
+                const result = applyDataSourceMutationBatches(ctx, dataSource, [batch]);
+                if (result.applied) {
+                    state.dataSourceMutationApplied = true;
+                    if (!state.layoutStoreRuntime) syncLayoutStoreStructure(ctx);
+                    if (state.dataSourceSpanInvalidationIndex === undefined) syncLayoutStoreState(ctx);
+                }
+                reset = result.resetReason;
+            }
+            if (reset) {
+                invalidateContainerMeasurements(state);
+                resetViewabilityTimers(ctx);
+                state.dataSourceNeedsReset = true;
+                state.dataSourceSpanInvalidationIndex = 0;
+                state.layoutStoreRuntime?.clearRowSpanCache();
+                if (reset !== "the data source requested a reset")
+                    warnDevOnce(
+                        invalid ? "data-source-safe-reset" : "data-source-key-reset",
+                        `Resetting data-source state because ${reset}.`,
+                    );
+            }
+            scheduleDataSourceCommit();
+        };
         const observer = new DataSourceObserver(
             dataSource,
-            {
-                onBatch: (batch) => {
-                    state.pendingDataSourceBatches ??= [];
-                    state.pendingDataSourceBatches.push(batch);
-                    if (!state.dataSourceNeedsReset) {
-                        const result = applyDataSourceMutationBatches(ctx, dataSource, [batch]);
-                        state.dataSourceMutationApplied = state.dataSourceMutationApplied || result.applied;
-                        if (result.applied) {
-                            if (!state.layoutStoreRuntime) {
-                                syncLayoutStoreStructure(ctx);
-                            }
-                            if (state.dataSourceSpanInvalidationIndex === undefined) {
-                                syncLayoutStoreState(ctx);
-                            }
-                        }
-                        if (result.resetReason) {
-                            invalidateContainerMeasurements(state);
-                            resetViewabilityTimers(ctx);
-                            state.dataSourceNeedsReset = true;
-                            state.dataSourceSpanInvalidationIndex = 0;
-                            state.layoutStoreRuntime?.clearRowSpanCache();
-                            if (result.resetReason !== "the data source requested a reset") {
-                                warnDevOnce(
-                                    "data-source-key-reset",
-                                    `Resetting data-source state because ${result.resetReason}.`,
-                                );
-                            }
-                        }
-                    }
-                    scheduleDataSourceCommit();
-                },
-                onReset: ({ batch, reason }) => {
-                    invalidateContainerMeasurements(state);
-                    resetViewabilityTimers(ctx);
-                    state.pendingDataSourceBatches ??= [];
-                    state.pendingDataSourceBatches.push(batch);
-                    state.dataSourceNeedsReset = true;
-                    state.dataSourceSpanInvalidationIndex = 0;
-                    state.layoutStoreRuntime?.clearRowSpanCache();
-                    warnDevOnce("data-source-safe-reset", `Resetting data-source state because ${reason}.`);
-                    scheduleDataSourceCommit();
-                },
-            },
+            { onBatch: receive, onReset: ({ batch, reason }) => receive(batch, reason) },
             { length: dataLength, revision: dataSourceRevision },
         );
 
@@ -770,44 +752,10 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         );
     }, [dataLength, dataProp, dataKey, dataSource, dataSourceRevision, dataVersion, numColumnsProp]);
 
-    // Run first time and whenever data changes
-    const initializeStateVars = (shouldAdjustPadding: boolean) => {
-        set$(ctx, "lastItemKeys", memoizedLastItemKeys);
-        set$(ctx, "numColumns", numColumnsProp);
-
-        // If the stylePaddingTop has changed, scroll to an adjusted offset to
-        // keep the same content in view
-        const prevPaddingTop = peek$(ctx, "stylePaddingTop");
-        setPaddingTop(ctx, { stylePaddingTop: stylePaddingTopState });
-        updateContentMetricsState(ctx);
-
-        let paddingDiff = stylePaddingTopState - prevPaddingTop;
-        // If the style padding has changed then adjust the paddingTop and update scroll to compensate
-        // Only iOS seems to need the scroll compensation
-        if (
-            shouldAdjustPadding &&
-            maintainVisibleContentPositionConfig.size &&
-            paddingDiff &&
-            prevPaddingTop !== undefined &&
-            Platform.OS === "ios"
-        ) {
-            // Scroll can overscroll the start if being animated and that can break the pendingDiff.
-            // The start is the -contentInset.top resting offset, not native zero.
-            const distanceFromStart = state.scroll + getContentInsetTop(ctx);
-            if (distanceFromStart < 0) {
-                paddingDiff += distanceFromStart;
-            }
-
-            requestAdjust(ctx, paddingDiff);
-        }
-    };
-
-    const crossAxis = horizontal ? "height" : "width";
-    const estimatedCrossAxisSize = estimatedListSize?.[crossAxis];
     if (isFirstLocal) {
         // The new provider is private until mount. Seed it for the first paint.
         commitInputs();
-        initializeStateVars(false);
+        publishViewport(ctx, memoizedLastItemKeys);
         resetLayoutCachesForDataChange(state);
         restoreItemSizeEstimates(ctx, estimatedListSize?.[horizontal ? "height" : "width"], sizeCacheOwnerRef.current);
         if (
@@ -875,7 +823,6 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
             resetAdaptiveRender(ctx);
         }
         if (didDataChange) {
-            if (preparesFreshArray) set$(ctx, "extraData", extraData);
             restoreItemSizeEstimates(
                 ctx,
                 state.lastLayout?.[horizontal ? "height" : "width"] ??
@@ -903,45 +850,13 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         dataProp,
         dataSource,
         dataSourceRevision,
-        sourceUpdate,
+        state.pendingDataSourceBatches,
         dataVersion,
         freshDataTransitionEpoch,
         initialScrollAtEnd,
         stylePaddingEndState,
         usesBootstrapInitialScroll,
     ]);
-
-    useLayoutEffect(() => {
-        if (didAnchoredEndSpaceAnchorIndexChange && !state.didDataChange) {
-            state.scrollForNextCalculateItemsInView = undefined;
-            state.triggerCalculateItemsInView?.();
-        }
-        maybeUpdateAnchoredEndSpace(ctx);
-    }, [
-        ctx,
-        dataProp,
-        dataVersion,
-        anchoredEndSpace?.anchorIndex,
-        anchoredEndSpace?.anchorMaxSize,
-        anchoredEndSpace?.anchorOffset,
-        anchoredEndSpaceOwner,
-        contentInset?.bottom,
-        contentInset?.left,
-        contentInset?.right,
-        didAnchoredEndSpaceAnchorIndexChange,
-        horizontal,
-        numColumnsProp,
-        rtl,
-        stylePaddingBottomState,
-        stylePaddingLeftState,
-        stylePaddingRightState,
-    ]);
-
-    useLayoutEffect(() => {
-        const previousContentInsetEndAdjustment = previousContentInsetEndAdjustmentRef.current;
-        previousContentInsetEndAdjustmentRef.current = contentInsetEndAdjustmentResolved;
-        updateContentInsetEndAdjustment(ctx, previousContentInsetEndAdjustment);
-    }, [ctx, contentInsetEndAdjustmentResolved]);
 
     const onLayoutFooter = useCallback(
         (layout: LayoutRectangle) => {
@@ -995,139 +910,19 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
     });
 
     useLayoutEffect(() => {
-        if (snapToIndices) {
-            updateSnapToOffsets(ctx);
-        }
-    }, [snapToIndices]);
-    useLayoutEffect(
-        () => initializeStateVars(true),
-        [
-            contentInset?.bottom,
-            contentInset?.top,
-            dataKey,
-            dataVersion,
-            horizontal,
+        const previous = previousInputs;
+        if (!previous) return;
+        previousInputs = undefined;
+
+        commitLayout(
+            ctx,
+            previous,
             memoizedLastItemKeys,
-            numColumnsProp,
-            nextScrollAxisGap,
-            stylePaddingBottomState,
-            stylePaddingTopState,
-            useAlignItemsAtEndPadding,
-        ],
-    );
-
-    // UIKit leaves contentOffset alone when contentInset changes, so a list resting at its
-    // start would end up under (or away from) a new top inset. Keep it at the new start.
-    const previousContentInsetTop = useRef(contentInset?.top);
-    useLayoutEffect(() => {
-        const prevTop = Math.max(0, previousContentInsetTop.current ?? 0);
-        const didChange = previousContentInsetTop.current !== contentInset?.top;
-        previousContentInsetTop.current = contentInset?.top;
-        if (
-            didChange &&
-            Platform.OS === "ios" &&
-            !horizontal &&
-            !state.contentInsetOverride &&
-            !state.isDragging &&
-            !state.isMomentumScrolling
-        ) {
-            const offset = -getContentInsetTop(ctx);
-            if (
-                !state.didFinishInitialScroll &&
-                !initialScrollAtEnd &&
-                !hasInitialScrollIndex &&
-                !hasInitialScrollOffset &&
-                state.initialScroll?.kind === "offset" &&
-                state.initialScroll &&
-                (!state.scrollingTo || state.scrollingTo.isInitialScroll)
-            ) {
-                state.initialScroll.contentOffset = offset;
-                advanceCurrentInitialScrollSession(ctx, { forceScroll: true });
-            } else if (state.didFinishInitialScroll && !state.scrollingTo && Math.abs(state.scroll + prevTop) < 1) {
-                scrollTo(ctx, { animated: false, offset });
-            }
-        }
-    }, [contentInset?.top]);
-
-    useLayoutEffect(() => {
-        checkThresholds(ctx);
-    }, [maintainScrollAtEndThreshold]);
-
-    useLayoutEffect(() => {
-        if (!maintainScrollAtEndConfig) {
-            finishMaintainScrollAtEnd(ctx);
-        } else if (peek$(ctx, "isFollowingEnd")) {
-            doMaintainScrollAtEnd(ctx);
-        }
-    }, [!!maintainScrollAtEndConfig]);
-
-    const previousAlwaysRenderIndices = useRef(alwaysRenderIndices.key);
-    useLayoutEffect(() => {
-        const didPinsChange = previousAlwaysRenderIndices.current !== alwaysRenderIndices.key;
-        previousAlwaysRenderIndices.current = alwaysRenderIndices.key;
-        const {
-            didColumnsChange,
-            didDataChange,
-            isFirst,
-            props: { data },
-        } = state;
-        const didAllocateContainers = getDataLength(state) > 0 && doInitialAllocateContainers(ctx);
-        if (!didAllocateContainers && !isFirst && (didDataChange || didColumnsChange)) {
-            checkResetContainers(ctx, data, {
-                didColumnsChange,
-            });
-        }
-        if ((didPinsChange || haveStickyHeadersChanged(state)) && !didDataChange && !didColumnsChange && !isFirst) {
-            state.scrollForNextCalculateItemsInView = undefined;
-            calculateItemsInView(ctx);
-        }
-        if (didDataChange) {
-            state.dataChangeKeyExtractorChanged = false;
-            state.dataSourceNeedsReset = false;
-            state.dataSourceAnchorPositions = undefined;
-            state.dataSourceMutationApplied = false;
-            state.pendingDataComparison = undefined;
-            state.pendingDataSourceBatches = undefined;
-        }
-        // Now that it's done, reset the flags
-        state.didColumnsChange = false;
-        state.didDataChange = false;
-        state.isFirst = false;
-    }, [
-        dataProp,
-        dataKey,
-        dataSource,
-        dataSourceRevision,
-        sourceUpdate,
-        dataVersion,
-        horizontal,
-        numColumnsProp,
-        nextScrollAxisGap,
-        alwaysRenderIndices.key,
-        nextProps.stickyHeaderIndicesSet,
-    ]);
-
-    useLayoutEffect(() => {
-        if (!isFirstLocal && !preparesFreshArray && (getFixedItemSize || hadFixedItemSize)) {
-            // Re-resolve fixed sizes while preserving measured sizes and rendered estimates.
-            invalidateFixedItemSizes(state);
-            state.containerSyncAdjust = undefined;
-            state.scrollForNextCalculateItemsInView = undefined;
-            state.triggerCalculateItemsInView?.({
-                doMVCP: true,
-                forceFullItemPositions: true,
-                refreshFixedSizes: true,
-            });
-            if (state.props.maintainScrollAtEnd?.onItemLayout) doMaintainScrollAtEnd(ctx);
-        }
-    }, [!!getFixedItemSize, extraData]);
-
-    useLayoutEffect(() => {
-        set$(ctx, "extraData", extraData);
-        if (!preparesFreshArray && (hasOverrideItemLayout || didToggleOverride) && numColumnsProp > 1) {
-            state.triggerCalculateItemsInView?.({ forceFullItemPositions: true });
-        }
-    }, [extraData, hasOverrideItemLayout, numColumnsProp]);
+            refreshFixedSizes,
+            refreshSpans,
+            !usesBootstrapInitialScroll && !hasInitialScrollOffset,
+        );
+    });
 
     useEffect(() => {
         if (!onMetricsChange) {

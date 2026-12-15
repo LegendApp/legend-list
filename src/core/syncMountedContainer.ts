@@ -1,4 +1,5 @@
 import { POSITION_OUT_OF_VIEW } from "@/constants";
+import { getDataComparison } from "@/core/checkStructuralDataChange";
 import { updateContainerItemMetadata } from "@/core/containerItemMetadata";
 import { getIndexedData } from "@/core/IndexedData";
 import type { LayoutStore } from "@/core/LayoutStore";
@@ -78,59 +79,27 @@ export function syncMountedContainer(
 
     if (assigned) return { didChangePosition, didRefreshData };
 
-    const prevIndex = peek$(ctx, `containerItemIndex${containerIndex}`);
-    if (prevIndex !== itemIndex) {
-        set$(ctx, `containerItemIndex${containerIndex}`, itemIndex, deferred);
-    }
-
+    set$(ctx, `containerItemIndex${containerIndex}`, itemIndex, deferred);
     const prevData = peek$(ctx, `containerItemData${containerIndex}`);
-    const updateData = () => {
-        set$(ctx, `containerItemData${containerIndex}`, item, deferred);
-        didRefreshData = true;
-    };
-
     if (prevData !== item) {
         const data = indexedData.getLegacyData();
-        const pendingDataComparison =
-            state.pendingDataComparison?.previousData === state.previousData &&
-            state.pendingDataComparison?.nextData === data
-                ? state.pendingDataComparison
-                : undefined;
-        const cachedComparison = pendingDataComparison?.byIndex[itemIndex] ?? 0;
-
-        if (indexedData.kind === "dataSource" || cachedComparison === 2) {
-            updateData();
-        } else if (cachedComparison !== 1) {
-            const nextItemKey = peek$(ctx, `containerItemKey${containerIndex}`) ?? itemKey;
-            const prevKey = keyExtractor?.(prevData, itemIndex);
-            if (prevData === undefined || !keyExtractor || prevKey !== nextItemKey) {
-                updateData();
-            } else if (!itemsAreEqual) {
-                updateData();
-            } else {
-                const isEqual = itemsAreEqual(prevData, item, itemIndex, data!);
-
-                if (
-                    !state.pendingDataComparison ||
-                    state.pendingDataComparison.previousData !== state.previousData ||
-                    state.pendingDataComparison.nextData !== data
-                ) {
-                    if (state.previousData) {
-                        state.pendingDataComparison = {
-                            byIndex: [],
-                            nextData: data!,
-                            previousData: state.previousData,
-                        };
-                    }
-                }
-                if (state.pendingDataComparison?.byIndex) {
-                    state.pendingDataComparison.byIndex[itemIndex] = isEqual ? 1 : 2;
-                }
-
-                if (!isEqual) {
-                    updateData();
-                }
-            }
+        const comparison = data && getDataComparison(state, data);
+        const cached = comparison?.byIndex[itemIndex];
+        let equal = cached === 1;
+        if (
+            !cached &&
+            data &&
+            prevData !== undefined &&
+            itemsAreEqual &&
+            keyExtractor &&
+            keyExtractor(prevData, itemIndex) === (peek$(ctx, `containerItemKey${containerIndex}`) ?? itemKey)
+        ) {
+            equal = itemsAreEqual(prevData, item, itemIndex, data);
+            if (comparison) comparison.byIndex[itemIndex] = equal ? 1 : 2;
+        }
+        if (!equal) {
+            set$(ctx, `containerItemData${containerIndex}`, item, deferred);
+            didRefreshData = true;
         }
     }
 
