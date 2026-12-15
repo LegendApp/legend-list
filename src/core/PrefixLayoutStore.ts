@@ -211,6 +211,7 @@ export class SparseSequenceLayoutStore implements MutableLayoutStore {
     ) {
         const start = Math.max(0, Math.trunc(startIndex));
         const end = Math.min(this.length - 1, Math.trunc(endIndex));
+        let after = Infinity;
         if (start <= end) {
             let prefix = maxOffset === undefined ? this.getOffset(start) : 0;
             const visit = (node: SequenceNode | undefined, baseIndex: number): boolean => {
@@ -228,7 +229,10 @@ export class SparseSequenceLayoutStore implements MutableLayoutStore {
                 }
                 for (let index = first; index <= last; index++) {
                     const offset = pieceOffset + prefix;
-                    if (maxOffset !== undefined && offset > maxOffset) return true;
+                    if (maxOffset !== undefined && offset > maxOffset) {
+                        after = offset;
+                        return true;
+                    }
                     const size =
                         node.piece.type === PIECE_KNOWN ? node.piece.sizes[index - pieceStart]! : this.estimatedSize;
                     callback(index, offset, size);
@@ -241,6 +245,7 @@ export class SparseSequenceLayoutStore implements MutableLayoutStore {
             };
             visit(this.root, 0);
         }
+        return after;
     }
 
     replaceKnownSizeEntries(entries: PrefixLayoutStoreSizeEntry[], estimatedSize = this.estimatedSize) {

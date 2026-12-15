@@ -79,13 +79,6 @@ function scheduleRenderRangeProjectionSettle(ctx: StateContext) {
     state.scheduledWork.timeout(settle, RENDER_RANGE_PROJECTION_SETTLE_DELAY, key);
 }
 
-interface VisibleRangeState {
-    endNoBuffer: number | null;
-    firstFullyOnScreenIndex: number | undefined;
-    firstVisibleIndex: number | null;
-    startNoBuffer: number | null;
-}
-
 function reconcileLayoutStorePinnedIndices(
     ctx: StateContext,
     currentStickyIdx: number,
@@ -155,28 +148,43 @@ function readVisibleRange(
     buffer?: { range?: LayoutIndexRange; top: number; bottom: number; contentEnd: number },
 ) {
     const { state } = ctx;
-    const visible: VisibleRangeState = {
-        endNoBuffer: null,
-        firstFullyOnScreenIndex: undefined,
-        firstVisibleIndex: null,
-        startNoBuffer: null,
-    };
+    let startNoBuffer: number | null = null;
+    let endNoBuffer: number | null = null;
+    let firstFullyOnScreenIndex: number | undefined;
+    let firstVisibleIndex: number | null = null;
     const offset = getViewabilityStartOffset(state.props.viewabilityConfig);
     const firstVisibleScroll = offset >= state.scrollLength ? null : offset > 0 ? scroll + offset : undefined;
+    const bounds = state.scrollForNextCalculateItemsInView;
+    if (!buffer && firstVisibleScroll === undefined && bounds?.containsVisibleRange?.(scroll, scrollBottom)) {
+        return state.startNoBuffer;
+    }
+    const anchor = scroll - 10;
+    let before = -Infinity,
+        firstEnd = Infinity;
+    let beforeAnchor = -Infinity,
+        anchorTop = Infinity;
+    let lastTop = -Infinity;
+
     const track = (index: number, top: number, size: number) => {
-        if (
-            typeof firstVisibleScroll === "number" &&
-            visible.firstVisibleIndex === null &&
-            top + size > firstVisibleScroll
-        ) {
-            visible.firstVisibleIndex = index;
-        }
+        const end = top + size;
+        if (typeof firstVisibleScroll === "number" && firstVisibleIndex === null && end > firstVisibleScroll)
+            firstVisibleIndex = index;
         if (top > scrollBottom) return;
-        if (visible.startNoBuffer === null && top + size > scroll) visible.startNoBuffer = index;
-        if (visible.startNoBuffer !== null) visible.endNoBuffer = index;
+        if (startNoBuffer === null) {
+            if (end > scroll) {
+                startNoBuffer = index;
+                firstEnd = end;
+            } else before = Math.max(before, end);
+        }
+        if (startNoBuffer !== null) endNoBuffer = index;
+        lastTop = top;
         // Allow 10px of clipping, but never anchor to a row below the viewport.
-        if (visible.firstFullyOnScreenIndex === undefined && top >= scroll - 10)
-            visible.firstFullyOnScreenIndex = index;
+        if (firstFullyOnScreenIndex === undefined) {
+            if (top >= anchor) {
+                firstFullyOnScreenIndex = index;
+                anchorTop = top;
+            } else beforeAnchor = top;
+        }
     };
 
     if (buffer) {
@@ -224,6 +232,7 @@ function readVisibleRange(
     } else {
         const { endBuffered, startBuffered } = state;
         if (startBuffered === null || endBuffered === null || startBuffered < 0 || endBuffered < startBuffered) return;
+        if (bounds) bounds.containsVisibleRange = undefined;
         if (!state.didContainersLayout && state.props.getFixedItemSize) {
             // Resolving a fixed size can change the tree before the next offset is read.
             for (let i = startBuffered; i <= endBuffered; i++) {
@@ -232,24 +241,39 @@ function readVisibleRange(
                 track(i, top, getKnownOrFixedItemSize(ctx, i, state.idCache[i]) ?? layout!.getSize(i));
             }
         } else {
-            layout?.forEachLayout(startBuffered, endBuffered, track, scrollBottom);
+            const after = layout?.forEachLayout(startBuffered, endBuffered, track, scrollBottom);
+            if (
+                bounds &&
+                after !== undefined &&
+                state.didContainersLayout &&
+                firstVisibleScroll === undefined &&
+                endNoBuffer !== null
+            ) {
+                // Reuse the buffer's lifetime. The first visible cell, 10px anchor and
+                // bottom row each have different inclusive edges, including in a grid.
+                bounds.containsVisibleRange = (top, bottom) =>
+                    top >= before &&
+                    top < firstEnd &&
+                    top - 10 > beforeAnchor &&
+                    top - 10 <= anchorTop &&
+                    bottom >= lastTop &&
+                    bottom < after;
+            }
         }
     }
 
     // A cached buffer keeps its keys. Pixel visibility still changes between row boundaries.
-    const first = visible.firstFullyOnScreenIndex ?? visible.startNoBuffer ?? 0;
-    const last = visible.endNoBuffer;
-    const lastIndex = last ?? -1;
-    if (buffer || last !== state.endNoBuffer || state.idsInView.length !== lastIndex - first + 1) {
+    const first = firstFullyOnScreenIndex ?? startNoBuffer ?? 0;
+    const lastIndex = endNoBuffer ?? -1;
+    if (buffer || endNoBuffer !== state.endNoBuffer || state.idsInView.length !== lastIndex - first + 1) {
         const ids: string[] = [];
         for (let i = first; i <= lastIndex; i++) ids.push(state.idCache[i] ?? getId(state, i));
         state.idsInView = ids;
     }
-    state.startNoBuffer = visible.startNoBuffer;
-    state.endNoBuffer = last;
-    state.firstFullyOnScreenIndex = visible.firstFullyOnScreenIndex;
-    if (firstVisibleScroll === undefined) visible.firstVisibleIndex = visible.startNoBuffer;
-    return visible;
+    state.startNoBuffer = startNoBuffer;
+    state.endNoBuffer = endNoBuffer;
+    state.firstFullyOnScreenIndex = firstFullyOnScreenIndex;
+    return firstVisibleScroll === undefined ? startNoBuffer : firstVisibleIndex;
 }
 
 export function schedulePendingDataChangeLayout(ctx: StateContext) {
@@ -414,10 +438,10 @@ export function calculateItemsInView(
             }
             return index;
         };
-        const publishVisibility = (visible: VisibleRangeState | undefined, cached: boolean) => {
-            if (!visible) return;
-            const { startBuffered, endBuffered } = state;
-            maybeEmitFirstVisibleItemChanged(state, visible.firstVisibleIndex);
+        const publishVisibility = (firstVisible: number | null | undefined, cached: boolean) => {
+            if (firstVisible === undefined) return;
+            const { startBuffered, endBuffered, startNoBuffer, endNoBuffer } = state;
+            maybeEmitFirstVisibleItemChanged(state, firstVisible);
             if (!cached && !queuedInitialLayout && !state.didContainersLayout) {
                 const isInitialLayoutReady = hasActiveInitialScroll(state)
                     ? checkAllSizesKnown(state, state.startBuffered, state.endBuffered)
@@ -436,8 +460,8 @@ export function calculateItemsInView(
                     ctx,
                     pairs,
                     scrollLength,
-                    visible.startNoBuffer ?? -1,
-                    visible.endNoBuffer ?? -1,
+                    startNoBuffer ?? -1,
+                    endNoBuffer ?? -1,
                     startBuffered ?? -1,
                     endBuffered ?? -1,
                 );
@@ -833,7 +857,7 @@ export function calculateItemsInView(
             if (origin.stickyIndex >= 0) pinRows(origin.stickyIndex);
         }
         const activeStickyIndex = publishSticky(currentStickyIdx, stickyRange);
-        const visibleRange = readVisibleRange(ctx, layout, scroll, scrollBottom, {
+        const firstVisibleIndex = readVisibleRange(ctx, layout, scroll, scrollBottom, {
             bottom: scrollBottomBuffered,
             contentEnd: totalSize - topPad,
             range: layoutStoreMaterializedRange,
@@ -866,7 +890,7 @@ export function calculateItemsInView(
             return;
         }
 
-        publishVisibility(visibleRange, false);
+        publishVisibility(firstVisibleIndex, false);
         notifySticky(activeStickyIndex);
     });
 }

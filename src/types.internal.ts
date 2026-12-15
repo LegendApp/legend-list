@@ -324,7 +324,13 @@ export interface InternalState {
     renderRangeProjectionSettleAt?: number;
     scroll: number;
     scrollAdjustHandler: ScrollAdjustHandler;
-    scrollForNextCalculateItemsInView: { top: number | null; bottom: number | null } | undefined;
+    scrollForNextCalculateItemsInView:
+        | {
+              top: number | null;
+              bottom: number | null;
+              containsVisibleRange?: (top: number, bottom: number) => boolean;
+          }
+        | undefined;
     scrollHistory: Array<{ scroll: number; time: number }>;
     scrollBufferDirection?: -1 | 1;
     scrollingTo?: InternalScrollTarget | undefined;

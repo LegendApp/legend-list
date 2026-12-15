@@ -12,12 +12,13 @@ export interface LayoutStoreSizeEntry {
 export interface LayoutStore {
     readonly length: number;
     findIndexRangeAtOffsets(startOffset: number, endOffset: number): LayoutIndexRange | undefined;
+    // Returns the first offset beyond maxOffset, or Infinity if the range was exhausted.
     forEachLayout(
         startIndex: number,
         endIndex: number,
         callback: (index: number, offset: number, size: number) => void,
         maxOffset?: number,
-    ): void;
+    ): number;
     getColumn?(index: number): number;
     getSpan?(index: number): number;
     getOffset(index: number): number;

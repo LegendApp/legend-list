@@ -1405,6 +1405,61 @@ describe("calculateItemsInView", () => {
             }
         });
 
+        it("reuses visible rows until a leading, trailing or anchor edge changes in either direction", () => {
+            setupFixedSizeItems(16, 100);
+            mockState.layoutStoreRuntime = undefined;
+            syncLayoutStoreStructure(mockCtx);
+            mockState.scrollLength = 175;
+            mockState.didContainersLayout = true;
+            mockState.props.drawDistance = 200;
+            mockState.scroll = 301;
+            calculateItemsInView(mockCtx);
+            mockState.scrollForNextCalculateItemsInView = { bottom: 1200, top: -100 };
+            const scan = spyOn(mockState.layoutStoreRuntime!.store, "forEachLayout");
+            const scroll = (offset: number) => {
+                mockState.scroll = offset;
+                calculateItemsInView(mockCtx, { scrollVelocity: 0 });
+                expect(mockState.startNoBuffer).toBe(Math.floor(offset / 100));
+                expect(mockState.firstFullyOnScreenIndex).toBe(Math.ceil((offset - 10) / 100));
+                expect(mockState.endNoBuffer).toBe(Math.floor((offset + 175) / 100));
+            };
+            try {
+                for (const y of [301, 303, 310]) scroll(y);
+                expect(scan).toHaveBeenCalledTimes(1);
+                for (const y of [311, 324, 325, 399, 400, 411, 410, 400, 399, 325, 324, 311, 310, 300, 299]) scroll(y);
+                mockState.props.viewabilityConfig = { startOffset: 50 };
+                const first = mock(() => {});
+                mockState.props.onFirstVisibleItemChanged = first;
+                scroll(298);
+                expect(first).toHaveBeenCalledWith(expect.objectContaining({ index: 3 }));
+            } finally {
+                scan.mockRestore();
+            }
+        });
+
+        it("rechecks a shorter grid cell after a resize even when the row height stays fixed", () => {
+            mockState.props.numColumns = 2;
+            mockCtx.values.set("numColumns", 2);
+            setupFixedSizeItems(20, 100);
+            mockState.layoutStoreRuntime = undefined;
+            syncLayoutStoreStructure(mockCtx);
+            mockState.props.getFixedItemSize = undefined;
+            mockState.scrollLength = 200;
+            mockState.scroll = 55;
+            mockState.didContainersLayout = true;
+            mockState.props.drawDistance = 200;
+            calculateItemsInView(mockCtx);
+            setLayoutStoreMeasuredSize(mockCtx, 0, 40);
+            mockState.scrollForNextCalculateItemsInView = { bottom: 900, top: -500 };
+            calculateItemsInView(mockCtx, { scrollVelocity: 0 });
+            expect(mockState.startNoBuffer).toBe(1);
+            setLayoutStoreMeasuredSize(mockCtx, 0, 80);
+            mockState.scroll = 57;
+            calculateItemsInView(mockCtx, { scrollVelocity: 0 });
+            expect(mockState.startNoBuffer).toBe(0);
+            expect(mockState.endNoBuffer).toBe(5);
+        });
+
         it("keeps the reader anchor current inside a cached range while a streamed row grows", () => {
             const prevPlatform = Platform.OS;
             Platform.OS = "web";
