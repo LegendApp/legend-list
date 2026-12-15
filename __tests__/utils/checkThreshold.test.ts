@@ -1,324 +1,170 @@
 import { describe, expect, it } from "bun:test";
 import "../setup";
 
-import type { ThresholdSnapshot } from "../../src/types.internal";
 import { checkThreshold } from "../../src/utils/checkThreshold";
+import { createMockContext } from "../__mocks__/createMockContext";
 
-const data = [0, 1, 2, 3, 4];
-const baseContext = (overrides: Partial<{ dataLength?: number }> = {}) =>
-    ({
-        contentSize: 500,
-        data,
-        dataLength: 5,
-        scroll: 0,
-        ...overrides,
-    }) as const;
+function setup() {
+    const calls: number[] = [];
+    const ctx = createMockContext(
+        {},
+        {
+            isEndReached: null,
+            props: {
+                data: [0, 1, 2, 3, 4],
+                onEndReached: ({ distanceFromEnd }) => calls.push(distanceFromEnd),
+            },
+            scrollLength: 100,
+            totalSize: 500,
+        },
+    );
+    const { state } = ctx;
+    const check = (distance: number, contentSize = 500) => {
+        state.scroll = contentSize - state.scrollLength - distance;
+        checkThreshold(ctx, "end", distance, 50, undefined, contentSize);
+    };
+    return { calls, check, state };
+}
 
 describe("checkThreshold", () => {
+    it("only consults the source revision for a delivery or a change in extent", () => {
+        let revision = 1;
+        let reads = 0;
+        const calls: number[] = [];
+        const ctx = createMockContext(
+            {},
+            {
+                props: {
+                    dataSource: {
+                        getItem: (index) => index,
+                        getKey: String,
+                        getLength: () => 10,
+                        getRevision: () => {
+                            reads++;
+                            return revision;
+                        },
+                        subscribe: () => () => {},
+                    },
+                    onEndReached: () => calls.push(revision),
+                },
+                scrollLength: 100,
+            },
+        );
+        reads = 0;
+        const check = (size: number) => checkThreshold(ctx, "end", 0, 50, undefined, size);
+        check(500);
+        revision++;
+        check(500);
+        expect(reads).toBe(1);
+        expect(calls).toEqual([1]);
+        check(600);
+        expect(reads).toBe(2);
+        expect(calls).toEqual([1, 2]);
+        check(700);
+        expect(calls).toEqual([1, 2]);
+    });
+
     it("retains the last dispatched snapshot when changed content is suppressed", () => {
-        const snapshot: ThresholdSnapshot = baseContext();
-        const snapshots: Array<ThresholdSnapshot | undefined> = [];
-        expect(
-            checkThreshold(
-                10,
-                false,
-                50,
-                true,
-                snapshot,
-                baseContext({ dataLength: 7 }),
-                () => false,
-                (next) => snapshots.push(next),
-            ),
-        ).toBe(true);
-        expect(snapshots).toHaveLength(0);
-        expect(snapshot.dataLength).toBe(5);
+        const { state, check, calls } = setup();
+        check(10);
+        const snapshot = state.endReachedSnapshot;
+        state.props.data = [0, 1, 2, 3, 4, 5, 6];
+        state.props.onEndReached = undefined;
+        check(10);
+        expect(state.isEndReached).toBe(true);
+        expect(state.endReachedSnapshot).toBe(snapshot);
+        expect(snapshot?.dataLength).toBe(5);
+        expect(calls).toEqual([10]);
     });
 
     it("retains the stored content length inside the hysteresis band", () => {
-        const snapshot: ThresholdSnapshot = baseContext();
-        const snapshots: Array<ThresholdSnapshot | undefined> = [];
-        expect(
-            checkThreshold(
-                51,
-                false,
-                50,
-                true,
-                snapshot,
-                baseContext(),
-                () => {
-                    throw new Error("outside threshold");
-                },
-                (next) => snapshots.push(next),
-            ),
-        ).toBe(false);
-        expect(snapshots).toHaveLength(0);
+        const { state, check, calls } = setup();
+        check(10);
+        const snapshot = state.endReachedSnapshot;
+        check(51);
+        expect(state.isEndReached).toBe(false);
+        expect(state.endReachedSnapshot).toBe(snapshot);
+        expect(calls).toEqual([10]);
     });
 
     it("retries a suppressed callback without recording a reached snapshot", () => {
-        const snapshots: Array<ThresholdSnapshot | undefined> = [];
-        const reached = checkThreshold(
-            10,
-            false,
-            50,
-            false,
-            undefined,
-            baseContext(),
-            () => false,
-            (snapshot) => {
-                snapshots.push(snapshot);
-            },
-        );
-        expect(reached).toBe(false);
-        expect(snapshots).toHaveLength(0);
-
-        expect(
-            checkThreshold(
-                10,
-                false,
-                50,
-                reached,
-                undefined,
-                baseContext(),
-                () => true,
-                (snapshot) => {
-                    snapshots.push(snapshot);
-                },
-            ),
-        ).toBe(true);
-        expect(snapshots).toHaveLength(0);
-    });
-    it("fires when starting inside threshold with wasReached null", () => {
-        const onReachedCalls: number[] = [];
-        const snapshotCalls: Array<ThresholdSnapshot | undefined> = [];
-
-        checkThreshold(
-            10,
-            false,
-            50,
-            null,
-            undefined,
-            baseContext(),
-            (dist) => {
-                onReachedCalls.push(dist);
-                return true;
-            },
-            (snap) => snapshotCalls.push(snap),
-        );
-
-        expect(onReachedCalls).toEqual([10]);
-        expect(snapshotCalls).toEqual([]);
+        const { state, check, calls } = setup();
+        state.edgeReachedGate = "closed";
+        check(10);
+        expect(state.isEndReached).toBe(false);
+        expect(state.endReachedSnapshot).toBeUndefined();
+        expect(calls).toEqual([]);
+        state.edgeReachedGate = undefined;
+        check(10);
+        expect(state.isEndReached).toBe(true);
+        expect(calls).toEqual([10]);
     });
 
-    it("does not fire when starting outside threshold with wasReached null", () => {
-        const onReachedCalls: number[] = [];
-        const snapshotCalls: Array<ThresholdSnapshot | undefined> = [];
+    for (const distance of [10, 200, -200]) {
+        it(`checks an initially unknown reached state at distance ${distance}`, () => {
+            const { state, check, calls } = setup();
+            expect(state.isEndReached).toBeNull();
+            check(distance);
+            expect(calls).toEqual(distance === 10 ? [10] : []);
+            expect(state.isEndReached).toBe(distance === 10);
+            expect(!!state.endReachedSnapshot).toBe(distance === 10);
+        });
+    }
 
-        checkThreshold(
-            200,
-            false,
-            50,
-            null,
-            undefined,
-            baseContext(),
-            (dist) => {
-                onReachedCalls.push(dist);
-                return true;
-            },
-            (snap) => snapshotCalls.push(snap),
-        );
-
-        expect(onReachedCalls).toEqual([]);
-        expect(snapshotCalls).toEqual([]);
-    });
-
-    it("does not fire when overscrolling negative while wasReached is null", () => {
-        const onReachedCalls: number[] = [];
-        const snapshotCalls: Array<ThresholdSnapshot | undefined> = [];
-
-        checkThreshold(
-            -200,
-            false,
-            50,
-            null,
-            undefined,
-            baseContext(),
-            (dist) => {
-                onReachedCalls.push(dist);
-                return true;
-            },
-            (snap) => snapshotCalls.push(snap),
-        );
-
-        expect(onReachedCalls).toEqual([]);
-        expect(snapshotCalls).toEqual([]);
-    });
-
-    it("leaves snapshot publication to admission when entering threshold", () => {
-        const onReachedCalls: number[] = [];
-        const snapshotCalls: Array<ThresholdSnapshot | undefined> = [];
-
-        checkThreshold(
-            20,
-            false,
-            50,
-            false,
-            undefined,
-            baseContext(),
-            (dist) => {
-                onReachedCalls.push(dist);
-                return true;
-            },
-            (snap) => snapshotCalls.push(snap),
-        );
-
-        expect(onReachedCalls).toEqual([20]);
-        expect(snapshotCalls).toEqual([]);
+    it("publishes the snapshot and reached flag together before invoking user code", () => {
+        const { state, check } = setup();
+        state.isEndReached = false;
+        let observed = false;
+        state.props.onEndReached = ({ distanceFromEnd }) => {
+            expect(distanceFromEnd).toBe(20);
+            expect(state.isEndReached).toBe(true);
+            expect(state.endReachedSnapshot).toMatchObject({ dataLength: 5, isRequestPending: true, scroll: 380 });
+            observed = true;
+        };
+        check(20);
+        expect(observed).toBe(true);
+        expect(state.endReachedSnapshot?.isRequestPending).toBe(false);
     });
 
     it("resets when moving beyond hysteresis distance", () => {
-        const snapshotCalls: Array<ThresholdSnapshot | undefined> = [];
-        const context = baseContext();
-        const snapshot: ThresholdSnapshot | undefined = undefined;
-
-        const onReachedCalls: number[] = [];
-        checkThreshold(
-            20,
-            false,
-            50,
-            false,
-            snapshot,
-            context,
-            (dist) => {
-                onReachedCalls.push(dist);
-                return true;
-            },
-            (snap) => snapshotCalls.push(snap),
-        );
-        expect(onReachedCalls).toEqual([20]);
-
-        checkThreshold(
-            200,
-            false,
-            50,
-            true,
-            snapshotCalls.at(-1),
-            context,
-            (dist) => {
-                onReachedCalls.push(dist);
-                return true;
-            },
-            (snap) => snapshotCalls.push(snap),
-        );
-
-        expect(onReachedCalls).toEqual([20]);
-        expect(snapshotCalls).toEqual([undefined]);
+        const { state, check, calls } = setup();
+        check(20);
+        check(200);
+        expect(calls).toEqual([20]);
+        expect(state.isEndReached).toBe(false);
+        expect(state.endReachedSnapshot).toBeUndefined();
     });
 
     it("fires again and stores the dispatched data length when it changes", () => {
-        const onReachedCalls: number[] = [];
-        let snapshot: ThresholdSnapshot | undefined;
-
-        const context = baseContext();
-        checkThreshold(
-            20,
-            false,
-            50,
-            false,
-            undefined,
-            context,
-            (dist) => {
-                onReachedCalls.push(dist);
-                snapshot = { ...context };
-                return true;
-            },
-            (s) => {
-                snapshot = s;
-            },
-        );
-        onReachedCalls.length = 0;
-
-        const changedContext = baseContext({ dataLength: 7 });
-        checkThreshold(
-            30,
-            false,
-            50,
-            true,
-            snapshot,
-            changedContext,
-            (dist) => {
-                onReachedCalls.push(dist);
-                snapshot = { ...changedContext };
-                return true;
-            },
-            (s) => {
-                snapshot = s;
-            },
-        );
-
-        expect(onReachedCalls).toEqual([30]);
-        expect(snapshot).toEqual(changedContext);
+        const { state, check, calls } = setup();
+        check(20);
+        state.props.data = [0, 1, 2, 3, 4, 5, 6];
+        check(30);
+        expect(calls).toEqual([20, 30]);
+        expect(state.endReachedSnapshot).toMatchObject({
+            contentSize: 500,
+            data: state.props.data,
+            dataLength: 7,
+            scroll: 370,
+        });
     });
 
     it("does not re-fire within threshold when nothing changes", () => {
-        const onReachedCalls: number[] = [];
-        let snapshot: ThresholdSnapshot | undefined;
-
-        const context = baseContext();
-        checkThreshold(
-            10,
-            false,
-            50,
-            false,
-            snapshot,
-            context,
-            (dist) => {
-                onReachedCalls.push(dist);
-                snapshot = { ...context };
-                return true;
-            },
-            (s) => {
-                snapshot = s;
-            },
-        );
-        onReachedCalls.length = 0;
-
-        checkThreshold(
-            15,
-            false,
-            50,
-            true,
-            snapshot,
-            context,
-            (dist) => {
-                onReachedCalls.push(dist);
-                snapshot = { ...context };
-                return true;
-            },
-            (s) => {
-                snapshot = s;
-            },
-        );
-
-        expect(onReachedCalls).toEqual([]);
+        const { state, check, calls } = setup();
+        check(10);
+        const snapshot = state.endReachedSnapshot;
+        check(15);
+        expect(calls).toEqual([10]);
+        expect(state.endReachedSnapshot).toBe(snapshot);
     });
 
     it("does not dispatch or keep a snapshot while data is empty", () => {
-        const snapshots: Array<ThresholdSnapshot | undefined> = [];
-        expect(
-            checkThreshold(
-                0,
-                true,
-                50,
-                true,
-                baseContext(),
-                baseContext({ dataLength: 0 }),
-                () => {
-                    throw new Error("empty data");
-                },
-                (next) => snapshots.push(next),
-            ),
-        ).toBe(false);
-        expect(snapshots).toHaveLength(1);
-        expect(snapshots[0]).toBeUndefined();
+        const { state, check, calls } = setup();
+        check(0);
+        state.props.data = [];
+        check(0, 50);
+        expect(calls).toEqual([0]);
+        expect(state.isEndReached).toBe(false);
+        expect(state.endReachedSnapshot).toBeUndefined();
     });
 });

@@ -160,6 +160,17 @@ export function onScroll(ctx: StateContext, event: NativeSyntheticEvent<NativeSc
         state.accessibilityScrollEvent = undefined;
     }
 
+    // A drag or momentum end can echo the offset that triggered an instant seek from a reached callback.
+    if (
+        !notify &&
+        !nativeGeometryChanged &&
+        state.scrollingTo &&
+        !state.scrollingTo.animated &&
+        newScroll === state.lastNativeScroll &&
+        newScroll !== state.scroll
+    )
+        return;
+
     const target = IsNative ? state.scrollingTo : undefined;
     const superseded =
         IsNative &&

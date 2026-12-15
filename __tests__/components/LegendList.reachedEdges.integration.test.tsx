@@ -648,13 +648,17 @@ describe("consumer patterns inside the threshold", () => {
         const { LegendList } = await import("../../src/components/LegendList");
         let ctx!: StateContext;
         let scrollProps: any;
+        let offset = 0;
         const ScrollSurface = React.forwardRef(function PatternScrollSurface(props: any, forwardedRef: React.Ref<any>) {
             ctx = useStateContext();
             scrollProps = props;
             React.useImperativeHandle(forwardedRef, () => ({
-                getScrollableNode: () => null,
+                getCurrentScrollOffset: () => offset,
+                getScrollableNode: () => scrollProps,
                 measure: () => {},
-                scrollTo: () => {},
+                scrollTo: ({ x, y }: { x: number; y: number }) => {
+                    offset = horizontal ? x : y;
+                },
             }));
             return <>{props.children}</>;
         });
@@ -688,8 +692,9 @@ describe("consumer patterns inside the threshold", () => {
             await flushFrames();
         };
         // A user drag to the offset, so the shared edge gate lets the other edge through.
-        const scrollTo = (offset: number, contentLength: number) =>
+        const scrollTo = (nextOffset: number, contentLength: number) =>
             run(() => {
+                offset = nextOffset;
                 const event = {
                     nativeEvent: {
                         contentOffset: { x: horizontal ? offset : 0, y: horizontal ? 0 : offset },
@@ -704,6 +709,37 @@ describe("consumer patterns inside the threshold", () => {
                 scrollProps.onScrollEndDrag(event);
             });
         return { counts, ctx: () => ctx, rendered, run, scrollTo, update };
+    }
+
+    for (const edge of ["start", "end"] as const) {
+        it(`ignores a duplicate drag-end offset when the ${edge} callback itself scrolls away`, async () => {
+            const ref = React.createRef<LegendListRef>();
+            const flag = edge === "start" ? "isStartReached" : "isEndReached";
+            const reported: boolean[] = [];
+            let enabled = false;
+            const callback = () => {
+                if (!enabled) return;
+                reported.push(ref.current!.getState()[flag]);
+                void ref.current!.scrollToOffset({ animated: false, offset: 1000 });
+                queueMicrotask(() => reported.push(ref.current!.getState()[flag]));
+            };
+            const list = await mount({
+                data: rows(80),
+                getFixedItemSize: () => 50,
+                ref,
+                [edge === "start" ? "onStartReached" : "onEndReached"]: callback,
+            });
+            try {
+                await list.scrollTo(1400, 4000);
+                enabled = true;
+                await list.scrollTo(edge === "start" ? 0 : 3526, 4000);
+                expect(reported).toEqual([true, false]);
+                await list.scrollTo(edge === "start" ? 0 : 3526, 4000);
+                expect(reported).toEqual([true, false, true, false]);
+            } finally {
+                list.rendered.unmount();
+            }
+        });
     }
 
     for (const horizontal of [false, true]) {

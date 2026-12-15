@@ -1,10 +1,8 @@
 import { EDGE_POSITION_EPSILON } from "@/constants";
 import { getContentInsetTop } from "@/core/clampScrollOffset";
-import { getDataLength } from "@/core/IndexedData";
 import { getContentSize } from "@/state/getContentSize";
 import type { StateContext } from "@/state/state";
-import type { ThresholdSnapshot } from "@/types.internal";
-import { didThresholdDataChange, isOutsideThresholdHysteresis } from "@/utils/checkThreshold";
+import { isOutsideThresholdHysteresis } from "@/utils/checkThreshold";
 
 export type ReachedEdge = "end" | "start";
 
@@ -25,7 +23,7 @@ export function takeStartEdgeSeekAllowance(ctx: StateContext): ReachedEdge | und
     }
 }
 
-export function resetSharedEdgeGateIfOutsideHysteresis(ctx: StateContext) {
+export function resetSharedEdgeGateIfOutsideHysteresis(ctx: StateContext, contentSize?: number) {
     const state = ctx.state;
     // Layout changes alone do not mean the reader left a delivered edge.
     if (!state.edgeReachedGate || state.edgeReachedGateScroll === state.scroll) {
@@ -33,7 +31,7 @@ export function resetSharedEdgeGateIfOutsideHysteresis(ctx: StateContext) {
     }
     state.edgeReachedGateScroll = state.scroll;
 
-    const contentSize = getContentSize(ctx);
+    contentSize ??= getContentSize(ctx);
     const endDistance = contentSize - state.scroll - state.scrollLength;
     const isContentLess = contentSize < state.scrollLength;
     const startThreshold = state.props.onStartReachedThreshold! * state.scrollLength;
@@ -44,77 +42,6 @@ export function resetSharedEdgeGateIfOutsideHysteresis(ctx: StateContext) {
     if (isOutsideStart && isOutsideEnd) {
         state.edgeReachedGate = undefined;
     }
-}
-
-export function canDispatchReachedEdge(
-    ctx: StateContext,
-    edge: ReachedEdge,
-    allowedEdge?: ReachedEdge,
-    allowGateCreatedInCurrentCheck?: boolean,
-) {
-    const state = ctx.state;
-    if (edge === "start" && (state.pendingStartEdgeSeek || state.scrollRequest?.waiting)) return false;
-    // An already-delivered edge can report new content without reopening the
-    // shared gate for an opposite edge reached by residual scroll or MVCP.
-    return (
-        !state.edgeReachedGate ||
-        allowedEdge === edge ||
-        !!allowGateCreatedInCurrentCheck ||
-        didThresholdDataChange(
-            edge === "start" ? state.startReachedSnapshot : state.endReachedSnapshot,
-            getThresholdSnapshot(ctx),
-        )
-    );
-}
-
-function markReachedEdge(ctx: StateContext, edge: ReachedEdge) {
-    const state = ctx.state;
-    state.edgeReachedGate = "closed";
-    state.edgeReachedGateScroll = state.scroll;
-    // Publish admission before user callbacks can synchronously recheck thresholds.
-    const snapshotKey = edge === "start" ? "startReachedSnapshot" : "endReachedSnapshot";
-    const snapshot = getThresholdSnapshot(ctx);
-    snapshot.didRearmForData = didThresholdDataChange(state[snapshotKey], snapshot);
-    state[snapshotKey] = snapshot;
-}
-
-// Suppress data-driven rearming while invoking the callback and until its promise settles.
-// Explicit user gestures retain their existing retry behavior.
-export function dispatchReachedEdge(ctx: StateContext, edge: ReachedEdge, dispatch: () => unknown) {
-    markReachedEdge(ctx, edge);
-    const snapshot = ctx.state[edge === "start" ? "startReachedSnapshot" : "endReachedSnapshot"]!;
-    snapshot.isRequestPending = true;
-    let result: PromiseLike<unknown> | undefined;
-    try {
-        result = dispatch() as PromiseLike<unknown> | undefined;
-    } catch (error) {
-        snapshot.isRequestPending = false;
-        throw error;
-    }
-    if (typeof result?.then === "function") {
-        const settle = () => {
-            snapshot.isRequestPending = false;
-            // Recheck once the request's rows commit, so a page that stays inside the threshold keeps paging.
-            if (!ctx.state.isUnmounted) {
-                ctx.state.scheduledWork.frame(() => ctx.state.reprocessCurrentScroll?.(), "reachedEdgeSettle");
-            }
-        };
-        result.then(settle, settle);
-    } else {
-        snapshot.isRequestPending = false;
-    }
-}
-
-export function getThresholdSnapshot(ctx: StateContext, contentSize = getContentSize(ctx)): ThresholdSnapshot {
-    const { state } = ctx;
-    const { dataSource } = state.props;
-    return {
-        contentSize,
-        data: state.indexedData.array ?? dataSource,
-        dataLength: getDataLength(state),
-        dataRevision: dataSource?.getRevision(),
-        scroll: state.scroll,
-    };
 }
 
 export function prepareReachedEdgeForNextUserScroll(ctx: StateContext) {
@@ -148,7 +75,6 @@ export function beginReachedEdgeUserScroll(ctx: StateContext, scrollDelta: numbe
     }
     state[allowedEdge === "start" ? "isStartReached" : "isEndReached"] = false;
     state[snapshotKey] = undefined;
-    // Keep the gesture eligible until a callback dispatch closes the gate via
-    // markReachedEdge. The first event may still be outside the target window.
+    // Keep the gesture eligible if its first event is still outside the target window.
     return allowedEdge;
 }
