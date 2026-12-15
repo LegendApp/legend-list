@@ -98,19 +98,18 @@ function flushItemSizeUpdates(ctx: StateContext, result: ItemSizeUpdateResult) {
     const state = ctx.state;
     // The parent's data-change layout pass consumes these sizes and preserves the
     // old positions for MVCP. A child measurement must not overwrite them first.
-    if (state.didDataChange && !state.isFirst && state.layoutDataChangeEpoch !== state.dataChangeEpoch) {
-        schedulePendingDataChangeLayout(ctx);
-        if (result.shouldMaintainScrollAtEnd) {
-            state.scheduledWork.microtask(
-                () => doMaintainScrollAtEnd(ctx, { immediate: true }),
-                "dataChangeItemSizeFollow",
-            );
-        }
-        return;
+    const pendingLayout =
+        state.didDataChange && !state.isFirst && state.layoutDataChangeEpoch !== state.dataChangeEpoch;
+    if (pendingLayout) schedulePendingDataChangeLayout(ctx);
+    if (result.shouldMaintainScrollAtEnd && (pendingLayout || Platform.OS === "web")) {
+        const epoch = state.dataChangeEpoch;
+        state.scheduledWork.microtask(() => {
+            if (epoch === state.dataChangeEpoch && !state.endFollowInterrupted) {
+                doMaintainScrollAtEnd(ctx, { immediate: true });
+            }
+        }, "itemSizeFollow");
     }
-    if (result.shouldMaintainScrollAtEnd && Platform.OS === "web") {
-        queueMicrotask(() => doMaintainScrollAtEnd(ctx, { immediate: true }));
-    }
+    if (pendingLayout) return;
     if (result.didChange) {
         result.applyMVCPAdjustment?.();
     }

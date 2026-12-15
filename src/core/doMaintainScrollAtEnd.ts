@@ -5,6 +5,7 @@ import { finishMaintainScrollAtEnd } from "@/core/finishMaintainScrollAtEnd";
 import { getDataLength } from "@/core/IndexedData";
 import { hasNativeScrollToStart } from "@/core/nativeScrollToStart";
 import { getObservedScrollOffset } from "@/core/observedScroll";
+import { canFollowEnd } from "@/core/scrollCorrection";
 import { getScrollRequestTracker } from "@/core/scrollRequestTracker";
 import { isWebScrollAwayFromEnd, updateScroll } from "@/core/updateScroll";
 import { Platform } from "@/platform/Platform";
@@ -78,15 +79,12 @@ export function doMaintainScrollAtEnd(
     // A waiting request owns the next target, even if scrollingTo still describes an older end scroll.
     // A waiting scrollToEnd will calculate the latest end when it runs; only active end targets need replay.
     const shouldMaintainScrollAtEnd = !!(
-        !state.scrollRequest?.waiting &&
-        (!state.scrollingTo || state.scrollingTo.isScrollToEnd) &&
-        !state.endFollowInterrupted &&
+        canFollowEnd(state) &&
         (peek$(ctx, "isFollowingEnd") ||
             isWithinMaintainScrollAtEndThreshold ||
             isReplayingPendingMaintain ||
             state.scrollingTo?.isScrollToEnd) &&
-        maintainScrollAtEnd &&
-        didFinishInitialScroll
+        maintainScrollAtEnd
     );
 
     if (!shouldMaintainScrollAtEnd) {

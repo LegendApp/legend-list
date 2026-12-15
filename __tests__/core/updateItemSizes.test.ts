@@ -620,6 +620,29 @@ describe("updateItemSizes", () => {
         calculateSpy.mockRestore();
     });
 
+    for (const change of ["same", "new data", "unmount", "interrupted"] as const) {
+        it(`coalesces web measurement follows and checks the owner at dispatch (${change})`, async () => {
+            Platform.OS = "web";
+            mockState.props.maintainScrollAtEnd = { onItemLayout: true };
+            mockCtx.values.set("isFollowingEnd", true);
+            const follow = spyOn(doMaintainScrollAtEndModule, "doMaintainScrollAtEnd").mockReturnValue(true);
+            try {
+                for (const height of [120, 130, 160]) {
+                    updateItemSizes(mockCtx, { itemKey: "item_0", size: { height, width: 400 } });
+                }
+                if (change === "new data") mockState.dataChangeEpoch++;
+                if (change === "unmount") mockState.scheduledWork.dispose();
+                if (change === "interrupted") interruptMaintainScrollAtEnd(mockCtx);
+                await Promise.resolve();
+                const writes = follow.mock.calls.filter(([, options]) => options?.immediate);
+                expect(writes).toHaveLength(change === "same" ? 1 : 0);
+            } finally {
+                follow.mockRestore();
+                mockState.scheduledWork.dispose();
+            }
+        });
+    }
+
     it("preserves layout end following after a child measures during a data change", async () => {
         mockState.didDataChange = true;
         mockState.isFirst = false;

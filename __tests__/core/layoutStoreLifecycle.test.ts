@@ -690,6 +690,44 @@ describe("layout store lifecycle", () => {
         expect(store.getTotalSize()).toBe(100);
     });
 
+    for (const scenario of ["grow", "clamp", "interrupted", "reader"] as const) {
+        it(`uses one correction for a periodic estimate change at the end (${scenario})`, () => {
+            const timers = captureTimeouts();
+            const ctx = createLayoutStoreContext(10);
+            const { state } = ctx;
+            const writes: number[] = [];
+            try {
+                const store = syncLayoutStoreStructure(ctx)!;
+                const measured = scenario === "clamp" ? 50 : 150;
+                for (let i = 0; i < 4; i++) setLayoutStoreMeasuredSize(ctx, i, measured);
+                state.firstFullyOnScreenIndex = 7;
+                state.scroll = state.scrollPending = store.getTotalSize() - state.scrollLength;
+                state.props.maintainScrollAtEnd = { animated: false, onItemLayout: true };
+                state.endFollowInterrupted = scenario === "interrupted";
+                ctx.values.set("isFollowingEnd", scenario !== "reader");
+                state.scrollAdjustHandler.requestAdjust = (delta) => writes.push(delta);
+                const before = state.scroll;
+                const anchor = store.getOffset(7);
+                expect(schedulePeriodicLayoutStoreEstimateFlush(ctx)).toBe(true);
+                timers.callbacks[0]();
+                const end = store.getTotalSize() - state.scrollLength;
+                const anchorDelta = store.getOffset(7) - anchor;
+                if (scenario === "clamp") {
+                    expect(state.scrollPending).toBe(end);
+                    expect(state.scroll).toBe(end);
+                    expect(writes).toEqual([]);
+                } else {
+                    const delta = scenario === "grow" ? end - before : anchorDelta;
+                    expect(writes).toEqual([delta]);
+                    expect(state.scroll).toBe(before + delta);
+                }
+            } finally {
+                state.scheduledWork.dispose();
+                timers.restore();
+            }
+        });
+    }
+
     it("periodically flushes the measured average while idle and corrects the anchor", () => {
         const timers = captureTimeouts();
         try {

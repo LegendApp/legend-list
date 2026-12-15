@@ -10,11 +10,11 @@ export type ScheduledWorkKey =
     | "checkFinishedScrollRetryFrame"
     | `containerMeasurementRetry${number}`
     | "dataChangeLayout"
-    | "dataChangeItemSizeFollow"
     | "endFollowRearm"
     | "fullDrawDistancePrewarm"
     | "ignoreScrollFromMVCP"
     | "imperativeScrollReady"
+    | "itemSizeFollow"
     | "layoutStoreEstimateFlush"
     | "initialScrollFrame"
     | "initialScrollCompletion"
