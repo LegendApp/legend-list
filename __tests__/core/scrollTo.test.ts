@@ -120,9 +120,7 @@ describe("scrollTo", () => {
             offset: 120,
             targetOffset: 120,
         });
-        expect(mockCtx.state.initialScroll?.completion?.watchdog).toEqual({
-            targetOffset: 120,
-        });
+        expect(mockCtx.state.initialScroll?.completion?.pendingOffset).toBe(120);
         expect(mockCtx.state.hasScrolled).toBe(false);
         expect(updateScrollSpy).not.toHaveBeenCalled();
     });
@@ -430,12 +428,9 @@ describe("scrollTo", () => {
         mockCtx.state.initialScroll = {
             ...mockCtx.state.initialScroll,
             completion: {
-                watchdog: {
-                    targetOffset: 100,
-                },
+                pendingOffset: 100,
             },
             kind: "index",
-            previousDataLength: 0,
         };
         mockCtx.state.scroll = 80;
 
@@ -452,9 +447,7 @@ describe("scrollTo", () => {
             isInitialScroll: true,
             offset: 140,
         });
-        expect(mockCtx.state.initialScroll?.completion?.watchdog).toEqual({
-            targetOffset: 140,
-        });
+        expect(mockCtx.state.initialScroll?.completion?.pendingOffset).toBe(140);
         expect(mockCtx.state.hasScrolled).toBe(false);
     });
 
@@ -462,12 +455,9 @@ describe("scrollTo", () => {
         mockCtx.state.initialScroll = {
             ...mockCtx.state.initialScroll,
             completion: {
-                watchdog: {
-                    targetOffset: 36,
-                },
+                pendingOffset: 36,
             },
             kind: "index",
-            previousDataLength: 0,
         };
 
         scrollTo(mockCtx, {
@@ -483,7 +473,7 @@ describe("scrollTo", () => {
             isInitialScroll: true,
             offset: 0,
         });
-        expect(mockCtx.state.initialScroll?.completion?.watchdog).toBeUndefined();
+        expect(mockCtx.state.initialScroll?.completion?.pendingOffset).toBeUndefined();
         expect(mockCtx.state.scrollingTo).toEqual({
             animated: false,
             isInitialScroll: true,

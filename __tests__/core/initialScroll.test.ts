@@ -28,7 +28,6 @@ describe("initialScroll", () => {
             {
                 initialScroll: {
                     kind: "offset",
-                    previousDataLength: 0,
                 } as StateContext["state"]["initialScroll"],
                 positions: [0, 100, 200, 300, 400, 500],
                 scrollLength: 300,
@@ -70,7 +69,6 @@ describe("initialScroll", () => {
             {
                 initialScroll: {
                     kind: "index",
-                    previousDataLength: 0,
                 } as StateContext["state"]["initialScroll"],
                 positions: [0, 100, 200, 300, 400, 500, 600, 700, 800, 900],
                 scrollLength: 300,
@@ -90,7 +88,6 @@ describe("initialScroll", () => {
             {
                 initialScroll: {
                     kind: "index",
-                    previousDataLength: 0,
                 } as StateContext["state"]["initialScroll"],
                 positions: [],
                 props: {
@@ -125,7 +122,6 @@ describe("initialScroll", () => {
                 initialScroll: {
                     index: 3,
                     kind: "index",
-                    previousDataLength: 0,
                     viewOffset: 0,
                 },
 
@@ -146,7 +142,6 @@ describe("initialScroll", () => {
                 initialScroll: {
                     index: 3,
                     kind: "index",
-                    previousDataLength: 0,
                     viewOffset: 0,
                 },
 
@@ -183,7 +178,6 @@ describe("initialScroll", () => {
                     contentOffset: 300,
                     index: 3,
                     kind: "index",
-                    previousDataLength: 0,
                     viewOffset: 0,
                 },
 
@@ -212,7 +206,6 @@ describe("initialScroll", () => {
                     contentOffset: 100,
                     index: 3,
                     kind: "index",
-                    previousDataLength: 0,
                     viewOffset: 0,
                     viewPosition: 1,
                 },
@@ -253,7 +246,6 @@ describe("initialScroll", () => {
                     contentOffset: 220,
                     index: 0,
                     kind: "offset",
-                    previousDataLength: 0,
                     viewOffset: 0,
                 },
 
@@ -282,7 +274,6 @@ describe("initialScroll", () => {
                     contentOffset: 220,
                     index: 0,
                     kind: "offset",
-                    previousDataLength: 0,
                     viewOffset: 0,
                 },
 
@@ -340,7 +331,6 @@ describe("initialScroll", () => {
                 didFinishInitialScroll: true,
                 initialScroll: {
                     kind: "offset",
-                    previousDataLength: 0,
                 } as StateContext["state"]["initialScroll"],
             },
         );

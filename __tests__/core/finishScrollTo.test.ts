@@ -76,14 +76,11 @@ describe("finishScrollTo", () => {
                 {
                     initialScroll: {
                         completion: {
-                            watchdog: {
-                                targetOffset: 220,
-                            },
+                            pendingOffset: 220,
                         },
                         contentOffset: 220,
                         index: 0,
                         kind: "offset",
-                        previousDataLength: 0,
                         viewOffset: 0,
                     },
 
@@ -97,7 +94,7 @@ describe("finishScrollTo", () => {
 
             finishScrollTo(mockCtx);
 
-            expect(mockCtx.state.initialScroll?.completion?.watchdog).toBeUndefined();
+            expect(mockCtx.state.initialScroll?.completion?.pendingOffset).toBeUndefined();
             expect(mockCtx.state.initialScroll ?? mockCtx.state.initialScrollAnchor).toBeUndefined();
             expect(mockCtx.state.initialScroll ?? mockCtx.state.initialScrollAnchor).toBeUndefined();
         });
@@ -110,7 +107,6 @@ describe("finishScrollTo", () => {
                         contentOffset: 220,
                         index: 0,
                         kind: "offset",
-                        previousDataLength: 0,
                         viewOffset: 0,
                     },
 
@@ -181,7 +177,6 @@ describe("finishScrollTo", () => {
                         index: 2,
                         kind: "index",
                         preserveForBottomPadding: true,
-                        previousDataLength: 3,
                         viewOffset: 0,
                         viewPosition: 1,
                     },
@@ -234,7 +229,6 @@ describe("finishScrollTo", () => {
                         index: 2,
                         kind: "index",
                         preserveForBottomPadding: true,
-                        previousDataLength: 3,
                         viewOffset: 0,
                         viewPosition: 1,
                     },
@@ -275,7 +269,6 @@ describe("finishScrollTo", () => {
                         index: 2,
                         kind: "index",
                         preserveForBottomPadding: true,
-                        previousDataLength: 3,
                         viewOffset: 0,
                         viewPosition: 1,
                     },
@@ -309,7 +302,6 @@ describe("finishScrollTo", () => {
                         contentOffset: 220,
                         index: 0,
                         kind: "offset",
-                        previousDataLength: 0,
                         viewOffset: 0,
                     },
 
@@ -346,7 +338,6 @@ describe("finishScrollTo", () => {
                         contentOffset: 220,
                         index: 0,
                         kind: "offset",
-                        previousDataLength: 0,
                         viewOffset: 0,
                     },
 
@@ -390,7 +381,6 @@ describe("finishScrollTo", () => {
                         contentOffset: 220,
                         index: 0,
                         kind: "offset",
-                        previousDataLength: 0,
                         viewOffset: 0,
                     },
 
@@ -446,7 +436,6 @@ describe("finishScrollTo", () => {
                         contentOffset: 220,
                         index: 0,
                         kind: "index",
-                        previousDataLength: 0,
                         viewOffset: 0,
                     },
 

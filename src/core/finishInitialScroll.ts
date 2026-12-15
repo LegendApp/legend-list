@@ -2,7 +2,6 @@ import { releaseScrollTarget } from "@/core/cancelImperativeScroll";
 import { releaseDeferredPublicOnScroll } from "@/core/deferredPublicOnScroll";
 import { isEndOfContentTarget } from "@/core/endOfContentTarget";
 import { getDataLength } from "@/core/IndexedData";
-import { initialScrollCompletion, initialScrollWatchdog } from "@/core/initialScrollSession";
 import { getObservedScrollOffset } from "@/core/observedScroll";
 import { recalculateSettledScroll } from "@/core/recalculateSettledScroll";
 import { Platform } from "@/platform/Platform";
@@ -25,7 +24,7 @@ function preserveInitialScrollAnchor(
     target: NonNullable<StateContext["state"]["initialScroll"]>,
 ) {
     // Keep geometry only: completion and measurement state belong to initialization.
-    const { bootstrap: _, completion: __, previousDataLength: ___, ...anchor } = target;
+    const { bootstrap: _, completion: __, ...anchor } = target;
     state.initialScrollAnchor = { ...anchor, contentOffset: state.scrollPending ?? state.scroll };
     state.scheduledWork.timeout(() => clearInitialScrollAnchor(state), 2000, "preservedInitialScroll");
 }
@@ -46,8 +45,6 @@ export function supersedeInitialScroll(ctx: StateContext) {
             releaseScrollTarget(state);
         }
 
-        initialScrollCompletion.resetFlags(state);
-        if (state.initialScroll) state.initialScroll.bootstrap = undefined;
         finishInitialScroll(ctx);
     }
 }
@@ -97,9 +94,9 @@ export function finishInitialScroll(
             set$(ctx, "isFollowingEnd", true);
         }
         const finalScrollOffset = options?.resolvedOffset ?? state.scrollPending ?? state.scroll ?? 0;
-        initialScrollWatchdog.clear(state);
         if (options?.preserveTarget && state.initialScroll && getDataLength(state) === 0) {
             state.initialScroll.bootstrap = undefined;
+            state.initialScroll.completion = undefined;
         } else {
             const preserved = options?.preserveTarget ? state.initialScroll : undefined;
             clearPreservedInitialScrollTarget(state);

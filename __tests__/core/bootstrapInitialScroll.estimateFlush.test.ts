@@ -56,7 +56,7 @@ describe("bootstrap initial scroll across the initial estimate flush", () => {
         try {
             syncLayoutStoreStructure(ctx);
             syncLayoutStoreState(ctx);
-            startBootstrapInitialScrollOnMount(ctx, { initialScrollAtEnd: true, target: ctx.state.initialScroll! });
+            startBootstrapInitialScrollOnMount(ctx);
             calculateItemsInView(ctx);
             expect([ctx.state.startBuffered, ctx.state.endBuffered]).toEqual([98, 99]);
 

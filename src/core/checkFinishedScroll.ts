@@ -6,7 +6,6 @@ import { getNativeScrollPoint, scheduleAndroidScroll } from "@/core/doScrollPara
 import { finishScrollTo } from "@/core/finishScrollTo";
 import { getCurrentTargetOffset, isEndAlignedLastItemTarget, isIndexScrollTarget } from "@/core/getCurrentTargetOffset";
 import { getDataLength } from "@/core/IndexedData";
-import { initialScrollCompletion, initialScrollWatchdog } from "@/core/initialScrollSession";
 import { getLayoutOffset } from "@/core/layoutAccessors";
 import { getObservedScrollOffset } from "@/core/observedScroll";
 import { Platform } from "@/platform/Platform";
@@ -79,14 +78,11 @@ export function checkFinishedScroll(ctx: StateContext, options?: { onlyIfAligned
 }
 
 function isSilentInitialDispatch(state: StateContext["state"], scrollingTo: ActiveScrollTarget | undefined) {
-    return (
-        !!scrollingTo?.isInitialScroll && initialScrollCompletion.didDispatchNativeScroll(state) && !state.hasScrolled
-    );
+    return !!scrollingTo?.isInitialScroll && !!state.initialScroll?.completion?.nativeDispatch && !state.hasScrolled;
 }
 
 function isNativeInitialNonZeroTarget(state: StateContext["state"]) {
-    const targetOffset = initialScrollWatchdog.get(state)?.targetOffset;
-    return !state.didFinishInitialScroll && initialScrollWatchdog.hasNonZeroTargetOffset(targetOffset);
+    return !state.didFinishInitialScroll && (state.initialScroll?.completion?.pendingOffset ?? 0) > 1;
 }
 
 function shouldFinishInitialScrollWithoutNativeProgress(state: StateContext["state"], scrollingTo: ActiveScrollTarget) {
@@ -100,15 +96,8 @@ function shouldFinishInitialScrollWithoutNativeProgress(state: StateContext["sta
 
     const targetOffset = scrollingTo.targetOffset ?? scrollingTo.offset;
     if (
-        initialScrollWatchdog.hasNonZeroTargetOffset(targetOffset) &&
-        initialScrollCompletion.didDispatchNativeScroll(state) &&
-        !state.hasScrolled
-    ) {
-        return false;
-    }
-
-    if (
-        initialScrollWatchdog.isAtZeroTargetOffset(targetOffset) ||
+        targetOffset <= 1 ||
+        isSilentInitialDispatch(state, scrollingTo) ||
         Math.abs(state.scroll - targetOffset) > 1 ||
         Math.abs(state.scrollPending - targetOffset) > 1
     ) {
@@ -263,14 +252,12 @@ function scrollToFallbackOffset(ctx: StateContext, offset: number, animated = fa
 /** Initial-scroll retries target the index's current offset, or the offset the session was asked for. */
 function getRetryTargetOffset(ctx: StateContext, scrollingTo: ActiveScrollTarget) {
     const state = ctx.state;
-    const watchdog = initialScrollWatchdog.get(state);
+    const completion = state.initialScroll?.completion;
     const targetOffset =
         Platform.OS === "web" || isMeasuredIndexTarget(ctx, scrollingTo)
             ? getCurrentTargetOffset(ctx, scrollingTo)
-            : (watchdog?.targetOffset ?? scrollingTo.targetOffset ?? state.scrollPending);
-    if (watchdog) {
-        watchdog.targetOffset = targetOffset;
-    }
+            : (completion?.pendingOffset ?? scrollingTo.targetOffset ?? state.scrollPending);
+    if (completion?.pendingOffset !== undefined) completion.pendingOffset = targetOffset;
     return targetOffset;
 }
 
@@ -338,7 +325,7 @@ export function checkFinishedScrollFallback(ctx: StateContext) {
             const canFinishAfterSilentNativeDispatch =
                 Platform.OS === "android" && silentInitialDispatch && completionState.isAtResolvedTarget;
             const shouldRetrySilentInitialNativeScroll =
-                canFinishAfterSilentNativeDispatch && !initialScrollCompletion.didRetrySilentInitialScroll(state);
+                canFinishAfterSilentNativeDispatch && state.initialScroll?.completion?.nativeDispatch !== "retried";
             const shouldFinishAfterObservedScroll =
                 state.hasScrolled && (!isStillScrollingTo.isInitialScroll || completionState.isAtResolvedTarget);
             const shouldRetryUnalignedInitialScroll =
@@ -381,7 +368,7 @@ export function checkFinishedScrollFallback(ctx: StateContext) {
                     targetOffset >= SILENT_INITIAL_SCROLL_TARGET_EPSILON
                         ? targetOffset - SILENT_INITIAL_SCROLL_TARGET_EPSILON
                         : targetOffset + SILENT_INITIAL_SCROLL_TARGET_EPSILON;
-                initialScrollCompletion.markSilentInitialScrollRetry(state);
+                if (state.initialScroll?.completion) state.initialScroll.completion.nativeDispatch = "retried";
                 scrollToFallbackOffset(ctx, jiggleOffset);
                 // Adjustments can move the target while the nudge is pending, so return to its current offset.
                 state.scheduledWork.frame(

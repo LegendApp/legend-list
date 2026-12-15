@@ -119,16 +119,18 @@ describe("cached tall-row initial placement", () => {
                 try {
                     state.props.data = dataA;
                     resetInitialRenderState(ctx, { resetInitialScroll: true, resetLayout: true });
-                    const target = { index: targetIndex, viewOffset: 0, viewPosition: targetIndex === 150 ? 1 : 0 };
+                    const target = {
+                        index: targetIndex,
+                        kind: "index" as const,
+                        viewOffset: 0,
+                        viewPosition: targetIndex === 150 ? 1 : 0,
+                    };
                     if (fresh) {
                         setInitialScrollTarget(ctx, target);
                         rebuildTestLayout(ctx);
                         initializeInitialScrollOnMount(ctx, {
-                            dataLength: dataA.length,
                             hasFooterComponent: false,
                             initialContentOffset: 0,
-                            initialScrollAtEnd: true,
-                            useBootstrapInitialScroll: true,
                         });
                     } else {
                         handleInitialScrollDataChange(ctx, {
@@ -137,7 +139,6 @@ describe("cached tall-row initial placement", () => {
                             didStartFreshData: true,
                             initialScrollAtEnd: targetIndex === 150,
                             latestInitialScroll: target,
-                            latestInitialScrollSessionKind: "index",
                             stylePaddingEnd: 0,
                             useBootstrapInitialScroll: true,
                         });

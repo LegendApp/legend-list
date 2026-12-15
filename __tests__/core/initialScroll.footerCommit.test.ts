@@ -32,7 +32,6 @@ describe("footer commit during the final initial end scroll", () => {
                     kind: "index",
                     preserveForBottomPadding: true,
                     preserveForFooterLayout: false,
-                    previousDataLength: 7,
                     viewOffset: -50,
                     viewPosition: 1,
                 },

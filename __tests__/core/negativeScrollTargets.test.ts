@@ -154,7 +154,7 @@ describe("negative scroll targets", () => {
                     Platform.OS = platform;
                     const { ctx } = setup();
                     ctx.state.didFinishInitialScroll = false;
-                    ctx.state.initialScroll = { ...ctx.state.initialScroll, kind, previousDataLength: 10 };
+                    ctx.state.initialScroll = { ...ctx.state.initialScroll, kind };
                     ctx.state.initialScroll =
                         kind === "offset"
                             ? { contentOffset: -requested, index: 0 }
@@ -196,7 +196,7 @@ describe("negative scroll targets", () => {
             Platform.OS = platform;
             const { ctx } = setup();
             ctx.state.didFinishInitialScroll = false;
-            ctx.state.initialScroll = { ...ctx.state.initialScroll, kind: "index", previousDataLength: 10 };
+            ctx.state.initialScroll = { ...ctx.state.initialScroll, kind: "index" };
             ctx.state.initialScroll = { index: 3, viewPosition: 0 };
             expect(advanceCurrentInitialScrollSession(ctx, { forceScroll: true })).toBe(true);
             expect(ctx.state.scrollingTo?.targetOffset).toBe(300 - top);
@@ -277,7 +277,7 @@ describe("negative scroll targets", () => {
         Platform.OS = "ios";
         const { ctx } = setup();
         ctx.state.didFinishInitialScroll = false;
-        ctx.state.initialScroll = { contentOffset: offset, index: 0, kind: "offset", previousDataLength: 10 };
+        ctx.state.initialScroll = { contentOffset: offset, index: 0, kind: "offset" };
         advanceCurrentInitialScrollSession(ctx, { forceScroll: true });
         expect(ctx.state.scrollingTo?.targetOffset).toBe(offset);
         land(ctx, offset);
@@ -371,7 +371,7 @@ describe("negative scroll targets", () => {
                 ctx.state.totalSize = count * 100;
                 handle.reportContentInsetForScrollInternal!({ bottom, top: 80 });
                 ctx.state.didFinishInitialScroll = false;
-                ctx.state.initialScroll = { ...ctx.state.initialScroll, kind: "index", previousDataLength: count };
+                ctx.state.initialScroll = { ...ctx.state.initialScroll, kind: "index" };
                 ctx.state.initialScroll = { index: count - 1, preserveForBottomPadding: true, viewPosition: 1 };
                 advanceCurrentInitialScrollSession(ctx, { forceScroll: true });
                 const expected = Math.max(-80, count * 100 + bottom - 300);
@@ -478,7 +478,7 @@ describe("negative scroll targets", () => {
             Platform.OS = "ios";
             const { ctx, scrollTo } = setup();
             ctx.state.didFinishInitialScroll = false;
-            ctx.state.initialScroll = { ...ctx.state.initialScroll, kind: "offset", previousDataLength: 10 };
+            ctx.state.initialScroll = { ...ctx.state.initialScroll, kind: "offset" };
             scrollToTarget(ctx, { animated: false, forceScroll, isInitialScroll: true, offset: -800 });
             expect(ctx.state.scrollPending).toBe(-80);
             expect(ctx.state.scrollingTo?.targetOffset).toBe(-80);
@@ -520,7 +520,7 @@ describe("negative scroll targets", () => {
         setLayoutValues(ctx.state, "positions", [0, 100]);
         ctx.state.totalSize = 200;
         ctx.state.didFinishInitialScroll = false;
-        ctx.state.initialScroll = { ...ctx.state.initialScroll, kind: "index", previousDataLength: 2 };
+        ctx.state.initialScroll = { ...ctx.state.initialScroll, kind: "index" };
         ctx.state.initialScroll = { index: 1, preserveForBottomPadding: true, viewPosition: 1 };
         advanceCurrentInitialScrollSession(ctx, { forceScroll: true });
         expect(ctx.state.scrollingTo?.targetOffset).toBe(-80);
@@ -539,7 +539,7 @@ describe("negative scroll targets", () => {
         Platform.OS = "ios";
         const { ctx, scrollTo } = setup();
         ctx.state.didFinishInitialScroll = false;
-        ctx.state.initialScroll = { ...ctx.state.initialScroll, kind: "index", previousDataLength: 10 };
+        ctx.state.initialScroll = { ...ctx.state.initialScroll, kind: "index" };
         ctx.state.initialScroll = { index: 9, preserveForBottomPadding: true, viewPosition: 1 };
         advanceCurrentInitialScrollSession(ctx, { forceScroll: true });
         expect(ctx.state.scrollingTo?.targetOffset).toBe(700);

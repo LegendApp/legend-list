@@ -411,9 +411,6 @@ export function applyDataSourceMutationBatches(
         state.initialScroll.index = transformClampedIndex(state.initialScroll.index);
     }
     const bootstrap = state.initialScroll?.bootstrap;
-    if (bootstrap?.targetIndexSeed !== undefined) {
-        bootstrap.targetIndexSeed = transformClampedIndex(bootstrap.targetIndexSeed);
-    }
     if (bootstrap?.visibleIndices) {
         bootstrap.visibleIndices = bootstrap.visibleIndices.map(transformClampedIndex);
     }

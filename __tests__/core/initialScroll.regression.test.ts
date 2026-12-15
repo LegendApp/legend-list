@@ -57,7 +57,6 @@ function fixture() {
                 contentOffset: 500,
                 index: 5,
                 kind: "index",
-                previousDataLength: data.length,
                 viewOffset: 0,
             },
 
@@ -121,7 +120,7 @@ describe("initial scroll callback ownership", () => {
         const ctx = fixture();
         const finished = mock(() => {});
         if (phase === "bootstrap") {
-            startBootstrapInitialScrollOnMount(ctx, { initialScrollAtEnd: false, target: ctx.state.initialScroll! });
+            startBootstrapInitialScrollOnMount(ctx);
             evaluateBootstrapInitialScroll(ctx);
         } else if (phase === "completion") {
             finishInitialScroll(ctx, { onFinished: finished, waitForCompletionFrame: true });
@@ -167,7 +166,7 @@ describe("initial scroll callback ownership", () => {
 
     it("coalesces repeated layout changes into one reevaluation", () => {
         const ctx = fixture();
-        startBootstrapInitialScrollOnMount(ctx, { initialScrollAtEnd: false, target: ctx.state.initialScroll! });
+        startBootstrapInitialScrollOnMount(ctx);
         for (let i = 0; i < 4; i++) handleBootstrapInitialScrollLayoutChange(ctx);
         expect(frames.size).toBe(1);
         frame();
@@ -183,7 +182,7 @@ describe("initial scroll convergence", () => {
         const originalWarn = console.warn;
         console.warn = warn;
         try {
-            startBootstrapInitialScrollOnMount(ctx, { initialScrollAtEnd: false, target: ctx.state.initialScroll! });
+            startBootstrapInitialScrollOnMount(ctx);
             evaluateBootstrapInitialScroll(ctx);
             expect(ctx.state.didFinishInitialScroll).toBe(false);
             frame();
@@ -202,7 +201,7 @@ describe("initial scroll convergence", () => {
 
     it("waits for newly visible measurements after a target moves", () => {
         const ctx = fixture();
-        startBootstrapInitialScrollOnMount(ctx, { initialScrollAtEnd: false, target: ctx.state.initialScroll! });
+        startBootstrapInitialScrollOnMount(ctx);
         evaluateBootstrapInitialScroll(ctx);
         ctx.state.sizesKnown.delete("row-6");
         setLayoutValue(ctx.state, "positions", 5, 450);
@@ -222,7 +221,7 @@ describe("initial scroll convergence", () => {
         const originalWarn = console.warn;
         console.warn = warn;
         try {
-            startBootstrapInitialScrollOnMount(ctx, { initialScrollAtEnd: false, target: ctx.state.initialScroll! });
+            startBootstrapInitialScrollOnMount(ctx);
             evaluateBootstrapInitialScroll(ctx);
             for (let i = 0; i < 8; i++) frame();
             expect(warn).toHaveBeenCalledTimes(1);
@@ -253,7 +252,7 @@ describe("initial target geometry", () => {
 
     it("keeps absolute offsets independent of header, footer, padding and insets", () => {
         const ctx = fixture();
-        ctx.state.initialScroll = { ...ctx.state.initialScroll, kind: "offset", previousDataLength: 8 };
+        ctx.state.initialScroll = { ...ctx.state.initialScroll, kind: "offset" };
         ctx.values.set("headerSize", 60);
         ctx.values.set("footerSize", 40);
         ctx.values.set("stylePaddingTop", 20);
@@ -272,7 +271,7 @@ describe("initial scroll layout ownership", () => {
             ["row-5", 100],
             ["row-6", 100],
         ]);
-        startBootstrapInitialScrollOnMount(ctx, { initialScrollAtEnd: false, target: ctx.state.initialScroll! });
+        startBootstrapInitialScrollOnMount(ctx);
         evaluateBootstrapInitialScroll(ctx);
         frame();
         expect(ctx.state.didFinishInitialScroll).toBe(true);
@@ -355,7 +354,7 @@ it.each(["footer", "padding", "data"] as const)("corrects a revealed end anchor 
             dataLength: 8,
             didDataChange: false,
             initialScrollAtEnd: true,
-            previousDataLength: 8,
+            replay: false,
             stylePaddingEnd: 40,
         });
     } else {
@@ -365,7 +364,7 @@ it.each(["footer", "padding", "data"] as const)("corrects a revealed end anchor 
             dataLength: 9,
             didDataChange: true,
             initialScrollAtEnd: true,
-            previousDataLength: 8,
+            replay: false,
             stylePaddingEnd: 0,
         });
     }
@@ -543,7 +542,7 @@ describe("post-reveal ownership changes", () => {
             dataLength: 8,
             didDataChange: true,
             initialScrollAtEnd: false,
-            previousDataLength: 8,
+            replay: false,
             stylePaddingEnd: 0,
         });
         frame();
@@ -570,12 +569,12 @@ describe("bootstrap replacement during pending work", () => {
     it.each(["ios", "android", "web"] as const)("dispatches only the replacement target on %s", (platform) => {
         Platform.OS = platform;
         const ctx = fixture();
-        startBootstrapInitialScrollOnMount(ctx, { initialScrollAtEnd: false, target: ctx.state.initialScroll! });
+        startBootstrapInitialScrollOnMount(ctx);
         evaluateBootstrapInitialScroll(ctx);
         setInitialScrollTarget(ctx, { index: 2 }, { resetDidFinish: true });
         ctx.state.startBuffered = 2;
         ctx.state.endBuffered = 3;
-        startBootstrapInitialScrollOnMount(ctx, { initialScrollAtEnd: false, target: ctx.state.initialScroll! });
+        startBootstrapInitialScrollOnMount(ctx);
         evaluateBootstrapInitialScroll(ctx);
         frame();
         expect(ctx.state.scrollingTo?.targetOffset).toBe(200);

@@ -163,7 +163,7 @@ describe("setDidLayout", () => {
 
         it("preserves offset-based initial scroll state for lifecycle ownership", () => {
             mockState.initialScroll = { contentOffset: 125, index: 0, viewOffset: 0 };
-            mockState.initialScroll = { ...mockState.initialScroll, kind: "offset", previousDataLength: 0 } as any;
+            mockState.initialScroll = { ...mockState.initialScroll, kind: "offset" } as any;
 
             setDidLayout(mockCtx);
 
@@ -177,7 +177,7 @@ describe("setDidLayout", () => {
 
         it("preserves offset-based initialScroll when layout happens before data arrives", () => {
             mockState.initialScroll = { contentOffset: 125, index: 0, viewOffset: 0 };
-            mockState.initialScroll = { ...mockState.initialScroll, kind: "offset", previousDataLength: 0 } as any;
+            mockState.initialScroll = { ...mockState.initialScroll, kind: "offset" } as any;
             mockState.props.data = [];
 
             setDidLayout(mockCtx);

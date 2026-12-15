@@ -86,8 +86,7 @@ describe("measureContainersInLayoutEffect web", () => {
             didDataChange: true,
             didStartFreshData: true,
             initialScrollAtEnd: true,
-            latestInitialScroll: { index: 2, preserveForBottomPadding: true, viewPosition: 1 },
-            latestInitialScrollSessionKind: "end",
+            latestInitialScroll: { index: 2, kind: "end", preserveForBottomPadding: true, viewPosition: 1 },
             stylePaddingEnd: 0,
             useBootstrapInitialScroll: true,
         });

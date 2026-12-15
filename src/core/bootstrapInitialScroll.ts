@@ -18,8 +18,7 @@ import { syncLayoutStoreState } from "@/core/layoutStoreLifecycle";
 import { getObservedScrollOffset } from "@/core/observedScroll";
 import { Platform } from "@/platform/Platform";
 import { peek$, type StateContext } from "@/state/state";
-import type { ScrollIndexWithOffsetAndContentOffset } from "@/types.base";
-import type { InternalState } from "@/types.internal";
+import type { BootstrapInitialScrollSession } from "@/types.internal";
 import { checkAllSizesKnown } from "@/utils/checkAllSizesKnown";
 import { IS_DEV } from "@/utils/devEnvironment";
 import { getId } from "@/utils/getId";
@@ -28,33 +27,6 @@ const DEFAULT_BOOTSTRAP_REVEAL_MAX_FRAMES = 8;
 const DEFAULT_BOOTSTRAP_REVEAL_MAX_PASSES = 24;
 const BOOTSTRAP_REVEAL_ABORT_WARNING =
     "LegendList bootstrap initial scroll aborted after exceeding convergence bounds.";
-
-function getBootstrapInitialScrollSession(state: InternalState) {
-    return state.initialScroll?.bootstrap;
-}
-
-function isOffsetInitialScrollSession(state: InternalState) {
-    return state.initialScroll?.kind === "offset";
-}
-
-/*
- * Bootstrap convergence is based on the actual viewport slice at the resolved
- * target offset. If the same indices are still visible on the next pass, layout
- * has stopped drifting enough for us to trust the final initial-scroll target.
- */
-function doVisibleIndicesMatch(previous: readonly number[] | undefined, next: readonly number[]) {
-    if (!previous || previous.length !== next.length) {
-        return false;
-    }
-
-    for (let i = 0; i < previous.length; i++) {
-        if (previous[i] !== next[i]) {
-            return false;
-        }
-    }
-
-    return true;
-}
 
 // Inspect the target viewport separately from the mounted buffer: measurements
 // can move the resolved target beyond the rows currently mounted.
@@ -72,156 +44,73 @@ function getBootstrapRevealVisibleIndices(ctx: StateContext, offset: number) {
     return indices;
 }
 
-function abortBootstrapRevealIfNeeded(
-    ctx: StateContext,
-    bootstrap: NonNullable<InternalState["initialScroll"]>["bootstrap"],
-) {
+function abortBootstrapRevealIfNeeded(ctx: StateContext, bootstrap: BootstrapInitialScrollSession) {
     if (
-        !bootstrap ||
-        (bootstrap.mountFrameCount < DEFAULT_BOOTSTRAP_REVEAL_MAX_FRAMES &&
-            bootstrap.passCount < DEFAULT_BOOTSTRAP_REVEAL_MAX_PASSES)
+        bootstrap.mountFrameCount < DEFAULT_BOOTSTRAP_REVEAL_MAX_FRAMES &&
+        bootstrap.passCount < DEFAULT_BOOTSTRAP_REVEAL_MAX_PASSES
     )
         return false;
-
-    if (IS_DEV) {
-        console.warn(BOOTSTRAP_REVEAL_ABORT_WARNING);
-    }
-    abortBootstrapInitialScroll(ctx);
+    if (IS_DEV) console.warn(BOOTSTRAP_REVEAL_ABORT_WARNING);
+    settleBootstrap(ctx, bootstrap.scroll, !!ctx.state.refScroller.current);
     return true;
 }
 
-function clearBootstrapInitialScrollSession(state: InternalState) {
-    state.scheduledWork.cancel("initialScrollFrame");
-    if (state.initialScroll) state.initialScroll.bootstrap = undefined;
-}
-
-function startBootstrapInitialScrollSession(
-    state: InternalState,
-    options: { scroll: number; seedContentOffset?: number; targetIndexSeed?: number },
-) {
-    const previousBootstrapInitialScroll = getBootstrapInitialScrollSession(state);
-    if (state.initialScroll) {
-        state.initialScroll.bootstrap = {
-            // Re-arming during the initial mount should spend from the same watchdog budget.
-            mountFrameCount: previousBootstrapInitialScroll?.mountFrameCount ?? 0,
-            passCount: 0,
-            scroll: options.scroll,
-            seedContentOffset: options.seedContentOffset ?? options.scroll,
-            targetIndexSeed: options.targetIndexSeed,
-            visibleIndices: undefined,
-        };
-    }
-}
-
-/*
- * Rearming keeps the existing mount watchdog budget, but drops the previous
- * convergence snapshot so the new target has to settle again.
- */
-function resetBootstrapInitialScrollSession(
-    state: InternalState,
-    options?: { scroll?: number; seedContentOffset?: number; targetIndexSeed?: number },
-) {
-    const bootstrapInitialScroll = getBootstrapInitialScrollSession(state);
-    if (!bootstrapInitialScroll) {
-        if (options?.scroll !== undefined) {
-            startBootstrapInitialScrollSession(state, {
-                scroll: options.scroll,
-                seedContentOffset: options.seedContentOffset,
-                targetIndexSeed: options.targetIndexSeed,
-            });
-        }
-    } else {
-        bootstrapInitialScroll.passCount = 0;
-        bootstrapInitialScroll.scroll = options?.scroll ?? bootstrapInitialScroll.scroll;
-        bootstrapInitialScroll.seedContentOffset =
-            options?.seedContentOffset ?? bootstrapInitialScroll.seedContentOffset;
-        bootstrapInitialScroll.targetIndexSeed = options?.targetIndexSeed ?? bootstrapInitialScroll.targetIndexSeed;
-        bootstrapInitialScroll.visibleIndices = undefined;
-    }
-}
-
-function queueBootstrapInitialScrollReevaluation(ctx: StateContext) {
-    const bootstrap = ctx.state.initialScroll?.bootstrap;
-    if (bootstrap) {
-        bootstrap.needsReevaluation = true;
-        ensureBootstrapInitialScrollFrameTicker(ctx);
-    }
-}
-
-/*
- * Bootstrap gets a bounded frame ticker so we can abandon convergence if layout
- * never settles and fall back to the best resolved target seen so far.
- */
 function ensureBootstrapInitialScrollFrameTicker(ctx: StateContext) {
-    const state = ctx.state;
-    const bootstrapInitialScroll = getBootstrapInitialScrollSession(state);
-    if (state.hasEstimatedInitialLayout || !bootstrapInitialScroll || state.scheduledWork.has("initialScrollFrame")) {
+    const { state } = ctx;
+    if (
+        state.hasEstimatedInitialLayout ||
+        !state.initialScroll?.bootstrap ||
+        state.scheduledWork.has("initialScrollFrame")
+    )
         return;
-    }
-
-    const tick = () => {
-        const activeBootstrapInitialScroll = getBootstrapInitialScrollSession(state);
-        if (state.isUnmounted || !activeBootstrapInitialScroll) {
-            return;
-        }
-
-        activeBootstrapInitialScroll.mountFrameCount += 1;
-        if (abortBootstrapRevealIfNeeded(ctx, activeBootstrapInitialScroll)) {
-            return;
-        }
-
-        if (activeBootstrapInitialScroll.needsReevaluation) {
-            activeBootstrapInitialScroll.needsReevaluation = false;
+    state.scheduledWork.frame(() => {
+        const bootstrap = state.initialScroll?.bootstrap;
+        if (state.isUnmounted || !bootstrap) return;
+        bootstrap.mountFrameCount++;
+        if (abortBootstrapRevealIfNeeded(ctx, bootstrap)) return;
+        if (bootstrap.needsReevaluation) {
+            bootstrap.needsReevaluation = false;
             state.triggerCalculateItemsInView?.({ forceFullItemPositions: true });
         }
         ensureBootstrapInitialScrollFrameTicker(ctx);
+    }, "initialScrollFrame");
+}
+
+// A retarget keeps the original mount budget and seed, but starts a new convergence check.
+function armBootstrap(ctx: StateContext, scroll: number, seedContentOffset?: number, onMount = false) {
+    const initial = ctx.state.initialScroll!;
+    const previous = initial.bootstrap;
+    initial.bootstrap = {
+        mountFrameCount: previous?.mountFrameCount ?? 0,
+        needsReevaluation: !onMount,
+        passCount: 0,
+        scroll,
+        seedContentOffset: seedContentOffset ?? previous?.seedContentOffset ?? scroll,
     };
-
-    state.scheduledWork.frame(tick, "initialScrollFrame");
+    ensureBootstrapInitialScrollFrameTicker(ctx);
 }
 
-// Keep the mount watchdog budget, but require the new target to converge again.
-function rearmBootstrapInitialScroll(
-    ctx: StateContext,
-    options: { scroll: number; seedContentOffset?: number; targetIndexSeed?: number },
-) {
-    resetBootstrapInitialScrollSession(ctx.state, options);
-    queueBootstrapInitialScrollReevaluation(ctx);
-}
-
-export function startBootstrapInitialScrollOnMount(
-    ctx: StateContext,
-    options: {
-        initialScrollAtEnd: boolean;
-        target: ScrollIndexWithOffsetAndContentOffset;
-    },
-) {
-    const { initialScrollAtEnd, target } = options;
-    const state = ctx.state;
+export function startBootstrapInitialScrollOnMount(ctx: StateContext) {
+    const { state } = ctx;
+    const target = state.initialScroll!;
     const offset = resolveInitialScrollOffset(ctx, target);
-
     const shouldFinishAtOrigin =
         offset === 0 &&
-        !initialScrollAtEnd &&
-        (isOffsetInitialScrollSession(state)
-            ? Math.abs(target.contentOffset ?? 0) <= 1
-            : target.index === 0 && (target.viewPosition ?? 0) === 0 && Math.abs(target.viewOffset ?? 0) <= 1);
+        target.kind !== "end" &&
+        target.index === 0 &&
+        (target.viewPosition ?? 0) === 0 &&
+        Math.abs(target.viewOffset ?? 0) <= 1;
     const shouldFinishWithPreservedTarget = getDataLength(state) === 0 && target.index !== undefined;
 
     if (shouldFinishAtOrigin || shouldFinishWithPreservedTarget) {
-        clearBootstrapInitialScrollSession(state);
+        state.scheduledWork.cancel("initialScrollFrame");
         finishInitialScroll(ctx, {
             // Empty data retains its target for the first non-empty layout; origin targets are complete.
             preserveTarget: !shouldFinishAtOrigin,
             resolvedOffset: offset,
         });
     } else {
-        startBootstrapInitialScrollSession(state, {
-            scroll: offset,
-            seedContentOffset: Platform.OS === "web" ? 0 : offset,
-            targetIndexSeed: target.index,
-        });
-        ensureBootstrapInitialScrollFrameTicker(ctx);
+        armBootstrap(ctx, offset, Platform.OS === "web" ? 0 : offset, true);
     }
 }
 
@@ -231,19 +120,18 @@ export function handleBootstrapInitialScrollDataChange(
         dataLength: number;
         didDataChange: boolean;
         initialScrollAtEnd: boolean;
-        previousDataLength: number;
+        replay: boolean;
         stylePaddingEnd: number;
     },
 ) {
     const { state } = ctx;
-    const { dataLength, didDataChange, initialScrollAtEnd, previousDataLength, stylePaddingEnd } = options;
+    const { dataLength, didDataChange, initialScrollAtEnd, replay, stylePaddingEnd } = options;
     const initial = state.initialScroll;
     if (!initial) {
         updateInitialScrollAnchor(ctx, options);
         return;
     }
     if (initial.kind === "offset") return;
-    const replay = previousDataLength === 0 && dataLength > 0;
     const hadFinished = !!state.didFinishInitialScroll;
     const retarget = dataLength > 0 && (initialScrollAtEnd || initial.preserveForBottomPadding);
     if (!didDataChange && !replay && !retarget) return;
@@ -253,14 +141,11 @@ export function handleBootstrapInitialScrollDataChange(
     const changed = next.index !== initial.index || next.viewOffset !== initial.viewOffset;
     if (changed || initial.bootstrap || replay) {
         setInitialScrollTarget(ctx, next, { resetDidFinish: replay && hadFinished });
-        rearmBootstrapInitialScroll(ctx, {
-            scroll: resolveInitialScrollOffset(ctx, next),
-            seedContentOffset:
-                replay && hadFinished && !initial.bootstrap
-                    ? getObservedScrollOffset(ctx, state.scrollPending)
-                    : undefined,
-            targetIndexSeed: next.index,
-        });
+        armBootstrap(
+            ctx,
+            resolveInitialScrollOffset(ctx, next),
+            replay && hadFinished && !initial.bootstrap ? getObservedScrollOffset(ctx, state.scrollPending) : undefined,
+        );
     }
 }
 
@@ -296,10 +181,7 @@ export function handleBootstrapInitialScrollFooterLayout(
             advanceCurrentInitialScrollSession(ctx, { forceScroll: true });
         } else if (next.index !== initial.index || next.viewOffset !== initial.viewOffset) {
             setInitialScrollTarget(ctx, next);
-            rearmBootstrapInitialScroll(ctx, {
-                scroll: resolveInitialScrollOffset(ctx, next),
-                targetIndexSeed: next.index,
-            });
+            armBootstrap(ctx, resolveInitialScrollOffset(ctx, next));
         } else {
             initial.preserveForFooterLayout = undefined;
         }
@@ -318,7 +200,7 @@ export function handleBootstrapInitialScrollLayoutChange(ctx: StateContext) {
     ) {
         const offset = resolveInitialScrollOffset(ctx, initial);
         if (initial.bootstrap) {
-            rearmBootstrapInitialScroll(ctx, { scroll: offset, targetIndexSeed: initial.index });
+            armBootstrap(ctx, offset);
         } else if (
             state.scrollingTo?.isInitialScroll &&
             Math.abs(offset - (state.scrollingTo.targetOffset ?? state.scrollingTo.offset)) > 1
@@ -331,114 +213,60 @@ export function handleBootstrapInitialScrollLayoutChange(ctx: StateContext) {
 
 export function evaluateBootstrapInitialScroll(ctx: StateContext) {
     const state = ctx.state;
-    const bootstrapInitialScroll = getBootstrapInitialScrollSession(state);
     const initialScroll = state.initialScroll;
-    if (state.isUnmounted || !bootstrapInitialScroll || !initialScroll || state.scrollingTo?.isInitialScroll) {
-        return;
-    }
-
-    bootstrapInitialScroll.passCount += 1;
-    if (abortBootstrapRevealIfNeeded(ctx, bootstrapInitialScroll)) {
-        return;
-    }
-
-    if (
-        initialScroll.index !== undefined &&
-        state.startBuffered >= 0 &&
-        state.endBuffered >= 0 &&
-        initialScroll.index >= state.startBuffered &&
-        initialScroll.index <= state.endBuffered
-    ) {
-        // Once the target is buffered, scan from the buffered window instead of
-        // biasing around the original requested index.
-        bootstrapInitialScroll.targetIndexSeed = undefined;
-    }
+    const bootstrap = initialScroll?.bootstrap;
+    if (state.isUnmounted || !bootstrap || state.scrollingTo?.isInitialScroll) return;
+    bootstrap.passCount++;
+    if (abortBootstrapRevealIfNeeded(ctx, bootstrap)) return;
 
     const resolvedOffset = resolveInitialScrollOffset(ctx, initialScroll);
-    const areMountedBufferedIndicesMeasured = checkAllSizesKnown(state, state.startBuffered, state.endBuffered);
-    const didResolvedOffsetChange = Math.abs(bootstrapInitialScroll.scroll - resolvedOffset) > 1;
-    const visibleIndices = getBootstrapRevealVisibleIndices(ctx, resolvedOffset);
-    const areVisibleIndicesMeasured =
-        visibleIndices.length > 0 &&
-        visibleIndices.every((index) => {
-            const id = state.idCache[index] ?? getId(state, index);
-            return state.sizesKnown.has(id);
-        });
-    const previousVisibleIndices = bootstrapInitialScroll.visibleIndices;
+    const buffered = checkAllSizesKnown(state, state.startBuffered, state.endBuffered);
+    const previous = bootstrap.visibleIndices;
+    const visible = getBootstrapRevealVisibleIndices(ctx, resolvedOffset);
+    bootstrap.visibleIndices = visible;
 
-    bootstrapInitialScroll.visibleIndices = visibleIndices;
-
-    if (didResolvedOffsetChange) {
-        // Real measurements moved the target, so record the new offset and wait
-        // for another pass before deciding bootstrap has settled.
-        bootstrapInitialScroll.scroll = resolvedOffset;
-        queueBootstrapInitialScrollReevaluation(ctx);
-        return;
-    }
-
-    if (!areMountedBufferedIndicesMeasured || !areVisibleIndicesMeasured) {
-        // We still do not know enough about the viewport that matters.
-        return;
-    }
-
-    const didRevealSettle = doVisibleIndicesMatch(previousVisibleIndices, visibleIndices);
-    if (!didRevealSettle) {
-        // This pass becomes the baseline; the next matching pass proves stability.
-        queueBootstrapInitialScrollReevaluation(ctx);
-        return;
-    }
-
-    if (
-        Platform.OS !== "web" &&
-        Platform.OS !== "android" &&
-        Math.abs(bootstrapInitialScroll.seedContentOffset - resolvedOffset) <= 1 &&
-        Math.abs(getObservedScrollOffset(ctx, state.scrollPending) - resolvedOffset) <= 1
-    ) {
-        // Non-Android native can finish without a follow-up scroll when the
-        // mount seed already landed exactly where bootstrap converged.
-        // Android can drop the mount-time contentOffset while content is still
-        // materializing, so it must always dispatch the final scroll.
-        finishBootstrapInitialScrollWithoutScroll(ctx, resolvedOffset);
+    if (Math.abs(bootstrap.scroll - resolvedOffset) > 1) {
+        bootstrap.scroll = resolvedOffset;
     } else {
-        clearBootstrapInitialScrollSession(state);
+        if (
+            !buffered ||
+            !visible.length ||
+            !visible.every((index) => state.sizesKnown.has(state.idCache[index] ?? getId(state, index)))
+        )
+            return;
+        // Reveal only after two passes agree on exactly which rows are visible.
+        if (previous?.length === visible.length && visible.every((index, i) => previous[i] === index)) {
+            // Android can drop the mount contentOffset while content is materializing.
+            const landed =
+                Platform.OS !== "web" &&
+                Platform.OS !== "android" &&
+                Math.abs(bootstrap.seedContentOffset - resolvedOffset) <= 1 &&
+                Math.abs(getObservedScrollOffset(ctx, state.scrollPending) - resolvedOffset) <= 1;
+            settleBootstrap(ctx, resolvedOffset, !landed);
+            return;
+        }
+    }
+    bootstrap.needsReevaluation = true;
+    ensureBootstrapInitialScrollFrameTicker(ctx);
+}
 
-        // Web and corrected native paths do one final dispatch only after the
-        // resolved viewport has converged across consecutive passes.
+function settleBootstrap(ctx: StateContext, resolvedOffset: number, dispatch: boolean) {
+    const { state } = ctx;
+    const target = state.initialScroll!;
+    state.scheduledWork.cancel("initialScrollFrame");
+    target.bootstrap = undefined;
+    if (dispatch) {
         dispatchInitialScroll(ctx, {
             forceScroll: true,
             resolvedOffset,
-            target: initialScroll,
-            waitForCompletionFrame: Platform.OS === "web",
-        });
-    }
-}
-
-function finishBootstrapInitialScrollWithoutScroll(ctx: StateContext, resolvedOffset: number) {
-    const state = ctx.state;
-    clearBootstrapInitialScrollSession(state);
-    const shouldPreserveResizeTarget = getDataLength(state) > 0 && state.initialScroll?.viewPosition === 1;
-    finishInitialScroll(ctx, {
-        preserveTarget: shouldPreserveResizeTarget,
-        recalculateItems: true,
-        resolvedOffset,
-    });
-}
-
-function abortBootstrapInitialScroll(ctx: StateContext) {
-    const state = ctx.state;
-    const bootstrapInitialScroll = getBootstrapInitialScrollSession(state);
-    const initialScroll = state.initialScroll;
-
-    if (bootstrapInitialScroll && initialScroll && state.refScroller.current) {
-        clearBootstrapInitialScrollSession(state);
-
-        dispatchInitialScroll(ctx, {
-            forceScroll: true,
-            resolvedOffset: bootstrapInitialScroll.scroll,
-            target: initialScroll,
+            target,
             waitForCompletionFrame: Platform.OS === "web",
         });
     } else {
-        finishBootstrapInitialScrollWithoutScroll(ctx, bootstrapInitialScroll?.scroll ?? state.scrollPending);
+        finishInitialScroll(ctx, {
+            preserveTarget: getDataLength(state) > 0 && target.viewPosition === 1,
+            recalculateItems: true,
+            resolvedOffset,
+        });
     }
 }

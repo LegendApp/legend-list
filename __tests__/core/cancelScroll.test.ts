@@ -219,7 +219,7 @@ describe("cancelScroll", () => {
             });
             const { ctx } = createScrollingContext(undefined, { onScroll });
             ctx.values.set("isScrollActive", true);
-            ctx.state.initialScroll = { index: 0, kind: "index", previousDataLength: 0, viewOffset: 0 };
+            ctx.state.initialScroll = { index: 0, kind: "index", viewOffset: 0 };
             ctx.state.deferredPublicOnScrollEvent = { nativeEvent: { contentOffset: { x: 0, y: 0 } } } as any;
 
             cancelScroll(ctx);

@@ -428,7 +428,7 @@ describe("mutation boundaries and event reconciliation", () => {
                     ["c", 2],
                 ]),
                 initialScroll: {
-                    bootstrap: { targetIndexSeed: 2, visibleIndices: [0, 1, 2] },
+                    bootstrap: { visibleIndices: [0, 1, 2] },
                     index: 2,
                     kind: "index",
                 } as any,
@@ -485,7 +485,7 @@ describe("mutation boundaries and event reconciliation", () => {
         expect(ctx.state.idsInView).toEqual(["a", "c"]);
         expect(ctx.state.lastFirstVisibleItemCallback).toBeUndefined();
         expect(ctx.state.initialScroll?.index).toBe(0);
-        expect(ctx.state.initialScroll?.bootstrap).toMatchObject({ targetIndexSeed: 0, visibleIndices: [1, 0, 0] });
+        expect(ctx.state.initialScroll?.bootstrap).toMatchObject({ visibleIndices: [1, 0, 0] });
     });
 
     it("clears viewability ranges and pinned targets when the last items are deleted", () => {

@@ -70,8 +70,7 @@ describe("initialScrollLifecycle", () => {
                 didDataChange: true,
                 didStartFreshData,
                 initialScrollAtEnd: true,
-                latestInitialScroll: { index: 24, viewPosition: 1 },
-                latestInitialScrollSessionKind: "index",
+                latestInitialScroll: { index: 24, kind: "index", viewPosition: 1 },
                 stylePaddingEnd: 0,
                 useBootstrapInitialScroll: false,
             });
@@ -103,7 +102,6 @@ describe("initialScrollLifecycle", () => {
                         initialScroll: {
                             bootstrap: { mountFrameCount: 0, passCount: 0, scroll: 1298, seedContentOffset: 1298 },
                             kind: "index",
-                            previousDataLength: 19,
                         },
                         props: {
                             data: dataB,
@@ -135,8 +133,7 @@ describe("initialScrollLifecycle", () => {
                         didDataChange: true,
                         didStartFreshData: true,
                         initialScrollAtEnd: target === "end",
-                        latestInitialScroll: { index, viewPosition: target === "end" ? 1 : 0 },
-                        latestInitialScrollSessionKind: "index",
+                        latestInitialScroll: { index, kind: "index", viewPosition: target === "end" ? 1 : 0 },
                         stylePaddingEnd: 0,
                         useBootstrapInitialScroll: true,
                     });
@@ -168,6 +165,36 @@ describe("initialScrollLifecycle", () => {
         }
     }
 
+    it("switches from a pending end bootstrap to a fresh offset without inheriting the old viewport", () => {
+        const ctx = createMockContext(
+            {},
+            {
+                hasHadNonEmptyData: true,
+                initialScroll: {
+                    bootstrap: { mountFrameCount: 7, passCount: 2, scroll: 900, seedContentOffset: 900 },
+                    index: 24,
+                    kind: "end",
+                    preserveForBottomPadding: true,
+                    viewPosition: 1,
+                },
+                props: { data: [1, 2, 3] },
+            },
+        );
+        handleInitialScrollDataChange(ctx, {
+            dataLength: 3,
+            didDataChange: true,
+            didStartFreshData: true,
+            initialScrollAtEnd: false,
+            latestInitialScroll: { contentOffset: 60, index: 0, kind: "offset", viewOffset: 0 },
+            stylePaddingEnd: 0,
+            useBootstrapInitialScroll: false,
+        });
+        expect(ctx.state.initialScroll?.bootstrap).toBeUndefined();
+        expect(ctx.state.initialScroll?.viewPosition).toBeUndefined();
+        expect(ctx.state.initialScroll?.preserveForBottomPadding).toBeUndefined();
+        expect(ctx.state.initialScroll?.contentOffset).toBe(60);
+    });
+
     for (const offset of [-116, 0, 250]) {
         it(`reveals fresh data already at offset ${offset} without a native scroll event`, () => {
             advanceCurrentInitialScrollSessionSpy.mockRestore();
@@ -181,7 +208,7 @@ describe("initialScrollLifecycle", () => {
                     didFinishInitialScroll: true,
                     hasHadNonEmptyData: true,
                     hasScrolled: true,
-                    initialScroll: { kind: "offset", previousDataLength: 30 },
+                    initialScroll: { kind: "offset" },
                     lastNativeScroll: offset,
                     props: { contentInset: { top: 116 }, data },
                     queuedInitialLayout: true,
@@ -199,8 +226,7 @@ describe("initialScrollLifecycle", () => {
                     didDataChange: true,
                     didStartFreshData,
                     initialScrollAtEnd: false,
-                    latestInitialScroll: { contentOffset: offset, index: 0, viewOffset: 0 },
-                    latestInitialScrollSessionKind: "offset",
+                    latestInitialScroll: { contentOffset: offset, index: 0, kind: "offset", viewOffset: 0 },
                     stylePaddingEnd: 0,
                     useBootstrapInitialScroll: false,
                 });
@@ -243,7 +269,6 @@ describe("initialScrollLifecycle", () => {
                     contentOffset: 250,
                     index: 0,
                     kind: "offset",
-                    previousDataLength: 0,
                     viewOffset: 0,
                 },
 
@@ -262,7 +287,6 @@ describe("initialScrollLifecycle", () => {
             didDataChange: true,
             initialScrollAtEnd: false,
             latestInitialScroll: ctx.state.initialScroll,
-            latestInitialScrollSessionKind: "offset",
             stylePaddingEnd: 0,
             useBootstrapInitialScroll: false,
         });
@@ -273,7 +297,6 @@ describe("initialScrollLifecycle", () => {
         expect(ctx.values.get("adaptiveRender")).toBe("light");
         expect(ctx.state.initialScroll ?? ctx.state.initialScrollAnchor).toMatchObject({
             kind: "offset",
-            previousDataLength: ctx.state.props.data.length,
         });
         expect(advanceCurrentInitialScrollSessionSpy).toHaveBeenCalledWith(ctx);
     });
@@ -285,7 +308,6 @@ describe("initialScrollLifecycle", () => {
                 initialScroll: {
                     index: 5,
                     kind: "index",
-                    previousDataLength: 0,
                     viewOffset: 100,
                 },
             },
@@ -315,7 +337,6 @@ describe("initialScrollLifecycle", () => {
                     contentOffset: 250,
                     index: 0,
                     kind: "offset",
-                    previousDataLength: 0,
                     viewOffset: 0,
                 },
             },
@@ -337,7 +358,6 @@ describe("initialScrollLifecycle", () => {
                 initialScroll: {
                     index: 5,
                     kind: "index",
-                    previousDataLength: 0,
                     viewOffset: 100,
                 },
 
@@ -367,7 +387,6 @@ describe("initialScrollLifecycle", () => {
                 initialScroll: {
                     index: 2,
                     kind: "index",
-                    previousDataLength: 3,
                     viewPosition: 1,
                 },
 
@@ -455,12 +474,10 @@ describe("initialScrollLifecycle", () => {
                         passCount: 4,
                         scroll: 50,
                         seedContentOffset: 50,
-                        targetIndexSeed: 1,
                     },
                     contentOffset: undefined,
                     index: 1,
                     kind: "index",
-                    previousDataLength: 0,
                     viewOffset: 0,
                     viewPosition: 1,
                 },
@@ -479,7 +496,6 @@ describe("initialScrollLifecycle", () => {
             didDataChange: true,
             initialScrollAtEnd: true,
             latestInitialScroll: ctx.state.initialScroll,
-            latestInitialScrollSessionKind: "index",
             stylePaddingEnd: 0,
             useBootstrapInitialScroll: true,
         });
@@ -491,7 +507,6 @@ describe("initialScrollLifecycle", () => {
         expect(ctx.state.initialScroll ?? ctx.state.initialScrollAnchor).toMatchObject({
             bootstrap: {
                 passCount: 0,
-                targetIndexSeed: 4,
             },
             kind: "index",
         });
