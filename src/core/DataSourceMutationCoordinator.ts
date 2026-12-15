@@ -1,7 +1,7 @@
 import { getContainerSlot, updateContainerItemMetadata } from "@/core/containerItemMetadata";
 import { transformMoveIndex } from "@/core/LayoutStore";
 import { getLayoutOffset } from "@/core/layoutAccessors";
-import { clearViewabilityAmount, publishViewabilityToken } from "@/core/viewability";
+import { clearViewabilityAmount, publishViewabilityToken, reportViewabilityChanges } from "@/core/viewability";
 import * as slotSignal from "@/state/slotSignals";
 import { notifyPosition$, peek$, type StateContext, set$ } from "@/state/state";
 import type { DataSourceMutationBatch, DataSourceOperation, LegendListDataSource, ViewToken } from "@/types.base";
@@ -211,28 +211,20 @@ function updateViewabilityState(
                 publishViewabilityToken(ctx, configId, removedToken);
             } else {
                 const item = source.getItem(index);
-                const nextToken = { ...token, index, item };
-                viewableItems.push(nextToken);
-                if (index !== token.index || item !== token.item) {
-                    publishViewabilityToken(ctx, configId, nextToken);
+                if (index === token.index && item === token.item) viewableItems.push(token);
+                else {
+                    const next = { ...token, index, item };
+                    viewableItems.push(next);
+                    publishViewabilityToken(ctx, configId, next);
                 }
             }
         }
 
-        if (changed.length > 0) {
-            const pair = ctx.state.viewabilityConfigCallbackPairs?.find(
-                (candidate) => candidate.viewabilityConfig.id === configId,
-            );
-            pair?.onViewableItemsChanged?.({
-                changed,
-                end: viewabilityState.end,
-                endBuffered: viewabilityState.endBuffered,
-                start: viewabilityState.start,
-                startBuffered: viewabilityState.startBuffered,
-                viewableItems,
-            });
-        }
         viewabilityState.viewableItems = viewableItems;
+        if (changed.length) {
+            const pair = ctx.state.viewabilityConfigCallbackPairs?.find((p) => p.viewabilityConfig.id === configId);
+            reportViewabilityChanges(viewabilityState, changed, pair?.onViewableItemsChanged);
+        }
         viewabilityState.start = transformViewabilityIndex(viewabilityState.start);
         viewabilityState.end = transformViewabilityIndex(viewabilityState.end);
         viewabilityState.startBuffered = transformViewabilityIndex(viewabilityState.startBuffered);

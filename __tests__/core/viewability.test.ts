@@ -336,6 +336,35 @@ describe("viewability system", () => {
             });
         });
 
+        it("replays current item data without changing membership or mutating old snapshots", () => {
+            const sample = () => updateMockViewableItems(mockState, mockCtx, viewabilityPairs, 500, 0, 2);
+            sample();
+            const initial = onViewableItemsChangedCalls[0].viewableItems;
+            const replacement = { id: 0, text: "new" };
+            mockState = createMockState();
+            mockState.props.data![0] = replacement;
+            sample();
+            expect(onViewableItemsChangedCalls).toHaveLength(1);
+            expect(initial[0].item.text).toBe("Item 0");
+            expect(mockCtx.mapViewabilityConfigStates.get("test-config")?.byContainer[0]?.item).toBe(replacement);
+        });
+
+        it("retains an already visible row when it takes an exiting row's container", () => {
+            updateMockViewableItems(mockState, mockCtx, viewabilityPairs, 500, 0, 1);
+            mockState.containerItemKeys.set("item-1", 0);
+            updateMockViewableItems(mockState, mockCtx, viewabilityPairs, 500, 1, 1);
+            const current = mockCtx.mapViewabilityConfigStates.get("test-config")!;
+            expect(current.byContainer[0]).toMatchObject({ isViewable: true, key: "item-1" });
+            expect(onViewableItemsChangedCalls[1].changed.map((t: ViewToken) => t.key)).toEqual(["item-0"]);
+        });
+
+        it("drops row snapshots along with a removed config", () => {
+            updateMockViewableItems(mockState, mockCtx, viewabilityPairs, 500, 0, 2);
+            expect(mockCtx.mapViewabilityConfigStates.get("test-config")?.byContainer[0]?.isViewable).toBe(true);
+            setupViewability({ viewabilityConfig: { id: "different" } }, mockCtx);
+            expect(mockCtx.mapViewabilityConfigStates.get("test-config")?.byContainer[0]).toBeUndefined();
+        });
+
         it("should update viewable items immediately when no minimumViewTime", () => {
             updateMockViewableItems(mockState, mockCtx, viewabilityPairs, 500, 0, 2, 0, 4);
 

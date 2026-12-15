@@ -70,7 +70,7 @@ for (const kind of ["item", "amount"])
             expect(replacement).not.toHaveBeenCalled();
             const token =
                 kind === "item"
-                    ? ctx.mapViewabilityValues.get(`${firstId}:`)
+                    ? ctx.mapViewabilityConfigStates.get("").byContainer[firstId]
                     : ctx.mapViewabilityAmountValues.get(firstId);
             const notify =
                 kind === "item"

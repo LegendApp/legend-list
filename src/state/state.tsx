@@ -84,6 +84,7 @@ export type ListenerTypeValueMap = {
 };
 
 export interface ViewabilityState {
+    byContainer: (ViewToken | undefined)[];
     end: number;
     endBuffered: number;
     start: number;
@@ -104,7 +105,6 @@ export interface StateContext {
     contextNum: number; // For debug checking that it's the right context
     listeners: Map<ListenerType, Set<(value: any) => void>>;
     mapViewabilityCallbacks: Map<string, Set<ViewabilityCallback>>;
-    mapViewabilityValues: Map<string, ViewToken>;
     mapViewabilityAmountCallbacks: Map<number, Set<ViewabilityAmountCallback>>;
     mapViewabilityAmountValues: Map<number, ViewAmountToken>;
     mapViewabilityConfigStates: Map<string, ViewabilityState>;
@@ -156,7 +156,6 @@ function createStateContext(): StateContext {
         mapViewabilityAmountValues: new Map<number, ViewAmountToken>(),
         mapViewabilityCallbacks: new Map(),
         mapViewabilityConfigStates: new Map(),
-        mapViewabilityValues: new Map<string, ViewToken>(),
         pendingContainerIds: undefined,
         positionListeners: new Map(),
         scrollAxisGap: 0,

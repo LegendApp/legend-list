@@ -94,6 +94,7 @@ export function recordViewabilityInteraction(ctx: StateContext) {
 }
 
 interface VisibleRow {
+    entered: boolean;
     containerId: number;
     index: number;
     item: any;
@@ -118,6 +119,7 @@ function readRows(ctx: StateContext, start: number, end: number, keys?: string[]
             const key = keys?.[index] ?? data.getKey(index);
             rows[index - start] = {
                 containerId: findContainerId(ctx, key),
+                entered: false,
                 index,
                 item,
                 key,
@@ -150,7 +152,7 @@ export function updateViewableItems(
             continue;
         }
         if (!current) {
-            current = { end, endBuffered, start, startBuffered, viewableItems: [] };
+            current = { byContainer: [], end, endBuffered, start, startBuffered, viewableItems: [] };
             ctx.mapViewabilityConfigStates.set(id!, current);
         } else {
             current.start = start;
@@ -161,6 +163,16 @@ export function updateViewableItems(
         rows ??= readRows(ctx, start, end, ctx.state.idCache);
         publishViewability(ctx, pair, current, rows, scrollSize, pair === pairs[pairs.length - 1]);
     }
+}
+
+function sameRow(row: VisibleRow, token: ViewToken | undefined): token is ViewToken {
+    return (
+        !!token &&
+        row.index === token.index &&
+        row.containerId === token.containerId &&
+        row.item === token.item &&
+        row.key === token.key
+    );
 }
 
 function publishViewability(
@@ -174,7 +186,7 @@ function publishViewability(
     const { state } = ctx;
     const { viewabilityConfig: config, onViewableItemsChanged } = pair;
     const configId = config.id!;
-    const { start, end, startBuffered, endBuffered } = current;
+    const { start } = current;
     const startOffset = getViewabilityStartOffset(config);
     // Only explicit occlusion covers pixels. Content insets can add empty scroll range.
     scrollSize = Math.max(0, scrollSize - (state.viewabilityInsetEnd ?? 0) - startOffset);
@@ -198,25 +210,21 @@ function publishViewability(
     const since = timing ? new Map<string, number>() : undefined;
     let nextDeadline: number | undefined;
 
-    // Retire old amounts before publishing any row that recycled the same container.
+    const indexOf = (token: ViewToken) =>
+        rows[token.index - start]?.key === token.key ? token.index : state.indexByKey.get(token.key);
     const amounts = ctx.mapViewabilityAmountValues;
     if (publishAmounts) {
-        for (const [id, value] of amounts) {
-            let row = rows[value.index - start];
-            if (row?.key !== value.key) {
-                const index = state.indexByKey.get(value.key);
-                if (index !== undefined) row = rows[index - start];
-            }
-            if (row?.containerId !== id || row.key !== value.key) {
-                clearViewabilityAmount(ctx, value);
-            }
+        // Retire old amounts before publishing a new occupant of the same container.
+        for (const last of amounts.values()) {
+            const index = indexOf(last);
+            const row = index === undefined ? undefined : rows[index - start];
+            if (row?.containerId !== last.containerId || row.key !== last.key) clearViewabilityAmount(ctx, last);
         }
     }
 
-    const previous = new Map<string, ViewToken>();
-    for (const token of current.viewableItems) previous.set(token.key, token);
-    const entered: ViewToken[] = [];
-    const viewableItems: ViewToken[] = [];
+    const previous = current.viewableItems;
+    let prefix = 0;
+    let viewableItems: ViewToken[] | undefined;
     for (const row of rows) {
         if (!row) continue;
         const { containerId, index, item, key, size } = row;
@@ -230,6 +238,7 @@ function publishViewability(
         const isViewable =
             scrollSize > 0 && (sizeVisible > 0 || (sizeVisible === 0 && allowsZeroCoverage)) && percent >= threshold;
 
+        row.entered = false;
         if (isViewable && timing) {
             const enteredAt = timing.since.get(key) ?? now;
             since!.set(key, enteredAt);
@@ -243,10 +252,7 @@ function publishViewability(
             const last = amounts.get(containerId);
             if (
                 (!timing || isViewable || last) &&
-                (!last ||
-                    last.index !== index ||
-                    last.item !== item ||
-                    last.key !== key ||
+                (!sameRow(row, last) ||
                     last.isViewable !== isViewable ||
                     last.sizeVisible !== sizeVisible ||
                     last.size !== size ||
@@ -269,9 +275,13 @@ function publishViewability(
             }
         }
         if (isViewable) {
-            const token = { containerId, index, isViewable, item, key };
-            viewableItems.push(token);
-            if (!previous.delete(key)) entered.push(token);
+            if (!viewableItems && sameRow(row, previous[prefix])) {
+                prefix++;
+            } else {
+                viewableItems ??= previous.slice(0, prefix);
+                row.entered = true;
+                viewableItems.push({ containerId, index, isViewable, item, key });
+            }
         }
     }
 
@@ -305,19 +315,43 @@ function publishViewability(
         }
     }
 
+    if (!viewableItems && prefix === previous.length) return;
+    viewableItems ??= previous.slice(0, prefix);
     current.viewableItems = viewableItems;
-    if (!previous.size && !entered.length) return;
-    // A key outside this range has exited, even at a zero-coverage boundary.
+    // Match the changed suffix against the sampled rows. Exits keep their previous
+    // order, followed by entries in the new order, including after a reorder.
     const changed: ViewToken[] = [];
-    const data = state.indexedData;
-    for (const token of previous.values()) {
-        const index = state.indexByKey.get(token.key);
-        const item = index === undefined ? undefined : data.getItem(index);
-        changed.push({ ...token, index: index ?? token.index, isViewable: false, item: item ?? token.item });
+    for (let i = prefix; i < previous.length; i++) {
+        const token = previous[i];
+        const index = indexOf(token);
+        const row = index === undefined ? undefined : rows[index - start];
+        if (row?.entered && row.key === token.key) {
+            row.entered = false;
+        } else {
+            const item = index === undefined ? undefined : state.indexedData.getItem(index);
+            changed.push({ ...token, index: index ?? token.index, isViewable: false, item: item ?? token.item });
+        }
     }
-    for (const token of entered) changed.push(token);
     for (const token of changed) publishViewabilityToken(ctx, configId, token);
-    onViewableItemsChanged?.({ changed, end, endBuffered, start, startBuffered, viewableItems });
+    for (let i = prefix; i < viewableItems.length; i++) {
+        const token = viewableItems[i];
+        if (rows[token.index - start].entered) {
+            changed.push(token);
+            publishViewabilityToken(ctx, configId, token);
+        } else current.byContainer[token.containerId] = token;
+    }
+    reportViewabilityChanges(current, changed, onViewableItemsChanged);
+}
+
+export function reportViewabilityChanges(
+    current: ViewabilityState,
+    changed: ViewToken[],
+    callback: ViewabilityConfigCallbackPair["onViewableItemsChanged"],
+) {
+    if (changed.length && callback) {
+        const { start, end, startBuffered, endBuffered, viewableItems } = current;
+        callback({ changed, end, endBuffered, start, startBuffered, viewableItems });
+    }
 }
 
 export function clearViewabilityAmount(ctx: StateContext, token: ViewAmountToken) {
@@ -341,9 +375,10 @@ export function viewabilityKey(id: number, configId: string) {
 }
 
 export function publishViewabilityToken(ctx: StateContext, configId: string, token: ViewToken) {
-    const key = viewabilityKey(token.containerId, configId);
-    ctx.mapViewabilityValues.set(key, token);
-    notify(ctx.mapViewabilityCallbacks, key, token);
+    const current = ctx.mapViewabilityConfigStates.get(configId);
+    if (current) current.byContainer[token.containerId] = token;
+    if (ctx.mapViewabilityCallbacks.size)
+        notify(ctx.mapViewabilityCallbacks, viewabilityKey(token.containerId, configId), token);
 }
 
 export function areViewabilityConfigsEqual(a: ViewabilityConfig | undefined, b: ViewabilityConfig | undefined) {
@@ -359,6 +394,7 @@ export function areViewabilityConfigsEqual(a: ViewabilityConfig | undefined, b: 
 
 export function resetViewabilityTimers(ctx: StateContext) {
     for (const [configId, value] of ctx.mapViewabilityConfigStates) {
+        if (!value.minimumViewTime) continue;
         value.minimumViewTime = undefined;
         ctx.state.scheduledWork.cancel(`viewability:${configId}`);
     }
@@ -367,6 +403,5 @@ export function resetViewabilityTimers(ctx: StateContext) {
 export function clearViewability(ctx: StateContext) {
     resetViewabilityTimers(ctx);
     ctx.mapViewabilityConfigStates.clear();
-    ctx.mapViewabilityValues.clear();
     ctx.mapViewabilityAmountValues.clear();
 }

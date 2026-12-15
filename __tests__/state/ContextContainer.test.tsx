@@ -466,7 +466,14 @@ describe("ContextContainer hooks", () => {
                     item: "old",
                     key: "old",
                 };
-                publishViewabilityToken(ctx, "", previous);
+                ctx.mapViewabilityConfigStates.set("", {
+                    byContainer: [previous],
+                    end: 1,
+                    endBuffered: 1,
+                    start: 1,
+                    startBuffered: 1,
+                    viewableItems: [previous],
+                });
                 ctx.mapViewabilityAmountValues.set(signals.containerId, {
                     ...previous,
                     percentOfScroller: 20,
@@ -606,7 +613,14 @@ describe("ContextContainer hooks", () => {
                 const ctx = useStateContext();
                 _capturedCtx = ctx;
                 // Set initial value before hook runs
-                ctx.mapViewabilityValues.set(`${signals.containerId}:`, mockToken);
+                ctx.mapViewabilityConfigStates.set("", {
+                    byContainer: [mockToken],
+                    end: 0,
+                    endBuffered: 0,
+                    start: 0,
+                    startBuffered: 0,
+                    viewableItems: [mockToken],
+                });
                 useViewability(callback);
                 return <Text>Test</Text>;
             };
