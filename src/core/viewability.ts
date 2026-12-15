@@ -2,6 +2,7 @@ import { getStartOffsetAdjustment } from "@/core/getStartOffsetAdjustment";
 import type { LooseScrollViewProps } from "@/platform/scrollview-types";
 import type { StateContext, ViewabilityState } from "@/state/state";
 import type {
+    LegendListDataSource,
     ViewAmountToken,
     ViewabilityConfig,
     ViewabilityConfigCallbackPair,
@@ -270,8 +271,7 @@ function publishViewability(
                     size,
                     sizeVisible,
                 };
-                amounts.set(containerId, amount);
-                notify(ctx.mapViewabilityAmountCallbacks, containerId, amount);
+                publishViewabilityAmount(ctx, amount);
             }
         }
         if (isViewable) {
@@ -343,7 +343,74 @@ function publishViewability(
     reportViewabilityChanges(current, changed, onViewableItemsChanged);
 }
 
-export function reportViewabilityChanges(
+export function updateViewabilityAfterMutation(
+    ctx: StateContext,
+    source: LegendListDataSource<unknown>,
+    sourceLength: number,
+    transformClampedIndex: (index: number) => number,
+    contentUpdates?: Map<string, number>,
+) {
+    const { state } = ctx;
+    const hasReset = () => state.pendingDataSourceChange?.batches === null;
+    const transformViewabilityIndex = (index: number) =>
+        index < 0 || !sourceLength ? -1 : transformClampedIndex(index);
+    function refresh<T extends ViewToken>(token: T) {
+        if (contentUpdates && !contentUpdates.has(token.key)) return token;
+        const index = state.indexByKey.get(token.key);
+        if (index === undefined) return;
+        const assigned = state.containerSlots[token.containerId]?.item;
+        const item = assigned?.itemIndex === index ? assigned.itemData : source.getItem(index);
+        return index === token.index && item === token.item ? token : { ...token, index, item };
+    }
+    for (const [configId, current] of ctx.mapViewabilityConfigStates) {
+        if (hasReset()) return;
+        for (const key of current.minimumViewTime?.since.keys() ?? []) {
+            if (!state.indexByKey.has(key)) current.minimumViewTime!.since.delete(key);
+        }
+        const removed: ViewToken[] = [];
+        const viewableItems: ViewToken[] = [];
+        for (const token of current.viewableItems) {
+            const next = refresh(token);
+            if (next) viewableItems.push(next);
+            else removed.push({ ...token, isViewable: false });
+        }
+
+        // A listener can edit another row. Publish from the latest snapshot, including nested edits.
+        current.viewableItems = viewableItems;
+        for (const token of removed) {
+            publishViewabilityToken(ctx, configId, token);
+            if (hasReset()) return;
+        }
+        for (let i = 0; i < current.viewableItems.length; i++) {
+            const token = current.viewableItems[i];
+            if (current.byContainer[token.containerId] !== token) {
+                publishViewabilityToken(ctx, configId, token);
+                if (hasReset()) return;
+            }
+        }
+        if (removed.length) {
+            const pair = state.viewabilityConfigCallbackPairs?.find((p) => p.viewabilityConfig.id === configId);
+            reportViewabilityChanges(current, removed, pair?.onViewableItemsChanged);
+        }
+        if (contentUpdates) continue;
+        current.start = transformViewabilityIndex(current.start);
+        current.end = transformViewabilityIndex(current.end);
+        current.startBuffered = transformViewabilityIndex(current.startBuffered);
+        current.endBuffered = transformViewabilityIndex(current.endBuffered);
+    }
+
+    for (const [containerId, token] of ctx.mapViewabilityAmountValues) {
+        if (hasReset()) return;
+        const next = refresh(token);
+        if (!next) clearViewabilityAmount(ctx, token);
+        else if (next !== token) {
+            if (contentUpdates) publishViewabilityAmount(ctx, next);
+            else ctx.mapViewabilityAmountValues.delete(containerId);
+        }
+    }
+}
+
+function reportViewabilityChanges(
     current: ViewabilityState,
     changed: ViewToken[],
     callback: ViewabilityConfigCallbackPair["onViewableItemsChanged"],
@@ -352,6 +419,11 @@ export function reportViewabilityChanges(
         const { start, end, startBuffered, endBuffered, viewableItems } = current;
         callback({ changed, end, endBuffered, start, startBuffered, viewableItems });
     }
+}
+
+function publishViewabilityAmount(ctx: StateContext, amount: ViewAmountToken) {
+    ctx.mapViewabilityAmountValues.set(amount.containerId, amount);
+    notify(ctx.mapViewabilityAmountCallbacks, amount.containerId, amount);
 }
 
 export function clearViewabilityAmount(ctx: StateContext, token: ViewAmountToken) {

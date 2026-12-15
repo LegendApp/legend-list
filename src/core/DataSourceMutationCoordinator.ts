@@ -1,10 +1,11 @@
 import { getContainerSlot, updateContainerItemMetadata } from "@/core/containerItemMetadata";
 import { transformMoveIndex } from "@/core/LayoutStore";
 import { getLayoutOffset } from "@/core/layoutAccessors";
-import { clearViewabilityAmount, publishViewabilityToken, reportViewabilityChanges } from "@/core/viewability";
+import { refreshContainerData } from "@/core/syncMountedContainer";
+import { updateViewabilityAfterMutation } from "@/core/viewability";
 import * as slotSignal from "@/state/slotSignals";
 import { notifyPosition$, peek$, type StateContext, set$ } from "@/state/state";
-import type { DataSourceMutationBatch, DataSourceOperation, LegendListDataSource, ViewToken } from "@/types.base";
+import type { DataSourceMutationBatch, DataSourceOperation, LegendListDataSource } from "@/types.base";
 
 function transformIndex(index: number, op: DataSourceOperation, dropDeleted: boolean) {
     if (op.type === "move") return transformMoveIndex(index, op.from, op.to, op.count);
@@ -61,12 +62,11 @@ export function getDataSourcePrepend(batches: readonly DataSourceMutationBatch[]
 
 function collectUpdates(
     ctx: StateContext,
-    operations: readonly DataSourceOperation[],
+    operations: readonly Extract<DataSourceOperation, { type: "update" }>[],
     updated: Map<string, number>,
     invalidated: Set<string>,
 ) {
     const { idCache, indexByKey } = ctx.state;
-    if (!operations.every((operation) => operation.type === "update")) return false;
     let missing = false;
     let count = 0;
     for (const operation of operations) {
@@ -95,79 +95,25 @@ function collectUpdates(
 }
 
 function snapshotAnchorPositions(ctx: StateContext) {
-    const state = ctx.state;
-    const anchorKeys = new Set(state.idsInView);
-    if (state.scrollingTo?.index !== undefined) {
-        const scrollTargetKey =
-            state.idCache[state.scrollingTo.index] ??
-            Array.from(state.indexByKey).find((entry) => entry[1] === state.scrollingTo?.index)?.[0];
-        if (scrollTargetKey !== undefined) {
-            anchorKeys.add(scrollTargetKey);
-        }
-    }
-
+    const { idCache, idsInView, indexByKey, scrollingTo } = ctx.state;
     const positions = new Map<string, number>();
-    for (const key of anchorKeys) {
-        const index = state.indexByKey.get(key);
+    const snapshot = (key: string, index: number | undefined) => {
         const offset = getLayoutOffset(ctx, index);
-        if (offset !== undefined) {
-            positions.set(key, offset);
-        }
+        if (offset !== undefined) positions.set(key, offset);
+    };
+    for (const key of idsInView) snapshot(key, indexByKey.get(key));
+    const target = scrollingTo?.index;
+    if (target !== undefined) {
+        const key = idCache[target];
+        if (key === undefined) {
+            for (const [id, index] of indexByKey) {
+                if (index !== target) continue;
+                snapshot(id, index);
+                break;
+            }
+        } else if (!positions.has(key)) snapshot(key, target);
     }
     return positions;
-}
-
-function updateViewabilityState(
-    ctx: StateContext,
-    source: LegendListDataSource<unknown>,
-    nextIndexByKey: Map<string, number>,
-    sourceLength: number,
-    transformClampedIndex: (index: number) => number,
-) {
-    const transformViewabilityIndex = (index: number) =>
-        index < 0 || !sourceLength ? -1 : transformClampedIndex(index);
-    for (const [configId, viewabilityState] of ctx.mapViewabilityConfigStates) {
-        for (const key of viewabilityState.minimumViewTime?.since.keys() ?? []) {
-            if (!nextIndexByKey.has(key)) viewabilityState.minimumViewTime!.since.delete(key);
-        }
-        const changed: ViewToken[] = [];
-        const viewableItems: ViewToken[] = [];
-        for (const token of viewabilityState.viewableItems) {
-            const index = nextIndexByKey.get(token.key);
-            if (index === undefined) {
-                const removedToken = { ...token, isViewable: false };
-                changed.push(removedToken);
-                publishViewabilityToken(ctx, configId, removedToken);
-            } else {
-                const item = source.getItem(index);
-                if (index === token.index && item === token.item) viewableItems.push(token);
-                else {
-                    const next = { ...token, index, item };
-                    viewableItems.push(next);
-                    publishViewabilityToken(ctx, configId, next);
-                }
-            }
-        }
-
-        viewabilityState.viewableItems = viewableItems;
-        if (changed.length) {
-            const pair = ctx.state.viewabilityConfigCallbackPairs?.find((p) => p.viewabilityConfig.id === configId);
-            reportViewabilityChanges(viewabilityState, changed, pair?.onViewableItemsChanged);
-        }
-        viewabilityState.start = transformViewabilityIndex(viewabilityState.start);
-        viewabilityState.end = transformViewabilityIndex(viewabilityState.end);
-        viewabilityState.startBuffered = transformViewabilityIndex(viewabilityState.startBuffered);
-        viewabilityState.endBuffered = transformViewabilityIndex(viewabilityState.endBuffered);
-    }
-
-    for (const [containerId, token] of ctx.mapViewabilityAmountValues) {
-        const index = nextIndexByKey.get(token.key);
-        if (index === undefined) {
-            clearViewabilityAmount(ctx, token);
-        } else if (index !== token.index || source.getItem(index) !== token.item) {
-            ctx.mapViewabilityAmountValues.delete(containerId);
-        }
-    }
 }
 
 export function applyDataSourceMutationBatches(
@@ -185,12 +131,15 @@ export function applyDataSourceMutationBatches(
     const updated = new Map<string, number>();
     const invalidatedKeys = new Set<string>();
     const removedKeys = new Set<string>();
-    const isUpdateOnly = collectUpdates(ctx, operations, updated, invalidatedKeys);
-    const nextIndexByKey = isUpdateOnly ? indexByKey : new Map<string, number>();
+    const updatesOnly = operations.every((op) => op.type === "update");
+    const contentUpdates = updatesOnly && operations.every((op) => op.layout === "preserve") ? updated : undefined;
+    const direct = updatesOnly && collectUpdates(ctx, operations, updated, invalidatedKeys);
+    if (direct && contentUpdates?.size === 0) return;
+    const nextIndexByKey = direct ? indexByKey : new Map<string, number>();
     let resetReason: string | undefined;
 
     // Transform each cached key through the batch, then validate every destination before touching live state.
-    if (!isUpdateOnly) {
+    if (!direct) {
         const visit = (key: string, index: number) => {
             let changed = false;
             for (const operation of operations) {
@@ -219,7 +168,7 @@ export function applyDataSourceMutationBatches(
             if (Number.isInteger(index) && idCache[index] === undefined) visit(key, index);
         }
     }
-    const entries = isUpdateOnly ? updated : nextIndexByKey;
+    const entries = direct ? updated : nextIndexByKey;
     try {
         for (const [key, index] of entries) {
             if (source.getKey(index) !== key) {
@@ -232,31 +181,32 @@ export function applyDataSourceMutationBatches(
     }
     if (resetReason) return resetReason;
 
-    // Stage the edit before publishing any row changes. Listeners may deliver another batch.
-    if (state.pendingDataSourceChange?.batches) {
-        for (const batch of batches) state.pendingDataSourceChange.batches.push(batch);
-    } else state.pendingDataSourceChange = { anchors: snapshotAnchorPositions(ctx), batches: batches.slice() };
-    const store = state.layoutStoreRuntime?.store;
-    const hasSpans = state.props.overrideItemLayout && state.props.numColumns > 1;
-    for (const operation of operations) {
-        let index: number;
-        if (operation.type === "splice") {
-            index = operation.index;
-            store?.splice(index, operation.deleteCount, operation.insertCount);
-        } else if (operation.type === "move") {
-            index = Math.min(operation.from, operation.to);
-            store?.move(operation.from, operation.to, operation.count);
-        } else if (operation.type === "update" && operation.layout === "invalidate") {
-            index = operation.index;
-            store?.invalidateRange(index, operation.count);
-        } else continue;
-        if (hasSpans) {
-            state.dataSourceSpanInvalidationIndex = Math.min(state.dataSourceSpanInvalidationIndex ?? index, index);
+    if (!contentUpdates) {
+        // Stage the edit before publishing any row changes. Listeners may deliver another batch.
+        if (state.pendingDataSourceChange?.batches) {
+            for (const batch of batches) state.pendingDataSourceChange.batches.push(batch);
+        } else state.pendingDataSourceChange = { anchors: snapshotAnchorPositions(ctx), batches: batches.slice() };
+        const store = state.layoutStoreRuntime?.store;
+        const hasSpans = state.props.overrideItemLayout && state.props.numColumns > 1;
+        for (const operation of operations) {
+            let index: number;
+            if (operation.type === "splice") {
+                index = operation.index;
+                store?.splice(index, operation.deleteCount, operation.insertCount);
+            } else if (operation.type === "move") {
+                index = Math.min(operation.from, operation.to);
+                store?.move(operation.from, operation.to, operation.count);
+            } else if (operation.type === "update" && operation.layout === "invalidate") {
+                index = operation.index;
+                store?.invalidateRange(index, operation.count);
+            } else continue;
+            if (hasSpans) {
+                state.dataSourceSpanInvalidationIndex = Math.min(state.dataSourceSpanInvalidationIndex ?? index, index);
+            }
         }
+        if (hasSpans) state.layoutStoreRuntime?.transformCachedRowSpans(operations);
     }
-    if (hasSpans) state.layoutStoreRuntime?.transformCachedRowSpans(operations);
-
-    if (!isUpdateOnly) {
+    if (!direct) {
         state.idCache.length = 0;
         state.indexByKey = nextIndexByKey;
         for (const [key, index] of nextIndexByKey) state.idCache[index] = key;
@@ -274,17 +224,17 @@ export function applyDataSourceMutationBatches(
         state.sizesKnown.delete(key);
     }
 
-    for (const key of (isUpdateOnly ? updated : state.containerItemKeys).keys()) {
+    for (const key of (updatesOnly ? updated : state.containerItemKeys).keys()) {
         const containerId = state.containerItemKeys.get(key);
         const index = nextIndexByKey.get(key);
         if (containerId !== undefined && index !== undefined) {
-            const changed = isUpdateOnly || updated.has(key);
+            const changed = updatesOnly || updated.has(key);
             if (!changed && index === indexByKey.get(key)) continue;
             const item = source.getItem(index);
-            if (invalidatedKeys.has(key)) {
+            if (changed) {
                 // Reject callbacks from the old content even before the next layout pass.
                 const slot = getContainerSlot(state, containerId);
-                slot.generation++;
+                if (invalidatedKeys.has(key)) slot.generation++;
                 slot.item = undefined;
             }
             updateContainerItemMetadata(state, containerId, index, item);
@@ -294,8 +244,7 @@ export function applyDataSourceMutationBatches(
             }
             set$(ctx, slotSignal.index(containerId), index);
             set$(ctx, slotSignal.data(containerId), item);
-            const versionKey = slotSignal.dataVersion(containerId);
-            set$(ctx, versionKey, (peek$(ctx, versionKey) ?? 0) + 1);
+            refreshContainerData(ctx, containerId);
             if (invalidatedKeys.has(key)) {
                 ctx.containerLayoutTriggers.get(containerId)?.();
             }
@@ -305,38 +254,39 @@ export function applyDataSourceMutationBatches(
     const finalLength = batches.at(-1)?.length ?? source.getLength();
     const transformClampedIndex = (index: number) =>
         finalLength > 0 ? Math.min(finalLength - 1, Math.max(0, transformDataSourceIndex(index, operations))) : 0;
-    updateViewabilityState(ctx, source, nextIndexByKey, finalLength, transformClampedIndex);
-    state.idsInView = state.idsInView.filter((key) => nextIndexByKey.has(key));
-    if (state.lastFirstVisibleItemCallback) {
-        const index = nextIndexByKey.get(state.lastFirstVisibleItemCallback.key);
-        state.lastFirstVisibleItemCallback =
-            index === undefined ? undefined : { ...state.lastFirstVisibleItemCallback, index };
-    }
+    if (!contentUpdates) state.scrollForNextCalculateItemsInView = undefined;
+    if (!updatesOnly) {
+        state.idsInView = state.idsInView.filter((key) => nextIndexByKey.has(key));
+        if (state.lastFirstVisibleItemCallback) {
+            const index = nextIndexByKey.get(state.lastFirstVisibleItemCallback.key);
+            state.lastFirstVisibleItemCallback =
+                index === undefined ? undefined : { ...state.lastFirstVisibleItemCallback, index };
+        }
 
-    const activeStickyIndex = peek$(ctx, "activeStickyIndex");
-    if (activeStickyIndex >= 0) {
-        set$(ctx, "activeStickyIndex", finalLength > 0 ? transformClampedIndex(activeStickyIndex) : -1);
-    }
-    // The destination is a viewport. Moving either endpoint can split the old range.
-    if (!isUpdateOnly) state.scrollTargetPinnedRange = undefined;
-    if (state.scrollingTo?.index !== undefined) {
-        state.scrollingTo.index = transformClampedIndex(state.scrollingTo.index);
-    }
-    if (state.initialScroll?.index !== undefined) {
-        state.initialScroll.index = transformClampedIndex(state.initialScroll.index);
-    }
-    const bootstrap = state.initialScroll?.bootstrap;
-    if (bootstrap?.visibleIndices) {
-        bootstrap.visibleIndices = bootstrap.visibleIndices.map(transformClampedIndex);
-    }
+        const activeStickyIndex = peek$(ctx, "activeStickyIndex");
+        if (activeStickyIndex >= 0) {
+            set$(ctx, "activeStickyIndex", finalLength > 0 ? transformClampedIndex(activeStickyIndex) : -1);
+        }
+        // The destination is a viewport. Moving either endpoint can split the old range.
+        state.scrollTargetPinnedRange = undefined;
+        const { scrollingTo, initialScroll } = state;
+        if (scrollingTo?.index !== undefined) scrollingTo.index = transformClampedIndex(scrollingTo.index);
+        if (initialScroll?.index !== undefined) initialScroll.index = transformClampedIndex(initialScroll.index);
+        const bootstrap = initialScroll?.bootstrap;
+        if (bootstrap?.visibleIndices) {
+            bootstrap.visibleIndices = bootstrap.visibleIndices.map(transformClampedIndex);
+        }
 
-    state.startBuffered = finalLength > 0 ? transformClampedIndex(state.startBuffered) : -1;
-    state.endBuffered = finalLength > 0 ? transformClampedIndex(state.endBuffered) : -1;
-    state.startNoBuffer =
-        state.startNoBuffer === null || finalLength === 0 ? null : transformClampedIndex(state.startNoBuffer);
-    state.endNoBuffer =
-        state.endNoBuffer === null || finalLength === 0 ? null : transformClampedIndex(state.endNoBuffer);
-    state.firstFullyOnScreenIndex =
-        state.firstFullyOnScreenIndex === undefined ? undefined : transformClampedIndex(state.firstFullyOnScreenIndex);
-    state.scrollForNextCalculateItemsInView = undefined;
+        state.startBuffered = finalLength > 0 ? transformClampedIndex(state.startBuffered) : -1;
+        state.endBuffered = finalLength > 0 ? transformClampedIndex(state.endBuffered) : -1;
+        state.startNoBuffer =
+            state.startNoBuffer === null || finalLength === 0 ? null : transformClampedIndex(state.startNoBuffer);
+        state.endNoBuffer =
+            state.endNoBuffer === null || finalLength === 0 ? null : transformClampedIndex(state.endNoBuffer);
+        state.firstFullyOnScreenIndex =
+            state.firstFullyOnScreenIndex === undefined
+                ? undefined
+                : transformClampedIndex(state.firstFullyOnScreenIndex);
+    }
+    updateViewabilityAfterMutation(ctx, source, finalLength, transformClampedIndex, contentUpdates);
 }

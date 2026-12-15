@@ -384,6 +384,34 @@ describe("getRenderedItem", () => {
     });
 
     describe("container assignment metadata", () => {
+        it("renders an assigned source placeholder but never the next occupant of a removed row", () => {
+            const getItem = mock(() => ({ id: "new", name: "Replacement" }));
+            mockState.props.dataSource = {
+                getItem,
+                getKey: () => "new",
+                getLength: () => 1,
+                getRevision: () => 1,
+                subscribe: () => () => {},
+            };
+            const slot = getContainerSlot(mockState, containerId);
+            slot.item = createContainerItemMetadata(mockState, 0, undefined);
+            const renderItem = mock(() => null);
+            mockState.props.renderItem = renderItem;
+
+            const placeholder = getRenderedItem(mockCtx, "item_0", containerId);
+            expect(placeholder?.item).toBeUndefined();
+            expect(renderItem).toHaveBeenCalledTimes(1);
+            expect(getItem).not.toHaveBeenCalled();
+
+            mockState.indexByKey.delete("item_0");
+            expect(getRenderedItem(mockCtx, "item_0", containerId)).toBeNull();
+            slot.item = undefined;
+            mockState.indexByKey.set("new", 0);
+            expect(getRenderedItem(mockCtx, "new", containerId)).toBeNull();
+            expect(renderItem).toHaveBeenCalledTimes(1);
+            expect(getItem).not.toHaveBeenCalled();
+        });
+
         it("renders the container's coherent previous assignment while a prepended data generation is pending", () => {
             const previousData = Array.from({ length: 4 }, (_, index) => ({
                 id: `existing-${index}`,

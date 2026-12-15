@@ -13,30 +13,23 @@ export function getRenderedItem(ctx: StateContext, key: string, containerId: num
         throw new TypeError("LegendList data is unavailable");
     }
 
+    const { indexByKey, props } = state;
+    const { getItemType, renderItem } = props;
     const metadata = state.containerSlots[containerId]?.item;
-
-    const useAssignedGeneration = metadata && metadata.dataChangeEpoch !== state.dataChangeEpoch;
-    const {
-        indexByKey,
-        props: { data: currentData, dataSource: currentDataSource, getItemType, renderItem },
-    } = state;
-    const data = useAssignedGeneration ? metadata.data : currentData;
+    // The source may have changed again before a queued row render runs.
+    const assigned =
+        metadata && (metadata.dataSource || metadata.dataChangeEpoch !== state.dataChangeEpoch) ? metadata : undefined;
+    const { data, dataSource } = assigned ?? props;
     const index = metadata?.itemIndex ?? indexByKey.get(key);
-
-    if (index === undefined) {
-        return null;
-    }
+    if (index === undefined || (dataSource && (!assigned || indexByKey.get(key) !== index))) return null;
 
     let renderedItem: React.ReactNode = null;
-
     const extraData = peek$(ctx, "extraData");
-
-    const dataSource = useAssignedGeneration ? metadata.dataSource : currentDataSource;
-    const item = useAssignedGeneration ? metadata.itemData : getDataItem(state, index);
+    const item = assigned ? assigned.itemData : getDataItem(state, index);
     const shouldRender = !!dataSource || !isNullOrUndefined(item);
     if (renderItem && shouldRender) {
-        const type = useAssignedGeneration
-            ? (metadata.itemType ?? "")
+        const type = assigned
+            ? (assigned.itemType ?? "")
             : item !== undefined && getItemType
               ? (getItemType(item, index) ?? "")
               : "";
