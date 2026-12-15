@@ -93,12 +93,13 @@ export class RowLayoutStore implements MutableLayoutStore {
                 const rowIndex = this.getRowIndex(index);
                 if (rowIndex !== previousRowIndex) {
                     offset = this.rowLayout.getOffset(rowIndex);
-                    if (maxOffset !== undefined && offset > maxOffset) break;
+                    if (maxOffset !== undefined && offset > maxOffset) return offset;
                     previousRowIndex = rowIndex;
                 }
                 callback(index, offset, this.getSize(index));
             }
         }
+        return Infinity;
     }
 
     getColumn(index: number) {

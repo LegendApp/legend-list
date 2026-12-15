@@ -26,7 +26,8 @@ describe("RowLayoutStore", () => {
     it("includes every cell on the last visible row before stopping", () => {
         const store = new RowLayoutStore({ estimatedSize: 100, length: 100_000, numColumns: 3 });
         const indices: number[] = [];
-        store.forEachLayout(4, store.length - 1, (index) => indices.push(index), 200);
+        const after = store.forEachLayout(4, store.length - 1, (index) => indices.push(index), 200);
+        expect(after).toBe(300);
         expect(indices).toEqual([4, 5, 6, 7, 8]);
     });
 

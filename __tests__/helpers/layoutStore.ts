@@ -49,12 +49,16 @@ class TestLayoutStore {
         startIndex: number,
         endIndex: number,
         callback: (index: number, offset: number, size: number) => void,
+        maxOffset = Infinity,
     ) {
         const start = Math.max(0, startIndex);
         const end = Math.min(this.length - 1, endIndex);
         for (let index = start; index <= end; index++) {
-            callback(index, this.getOffset(index), this.getSize(index));
+            const top = this.getOffset(index);
+            if (top > maxOffset) return top;
+            callback(index, top, this.getSize(index));
         }
+        return Infinity;
     }
 
     getColumn(index: number) {

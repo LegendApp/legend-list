@@ -33,7 +33,13 @@ describe("PrefixLayoutStore", () => {
             })),
         );
         const offsets: number[] = [];
-        store.forEachLayout(45, store.length - 1, (_, offset) => offsets.push(offset), store.getOffset(330));
+        const after = store.forEachLayout(
+            45,
+            store.length - 1,
+            (_, offset) => offsets.push(offset),
+            store.getOffset(330),
+        );
+        expect(after).toBe(store.getOffset(331));
         expect(offsets).toEqual(Array.from({ length: 286 }, (_, i) => store.getOffset(i + 45)));
     });
 

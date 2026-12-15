@@ -266,6 +266,9 @@ export function setLayoutStoreMeasuredSize(
             // Before every row is measured, the next scroll can be the first chance to sync positions.
             ctx.state.scrollForNextCalculateItemsInView = undefined;
             syncLayoutStoreState(ctx, notifyTotalSize);
+        } else if (previousSize !== size && ctx.state.scrollForNextCalculateItemsInView) {
+            // A cell can change visibility without changing the tallest cell in its row.
+            ctx.state.scrollForNextCalculateItemsInView.containsVisibleRange = undefined;
         }
         didSet = true;
     }
