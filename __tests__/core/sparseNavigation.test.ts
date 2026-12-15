@@ -1,10 +1,11 @@
 import { afterEach, expect, it, mock, spyOn } from "bun:test";
 import { calculateItemsInView } from "../../src/core/calculateItemsInView";
 import { interruptUserScroll } from "../../src/core/cancelScroll";
+import { reissueClampedNativeEndScroll } from "../../src/core/checkFinishedScroll";
 import { checkResetContainers } from "../../src/core/checkResetContainers";
 import { getScrollRangeEnd } from "../../src/core/clampScrollOffset";
 import { applyDataSourceMutationBatches } from "../../src/core/DataSourceMutationCoordinator";
-import { doMaintainScrollAtEnd, reissueClampedNativeEndScroll } from "../../src/core/doMaintainScrollAtEnd";
+import { doMaintainScrollAtEnd } from "../../src/core/doMaintainScrollAtEnd";
 import * as platformScroll from "../../src/core/doScrollTo";
 import * as nativeScroll from "../../src/core/doScrollTo.native";
 import { finishScrollTo } from "../../src/core/finishScrollTo";

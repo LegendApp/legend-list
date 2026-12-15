@@ -3,9 +3,12 @@ import { syncLayoutStoreStructure } from "../../src/core/layoutStoreLifecycle";
 import "../setup";
 
 import { calculateItemsInView } from "../../src/core/calculateItemsInView";
-import { checkFinishedScroll, getCurrentTargetOffset } from "../../src/core/checkFinishedScroll";
+import {
+    checkFinishedScroll,
+    getCurrentTargetOffset,
+    reissueClampedNativeEndScroll,
+} from "../../src/core/checkFinishedScroll";
 import { getScrollRangeEnd } from "../../src/core/clampScrollOffset";
-import { reissueClampedNativeEndScroll } from "../../src/core/doMaintainScrollAtEnd";
 import * as platformScroll from "../../src/core/doScrollTo";
 import { doScrollTo as doNativeScrollTo } from "../../src/core/doScrollTo.native";
 import { handleLayout } from "../../src/core/handleLayout";

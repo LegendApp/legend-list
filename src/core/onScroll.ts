@@ -187,6 +187,7 @@ export function onScroll(ctx: StateContext, event: NativeSyntheticEvent<NativeSc
         // A custom scroller can return that same raw value during cancellation.
         target.rejectedNativeOffset = nativeOffset;
     } else {
+        if (target?.endRetry) target.endRetry = undefined;
         state.lastNativeScroll = newScroll;
         state.lastNativeScrollTime = Date.now();
         if (state.scheduledWork.has("appScrollRearm")) armAppScrollRearm(ctx);
