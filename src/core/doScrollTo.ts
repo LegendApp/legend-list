@@ -6,7 +6,7 @@ import { finishScrollTo } from "@/core/finishScrollTo";
 import { getDataLength } from "@/core/IndexedData";
 import { isWebScrollAwayFromEnd } from "@/core/updateScroll";
 import type { StateContext } from "@/state/state";
-import type { LegendListScrollerRef } from "@/types.internal";
+import type { InternalScrollTarget, LegendListScrollerRef } from "@/types.internal";
 import { clampScrollIndex } from "@/utils/clampScrollIndex";
 import { getItemSizeAtIndex } from "@/utils/getItemSize";
 import { peekLogicalHorizontalOffset } from "@/utils/rtl";
@@ -18,117 +18,96 @@ const SMOOTH_SCROLL_DURATION_MS = 320;
 const SCROLL_LANDING_MAX_RETRIES = 3;
 // Remaining distances at or below this land with an instant scroll instead of another animation.
 const SCROLL_LANDING_SNAP_DISTANCE = 50;
-type ActiveScrollTarget = NonNullable<StateContext["state"]["scrollingTo"]>;
-
-// Adjustments deferred during an animated scroll keep rows rendered that much earlier until it
-// finishes, and the finish recomputes an index target from its row, so compare in native offsets.
-function getPendingIndexAdjust(ctx: StateContext, scrollingTo: ActiveScrollTarget) {
-    return scrollingTo.index === undefined ? 0 : ctx.state.scrollAdjustHandler.getUnsupersededPendingAdjust();
-}
 
 export const getScrollStart: typeof import("./doScrollTo.native").getScrollStart = () => undefined;
 export const prepareScroll: typeof import("./doScrollTo.native").prepareScroll = (_ctx, _target, dispatch) =>
     dispatch(false);
 
 export function doScrollTo(ctx: StateContext, params: DoScrollToParams) {
-    const state = ctx.state;
-    const { animated, horizontal, offset } = params;
-    state.scheduledWork.cancel("platformScrollCompletion");
-
+    const { state } = ctx;
+    const { scrollingTo: target, scheduledWork } = state;
+    const { offset, horizontal = false } = params;
+    const animated = !!params.animated;
+    scheduledWork.cancel("platformScrollCompletion");
     const scroller = state.refScroller.current;
-    const node = scroller?.getScrollableNode();
-    if (!scroller || !node) {
-        return;
-    }
+    if (!scroller?.getScrollableNode()) return;
 
-    const isAnimated = !!animated;
-    const isHorizontal = !!horizontal;
-    scroller.scrollTo({ animated: isAnimated, ...getNativeScrollPoint(ctx, offset, isHorizontal) });
+    scroller.scrollTo({ animated, ...getNativeScrollPoint(ctx, offset, horizontal) });
+    if (state.scrollingTo !== target) return;
+    if (!animated) state.scroll = offset;
+    if (!target) return;
 
     const readOffset = () => {
         const observed = scroller.getCurrentScrollOffset?.() ?? Number.NaN;
-        return isHorizontal ? peekLogicalHorizontalOffset(state, observed, scroller.getMaxScrollOffset?.()) : observed;
+        return horizontal ? peekLogicalHorizontalOffset(state, observed, scroller.getMaxScrollOffset?.()) : observed;
     };
+    // An already aligned animation emits no events. Verify it like an instant write.
+    const issued = animated ? Math.max(0, Math.min(offset, scroller.getMaxScrollOffset?.() ?? offset)) : offset;
+    const afterWrite = readOffset();
+    const smooth = animated && !(Math.abs(afterWrite - issued) <= EDGE_POSITION_EPSILON);
 
-    if (isAnimated) {
-        // The DOM clamps the request to its current content size. An already
-        // aligned request emits no scroll/scrollend events.
-        const targetOffset = Math.max(0, Math.min(offset, scroller.getMaxScrollOffset?.() ?? offset));
-        if (!(Math.abs(readOffset() - targetOffset) <= EDGE_POSITION_EPSILON)) {
-            listenForScrollEnd(ctx, scroller, readOffset, targetOffset);
-            return;
-        }
-    } else {
-        state.scroll = offset;
-    }
-
-    const offsetAfterInstantScroll = isAnimated ? undefined : readOffset();
-    // Verify the landing after queued layout measurements.
-    const targetToken = state.scrollingTo;
-    state.scheduledWork.frame(() => {
-        if (targetToken === state.scrollingTo) {
-            const currentOffset = readOffset();
+    const verify = (scrollEnd = false) => {
+        if (state.scrollingTo !== target) return;
+        const current = readOffset();
+        if (!smooth) {
             const comparable = Math.min(
                 state.scroll,
-                state.lastNativeScroll ?? currentOffset,
+                state.lastNativeScroll ?? current,
                 scroller.getMaxScrollOffset?.() ?? state.scroll,
             );
-            if (isWebScrollAwayFromEnd(ctx, currentOffset, comparable, state.lastNativeScroll)) {
+            if (isWebScrollAwayFromEnd(ctx, current, comparable, state.lastNativeScroll)) {
                 ctx.interruptUserScroll!();
                 return;
             }
-            const targetOffset = targetToken ? getCurrentTargetOffset(ctx, targetToken) : offset;
-            const landingOffset = Math.max(
-                0,
-                Math.min(
-                    targetOffset - (targetToken ? getPendingIndexAdjust(ctx, targetToken) : 0),
-                    scroller.getMaxScrollOffset?.() ?? Number.POSITIVE_INFINITY,
-                ),
-            );
-            if (targetToken?.isInitialScroll && Math.abs(currentOffset - targetOffset) > EDGE_POSITION_EPSILON) {
-                checkFinishedScrollFallback(ctx);
-            } else if (
-                targetToken &&
-                !targetToken.isInitialScroll &&
-                Math.abs(currentOffset - landingOffset) > EDGE_POSITION_EPSILON
-            ) {
-                // Mandatory snapping can reject even an instant correction. Cancel an unchanged,
-                // unreachable target rather than retrying forever or claiming it landed.
-                if (
-                    offsetAfterInstantScroll !== undefined &&
-                    Math.abs(offsetAfterInstantScroll - landingOffset) > EDGE_POSITION_EPSILON &&
-                    targetToken.landingRetryFrom !== undefined &&
-                    Math.abs(currentOffset - targetToken.landingRetryFrom) <= EDGE_POSITION_EPSILON &&
-                    Math.abs(landingOffset - (targetToken.targetOffset ?? offset)) <= EDGE_POSITION_EPSILON
-                ) {
-                    if (state.scrollRequest?.waiting) {
-                        finishScrollTo(ctx);
-                    } else {
-                        cancelScroll(ctx, false);
-                    }
-                } else {
-                    retryLanding(ctx, targetToken, currentOffset, landingOffset);
-                }
-            } else {
-                if (state.pendingStartEdgeSeek && Number.isFinite(currentOffset)) {
-                    state.pendingStartEdgeSeek.observedOffset = currentOffset;
-                }
-                finishScrollTo(ctx);
-            }
         }
-    }, "platformScrollCompletion");
+        const resolved = getCurrentTargetOffset(ctx, target);
+        if (target.isInitialScroll) {
+            if (!smooth && Math.abs(current - resolved) > EDGE_POSITION_EPSILON)
+                return checkFinishedScrollFallback(ctx);
+        } else {
+            // Indexed geometry already includes adjustments deferred until the animation ends.
+            const adjust = target.index === undefined ? 0 : state.scrollAdjustHandler.getUnsupersededPendingAdjust();
+            const landing = Math.max(0, Math.min(resolved - adjust, scroller.getMaxScrollOffset?.() ?? Infinity));
+            const distance = Math.abs(current - landing);
+            // An early scrollend can arrive before either the issued or the measured target.
+            if (scrollEnd && distance > EDGE_POSITION_EPSILON && Math.abs(current - issued) > EDGE_POSITION_EPSILON)
+                return;
+            // An instant write without an offset reader is the only confirmation available.
+            const landed = smooth
+                ? distance <= EDGE_POSITION_EPSILON && Math.abs(issued - landing) <= EDGE_POSITION_EPSILON
+                : !(distance > EDGE_POSITION_EPSILON);
+            if (!landed) return retryLanding(ctx, target, current, landing, animated ? undefined : afterWrite);
+        }
+        if (state.pendingStartEdgeSeek && Number.isFinite(current)) state.pendingStartEdgeSeek.observedOffset = current;
+        finishScrollTo(ctx);
+    };
+
+    if (smooth) listenForScrollEnd(ctx, scroller, verify);
+    else scheduledWork.frame(verify, "platformScrollCompletion");
 }
 
 function retryLanding(
     ctx: StateContext,
-    scrollingTo: ActiveScrollTarget,
+    scrollingTo: InternalScrollTarget,
     currentOffset: number,
     landingOffset: number,
+    afterInstantWrite: number | undefined,
 ) {
     const retries = (scrollingTo.landingRetries ?? 0) + 1;
     const madeProgress =
         scrollingTo.landingRetryFrom === undefined ||
         Math.abs(currentOffset - scrollingTo.landingRetryFrom) > EDGE_POSITION_EPSILON;
+    // Mandatory snapping can reject even an instant correction to an unchanged offset.
+    if (
+        afterInstantWrite !== undefined &&
+        !madeProgress &&
+        Math.abs(afterInstantWrite - landingOffset) > EDGE_POSITION_EPSILON &&
+        Math.abs(landingOffset - (scrollingTo.targetOffset ?? scrollingTo.offset)) <= EDGE_POSITION_EPSILON
+    ) {
+        if (ctx.state.scrollRequest?.waiting) finishScrollTo(ctx);
+        else cancelScroll(ctx, false);
+        return;
+    }
     // Bound animated retries; instant corrections still verify the current target next frame.
     const isLastRetry = retries >= SCROLL_LANDING_MAX_RETRIES || !madeProgress;
     const index =
@@ -154,90 +133,24 @@ function retryLanding(
     });
 }
 
-function listenForScrollEnd(
-    ctx: StateContext,
-    scroller: LegendListScrollerRef,
-    readOffset: () => number,
-    targetOffset: number,
-): void {
-    const target = scroller.getScrollEventTarget?.();
-    // Bind completion to the current scroll target so stale listeners cannot finish a newer scrollTo.
-    const { scheduledWork, scrollingTo: targetToken } = ctx.state;
-    // Scrolls without a target (noScrollingTo) have nothing to land or resolve.
-    if (!target || !targetToken) {
-        finishScrollTo(ctx);
-        return;
-    }
-    const supportsScrollEnd = "onscrollend" in target;
-    let idleTimeout: ReturnType<typeof setTimeout> | undefined;
-    let settled = false;
-    // Fallback in case scrollend fires late or never fires in this browser.
-    const maxTimeout = setTimeout(() => finish("max"), SCROLL_END_MAX_MS);
-
-    const cancel = () => {
-        if (settled) return;
-        settled = true;
-        target.removeEventListener("scroll", onScroll);
-
-        if (supportsScrollEnd) {
-            target.removeEventListener("scrollend", onScrollEnd);
-        }
-
-        if (idleTimeout !== undefined) {
-            clearTimeout(idleTimeout);
-        }
-        clearTimeout(maxTimeout);
-    };
-
-    const finish = (reason: "scrollend" | "idle" | "max") => {
-        if (settled) return;
-        if (targetToken !== ctx.state.scrollingTo) {
-            scheduledWork.cancel("platformScrollCompletion");
-            return;
-        }
-        const currentOffset = readOffset();
-        // Measurements can move the target during scrolling, so compare against where it is now.
-        const landingOffset = Math.max(
-            0,
-            Math.min(
-                getCurrentTargetOffset(ctx, targetToken) - getPendingIndexAdjust(ctx, targetToken),
-                scroller.getMaxScrollOffset?.() ?? Number.POSITIVE_INFINITY,
-            ),
-        );
-        const isNearTarget = Math.abs(currentOffset - landingOffset) <= EDGE_POSITION_EPSILON;
-        // Initial scrolls keep their own completion path; scrollTo does not dispatch them on web.
-        if (
-            (isNearTarget && Math.abs(targetOffset - landingOffset) <= EDGE_POSITION_EPSILON) ||
-            targetToken.isInitialScroll
-        ) {
-            finishScrollTo(ctx);
-            return;
-        }
-        // Some browsers emit scrollend before smooth scrolling actually settles.
-        // Ignore early scrollend and rely on subsequent scroll/idle events.
-        if (reason === "scrollend" && !isNearTarget && Math.abs(currentOffset - targetOffset) > EDGE_POSITION_EPSILON) {
-            return;
-        }
-
-        // Settled or stalled short of the target: reissue toward the recomputed offset.
-        retryLanding(ctx, targetToken, currentOffset, landingOffset);
-    };
-
+function listenForScrollEnd(ctx: StateContext, scroller: LegendListScrollerRef, verify: (scrollEnd?: boolean) => void) {
+    const node = scroller.getScrollEventTarget?.();
+    if (!node) return finishScrollTo(ctx);
+    const supportsScrollEnd = "onscrollend" in node;
+    const maxTimeout = setTimeout(verify, SCROLL_END_MAX_MS);
+    let idleTimeout = supportsScrollEnd ? undefined : setTimeout(verify, SMOOTH_SCROLL_DURATION_MS);
     const onScroll = () => {
-        if (idleTimeout !== undefined) {
-            clearTimeout(idleTimeout);
-        }
-        idleTimeout = setTimeout(() => finish("idle"), SCROLL_END_IDLE_MS);
+        clearTimeout(idleTimeout);
+        idleTimeout = setTimeout(verify, SCROLL_END_IDLE_MS);
     };
+    const onScrollEnd = () => verify(true);
+    node.addEventListener("scroll", onScroll);
+    if (supportsScrollEnd) node.addEventListener("scrollend", onScrollEnd);
 
-    const onScrollEnd = () => finish("scrollend");
-
-    target.addEventListener("scroll", onScroll);
-
-    if (supportsScrollEnd) {
-        target.addEventListener("scrollend", onScrollEnd);
-    } else {
-        idleTimeout = setTimeout(() => finish("idle"), SMOOTH_SCROLL_DURATION_MS);
-    }
-    scheduledWork.register("platformScrollCompletion", cancel);
+    ctx.state.scheduledWork.register("platformScrollCompletion", () => {
+        node.removeEventListener("scroll", onScroll);
+        if (supportsScrollEnd) node.removeEventListener("scrollend", onScrollEnd);
+        clearTimeout(idleTimeout);
+        clearTimeout(maxTimeout);
+    });
 }

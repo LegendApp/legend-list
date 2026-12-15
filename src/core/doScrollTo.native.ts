@@ -138,7 +138,7 @@ export function doScrollTo(ctx: StateContext, params: DoScrollToParams) {
     const state = ctx.state;
     const { animated, horizontal = state.props.horizontal, isInitialScroll, offset } = params;
     const isAnimated = !!animated;
-    const { refScroller } = state;
+    const { refScroller, scrollingTo: target } = state;
     const scroller = refScroller.current;
 
     if (!scroller) {
@@ -146,7 +146,7 @@ export function doScrollTo(ctx: StateContext, params: DoScrollToParams) {
     }
 
     const point = getNativeScrollPoint(ctx, offset, horizontal);
-    const source = !params.isAdjustment && !isAnimated ? state.scrollingTo?.sourceViewport : undefined;
+    const source = !params.isAdjustment && !isAnimated ? target?.sourceViewport : undefined;
     if (!params.isAdjustment) {
         // Explicit requests own their momentum; MVCP re-assertions keep the gesture's ownership.
         state.userScrollContentSize = undefined;
@@ -157,7 +157,6 @@ export function doScrollTo(ctx: StateContext, params: DoScrollToParams) {
     }
 
     if (isAnimated && !params.isAdjustment) {
-        const target = state.scrollingTo;
         const motion = target?.androidMotion;
         if (target && motion) {
             let frame = 0;
@@ -213,8 +212,10 @@ export function doScrollTo(ctx: StateContext, params: DoScrollToParams) {
             return;
         }
         const start = getScrollStart(ctx, offset);
-        if (start !== undefined && start !== state.scroll)
+        if (start !== undefined && start !== state.scroll) {
             scroller.scrollTo({ animated: false, ...getNativeScrollPoint(ctx, start, horizontal) });
+            if (state.scrollingTo !== target) return;
+        }
     }
     const sticky = source?.awaitingCommit ? (state.stickyScrollRange?.currentIndex ?? -1) : undefined;
     if (
@@ -238,7 +239,6 @@ export function doScrollTo(ctx: StateContext, params: DoScrollToParams) {
                     }
                     // Geometry can change while the native read is in flight. Reuse the
                     // same promise and source while preparing the new landing.
-                    const target = state.scrollingTo;
                     if (target?.isScrollToEnd && getCurrentTargetOffset(ctx, target) !== offset) {
                         ctx.scrollToEnd!({ animated: false, viewOffset: target.viewOffset });
                         return;
@@ -250,7 +250,7 @@ export function doScrollTo(ctx: StateContext, params: DoScrollToParams) {
                     }
                     source.awaitingCommit = false;
                     scroller.scrollTo({ animated: false, ...point });
-                    checkFinishedScrollFallback(ctx);
+                    if (state.scrollingTo === target) checkFinishedScrollFallback(ctx);
                     if (state.scrollingTo?.sourceViewport === source && current !== source.stickyIndex) {
                         set$(ctx, "activeStickyIndex", current);
                         notifyStickyHeaderChange(state, current);
@@ -270,6 +270,7 @@ export function doScrollTo(ctx: StateContext, params: DoScrollToParams) {
     }
     if (source) source.awaitingCommit = false;
     scroller.scrollTo({ animated: isAnimated, ...point });
+    if (state.scrollingTo !== target) return;
     if (isInitialScroll && state.initialScroll) {
         state.initialScroll.completion ??= {};
         state.initialScroll.completion.nativeDispatch ??= "sent";

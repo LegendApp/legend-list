@@ -812,6 +812,62 @@ describe("checkFinishedScrollFallback", () => {
         ]);
     });
 
+    it("keeps a replacement's position when native dispatch starts another scroll synchronously", () => {
+        Platform.OS = "ios";
+        const ctx = createMockContext(
+            { totalSize: 2000 },
+            {
+                didContainersLayout: true,
+                scrollingTo: { offset: 200 },
+                scrollLength: 400,
+            },
+        );
+        ctx.state.refScroller.current = {
+            scrollTo: ({ y }: { y: number }) => {
+                if (y === 200) {
+                    ctx.state.scrollingTo = { offset: 600 };
+                    doScrollTo(ctx, { offset: 600 });
+                }
+            },
+        } as any;
+
+        doScrollTo(ctx, { offset: 200 });
+        expect(ctx.state.scroll).toBe(600);
+        ctx.state.scheduledWork.dispose();
+    });
+
+    it("stops a silent Android retry when the nudge synchronously interrupts the request", () => {
+        Platform.OS = "android";
+        const writes: number[] = [];
+        const ctx = createMockContext(
+            {},
+            {
+                didContainersLayout: true,
+                hasScrolled: false,
+                initialScroll: {
+                    completion: { nativeDispatch: "sent", pendingOffset: 220 },
+                    kind: "offset",
+                    offset: 220,
+                },
+                scroll: 220,
+                scrollingTo: { isInitialScroll: true, offset: 220 },
+                scrollPending: 220,
+            },
+        );
+        ctx.state.refScroller.current = {
+            scrollTo: ({ y }: { y: number }) => {
+                writes.push(y);
+                interruptUserScroll(ctx);
+            },
+        } as any;
+
+        checkFinishedScrollFallback(ctx);
+        flushTimers(1);
+        expect(writes).toEqual([219]);
+        expect(ctx.state.scrollingTo).toBeUndefined();
+        expect(ctx.state.scheduledWork.has("checkFinishedScrollFallback")).toBe(false);
+    });
+
     it("jiggles silent Android initial dispatches before finishing", () => {
         Platform.OS = "android";
         const scrollToCalls: Array<{ animated: boolean; x: number; y: number }> = [];

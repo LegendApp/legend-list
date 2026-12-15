@@ -457,3 +457,55 @@ it.each([
         }
     },
 );
+
+it.each(["moving", "queued", "drag", "silent"] as const)(
+    "protects a pending jump from an Android animator (%s)",
+    async (kind) => {
+        const { list, tick } = await mountMotion({ data: Array.from({ length: 100 }, (_, i) => String(i)) });
+        try {
+            list.mount();
+            list.layout(300);
+            list.extent(10000);
+            for (let i = 0; i < 4; i++) await tick();
+            list.emitScroll(0);
+            const ref = list.ref.current!;
+            let settled = 0;
+            const go = (offset: number, animated: boolean) =>
+                act(() => {
+                    void ref.scrollToOffset({ animated, offset }).then(() => {
+                        settled++;
+                    });
+                });
+            go(600, true);
+            if (kind !== "queued") list.emitScroll(0, "onMomentumScrollBegin");
+            go(4350, false);
+            await tick();
+            if (kind === "queued") {
+                await tick();
+                await tick();
+                list.emitScroll(0, "onMomentumScrollBegin");
+            }
+            // RN's native animator keeps writing after an instant scrollTo.
+            for (const y of [100, 300, 500]) {
+                list.emitScroll(y);
+                await tick();
+            }
+            expect(list.scrollWrites).toEqual([600]);
+            expect(settled).toBe(1);
+            if (kind === "drag") list.emitScroll(500, "onScrollBeginDrag");
+            if (kind !== "silent") list.emitScroll(600, "onMomentumScrollEnd");
+            if (kind === "moving") {
+                await tick();
+                expect(list.scrollWrites).toEqual([600, 4350]);
+            }
+            for (let i = 0; i < 60 && settled < 2; i++) {
+                await tick();
+                if (list.offset() === 4350) list.emitScroll(4350);
+            }
+            expect(settled).toBe(2);
+            expect(list.scrollWrites).toEqual(kind === "drag" ? [600] : [600, 4350]);
+        } finally {
+            list.unmount();
+        }
+    },
+);
