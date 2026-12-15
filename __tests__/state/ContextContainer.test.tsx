@@ -4,6 +4,7 @@ import "../setup";
 import { memo, type ReactNode, useEffect, useMemo } from "react";
 import { Text } from "react-native";
 
+import { clearViewabilityAmount, hasViewabilityConsumers, publishViewabilityToken } from "../../src/core/viewability";
 import {
     ContextContainer,
     type ContextContainerType,
@@ -386,6 +387,104 @@ describe("ContextContainer hooks", () => {
             expect(consoleWarnSpy).not.toHaveBeenCalled();
         });
 
+        it("keeps both row subscriptions live until each child unmounts", async () => {
+            const signals = createContainerSignals();
+            let ctx!: ReturnType<typeof useStateContext>;
+            const events: string[] = [];
+            function Observer({ name }: { name: string }) {
+                ctx = useStateContext();
+                useViewability(() => events.push(name));
+                useViewabilityAmount(() => events.push(`${name}-amount`));
+                return null;
+            }
+            const row = (second: boolean) =>
+                withContainer(
+                    <>
+                        <Observer name="first" />
+                        {second && <Observer name="second" />}
+                    </>,
+                    signals,
+                );
+            const screen = render(row(true));
+            await flushAsync();
+            const token = { containerId: 0, index: 0, isViewable: true, item: signals.value, key: signals.itemKey };
+            const publish = () => {
+                publishViewabilityToken(ctx, "", token);
+                clearViewabilityAmount(ctx, {
+                    ...token,
+                    percentOfScroller: 20,
+                    percentVisible: 100,
+                    scrollSize: 200,
+                    size: 40,
+                    sizeVisible: 40,
+                });
+            };
+            publish();
+            screen.rerender(row(false));
+            await flushAsync();
+            publish();
+            screen.unmount();
+            publish();
+            expect(events).toEqual(["first", "second", "first-amount", "second-amount", "first", "first-amount"]);
+            expect(hasViewabilityConsumers(ctx)).toBe(false);
+        });
+
+        it("keeps numeric config ids distinct across containers", async () => {
+            let ctx!: ReturnType<typeof useStateContext>;
+            const events: string[] = [];
+            function Row({ id }: { id: string }) {
+                ctx = useStateContext();
+                useViewability((token) => events.push(`${id}-${token.key}`), id);
+                return null;
+            }
+            const screen = render(
+                <StateProvider>
+                    <SignalBackedContainerProvider signals={createContainerSignals({ containerId: 1, itemKey: "a" })}>
+                        <Row id="23" />
+                    </SignalBackedContainerProvider>
+                    <SignalBackedContainerProvider signals={createContainerSignals({ containerId: 12, itemKey: "b" })}>
+                        <Row id="3" />
+                    </SignalBackedContainerProvider>
+                </StateProvider>,
+            );
+            await flushAsync();
+            publishViewabilityToken(ctx, "23", { containerId: 1, index: 0, isViewable: true, item: "a", key: "a" });
+            publishViewabilityToken(ctx, "3", { containerId: 12, index: 1, isViewable: true, item: "b", key: "b" });
+            screen.unmount();
+            expect(events).toEqual(["23-a", "3-b"]);
+        });
+
+        it("never replays a previous occupant's item or amount on mount", async () => {
+            const signals = createContainerSignals();
+            const onVisible = mock(() => {});
+            function Observer() {
+                const ctx = useStateContext();
+                const previous = {
+                    containerId: signals.containerId,
+                    index: 1,
+                    isViewable: true,
+                    item: "old",
+                    key: "old",
+                };
+                publishViewabilityToken(ctx, "", previous);
+                ctx.mapViewabilityAmountValues.set(signals.containerId, {
+                    ...previous,
+                    percentOfScroller: 20,
+                    percentVisible: 100,
+                    scrollSize: 200,
+                    size: 40,
+                    sizeVisible: 40,
+                });
+                useViewability(onVisible);
+                useViewabilityAmount(onVisible);
+                return null;
+            }
+            const screen = render(withContainer(<Observer />, signals));
+            await flushAsync();
+            screen.unmount();
+            expect(onVisible).not.toHaveBeenCalled();
+        });
+
         it("should request a calculation when the first viewability consumer mounts", async () => {
             const contextValue = createContainerSignals();
             let calculations = 0;
@@ -433,9 +532,9 @@ describe("ContextContainer hooks", () => {
             await flushAsync();
 
             // Verify callback was registered
-            const key = `${signals.containerId}`;
+            const key = `${signals.containerId}:`;
             expect(capturedCtx.mapViewabilityCallbacks.has(key)).toBe(true);
-            expect(capturedCtx.mapViewabilityCallbacks.get(key)).toBeFunction();
+            expect(capturedCtx.mapViewabilityCallbacks.get(key)?.size).toBe(1);
 
             unmount();
         });
@@ -478,7 +577,7 @@ describe("ContextContainer hooks", () => {
 
             await flushAsync();
 
-            const key = signals.containerId + configId;
+            const key = `${signals.containerId}:${configId}`;
             expect(capturedCtx.mapViewabilityCallbacks.has(key)).toBe(true);
 
             unmount();
@@ -487,6 +586,7 @@ describe("ContextContainer hooks", () => {
         it("should call callback with initial value if available", async () => {
             const signals = createContainerSignals();
             const mockToken: ViewToken = {
+                containerId: signals.containerId,
                 index: 0,
                 isViewable: true,
                 item: { id: 0, text: "Item 0" },
@@ -506,7 +606,7 @@ describe("ContextContainer hooks", () => {
                 const ctx = useStateContext();
                 _capturedCtx = ctx;
                 // Set initial value before hook runs
-                ctx.mapViewabilityValues.set(`${signals.containerId}`, mockToken);
+                ctx.mapViewabilityValues.set(`${signals.containerId}:`, mockToken);
                 useViewability(callback);
                 return <Text>Test</Text>;
             };
@@ -545,7 +645,7 @@ describe("ContextContainer hooks", () => {
 
             // Verify callback was registered
             expect(capturedCtx.mapViewabilityAmountCallbacks.has(signals.containerId)).toBe(true);
-            expect(capturedCtx.mapViewabilityAmountCallbacks.get(signals.containerId)).toBeFunction();
+            expect(capturedCtx.mapViewabilityAmountCallbacks.get(signals.containerId)?.size).toBe(1);
 
             unmount();
         });

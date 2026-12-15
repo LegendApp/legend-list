@@ -70,13 +70,15 @@ for (const kind of ["item", "amount"])
             expect(replacement).not.toHaveBeenCalled();
             const token =
                 kind === "item"
-                    ? ctx.mapViewabilityValues.get(String(firstId))
+                    ? ctx.mapViewabilityValues.get(`${firstId}:`)
                     : ctx.mapViewabilityAmountValues.get(firstId);
             const notify =
                 kind === "item"
-                    ? ctx.mapViewabilityCallbacks.get(String(firstId))
+                    ? ctx.mapViewabilityCallbacks.get(`${firstId}:`)
                     : ctx.mapViewabilityAmountCallbacks.get(firstId);
-            await act(async () => notify(token));
+            await act(async () => {
+                for (const cb of notify) cb(token);
+            });
             expect(replacement).toHaveBeenCalledWith(token);
             expect(previous).toHaveBeenCalledTimes(1);
         } finally {

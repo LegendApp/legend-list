@@ -57,6 +57,7 @@ import { armUserScrollSettle, settleUserScroll } from "@/core/userMomentum";
 import { useWrapIfItem } from "@/core/useWrapIfItem";
 import {
     areViewabilityConfigsEqual,
+    clearViewability,
     hasViewabilityConsumers,
     recordViewabilityInteraction,
     requestViewabilityRecalculation,
@@ -947,7 +948,7 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         );
         state.viewabilityConfigCallbackPairs = pairs;
         const active = hasViewabilityConsumers(ctx);
-        if (active && !wasActive) resetViewabilityTimers(ctx);
+        if (wasActive && !active) clearViewability(ctx);
         const changed =
             previous &&
             (previous.length !== pairs.length ||

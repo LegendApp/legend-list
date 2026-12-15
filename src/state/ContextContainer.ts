@@ -11,15 +11,29 @@ import {
 } from "react";
 
 import { IsNewArchitecture } from "@/constants-platform";
-import { hasViewabilityConsumers, requestViewabilityRecalculation, resetViewabilityTimers } from "@/core/viewability";
+import {
+    clearViewability,
+    hasViewabilityConsumers,
+    requestViewabilityRecalculation,
+    viewabilityKey,
+} from "@/core/viewability";
 import { useLatestRef } from "@/hooks/useLatestRef";
 import * as slotSignal from "@/state/slotSignals";
-import { listen$, peek$, useArr$, useSelector$, useStateContext } from "@/state/state";
+import {
+    listen$,
+    peek$,
+    type StateContext,
+    subscribeToKey,
+    useArr$,
+    useSelector$,
+    useStateContext,
+} from "@/state/state";
 import type {
     AdaptiveRender,
     LegendListRecyclingState,
     ViewabilityAmountCallback,
     ViewabilityCallback,
+    ViewToken,
 } from "@/types.base";
 import { IS_DEV } from "@/utils/devEnvironment";
 import { isFunction, isNullOrUndefined, warnDevOnce } from "@/utils/helpers";
@@ -89,69 +103,60 @@ export function useAdaptiveRenderChange(callback: (mode: AdaptiveRender) => void
     }, [ctx]);
 }
 
-export function useViewability<ItemT = any>(callback: ViewabilityCallback<ItemT>, configId?: string) {
+export function useViewability<ItemT = any>(callback: ViewabilityCallback<ItemT>, configId = "") {
     const ctx = useStateContext();
-    const containerContext = useContextContainer();
-
-    const callbackRef = useLatestRef(callback);
-    const containerId = containerContext?.containerId;
-
-    useEffect(() => {
-        // Fail gracefully if used outside context
-        if (containerId === undefined) {
-            return;
-        }
-
-        const key = containerId + (configId ?? "");
-        const hadConsumers = hasViewabilityConsumers(ctx);
-        ctx.mapViewabilityCallbacks.set(key, (nextValue) => callbackRef.current(nextValue));
-        // An earlier sibling may have calculated visibility after this row rendered
-        // but before its effect subscribed. Replay the current snapshot at subscription.
-        const value = ctx.mapViewabilityValues.get(key);
-        if (value) callbackRef.current(value);
-        const cancelConfigWarning = IS_DEV
-            ? scheduleViewabilityConfigWarning(ctx, "useViewability", configId)
-            : undefined;
-        if (!hadConsumers) {
-            resetViewabilityTimers(ctx);
-            requestViewabilityRecalculation(ctx);
-        }
-
-        return () => {
-            cancelConfigWarning?.();
-            ctx.mapViewabilityCallbacks.delete(key);
-        };
-    }, [ctx, callbackRef, configId, containerId]);
+    const id = useContextContainer()?.containerId;
+    useRowViewability(
+        ctx,
+        id === undefined ? undefined : viewabilityKey(id, configId),
+        ctx?.mapViewabilityCallbacks,
+        ctx?.mapViewabilityValues,
+        callback,
+        configId,
+    );
 }
 
 export function useViewabilityAmount<ItemT = any>(callback: ViewabilityAmountCallback<ItemT>) {
     const ctx = useStateContext();
-    const containerContext = useContextContainer();
+    useRowViewability(
+        ctx,
+        useContextContainer()?.containerId,
+        ctx?.mapViewabilityAmountCallbacks,
+        ctx?.mapViewabilityAmountValues,
+        callback,
+    );
+}
 
+function useRowViewability<K, T extends ViewToken>(
+    ctx: StateContext,
+    key: K | undefined,
+    callbacks: Map<K, Set<(value: T) => void>>,
+    values: Map<K, T>,
+    callback: (value: T) => void,
+    configId?: string,
+) {
     const callbackRef = useLatestRef(callback);
-    const containerId = containerContext?.containerId;
-
     useEffect(() => {
-        // Fail gracefully if used outside context
-        if (containerId === undefined) {
-            return;
-        }
-
+        if (key === undefined) return;
         const hadConsumers = hasViewabilityConsumers(ctx);
-        ctx.mapViewabilityAmountCallbacks.set(containerId, (nextValue) => callbackRef.current(nextValue));
-        const value = ctx.mapViewabilityAmountValues.get(containerId);
-        if (value) callbackRef.current(value);
-        const cancelConfigWarning = IS_DEV ? scheduleViewabilityConfigWarning(ctx, "useViewabilityAmount") : undefined;
-        if (!hadConsumers) {
-            resetViewabilityTimers(ctx);
-            requestViewabilityRecalculation(ctx);
-        }
-
+        const unsubscribe = subscribeToKey(callbacks, key, (next: T) => callbackRef.current(next));
+        // A sibling may already have calculated visibility before this effect ran.
+        const value = values.get(key);
+        if (value && peek$(ctx, slotSignal.key(value.containerId)) === value.key) callbackRef.current(value);
+        const cancel = IS_DEV
+            ? scheduleViewabilityConfigWarning(
+                  ctx,
+                  configId === undefined ? "useViewabilityAmount" : "useViewability",
+                  configId,
+              )
+            : undefined;
+        if (!hadConsumers) requestViewabilityRecalculation(ctx);
         return () => {
-            cancelConfigWarning?.();
-            ctx.mapViewabilityAmountCallbacks.delete(containerId);
+            cancel?.();
+            unsubscribe();
+            if (!hasViewabilityConsumers(ctx)) clearViewability(ctx);
         };
-    }, [ctx, callbackRef, containerId]);
+    }, [ctx, callbackRef, key]);
 }
 
 export function useRecyclingEffect(effect: (info: LegendListRecyclingState<unknown>) => void | (() => void)) {

@@ -389,7 +389,7 @@ describe("viewability system", () => {
 
         it("publishes an exit exactly once when a row ends at the top edge", () => {
             const amounts: ViewAmountToken[] = [];
-            mockCtx.mapViewabilityAmountCallbacks.set(0, (value) => amounts.push(value));
+            mockCtx.mapViewabilityAmountCallbacks.set(0, new Set([(value: ViewAmountToken) => amounts.push(value)]));
             viewabilityPairs[0].viewabilityConfig = { id: "edge", viewAreaCoveragePercentThreshold: 0 };
             updateMockViewableItems(mockState, mockCtx, viewabilityPairs, 200, 0, 1);
             mockState.scroll = 100;
@@ -918,10 +918,15 @@ describe("viewability system", () => {
             let callbackTriggered = false;
             let callbackValue: ViewAmountToken | undefined;
 
-            mockCtx.mapViewabilityAmountCallbacks.set(0, (value: ViewAmountToken) => {
-                callbackTriggered = true;
-                callbackValue = value;
-            });
+            mockCtx.mapViewabilityAmountCallbacks.set(
+                0,
+                new Set([
+                    (value: ViewAmountToken) => {
+                        callbackTriggered = true;
+                        callbackValue = value;
+                    },
+                ]),
+            );
 
             const pairs: ViewabilityConfigCallbackPair[] = [
                 {
