@@ -28,6 +28,28 @@ int main() {
     assert(jump.update(moved, moved, 105634));
     assert(jump.update(middle, middle, 105594));
 
+    // During a backward jump, measurements can affect rows on both sides of the anchor.
+    legendlist::PreparationSource backward{middle, middle, 105594, true, 10000000};
+    const NSRect up = NSOffsetRect(middle, 0, -35);
+    assert(backward.update(up, up, 105546, 9999965));
+    const NSRect down = NSOffsetRect(up, 0, 48);
+    assert(backward.update(down, down, 105606, 10000013));
+    assert(backward.update(up, up, 105606, 9999965));
+
+    // Matching document growth alone cannot explain an independent scroll.
+    assert(!backward.update(down, down, 105654, 9999965));
+    assert(!backward.update(down, down, 105654));
+    assert(!backward.update(down, up, 105654, 10000013));
+    assert(!backward.update(NSOffsetRect(down, 1, 0), down, 105654, 10000013));
+    assert(backward.update(down, down, 105654, 10000013));
+
+    // Net document growth can even have the opposite sign to the anchor correction.
+    const NSRect mixed = NSOffsetRect(middle, 0, -18);
+    legendlist::PreparationSource measured{middle, middle, 105594, true, 10000106};
+    assert(measured.update(mixed, mixed, 105599, 10000088));
+
     legendlist::PreparationSource wheel{tail, tail, 155079, false};
     assert(!wheel.update(shifted, shifted, 155096));
+    wheel.anchorY = 10000000;
+    assert(!wheel.update(shifted, shifted, 155096, 10000017));
 }

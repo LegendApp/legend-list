@@ -297,13 +297,20 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
     }
 }
 
+- (CGFloat)scrollAnchorY {
+    // ScrollAdjust is the first content child, positioned beyond the viewport for RN anchoring.
+    NSView *anchor = _owner.containerView.subviews.lastObject.subviews.firstObject;
+    if (!anchor || !NSEqualSizes(anchor.frame.size, NSZeroSize) || NSMinY(anchor.frame) <= NSMaxY(_clip.bounds)) return NAN;
+    return NSMinY(anchor.frame);
+}
+
 - (void)advancePreparation:(BOOL)timedOut {
     if (_mounting || _handlingScrollerAction || _applyingOffset) return;
     NSClipView *clip = _clip;
     RCTUIScrollView *scroll = _scroll;
     NSView *document = _owner.containerView;
     if (![self hasAttachedScroll] ||
-        !_source.update(clip.bounds, scroll.documentVisibleRect, NSMaxY(document.bounds)) ||
+        !_source.update(clip.bounds, scroll.documentVisibleRect, NSMaxY(document.bounds), [self scrollAnchorY]) ||
         !NSEqualRects(_targetBounds, [clip constrainBoundsRect:_targetBounds]) ||
         !NSEqualRects(_targetViewport, [document convertRect:_targetBounds fromView:clip])) {
         [self finishPreparation:NO];
@@ -349,7 +356,7 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
     NSRect sourceViewport = _scroll.documentVisibleRect;
     NSRect targetViewport = [document convertRect:target fromView:clip];
     CGFloat bottom = NSMaxY(document.bounds);
-    if (_timer && !_source.update(source, sourceViewport, bottom)) [self finishPreparation:NO];
+    if (_timer && !_source.update(source, sourceViewport, bottom, [self scrollAnchorY])) [self finishPreparation:NO];
     if (!NSEqualRects(target, [clip constrainBoundsRect:target]) ||
         !NSEqualRects(sourceViewport, [document convertRect:source fromView:clip]) ||
         coversViewport(document, targetViewport) || !coversViewport(document, sourceViewport)) {
@@ -359,7 +366,7 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
 
     if (_timer && NSEqualRects(_targetBounds, target) && NSEqualRects(_targetViewport, targetViewport)) return YES;
 
-    if (!_timer) _source = {source, sourceViewport, bottom, _handlingScrollerAction == YES};
+    if (!_timer) _source = {source, sourceViewport, bottom, _handlingScrollerAction == YES, [self scrollAnchorY]};
     _targetBounds = target;
     _targetViewport = targetViewport;
 
