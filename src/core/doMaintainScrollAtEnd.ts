@@ -64,7 +64,7 @@ export function doMaintainScrollAtEnd(
         initialEndScrollOwnsViewport &&
         maintainScrollAtEnd &&
         !state.endFollowInterrupted &&
-        !ctx.scrollRequestTracker?.isWaitingToRun() &&
+        !state.scrollRequest?.waiting &&
         isEndOfContentTarget(state.initialScroll, getDataLength(state))
     ) {
         state.pendingMaintainScrollAtEnd = true;
@@ -78,7 +78,7 @@ export function doMaintainScrollAtEnd(
     // A waiting request owns the next target, even if scrollingTo still describes an older end scroll.
     // A waiting scrollToEnd will calculate the latest end when it runs; only active end targets need replay.
     const shouldMaintainScrollAtEnd = !!(
-        !ctx.scrollRequestTracker?.isWaitingToRun() &&
+        !state.scrollRequest?.waiting &&
         (!state.scrollingTo || state.scrollingTo.isScrollToEnd) &&
         !state.endFollowInterrupted &&
         (peek$(ctx, "isFollowingEnd") ||
@@ -131,7 +131,7 @@ export function doMaintainScrollAtEnd(
         state.pendingMaintainScrollAtEnd = true;
         return false;
     }
-    if (state.scrollingTo || state.pendingScrollResolve) {
+    if (state.scrollingTo || state.scrollRequest) {
         // A content change during scrollToEnd belongs to the same end-follow intent.
         // Wait for the active request instead of letting runNowIfIdle discard it.
         // Native layout and item measurements retarget too: an instant end target that moved
@@ -182,7 +182,7 @@ export function doMaintainScrollAtEnd(
                     state.scroll !== scrollAtRequest)
             ) {
                 finishMaintainScrollAtEnd(ctx);
-            } else if (state.scrollingTo || state.pendingScrollResolve) {
+            } else if (state.scrollingTo || state.scrollRequest) {
                 state.pendingMaintainScrollAtEnd = true;
                 state.maintainingScrollAtEnd = undefined;
             } else if (
@@ -200,11 +200,7 @@ export function doMaintainScrollAtEnd(
                 );
 
                 void scrollPromise.then(() => {
-                    if (
-                        state.maintainingScrollAtEnd === activeState &&
-                        !state.scrollingTo &&
-                        !state.pendingScrollResolve
-                    ) {
+                    if (state.maintainingScrollAtEnd === activeState && !state.scrollingTo && !state.scrollRequest) {
                         if (state.pendingMaintainScrollAtEnd) {
                             state.maintainingScrollAtEnd = undefined;
                             doMaintainScrollAtEnd(ctx);

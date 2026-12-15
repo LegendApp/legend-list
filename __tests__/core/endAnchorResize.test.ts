@@ -175,7 +175,7 @@ describe.each(["web", "ios", "android"] as const)("end anchoring across a late v
             ctx.state.scrollLength -= 56;
             if (owner === "drag") ctx.state.isDragging = true;
             if (owner === "explicit") ctx.state.scrollingTo = { animated: true, index: 2, offset: 200 };
-            if (owner === "promise") ctx.state.pendingScrollResolve = () => {};
+            if (owner === "promise") ctx.state.scrollRequest = { resolve: () => {} };
             if (owner === "maintenance") ctx.state.maintainingScrollAtEnd = "pending-instant";
             schedulePreservedEndAnchorCorrection(ctx);
             flushFrame();
@@ -309,14 +309,14 @@ describe.each(["web", "ios", "android"] as const)("end anchoring across a late v
         () => {
             const { ctx, observed } = setup();
             resize(ctx);
-            const resolve = ctx.state.pendingScrollResolve;
+            const resolve = ctx.state.scrollRequest?.resolve;
             expect(resolve).toBeDefined();
             resize(ctx, 280);
             expect(observed()).toBe(536);
-            expect(ctx.state.pendingScrollResolve).toBe(resolve);
+            expect(ctx.state.scrollRequest?.resolve).toBe(resolve);
             resize(ctx, 380);
             expect(observed()).toBe(436);
-            expect(ctx.state.pendingScrollResolve).toBe(resolve);
+            expect(ctx.state.scrollRequest?.resolve).toBe(resolve);
             flushFrame();
             expect(observed()).toBe(436);
         },

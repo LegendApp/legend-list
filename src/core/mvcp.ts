@@ -269,7 +269,7 @@ export function prepareMVCP(
     }
     // A deferred scrollToEnd has not become state.scrollingTo yet. On web, data MVCP would otherwise
     // preserve the old visible anchor with an instant ScrollAdjust before the intended end scroll can animate.
-    if (isWeb && dataChanged && state.pendingScrollToEnd && scrollingTo === undefined) {
+    if (isWeb && dataChanged && state.scrollRequest?.end && scrollingTo === undefined) {
         state.mvcpAnchorLock = undefined;
         return undefined;
     }
@@ -519,7 +519,7 @@ export function prepareMVCP(
                 state.userScrollContentSize === undefined &&
                 !state.visibleContentAnchor &&
                 !state.scrollingTo &&
-                !ctx.scrollRequestTracker?.isWaitingToRun() &&
+                !state.scrollRequest?.waiting &&
                 peek$(ctx, "isFollowingEnd");
             if (shouldMaintainEnd) {
                 const endOffset = getScrollRangeEnd(ctx);
@@ -582,7 +582,7 @@ export function prepareMVCP(
                         !state.endFollowInterrupted &&
                         peek$(ctx, "isFollowingEnd") &&
                         (!state.scrollingTo || state.scrollingTo.isScrollToEnd) &&
-                        !ctx.scrollRequestTracker?.isWaitingToRun());
+                        !state.scrollRequest?.waiting);
 
                 if (!shouldSkipAdjustForMaintainedEnd) {
                     const isDataAdjustment = dataChanged && mvcpData;
@@ -600,7 +600,7 @@ export function prepareMVCP(
 
                     if (autoscrollToStart) {
                         state.scheduledWork.frame(() => {
-                            if (!state.scrollingTo && !state.pendingScrollToEnd && !hasNativeScrollToStart(ctx)) {
+                            if (!state.scrollingTo && !state.scrollRequest?.end && !hasNativeScrollToStart(ctx)) {
                                 state.mvcpAnchorLock = undefined;
                                 ctx.scrollTo!({ animated: true, offset: 0 });
                             }

@@ -127,7 +127,6 @@ describe("checkFinishedScrollFallback", () => {
                 didContainersLayout: true,
                 didFinishInitialScroll: true,
                 hasScrolled: true,
-                pendingScrollResolve: resolve,
                 positions: [0],
                 props: { data: ["row"], getFixedItemSize: () => 1000 },
                 refScroller: { current: { scrollTo } } as any,
@@ -142,6 +141,7 @@ describe("checkFinishedScrollFallback", () => {
                 },
                 scrollLength: 200,
                 scrollPending: 400,
+                scrollRequest: { resolve: resolve },
             },
         );
         let now = 1000;
@@ -273,7 +273,6 @@ describe("checkFinishedScrollFallback", () => {
                     didContainersLayout: true,
                     didFinishInitialScroll: true,
                     hasScrolled: true,
-                    pendingScrollResolve: resolve,
                     positions: [0],
                     props: { data: ["row"], getFixedItemSize: () => 1000 },
                     refScroller: { current: { scrollTo } } as any,
@@ -288,6 +287,7 @@ describe("checkFinishedScrollFallback", () => {
                     },
                     scrollLength: 200,
                     scrollPending: 300,
+                    scrollRequest: { resolve: resolve },
                 },
             );
             checkFinishedScrollFallback(ctx);
@@ -359,7 +359,6 @@ describe("checkFinishedScrollFallback", () => {
             {
                 hasScrolled: true,
                 pendingMaintainScrollAtEnd: true,
-                pendingScrollResolve: resolveScroll,
                 scroll: 300,
                 scrollAdjustHandler: {
                     commitPendingAdjust: commit,
@@ -376,6 +375,7 @@ describe("checkFinishedScrollFallback", () => {
                 } as any,
                 scrollLength: 200,
                 scrollPending: 300,
+                scrollRequest: { resolve: resolveScroll },
             },
         );
 
@@ -386,7 +386,7 @@ describe("checkFinishedScrollFallback", () => {
         expect(ctx.state.pendingMaintainScrollAtEnd).toBe(false);
         expect(ctx.state.scroll).toBe(300);
         expect(resolveScroll).toHaveBeenCalledWith();
-        expect(ctx.state.pendingScrollResolve).toBeUndefined();
+        expect(ctx.state.scrollRequest).toBeUndefined();
         expect(ctx.state.scrollingTo).toBeUndefined();
     });
 
@@ -399,7 +399,6 @@ describe("checkFinishedScrollFallback", () => {
                 {
                     didContainersLayout: true,
                     hasScrolled: true,
-                    pendingScrollResolve: resolve,
                     scroll: 300,
                     scrollingTo: {
                         animated: true,
@@ -411,10 +410,11 @@ describe("checkFinishedScrollFallback", () => {
                     },
                     scrollLength: 200,
                     scrollPending: 300,
+                    scrollRequest: { resolve: resolve },
                 },
             );
             const tracker = getScrollRequestTracker(ctx);
-            const token = queuedReplacement ? tracker.start(resolve) : undefined;
+            const request = queuedReplacement ? tracker.start(resolve) : undefined;
             resolve.mockClear();
             checkFinishedScrollFallback(ctx);
             flushTimers(1);
@@ -422,9 +422,9 @@ describe("checkFinishedScrollFallback", () => {
             expect(ctx.state.scrollingTo).toBeUndefined();
             if (queuedReplacement) {
                 expect(resolve).not.toHaveBeenCalled();
-                expect(ctx.state.pendingScrollResolve).toBe(resolve);
-                expect(tracker.isCurrent(token!)).toBe(true);
-                expect(tracker.isWaitingToRun()).toBe(true);
+                expect(ctx.state.scrollRequest?.resolve).toBe(resolve);
+                expect(ctx.state.scrollRequest).toBe(request);
+                expect(!!ctx.state.scrollRequest?.waiting).toBe(true);
             } else {
                 expect(resolve).toHaveBeenCalledWith();
                 expect(ctx.values.get("isFollowingEnd")).toBe(false);
@@ -442,7 +442,6 @@ describe("checkFinishedScrollFallback", () => {
                 didContainersLayout: true,
                 hasScrolled: true,
                 maintainingScrollAtEnd: "animated",
-                pendingScrollResolve: resolve,
                 positions: [0, 150, 200],
                 props: {
                     alignItemsAtEndPaddingEnabled: true,
@@ -461,6 +460,7 @@ describe("checkFinishedScrollFallback", () => {
                 },
                 scrollLength: 400,
                 scrollPending: 50,
+                scrollRequest: { resolve: resolve },
                 sizesKnown: new Map([["item_2", 50]]),
             },
         );
@@ -497,7 +497,6 @@ describe("checkFinishedScrollFallback", () => {
             {
                 didContainersLayout: true,
                 hasScrolled: true,
-                pendingScrollResolve: resolve,
                 positions: [0, 1586, 2000],
                 props: { data: [{ id: 0 }, { id: 1 }, { id: 2 }], estimatedItemSize: 72, horizontal } as any,
                 refScroller: { current: { scrollTo } } as any,
@@ -505,6 +504,7 @@ describe("checkFinishedScrollFallback", () => {
                 scrollingTo: { animated: false, index: 1, offset: 1534, targetOffset: 1534, viewPosition: 0 },
                 scrollLength: 414,
                 scrollPending: 1534,
+                scrollRequest: { resolve: resolve },
             },
         );
         checkFinishedScrollFallback(ctx);
@@ -533,7 +533,6 @@ describe("checkFinishedScrollFallback", () => {
                 {
                     didContainersLayout: true,
                     hasScrolled: true,
-                    pendingScrollResolve: resolve,
                     positions: [0, measuredTarget, 2000],
                     props: { data: [{ id: 0 }, { id: 1 }, { id: 2 }], estimatedItemSize: 72 } as any,
                     refScroller: { current: { scrollTo } } as any,
@@ -548,6 +547,7 @@ describe("checkFinishedScrollFallback", () => {
                     },
                     scrollLength: 414,
                     scrollPending: estimatedTarget,
+                    scrollRequest: { resolve: resolve },
                 },
             );
             checkFinishedScrollFallback(ctx);
@@ -618,13 +618,13 @@ describe("checkFinishedScrollFallback", () => {
             {
                 didContainersLayout: true,
                 hasScrolled: true,
-                pendingScrollResolve: resolve,
                 positions: [0, 1586, 2000],
                 props: { data: [{ id: 0 }, { id: 1 }, { id: 2 }] } as any,
                 refScroller: { current: { scrollTo } } as any,
                 scrollingTo: { animated: false, index: 1, offset: 1534, targetOffset: 1534, viewPosition: 0 },
                 scrollLength: 414,
                 scrollPending: 1534,
+                scrollRequest: { resolve: resolve },
             },
         );
         checkFinishedScrollFallback(ctx);
@@ -744,7 +744,6 @@ describe("checkFinishedScrollFallback", () => {
             {
                 didContainersLayout: true,
                 hasScrolled: true,
-                pendingScrollResolve: resolveScroll,
                 positions: [0, 1550100],
                 props: { data: [{ id: "0" }, { id: "1" }], estimatedItemSize: 1000 } as any,
                 refScroller: { current: { scrollTo: scrollToNative } } as any,
@@ -752,6 +751,7 @@ describe("checkFinishedScrollFallback", () => {
                 scrollingTo: { animated: true, index: 1, offset: 1548100, targetOffset: 1548500, viewPosition: 1 },
                 scrollLength: 600,
                 scrollPending: 535184,
+                scrollRequest: { resolve: resolveScroll },
                 sizesKnown: new Map([["item_1", 1000]]),
             },
         );
@@ -1322,7 +1322,6 @@ describe("checkFinishedScroll", () => {
             {
                 didContainersLayout: true,
                 hasScrolled: true,
-                pendingScrollResolve: resolve,
                 positions: [0, 1586.6666666666667, 2000],
                 props: { data: [{ id: 0 }, { id: 1 }, { id: 2 }], estimatedItemSize: 72 } as any,
                 scroll: 1586.6666666666667,
@@ -1330,6 +1329,7 @@ describe("checkFinishedScroll", () => {
                 scrollingTo: { animated: false, index: 1, offset: 1534, targetOffset: 1534, viewPosition: 0 },
                 scrollLength: 414,
                 scrollPending: 1534,
+                scrollRequest: { resolve: resolve },
             },
         );
         checkFinishedScroll(ctx);

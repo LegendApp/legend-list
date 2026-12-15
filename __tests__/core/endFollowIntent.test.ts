@@ -181,7 +181,7 @@ describe("end follow intent", () => {
         await promise;
         expect(ctx.state.scheduledWork.has("imperativeScrollReady")).toBe(false);
         expect(ctx.state.scrollingTo).toBeUndefined();
-        expect(ctx.state.pendingScrollResolve).toBeUndefined();
+        expect(ctx.state.scrollRequest).toBeUndefined();
         expect(handle.getState().scroll).toBe(73);
         expect(scrollTo).not.toHaveBeenCalled();
     });
@@ -381,9 +381,9 @@ describe("scroll ownership boundaries", () => {
             const ctx = createMockContext({}, { isDragging, props: { data: ["a"] } });
             const tracker = getScrollRequestTracker(ctx);
             const resolve = mock(() => {});
-            const token = tracker.start(resolve);
+            const request = tracker.start(resolve);
             expect(ctx.values.get("isScrollActive")).toBe(true);
-            tracker.runNow(token, resolve, () => {
+            tracker.runNow(request, () => {
                 ctx.state.scrollingTo = { animated: false, offset: 100 };
                 return true;
             });
@@ -597,7 +597,7 @@ describe("keyed navigation through layout changes", () => {
                 useBootstrapInitialScroll: false,
             });
             expect(await promise).toBeUndefined();
-            expect(ctx.state.pendingScrollResolve).toBeUndefined();
+            expect(ctx.state.scrollRequest).toBeUndefined();
             expect(ctx.state.scheduledWork.has("imperativeScrollReady")).toBe(false);
             frames.shift()?.(0);
             expect(scrollTo).not.toHaveBeenCalled();
@@ -821,11 +821,11 @@ describe("end maintenance request ownership", () => {
             const earlierRequest = getScrollRequestTracker(ctx).runNowIfIdle(() =>
                 scrollToEnd(ctx, { animated: false }),
             );
-            const earlierResolve = ctx.state.pendingScrollResolve;
+            const earlierResolve = ctx.state.scrollRequest?.resolve;
             updateItemSizes(ctx, { itemKey: "tail", size: { height: 104, width: 200 } });
             await Promise.resolve();
             expect(ctx.state.pendingMaintainScrollAtEnd).toBe(false);
-            expect(ctx.state.pendingScrollResolve).toBe(earlierResolve);
+            expect(ctx.state.scrollRequest?.resolve).toBe(earlierResolve);
             expect(observed()).toBe(204);
             finishScrollTo(ctx);
             await earlierRequest;
@@ -896,8 +896,8 @@ describe("end follow rearm after settling", () => {
     function settleExplicitScroll(ctx: ReturnType<typeof setupAtEnd>, offset: number) {
         const tracker = getScrollRequestTracker(ctx);
         const resolve = mock(() => {});
-        const token = tracker.start(resolve);
-        tracker.runNow(token, resolve, () => {
+        const request = tracker.start(resolve);
+        tracker.runNow(request, () => {
             ctx.state.scrollingTo = { animated: false, offset };
             return true;
         });

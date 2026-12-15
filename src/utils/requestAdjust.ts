@@ -15,7 +15,7 @@ function preservesOffsetTarget(ctx: StateContext, source: ScrollAdjustmentSource
         if (
             source !== "data" &&
             !target &&
-            !state.pendingScrollResolve &&
+            !state.scrollRequest &&
             !state.isDragging &&
             !state.isMomentumScrolling &&
             state.didFinishInitialScroll &&

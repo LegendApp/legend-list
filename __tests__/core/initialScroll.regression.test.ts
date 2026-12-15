@@ -326,7 +326,7 @@ describe("explicit end target geometry", () => {
 it("settles the scroll promise when unmounted during deferred reveal", () => {
     const ctx = fixture();
     const resolve = mock(() => {});
-    ctx.state.pendingScrollResolve = resolve;
+    ctx.state.scrollRequest = { resolve: resolve };
     ctx.state.scrollingTo = { isInitialScroll: true, offset: 500, waitForInitialScrollCompletionFrame: true };
     finishScrollTo(ctx);
     expect(resolve).not.toHaveBeenCalled();

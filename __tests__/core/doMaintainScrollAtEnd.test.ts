@@ -130,7 +130,7 @@ describe("doMaintainScrollAtEnd", () => {
                 mockState.isWithinMaintainScrollAtEndThreshold = withinThreshold;
                 mockState.scrollingTo = { animated: true, isScrollToEnd: true, offset: 500 };
                 const resolve = mock(() => {});
-                mockState.pendingScrollResolve = resolve;
+                mockState.scrollRequest = { resolve: resolve };
 
                 expect(doMaintainScrollAtEnd(mockCtx)).toBe(false);
                 expect(mockState.pendingMaintainScrollAtEnd).toBe(true);

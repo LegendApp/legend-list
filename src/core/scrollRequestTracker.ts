@@ -1,37 +1,31 @@
 import { IsNative } from "@/constants-platform";
-import { settlePendingImperativeScroll, syncScrollActive } from "@/core/cancelImperativeScroll";
+import { detachScrollRequest, syncScrollActive } from "@/core/cancelImperativeScroll";
 import { cancelScroll, stopScrollAnimation } from "@/core/cancelScroll";
 import { interruptMaintainScrollAtEnd, rearmEndFollowIfSettled } from "@/core/finishMaintainScrollAtEnd";
 import { type StateContext, set$ } from "@/state/state";
-import type { ScrollResolve } from "@/types.internal";
+import type { ScrollRequest } from "@/types.internal";
 
 export type ScrollRequestRun = () => boolean | "unreachable";
 
 export interface ScrollRequestTracker {
-    /** Returns whether a superseded animation was still owed a native stop. */
-    cancel(): boolean;
-    motionOrigin?: number;
-    supersededOffsets?: { min: number; max: number; origin: number };
-    isCurrent(token: number): boolean;
-    isWaitingToRun(): boolean;
-    runNow(token: number, resolve: ScrollResolve, run: ScrollRequestRun): void;
+    runNow(request: ScrollRequest, run: ScrollRequestRun): void;
     runNowIfIdle(run: ScrollRequestRun): Promise<void>;
-    start(resolve: ScrollResolve): number;
+    start(resolve: () => void): ScrollRequest;
 }
 
-function supersedeInstantScroll(ctx: StateContext, tracker: ScrollRequestTracker) {
+function supersedeInstantScroll(ctx: StateContext, request: ScrollRequest) {
     const { state } = ctx;
     // Rewind only the unsent projection. Its source may be an issued write awaiting an echo.
     const source = state.scrollingTo?.sourceViewport;
-    const prior = tracker.supersededOffsets;
+    const prior = state.scrollRequest?.supersededOffsets;
     if (source?.awaitingCommit) {
         cancelScroll(ctx, false, false, 0, source.offset);
-        tracker.supersededOffsets = prior;
+        request.supersededOffsets = prior;
     } else if (source) {
         // Keep the bounds of issued writes through the completion frame. An
         // older echo can match the latest target before the other echoes arrive.
         const { scroll } = state;
-        tracker.supersededOffsets = {
+        request.supersededOffsets = {
             max: prior ? Math.max(prior.max, scroll) : scroll,
             min: prior ? Math.min(prior.min, scroll) : scroll,
             origin: prior?.origin ?? source.offset,
@@ -41,111 +35,94 @@ function supersedeInstantScroll(ctx: StateContext, tracker: ScrollRequestTracker
 
 export function getScrollRequestTracker(ctx: StateContext): ScrollRequestTracker {
     if (!ctx.scrollRequestTracker) {
-        let currentToken = 0;
-        let waitingToken: number | undefined;
-        let stopToken: number | undefined;
-
-        const start = (resolve: ScrollResolve, isInternal = false) => {
-            const state = ctx.state;
-            const supersedesAnimation = !isInternal && !!state.scrollingTo?.animated;
-            if (IsNative && !state.scrollingTo) tracker.supersededOffsets = undefined;
+        const start = (resolve: () => void, isInternal = false) => {
+            const { state } = ctx;
+            const previous = state.scrollRequest;
+            const request: ScrollRequest = { resolve, waiting: true };
             // A newer explicit target supersedes automatic end-follow intent.
             if (!isInternal) {
                 state.pendingStartEdgeSeek = undefined;
                 // Release the superseded motion now, but stop it and apply its deferred adjustments
                 // only if the replacement dispatches nothing: on Android either one cancels the
                 // next animation, so a dispatching replacement commits them when it finishes.
-                if (supersedesAnimation) {
+                if (state.scrollingTo?.animated) {
+                    request.stopAnimation = true;
                     const sent = IsNative ? state.scrollingTo?.androidMotion?.issued : undefined;
                     cancelScroll(ctx, false, false);
                     if (sent !== undefined) {
                         // Continue animations from the last write, even if Android coalesced its event.
-                        if (!state.refScroller.current?.getCurrentScrollOffset) tracker.motionOrigin = sent;
+                        if (!state.refScroller.current?.getCurrentScrollOffset) request.motionOrigin = sent;
                         // Delayed steps must not consume an instant replacement's landing.
                         const origin = state.scroll;
                         if (Math.abs(sent - origin) > 1) {
-                            tracker.supersededOffsets = {
+                            request.supersededOffsets = {
                                 max: Math.max(origin, sent),
                                 min: Math.min(origin, sent),
                                 origin,
                             };
                         }
                     }
-                } else if (IsNative) supersedeInstantScroll(ctx, tracker);
+                } else {
+                    // A waiting replacement inherits the last issued Android position and owed stop.
+                    if (previous?.stopAnimation) {
+                        request.stopAnimation = true;
+                        request.motionOrigin = previous.motionOrigin;
+                        request.supersededOffsets = previous.supersededOffsets;
+                    }
+                    if (IsNative) supersedeInstantScroll(ctx, request);
+                }
                 state.scheduledWork.cancel("appScrollRearm");
                 state.pendingEndMeasurements = undefined;
                 state.visibleContentAnchor = undefined;
                 state.userScrollAnchorReset = undefined;
                 interruptMaintainScrollAtEnd(ctx);
             }
-            state.scheduledWork.cancel("imperativeScrollReady");
-            const token = ++currentToken;
-            // A replacement still waiting to run carries its pending stop to the next request.
-            stopToken = supersedesAnimation || stopToken !== undefined ? token : undefined;
-
-            settlePendingImperativeScroll(state);
-            state.pendingScrollResolve = resolve;
-            waitingToken = token;
+            if (state.scrollRequest && state.scrollRequest !== previous) {
+                resolve();
+                return request;
+            }
+            const settle = detachScrollRequest(state, previous);
+            state.scrollRequest = request;
             set$(ctx, "isScrollActive", true);
-
-            return token;
+            settle?.();
+            return request;
         };
 
-        const runNow = (token: number, resolve: ScrollResolve, run: ScrollRequestRun) => {
-            const state = ctx.state;
-            if (token !== currentToken) {
-                return;
-            }
-
-            waitingToken = undefined;
-            const didStartScroll = run();
-            if (stopToken === token) {
-                if (IsNative) tracker.motionOrigin = undefined;
-                stopToken = undefined;
-                if (didStartScroll !== true) {
+        const runNow = (request: ScrollRequest, run: ScrollRequestRun) => {
+            const { state } = ctx;
+            if (request !== state.scrollRequest || !request.waiting) return;
+            request.waiting = false;
+            const started = run();
+            // Callbacks can finish this request or replace it before dispatch returns.
+            if (request !== state.scrollRequest) return;
+            if (request.stopAnimation) {
+                request.motionOrigin = undefined;
+                request.stopAnimation = false;
+                if (started !== true) {
                     stopScrollAnimation(ctx);
                     state.scrollAdjustHandler.commitPendingAdjust();
+                    if (request !== state.scrollRequest) return;
                 }
             }
-            if (didStartScroll === "unreachable" || (!didStartScroll && state.scrollingTo)) {
-                // A visible-region request can finish without replacing the previous instant target.
+            if (started === "unreachable" || (!started && state.scrollingTo)) {
                 cancelScroll(ctx);
-                return;
-            }
-            if (!didStartScroll || !state.scrollingTo) {
-                if (state.pendingScrollResolve === resolve) {
-                    state.pendingScrollResolve = undefined;
-                }
+            } else if (!started || !state.scrollingTo) {
+                detachScrollRequest(state, request)?.();
                 syncScrollActive(ctx);
                 rearmEndFollowIfSettled(ctx);
-                resolve();
             }
         };
 
         const tracker: ScrollRequestTracker = {
-            cancel: () => {
-                if (IsNative) {
-                    tracker.motionOrigin = undefined;
-                    tracker.supersededOffsets = undefined;
-                }
-                const owedStop = stopToken !== undefined;
-                currentToken++;
-                waitingToken = undefined;
-                stopToken = undefined;
-                return owedStop;
-            },
-            isCurrent: (token) => token === currentToken,
-            isWaitingToRun: () => waitingToken === currentToken && !!ctx.state.pendingScrollResolve,
             runNow,
             runNowIfIdle: (run) => {
                 const state = ctx.state;
                 // Automatic end maintenance must not supersede an explicit or otherwise active scroll target.
-                if (state.pendingScrollResolve || state.scrollingTo) {
+                if (state.scrollRequest || state.scrollingTo) {
                     return Promise.resolve();
                 }
                 return new Promise<void>((resolve) => {
-                    const token = start(resolve, true);
-                    runNow(token, resolve, run);
+                    runNow(start(resolve, true), run);
                 });
             },
             start,

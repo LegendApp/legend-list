@@ -1,4 +1,4 @@
-import { cancelScrollCompletionChecks } from "@/core/cancelImperativeScroll";
+import { releaseScrollTarget } from "@/core/cancelImperativeScroll";
 import { releaseDeferredPublicOnScroll } from "@/core/deferredPublicOnScroll";
 import { isEndOfContentTarget } from "@/core/endOfContentTarget";
 import { getDataLength } from "@/core/IndexedData";
@@ -43,9 +43,7 @@ export function supersedeInitialScroll(ctx: StateContext) {
         state.scheduledWork.cancel("initialScrollFrame");
         state.scheduledWork.cancel("initialScrollLayout");
         if (state.scrollingTo?.isInitialScroll) {
-            cancelScrollCompletionChecks(state);
-            state.scrollingTo = undefined;
-            state.scrollTargetPinnedRange = undefined;
+            releaseScrollTarget(state);
         }
 
         initialScrollCompletion.resetFlags(state);

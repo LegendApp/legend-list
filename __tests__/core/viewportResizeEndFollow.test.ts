@@ -409,9 +409,9 @@ describe.each(["ios", "android"] as const)("superseded instant end request (%s)"
             ctx.state.lastNativeScroll = 0;
             if (replacement === "visible region") {
                 void handle.scrollIndexIntoView({ animated: false, index: 2 });
-                expect(ctx.scrollRequestTracker?.isWaitingToRun()).toBe(false);
+                expect(!!ctx.state.scrollRequest?.waiting).toBe(false);
                 expect(ctx.state.scrollingTo).toBeUndefined();
-                expect(ctx.state.pendingScrollResolve).toBeUndefined();
+                expect(ctx.state.scrollRequest).toBeUndefined();
                 expect(ctx.state.scroll).toBe(0);
                 reissueClampedNativeEndScroll(ctx);
                 clock.tick(32);
@@ -419,14 +419,14 @@ describe.each(["ios", "android"] as const)("superseded instant end request (%s)"
             } else {
                 ctx.state.didDataChange = true;
                 void handle.scrollToIndex({ animated: false, index: 2 });
-                expect(ctx.scrollRequestTracker?.isWaitingToRun()).toBe(true);
+                expect(!!ctx.state.scrollRequest?.waiting).toBe(true);
                 // Content mounts while the replacement is waiting; it belongs to the new request.
                 reissueClampedNativeEndScroll(ctx);
                 expect(calls).toHaveLength(1);
                 ctx.state.didDataChange = false;
                 clock.tick(16);
                 clock.tick(16);
-                expect(ctx.scrollRequestTracker?.isWaitingToRun()).toBe(false);
+                expect(!!ctx.state.scrollRequest?.waiting).toBe(false);
                 expect(calls.at(-1)).toBe(200);
             }
         },

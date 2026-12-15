@@ -101,7 +101,7 @@ export function doScrollTo(ctx: StateContext, params: DoScrollToParams) {
                     Math.abs(currentOffset - targetToken.landingRetryFrom) <= EDGE_POSITION_EPSILON &&
                     Math.abs(landingOffset - (targetToken.targetOffset ?? offset)) <= EDGE_POSITION_EPSILON
                 ) {
-                    if (ctx.scrollRequestTracker?.isWaitingToRun()) {
+                    if (state.scrollRequest?.waiting) {
                         finishScrollTo(ctx);
                     } else {
                         cancelScroll(ctx, false);

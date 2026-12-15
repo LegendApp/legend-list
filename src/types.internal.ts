@@ -81,7 +81,14 @@ export interface ThresholdSnapshot {
 
 export type MaintainingScrollAtEndState = "pending-instant" | "pending-animated" | "instant" | "animated";
 
-export type ScrollResolve = () => void;
+export interface ScrollRequest {
+    resolve: () => void;
+    waiting?: boolean;
+    end?: ScrollToEndOptions;
+    stopAnimation?: boolean;
+    motionOrigin?: number;
+    supersededOffsets?: { min: number; max: number; origin: number };
+}
 
 export interface ScrollTarget {
     animated?: boolean;
@@ -312,13 +319,9 @@ export interface InternalState {
     pendingMaintainScrollAtEnd?: boolean;
     pendingDataComparison?: PendingDataComparison;
     pendingDataSourceBatches?: DataSourceMutationBatch[];
-    pendingScrollToEnd?: {
-        options?: ScrollToEndOptions;
-        token: number;
-    };
     pendingStartEdgeSeek?: { observedOffset?: number };
     pendingTotalSize?: number;
-    pendingScrollResolve?: ScrollResolve | undefined;
+    scrollRequest?: ScrollRequest;
     runPendingScrollToEnd?: () => void;
     layoutStoreRuntime?: LayoutStoreRuntime;
     containerSyncAdjust?: number;

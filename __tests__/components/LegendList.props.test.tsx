@@ -1016,7 +1016,7 @@ describe("LegendList props behavior", () => {
             const state = await getStateFromRender();
             state.maintainingScrollAtEnd = maintaining;
             state.pendingMaintainScrollAtEnd = true;
-            state.pendingScrollResolve = resolveScroll;
+            state.scrollRequest = { resolve: resolveScroll };
             state.scrollingTo = { animated: maintaining.includes("animated"), isScrollToEnd: true, offset: 100 };
 
             act(() => {
@@ -1049,7 +1049,7 @@ describe("LegendList props behavior", () => {
         const state = await getStateFromRender();
         const scrollingTo = { animated: true, offset: 100 };
         state.maintainingScrollAtEnd = "pending-animated";
-        state.pendingScrollResolve = resolveScroll;
+        state.scrollRequest = { resolve: resolveScroll };
         state.scrollingTo = scrollingTo;
 
         act(() => {
@@ -1158,8 +1158,7 @@ describe("LegendList props behavior", () => {
             const lifecycleState = state as any;
             lifecycleState.scheduledWork.register("checkFinishedScrollFrame", () => cancelAnimationFrame(0));
             lifecycleState.scheduledWork.register("platformScrollCompletion", cancelPlatformCompletion);
-            lifecycleState.pendingScrollResolve = resolveScroll;
-            lifecycleState.pendingScrollToEnd = { options: {}, token: 1 };
+            lifecycleState.scrollRequest = { end: {}, resolve: resolveScroll, waiting: true };
             lifecycleState.scrollingTo = { animated: false, offset: 100 };
             lifecycleState.scrollTargetPinnedRange = { end: 1, start: 0 };
 
@@ -1168,8 +1167,8 @@ describe("LegendList props behavior", () => {
             expect(cancelCalls).toEqual([0]);
             expect(cancelPlatformCompletion).toHaveBeenCalledTimes(1);
             expect(resolveScroll).toHaveBeenCalledTimes(1);
-            expect(lifecycleState.pendingScrollResolve).toBeUndefined();
-            expect(lifecycleState.pendingScrollToEnd).toBeUndefined();
+            expect(lifecycleState.scrollRequest).toBeUndefined();
+            expect(lifecycleState.scrollRequest?.end).toBeUndefined();
             expect(lifecycleState.scrollingTo).toBeUndefined();
             expect(lifecycleState.scrollTargetPinnedRange).toBeUndefined();
             expect(peek$(ctx, "isScrollActive")).toBe(false);
