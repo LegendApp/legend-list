@@ -619,7 +619,7 @@ export function calculateItemsInView(
             scrollBottomBuffered = getBufferedRenderEnd(
                 state,
                 scrollBottom,
-                scrollTopBuffered,
+                scrollStart,
                 scrollBufferTop,
                 scrollBufferBottom,
                 projectedBufferAdjustment,

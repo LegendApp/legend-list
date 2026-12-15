@@ -92,6 +92,7 @@ export const Containers = typedMemo(function Containers<ItemT>({
     freshDataTransitionEpoch,
     horizontal,
     recycleItems,
+    renderRows = true,
     ItemSeparatorComponent,
     getRenderedItem,
     stickyHeaderConfig,
@@ -99,7 +100,7 @@ export const Containers = typedMemo(function Containers<ItemT>({
     const [numContainersPooled, numColumns] = useArr$(["numContainersPooled", "numColumns"]);
 
     const containers: React.ReactNode[] = [];
-    for (let i = 0; i < numContainersPooled; i++) {
+    for (let i = 0; renderRows && i < numContainersPooled; i++) {
         containers.push(
             <ContainerSlot
                 getRenderedItem={getRenderedItem}

@@ -16,7 +16,8 @@ export function getRenderScrollOffset(
 }
 
 export function getRenderBufferMultiplier(state: InternalState, scroll: number, drawDistance: number) {
-    return state.scrollBufferDirection === 1 ||
+    return (state.props.hasExternalScroll && scroll < 0) ||
+        state.scrollBufferDirection === 1 ||
         (state.scrollBufferDirection === undefined && scroll < Math.max(50, drawDistance))
         ? 1.5
         : 0.5;
@@ -31,13 +32,13 @@ export function getRenderViewportEnd(state: InternalState, scroll: number, scrol
 export function getBufferedRenderEnd(
     state: InternalState,
     viewportEnd: number,
-    bufferedStart: number,
+    scrollStart: number,
     bufferTop: number,
     bufferBottom: number,
     projection = 0,
 ) {
     const end = viewportEnd + bufferBottom + projection;
-    return bufferedStart < 0 && state.didFullDrawDistancePrewarm
+    return scrollStart >= 0 && scrollStart - bufferTop + projection < 0 && state.didFullDrawDistancePrewarm
         ? Math.max(end, state.scrollLength + bufferTop + bufferBottom + (state.props.estimatedItemSize ?? 0))
         : end;
 }

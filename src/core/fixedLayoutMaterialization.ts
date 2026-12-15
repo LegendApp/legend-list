@@ -153,7 +153,7 @@ function getPublicStartSeekBufferedEnd(ctx: StateContext, targetOffset: number, 
     return getBufferedRenderEnd(
         state,
         getRenderViewportEnd(state, scroll, scrollStart, targetOffset),
-        scrollStart - bufferTop,
+        scrollStart,
         bufferTop,
         bufferBottom,
     );
