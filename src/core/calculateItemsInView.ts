@@ -135,7 +135,7 @@ function maybeEmitFirstVisibleItemChanged(state: InternalState, index: number | 
     }
 
     state.lastFirstVisibleItemCallback = { index, key };
-    onFirstVisibleItemChanged({ index, item: getDataItem(state, index), key });
+    onFirstVisibleItemChanged({ index, item: getDataItem(state, index, state.containerItemKeys.get(key)), key });
 }
 
 // Both paths sample visibility once. Only the full pass replaces the buffer

@@ -1,6 +1,7 @@
 import { PixelRatio } from "@/platform/PixelRatio";
 import { Platform } from "@/platform/Platform";
 import type { StateContext } from "@/state/state";
+import type { ContainerItemMetadata } from "@/types.internal";
 import { roundSize, warnDevOnce } from "@/utils/helpers";
 
 const FLOATING_POINT_SLACK = 0.01;
@@ -28,17 +29,14 @@ export function getLayoutStorePropEstimatedSize(ctx: StateContext) {
     return (ctx.state.props.estimatedItemSize ?? 100) + ctx.scrollAxisGap;
 }
 
-export interface ResolvedItemSize {
-    didResolveFixedItemSize?: boolean;
-    fixedItemSize?: number;
-    itemType?: string;
-}
+export type ResolvedItemSize = Pick<ContainerItemMetadata, "fixedItemSize" | "getFixedItemSize" | "itemType">;
 
 export function getFixedItemLayoutSize(ctx: StateContext, index: number, data: any, resolved?: ResolvedItemSize) {
     const { getFixedItemSize, getItemType } = ctx.state.props;
     if (!getFixedItemSize || data === undefined) return;
-    const size = resolved?.didResolveFixedItemSize
-        ? resolved.fixedItemSize
-        : getFixedItemSize(data, index, resolved?.itemType ?? getItemType?.(data, index) ?? "");
+    const size =
+        resolved?.getFixedItemSize === getFixedItemSize
+            ? resolved.fixedItemSize
+            : getFixedItemSize(data, index, resolved?.itemType ?? getItemType?.(data, index) ?? "");
     if (size !== undefined) return normalizeLayoutSize(normalizeLayoutSize(size) + ctx.scrollAxisGap);
 }

@@ -1,8 +1,8 @@
 import { getStartOffsetAdjustment } from "@/core/getStartOffsetAdjustment";
+import { getDataItem } from "@/core/IndexedData";
 import type { LooseScrollViewProps } from "@/platform/scrollview-types";
 import type { StateContext, ViewabilityState } from "@/state/state";
 import type {
-    LegendListDataSource,
     ViewAmountToken,
     ViewabilityConfig,
     ViewabilityConfigCallbackPair,
@@ -115,14 +115,15 @@ function readRows(ctx: StateContext, start: number, end: number, keys?: string[]
         Math.max(0, start),
         Math.min(end, data.getLength() - 1),
         (index, offset, size) => {
-            const item = data.getItem(index);
+            const item = data.array?.[index];
             if (item === undefined && data.array) return;
             const key = keys?.[index] ?? data.getKey(index);
+            const containerId = findContainerId(ctx, key);
             rows[index - start] = {
-                containerId: findContainerId(ctx, key),
+                containerId,
                 entered: false,
                 index,
-                item,
+                item: data.source ? getDataItem(state, index, containerId) : item,
                 key,
                 size,
                 top: offset - scroll,
@@ -315,6 +316,10 @@ function publishViewability(
         }
     }
 
+    // A recycled slot can be gone by the time we report its exit. Source
+    // edits already refresh retained tokens within this data generation.
+    const sameSource = dataSource && current.dataChangeEpoch === state.dataChangeEpoch;
+    current.dataChangeEpoch = state.dataChangeEpoch;
     if (!viewableItems && prefix === previous.length) return;
     viewableItems ??= previous.slice(0, prefix);
     current.viewableItems = viewableItems;
@@ -328,7 +333,7 @@ function publishViewability(
         if (row?.entered && row.key === token.key) {
             row.entered = false;
         } else {
-            const item = index === undefined ? undefined : state.indexedData.getItem(index);
+            const item = sameSource || index === undefined ? undefined : getDataItem(state, index, token.containerId);
             changed.push({ ...token, index: index ?? token.index, isViewable: false, item: item ?? token.item });
         }
     }
@@ -345,7 +350,6 @@ function publishViewability(
 
 export function updateViewabilityAfterMutation(
     ctx: StateContext,
-    source: LegendListDataSource<unknown>,
     sourceLength: number,
     transformClampedIndex: (index: number) => number,
     contentUpdates?: Map<string, number>,
@@ -358,8 +362,7 @@ export function updateViewabilityAfterMutation(
         if (contentUpdates && !contentUpdates.has(token.key)) return token;
         const index = state.indexByKey.get(token.key);
         if (index === undefined) return;
-        const assigned = state.containerSlots[token.containerId]?.item;
-        const item = assigned?.itemIndex === index ? assigned.itemData : source.getItem(index);
+        const item = getDataItem(state, index, token.containerId);
         return index === token.index && item === token.item ? token : { ...token, index, item };
     }
     for (const [configId, current] of ctx.mapViewabilityConfigStates) {

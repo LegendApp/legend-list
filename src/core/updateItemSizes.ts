@@ -251,7 +251,7 @@ export function updateOneItemSize(
             state.idCache[index] = itemKey;
         }
     }
-    const itemData = index === undefined ? undefined : getDataItem(state, index);
+    const itemData = index === undefined ? undefined : getDataItem(state, index, containerId);
     let resolved: ResolvedItemSize | undefined;
     if (itemData !== undefined && index !== undefined) {
         if (containerId !== undefined) {
@@ -259,8 +259,8 @@ export function updateOneItemSize(
         } else if (props.getFixedItemSize) {
             const itemType = props.getItemType?.(itemData, index) ?? "";
             resolved = {
-                didResolveFixedItemSize: true,
                 fixedItemSize: props.getFixedItemSize(itemData, index, itemType),
+                getFixedItemSize: props.getFixedItemSize,
                 itemType,
             };
         }

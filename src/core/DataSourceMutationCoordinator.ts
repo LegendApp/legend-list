@@ -288,5 +288,5 @@ export function applyDataSourceMutationBatches(
                 ? undefined
                 : transformClampedIndex(state.firstFullyOnScreenIndex);
     }
-    updateViewabilityAfterMutation(ctx, source, finalLength, transformClampedIndex, contentUpdates);
+    updateViewabilityAfterMutation(ctx, finalLength, transformClampedIndex, contentUpdates);
 }

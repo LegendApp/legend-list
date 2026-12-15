@@ -89,6 +89,33 @@ function createScenario() {
     };
 }
 
+it("reports the source item that exited until a new data generation replaces it", () => {
+    scenario(({ calls, configure, ctx }) => {
+        let reads = 0;
+        ctx.state.props.dataSource = {
+            getItem: (i) => ({ i, read: ++reads }),
+            getKey: (i) => ["a", "b", "c"][i]!,
+            getLength: () => 3,
+            getRevision: () => 0,
+            subscribe: () => () => {},
+        };
+        configure({ minimumViewTime: 0 });
+        const show = (i: number) => {
+            ctx.state.scroll = i * 100;
+            updateViewableItems(ctx, ctx.state.viewabilityConfigCallbackPairs!, 100, i, i);
+        };
+        show(0);
+        const first = calls[0].viewableItems[0].item;
+        show(1);
+        expect(calls[1].changed[0].item).toBe(first);
+        expect(reads).toBe(2);
+
+        ctx.state.dataChangeEpoch++;
+        show(2);
+        expect(calls[2].changed[0].item).toEqual({ i: 1, read: 4 });
+    });
+});
+
 it("does not credit a newly visible row with another row's timer", () =>
     scenario(({ advance, calls, update, pending }) => {
         update(0);

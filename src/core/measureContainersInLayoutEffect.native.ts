@@ -45,9 +45,9 @@ export function measureContainersInLayoutEffect(
             const generation = ++slot.generation;
             if (!isContainerItemCurrent(ctx, containerId, itemKey)) continue;
             const index = state.indexByKey.get(itemKey)!;
-            const itemData = getDataItem(state, index);
+            const itemData = state.props.getFixedItemSize && getDataItem(state, index, containerId);
             const fixedItemSize =
-                state.props.getFixedItemSize && itemData !== undefined
+                itemData !== undefined
                     ? resolveContainerItemMetadata(state, containerId, index, itemData)?.fixedItemSize
                     : undefined;
             // sizesKnown includes the list's scroll-axis gap, while the fixed-size

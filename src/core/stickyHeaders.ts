@@ -11,7 +11,7 @@ export function haveStickyHeadersChanged(state: InternalState) {
 export function notifyStickyHeaderChange(state: InternalState, index: number) {
     const { onStickyHeaderChange } = state.props;
     if (index >= 0 && onStickyHeaderChange) {
-        const item = getDataItem(state, index);
+        const item = getDataItem(state, index, state.containerItemKeys.get(state.idCache[index]));
         if (item !== undefined) onStickyHeaderChange({ index, item });
     }
 }
