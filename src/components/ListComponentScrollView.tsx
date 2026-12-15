@@ -462,9 +462,8 @@ export const ListComponentScrollView = forwardRef(function ListComponentScrollVi
             return !!(
                 (state.scrollingTo &&
                     !state.scrollingTo.isInitialScroll &&
-                    (!state.scrollingTo.isScrollToEnd ||
-                        (state.pendingScrollResolve && !state.maintainingScrollAtEnd))) ||
-                (state.endFollowInterrupted && state.pendingScrollResolve)
+                    (!state.scrollingTo.isScrollToEnd || (state.scrollRequest && !state.maintainingScrollAtEnd))) ||
+                (state.endFollowInterrupted && state.scrollRequest)
             );
         };
         const wheelAnimations = new WeakMap<Event, { explicit: boolean }>();
@@ -492,7 +491,7 @@ export const ListComponentScrollView = forwardRef(function ListComponentScrollVi
                 !state.maintainingScrollAtEnd &&
                 !state.pendingMaintainScrollAtEnd &&
                 !state.scrollingTo &&
-                !state.pendingScrollResolve &&
+                !state.scrollRequest &&
                 !state.initialScrollAnchor &&
                 !hasNativeScrollToStart(ctx) &&
                 !isScrollToStart &&
@@ -534,9 +533,7 @@ export const ListComponentScrollView = forwardRef(function ListComponentScrollVi
                     // A descendant may cancel the animation before bubbling. Preserve its wheel delta,
                     // but only after that descendant has had the opportunity to consume the event.
                     const cancelledAnimationOffset =
-                        captured && !state.scrollingTo && !ctx.scrollRequestTracker?.isWaitingToRun()
-                            ? offset
-                            : undefined;
+                        captured && !state.scrollingTo && !state.scrollRequest?.waiting ? offset : undefined;
                     const appliedDelta =
                         cancelledAnimationOffset === undefined
                             ? interruptUserScroll(ctx, delta)

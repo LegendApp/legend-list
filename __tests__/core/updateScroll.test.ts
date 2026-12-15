@@ -855,12 +855,12 @@ describe("updateScroll user scroll ownership", () => {
             }
             if (owner === "request") {
                 ctx.state.scrollingTo = { offset: 400 } as any;
-                ctx.state.pendingScrollResolve = mock(() => {});
+                ctx.state.scrollRequest = { resolve: mock(() => {}) };
             }
             if (owner === "active maintenance") ctx.state.maintainingScrollAtEnd = "animated";
             if (owner === "pending maintenance") ctx.state.pendingMaintainScrollAtEnd = true;
             const request = ctx.state.scrollingTo;
-            const resolve = ctx.state.pendingScrollResolve;
+            const resolve = ctx.state.scrollRequest?.resolve;
             try {
                 updateScroll(ctx, 400, true, {
                     fromNativeScrollEvent: true,
@@ -870,7 +870,7 @@ describe("updateScroll user scroll ownership", () => {
                 expect(peek$(ctx, "isFollowingEnd")).toBe(true);
                 expect(ctx.state.endFollowInterrupted).not.toBe(true);
                 expect(ctx.state.scrollingTo).toBe(request);
-                expect(ctx.state.pendingScrollResolve).toBe(resolve);
+                expect(ctx.state.scrollRequest?.resolve).toBe(resolve);
                 if (resolve) expect(resolve).not.toHaveBeenCalled();
             } finally {
                 ctx.state.scheduledWork.dispose();
@@ -926,13 +926,13 @@ describe("updateScroll user scroll ownership", () => {
             Platform.OS = "ios";
             const ctx = createMomentumGeometryContext();
             if (owner === "active request") ctx.state.scrollingTo = { offset: 690 } as any;
-            if (owner === "pending request") ctx.state.pendingScrollResolve = mock(() => {});
+            if (owner === "pending request") ctx.state.scrollRequest = { resolve: mock(() => {}) };
             if (owner === "reader anchor") ctx.state.visibleContentAnchor = { key: "reader", offset: 20 };
             if (owner === "app timer") ctx.state.scheduledWork.timeout(() => {}, 1000, "appScrollRearm");
             if (owner === "dragging") ctx.state.isDragging = true;
             if (owner === "release baseline") ctx.state.userScrollContentSize = 1000;
             const request = ctx.state.scrollingTo;
-            const resolve = ctx.state.pendingScrollResolve;
+            const resolve = ctx.state.scrollRequest?.resolve;
             const anchor = ctx.state.visibleContentAnchor;
             try {
                 updateScroll(ctx, 690, true);
@@ -940,7 +940,7 @@ describe("updateScroll user scroll ownership", () => {
                 expect(peek$(ctx, "isFollowingEnd")).toBe(false);
                 expect(ctx.state.endFollowInterrupted).toBe(true);
                 expect(ctx.state.scrollingTo).toBe(request);
-                expect(ctx.state.pendingScrollResolve).toBe(resolve);
+                expect(ctx.state.scrollRequest?.resolve).toBe(resolve);
                 expect(ctx.state.visibleContentAnchor).toBe(anchor);
                 if (resolve) expect(resolve).not.toHaveBeenCalled();
             } finally {

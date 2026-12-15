@@ -37,7 +37,7 @@ function canCorrectAnchor(ctx: StateContext, anchor: Target) {
     return (
         !state.isUnmounted &&
         !state.scrollingTo &&
-        !state.pendingScrollResolve &&
+        !state.scrollRequest &&
         !state.maintainingScrollAtEnd &&
         !state.isDragging &&
         length > 0 &&

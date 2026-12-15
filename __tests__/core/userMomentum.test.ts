@@ -111,13 +111,13 @@ describe("user scroll settlement", () => {
             ctx.values.set("isWithinMaintainScrollAtEndThreshold", true);
             if (owner === "drag") ctx.state.isDragging = true;
             if (owner === "request") ctx.state.scrollingTo = { offset: 690 } as any;
-            if (owner === "completion") ctx.state.pendingScrollResolve = resolve;
+            if (owner === "completion") ctx.state.scrollRequest = { resolve: resolve };
             if (owner === "app native scroll") {
                 ctx.state.scheduledWork.timeout(() => {}, 2000, "appScrollRearm");
             }
             if (owner === "reader anchor") ctx.state.visibleContentAnchor = { key: "reader", offset: 10 };
             const request = ctx.state.scrollingTo;
-            const completion = ctx.state.pendingScrollResolve;
+            const completion = ctx.state.scrollRequest?.resolve;
             try {
                 armUserScrollSettle(ctx);
                 clock.advance(700);
@@ -125,7 +125,7 @@ describe("user scroll settlement", () => {
                 expect(ctx.values.get("isFollowingEnd")).toBe(false);
                 expect(ctx.state.endFollowInterrupted).toBe(true);
                 expect(ctx.state.scrollingTo).toBe(request);
-                expect(ctx.state.pendingScrollResolve).toBe(completion);
+                expect(ctx.state.scrollRequest?.resolve).toBe(completion);
                 expect(resolve).not.toHaveBeenCalled();
                 expect(scrollToEnd.mock.calls).toEqual([]);
                 expect(ctx.state.scroll).toBe(690);
@@ -136,7 +136,7 @@ describe("user scroll settlement", () => {
                 ctx.state.isDragging = false;
                 ctx.state.isMomentumScrolling = false;
                 ctx.state.scrollingTo = undefined;
-                ctx.state.pendingScrollResolve = undefined;
+                ctx.state.scrollRequest = undefined;
                 ctx.state.visibleContentAnchor = undefined;
                 ctx.state.scheduledWork.cancel("appScrollRearm");
                 rearmEndFollowIfSettled(ctx);

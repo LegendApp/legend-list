@@ -73,7 +73,7 @@ describe("size-cache invalidation reader anchoring", () => {
             const handle = createImperativeHandle(ctx);
             const pending = handle.scrollToIndex({ animated: false, index: 20 });
             expect(ctx.state.scrollingTo).toBeUndefined();
-            expect(ctx.scrollRequestTracker?.isWaitingToRun()).toBe(true);
+            expect(!!ctx.state.scrollRequest?.waiting).toBe(true);
             handle.clearCaches();
             ctx.state.didDataChange = false;
             flushFrame();

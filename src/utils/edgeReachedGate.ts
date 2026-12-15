@@ -53,7 +53,7 @@ export function canDispatchReachedEdge(
     allowGateCreatedInCurrentCheck?: boolean,
 ) {
     const state = ctx.state;
-    if (edge === "start" && (state.pendingStartEdgeSeek || ctx.scrollRequestTracker?.isWaitingToRun())) return false;
+    if (edge === "start" && (state.pendingStartEdgeSeek || state.scrollRequest?.waiting)) return false;
     // An already-delivered edge can report new content without reopening the
     // shared gate for an opposite edge reached by residual scroll or MVCP.
     return (

@@ -405,7 +405,7 @@ describe("LegendList bootstrap initial scroll", () => {
                     if (active) {
                         act(() => clock.tick());
                         expect(ctx.state.scrollingTo).toBeDefined();
-                        expect(ctx.state.pendingScrollResolve).toBeDefined();
+                        expect(ctx.state.scrollRequest?.resolve).toBeDefined();
                         act(() => {
                             doMaintainScrollAtEnd(ctx);
                         });
@@ -429,7 +429,7 @@ describe("LegendList bootstrap initial scroll", () => {
                     expect(request.mock.calls.length).toBe(requestsBefore);
                     expect(scrollTo.mock.calls.length).toBe(scrollsBefore);
                     expect(ctx.state.scrollingTo).toBeUndefined();
-                    expect(ctx.state.pendingScrollResolve).toBeUndefined();
+                    expect(ctx.state.scrollRequest).toBeUndefined();
                     expect(ctx.state.maintainingScrollAtEnd).toBeUndefined();
                     expect(ctx.state.pendingMaintainScrollAtEnd).toBe(false);
                     act(() => {
@@ -454,7 +454,7 @@ describe("LegendList bootstrap initial scroll", () => {
                         await act(async () => {
                             await Promise.resolve();
                         });
-                        expect(remounted.state.pendingScrollResolve).toBeUndefined();
+                        expect(remounted.state.scrollRequest).toBeUndefined();
                         expect(remounted.state.maintainingScrollAtEnd).toBeUndefined();
                     }
                 } finally {
@@ -789,8 +789,8 @@ describe("LegendList bootstrap initial scroll", () => {
                 void request().then((result) => results.push(result));
                 await flushAsync();
                 expect(results).toEqual([undefined]);
-                expect(state.pendingScrollResolve).toBeUndefined();
-                expect(state.pendingScrollToEnd).toBeUndefined();
+                expect(state.scrollRequest).toBeUndefined();
+                expect(state.scrollRequest?.end).toBeUndefined();
                 expect(state.scrollingTo).toBeUndefined();
                 expect(state.scheduledWork.has("imperativeScrollReady")).toBe(false);
             }

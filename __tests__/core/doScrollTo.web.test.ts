@@ -54,7 +54,7 @@ describe("doScrollTo (web)", () => {
             doScrollTo(ctx, { animated: true, offset: 100 });
             const target = { animated: true, offset: 20 };
             ctx.state.scrollingTo = target;
-            ctx.state.pendingScrollResolve = resolve;
+            ctx.state.scrollRequest = { resolve: resolve };
             expect(frame).toBeDefined();
             frame?.(0);
             expect(ctx.state.scrollingTo).toBe(target);
@@ -207,7 +207,7 @@ describe("doScrollTo (web)", () => {
                 return 1;
             };
             ctx.state.scrollingTo = { animated, offset: 116 };
-            ctx.state.pendingScrollResolve = resolve;
+            ctx.state.scrollRequest = { resolve: resolve };
             ctx.state.refScroller = {
                 current: {
                     getCurrentScrollOffset: () => 100,
@@ -344,7 +344,7 @@ describe("doScrollTo (web)", () => {
             doScrollTo(ctx, { animated: false, horizontal: false, offset: 40 });
 
             ctx.state.scrollingTo = secondTarget;
-            ctx.state.pendingScrollResolve = resolveSecondScroll;
+            ctx.state.scrollRequest = { resolve: resolveSecondScroll };
             doScrollTo(ctx, { animated: false, horizontal: false, offset: 120 });
 
             scheduledCallbacks[0]!(0);
@@ -378,7 +378,7 @@ describe("doScrollTo (web)", () => {
             },
         } as any;
         ctx.state.scrollingTo = { animated: false, offset: 40 };
-        ctx.state.pendingScrollResolve = resolveScroll;
+        ctx.state.scrollRequest = { resolve: resolveScroll };
         globalThis.requestAnimationFrame = (callback) => {
             scheduledCallbacks.push(callback);
             return 0;

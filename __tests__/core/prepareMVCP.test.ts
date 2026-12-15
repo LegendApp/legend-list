@@ -575,9 +575,7 @@ describe("prepareMVCP", () => {
         it("skips web dataChanged adjustments while a scrollToEnd is pending", () => {
             withWebPlatform(() => {
                 mockState.props.maintainVisibleContentPosition = normalizeMaintainVisibleContentPosition(true);
-                mockState.pendingScrollToEnd = {
-                    token: 1,
-                };
+                mockState.scrollRequest = { end: {}, resolve: () => {}, waiting: true };
                 mockState.mvcpAnchorLock = {
                     expiresAt: Date.now() + 500,
                     id: "item-1",
@@ -597,9 +595,7 @@ describe("prepareMVCP", () => {
 
         it("keeps native dataChanged adjustments while a scrollToEnd is pending", () => {
             mockState.props.maintainVisibleContentPosition = normalizeMaintainVisibleContentPosition(true);
-            mockState.pendingScrollToEnd = {
-                token: 1,
-            };
+            mockState.scrollRequest = { end: {}, resolve: () => {}, waiting: true };
 
             const adjustFunction = expectAdjustFunction(prepareMVCP(mockCtx, true));
 

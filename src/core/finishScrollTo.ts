@@ -1,5 +1,5 @@
 import { addTotalSize } from "@/core/addTotalSize";
-import { cancelScrollCompletionChecks, syncScrollActive } from "@/core/cancelImperativeScroll";
+import { detachScrollRequest, releaseScrollTarget, syncScrollActive } from "@/core/cancelImperativeScroll";
 import { doMaintainScrollAtEnd } from "@/core/doMaintainScrollAtEnd";
 import { finishInitialScroll } from "@/core/finishInitialScroll";
 import { getDataLength } from "@/core/IndexedData";
@@ -9,25 +9,18 @@ import type { StateContext } from "@/state/state";
 
 export function finishScrollTo(ctx: StateContext) {
     const state = ctx.state;
-    if (state?.scrollingTo) {
-        // A silent-dispatch retry nudged the native offset away and returns on the next frame; return now instead.
+    const scrollingTo = state?.scrollingTo;
+    if (scrollingTo) {
+        // A retry can synchronously dispatch a replacement through the scroller.
         state.scheduledWork.flush("checkFinishedScrollRetryFrame");
-        cancelScrollCompletionChecks(state);
-        // An older active scroll must not settle a replacement still waiting for layout.
-        const resolvePendingScroll = ctx.scrollRequestTracker?.isWaitingToRun()
-            ? undefined
-            : state.pendingScrollResolve;
-
-        // Save scrollingTo before clearing it so we can pass it to commitPendingAdjust
-        const scrollingTo = state.scrollingTo;
+        if (state.scrollingTo !== scrollingTo) return;
+        const request = state.scrollRequest?.waiting ? undefined : state.scrollRequest;
         const finishesInitialScroll = scrollingTo.isInitialScroll || state.initialScroll !== undefined;
         const waitForCompletionFrame = finishesInitialScroll && !!scrollingTo.waitForInitialScrollCompletionFrame;
-        // A deferred reveal still owns its promise. Unmount or supersession can settle it.
-        if (!waitForCompletionFrame && resolvePendingScroll) state.pendingScrollResolve = undefined;
-
+        // A deferred reveal must remain cancellable through its completion frame.
+        const resolve = waitForCompletionFrame ? undefined : detachScrollRequest(state, request);
         state.scrollHistory.length = 0;
-        state.scrollingTo = undefined;
-        state.scrollTargetPinnedRange = undefined;
+        releaseScrollTarget(state);
         syncScrollActive(ctx);
 
         if (state.pendingTotalSize !== undefined) {
@@ -39,12 +32,12 @@ export function finishScrollTo(ctx: StateContext) {
         }
 
         const complete = () => {
-            if (!waitForCompletionFrame) {
-                resolvePendingScroll?.();
-            } else if (resolvePendingScroll && state.pendingScrollResolve === resolvePendingScroll) {
-                state.pendingScrollResolve = undefined;
-                resolvePendingScroll();
+            if (waitForCompletionFrame) {
+                if (request && state.scrollRequest !== request) return;
+                detachScrollRequest(state, request)?.();
                 syncScrollActive(ctx);
+            } else {
+                resolve?.();
             }
             if (state.pendingMaintainScrollAtEnd) {
                 state.maintainingScrollAtEnd = undefined;

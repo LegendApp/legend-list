@@ -55,7 +55,7 @@ function isSupersededScroll(
     target: NonNullable<StateContext["state"]["scrollingTo"]>,
     offset: number,
 ) {
-    const prior = ctx.scrollRequestTracker?.supersededOffsets;
+    const prior = ctx.state.scrollRequest?.supersededOffsets;
     const min = prior?.min ?? target.sourceViewport?.offset;
     if (min === undefined || offset < min - 1 || offset > (prior?.max ?? min) + 1) return false;
 
@@ -123,8 +123,7 @@ export function onScroll(ctx: StateContext, event: NativeSyntheticEvent<NativeSc
                 const time = Date.now();
                 const blocked = !!(
                     state.scrollingTo ||
-                    state.pendingScrollResolve ||
-                    state.pendingScrollToEnd ||
+                    state.scrollRequest ||
                     state.maintainingScrollAtEnd ||
                     state.pendingMaintainScrollAtEnd ||
                     state.pendingEndMeasurements?.size ||

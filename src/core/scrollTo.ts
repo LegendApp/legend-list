@@ -195,7 +195,7 @@ export function scrollTo(
             if (
                 scrollTarget.canSeekToStartEdge &&
                 target === state.scrollingTo &&
-                !ctx.scrollRequestTracker?.isWaitingToRun() &&
+                !state.scrollRequest?.waiting &&
                 state.refScroller.current &&
                 Math.abs(getDistanceFromStart(ctx, offset)) <= EDGE_POSITION_EPSILON
             ) {
@@ -219,7 +219,7 @@ export function reconcileActiveScrollTarget(ctx: StateContext) {
           ? target.index
           : state.indexByKey.get(target.key);
     if ((index === undefined && target.key !== undefined) || (index !== undefined && (index < 0 || index >= count))) {
-        if (ctx.scrollRequestTracker?.isWaitingToRun()) finishScrollTo(ctx);
+        if (state.scrollRequest?.waiting) finishScrollTo(ctx);
         else cancelScroll(ctx);
     } else if (index !== undefined && index !== target.index) {
         target.index = index;

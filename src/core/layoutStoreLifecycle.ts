@@ -172,7 +172,7 @@ function shouldDeferPeriodicEstimateFlush(state: InternalState) {
         hasActiveInitialScroll(state) ||
         !!state.queuedInitialLayout ||
         !!state.scrollingTo ||
-        !!state.pendingScrollToEnd ||
+        !!state.scrollRequest?.end ||
         !!state.userScrollAnchorReset?.keys.size ||
         hasActiveMVCPAnchorLock(state) ||
         recentScrollAge < PERIODIC_ESTIMATE_FLUSH_DELAY ||

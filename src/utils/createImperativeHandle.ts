@@ -35,7 +35,7 @@ import {
     set$,
 } from "@/state/state";
 import type { LegendListAverageItemSize, LegendListRef } from "@/types.base";
-import type { LegendListInternalRef, ScrollResolve } from "@/types.internal";
+import type { LegendListInternalRef, ScrollRequest } from "@/types.internal";
 import { isOutsideThresholdHysteresis } from "@/utils/checkThreshold";
 import { getDistanceFromStart } from "@/utils/edgeReachedGate";
 import { getId } from "@/utils/getId";
@@ -102,8 +102,9 @@ export function createImperativeHandle(
         return areKnownOrFixedItemSizesAvailable(ctx, anchorIndex, dataLength - 1);
     };
 
-    const runScrollRequest = (token: number, resolve: ScrollResolve, run: ScrollRequestRun, isReady: () => boolean) => {
-        const runNow = () => scrollRequestTracker.runNow(token, resolve, run);
+    const runScrollRequest = (request: ScrollRequest, run: ScrollRequestRun, isReady: () => boolean) => {
+        if (state.scrollRequest !== request) return;
+        const runNow = () => scrollRequestTracker.runNow(request, run);
         if (!isSettlingAfterDataChange() && isReady()) {
             runNow();
             return;
@@ -113,7 +114,7 @@ export function createImperativeHandle(
         let stableFrames = 0;
 
         const check = () => {
-            if (!scrollRequestTracker.isCurrent(token)) {
+            if (state.scrollRequest !== request) {
                 return;
             }
 
@@ -129,10 +130,10 @@ export function createImperativeHandle(
                 return;
             }
 
-            state.scheduledWork.frame(check, "imperativeScrollReady");
+            if (state.scrollRequest === request) state.scheduledWork.frame(check, "imperativeScrollReady");
         };
 
-        state.scheduledWork.frame(check, "imperativeScrollReady");
+        if (state.scrollRequest === request) state.scheduledWork.frame(check, "imperativeScrollReady");
     };
 
     const runScrollWithPromise = (run: ScrollRequestRun, isReady = () => true) =>
@@ -141,27 +142,22 @@ export function createImperativeHandle(
                 resolve();
                 return;
             }
-            const token = scrollRequestTracker.start(resolve);
-
+            const request = scrollRequestTracker.start(resolve);
+            if (request !== state.scrollRequest) return;
             supersedeInitialScroll(ctx);
-            runScrollRequest(token, resolve, run, isReady);
+            runScrollRequest(request, run, isReady);
         });
 
     state.runPendingScrollToEnd = () => {
-        const pendingScroll = state.pendingScrollToEnd;
-
-        if (pendingScroll) {
-            state.pendingScrollToEnd = undefined;
-
-            if (scrollRequestTracker.isCurrent(pendingScroll.token)) {
-                runScrollRequest(
-                    pendingScroll.token,
-                    state.pendingScrollResolve!,
-                    () => (getDataLength(state) === 0 ? "unreachable" : scrollToEnd(ctx, pendingScroll.options)),
-                    () => isScrollToIndexReady(getDataLength(state) - 1, true),
-                );
-            }
-        }
+        const request = state.scrollRequest;
+        if (!request?.end) return;
+        const options = request.end;
+        request.end = undefined;
+        runScrollRequest(
+            request,
+            () => (getDataLength(state) === 0 ? "unreachable" : scrollToEnd(ctx, options)),
+            () => isScrollToIndexReady(getDataLength(state) - 1, true),
+        );
     };
 
     const scrollIndexIntoView = (
@@ -209,7 +205,7 @@ export function createImperativeHandle(
             state.didContainersLayout &&
             !peek$(ctx, "isFollowingEnd") &&
             !state.scrollingTo &&
-            !scrollRequestTracker.isWaitingToRun()
+            !state.scrollRequest?.waiting
         ) {
             const viewportStart = state.scroll - getStartOffsetAdjustment(ctx);
             const index = findVisibleItemIndex(ctx, viewportStart, viewportStart + state.scrollLength);
@@ -379,17 +375,15 @@ export function createImperativeHandle(
                     resolve();
                     return;
                 }
-                const token = scrollRequestTracker.start(resolve);
+                const request = scrollRequestTracker.start(resolve);
+                if (request !== state.scrollRequest) return;
+                request.end = options ?? {};
                 state.endFollowInterrupted = false;
                 if (state.props.maintainScrollAtEnd) set$(ctx, "isFollowingEnd", true);
-                state.pendingScrollToEnd = {
-                    options,
-                    token,
-                };
 
                 scheduleImperativeScrollCommit?.();
                 supersedeInitialScroll(ctx);
-                if (!scheduleImperativeScrollCommit) {
+                if (!scheduleImperativeScrollCommit && state.scrollRequest === request) {
                     state.runPendingScrollToEnd?.();
                 }
             }),

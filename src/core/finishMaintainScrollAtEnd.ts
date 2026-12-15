@@ -39,7 +39,7 @@ export function rearmEndFollowIfSettled(ctx: StateContext) {
         state.userScrollContentSize === undefined &&
         !state.scheduledWork.has("appScrollRearm") &&
         !state.scrollingTo &&
-        !state.pendingScrollResolve &&
+        !state.scrollRequest &&
         peek$(ctx, "isWithinMaintainScrollAtEndThreshold")
     ) {
         state.endFollowInterrupted = false;

@@ -34,7 +34,7 @@ export function getScrollStart(ctx: StateContext, offset: number) {
         scrollLength <= 0
     )
         return;
-    const scroll = ctx.scrollRequestTracker?.motionOrigin ?? ctx.state.scroll;
+    const scroll = ctx.state.scrollRequest?.motionOrigin ?? ctx.state.scroll;
     const distance = Math.abs(offset - scroll);
     if (distance <= scrollLength) return;
     if (distance <= MAX_ANIMATED_SCROLL_VIEWPORTS * scrollLength) return scroll;
@@ -69,7 +69,7 @@ export function prepareScroll(
         return dispatch(false);
     }
 
-    const issued = ctx.scrollRequestTracker?.motionOrigin;
+    const issued = ctx.state.scrollRequest?.motionOrigin;
     // Keep the old render window until Android reports movement. It may still
     // paint a coalesced step while the new motion starts from the last write.
     if (target.animated && issued !== undefined && Math.abs(issued - state.scroll) > 1) {
@@ -96,7 +96,7 @@ export function prepareScroll(
     // A native command can outrun the destination commit, or the source can
     // paint again before the command arrives. Keep both windows through dispatch.
     const send = (prepared = true) => {
-        if (state.scrollingTo !== target || ctx.scrollRequestTracker?.isWaitingToRun()) return;
+        if (state.scrollingTo !== target || state.scrollRequest?.waiting) return;
         if (prepared) {
             // Materializing a sparse tail can temporarily lower its estimate.
             // Keep an absolute trip's requested landing while the path resolves.
@@ -118,7 +118,7 @@ export function prepareScroll(
         if (!target.animated && startNoBuffer !== null && endNoBuffer !== null && distance > 1) {
             // Native can echo a superseded write while a newer projection is pending.
             // Keep that observed viewport alongside the last write until Android moves.
-            const prior = ctx.scrollRequestTracker?.supersededOffsets;
+            const prior = ctx.state.scrollRequest?.supersededOffsets;
             const source = captureSource(ctx, startNoBuffer, endNoBuffer);
             if (prior) source.origin = { offset: state.lastNativeScroll ?? prior.origin, stickyIndex: -1 };
             source.awaitingCommit = (!android || !!ctx.syncStickyOffset) && distance >= state.scrollLength;

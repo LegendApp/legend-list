@@ -92,7 +92,7 @@ describe("createImperativeHandle.scrollToEnd", () => {
             expect.objectContaining({ animated: false, index: 0, viewPosition: 1 }),
         );
         expect(ctx.state.scheduledWork.has("imperativeScrollReady")).toBe(false);
-        expect(ctx.state.pendingScrollToEnd).toBeUndefined();
+        expect(ctx.state.scrollRequest?.end).toBeUndefined();
         expect(ctx.state.runPendingScrollToEnd).toBeUndefined();
     });
 
@@ -111,7 +111,7 @@ describe("createImperativeHandle.scrollToEnd", () => {
         await Promise.resolve();
 
         expect(resolved).toBe(false);
-        expect(ctx.state.pendingScrollToEnd).toBeUndefined();
+        expect(ctx.state.scrollRequest?.end).toBeUndefined();
 
         finishScrollTo(ctx);
         await scrollPromise;
@@ -158,7 +158,7 @@ describe("createImperativeHandle.scrollToEnd", () => {
         await getScrollRequestTracker(ctx).runNowIfIdle(() => scrollToEnd(ctx, { animated: true }));
 
         expect(imperativeResolved).toBe(false);
-        expect(ctx.state.pendingScrollToEnd).toBeDefined();
+        expect(ctx.state.scrollRequest?.end).toBeDefined();
         expect(scrollToIndexSpy).not.toHaveBeenCalled();
 
         ctx.state.runPendingScrollToEnd?.();
@@ -649,7 +649,7 @@ describe("createImperativeHandle.scrollToEnd", () => {
             expect(ctx.state.initialScroll ?? ctx.state.initialScrollAnchor).toBeUndefined();
             expect(ctx.state.initialScroll ?? ctx.state.initialScrollAnchor).toBeUndefined();
             expect(ctx.state.scrollingTo).toBeUndefined();
-            expect(ctx.state.pendingScrollToEnd).toBeDefined();
+            expect(ctx.state.scrollRequest?.end).toBeDefined();
             expect(scheduleCommit).toHaveBeenCalledTimes(1);
 
             cancelImperativeScroll(ctx.state);
@@ -1273,15 +1273,15 @@ describe("createImperativeHandle.scrollToEnd", () => {
         });
 
         expect(scheduleCommit).toHaveBeenCalledTimes(1);
-        expect(ctx.state.pendingScrollToEnd).toBeDefined();
+        expect(ctx.state.scrollRequest?.end).toBeDefined();
 
         cancelImperativeScroll(ctx.state);
         cancelImperativeScroll(ctx.state);
         await promise;
 
         expect(resolveCount).toBe(1);
-        expect(ctx.state.pendingScrollToEnd).toBeUndefined();
-        expect(ctx.state.pendingScrollResolve).toBeUndefined();
+        expect(ctx.state.scrollRequest?.end).toBeUndefined();
+        expect(ctx.state.scrollRequest).toBeUndefined();
         expect(scrollToIndexSpy).not.toHaveBeenCalled();
     });
 
@@ -1333,7 +1333,7 @@ describe("createImperativeHandle.scrollToEnd", () => {
 
         expect(resolveCount).toBe(1);
         expect(ctx.state.scrollingTo).toBeUndefined();
-        expect(ctx.state.pendingScrollResolve).toBeUndefined();
+        expect(ctx.state.scrollRequest).toBeUndefined();
     });
 });
 

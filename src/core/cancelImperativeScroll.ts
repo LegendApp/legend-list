@@ -45,25 +45,27 @@ export function syncScrollActive(ctx: StateContext) {
     set$(
         ctx,
         "isScrollActive",
-        !!state.isDragging || !!state.isMomentumScrolling || !!state.scrollingTo || !!state.pendingScrollResolve,
+        !!state.isDragging || !!state.isMomentumScrolling || !!state.scrollingTo || !!state.scrollRequest,
     );
 }
 
-export function settlePendingImperativeScroll(state: InternalState) {
-    const resolvePendingScroll = state.pendingScrollResolve;
-    state.pendingScrollResolve = undefined;
-    state.pendingScrollToEnd = undefined;
-    resolvePendingScroll?.();
+// A replacement can wait for layout while the last issued target is still landing.
+export function releaseScrollTarget(state: InternalState) {
+    cancelScrollCompletionChecks(state);
+    state.scrollingTo = undefined;
+    state.scrollTargetPinnedRange = undefined;
+}
+
+export function detachScrollRequest(state: InternalState, request: InternalState["scrollRequest"]) {
+    if (!request || state.scrollRequest !== request) return;
+    if (request.waiting) state.scheduledWork.cancel("imperativeScrollReady");
+    state.scrollRequest = undefined;
+    return request.resolve;
 }
 
 export function cancelImperativeScroll(state: InternalState) {
-    cancelScrollCompletionChecks(state);
-    state.scheduledWork.cancel("imperativeScrollReady");
-
-    // Match request supersession by resolving cancellation. Calling finishScrollTo here would
-    // recalculate layout and commit adjustments against a list that is already unmounting.
+    releaseScrollTarget(state);
     state.pendingStartEdgeSeek = undefined;
-    state.scrollingTo = undefined;
-    state.scrollTargetPinnedRange = undefined;
-    settlePendingImperativeScroll(state);
+    // Teardown settles the promise without a layout pass or a native write.
+    detachScrollRequest(state, state.scrollRequest)?.();
 }

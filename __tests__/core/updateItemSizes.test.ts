@@ -700,9 +700,9 @@ describe("updateItemSizes", () => {
                 await Promise.resolve();
                 expect(mockState.totalSize - mockState.scrollLength - physicalScroll).toBe(0);
                 expect(mockState.scrollingTo?.isScrollToEnd).toBe(true);
-                resolve ??= mockState.pendingScrollResolve;
+                resolve ??= mockState.scrollRequest?.resolve;
                 expect(resolve).toBeDefined();
-                expect(mockState.pendingScrollResolve).toBe(resolve);
+                expect(mockState.scrollRequest?.resolve).toBe(resolve);
             }
             // Following never waits for a frame; only the latest instant scroll's
             // completion frame stays queued, and it releases the end request.
@@ -713,12 +713,12 @@ describe("updateItemSizes", () => {
             updateItemSizes(mockCtx, { itemKey: "item_2", size: { height: 520, width: 400 } });
             await Promise.resolve();
             expect(mockState.totalSize - mockState.scrollLength - physicalScroll).toBe(0);
-            const nextResolve = mockState.pendingScrollResolve;
+            const nextResolve = mockState.scrollRequest?.resolve;
             expect(nextResolve).toBeDefined();
             expect(nextResolve).not.toBe(resolve);
             await Promise.resolve();
             expect(mockState.maintainingScrollAtEnd).toBe("instant");
-            expect(mockState.pendingScrollResolve).toBe(nextResolve);
+            expect(mockState.scrollRequest?.resolve).toBe(nextResolve);
             interruptMaintainScrollAtEnd(mockCtx);
             physicalScroll = 800;
             mockState.scroll = 800;
@@ -726,7 +726,7 @@ describe("updateItemSizes", () => {
             await Promise.resolve();
             expect(physicalScroll).toBe(800);
             expect(mockState.scrollingTo).toBeUndefined();
-            expect(mockState.pendingScrollResolve).toBeUndefined();
+            expect(mockState.scrollRequest).toBeUndefined();
         } finally {
             mockState.scheduledWork.dispose();
             globalThis.requestAnimationFrame = originalRAF;
@@ -813,7 +813,7 @@ describe("updateItemSizes", () => {
         updateItemSizes(mockCtx, { itemKey: "item_0", size: { height: 150, width: 400 } });
         expect(mockState.scroll).toBe(0);
         expect(mockState.scrollingTo).toBeUndefined();
-        expect(mockState.pendingScrollResolve).toBeUndefined();
+        expect(mockState.scrollRequest).toBeUndefined();
         expect(mockState.maintainingScrollAtEnd).toBeUndefined();
     });
 });

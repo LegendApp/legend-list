@@ -43,7 +43,7 @@ describe("scrollTo", () => {
             mockCtx.state.scrollPending = 25;
             mockCtx.state.didFinishInitialScroll = true;
             const resolve = mock(() => {});
-            mockCtx.state.pendingScrollResolve = resolve;
+            mockCtx.state.scrollRequest = { resolve: resolve };
             let frame: FrameRequestCallback | undefined;
             const frameSpy = spyOn(globalThis, "requestAnimationFrame").mockImplementation((callback) => {
                 frame = callback;

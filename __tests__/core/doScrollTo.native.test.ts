@@ -84,7 +84,7 @@ describe("doScrollTo (native)", () => {
                         expect(result.resolved).toBe(true);
                         expect(ctx.state.scroll).toBe(target);
                         expect(ctx.state.scrollingTo).toBeUndefined();
-                        expect(ctx.state.pendingScrollResolve).toBeUndefined();
+                        expect(ctx.state.scrollRequest).toBeUndefined();
                         expect(result.value).toBeUndefined();
                     } finally {
                         ctx.state.scheduledWork.dispose();
@@ -194,12 +194,12 @@ describe("doScrollTo (native)", () => {
                 didFinishInitialScroll: true,
                 hasScrolled: true,
                 lastNativeScrollTime: 0,
-                pendingScrollResolve: resolve,
                 refScroller: { current: { scrollTo: mock() } } as any,
                 scroll: 0,
                 scrollingTo: { animated: true, offset: 600, targetOffset: 600 },
                 scrollLength: 300,
                 scrollPending: 0,
+                scrollRequest: { resolve: resolve },
             },
         );
         try {
@@ -227,12 +227,12 @@ describe("doScrollTo (native)", () => {
             {
                 didContainersLayout: true,
                 didFinishInitialScroll: true,
-                pendingScrollResolve: resolve,
                 refScroller: { current: { scrollTo: mock() } } as any,
                 scroll: 0,
                 scrollingTo: { animated: true, offset: 100, targetOffset: 100 },
                 scrollLength: 300,
                 scrollPending: 0,
+                scrollRequest: { resolve: resolve },
             },
         );
         try {
@@ -262,7 +262,6 @@ describe("doScrollTo (native)", () => {
                 { totalSize: 1000 },
                 {
                     hasScrolled: true,
-                    pendingScrollResolve: resolveScroll,
                     refScroller: {
                         current: {
                             scrollTo,
@@ -276,6 +275,7 @@ describe("doScrollTo (native)", () => {
                     } as any,
                     scrollLength: 300,
                     scrollPending: 100,
+                    scrollRequest: { resolve: resolveScroll },
                 },
             );
 
@@ -288,7 +288,7 @@ describe("doScrollTo (native)", () => {
 
             expect(scrollTo).toHaveBeenCalledWith({ animated: true, x: 0, y: 100 });
             expect(resolveScroll).toHaveBeenCalledTimes(1);
-            expect(ctx.state.pendingScrollResolve).toBeUndefined();
+            expect(ctx.state.scrollRequest).toBeUndefined();
             expect(ctx.state.scrollingTo).toBeUndefined();
         });
     }

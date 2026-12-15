@@ -174,7 +174,7 @@ function resetMocks() {
     mockCtx.state.scrollingTo = undefined;
     mockCtx.state.maintainingScrollAtEnd = undefined;
     mockCtx.state.pendingMaintainScrollAtEnd = false;
-    mockCtx.state.pendingScrollResolve = undefined;
+    mockCtx.state.scrollRequest = undefined;
     mockCtx.state.endFollowInterrupted = false;
 }
 
@@ -297,7 +297,7 @@ describe("ListComponentScrollView (web)", () => {
                 });
                 if (scenario === "nested wheel begins during navigation") {
                     mockCtx.state.scrollingTo = { index: 80 };
-                    mockCtx.state.pendingScrollResolve = mock();
+                    mockCtx.state.scrollRequest = { resolve: mock() };
                     ownsInput = false;
                     wheel(40, 0);
                     expect(interrupt).not.toHaveBeenCalled();
@@ -312,7 +312,7 @@ describe("ListComponentScrollView (web)", () => {
                     clock.mockReturnValue(1090);
                     wheel(30, scenario === "nested wheel continuation" ? 96 : 16);
                     mockCtx.state.scrollingTo = { index: 80 };
-                    mockCtx.state.pendingScrollResolve = mock();
+                    mockCtx.state.scrollRequest = { resolve: mock() };
                     ownsInput = true;
                     clock.mockReturnValue(1200);
                     wheel(22, scenario === "nested wheel continuation" ? 160 : 32);
@@ -320,10 +320,10 @@ describe("ListComponentScrollView (web)", () => {
                     expect(onUserScroll).toHaveBeenCalledTimes(1);
                 } else if (scenario === "touch hold") {
                     mockCtx.state.scrollingTo = { index: 80 };
-                    mockCtx.state.pendingScrollResolve = mock();
+                    mockCtx.state.scrollRequest = { resolve: mock() };
                     interrupt.mockImplementation(() => {
                         mockCtx.state.scrollingTo = undefined;
-                        mockCtx.state.pendingScrollResolve = undefined;
+                        mockCtx.state.scrollRequest = undefined;
                         return false;
                     });
                     send("touchstart", { touches: [{ clientY: 80 }] });
@@ -347,7 +347,7 @@ describe("ListComponentScrollView (web)", () => {
                     expect(onUserScroll).toHaveBeenCalledTimes(1);
                 } else if (scenario === "automatic end without promise" || scenario === "queued without interruption") {
                     if (scenario.startsWith("automatic")) mockCtx.state.scrollingTo = { isScrollToEnd: true };
-                    else mockCtx.state.pendingScrollResolve = mock();
+                    else mockCtx.state.scrollRequest = { resolve: mock() };
                     wheel(40, 0);
                     expect(interrupt).not.toHaveBeenCalled();
                     expect(onUserScroll).toHaveBeenCalledTimes(1);
@@ -431,7 +431,7 @@ describe("ListComponentScrollView (web)", () => {
             ownerScroll = 500;
             mockCtx.state.props.horizontal = horizontal;
             mockCtx.state.scrollingTo = { animated: true, index: 80 };
-            mockCtx.state.pendingScrollResolve = mock();
+            mockCtx.state.scrollRequest = { resolve: mock() };
             const onUserScroll = mock();
             mockCtx.state.props.onUserScroll = onUserScroll;
             const interrupt = spyOn(cancellationModule, "interruptUserScroll").mockImplementation(() => false);
@@ -480,7 +480,7 @@ describe("ListComponentScrollView (web)", () => {
             scrollableNode.clientLeft = 15;
             mockCtx.state.props.rtl = true;
             mockCtx.state.scrollingTo = { animated: true, index: 80 };
-            mockCtx.state.pendingScrollResolve = mock();
+            mockCtx.state.scrollRequest = { resolve: mock() };
             const onUserScroll = mock();
             mockCtx.state.props.onUserScroll = onUserScroll;
             const interrupt = spyOn(cancellationModule, "interruptUserScroll").mockImplementation(() => false);
@@ -517,7 +517,7 @@ describe("ListComponentScrollView (web)", () => {
             const horizontal = scenario === "horizontal gutter";
             mockCtx.state.props.horizontal = horizontal;
             mockCtx.state.scrollingTo = { animated: true, index: 80 };
-            mockCtx.state.pendingScrollResolve = mock();
+            mockCtx.state.scrollRequest = { resolve: mock() };
             const onUserScroll = mock();
             mockCtx.state.props.onUserScroll = onUserScroll;
             const interrupt = spyOn(cancellationModule, "interruptUserScroll").mockImplementation(() => false);
@@ -1084,7 +1084,7 @@ describe("ListComponentScrollView (web)", () => {
             expect(addEventListener.mock.calls.filter(([type]) => type === "wheel").at(-1)?.[2]).toEqual({
                 passive: false,
             });
-            mockCtx.state.pendingScrollResolve = undefined;
+            mockCtx.state.scrollRequest = undefined;
             bubble?.(nextEvent as any);
             expect(interrupt).toHaveBeenCalledWith(mockCtx, -40, 600);
             expect(event.preventDefault).toHaveBeenCalledTimes(1);
@@ -1132,7 +1132,7 @@ describe("ListComponentScrollView (web)", () => {
         maxOffset = 1000;
         ownerScroll = 800;
         mockCtx.state.scrollingTo = { animated: true, index: 50 };
-        mockCtx.state.pendingScrollResolve = mock(() => {});
+        mockCtx.state.scrollRequest = { resolve: mock(() => {}) };
         const onUserScroll = mock(() => {});
         mockCtx.state.props.onUserScroll = onUserScroll;
         const interrupt = spyOn(cancellationModule, "interruptUserScroll").mockImplementation(() => false);
@@ -1168,7 +1168,7 @@ describe("ListComponentScrollView (web)", () => {
             maxOffset = 1000;
             ownerScroll = 800;
             mockCtx.state.scrollingTo = { animated: true, index: 50 };
-            mockCtx.state.pendingScrollResolve = mock(() => {});
+            mockCtx.state.scrollRequest = { resolve: mock(() => {}) };
             const interrupt = spyOn(cancellationModule, "interruptUserScroll").mockImplementation(() => false);
             const { ListComponentScrollView } = await import(
                 "../../src/components/ListComponentScrollView?web-active-input-filters"
@@ -1273,7 +1273,7 @@ describe("ListComponentScrollView (web)", () => {
                 maxOffset = 1000;
                 ownerScroll = 800;
                 mockCtx.state.endFollowInterrupted = true;
-                if (queued) mockCtx.state.pendingScrollResolve = mock(() => {});
+                if (queued) mockCtx.state.scrollRequest = { resolve: mock(() => {}) };
                 else mockCtx.state.scrollingTo = { animated: true, index: 5 };
                 const interrupt = spyOn(cancellationModule, "interruptUserScroll").mockImplementation(() => false);
                 const { ListComponentScrollView } = await import(
@@ -1325,7 +1325,7 @@ describe("ListComponentScrollView (web)", () => {
         maxOffset = 1000;
         ownerScroll = 800;
         mockCtx.state.scrollingTo = { animated: true, isScrollToEnd: true };
-        mockCtx.state.pendingScrollResolve = mock(() => {});
+        mockCtx.state.scrollRequest = { resolve: mock(() => {}) };
         mockCtx.state.maintainingScrollAtEnd = "animated";
         const interrupt = spyOn(cancellationModule, "interruptUserScroll").mockImplementation(() => false);
         const { ListComponentScrollView } = await import(
@@ -2347,7 +2347,7 @@ it("protects explicit navigation from an existing wheel stream, but accepts a fr
         wheel(40);
         wheel(30);
         mockCtx.state.scrollingTo = { animated: true, offset: 900 };
-        mockCtx.state.pendingScrollResolve = () => {};
+        mockCtx.state.scrollRequest = { resolve: () => {} };
         wheel(22);
         wheel(16);
         wheel(11, true);

@@ -38,7 +38,7 @@ export function reissueClampedNativeEndScroll(ctx: StateContext, size?: number) 
     }
     if (!target?.isScrollToEnd || target.animated) return;
     const retry = (waitForScroll: boolean) => {
-        if (state.scrollingTo !== target || ctx.scrollRequestTracker?.isWaitingToRun()) return;
+        if (state.scrollingTo !== target || state.scrollRequest?.waiting) return;
         const targetOffset = getCurrentTargetOffset(ctx, target);
         // Before the first event, state.scroll can already be the optimistic end.
         // After an event, let native handle backward clamps on shrinking content.
@@ -414,7 +414,7 @@ export function checkFinishedScrollFallback(ctx: StateContext) {
                     Platform.OS !== "web" &&
                     !isStillScrollingTo.isInitialScroll &&
                     !(isStillScrollingTo.isScrollToEnd && state.maintainingScrollAtEnd) &&
-                    !ctx.scrollRequestTracker?.isWaitingToRun() &&
+                    !state.scrollRequest?.waiting &&
                     !completionState.isAtResolvedTarget
                 ) {
                     cancelScroll(ctx, false);
