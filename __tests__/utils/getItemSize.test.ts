@@ -1,9 +1,9 @@
-import { beforeEach, describe, expect, it } from "bun:test";
+import { beforeEach, describe, expect, it, mock } from "bun:test";
 import "../setup";
 
 import type { StateContext } from "../../src/state/state";
 import type { InternalState } from "../../src/types.internal";
-import { getItemSize } from "../../src/utils/getItemSize";
+import { getItemSize, getItemSizeAtIndex, getKnownOrFixedItemSize } from "../../src/utils/getItemSize";
 import { createMockContext } from "../__mocks__/createMockContext";
 
 describe("getItemSize", () => {
@@ -23,6 +23,37 @@ describe("getItemSize", () => {
             },
         );
         mockState = mockCtx.state;
+    });
+
+    it("looks up authoritative sizes without reading the source again", () => {
+        const getItem = mock((index: number) => ({ index }));
+        mockState.props.dataSource = {
+            getItem,
+            getKey: (index) => String(index),
+            getLength: () => 4,
+            getRevision: () => 0,
+            subscribe: () => () => {},
+        };
+
+        mockState.sizesKnown.set("0", 0);
+        expect(getKnownOrFixedItemSize(mockCtx, 0)).toBe(0);
+        expect(getKnownOrFixedItemSize(mockCtx, 1)).toBeUndefined();
+        expect(getItemSizeAtIndex(mockCtx, 1)).toBe(50);
+        expect(getItem).not.toHaveBeenCalled();
+
+        mockState.props.getFixedItemSize = (item) => 74 + item.index;
+        expect(getItemSizeAtIndex(mockCtx, 1)).toBe(75);
+        expect(getKnownOrFixedItemSize(mockCtx, 1)).toBe(75);
+        expect(getItemSizeAtIndex(mockCtx, 1)).toBe(75);
+        expect(getItem.mock.calls).toEqual([[1]]);
+    });
+
+    it("uses an empty string as a valid fixed-size key", () => {
+        mockCtx.scrollAxisGap = 1;
+        mockState.props.getFixedItemSize = () => 70;
+        expect(callGetItemSize("", 0, { id: 0 })).toBe(71);
+        expect(mockState.sizesKnown.get("")).toBe(71);
+        expect(mockState.fixedItemSizeKeys?.has("")).toBe(true);
     });
 
     it("returns known measured size without mutating the rendered size cache", () => {

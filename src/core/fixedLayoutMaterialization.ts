@@ -15,7 +15,7 @@ import { getContentSize } from "@/state/getContentSize";
 import type { StateContext } from "@/state/state";
 import { getEffectiveDrawDistance } from "@/utils/getEffectiveDrawDistance";
 import { roundSize } from "@/utils/helpers";
-import { getFixedItemLayoutSize, getLayoutStorePropEstimatedSize } from "@/utils/layoutMeasurement";
+import { getLayoutStorePropEstimatedSize, resolveFixedItemLayoutSize } from "@/utils/layoutMeasurement";
 import { isHorizontalRTL } from "@/utils/rtl";
 
 function materializeLayoutStoreItem(
@@ -31,16 +31,16 @@ function materializeLayoutStoreItem(
 
     const item = getDataItem(state, index);
     const itemType = averageSizeMode && item !== undefined ? (state.props.getItemType?.(item, index) ?? "") : undefined;
-    const fixedSize = getFixedItemLayoutSize(ctx, index, item, itemType === undefined ? undefined : { itemType });
+    const fixedSize = resolveFixedItemLayoutSize(
+        ctx,
+        index,
+        item,
+        existingKey,
+        itemType === undefined ? undefined : { itemType },
+    );
     if (fixedSize !== undefined) {
-        const didChange = store.setMeasuredSize(index, fixedSize);
-        if (existingKey !== undefined) {
-            state.sizesKnown.set(existingKey, fixedSize);
-            state.sizes.set(existingKey, fixedSize);
-            state.fixedItemSizeKeys ??= new Set();
-            state.fixedItemSizeKeys.add(existingKey);
-        }
-        return didChange;
+        if (existingKey !== undefined) state.sizes.set(existingKey, fixedSize);
+        return store.setMeasuredSize(index, fixedSize);
     }
     if (itemType !== undefined && store instanceof PrefixLayoutStore) {
         const average = state.averageSizes[itemType];
@@ -214,8 +214,7 @@ export function sampleFixedItemSizes(ctx: StateContext) {
             if (store.findFirstUnmeasuredIndex(i) === i) materializeFixedLayoutStoreIndex(ctx, i);
             if (store.findFirstUnmeasuredIndex(i) !== i) fixedSize = store.getSize(i);
         } else {
-            const item = getDataItem(state, i);
-            fixedSize = item !== undefined ? getFixedItemLayoutSize(ctx, i, item) : undefined;
+            fixedSize = resolveFixedItemLayoutSize(ctx, i, getDataItem(state, i));
         }
         areAllFixed &&= fixedSize !== undefined;
         totalSize += fixedSize ?? state.props.estimatedItemSize! + ctx.scrollAxisGap;

@@ -12,7 +12,7 @@ import { getContentSize } from "@/state/getContentSize";
 import { peek$, type StateContext } from "@/state/state";
 import type { ScrollAdjustmentSource } from "@/types.internal";
 import { getId } from "@/utils/getId";
-import { getItemSize } from "@/utils/getItemSize";
+import { getItemSizeAtIndex } from "@/utils/getItemSize";
 import { requestAdjust } from "@/utils/requestAdjust";
 
 // Web MVCP can keep a short-lived anchor lock while layout settles across consecutive frames.
@@ -451,14 +451,9 @@ export function prepareMVCP(
             ) {
                 const targetIndex = scrollingTo.index!;
                 // Position rebuilding can retarget an end request after targetId was captured.
-                const newSize = getItemSize(
-                    ctx,
-                    getId(state, targetIndex),
-                    targetIndex,
-                    getDataItem(state, targetIndex),
-                );
+                const newSize = getItemSizeAtIndex(ctx, targetIndex);
                 const prevSize = scrollingTo.itemSize;
-                if (prevSize !== undefined && newSize !== prevSize) {
+                if (prevSize !== undefined && newSize !== undefined && newSize !== prevSize) {
                     const fallback = scrollingTo.viewPositionFallback;
                     if (fallback) {
                         const viewport = state.scrollLength - getContentInsetTop(ctx) - getContentInsetEnd(ctx);
