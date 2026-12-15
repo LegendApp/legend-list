@@ -1,7 +1,7 @@
 import { PixelRatio } from "@/platform/PixelRatio";
 import { Platform } from "@/platform/Platform";
 import type { StateContext } from "@/state/state";
-import type { ContainerItemMetadata } from "@/types.internal";
+import type { ContainerItemMetadata, InternalState } from "@/types.internal";
 import { roundSize, warnDevOnce } from "@/utils/helpers";
 
 const FLOATING_POINT_SLACK = 0.01;
@@ -31,6 +31,21 @@ export function getLayoutStorePropEstimatedSize(ctx: StateContext) {
 
 export type ResolvedItemSize = Pick<ContainerItemMetadata, "fixedItemSize" | "getFixedItemSize" | "itemType">;
 
+// Retain the callback even if the item intentionally has a dynamic size.
+export function resolveFixedItemSize(state: InternalState, index: number, data: any, resolved?: ResolvedItemSize) {
+    const { getFixedItemSize, getItemType } = state.props;
+    if (resolved && resolved.getFixedItemSize === getFixedItemSize) return resolved.fixedItemSize;
+    const size =
+        data === undefined
+            ? undefined
+            : getFixedItemSize?.(data, index, resolved?.itemType ?? getItemType?.(data, index) ?? "");
+    if (resolved) {
+        resolved.getFixedItemSize = getFixedItemSize;
+        resolved.fixedItemSize = size;
+    }
+    return size;
+}
+
 export function resolveFixedItemLayoutSize(
     ctx: StateContext,
     index: number,
@@ -38,12 +53,7 @@ export function resolveFixedItemLayoutSize(
     key?: string,
     resolved?: ResolvedItemSize,
 ) {
-    const { getFixedItemSize, getItemType } = ctx.state.props;
-    if (!getFixedItemSize || data === undefined) return;
-    const size =
-        resolved?.getFixedItemSize === getFixedItemSize
-            ? resolved.fixedItemSize
-            : getFixedItemSize(data, index, resolved?.itemType ?? getItemType?.(data, index) ?? "");
+    const size = resolveFixedItemSize(ctx.state, index, data, resolved);
     if (size === undefined) return;
     const layoutSize = normalizeLayoutSize(normalizeLayoutSize(size) + ctx.scrollAxisGap);
     // Offscreen hints have no key and must not survive a data edit.

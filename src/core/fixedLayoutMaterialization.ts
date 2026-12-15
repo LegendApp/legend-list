@@ -1,5 +1,6 @@
 import { EDGE_POSITION_EPSILON } from "@/constants";
 import { getContentInsetTop } from "@/core/clampScrollOffset";
+import { createContainerAllocation, type PreparedItems } from "@/core/containerItemMetadata";
 import { getDataItem, getDataLength } from "@/core/IndexedData";
 import type { ActiveLayoutStore } from "@/core/LayoutStoreRuntime";
 import { getObservedScrollOffset } from "@/core/observedScroll";
@@ -23,21 +24,25 @@ function materializeLayoutStoreItem(
     store: ActiveLayoutStore,
     index: number,
     averageSizeMode?: "replace" | "grow",
+    prepared?: PreparedItems,
 ) {
     const { state } = ctx;
     const existingKey = state.idCache[index];
     const knownSize = existingKey === undefined ? undefined : state.sizesKnown.get(existingKey);
     if (knownSize !== undefined) return store.setMeasuredSize(index, knownSize);
 
-    const item = getDataItem(state, index);
+    const request = prepared && (prepared.get(index) ?? createContainerAllocation(state, index));
+    const item = request ? request.itemData : getDataItem(state, index);
     const itemType = averageSizeMode && item !== undefined ? (state.props.getItemType?.(item, index) ?? "") : undefined;
     const fixedSize = resolveFixedItemLayoutSize(
         ctx,
         index,
         item,
         existingKey,
-        itemType === undefined ? undefined : { itemType },
+        request ?? (itemType === undefined ? undefined : { itemType }),
     );
+    // A window can traverse arbitrarily many collapsed rows before finding its first visible one.
+    if (request && fixedSize !== 0) prepared!.set(index, request);
     if (fixedSize !== undefined) {
         if (existingKey !== undefined) state.sizes.set(existingKey, fixedSize);
         return store.setMeasuredSize(index, fixedSize);
@@ -70,7 +75,12 @@ export function materializePrependedPredecessor(ctx: StateContext, index: number
     return didChange;
 }
 
-export function materializeFixedLayoutStoreRange(ctx: StateContext, startIndex: number, endIndex: number) {
+export function materializeFixedLayoutStoreRange(
+    ctx: StateContext,
+    startIndex: number,
+    endIndex: number,
+    prepared?: PreparedItems,
+) {
     const state = ctx.state;
     const store = state.layoutStoreRuntime?.store;
     let didChange = false;
@@ -87,7 +97,7 @@ export function materializeFixedLayoutStoreRange(ctx: StateContext, startIndex: 
                 if (index > unresolved) unresolved = store.findFirstUnmeasuredIndex(index) ?? store.length;
                 if (index < unresolved) continue;
             }
-            didChange = materializeLayoutStoreItem(ctx, store, index) || didChange;
+            didChange = materializeLayoutStoreItem(ctx, store, index, undefined, prepared) || didChange;
         }
     }
 
@@ -119,7 +129,12 @@ export function materializeFixedLayoutStoreIndex(ctx: StateContext, index: numbe
     return didChange;
 }
 
-export function materializeFixedLayoutStoreRangeAtOffsets(ctx: StateContext, startOffset: number, endOffset: number) {
+export function materializeFixedLayoutStoreRangeAtOffsets(
+    ctx: StateContext,
+    startOffset: number,
+    endOffset: number,
+    prepared?: PreparedItems,
+) {
     const store = ctx.state.layoutStoreRuntime?.store;
     let range = store?.findIndexRangeAtOffsets(startOffset, endOffset);
     let didChange = false;
@@ -128,7 +143,7 @@ export function materializeFixedLayoutStoreRangeAtOffsets(ctx: StateContext, sta
         let materializedEnd = range.start - 1;
         let nextEnd = range.end;
         while (nextEnd > materializedEnd) {
-            if (!materializeFixedLayoutStoreRange(ctx, materializedEnd + 1, nextEnd)) break;
+            if (!materializeFixedLayoutStoreRange(ctx, materializedEnd + 1, nextEnd, prepared)) break;
             didChange = true;
             materializedEnd = nextEnd;
             range = store.findIndexRangeAtOffsets(startOffset, endOffset);

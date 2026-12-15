@@ -26,9 +26,13 @@ export class ArrayDataAdapter<ItemT> {
 
 export class DataSourceAdapter<ItemT> {
     declare readonly array?: undefined;
-    subscription?: { length: number; stop: () => void };
+    subscription?: { length: number; revision: number; stop: () => void };
 
     constructor(readonly source: LegendListDataSource<ItemT>) {}
+
+    getRevision() {
+        return this.subscription?.revision ?? this.source.getRevision();
+    }
 
     getIndex(key: string, length: number) {
         const index = this.source.getIndex?.(key);

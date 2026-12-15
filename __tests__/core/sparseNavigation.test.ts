@@ -163,6 +163,38 @@ for (const height of [500, 20, 0, 2400]) {
     });
 }
 
+it("assigns incoming source rows from the same read used to size the window", () => {
+    const seen = new Map<number, object>();
+    const reads: number[] = [];
+    const getItem = (index: number) => {
+        reads.push(index);
+        return index === 31 ? undefined : { index };
+    };
+    const getFixedItemSize = mock((item: object, index: number) => {
+        seen.set(index, item);
+        return index === 32 ? undefined : 100;
+    });
+    setup({
+        dataSource: { ...source(200), getItem },
+        drawDistance: 0,
+        getFixedItemSize,
+        getItemType: (item) => (item.index % 2 ? "odd" : "even"),
+        hideItemsUntilMeasured: true,
+    });
+    calculateItemsInView(ctx);
+    reads.length = 0;
+    getFixedItemSize.mockClear();
+    jump(3000);
+    for (const index of [30, 31, 32]) {
+        const slot = ctx.state.containerItemKeys.get(String(index))!;
+        const item = ctx.state.containerSlots[slot]!.item!;
+        expect(item.itemData).toBe(seen.get(index));
+        expect(reads.filter((i) => i === index)).toEqual([index]);
+        expect(getFixedItemSize.mock.calls.filter(([, i]) => i === index)).toHaveLength(index === 31 ? 0 : 1);
+    }
+    expect(ctx.state.sizesKnown.has("32")).toBe(false);
+});
+
 it("selects the visible window after a distant always-rendered predecessor grows", () => {
     const data = Array.from({ length: 200 }, (_, i) => i);
     const sizes = data.map((i) => (i === 50 ? 500 : 100));

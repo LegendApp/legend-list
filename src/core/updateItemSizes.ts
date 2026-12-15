@@ -18,7 +18,12 @@ import { peek$, type StateContext, set$ } from "@/state/state";
 import { checkAllSizesKnown } from "@/utils/checkAllSizesKnown";
 import { checkThresholds } from "@/utils/checkThresholds";
 import { getItemSize } from "@/utils/getItemSize";
-import { getMeasuredItemSize, normalizeLayoutSize, type ResolvedItemSize } from "@/utils/layoutMeasurement";
+import {
+    getMeasuredItemSize,
+    normalizeLayoutSize,
+    type ResolvedItemSize,
+    resolveFixedItemSize,
+} from "@/utils/layoutMeasurement";
 
 export function runOrScheduleMVCPRecalculate(ctx: StateContext, isFollowingEnd?: boolean) {
     // Runs the MVCP recalculation pass after item-size changes.
@@ -257,12 +262,8 @@ export function updateOneItemSize(
         if (containerId !== undefined) {
             resolved = resolveContainerItemMetadata(state, containerId, index, itemData);
         } else if (props.getFixedItemSize) {
-            const itemType = props.getItemType?.(itemData, index) ?? "";
-            resolved = {
-                fixedItemSize: props.getFixedItemSize(itemData, index, itemType),
-                getFixedItemSize: props.getFixedItemSize,
-                itemType,
-            };
+            resolved = { itemType: props.getItemType?.(itemData, index) ?? "" };
+            resolveFixedItemSize(state, index, itemData, resolved);
         }
     }
     if (!batch) return writeItemSize(ctx, itemKey, index, itemData, sizeObj, resolved, true);

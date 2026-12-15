@@ -1,5 +1,16 @@
 import { findIndexForKey } from "@/core/IndexedData";
 import type { ContainerItemMetadata, InternalState } from "@/types.internal";
+import { resolveFixedItemSize } from "@/utils/layoutMeasurement";
+
+export interface ContainerAllocation extends ContainerItemMetadata {
+    containerIndex: number;
+}
+
+export type PreparedItems = Map<number, ContainerAllocation>;
+
+export function createContainerAllocation(state: InternalState, itemIndex: number) {
+    return createContainerItemMetadata(state, itemIndex, state.indexedData.getItem(itemIndex));
+}
 
 // A physical container outlives its item. Keep its generation through removal and reuse.
 export function getContainerSlot(state: InternalState, id: number) {
@@ -7,20 +18,23 @@ export function getContainerSlot(state: InternalState, id: number) {
     return state.containerSlots[id];
 }
 
+// The row passed to sizing becomes the slot's assignment, including its resolved size.
 export function createContainerItemMetadata(
     state: InternalState,
     itemIndex: number,
     itemData: any,
-    itemType?: string,
-): ContainerItemMetadata {
+    itemType = itemData === undefined ? undefined : state.props.getItemType?.(itemData, itemIndex),
+): ContainerAllocation {
+    const { data, dataSource, getItemType } = state.props;
     return {
-        data: state.props.data,
+        containerIndex: -1,
+        data,
         dataChangeEpoch: state.dataChangeEpoch,
-        dataSource: state.props.dataSource,
-        getItemType: state.props.getItemType,
+        dataSource,
+        getItemType,
         itemData,
         itemIndex,
-        itemType,
+        itemType: getItemType ? (itemType ?? "") : itemType,
     };
 }
 
@@ -42,8 +56,7 @@ export function updateContainerItemMetadata(
         return previousMetadata;
     }
 
-    const itemType = itemData !== undefined && getItemType ? (getItemType(itemData, itemIndex) ?? "") : undefined;
-    slot.item = createContainerItemMetadata(state, itemIndex, itemData, itemType);
+    slot.item = createContainerItemMetadata(state, itemIndex, itemData);
     return slot.item;
 }
 
@@ -53,15 +66,8 @@ export function resolveContainerItemMetadata(
     itemIndex: number,
     itemData: any,
 ) {
-    const { getFixedItemSize } = state.props;
     const metadata = updateContainerItemMetadata(state, containerId, itemIndex, itemData);
-
-    // Cache the callback even when it intentionally returns undefined.
-    if (metadata.getFixedItemSize !== getFixedItemSize) {
-        metadata.fixedItemSize =
-            itemData === undefined ? undefined : getFixedItemSize?.(itemData, itemIndex, metadata.itemType ?? "");
-        metadata.getFixedItemSize = getFixedItemSize;
-    }
+    resolveFixedItemSize(state, itemIndex, itemData, metadata);
     return metadata;
 }
 
@@ -88,16 +94,12 @@ export function clearChangedFixedSizes(state: InternalState, previous?: readonly
 
 export function invalidateFixedItemSizes(state: InternalState) {
     clearChangedFixedSizes(state);
-    const { getFixedItemSize, getItemType } = state.props;
-    if (getFixedItemSize) {
+    if (state.props.getFixedItemSize) {
         const data = state.indexedData;
         for (const key of state.sizesKnown.keys()) {
             const index = findIndexForKey(state, key);
             if (index === undefined) continue;
-            const item = data.getItem(index);
-            if (item !== undefined && getFixedItemSize(item, index, getItemType?.(item, index) ?? "") !== undefined) {
-                state.sizesKnown.delete(key);
-            }
+            if (resolveFixedItemSize(state, index, data.getItem(index)) !== undefined) state.sizesKnown.delete(key);
         }
     }
     for (const slot of state.containerSlots) {
