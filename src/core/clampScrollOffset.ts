@@ -1,9 +1,8 @@
+import { MVCP_POSITION_EPSILON } from "@/constants";
 import { Platform } from "@/platform/Platform";
 import { getContentSize } from "@/state/getContentSize";
 import type { StateContext } from "@/state/state";
 import type { ScrollTarget } from "@/types.internal";
-
-const ANDROID_SHRINK_CLAMP_EPSILON = 0.1;
 
 export function getContentInsetTop(ctx: StateContext) {
     const state = ctx.state;
@@ -29,7 +28,7 @@ export function getAdjustAfterAndroidShrinkClamp(ctx: StateContext, positionDiff
     }
 
     const maxScroll = getScrollRangeEnd(ctx);
-    if (state.scroll <= maxScroll + ANDROID_SHRINK_CLAMP_EPSILON) {
+    if (state.scroll <= maxScroll + MVCP_POSITION_EPSILON) {
         return positionDiff;
     }
 

@@ -1,3 +1,4 @@
+import { MVCP_POSITION_EPSILON } from "@/constants";
 import { IsNewArchitecture } from "@/constants-platform";
 import { getViewPositionOffset } from "@/core/calculateOffsetWithOffsetPosition";
 import { getAdjustAfterAndroidShrinkClamp, getContentInsetTop, getScrollRangeEnd } from "@/core/clampScrollOffset";
@@ -14,7 +15,6 @@ import { getItemSize } from "@/utils/getItemSize";
 import { requestAdjust } from "@/utils/requestAdjust";
 
 // Web MVCP can keep a short-lived anchor lock while layout settles across consecutive frames.
-const MVCP_POSITION_EPSILON = 0.1;
 const MVCP_ANCHOR_LOCK_TTL_MS = 300;
 const MVCP_ANCHOR_LOCK_QUIET_PASSES_TO_RELEASE = 2;
 const NATIVE_END_CLAMP_EPSILON = 1;
