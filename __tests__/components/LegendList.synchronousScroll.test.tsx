@@ -12,7 +12,69 @@ import { type StateContext, useStateContext } from "../../src/state/state";
 import type { LegendListRef } from "../../src/types.base";
 import type { SynchronousScrollControllerProps } from "../../src/types.react-native";
 import { act, render } from "../helpers/testingLibrary";
+import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
 import { installFakeClock } from "../helpers/webScrollHarness";
+
+it("keeps the active preparation across a suspended replacement until the data commits", () => {
+    const os = Platform.OS;
+    Platform.OS = "ios";
+    const pending = new Promise<never>(() => {});
+    let suspended = false;
+    function Gate() {
+        suspended = true;
+        throw pending;
+    }
+    let committed: SynchronousScrollControllerProps;
+    let ctx: StateContext;
+    function Controller(props: SynchronousScrollControllerProps) {
+        const context = useStateContext();
+        React.useLayoutEffect(() => {
+            ctx = context;
+            committed = props;
+        });
+        return null;
+    }
+    const synchronous = { getController: () => Controller };
+    const data = Array.from({ length: 50 }, (_, i) => i);
+    const app = (dataVersion: number, suspend = false) => (
+        <React.Suspense fallback={null}>
+            <LegendList
+                data={data}
+                dataVersion={dataVersion}
+                estimatedItemSize={50}
+                estimatedListSize={{ height: 200, width: 320 }}
+                recycleItems
+                renderItem={() => null}
+                synchronous={synchronous}
+            />
+            {suspend && <Gate />}
+        </React.Suspense>
+    );
+    let renderer: ReactTestRenderer | undefined;
+    try {
+        act(() => {
+            renderer = TestRenderer.create(app(0));
+        });
+        const original = committed!;
+        act(() => original.onPrepare(1000, 0));
+        const preparation = ctx!.state.scrollPreparation;
+        expect(preparation?.destination).toBe(1000);
+        act(() => React.startTransition(() => renderer!.update(app(1, true))));
+        expect(suspended).toBe(true);
+        expect(ctx!.state.scrollPreparation).toBe(preparation);
+        expect(committed!.generation).toBe(original.generation);
+        act(() => renderer!.update(app(1)));
+        expect(committed!.generation).toBe(original.generation! + 1);
+        expect(ctx!.state.scrollPreparation).toBeUndefined();
+        act(() => original.onPrepare(1200, 0));
+        expect(ctx!.state.scrollPreparation).toBeUndefined();
+        act(() => committed.onPrepare(1300, 0));
+        expect(ctx!.state.scrollPreparation?.destination).toBe(1300);
+    } finally {
+        act(() => renderer?.unmount());
+        Platform.OS = os;
+    }
+});
 
 it.each(["ios", "android", "macos", "windows"] as const)("lets the native adapter decide availability on %s", (os) => {
     const previous = Platform.OS;
@@ -218,6 +280,11 @@ it.each([
         const replaced = controller!;
         rendered.rerender(list(true, 1, { getController: () => (props) => Controller(props) }));
         expect(controller!.generation).toBe(replaced.generation);
+        act(() => replaced.onPrepare(2000, 0));
+        expect(ctx!.state.scrollPreparation).toBeUndefined();
+
+        // Reusing a component type must not revive the listener from its previous mount.
+        rendered.rerender(list(true, 1));
         act(() => replaced.onPrepare(2000, 0));
         expect(ctx!.state.scrollPreparation).toBeUndefined();
 

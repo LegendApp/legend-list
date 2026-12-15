@@ -24,8 +24,8 @@ export function SynchronousScroll({
     React.useLayoutEffect(() => {
         if (generation !== state.dataChangeEpoch) setGeneration(state.dataChangeEpoch);
     });
-    const active = React.useRef<typeof Controller | undefined>(Controller);
-    const onPrepare = React.useMemo(() => {
+    const listener = React.useMemo(() => {
+        const binding = { active: true, Controller, onPrepare };
         const refresh = () => {
             state.scrollForNextCalculateItemsInView = undefined;
             state.triggerCalculateItemsInView?.();
@@ -42,8 +42,8 @@ export function SynchronousScroll({
             if (offset !== undefined && offset < current.source - 1) interruptMaintainScrollAtEnd(ctx);
             else if (state.pendingMaintainScrollAtEnd) doMaintainScrollAtEnd(ctx);
         };
-        return (offset: number | null, currentOffset?: number) => {
-            if (active.current !== Controller || state.isUnmounted || state.dataChangeEpoch !== generation) return;
+        function onPrepare(offset: number | null, currentOffset?: number) {
+            if (!binding.active || state.isUnmounted || state.dataChangeEpoch !== generation) return;
             const current = state.scrollPreparation;
             if (offset === null) {
                 if (!current) return;
@@ -74,22 +74,25 @@ export function SynchronousScroll({
                 WorkKey.scrollPreparation,
             );
             refresh();
-        };
+        }
+        return binding;
     }, [Controller, ctx, generation, state]);
 
     React.useLayoutEffect(() => {
-        active.current = Controller;
+        listener.active = true;
         state.synchronousScrollActive = Platform.OS === "macos";
         return () => {
             const current = state.scrollPreparation;
             if (current?.generation === generation) {
                 if (state.isUnmounted || state.dataChangeEpoch !== generation) current.release(false);
-                else onPrepare(null);
+                else listener.onPrepare(null);
             }
             state.synchronousScrollActive = false;
-            active.current = undefined;
+            listener.active = false;
         };
-    }, [state, generation, Controller, onPrepare]);
+    }, [state, generation, listener]);
 
-    return <Controller generation={generation} onPrepare={onPrepare} scrollViewRef={state.refScroller} />;
+    return (
+        <listener.Controller generation={generation} onPrepare={listener.onPrepare} scrollViewRef={state.refScroller} />
+    );
 }

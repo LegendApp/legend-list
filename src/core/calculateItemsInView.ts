@@ -96,16 +96,14 @@ function reconcileLayoutStorePinnedIndices(
         return false;
 
     let didChange = false;
-    const prepare = (start: number, end = start) => {
+    const prepare = (start: number, end: number, mount = true) => {
+        if (mount) pinRows?.(start, end);
         if (renderedRange && start >= renderedRange.start && end <= renderedRange.end) return;
         didChange = materializeFixedLayoutStoreRange(ctx, start, end, prepared) || didChange;
         materializeLayoutStoreRange(ctx, start, end);
     };
-    for (const index of alwaysRenderIndicesSet) prepare(index);
-    if (pin) {
-        pinRows?.(pin.start, pin.end);
-        prepare(pin.start, pin.end);
-    }
+    for (const index of alwaysRenderIndicesSet) prepare(index, index, false);
+    if (pin) prepare(pin.start, pin.end);
     if (preparation && preparation.generation === state.dataChangeEpoch) {
         // Resolve the two viewports against current geometry, even if the tail resized in flight.
         const store = state.layout;
@@ -115,10 +113,7 @@ function reconcileLayoutStorePinnedIndices(
             const top = offset + adjustment;
             const start = Math.max(0, top);
             const range = store?.findIndexRangeAtOffsets(start, Math.max(start, top + state.scrollLength));
-            if (range) {
-                pinRows?.(range.start, range.end);
-                prepare(range.start, range.end);
-            }
+            if (range) prepare(range.start, range.end);
         };
         prepareViewport(preparation.source);
         prepareViewport(preparation.destination);
@@ -126,8 +121,7 @@ function reconcileLayoutStorePinnedIndices(
     const prepareSticky = (position: number, mount: boolean) => {
         for (let i = position; i >= 0 && i >= position - 1; i--) {
             const index = stickyHeaderIndicesArr[i];
-            if (mount) pinRows?.(index);
-            prepare(index);
+            prepare(index, index, mount);
         }
     };
     prepareSticky(currentStickyIdx, true);
