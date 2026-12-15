@@ -397,21 +397,19 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
     const stickyHeaderIndices = stickyHeaderIndicesProp;
     const contentInsetEndAdjustmentResolved = Platform.OS === "web" ? contentInsetEndAdjustment : undefined;
     const alwaysRenderIndices = useMemo(() => {
-        const indices = getAlwaysRenderIndices(alwaysRender, indexedData, keyExtractor, anchoredEndSpace?.anchorIndex);
+        const indices = getAlwaysRenderIndices(alwaysRender, indexedData, anchoredEndSpace?.anchorIndex);
         return { key: indices.join(","), set: new Set(indices) };
     }, [
         anchoredEndSpace?.anchorIndex,
         alwaysRender?.top,
         alwaysRender?.bottom,
         alwaysRender?.indices?.join(","),
-        alwaysRender?.keys?.join(","),
-        dataProp,
+        alwaysRender?.keys && JSON.stringify(alwaysRender.keys.slice().sort()),
         indexedData,
         dataLength,
         dataSourceRevision,
         dataKey,
         dataVersion,
-        keyExtractor,
     ]);
 
     const scrollElementResolved = Platform.OS === "web" && !renderScrollComponent ? scrollElement : undefined;
@@ -517,7 +515,6 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
         adaptiveRender: experimental_adaptiveRender,
         alignItemsAtEnd,
         alignItemsAtEndPaddingEnabled: useAlignItemsAtEndPadding,
-        alwaysRender,
         alwaysRenderIndicesSet: useMemo(() => alwaysRenderIndices.set, [alwaysRenderIndices.key]),
         anchoredEndSpace,
         anchoredEndSpaceOwner,

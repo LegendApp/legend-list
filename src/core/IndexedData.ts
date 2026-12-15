@@ -30,6 +30,19 @@ export class DataSourceAdapter<ItemT> {
 
     constructor(readonly source: LegendListDataSource<ItemT>) {}
 
+    getIndex(key: string, length: number) {
+        const index = this.source.getIndex?.(key);
+        if (
+            index !== undefined &&
+            Number.isInteger(index) &&
+            index >= 0 &&
+            index < length &&
+            this.getKey(index) === key
+        ) {
+            return index;
+        }
+    }
+
     getItem(index: number) {
         return index >= 0 && index < this.getLength() ? this.source.getItem(index) : undefined;
     }
@@ -77,19 +90,7 @@ export function findIndexForKey(state: InternalState, key: string) {
     if (prepared !== undefined && prepared < length && data.getKey(prepared) === key) {
         return prepared;
     }
-    if (data.source) {
-        const index = data.source.getIndex?.(key);
-        if (
-            index !== undefined &&
-            Number.isInteger(index) &&
-            index >= 0 &&
-            index < length &&
-            data.getKey(index) === key
-        ) {
-            return index;
-        }
-        return;
-    }
+    if (data.source) return data.getIndex(key, length);
     if (!data.keyExtractor) {
         const index = Number(key);
         return Number.isInteger(index) && String(index) === key && index >= 0 && index < length ? index : undefined;

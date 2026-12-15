@@ -97,7 +97,6 @@ export function createMockState({
             adaptiveRender: undefined,
             alignItemsAtEnd: false,
             alignItemsAtEndPaddingEnabled: false,
-            alwaysRender: undefined,
             alwaysRenderIndicesSet: new Set<number>(),
             anchoredEndSpace: undefined,
             anchoredEndSpaceOwner: "list",

@@ -2873,8 +2873,7 @@ describe("calculateItemsInView", () => {
         it("keeps top and bottom ranges mounted across scroll", () => {
             setupList(60, 10);
             const alwaysRender = { bottom: 2, top: 2 };
-            mockState.props.alwaysRender = alwaysRender;
-            const indices = getAlwaysRenderIndices(alwaysRender, mockState.props.data, mockState.props.keyExtractor!);
+            const indices = getAlwaysRenderIndices(alwaysRender, mockState.indexedData);
             mockState.props.alwaysRenderIndicesSet = new Set(indices);
 
             mockState.scroll = 0;
@@ -2896,8 +2895,7 @@ describe("calculateItemsInView", () => {
                 indices: [5, 12, 39, 999],
                 keys: ["item_7", "missing_key"],
             };
-            mockState.props.alwaysRender = alwaysRender;
-            const indices = getAlwaysRenderIndices(alwaysRender, mockState.props.data, mockState.props.keyExtractor!);
+            const indices = getAlwaysRenderIndices(alwaysRender, mockState.indexedData);
             mockState.props.alwaysRenderIndicesSet = new Set(indices);
 
             mockState.scroll = 0;
@@ -2915,9 +2913,8 @@ describe("calculateItemsInView", () => {
             setupList(60, 10);
             mockState.props.anchoredEndSpace = { anchorIndex: 58 };
             const indices = getAlwaysRenderIndices(
-                mockState.props.alwaysRender,
-                mockState.props.data,
-                mockState.props.keyExtractor!,
+                undefined,
+                mockState.indexedData,
                 mockState.props.anchoredEndSpace.anchorIndex,
             );
             mockState.props.alwaysRenderIndicesSet = new Set(indices);

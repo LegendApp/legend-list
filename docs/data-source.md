@@ -43,9 +43,11 @@ type DataSourceOperation =
 
 The source owns content and ordering. Legend List owns measured layout, virtualization, recycling, viewability, and scroll anchoring.
 
-## Key navigation
+## Key navigation and pinned rows
 
 Implement `getIndex(key)` to let `scrollToKey` reach rows the list has never prepared, including unloaded rows. Return the current logical index or `undefined` for an unknown key. The list checks that the index is an integer in range and that `getKey(index)` matches.
+
+`alwaysRender.keys` uses the same lookup to keep rows mounted. If you omit `getIndex`, the list scans `getKey` until it finds every requested key or reaches the end of the source.
 
 Without `getIndex`, key navigation can reach only prepared keys. A request that remains unresolved during the readiness wait finishes without scrolling. Use `scrollToIndex` when the index is known. `scrollToItem` searches by item identity and can read the entire source.
 
