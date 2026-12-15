@@ -21,6 +21,7 @@ export function resetInitialRenderState(
         state.scrollHistory.length = 0;
         state.scheduledWork.cancel("renderRangeProjection");
         state.scheduledWork.cancel("fullDrawDistancePrewarm");
+        state.drawDistanceLimit = undefined;
         // A fresh dataset has not delivered either edge notification yet.
         state.edgeReachedGate = undefined;
         state.isStartReached = null;

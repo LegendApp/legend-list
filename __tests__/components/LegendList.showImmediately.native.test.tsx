@@ -117,7 +117,24 @@ it("waits for the latest dataKey's rows to paint before widening the buffer", as
     }
 });
 
-it("reuses spare containers when prewarming a replacement dataset", async () => {
+it("allows a larger buffer after a dataKey reset cancels prewarming at a small draw distance", async () => {
+    const list = await mountList("ios", { ...searchResults("a"), drawDistance: 300, showImmediately: false });
+    try {
+        list.mount();
+        list.layout(150);
+        const results = searchResults("b");
+        list.rerender({ ...results, drawDistance: 50 });
+        list.tick(100);
+        const smallRange = list.renderedRange();
+        list.rerender({ ...results, drawDistance: 300 });
+        list.emitScroll(50);
+        expect(list.renderedRange()[1]).toBeGreaterThan(smallRange[1] + 1);
+    } finally {
+        list.unmount();
+    }
+});
+
+it("reuses spare containers and grows the pool when shorter rows need more slots", async () => {
     const list = await mountList("ios", { ...searchResults("a"), drawDistance: 300, showImmediately: false });
     const prewarm = () => {
         list.tick(100);
@@ -135,6 +152,11 @@ it("reuses spare containers when prewarming a replacement dataset", async () => 
         prewarm();
         expect(list.rows()).toHaveLength(populated);
         expect(peek$(list.context(), "numContainersPooled")).toBe(pooled);
+
+        list.rerender({ ...searchResults("c"), getFixedItemSize: () => 20 });
+        prewarm();
+        expect(list.rows().length).toBeGreaterThan(pooled);
+        expect(peek$(list.context(), "numContainersPooled")).toBeGreaterThanOrEqual(list.rows().length);
     } finally {
         list.unmount();
     }
