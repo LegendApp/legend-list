@@ -301,6 +301,16 @@ describe("updateScroll large user jumps", () => {
         triggerCalculateItemsInViewSpy.mockRestore();
     });
 
+    it("excludes distant synchronous jumps from the next velocity projection", () => {
+        const state = mockCtx.state;
+        state.synchronousScrollActive = true;
+        state.scrollHistory = [{ scroll: 0, time: Date.now() - 16 }];
+        updateScroll(mockCtx, 150);
+        expect(state.scrollHistory).toHaveLength(0);
+        updateScroll(mockCtx, 160);
+        expect(state.scrollHistory.map(({ scroll }) => scroll)).toEqual([160]);
+    });
+
     it("dedupes full drawDistance prewarm passes across repeated large user scroll jumps", () => {
         const clock = installFakeClock();
         const triggerCalculateItemsInViewSpy = spyOn(mockCtx.state, "triggerCalculateItemsInView").mockImplementation(

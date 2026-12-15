@@ -542,6 +542,18 @@ export function calculateItemsInView(
               Math.max(0, Math.min(scrollBufferTop, scrollBufferBottom))
             : 0;
 
+        if (
+            !Platform.isWeb &&
+            state.synchronousScrollActive &&
+            projectedBufferAdjustment !== 0 &&
+            !state.scrollPreparation
+        ) {
+            // Budget for a slow render and mount, without projecting a fling across the whole list.
+            const ahead = Math.min(Math.abs(speed) * 80, state.scrollLength * 1.5);
+            if (speed > 0) scrollBufferBottom = Math.max(scrollBufferBottom, ahead - projectedBufferAdjustment);
+            else scrollBufferTop = Math.max(scrollBufferTop, ahead + projectedBufferAdjustment);
+        }
+
         const updateScrollRange = () => {
             const scrollStart = state.props.hasExternalScroll ? scroll : Math.max(0, scroll);
             scrollBottom = getRenderViewportEnd(state, scroll, scrollStart, nativeScrollState);

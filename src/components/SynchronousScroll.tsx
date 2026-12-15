@@ -79,12 +79,14 @@ export function SynchronousScroll({
 
     React.useLayoutEffect(() => {
         active.current = Controller;
+        state.synchronousScrollActive = Platform.OS === "macos";
         return () => {
             const current = state.scrollPreparation;
             if (current?.generation === generation) {
                 if (state.isUnmounted || state.dataChangeEpoch !== generation) current.release(false);
                 else onPrepare(null);
             }
+            state.synchronousScrollActive = false;
             active.current = undefined;
         };
     }, [state, generation, Controller, onPrepare]);

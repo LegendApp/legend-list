@@ -182,6 +182,8 @@ export function updateScroll(
     const scrollLength = state.scrollLength;
     const isLargeUserScrollJump =
         scrollLength > 0 && scrollingTo === undefined && scrollDelta > scrollLength && !state.pendingNativeMVCPAdjust;
+    // A distant scrollbar jump must not project its velocity into the next viewport.
+    if (!Platform.isWeb && state.synchronousScrollActive && isLargeUserScrollJump) scrollHistory.length = 0;
     // A single pixel can change the rendered rows, sticky header or visible fraction.
     // The range cache owns the boundary checks, including sticky geometry on a repeated offset.
     const shouldUpdate =

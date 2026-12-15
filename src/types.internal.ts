@@ -312,6 +312,7 @@ export interface InternalState {
     pendingDataSourceChange?: DataSourceChange;
     pendingStartEdgeSeek?: { observedOffset?: number };
     scrollRequest?: ScrollRequest;
+    synchronousScrollActive?: boolean;
     scrollPreparation?: {
         source: number;
         destination: number;

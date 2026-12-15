@@ -1205,6 +1205,27 @@ describe("calculateItemsInView", () => {
             expect(mockState.endBuffered).toBe(6);
         });
 
+        it("limits synchronous lookahead to the direction of travel and settles back to the usual range", () => {
+            setupFixedSizeItems(30, 100);
+            mockCtx.values.set("readyToRender", true);
+            mockState.props.drawDistance = 100;
+            mockState.scroll = 1000;
+            mockState.scrollLength = 300;
+            mockState.synchronousScrollActive = true;
+
+            calculateItemsInView(mockCtx, { scrollVelocity: 50 });
+            expect(mockState.startBuffered).toBe(10);
+            expect(mockState.endBuffered).toBe(17);
+            calculateItemsInView(mockCtx, { scrollVelocity: -50 });
+            expect(mockState.startBuffered).toBe(5);
+            expect(mockState.endBuffered).toBe(13);
+            // A cached range can retain spare rows until the next recalculation.
+            mockState.scrollForNextCalculateItemsInView = undefined;
+            calculateItemsInView(mockCtx, { scrollVelocity: 0 });
+            expect(mockState.startBuffered).toBe(8);
+            expect(mockState.endBuffered).toBe(13);
+        });
+
         it("keeps one projection timer pending until scrolling settles", () => {
             setupFixedSizeItems(20, 100);
             mockCtx.values.set("readyToRender", true);
