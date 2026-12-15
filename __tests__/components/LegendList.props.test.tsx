@@ -25,7 +25,7 @@ import { updateItemSizesBatch } from "../../src/core/updateItemSizes";
 import { updateScroll } from "../../src/core/updateScroll";
 import { Platform } from "../../src/platform/Platform";
 import * as screenReader from "../../src/platform/screenReader";
-import { peek$, type StateContext, set$, useArr$ } from "../../src/state/state";
+import { listen$, peek$, type StateContext, set$, useArr$ } from "../../src/state/state";
 import type { DataSourceMutationBatch, LegendListDataSource } from "../../src/types.base";
 import { getKnownOrFixedItemSize } from "../../src/utils/getItemSize";
 import { clearWarnDevOnceForTests } from "../../src/utils/helpers";
@@ -3629,6 +3629,53 @@ describe("LegendList props behavior", () => {
             expect(calculate.mock.calls.some(([, options]) => options?.forceFullItemPositions)).toBe(true);
         } finally {
             calculate.mockRestore();
+            rendered.unmount();
+        }
+    });
+
+    it("anchors a prepend against the incoming spans and fixed sizes in one pass", async () => {
+        const { LegendList } = await import("../../src/components/LegendList?combined-grid-update");
+        const data = Array.from({ length: 100 }, (_, i) => String(i));
+        const spans: unknown[] = [];
+        const key = (item: string) => item;
+        const list = (rows: string[], span: number) => (
+            <LegendList
+                data={rows}
+                drawDistance={0}
+                estimatedItemSize={50}
+                extraData={span}
+                getFixedItemSize={() => 50}
+                keyExtractor={key}
+                maintainVisibleContentPosition
+                numColumns={2}
+                overrideItemLayout={(layout, _item, _index, _columns, extra) => {
+                    spans.push(extra);
+                    layout.span = Number(extra);
+                }}
+                renderItem={() => null}
+            />
+        );
+        const rendered = render(list(data, 1));
+        act(() => lastListProps.onLayout(layoutEvent));
+        await flushAsync();
+        const ctx = await getContextFromRender();
+        ctx.state.didContainersLayout = true;
+        act(() => updateScroll(ctx, 1000, true));
+        expect(ctx.state.idsInView[0]).toBe("40");
+        requestAdjustCalls = [];
+        spans.length = 0;
+        const totals: number[] = [];
+        const unsubscribe = listen$(ctx, "totalSize", (value) => totals.push(value));
+        const calculate = spyOn(calculateModule, "calculateItemsInView");
+        try {
+            rendered.rerender(list(["-2", "-1", ...data], 2));
+            expect(requestAdjustCalls).toEqual([1100]);
+            expect(spans).toEqual(Array(102).fill(2));
+            expect(totals).toEqual([5100]);
+            expect(calculate).toHaveBeenCalledTimes(1);
+        } finally {
+            calculate.mockRestore();
+            unsubscribe();
             rendered.unmount();
         }
     });

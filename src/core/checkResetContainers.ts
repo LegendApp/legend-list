@@ -1,7 +1,6 @@
 import { calculateItemsInView } from "@/core/calculateItemsInView";
 import { clearItemSizeHistory } from "@/core/containerItemMetadata";
 import { doMaintainScrollAtEnd } from "@/core/doMaintainScrollAtEnd";
-import { clearLayoutStoreKnownSizes } from "@/core/layoutStoreLifecycle";
 import { shouldMaintainScrollAtEndOnDataChange } from "@/core/shouldMaintainScrollAtEndOnDataChange";
 import type { StateContext } from "@/state/state";
 import { checkThresholds } from "@/utils/checkThresholds";
@@ -9,12 +8,13 @@ import { getId } from "@/utils/getId";
 
 interface CheckResetContainersOptions {
     didColumnsChange?: boolean;
+    refreshFixedSizes?: boolean;
 }
 
 export function checkResetContainers(
     ctx: StateContext,
     dataProp: readonly unknown[],
-    { didColumnsChange = false }: CheckResetContainersOptions = {},
+    { didColumnsChange = false, refreshFixedSizes }: CheckResetContainersOptions = {},
 ) {
     const state = ctx.state;
     const { previousData } = state;
@@ -22,7 +22,6 @@ export function checkResetContainers(
 
     if (didColumnsChange && (!state.didDataChange || state.layoutDataChangeEpoch !== state.dataChangeEpoch)) {
         clearItemSizeHistory(state);
-        clearLayoutStoreKnownSizes(ctx);
         state.scrollForNextCalculateItemsInView = undefined;
     }
 
@@ -30,7 +29,11 @@ export function checkResetContainers(
         // New data is anchored below; a reset left over from an earlier scroll jump would let its rows move the view.
         state.userScrollAnchorReset = undefined;
     }
-    calculateItemsInView(ctx, { dataChanged: true, doMVCP: true });
+    calculateItemsInView(ctx, {
+        dataChanged: true,
+        doMVCP: true,
+        ...(refreshFixedSizes && { refreshFixedSizes: true }),
+    });
 
     if (state.pendingEndMeasurements?.size) {
         const removedMeasurements = new Set(state.pendingEndMeasurements);

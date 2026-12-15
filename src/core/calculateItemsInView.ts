@@ -2,6 +2,7 @@ import { ENABLE_DEBUG_VIEW, MAX_ANIMATED_SCROLL_VIEWPORTS } from "@/constants";
 import { IsNative } from "@/constants-platform";
 import { evaluateBootstrapInitialScroll } from "@/core/bootstrapInitialScroll";
 import { getScrollRangeEnd } from "@/core/clampScrollOffset";
+import { invalidateFixedItemSizes } from "@/core/containerItemMetadata";
 import { getDataSourcePrepend } from "@/core/DataSourceMutationCoordinator";
 import {
     materializeFixedLayoutStoreRange,
@@ -353,18 +354,18 @@ export function calculateItemsInView(
         const suppressInitialScrollSideEffects = !!bootstrapInitialScrollState;
         const prevNumContainers = peek$(ctx, "numContainers");
         if (scrollLength === 0 || !prevNumContainers) {
-            if (needsDataLayout) {
-                prepareDataLayout(ctx);
-                syncLayoutStoreState(ctx);
-            }
+            if (needsDataLayout) prepareDataLayout(ctx);
+            if (params.refreshFixedSizes) invalidateFixedItemSizes(state);
+            if (needsDataLayout) syncLayoutStoreState(ctx);
             return;
         }
         const dataLength = indexedData.getLength();
-        if (!didDataChange || !getActiveLayoutStore(ctx)) syncLayoutStoreStructure(ctx);
+        const deferGeometry = !didDataChange && forceFullItemPositions && params.doMVCP;
+        if ((!didDataChange && !deferGeometry) || !getActiveLayoutStore(ctx)) syncLayoutStoreStructure(ctx);
         if (isInitialLayout && state.isFirst) {
             syncLayoutStoreState(ctx);
         }
-        if (!didDataChange && syncActiveRowLayoutStoreSpans(ctx)) {
+        if (!didDataChange && !deferGeometry && syncActiveRowLayoutStoreSpans(ctx)) {
             syncLayoutStoreState(ctx);
         }
 
@@ -640,7 +641,11 @@ export function calculateItemsInView(
 
         const didReconcile = needsDataLayout && prepareDataLayout(ctx);
         if (params.refreshFixedSizes) {
+            invalidateFixedItemSizes(state);
             rebuildLayoutStoreExact(ctx);
+        } else if (deferGeometry) syncLayoutStoreStructure(ctx);
+        if (deferGeometry) syncActiveRowLayoutStoreSpans(ctx);
+        if (params.refreshFixedSizes) {
             // The array API refreshes explicit fixed sizes after extraData changes.
             // A source continues to resolve sizes only as its indices are requested.
             if (legacyData) materializeFixedLayoutStoreRange(ctx, 0, dataLength - 1);

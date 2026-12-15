@@ -178,6 +178,7 @@ export interface ContainerItemMetadata {
 }
 
 export interface PendingDataComparison {
+    isAppend?: boolean;
     byIndex: Array<0 | 1 | 2 | undefined>;
     nextData: readonly unknown[];
     previousData: readonly unknown[];
