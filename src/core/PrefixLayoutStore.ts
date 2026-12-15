@@ -100,6 +100,20 @@ export class SparseSequenceLayoutStore implements MutableLayoutStore {
         return range;
     }
 
+    everyKnownIndex(matches: (index: number) => boolean) {
+        const check = (node: SequenceNode | undefined, start: number): boolean => {
+            if (!node?.knownCount) return true;
+            if (!check(node.left, start)) return false;
+            const first = start + getLogicalCount(node.left);
+            const end = first + node.piece.count;
+            if (node.piece.type === PIECE_KNOWN) {
+                for (let i = first; i < end; i++) if (!matches(i)) return false;
+            }
+            return check(node.right, end);
+        };
+        return check(this.root, 0);
+    }
+
     findFirstUnmeasuredIndex(fromIndex = 0): number | undefined {
         return findFirstUnresolvedIndex(this.root, 0, fromIndex, true);
     }

@@ -15,6 +15,7 @@ import { normalizeMaintainScrollAtEnd } from "@/utils/normalizeMaintainScrollAtE
 import { normalizeMaintainVisibleContentPosition } from "@/utils/normalizeMaintainVisibleContentPosition";
 import * as requestAdjustModule from "@/utils/requestAdjust";
 import { describe, expect, it, mock, spyOn } from "bun:test";
+import { checkStructuralDataChange } from "../../src/core/checkStructuralDataChange";
 import { createMockContext } from "../__mocks__/createMockContext";
 import { clearLayoutValues, countLayoutValues, setLayoutValue } from "../helpers/layoutStore";
 
@@ -945,6 +946,57 @@ describe("dataChanged prefix reconciliation", () => {
             expect(ctx.state.sizes.get("d")).toBe(90);
             expect(getFixedItemSize).not.toHaveBeenCalled();
             expect(countLayoutValues(ctx.state, "positions")).toBe(0);
+        });
+
+        it("retains sparse fixed sizes across an append without reading the gaps", () => {
+            const previous: TestItem[] = [];
+            previous[80_000] = { fixed: 70, id: "tail" };
+            const next = previous.slice();
+            next.push({ id: "new" });
+            let reads = 0;
+            const ctx = createDataChangeContext(
+                new Proxy(next, {
+                    get(data, key, receiver) {
+                        if (key !== "length") reads++;
+                        return Reflect.get(data, key, receiver);
+                    },
+                }),
+                { fixedSizes: true },
+            );
+            const store = ctx.state.layoutStoreRuntime!.store;
+            ctx.state.previousData = previous;
+            store.setMeasuredSize(80_000, 70);
+            expect(reconcileLayoutStoreDataChange(ctx)).toBe(true);
+            expect(store.getSize(80_000)).toBe(70);
+            expect(reads).toBeLessThan(10);
+        });
+
+        it("detects edits to an unkeyed fixed row while skipping unresolved items", () => {
+            const rows = [{ id: "a" }, { fixed: 25, id: "b" }, { id: "c" }];
+            const ctx = createDataChangeContext(rows, { fixedSizes: true });
+            ctx.state.idCache[0] = "a";
+            ctx.state.layoutStoreRuntime!.store.setMeasuredSize(1, 25);
+            expect(checkStructuralDataChange(ctx.state, [rows[0], rows[1], { id: "x" }], rows)).toBe(false);
+            expect(checkStructuralDataChange(ctx.state, [rows[0], { fixed: 70, id: "y" }, rows[2]], rows)).toBe(true);
+        });
+
+        it("drops unkeyed hints for an in-place versioned update", () => {
+            const rows = [{ fixed: 70, id: "a" }];
+            const ctx = createDataChangeContext(rows, { fixedSizes: true });
+            ctx.state.previousData = rows;
+            const store = ctx.state.layoutStoreRuntime!.store;
+            store.setMeasuredSize(0, 10);
+            expect(reconcileLayoutStoreDataChange(ctx)).toBe(true);
+            expect(store.findFirstUnmeasuredIndex()).toBe(0);
+        });
+
+        it("discards unkeyed fixed sizes for changed items even during an append", () => {
+            const ctx = createDataChangeContext([{ fixed: 80, id: "a" }, { id: "b" }], { fixedSizes: true });
+            ctx.state.previousData = [{ fixed: 10, id: "a" }];
+            const store = ctx.state.layoutStoreRuntime!.store;
+            store.setMeasuredSize(0, 10);
+            expect(reconcileLayoutStoreDataChange(ctx)).toBe(true);
+            expect(store.findFirstUnmeasuredIndex()).toBe(0);
         });
 
         it("uses measured known sizes as the data-change seed estimate", () => {

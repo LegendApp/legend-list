@@ -184,11 +184,14 @@ export function doMaintainScrollAtEnd(
                 state.pendingMaintainScrollAtEnd = true;
                 state.maintainingScrollAtEnd = undefined;
             } else if (
-                // The preceding end animation can land on the resized target before its queued follow runs.
+                // Native MVCP applies its adjustment after layout. An absolute scroll to the
+                // same end in this frame would apply the data growth twice.
                 IsNative &&
-                options?.viewOffset !== undefined &&
-                state.lastNativeScroll !== undefined &&
-                isAtTargetPixel(state.lastNativeScroll, getEndTargetOffset(ctx, options.viewOffset))
+                (state.ignoreScrollFromMVCP
+                    ? isAtTargetPixel(state.scroll, getEndTargetOffset(ctx, options?.viewOffset))
+                    : options?.viewOffset !== undefined &&
+                      state.lastNativeScroll !== undefined &&
+                      isAtTargetPixel(state.lastNativeScroll, getEndTargetOffset(ctx, options.viewOffset)))
             ) {
                 finishMaintainScrollAtEnd(ctx);
             } else {

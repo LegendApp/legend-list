@@ -196,6 +196,17 @@ function mountChat(start: { initialScrollAtEnd: true } | { initialScrollIndex: n
     };
 }
 
+it("follows an appended fixed row once when native MVCP also moves the end", () => {
+    const list = mountChat({ initialScrollAtEnd: true });
+    try {
+        expect(list.endGap()).toBe(0);
+        list.append();
+        expect(list.endGap()).toBeCloseTo(0, 6);
+    } finally {
+        list.unmount();
+    }
+});
+
 it("starts an array at the exact end without resolving its prefix, and scrolls through unresolved rows in place", () => {
     const list = mountChat({ initialScrollAtEnd: true });
     try {
