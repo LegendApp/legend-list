@@ -1,7 +1,7 @@
 import { createContext } from "react";
 import type { ViewStyle } from "react-native";
 
-export const GridCellStyle = createContext<ViewStyle | undefined>(undefined);
+export const GridCellStyle = /* @__PURE__ */ createContext<ViewStyle | undefined>(undefined);
 
 // Virtualized gaps and partial starting rows need independent positions.
 // Keep the original slot ids as React keys, even when the rows move.

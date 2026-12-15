@@ -43,7 +43,7 @@ export interface ContextContainerType {
     triggerLayout: () => void;
 }
 
-export const ContextContainer = createContext<ContextContainerType | null>(null);
+export const ContextContainer = /* @__PURE__ */ createContext<ContextContainerType | null>(null);
 const NO_CONTAINER_ID = -1;
 
 function useContextContainer(): ContextContainerType | null {

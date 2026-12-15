@@ -30,7 +30,7 @@ interface ContainersInnerProps {
 }
 
 // biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
-const ContainersInner = typedMemo(function ContainersInner({
+const ContainersInner = /* @__PURE__ */ typedMemo(function ContainersInner({
     freshDataTransitionEpoch,
     horizontal,
     numColumns,
@@ -89,7 +89,7 @@ const ContainersInner = typedMemo(function ContainersInner({
 });
 
 // biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
-export const Containers = typedMemo(function Containers<ItemT>({
+export const Containers = /* @__PURE__ */ typedMemo(function Containers<ItemT>({
     freshDataTransitionEpoch,
     horizontal,
     recycleItems,

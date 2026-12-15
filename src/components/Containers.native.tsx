@@ -34,7 +34,7 @@ interface ContainersLayerProps {
 }
 
 // biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
-const ContainersLayer = typedMemo(function ContainersLayer({
+const ContainersLayer = /* @__PURE__ */ typedMemo(function ContainersLayer({
     children,
     contentRowGap,
     footer,
@@ -162,7 +162,7 @@ const ContainersLayer = typedMemo(function ContainersLayer({
 });
 
 // biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
-export const Containers = typedMemo(function Containers<ItemT>({
+export const Containers = /* @__PURE__ */ typedMemo(function Containers<ItemT>({
     contentRowGap,
     flowColumns,
     footer,

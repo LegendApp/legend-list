@@ -100,9 +100,9 @@ import { getStylePaddingEnd, isHorizontalRTLProps } from "@/utils/rtl";
 import { resetInitialRenderState } from "@/utils/setInitialRenderState";
 import { useThrottledOnScroll } from "@/utils/throttledOnScroll";
 
-export const LegendList = typedMemo(
+export const LegendList = /* @__PURE__ */ typedMemo(
     // biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
-    typedForwardRef(function LegendList<T>(
+    /* @__PURE__ */ typedForwardRef(function LegendList<T>(
         props: (
             | LegendListPropsBase<T, LooseScrollViewProps>
             | LegendListDataSourcePropsBase<T, LooseScrollViewProps>
@@ -179,7 +179,7 @@ function shouldIgnoreTransientMacOSScrollMeasurement({
 }
 
 // biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
-const LegendListInner = typedForwardRef(function LegendListInner<T>(
+const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner<T>(
     props: LegendListInnerProps<T>,
     forwardedRef: ForwardedRef<LegendListRef>,
 ) {

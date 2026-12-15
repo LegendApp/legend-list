@@ -159,7 +159,7 @@ function getSnapAnchorStyle(offset: number, horizontal: boolean): CSSProperties 
 }
 
 // biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
-export const ListComponentScrollView = forwardRef(function ListComponentScrollView(
+export const ListComponentScrollView = /* @__PURE__ */ forwardRef(function ListComponentScrollView(
     {
         children,
         style,

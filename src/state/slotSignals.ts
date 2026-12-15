@@ -1,5 +1,6 @@
 // Only the slot number is shared across lists. Bound the cache even when
 // a list deliberately keeps thousands of rows mounted.
+/* @__NO_SIDE_EFFECTS__ */
 function slotSignalName<T extends string>(prefix: T) {
     const names: `${T}${number}`[] = [];
     return (slot: number): `${T}${number}` => {

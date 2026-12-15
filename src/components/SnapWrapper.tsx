@@ -7,7 +7,7 @@ export interface SnapWrapperProps extends LooseScrollViewProps {
     ScrollComponent: React.ComponentType<any>;
 }
 
-export const SnapWrapper = React.forwardRef(function SnapWrapperInner(
+export const SnapWrapper = /* @__PURE__ */ React.forwardRef(function SnapWrapperInner(
     { ScrollComponent, ...props }: SnapWrapperProps,
     ref: React.Ref<any>,
 ) {
