@@ -1651,6 +1651,10 @@ describe("calculateItemsInView", () => {
 
             expect(mockCtx.mapViewabilityAmountValues.has(1)).toBe(true);
             expect(mockState.idsInView).toEqual(["item_0", "item_1", "item_2"]);
+            const ids = mockState.idsInView;
+            mockState.scroll = 1;
+            calculateItemsInView(mockCtx, { scrollVelocity: 0 });
+            expect(mockState.idsInView).toBe(ids);
         });
 
         it("clears visible ids on a cached range hit when no buffered item intersects the viewport", () => {

@@ -59,15 +59,6 @@ const RENDER_RANGE_PROJECTION_FULL_VELOCITY = 4;
 const RENDER_RANGE_PROJECTION_SETTLE_DELAY = 100;
 const EMPTY_INDEX_SET = new Set<number>();
 
-function getProjectedBufferAdjustment(scrollVelocity: number, trailingBuffer: number) {
-    if (trailingBuffer <= 0) {
-        return 0;
-    }
-
-    const velocityProgress = Math.min(1, Math.abs(scrollVelocity) / RENDER_RANGE_PROJECTION_FULL_VELOCITY);
-    return Math.sign(scrollVelocity) * trailingBuffer * velocityProgress;
-}
-
 function scheduleRenderRangeProjectionSettle(ctx: StateContext) {
     const state = ctx.state;
     const key = "renderRangeProjection";
@@ -93,27 +84,6 @@ interface VisibleRangeState {
     firstFullyOnScreenIndex: number | undefined;
     firstVisibleIndex: number | null;
     startNoBuffer: number | null;
-}
-
-function getIdsInVisibleRange(state: InternalState, range: VisibleRangeState) {
-    const idsInView: string[] = [];
-    const firstVisibleAnchorIndex = range.firstFullyOnScreenIndex ?? range.startNoBuffer;
-    if (firstVisibleAnchorIndex !== null && firstVisibleAnchorIndex !== undefined && range.endNoBuffer !== null) {
-        for (let i = firstVisibleAnchorIndex; i <= range.endNoBuffer; i++) {
-            const id = state.idCache[i] ?? getId(state, i);
-            idsInView.push(id);
-        }
-    }
-
-    return idsInView;
-}
-
-function getVisibleLoopItemSize(ctx: StateContext, index: number, size: number, initial: boolean) {
-    const { state } = ctx;
-    if (initial || (!state.didContainersLayout && state.props.getFixedItemSize)) {
-        return getKnownOrFixedItemSize(ctx, index, state.idCache[index]) ?? size;
-    }
-    return size;
 }
 
 function reconcileLayoutStorePinnedIndices(
@@ -154,17 +124,9 @@ function reconcileLayoutStorePinnedIndices(
 }
 
 function materializeLayoutStoreOffsetRange(ctx: StateContext, startOffset: number, endOffset: number) {
-    const materialized = materializeFixedLayoutStoreRangeAtOffsets(ctx, startOffset, endOffset);
-    if (materialized.didChange) {
-        syncLayoutStoreState(ctx);
-    }
-    let range: { end: number; start: number } | undefined;
-
-    if (materialized.range) {
-        range = materializeLayoutStoreRange(ctx, materialized.range.start, materialized.range.end);
-    }
-
-    return range;
+    const { didChange, range } = materializeFixedLayoutStoreRangeAtOffsets(ctx, startOffset, endOffset);
+    if (didChange) syncLayoutStoreState(ctx);
+    return range && materializeLayoutStoreRange(ctx, range.start, range.end);
 }
 
 function maybeEmitFirstVisibleItemChanged(state: InternalState, index: number | null) {
@@ -225,14 +187,17 @@ function readVisibleRange(
         let nextBottom: number | null = null;
         if (range && layout) {
             const { start, end } = range;
-            const initial = hasActiveInitialScroll(state);
+            const resolveSizes =
+                hasActiveInitialScroll(state) || (!state.didContainersLayout && state.props.getFixedItemSize);
             // Prime the next fixed row before a container is recycled into it.
-            if (end + 1 < layout.length && state.props.getFixedItemSize && (initial || !state.didContainersLayout)) {
+            if (resolveSizes && state.props.getFixedItemSize && end + 1 < layout.length) {
                 getKnownOrFixedItemSize(ctx, end + 1);
             }
             layout.forEachLayout(start, end, (index, top, layoutSize) => {
                 if (top > buffer.bottom) return;
-                const size = getVisibleLoopItemSize(ctx, index, layoutSize, initial);
+                const size = resolveSizes
+                    ? (getKnownOrFixedItemSize(ctx, index, state.idCache[index]) ?? layoutSize)
+                    : layoutSize;
                 track(index, top, size);
                 if (startBuffered === null && top + size > buffer.top) {
                     startBuffered = index;
@@ -264,17 +229,25 @@ function readVisibleRange(
             for (let i = startBuffered; i <= endBuffered; i++) {
                 const top = getLayoutOffsetForStore(layout, i);
                 if (top === undefined || top > scrollBottom) break;
-                track(i, top, getVisibleLoopItemSize(ctx, i, layout!.getSize(i), false));
+                track(i, top, getKnownOrFixedItemSize(ctx, i, state.idCache[i]) ?? layout!.getSize(i));
             }
         } else {
             layout?.forEachLayout(startBuffered, endBuffered, track, scrollBottom);
         }
     }
 
+    // A cached buffer keeps its keys. Pixel visibility still changes between row boundaries.
+    const first = visible.firstFullyOnScreenIndex ?? visible.startNoBuffer ?? 0;
+    const last = visible.endNoBuffer;
+    const lastIndex = last ?? -1;
+    if (buffer || last !== state.endNoBuffer || state.idsInView.length !== lastIndex - first + 1) {
+        const ids: string[] = [];
+        for (let i = first; i <= lastIndex; i++) ids.push(state.idCache[i] ?? getId(state, i));
+        state.idsInView = ids;
+    }
     state.startNoBuffer = visible.startNoBuffer;
-    state.endNoBuffer = visible.endNoBuffer;
+    state.endNoBuffer = last;
     state.firstFullyOnScreenIndex = visible.firstFullyOnScreenIndex;
-    state.idsInView = getIdsInVisibleRange(state, visible);
     if (firstVisibleScroll === undefined) visible.firstVisibleIndex = visible.startNoBuffer;
     return visible;
 }
@@ -361,13 +334,16 @@ export function calculateItemsInView(
         }
         const dataLength = indexedData.getLength();
         const deferGeometry = !didDataChange && forceFullItemPositions && params.doMVCP;
-        if ((!didDataChange && !deferGeometry) || !getActiveLayoutStore(ctx)) syncLayoutStoreStructure(ctx);
-        if (isInitialLayout && state.isFirst) {
+        // A plain scroll reuses committed geometry. Span callbacks and source edits can
+        // invalidate row topology independently of the item count.
+        let layout = getActiveLayoutStore(ctx);
+        const sync =
+            !didDataChange &&
+            !deferGeometry &&
+            (params.scrollVelocity === undefined || layout?.length !== dataLength || state.props.overrideItemLayout);
+        if (!layout || sync) layout = syncLayoutStoreStructure(ctx);
+        if ((sync && syncActiveRowLayoutStoreSpans(ctx)) || (isInitialLayout && state.isFirst))
             syncLayoutStoreState(ctx);
-        }
-        if (!didDataChange && !deferGeometry && syncActiveRowLayoutStoreSpans(ctx)) {
-            syncLayoutStoreState(ctx);
-        }
 
         // Native RTL rows are positioned within the item extent, before the container minimum.
         const includeContentContainerMinSize = Platform.OS === "web" || !isHorizontalRTL(state);
@@ -409,18 +385,20 @@ export function calculateItemsInView(
             set$(ctx, "debugComputedScroll", scroll);
         }
 
-        let layout = getActiveLayoutStore(ctx);
         const previousStickyIndex = peek$(ctx, "activeStickyIndex");
         const stickyHeadersChanged = haveStickyHeadersChanged(state);
         const sorted =
-            state.stickyScrollRange?.indices === stickyHeaderIndicesSet
+            !stickyHeaderIndicesArr.length ||
+            (!stickyHeadersChanged && state.stickyScrollRange
                 ? state.stickyScrollRange.sorted
                 : stickyHeaderIndicesArr.every(
                       (index, i) =>
                           Number.isInteger(index) && index >= 0 && (i === 0 || index > stickyHeaderIndicesArr[i - 1]),
-                  );
+                  ));
         const currentSticky = (range?: { nextIndex?: number }) =>
-            findCurrentStickyIndex(layout, stickyHeaderIndicesArr, scroll, sorted, range);
+            stickyHeaderIndicesArr.length
+                ? findCurrentStickyIndex(layout, stickyHeaderIndicesArr, scroll, sorted, range)
+                : -1;
         const publishSticky = (position: number, range: { nextIndex?: number }) => {
             const index = stickyHeaderIndicesArr[position] ?? -1;
             state.stickyScrollRange =
@@ -526,7 +504,8 @@ export function calculateItemsInView(
             !state.pendingNativeMVCPAdjust &&
             !!peek$(ctx, "readyToRender");
         const projectedBufferAdjustment = shouldProjectRenderRange
-            ? getProjectedBufferAdjustment(speed, Math.min(scrollBufferTop, scrollBufferBottom))
+            ? Math.max(-1, Math.min(1, speed / RENDER_RANGE_PROJECTION_FULL_VELOCITY)) *
+              Math.max(0, Math.min(scrollBufferTop, scrollBufferBottom))
             : 0;
 
         const updateScrollRange = () => {
@@ -555,34 +534,24 @@ export function calculateItemsInView(
             scheduleRenderRangeProjectionSettle(ctx);
         }
 
-        // Check precomputed scroll range to see if we can skip this check
-        const { scrollForNextCalculateItemsInView } = state;
+        // A cached window can still cross a sticky boundary or need an anchor correction.
+        const bounds = state.scrollForNextCalculateItemsInView;
         if (
+            bounds &&
             !hasEstimatedInitialLayout &&
             !suppressInitialScrollSideEffects &&
             !didDataChange &&
             !forceFullItemPositions &&
-            scrollForNextCalculateItemsInView
+            !stickyHeadersChanged &&
+            (bounds.top !== null || bounds.bottom !== null) &&
+            (bounds.top === null || scrollTopBuffered > bounds.top) &&
+            (bounds.bottom === null || scrollBottomBuffered < bounds.bottom) &&
+            (Platform.OS !== "web" || !isInMVCPActiveMode(state)) &&
+            (stickyHeaderIndicesArr[currentSticky()] ?? -1) === previousStickyIndex
         ) {
-            const { top, bottom } = scrollForNextCalculateItemsInView;
-            if (top === null && bottom === null) {
-                state.scrollForNextCalculateItemsInView = undefined;
-            } else if (
-                (top === null || scrollTopBuffered > top) &&
-                (bottom === null || scrollBottomBuffered < bottom)
-            ) {
-                // On web, MVCP anchor lock still needs a pass even inside the cached range window.
-                const range = {};
-                const position = currentSticky(range);
-                if (
-                    (stickyHeaderIndicesArr[position] ?? -1) === previousStickyIndex &&
-                    (Platform.OS !== "web" || !isInMVCPActiveMode(state))
-                ) {
-                    publishVisibility(readVisibleRange(ctx, layout, scroll, scrollBottom), true);
-                    notifySticky(publishSticky(position, range));
-                    return;
-                }
-            }
+            publishVisibility(readVisibleRange(ctx, layout, scroll, scrollBottom), true);
+            if (didMeasureEstimatedLayout) notifyStickyHeaderChange(state, previousStickyIndex);
+            return;
         }
 
         // A deferred item-size correction must land in any pass that repositions items, or they move without it.
