@@ -72,9 +72,9 @@ export function getViewabilityStartOffset(config: ViewabilityConfig | undefined)
 
 export function hasViewabilityConsumers(ctx: StateContext, pairs = ctx.state?.viewabilityConfigCallbackPairs): boolean {
     return (
-        !!pairs?.some((pair) => !!pair.onViewableItemsChanged) ||
-        (ctx.mapViewabilityCallbacks?.size ?? 0) > 0 ||
-        (ctx.mapViewabilityAmountCallbacks?.size ?? 0) > 0
+        !!ctx.mapViewabilityCallbacks?.size ||
+        !!ctx.mapViewabilityAmountCallbacks?.size ||
+        !!pairs?.some((pair) => pair.onViewableItemsChanged)
     );
 }
 
@@ -265,7 +265,7 @@ function publishViewability(
                     sizeVisible,
                 };
                 amounts.set(containerId, amount);
-                ctx.mapViewabilityAmountCallbacks.get(containerId)?.(amount);
+                notify(ctx.mapViewabilityAmountCallbacks, containerId, amount);
             }
         }
         if (isViewable) {
@@ -322,7 +322,7 @@ function publishViewability(
 
 export function clearViewabilityAmount(ctx: StateContext, token: ViewAmountToken) {
     ctx.mapViewabilityAmountValues.delete(token.containerId);
-    ctx.mapViewabilityAmountCallbacks.get(token.containerId)?.({
+    notify(ctx.mapViewabilityAmountCallbacks, token.containerId, {
         ...token,
         isViewable: false,
         percentOfScroller: 0,
@@ -331,10 +331,19 @@ export function clearViewabilityAmount(ctx: StateContext, token: ViewAmountToken
     });
 }
 
+function notify<K, T>(map: Map<K, Set<(token: T) => void>>, key: K, value: T) {
+    const listeners = map.get(key);
+    if (listeners) for (const callback of listeners) callback(value);
+}
+
+export function viewabilityKey(id: number, configId: string) {
+    return `${id}:${configId}`;
+}
+
 export function publishViewabilityToken(ctx: StateContext, configId: string, token: ViewToken) {
-    const key = token.containerId + configId;
+    const key = viewabilityKey(token.containerId, configId);
     ctx.mapViewabilityValues.set(key, token);
-    ctx.mapViewabilityCallbacks.get(key)?.(token);
+    notify(ctx.mapViewabilityCallbacks, key, token);
 }
 
 export function areViewabilityConfigsEqual(a: ViewabilityConfig | undefined, b: ViewabilityConfig | undefined) {
@@ -353,4 +362,11 @@ export function resetViewabilityTimers(ctx: StateContext) {
         value.minimumViewTime = undefined;
         ctx.state.scheduledWork.cancel(`viewability:${configId}`);
     }
+}
+
+export function clearViewability(ctx: StateContext) {
+    resetViewabilityTimers(ctx);
+    ctx.mapViewabilityConfigStates.clear();
+    ctx.mapViewabilityValues.clear();
+    ctx.mapViewabilityAmountValues.clear();
 }

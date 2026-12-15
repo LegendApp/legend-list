@@ -14,14 +14,6 @@ import type {
 } from "@/types.base";
 import type { InternalScrollTarget, InternalState, MaintainVisibleContentPositionNormalized } from "@/types.internal";
 
-// This is an implementation of a simple state management system, inspired by Legend State.
-// It stores values and listeners in Maps, with peek$ and set$ functions to get and set values.
-// The set$ function also triggers the listeners.
-//
-// This is definitely not general purpose and has one big optimization/caveat: use$ is only ever called
-// once for each unique name. So we don't need to manage a Set of listeners or dispose them,
-// which saves needing useEffect hooks or managing listeners in a Set.
-
 export type ListenerType = keyof ListenerTypeValueMap;
 
 export type LegendListListenerType = Extract<
@@ -111,9 +103,9 @@ export interface StateContext {
     containerLayoutTriggers: Map<number, () => void>;
     contextNum: number; // For debug checking that it's the right context
     listeners: Map<ListenerType, Set<(value: any) => void>>;
-    mapViewabilityCallbacks: Map<string, ViewabilityCallback>;
+    mapViewabilityCallbacks: Map<string, Set<ViewabilityCallback>>;
     mapViewabilityValues: Map<string, ViewToken>;
-    mapViewabilityAmountCallbacks: Map<number, ViewabilityAmountCallback>;
+    mapViewabilityAmountCallbacks: Map<number, Set<ViewabilityAmountCallback>>;
     mapViewabilityAmountValues: Map<number, ViewAmountToken>;
     mapViewabilityConfigStates: Map<string, ViewabilityState>;
     pendingContainerIds: Set<number> | null | undefined;
@@ -160,9 +152,9 @@ export function StateProvider({ children }: { children: React.ReactNode }) {
         containerLayoutTriggers: new Map<number, () => void>(),
         contextNum: contextNum++,
         listeners: new Map(),
-        mapViewabilityAmountCallbacks: new Map<number, ViewabilityAmountCallback>(),
+        mapViewabilityAmountCallbacks: new Map(),
         mapViewabilityAmountValues: new Map<number, ViewAmountToken>(),
-        mapViewabilityCallbacks: new Map<string, ViewabilityCallback>(),
+        mapViewabilityCallbacks: new Map(),
         mapViewabilityConfigStates: new Map(),
         mapViewabilityValues: new Map<string, ViewToken>(),
         pendingContainerIds: undefined,
@@ -214,7 +206,7 @@ function createSignalStore(ctx: StateContext | null, names: readonly ListenerTyp
         },
         subscribe: (cb: () => void) => {
             if (!ctx) return () => {};
-            for (const name of names) addListener(ctx, name, cb);
+            for (const name of names) addListener(ctx.listeners, name, cb);
             return () => {
                 for (const name of names) ctx.listeners.get(name)?.delete(cb);
             };
@@ -222,11 +214,11 @@ function createSignalStore(ctx: StateContext | null, names: readonly ListenerTyp
     };
 }
 
-function addListener(ctx: StateContext, name: ListenerType, cb: (value: any) => void) {
-    let subscribers = ctx.listeners.get(name);
+function addListener<K, T>(map: Map<K, Set<T>>, name: K, cb: T) {
+    let subscribers = map.get(name);
     if (!subscribers) {
         subscribers = new Set();
-        ctx.listeners.set(name, subscribers);
+        map.set(name, subscribers);
     }
     subscribers.add(cb);
     return subscribers;
@@ -237,7 +229,7 @@ export function listen$<T extends ListenerType>(
     signalName: T,
     cb: (value: ListenerTypeValueMap[T]) => void,
 ): () => void {
-    const subscribers = addListener(ctx, signalName, cb);
+    const subscribers = addListener(ctx.listeners, signalName, cb);
     return () => subscribers.delete(cb);
 }
 
@@ -275,21 +267,20 @@ export function set$<T extends ListenerType>(
     }
 }
 
-export function listenPosition$(ctx: StateContext, key: string, cb: (value: number) => void) {
-    const { positionListeners } = ctx;
-    let listeners = positionListeners.get(key);
-    if (!listeners) {
-        listeners = new Set();
-        positionListeners.set(key, listeners);
-    }
-    listeners.add(cb);
-
+export function subscribeToKey<K, T>(map: Map<K, Set<T>>, key: K, cb: T, onEmpty?: () => void) {
+    const listeners = addListener(map, key, cb);
     return () => {
         if (listeners.delete(cb) && !listeners.size) {
-            positionListeners.delete(key);
-            ctx.state.layoutStoreRuntime?.positionListenerOffsets?.delete(key);
+            map.delete(key);
+            onEmpty?.();
         }
     };
+}
+
+export function listenPosition$(ctx: StateContext, key: string, cb: (value: number) => void) {
+    return subscribeToKey(ctx.positionListeners, key, cb, () =>
+        ctx.state.layoutStoreRuntime?.positionListenerOffsets?.delete(key),
+    );
 }
 
 export function notifyPosition$(ctx: StateContext, key: string, offset: number | undefined) {

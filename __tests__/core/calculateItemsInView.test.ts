@@ -1643,7 +1643,7 @@ describe("calculateItemsInView", () => {
                 size: itemSize,
                 sizeVisible: 50,
             });
-            mockCtx.mapViewabilityAmountCallbacks.set(2, (value) => amountCalls.push(value));
+            mockCtx.mapViewabilityAmountCallbacks.set(2, new Set([(value) => amountCalls.push(value)]));
 
             calculateItemsInView(mockCtx);
 

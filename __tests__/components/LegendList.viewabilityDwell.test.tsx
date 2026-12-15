@@ -266,6 +266,22 @@ describe("mounted minimumViewTime", () => {
         list.rendered.unmount();
     });
 
+    it("starts fresh after scrolling without any viewability consumers", async () => {
+        const list = await mount();
+        await advance(280);
+        expect(list.calls[0].viewableItems.map((t) => t.key)).toEqual(["0", "1"]);
+        list.setCallback(undefined);
+        list.scroll(400);
+        await advance(280);
+        const changes: string[][] = [];
+        list.setCallback(({ changed }) => changes.push(changed.map((t) => (t.isViewable ? "+" : "-") + t.key)));
+        await advance(190);
+        expect(changes).toEqual([]);
+        await advance(80);
+        expect(changes).toEqual([["+4", "+5"]]);
+        list.rendered.unmount();
+    });
+
     it("starts a replacement config id without waiting for another scroll", async () => {
         const list = await mount();
         await advance(190);

@@ -444,8 +444,8 @@ describe("mutation boundaries and event reconciliation", () => {
             startBuffered: 0,
             viewableItems: tokens,
         });
-        ctx.mapViewabilityCallbacks.set("1rows", onRemoved);
-        ctx.mapViewabilityCallbacks.set("0rows", onMoved);
+        ctx.mapViewabilityCallbacks.set("1:rows", new Set([onRemoved]));
+        ctx.mapViewabilityCallbacks.set("0:rows", new Set([onMoved]));
         for (const token of tokens)
             ctx.mapViewabilityAmountValues.set(token.containerId, {
                 ...token,
@@ -455,7 +455,7 @@ describe("mutation boundaries and event reconciliation", () => {
                 size: 100,
                 sizeVisible: 100,
             });
-        ctx.mapViewabilityAmountCallbacks.set(1, onAmountRemoved);
+        ctx.mapViewabilityAmountCallbacks.set(1, new Set([onAmountRemoved]));
         const result = applyDataSourceMutationBatches(ctx, source, [
             createBatch(3, 2, [
                 { deleteCount: 1, index: 1, insertCount: 0, type: "splice" },
