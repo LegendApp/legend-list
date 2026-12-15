@@ -10,6 +10,7 @@ import { scheduleContainerLayout } from "@/core/scheduleContainerLayout";
 import { getStickyHeaderPosition } from "@/core/stickyHeaders";
 import { syncMountedContainer } from "@/core/syncMountedContainer";
 import { Platform } from "@/platform/Platform";
+import * as slotSignal from "@/state/slotSignals";
 import { type DeferredListeners, peek$, type StateContext, set$ } from "@/state/state";
 import { getExpandedContainerPoolSize } from "@/utils/containerPool";
 import { findAvailableContainers } from "@/utils/findAvailableContainers";
@@ -38,7 +39,7 @@ function releaseDistantHeaders(ctx: StateContext, range: ContainerRange, remove:
     const layout = state.layoutStoreRuntime?.store;
     const stickyArray = state.props.stickyHeaderIndicesArr;
     for (const containerIndex of state.stickyContainerPool) {
-        const itemKey = peek$(ctx, `containerItemKey${containerIndex}`);
+        const itemKey = peek$(ctx, slotSignal.key(containerIndex));
         if (itemKey === undefined || protectedContainerKeys?.has(itemKey)) continue;
         const itemIndex = state.indexByKey.get(itemKey);
         if (itemIndex === undefined || pinned.has(itemIndex)) continue;
@@ -99,7 +100,7 @@ export function reconcileContainers(ctx: StateContext, range: ContainerRange) {
         // Reclassify retained keys. A removed header can still supply the next header's slot.
         if (!stickyHeaderIndicesSet.size) stickyContainerPool.clear();
         for (let i = 0; i < numContainers; i++) {
-            const key = peek$(ctx, `containerItemKey${i}`);
+            const key = peek$(ctx, slotSignal.key(i));
             if (key === undefined) continue;
             const index = indexByKey.get(key);
             if (didDataChange && (!keyExtractor || index === undefined)) remove(i);
@@ -143,7 +144,7 @@ export function reconcileContainers(ctx: StateContext, range: ContainerRange) {
                 const { containerIndex, itemData, itemIndex: i, itemType } = allocation;
                 const id = idCache[i] ?? getId(state, i);
 
-                const oldKey = peek$(ctx, `containerItemKey${containerIndex}`);
+                const oldKey = peek$(ctx, slotSignal.key(containerIndex));
                 // Publish coherent assignment metadata before reactive signals can render the container.
                 // The allocated type also seeds fixed-size resolution without calling getItemType again.
                 getContainerSlot(state, containerIndex).item = createContainerItemMetadata(
@@ -162,16 +163,16 @@ export function reconcileContainers(ctx: StateContext, range: ContainerRange) {
                             state.sizesKnown.has(id) ||
                             resolveContainerItemMetadata(state, containerIndex, i, itemData).fixedItemSize !==
                                 undefined;
-                        set$(ctx, `containerLayoutReady${containerIndex}`, isLayoutReady, deferred);
+                        set$(ctx, slotSignal.layoutReady(containerIndex), isLayoutReady, deferred);
                     }
                 }
 
                 // Container subscriptions can render synchronously when the key is published.
                 // Make the reverse lookup available first so getRenderedItem can resolve it.
                 indexByKey.set(id, i);
-                set$(ctx, `containerItemKey${containerIndex}`, id, deferred);
-                set$(ctx, `containerItemIndex${containerIndex}`, i, deferred);
-                set$(ctx, `containerItemData${containerIndex}`, itemData, deferred);
+                set$(ctx, slotSignal.key(containerIndex), id, deferred);
+                set$(ctx, slotSignal.index(containerIndex), i, deferred);
+                set$(ctx, slotSignal.data(containerIndex), itemData, deferred);
 
                 containerItemKeys.set(id, containerIndex);
                 state.userScrollAnchorReset?.keys.add(id);
@@ -203,18 +204,18 @@ export function reconcileContainers(ctx: StateContext, range: ContainerRange) {
     // Allocation consumed any slots it reused. Empty header slots stay available to later headers.
     if (pendingRemoval) {
         for (const i of pendingRemoval) {
-            const itemKey = peek$(ctx, `containerItemKey${i}`);
+            const itemKey = peek$(ctx, slotSignal.key(i));
             if (itemKey !== undefined) {
                 containerItemKeys.delete(itemKey);
                 markChanged(i);
             }
             getContainerSlot(state, i).item = undefined;
-            set$(ctx, `containerItemKey${i}`, undefined, deferred);
-            set$(ctx, `containerItemIndex${i}`, undefined, deferred);
-            set$(ctx, `containerItemData${i}`, undefined, deferred);
-            set$(ctx, `containerPosition${i}`, POSITION_OUT_OF_VIEW, deferred);
-            set$(ctx, `containerColumn${i}`, -1, deferred);
-            set$(ctx, `containerSpan${i}`, 1, deferred);
+            set$(ctx, slotSignal.key(i), undefined, deferred);
+            set$(ctx, slotSignal.index(i), undefined, deferred);
+            set$(ctx, slotSignal.data(i), undefined, deferred);
+            set$(ctx, slotSignal.position(i), POSITION_OUT_OF_VIEW, deferred);
+            set$(ctx, slotSignal.column(i), -1, deferred);
+            set$(ctx, slotSignal.span(i), 1, deferred);
         }
     }
 
@@ -235,9 +236,9 @@ export function reconcileContainers(ctx: StateContext, range: ContainerRange) {
     state.containerSyncAdjust = canReuse ? scrollAdjustPending : undefined;
 
     const syncSlot = (i: number) => {
-        const itemIndex = indexByKey.get(peek$(ctx, `containerItemKey${i}`));
+        const itemIndex = indexByKey.get(peek$(ctx, slotSignal.key(i)));
         if (itemIndex === undefined) return;
-        didChangeIndex ||= peek$(ctx, `containerItemIndex${i}`) !== itemIndex;
+        didChangeIndex ||= peek$(ctx, slotSignal.index(i)) !== itemIndex;
         didChangePositions =
             syncMountedContainer(ctx, i, itemIndex, {
                 assigned: changedContainerIds?.has(i),

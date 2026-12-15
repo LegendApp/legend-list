@@ -60,6 +60,28 @@ describe("findAvailableContainers", () => {
         expect(findAvailableContainers(ctx, [0], 0, 3)[0].itemType).toBeUndefined();
     });
 
+    it("examines each candidate type at most once when a whole viewport changes type", () => {
+        const count = 96;
+        const requests = neededItems(count);
+        ctx.values.set("numContainers", count);
+        mockState.props.getItemType = () => "photo";
+        let reads = 0;
+        for (const slot of requests) {
+            setContainerItemType(slot, "text");
+            Object.defineProperty(getContainerSlot(mockState, slot).item!, "itemType", {
+                get() {
+                    reads++;
+                    return "text";
+                },
+            });
+        }
+
+        const allocations = findAvailableContainers(ctx, requests, 0, count - 1);
+
+        expect(containerIndices(allocations)).toEqual(requests);
+        expect(reads).toBeLessThanOrEqual(count);
+    });
+
     describe("directional assignment", () => {
         for (const reverse of [false, true]) {
             it(`keeps untyped sticky and normal pools separate (${reverse})`, () => {

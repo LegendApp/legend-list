@@ -7,6 +7,7 @@ import { useContainerMeasurement } from "@/hooks/useContainerMeasurement";
 import { Platform } from "@/platform/Platform";
 import type { DimensionValue, LooseView, StyleProp, ViewStyle } from "@/platform/scrollview-types";
 import { ContextContainer, type ContextContainerType } from "@/state/ContextContainer";
+import * as slotSignal from "@/state/slotSignals";
 import { ContainerStyleContext, useArr$, useStateContext } from "@/state/state";
 import type { ColumnWrapperStyle, StickyHeaderConfig } from "@/types.base";
 import { type GetRenderedItem, typedMemo } from "@/types.internal";
@@ -102,13 +103,13 @@ export const Container = typedMemo(function Container<ItemT>({
     const isHorizontalRTLList = isHorizontalRTLProps({ horizontal, rtl });
 
     const [column = 0, span = 1, data, dataVersion, numColumns = 1, extraData, itemIndex] = useArr$([
-        `containerColumn${id}`,
-        `containerSpan${id}`,
-        `containerItemData${id}`,
-        `containerDataVersion${id}`,
+        slotSignal.column(id),
+        slotSignal.span(id),
+        slotSignal.data(id),
+        slotSignal.dataVersion(id),
         "numColumns",
         "extraData",
-        `containerItemIndex${id}`,
+        slotSignal.index(id),
     ]);
     // A new header must pin in the same commit that enables it.
     const isSticky = containerStyle?.stickyHeaderIndicesSet.has(itemIndex);

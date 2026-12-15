@@ -1,3 +1,4 @@
+import * as slotSignal from "@/state/slotSignals";
 import { peek$, type StateContext } from "@/state/state";
 
 export function sortContainerElements(ctx: StateContext) {
@@ -5,7 +6,7 @@ export function sortContainerElements(ctx: StateContext) {
     const indexByElement = new Map<HTMLElement, number>();
     for (const [containerId, viewRef] of ctx.viewRefs) {
         const element = viewRef.current as HTMLElement | null;
-        const index = peek$(ctx, `containerItemIndex${containerId}`);
+        const index = peek$(ctx, slotSignal.index(containerId));
         if (element && index !== undefined) {
             parent ??= element.parentElement as HTMLDivElement | null;
             indexByElement.set(element, index);

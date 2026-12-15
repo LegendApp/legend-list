@@ -4,6 +4,7 @@ import { calculateItemsInView } from "@/core/calculateItemsInView";
 import { sampleFixedItemSizes } from "@/core/fixedLayoutMaterialization";
 import { getDataLength } from "@/core/IndexedData";
 import { syncLayoutStoreState } from "@/core/layoutStoreLifecycle";
+import * as slotSignal from "@/state/slotSignals";
 import { peek$, type StateContext, set$ } from "@/state/state";
 import { getInitialContainerPoolSize } from "@/utils/containerPool";
 import { getEffectiveDrawDistance, isSparePoolPending } from "@/utils/getEffectiveDrawDistance";
@@ -57,9 +58,9 @@ export function allocateInitialContainerPool(ctx: StateContext) {
         );
 
         for (let i = 0; i < numContainers; i++) {
-            set$(ctx, `containerPosition${i}`, POSITION_OUT_OF_VIEW);
-            set$(ctx, `containerColumn${i}`, -1);
-            set$(ctx, `containerSpan${i}`, 1);
+            set$(ctx, slotSignal.position(i), POSITION_OUT_OF_VIEW);
+            set$(ctx, slotSignal.column(i), -1);
+            set$(ctx, slotSignal.span(i), 1);
         }
 
         set$(ctx, "numContainers", numContainers);

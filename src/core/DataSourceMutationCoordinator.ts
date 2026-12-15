@@ -2,6 +2,7 @@ import { getContainerSlot, updateContainerItemMetadata } from "@/core/containerI
 import { transformMoveIndex } from "@/core/LayoutStore";
 import { getLayoutOffset } from "@/core/layoutAccessors";
 import { clearViewabilityAmount, publishViewabilityToken } from "@/core/viewability";
+import * as slotSignal from "@/state/slotSignals";
 import { notifyPosition$, peek$, type StateContext, set$ } from "@/state/state";
 import type { DataSourceMutationBatch, DataSourceOperation, LegendListDataSource, ViewToken } from "@/types.base";
 
@@ -369,12 +370,12 @@ export function applyDataSourceMutationBatches(
             }
             updateContainerItemMetadata(state, containerId, index, item);
             // Retained sync publishes the index after allocation, so Container can reuse its render cache.
-            if (change === "shift" && Object.is(peek$(ctx, `containerItemData${containerId}`), item)) {
+            if (change === "shift" && Object.is(peek$(ctx, slotSignal.data(containerId)), item)) {
                 continue;
             }
-            set$(ctx, `containerItemIndex${containerId}`, index);
-            set$(ctx, `containerItemData${containerId}`, item);
-            const versionKey = `containerDataVersion${containerId}` as const;
+            set$(ctx, slotSignal.index(containerId), index);
+            set$(ctx, slotSignal.data(containerId), item);
+            const versionKey = slotSignal.dataVersion(containerId);
             set$(ctx, versionKey, (peek$(ctx, versionKey) ?? 0) + 1);
             if (invalidatedKeys.has(key)) {
                 ctx.containerLayoutTriggers.get(containerId)?.();
