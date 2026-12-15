@@ -126,6 +126,7 @@ describe("DataSourceMutationCoordinator", () => {
         );
         ctx.state.indexedData = new DataSourceAdapter(source);
         ctx.mapViewabilityConfigStates.set("default", {
+            byContainer: [],
             end: 2,
             endBuffered: 2,
             start: 2,
@@ -438,6 +439,7 @@ describe("mutation boundaries and event reconciliation", () => {
             },
         );
         ctx.mapViewabilityConfigStates.set("rows", {
+            byContainer: [],
             end: 2,
             endBuffered: 2,
             start: 0,
@@ -499,6 +501,7 @@ describe("mutation boundaries and event reconciliation", () => {
             },
         );
         ctx.mapViewabilityConfigStates.set("rows", {
+            byContainer: [],
             end: 1,
             endBuffered: 1,
             start: 0,

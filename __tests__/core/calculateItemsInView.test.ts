@@ -1611,6 +1611,7 @@ describe("calculateItemsInView", () => {
                 },
             ];
             mockCtx.mapViewabilityConfigStates.set("default", {
+                byContainer: [],
                 end: 4,
                 endBuffered: 5,
                 start: 2,

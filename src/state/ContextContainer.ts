@@ -50,42 +50,32 @@ function useContextContainer(): ContextContainerType | null {
     return useContext(ContextContainer);
 }
 
-function scheduleViewabilityConfigWarning(
-    ctx: ReturnType<typeof useStateContext>,
-    hookName: "useViewability" | "useViewabilityAmount",
-    configId?: string,
-) {
+function scheduleViewabilityConfigWarning(ctx: StateContext, configId?: string) {
     let cancelled = false;
-
     Promise.resolve().then(() => {
-        const viewabilityConfigCallbackPairs = ctx.state?.viewabilityConfigCallbackPairs;
-        if (!cancelled && ctx.state) {
-            if (!viewabilityConfigCallbackPairs?.length) {
-                warnDevOnce(
-                    `${hookName}-missing-viewability-config`,
-                    `${hookName} requires viewability to be configured on the owning LegendList. Add viewabilityConfig with a visibility threshold.`,
-                );
-            } else if (
-                hookName === "useViewability" &&
-                !viewabilityConfigCallbackPairs.some((pair) => pair.viewabilityConfig.id === (configId ?? ""))
-            ) {
-                const configDescription = configId ? ` for configId "${configId}"` : "";
-                warnDevOnce(
-                    `${hookName}-missing-viewability-config-${configId ?? "default"}`,
-                    `${hookName}${configDescription} requires a matching viewabilityConfig.id on the owning LegendList. Add an id to viewabilityConfig and pass the same id to useViewability.`,
-                );
-            }
+        if (cancelled || !ctx.state) return;
+        const pairs = ctx.state.viewabilityConfigCallbackPairs;
+        const name = configId === undefined ? "useViewabilityAmount" : "useViewability";
+        if (!pairs?.length) {
+            warnDevOnce(
+                `${name}-missing-viewability-config`,
+                `${name} requires viewability to be configured on the owning LegendList. Add viewabilityConfig with a visibility threshold.`,
+            );
+        } else if (configId !== undefined && !pairs.some((pair) => pair.viewabilityConfig.id === configId)) {
+            const description = configId ? ` for configId "${configId}"` : "";
+            warnDevOnce(
+                `useViewability-missing-viewability-config-${configId}`,
+                `useViewability${description} requires a matching viewabilityConfig.id on the owning LegendList. Add an id to viewabilityConfig and pass the same id to useViewability.`,
+            );
         }
     });
-
     return () => {
         cancelled = true;
     };
 }
 
 export function useAdaptiveRender(): AdaptiveRender {
-    const mode = useSelector$("adaptiveRender");
-    return mode;
+    return useSelector$("adaptiveRender");
 }
 
 export function useAdaptiveRenderChange(callback: (mode: AdaptiveRender) => void) {
@@ -104,59 +94,45 @@ export function useAdaptiveRenderChange(callback: (mode: AdaptiveRender) => void
 }
 
 export function useViewability<ItemT = any>(callback: ViewabilityCallback<ItemT>, configId = "") {
-    const ctx = useStateContext();
-    const id = useContextContainer()?.containerId;
     useRowViewability(
-        ctx,
-        id === undefined ? undefined : viewabilityKey(id, configId),
-        ctx?.mapViewabilityCallbacks,
-        ctx?.mapViewabilityValues,
         callback,
+        (ctx, id, notify) => [
+            subscribeToKey(ctx.mapViewabilityCallbacks, viewabilityKey(id, configId), notify),
+            ctx.mapViewabilityConfigStates.get(configId)?.byContainer[id],
+        ],
         configId,
     );
 }
 
 export function useViewabilityAmount<ItemT = any>(callback: ViewabilityAmountCallback<ItemT>) {
-    const ctx = useStateContext();
-    useRowViewability(
-        ctx,
-        useContextContainer()?.containerId,
-        ctx?.mapViewabilityAmountCallbacks,
-        ctx?.mapViewabilityAmountValues,
-        callback,
-    );
+    useRowViewability(callback, (ctx, id, notify) => [
+        subscribeToKey(ctx.mapViewabilityAmountCallbacks, id, notify),
+        ctx.mapViewabilityAmountValues.get(id),
+    ]);
 }
 
-function useRowViewability<K, T extends ViewToken>(
-    ctx: StateContext,
-    key: K | undefined,
-    callbacks: Map<K, Set<(value: T) => void>>,
-    values: Map<K, T>,
+function useRowViewability<T extends ViewToken>(
     callback: (value: T) => void,
+    listen: (ctx: StateContext, id: number, notify: (value: T) => void) => [() => void, T | undefined],
     configId?: string,
 ) {
+    const ctx = useStateContext();
+    const id = useContextContainer()?.containerId;
     const callbackRef = useLatestRef(callback);
     useEffect(() => {
-        if (key === undefined) return;
+        if (id === undefined) return;
         const hadConsumers = hasViewabilityConsumers(ctx);
-        const unsubscribe = subscribeToKey(callbacks, key, (next: T) => callbackRef.current(next));
         // A sibling may already have calculated visibility before this effect ran.
-        const value = values.get(key);
+        const [unsubscribe, value] = listen(ctx, id, (next) => callbackRef.current(next));
         if (value && peek$(ctx, slotSignal.key(value.containerId)) === value.key) callbackRef.current(value);
-        const cancel = IS_DEV
-            ? scheduleViewabilityConfigWarning(
-                  ctx,
-                  configId === undefined ? "useViewabilityAmount" : "useViewability",
-                  configId,
-              )
-            : undefined;
+        const cancel = IS_DEV ? scheduleViewabilityConfigWarning(ctx, configId) : undefined;
         if (!hadConsumers) requestViewabilityRecalculation(ctx);
         return () => {
             cancel?.();
             unsubscribe();
             if (!hasViewabilityConsumers(ctx)) clearViewability(ctx);
         };
-    }, [ctx, callbackRef, key]);
+    }, [ctx, callbackRef, id, configId]);
 }
 
 export function useRecyclingEffect(effect: (info: LegendListRecyclingState<unknown>) => void | (() => void)) {

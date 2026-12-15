@@ -112,7 +112,6 @@ export function createMockContext(
         mapViewabilityAmountValues: new Map() as StateContext["mapViewabilityAmountValues"],
         mapViewabilityCallbacks: new Map() as StateContext["mapViewabilityCallbacks"],
         mapViewabilityConfigStates: new Map() as StateContext["mapViewabilityConfigStates"],
-        mapViewabilityValues: new Map() as StateContext["mapViewabilityValues"],
         pendingContainerIds: undefined,
         positionListeners: new Map(),
         scrollAxisGap: 0,
