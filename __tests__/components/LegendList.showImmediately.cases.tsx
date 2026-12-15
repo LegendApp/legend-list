@@ -198,7 +198,7 @@ export async function mountList(platform: "android" | "ios" | "web", overrides: 
         rows: () => snapshot(),
         scrollWrites,
         state: () => ctx.state,
-        tick: () => act(() => clock.tick()),
+        tick: (ms?: number) => act(() => clock.tick(ms)),
         tree: () => mounted!.toJSON(),
         unmount: () => {
             act(() => mounted?.unmount());
