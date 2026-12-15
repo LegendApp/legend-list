@@ -214,9 +214,26 @@ describe("LegendList props behavior", () => {
             await act(async () => rendered.rerender(renderList(true)));
             expect(listeners.size).toBe(1);
             assertRows(sourceItems);
+            const oldListener = Array.from(listeners)[0];
             await act(async () => rendered.rerender(renderList(false)));
             expect(listeners.size).toBe(0);
             assertRows(array);
+            const length = spyOn(source, "getLength");
+            try {
+                await act(async () =>
+                    oldListener({
+                        length: 4,
+                        operations: [{ count: 1, index: 0, layout: "invalidate", type: "update" }],
+                        previousLength: 4,
+                        previousRevision: 0,
+                        revision: 1,
+                    }),
+                );
+                expect(length).not.toHaveBeenCalled();
+                assertRows(array);
+            } finally {
+                length.mockRestore();
+            }
             sourceItems = [{ id: "source-replaced-while-stopped" }];
             revision++;
             await act(async () => rendered.rerender(renderList(true)));
@@ -226,6 +243,47 @@ describe("LegendList props behavior", () => {
             rendered.unmount();
         }
         expect(listeners.size).toBe(0);
+    });
+
+    it("applies synchronous subscription edits to the incoming layout", async () => {
+        const { LegendList } = await import("../../src/components/LegendList?sync-source-switch");
+        type Row = { id: string };
+        const create = (length: number, generatedKeyPrefix: string) =>
+            new MutationDataSource({
+                generatedItemFactory: (index) => ({ id: generatedKeyPrefix + index }),
+                generatedKeyPrefix,
+                length,
+            });
+        const source = create(89, "b");
+        const subscribe = source.subscribe.bind(source);
+        source.subscribe = (listener) => {
+            const stop = subscribe(listener);
+            source.splice(0, 88, []);
+            return stop;
+        };
+        const list = (dataSource: LegendListDataSource<Row>) => (
+            <LegendList
+                dataSource={dataSource}
+                estimatedItemSize={50}
+                estimatedListSize={{ height: 400, width: 320 }}
+                recycleItems
+                renderItem={() => null}
+            />
+        );
+        const rendered = render(list(create(3, "a")));
+        const ctx = await getContextFromRender();
+        try {
+            await act(async () =>
+                lastListProps.onLayout({ nativeEvent: { layout: { height: 400, width: 320, x: 0, y: 0 } } }),
+            );
+            await act(async () => rendered.rerender(list(source)));
+            expect(ctx.state.committedDataLength).toBe(1);
+            expect(ctx.state.containerItemKeys.has(source.getKey(0))).toBe(true);
+            expect(ctx.state.layoutStoreRuntime?.store.hasIndex(0)).toBe(true);
+            expect(ctx.state.layoutStoreRuntime?.store.hasIndex(1)).toBe(false);
+        } finally {
+            rendered.unmount();
+        }
     });
 
     for (const horizontal of [false, true]) {

@@ -26,11 +26,12 @@ export class ArrayDataAdapter<ItemT> {
 
 export class DataSourceAdapter<ItemT> {
     declare readonly array?: undefined;
+    subscription?: { length: number; stop: () => void };
 
     constructor(readonly source: LegendListDataSource<ItemT>) {}
 
     getItem(index: number) {
-        return index >= 0 && index < this.source.getLength() ? this.source.getItem(index) : undefined;
+        return index >= 0 && index < this.getLength() ? this.source.getItem(index) : undefined;
     }
 
     getKey(index: number) {
@@ -38,7 +39,7 @@ export class DataSourceAdapter<ItemT> {
     }
 
     getLength() {
-        return this.source.getLength();
+        return this.subscription?.length ?? this.source.getLength();
     }
 }
 

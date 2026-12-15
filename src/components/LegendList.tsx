@@ -28,7 +28,7 @@ import { commitLayout, finishDataChange, publishViewport } from "@/core/commitLa
 import { invalidateContainerMeasurements } from "@/core/containerItemMetadata";
 import { resetContainerLayoutReady } from "@/core/containerLayoutReady";
 import { applyDataSourceMutationBatches } from "@/core/DataSourceMutationCoordinator";
-import { DataSourceObserver } from "@/core/DataSourceObserver";
+import { observeDataSource } from "@/core/DataSourceObserver";
 import { doInitialAllocateContainers } from "@/core/doInitialAllocateContainers";
 import { doMaintainScrollAtEnd } from "@/core/doMaintainScrollAtEnd";
 import { doScrollTo } from "@/core/doScrollTo";
@@ -673,42 +673,6 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
         if (previous.hideItemsUntilMeasured && !experimental_hideItemsUntilMeasured) resetContainerLayoutReady(ctx);
     };
 
-    useLayoutEffect(() => {
-        if (!dataSource || dataSourceRevision === undefined) {
-            return;
-        }
-
-        const receive = (batch: DataSourceMutationBatch, invalid?: string) => {
-            state.pendingDataSourceBatches ??= [];
-            state.pendingDataSourceBatches.push(batch);
-            let reset = invalid;
-            if (!reset && !state.dataSourceNeedsReset) {
-                const result = applyDataSourceMutationBatches(ctx, dataSource, [batch]);
-                if (result.applied) {
-                    state.dataSourceMutationApplied = true;
-                    if (!state.layoutStoreRuntime) syncLayoutStoreStructure(ctx);
-                    if (state.dataSourceSpanInvalidationIndex === undefined) syncLayoutStoreState(ctx);
-                }
-                reset = result.resetReason;
-            }
-            if (reset) {
-                invalidateContainerMeasurements(state);
-                resetViewabilityTimers(ctx);
-                state.dataSourceNeedsReset = true;
-                state.dataSourceSpanInvalidationIndex = 0;
-                state.layoutStoreRuntime?.clearRowSpanCache();
-                if (reset !== "the data source requested a reset") devChecks?.resetDataSource(!!invalid, reset);
-            }
-            scheduleCommit();
-        };
-        const observer = new DataSourceObserver(
-            dataSource,
-            { onBatch: receive, onReset: ({ batch, reason }) => receive(batch, reason) },
-            { length: dataLength, revision: dataSourceRevision },
-        );
-
-        return observer.start();
-    }, [dataSource]);
     const memoizedLastItemKeys = useMemo(() => {
         if (!dataLength) return [];
         return Array.from({ length: Math.min(numColumnsProp, dataLength) }, (_, i) =>
@@ -885,6 +849,38 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
             !usesBootstrapInitialScroll && !hasInitialScrollOffset,
         );
     });
+
+    // A new source may deliver a batch inside subscribe. Its layout must already be installed.
+    useLayoutEffect(() => {
+        if (!indexedData.source || dataSourceRevision === undefined) {
+            return;
+        }
+
+        const receive = (batch: DataSourceMutationBatch, invalid?: string) => {
+            state.pendingDataSourceBatches ??= [];
+            state.pendingDataSourceBatches.push(batch);
+            let reset = invalid;
+            if (!reset && !state.dataSourceNeedsReset) {
+                const result = applyDataSourceMutationBatches(ctx, indexedData.source, [batch]);
+                if (result.applied) {
+                    state.dataSourceMutationApplied = true;
+                    if (!state.layoutStoreRuntime) syncLayoutStoreStructure(ctx);
+                    if (state.dataSourceSpanInvalidationIndex === undefined) syncLayoutStoreState(ctx);
+                }
+                reset = result.resetReason;
+            }
+            if (reset) {
+                invalidateContainerMeasurements(state);
+                resetViewabilityTimers(ctx);
+                state.dataSourceNeedsReset = true;
+                state.dataSourceSpanInvalidationIndex = 0;
+                state.layoutStoreRuntime?.clearRowSpanCache();
+                if (reset !== "the data source requested a reset") devChecks?.resetDataSource(!!invalid, reset);
+            }
+            scheduleCommit();
+        };
+        return observeDataSource(indexedData, receive, dataLength, dataSourceRevision);
+    }, [dataSource]);
 
     useEffect(() => {
         if (!onMetricsChange) {
