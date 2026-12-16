@@ -551,7 +551,8 @@ export class Viewport<T> {
                 return frame;
             }
             // Fixed rows discovered above the anchor change its new position during this pass.
-            if (anchor !== undefined) offset += store.offset(restored!) - anchor;
+            if (target && "index" in target) offset = this.destination(target);
+            else if (anchor !== undefined) offset += store.offset(restored!) - anchor;
         }
     }
 

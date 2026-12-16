@@ -326,3 +326,32 @@ test("preserves a distant fixed anchor without remeasuring the prefix after edit
     viewport.update({ target: { index: 65000, viewPosition: 0 } });
     expect(viewport.scroll).toBe(32500 * 95);
 });
+
+test("realigns sparse targets after resolving different fixed sizes in the landing window", () => {
+    const viewport = new Viewport<number>();
+    const source = createDataSource(
+        Array.from({ length: 100_000 }, (_, i) => i),
+        { keyExtractor: String },
+    );
+    let calls = 0;
+    viewport.update({
+        height: 500,
+        inputs: {
+            dataSource: source,
+            drawDistance: 250,
+            estimatedItemSize: 50,
+            getFixedItemSize: (id) => {
+                calls++;
+                return id % 2 ? 60 : 40;
+            },
+        },
+    });
+    for (const index of [80000, 401, 95600, 18001, 64000, 2000]) {
+        const viewPosition = index % 2 ? 0.5 : 0;
+        const frame = viewport.update({ target: { index, viewPosition } });
+        const row = frame.rows.find((r) => r.index === index)!;
+        expect(row.top - viewport.scroll).toBe(viewPosition * 440);
+        if (!viewPosition) expect(viewport.start).toBe(index);
+    }
+    expect(calls).toBeLessThan(190);
+});
