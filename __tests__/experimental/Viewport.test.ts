@@ -1,0 +1,159 @@
+import { Viewport } from "@/experimental/Viewport";
+import { describe, expect, test } from "bun:test";
+
+const inputs = {
+    data: Array.from({ length: 100 }, (_, i) => i),
+    drawDistance: 50,
+    estimatedItemSize: 50,
+    keyExtractor: String,
+    maintainVisibleContentPosition: true,
+};
+
+function setup(options = inputs) {
+    const viewport = new Viewport<number>();
+    viewport.update({ height: 200, inputs: options });
+    return viewport;
+}
+
+describe("experimental viewport", () => {
+    test("keeps only source and destination during a distant jump until the landing is observed", () => {
+        const viewport = new Viewport<number>();
+        let reads = 0;
+        viewport.update({
+            height: 200,
+            inputs: {
+                ...inputs,
+                data: new Array(1000000),
+                keyExtractor: (_, index) => {
+                    reads++;
+                    return String(index);
+                },
+            },
+        });
+        const { generation } = viewport;
+        const indices = () => viewport.frame.rows.map((row) => row.index);
+        viewport.update({ generation, prepare: 45000000 });
+        expect(indices()).toEqual([0, 1, 2, 3, 4, 899999, 900000, 900001, 900002, 900003, 900004]);
+        viewport.update({ currentOffset: 45000000, generation, prepare: null });
+        expect(indices()).toContain(0);
+        expect(indices()).toContain(900000);
+        viewport.update({ observed: 45000000 });
+        expect(indices()).toEqual([899999, 900000, 900001, 900002, 900003, 900004]);
+        expect(reads).toBeLessThan(40);
+    });
+
+    test("reuses the frame between boundaries and includes the next row on the first visible pixel", () => {
+        const viewport = setup();
+        const frame = viewport.update({ observed: 1 });
+        expect(viewport.update({ observed: 49 })).toBe(frame);
+        expect(viewport.scroll).toBe(49);
+        expect(viewport.update({ observed: 50 })).toBe(frame);
+        expect(viewport.update({ observed: 51 }).rows.map((row) => row.index)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    });
+
+    test("merges overlapping windows, replaces pending destinations and cancels", () => {
+        const viewport = setup();
+        const { generation } = viewport;
+        viewport.update({ generation, prepare: 150 });
+        expect(viewport.frame.rows.map((row) => row.index)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+        viewport.update({ generation, prepare: 250 });
+        expect(viewport.frame.rows.map((row) => row.index)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        viewport.update({ generation, prepare: null });
+        expect(viewport.frame.rows.map((row) => row.index)).toEqual([0, 1, 2, 3, 4]);
+    });
+
+    test("ignores stale preparation and measurements even after a recycled slot gets the same key", () => {
+        const viewport = setup();
+        const { generation, frame } = viewport;
+        viewport.update({ generation, prepare: 2000 });
+        const next = viewport.update({ height: 200, inputs: { ...inputs, dataVersion: 2 } });
+        expect(viewport.update({ generation, prepare: 1000 })).toBe(next);
+        expect(viewport.update({ frame, measurements: [[frame.rows[0]!, 90]] })).toBe(next);
+        expect(next.total).toBe(5000);
+        expect(next.rows).toHaveLength(5);
+    });
+
+    test("preserves the pixel inside a key through resize, prepend and removal", () => {
+        const viewport = setup();
+        const frame = viewport.update({ observed: 517 });
+        const anchor = frame.rows.find((row) => row.item === 10)!;
+        viewport.update({
+            frame,
+            measurements: [
+                [frame.rows[0]!, 125],
+                [anchor, 75],
+            ],
+        });
+        expect(viewport.scroll).toBe(592);
+        const after = viewport.update({ height: 200, inputs: { ...inputs, data: [-2, -1, ...inputs.data] } });
+        expect(after.total).toBe(5200);
+        expect(viewport.scroll).toBe(692);
+        expect(after.rows.find((row) => row.item === 10)?.slot).toBe(anchor.slot);
+        viewport.update({ height: 200, inputs: { ...inputs, data: inputs.data.slice(10) } });
+        expect(viewport.scroll).toBe(17);
+        expect(viewport.frame.total).toBe(4525);
+    });
+
+    test("matches a dense model across mixed jumps, fractional heights, resizes and prepends", () => {
+        let data = inputs.data.slice();
+        const sizes = new Map<number, number>();
+        const size = (item: number) => sizes.get(item) ?? 50;
+        const viewport = setup();
+        let seed = 7;
+        function random(limit: number) {
+            seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+            return seed % limit;
+        }
+        for (let step = 0; step < 250; step++) {
+            const index = random(data.length - 12) + 1;
+            const anchor = data[index]!;
+            const frame = viewport.update({ target: { index } });
+            const measured = frame.rows[random(frame.rows.length)]!;
+            const height = random(360) / 4 + 10;
+            sizes.set(measured.item, height);
+            viewport.update({ frame, measurements: [[measured, height]] });
+            if (step % 5 === 0) {
+                data = [-step - 1, ...data];
+                viewport.update({ height: 200, inputs: { ...inputs, data } });
+            }
+            const offset = data.slice(0, data.indexOf(anchor)).reduce((sum, item) => sum + size(item), 0);
+            const expected = [];
+            let top = 0;
+            for (const item of data) {
+                if (top + size(item) > offset - 50 && top < offset + 250) expected.push([item, top]);
+                top += size(item);
+            }
+            expect(viewport.scroll).toBe(offset);
+            expect(viewport.frame.total).toBe(top);
+            expect(viewport.frame.rows.map((row) => [row.item, row.top])).toEqual(expected);
+            expect(new Set(viewport.frame.rows.map((row) => row.slot)).size).toBe(expected.length);
+        }
+    });
+
+    test("replays an initial target after an in-place refill", () => {
+        const data = inputs.data.slice();
+        const viewport = new Viewport<number>();
+        for (const version of [0, 1, 2]) {
+            if (version === 1) data.length = 0;
+            if (version === 2) data.push(...inputs.data);
+            viewport.update({ height: 200, inputs: { ...inputs, data, dataVersion: version, initialScrollIndex: 8 } });
+            expect(viewport.scroll).toBe(version === 1 ? 0 : 400);
+        }
+    });
+
+    test("keeps an end follower at the new end unless a jump away is being prepared", () => {
+        const viewport = new Viewport<number>();
+        const follow = { ...inputs, maintainScrollAtEnd: true };
+        viewport.update({ height: 200, inputs: follow });
+        viewport.update({ target: { end: true } });
+        viewport.update({ height: 200, inputs: { ...follow, data: [...inputs.data, 100] } });
+        expect(viewport.scroll).toBe(4850);
+        viewport.update({ generation: viewport.generation, prepare: 0 });
+        viewport.update({ frame: viewport.frame, measurements: [[viewport.frame.rows.at(-1)!, 150]] });
+        expect(viewport.scroll).toBe(4850);
+        viewport.update({ observed: 0 });
+        viewport.update({ currentOffset: 0, generation: viewport.generation, prepare: null });
+        expect(viewport.scroll).toBe(0);
+        expect(viewport.frame.rows.length).toBe(5);
+    });
+});
