@@ -92,6 +92,7 @@ export class Viewport<T> {
     inputs!: ListInputs<T>;
     private revision?: number;
     private initialTarget?: Target;
+    initialOffset?: number;
     deferred?: { growth: number };
     // Undefined permits threshold-based following. False records an explicit interruption.
     intent?: boolean;
@@ -418,8 +419,16 @@ export class Viewport<T> {
                 if (!target && (!previous.length || replaced) && store.length) {
                     const initial = next.initialScrollIndex;
                     if (next.initialScrollAtEnd) target = { end: true };
-                    else if (initial !== undefined) target = typeof initial === "number" ? { index: initial } : initial;
-                    else if (next.initialScrollOffset !== undefined) target = { offset: next.initialScrollOffset };
+                    else if (initial !== undefined) {
+                        const viewOffset = next.initialScrollOffset;
+                        target =
+                            typeof initial === "number"
+                                ? { index: initial, viewOffset, viewPosition: viewOffset === undefined ? undefined : 0 }
+                                : { viewPosition: 0, ...initial };
+                    } else if (next.initialScrollOffset !== undefined) {
+                        this.initialOffset = next.initialScrollOffset;
+                        target = { offset: this.initialOffset };
+                    }
                     if (target && !("offset" in target) && !next.maintainScrollAtEnd)
                         this.landing = { expires: performance.now() + 2000, initial: true, target };
                 }
@@ -464,6 +473,7 @@ export class Viewport<T> {
                 offset += previous.offset(anchor) - oldTop;
             }
         } else if ("target" in change) {
+            this.initialOffset = undefined;
             this.pending = undefined;
             if (this.landing?.initial) this.landing = undefined;
             target = change.target;

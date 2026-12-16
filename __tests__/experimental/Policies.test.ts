@@ -307,3 +307,93 @@ test("reuses extracted keys while measuring, then refreshes them when data moves
     const moved = view.update({ height: 200, inputs: { ...props, data: data.toReversed() } });
     expect(moved.rows[0].key).toBe("99");
 });
+
+test("viewability offsets move the first reported row without changing the scroll or rendered start", () => {
+    const seen: string[] = [];
+    const props = {
+        ...inputs,
+        onFirstVisibleItemChanged: ({ index, key }: { index: number; key: string }) => seen.push(`${index}-${key}`),
+        viewabilityConfig: { startOffset: 110 },
+    };
+    const c = mount(props);
+    expect(seen).toEqual(["2-2"]);
+    expect(c.state().start).toBe(0);
+    c.view.update({ observed: 40 });
+    c.commit();
+    expect(seen).toEqual(["2-2", "3-3"]);
+    c.props = { ...props, data: [0, 1, 2, 303, ...data.slice(4)] };
+    c.view.update({ height: 200, inputs: c.props });
+    c.commit();
+    expect(seen.at(-1)).toBe("3-303");
+    c.props = { ...props, viewabilityConfig: { startOffset: 200 } };
+    c.view.update({ height: 200, inputs: c.props });
+    c.commit();
+    expect(seen).toHaveLength(3);
+    c.props = { ...props, viewabilityConfig: { startOffset: Infinity } };
+    c.view.update({ height: 200, inputs: c.props });
+    c.commit();
+    expect(seen.at(-1)).toBe("0-0");
+});
+
+test("handles unlabelled viewability pairs independently and reports exits before entries", () => {
+    const calls: string[][] = [];
+    const c = mount({
+        ...inputs,
+        viewabilityConfigCallbackPairs: [50, 90].map((threshold) => ({
+            onViewableItemsChanged: ({ changed }) =>
+                calls.push(changed.map((t) => String(threshold) + (t.isViewable ? "+" : "-") + t.index)),
+            viewabilityConfig: { itemVisiblePercentThreshold: threshold },
+        })),
+    });
+    calls.length = 0;
+    c.view.update({ observed: 25 });
+    c.commit();
+    c.view.update({ observed: 50 });
+    c.commit();
+    expect(calls).toEqual([["50+4"], ["90-0"], ["50-0"], ["90+4"]]);
+    calls.length = 0;
+    c.view.update({ observed: 100 });
+    c.commit();
+    expect(calls).toEqual([
+        ["50-1", "50+5"],
+        ["90-1", "90+5"],
+    ]);
+});
+
+test("coverage thresholds use the unobscured area and treat nonfinite offsets as zero", () => {
+    const seen: number[][] = [];
+    const controls = mount({
+        ...inputs,
+        onViewableItemsChanged: ({ viewableItems }) => seen.push(viewableItems.map((x) => x.index)),
+        viewabilityConfig: { startOffset: 25, viewAreaCoveragePercentThreshold: 14 },
+    });
+    expect(seen).toEqual([[0, 1, 2, 3]]);
+    controls.ref.reportViewabilityInsetEndInternal(50);
+    expect(seen.at(-1)).toEqual([0, 1, 2]);
+});
+
+test("applies the initial offset to numeric indices and keeps an explicit object aligned to the start", () => {
+    for (const [initial, offset, expected] of [
+        [12, 20, 580],
+        [12, -20, 620],
+        [{ index: 12, viewOffset: 15 }, 45, 585],
+    ] as const) {
+        const c = mount({ ...inputs, initialScrollIndex: initial, initialScrollOffset: offset });
+        expect(c.view.scroll).toBe(expected);
+    }
+});
+
+test("a late per-row subscriber can request the default visibility group alongside named pairs", () => {
+    const c = mount({
+        ...inputs,
+        viewabilityConfigCallbackPairs: [{ onViewableItemsChanged: () => {}, viewabilityConfig: { id: "named" } }],
+    });
+    const amounts: number[] = [];
+    const stop = c.events.subscribe({ key: "0", notify: (value) => amounts.push(value.sizeVisible) });
+    expect(amounts).toEqual([50]);
+    c.view.update({ observed: 20 });
+    c.commit();
+    c.commit();
+    stop();
+    expect(amounts).toEqual([50, 30]);
+});
