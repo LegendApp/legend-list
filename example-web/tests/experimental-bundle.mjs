@@ -8,7 +8,7 @@ const require = createRequire(import.meta.url);
 const esbuild = createRequire(require.resolve("tsup"))("esbuild");
 
 export const candidate = (native = false) =>
-    resolve("src/experimental/LegendList" + (native ? ".native" : "") + ".tsx");
+    resolve("src/experimental", native ? "react-native.ts" : "react.ts");
 
 export function checkGraph(metafile, native, collection, standalone = false) {
     const shared = new Set(["src/core/packRows.ts"]);
@@ -30,7 +30,7 @@ export function checkGraph(metafile, native, collection, standalone = false) {
     }
     const inputs = Object.values(metafile.outputs)[0].inputs;
     for (const file of [
-        candidate(native),
+        native ? "src/experimental/LegendList.native.tsx" : "src/experimental/LegendList.tsx",
         "src/experimental/Viewport.ts",
         "src/experimental/Geometry.ts",
         "src/experimental/Controls.ts",

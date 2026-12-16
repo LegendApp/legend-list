@@ -1,0 +1,26 @@
+import { useDataSource } from "@legendapp/list/data-source";
+import { LegendList as Web } from "@/experimental/react";
+import { type LegendListDataSource, LegendList as Native } from "@/experimental/react-native";
+import type { LegendListDataSource as Readable } from "@/types.base";
+
+type Row = { id: string };
+declare const readable: Readable<Row>;
+export function CollectionContracts({ rows }: { rows: Row[] }) {
+    const source: LegendListDataSource<Row> = useDataSource(rows, { keyExtractor: (row) => row.id });
+    // @ts-expect-error Only a collection owns the edit stream required by the viewport.
+    const _invalid = <Web dataSource={readable} renderItem={() => null} />;
+    // @ts-expect-error A source and an array cannot both own the rows.
+    const _mixed = <Native data={rows} dataSource={source} renderItem={() => null} />;
+    return (
+        <>
+            <Web data={rows} renderItem={({ item }) => item.id} />
+            <Native
+                dataSource={source}
+                renderItem={({ item, dataSource }) => {
+                    const same: typeof source = dataSource;
+                    return item && same.getLength();
+                }}
+            />
+        </>
+    );
+}

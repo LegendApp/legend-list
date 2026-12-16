@@ -1,0 +1,14 @@
+{
+    "extends": "./tsconfig.type-tests.json",
+    "compilerOptions": {
+        "paths": {
+            "@/*": ["./src/*"],
+            "@legendapp/list/react": ["./src/experimental/react"],
+            "@legendapp/list/react-native": ["./src/experimental/react-native"],
+            "@legendapp/list/section-list": ["./src/section-list"],
+            "@legendapp/list/data-source": ["./src/data-source"],
+            "@legendapp/list/*": ["./src/integrations/*"]
+        }
+    },
+    "include": ["__tests__/types/public*.types.tsx","__tests__/experimental/collection.types.tsx"]
+}

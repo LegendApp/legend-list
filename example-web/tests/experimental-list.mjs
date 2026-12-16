@@ -697,7 +697,7 @@ async function runRegressionPages(browser, reference) {
             },
             entryPoints: [`example-web/qa/${name}.tsx`],
         });
-        if (!reference) checkGraph(metafile, false, false);
+        if (!reference) checkGraph(metafile, false, name === "sparse-layout");
         const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
         const errors = [];
         page.on("pageerror", (error) => errors.push(error.message));
@@ -708,13 +708,12 @@ async function runRegressionPages(browser, reference) {
                     body: '<!DOCTYPE html><div id="root"></div><pre id="results"></pre><div id="test-host"></div>',
                 }),
             );
-            // The sparse page also has historical custom-source cases outside the collection API.
-            await page.goto("https://fixture.invalid/?arraysOnly");
+            await page.goto("https://fixture.invalid/?collections");
             await page.addScriptTag({ type: "module", content: outputFiles[0].text });
             await page.waitForSelector("#results[data-status]", { timeout: 65000 });
             const { results } = JSON.parse(await page.locator("#results").textContent());
             assert.deepEqual(errors, []);
-            assert.equal(results.length, name === "sparse-layout" ? 16 : 5);
+            assert.equal(results.length, name === "sparse-layout" ? 40 : 5);
             assert.deepEqual(
                 results.filter((row) => !row.passed),
                 [],

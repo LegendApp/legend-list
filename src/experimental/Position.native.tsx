@@ -1,13 +1,18 @@
 import * as React from "react";
 import type { View, ViewProps } from "react-native";
 
+import type { TypedForwardRef, TypedMemo } from "@/types.internal";
+
 type PositionState = {
     state: { layoutAdjustmentEpoch: number; scrollingTo: boolean };
-    values: Record<string, string | number | boolean>;
+    identity: string;
+    position: number;
+    ready: boolean;
+    active: boolean;
 };
 const PositionContext = React.createContext<PositionState | null>(null);
 const useStateContext = () => React.useContext(PositionContext)!;
-const peek$ = (ctx: PositionState, key: string) => ctx.values[key];
+const peek$ = (ctx: PositionState, _key: `containerItemKey${number}`) => ctx.identity;
 
 function useCombinedRef<T>(first?: React.Ref<T>, second?: React.Ref<T>) {
     return React.useCallback(
@@ -25,11 +30,17 @@ function useCombinedRef<T>(first?: React.Ref<T>, second?: React.Ref<T>) {
 export const internal = {
     POSITION_OUT_OF_VIEW: -1e6,
     peek$,
-    typedForwardRef: React.forwardRef,
-    typedMemo: React.memo,
-    useArr$(keys: string[]) {
-        const ctx = useStateContext();
-        return keys.map((key) => peek$(ctx, key));
+    typedForwardRef: React.forwardRef as TypedForwardRef,
+    typedMemo: React.memo as TypedMemo,
+    useArr$(
+        keys: [
+            `containerPosition${number}`,
+            `containerLayoutReady${number}`,
+            "isScrollActive" | `containerItemKey${number}`,
+        ],
+    ) {
+        const { position, ready, active, identity } = useStateContext();
+        return [position, ready, keys[2] === "isScrollActive" ? active : identity] as const;
     },
     useCombinedRef,
     useStateContext,
@@ -65,15 +76,7 @@ export function Position({
     moving: boolean;
     refView: React.Ref<View>;
 }) {
-    const value = {
-        state: { layoutAdjustmentEpoch: epoch, scrollingTo: moving },
-        values: {
-            [`containerItemKey${id}`]: identity,
-            [`containerLayoutReady${id}`]: ready,
-            [`containerPosition${id}`]: position,
-            isScrollActive: active,
-        },
-    };
+    const value = { active, identity, position, ready, state: { layoutAdjustmentEpoch: epoch, scrollingTo: moving } };
     return (
         <PositionContext.Provider value={value}>
             <Component {...props} horizontal={horizontal} id={id} refView={refView} />

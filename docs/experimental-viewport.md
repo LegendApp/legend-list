@@ -8,12 +8,15 @@ Install the root, example and example-web dependencies, then run these commands 
 
 ```sh
 bun test __tests__/experimental
+bunx tsc --project tsconfig.experimental.json
 node example-web/tests/experimental-bundle.mjs
 node example-web/tests/experimental-list.mjs
 node example-web/tests/experimental-fixtures.mjs
 ```
 
 The [comparison](../example-web/tests/experimental-list.mjs) extracts the baseline from Git. Both sides run every scenario. The [bundle check](../example-web/tests/experimental-bundle.mjs) inspects esbuild's input graph and emitted bytes. It requires the experimental platform adapter, React hook, controls, viewport and geometry. It rejects imports from the public runtime, including external package imports. The [bundle regression test](../__tests__/experimental/Bundle.test.js) builds both platforms with and without the collection as part of the regular suite. It also tries the public list alone, a mixture of both lists, an external public import and an incomplete candidate. All four must be rejected. The shared grid packer is allowed. Tests that request the optional collection can also use its module and index transform. Both sides use the same collection fixture because the baseline predates the separate export.
+
+The [type check](../tsconfig.experimental.json) resolves the two list entry points to the candidate while compiling the existing public inference, compatibility and wrapper cases. A collection retains its editing methods inside renderItem. Passing an arbitrary object implementing the historical subscription API is a type error.
 
 ## Size by implementation step
 
@@ -38,7 +41,8 @@ These are gzip bytes for the named list export. Measurements use minified ES2020
 | Ignore stale web scroll events during collection moves | 12,621 | 12,241 |
 | Measurement and full cache resets | 12,706 | 12,330 |
 | Nested input, native motion, end following and anchored space | 13,408 | 13,403 |
-| Same build with useDataSource | 14,311 | 14,301 |
+| Typed entry points and single-row animation context | 13,414 | 13,373 |
+| Same build with useDataSource | 14,317 | 14,271 |
 | Pinned reference, for comparison | 68,923 | 65,422 |
 
 ## Architecture
@@ -50,7 +54,7 @@ These are gzip bytes for the named list export. Measurements use minified ES2020
 
 ## Verification scope
 
-Chrome 158 matched 114 checkpoints against the pinned reference. The first 25 include FixedSizeItems, ExtraData, sparse updates, grids and aligned seeks. Another 23 cover horizontal and RTL lists, sticky headers, children, empty state, separators, pins, recycling, visibility and imperative navigation. Another 35 cover pausing and resuming end following, cancellation, nested input, a capped anchor, animated prepend and append, user gestures, the first commit with and without showImmediately, chat marker replacement, dataset reset, viewport margins, alignment, anchored space, padding, window scrolling and two lists sharing one scroll owner. Ten chat cases check gated and ungated changes at the end. Five pinned data cases check transient end exits and footer changes. Sixteen array cases on the sparse layout page cover both axes with and without Strict Mode. Shared-owner alignment is checked within half a CSS pixel on each build because the browser rounds scroll offsets.
+Chrome 158 matched 138 checkpoints against the pinned reference. The first 25 include FixedSizeItems, ExtraData, sparse updates, grids and aligned seeks. Another 23 cover horizontal and RTL lists, sticky headers, children, empty state, separators, pins, recycling, visibility and imperative navigation. Another 35 cover pausing and resuming end following, cancellation, nested input, a capped anchor, animated prepend and append, user gestures, the first commit with and without showImmediately, chat marker replacement, dataset reset, viewport margins, alignment, anchored space, padding, window scrolling and two lists sharing one scroll owner. Ten chat cases check gated and ungated changes at the end. Five pinned data cases check transient end exits and footer changes. The sparse layout page covers 16 array cases and 24 collection cases across both axes with and without Strict Mode. The collection exercises update, replace and swapping sources. The custom revision-gap test only applies to the historical source API. Shared-owner alignment is checked within half a CSS pixel on each build because the browser rounds scroll offsets.
 
 The [example runner](../example-web/tests/experimental-fixtures.mjs) mounts all 32 web examples with the candidate. Each mount checks the rendered window, viewport, content extent and first visible element. Six examples also have interaction checks for chat history and end following, delayed initial alignment, row expansion, ancestor scaling, viewability dwell and animated scroll promises. The slow-row test checks row 300 at resolution and 600 ms later in vertical, horizontal and horizontal RTL lists. The runner provides the three numeric defaults used by the adaptive rendering example to avoid importing its production runtime dependency.
 

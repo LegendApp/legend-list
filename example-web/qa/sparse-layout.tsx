@@ -8,6 +8,9 @@ import {
     type LegendListRef,
     type OnViewableItemsChangedInfo,
 } from "@legendapp/list/react";
+import { createDataSource } from "../../src/data-source";
+
+const collections = new URLSearchParams(location.search).has("collections");
 
 // This page uses real React DOM, ResizeObserver, scroll events and timers. It is
 // served by Vite but is not imported by the example app or production library.
@@ -50,12 +53,14 @@ async function runCase(sourceMode: boolean, horizontal: boolean, strict: boolean
             };
         },
     };
+    const keyExtractor = (item: Item) => item.id;
+    const makeCollection = () => createDataSource(items, { keyExtractor });
+    let collection = collections && sourceMode ? makeCollection() : undefined;
     let activeSource = source;
     const root = createRoot(host);
     const ref = React.createRef<LegendListRef>();
     const calls: OnViewableItemsChangedInfo<Item | undefined>[] = [];
     const callback = (info: OnViewableItemsChangedInfo<Item | undefined>) => calls.push(info);
-    const keyExtractor = (item: Item) => item.id;
     const config = { itemVisiblePercentThreshold: 50, minimumViewTime: scenario.startsWith("visibility") ? 150 : 0 };
     const footer = <div style={horizontal ? { height: 120, width: 600 } : { height: 600 }} />;
     const render = (extraData = 0) => {
@@ -86,7 +91,7 @@ async function runCase(sourceMode: boolean, horizontal: boolean, strict: boolean
             viewabilityConfig: config,
         };
         const list = sourceMode ? (
-            <LegendList dataSource={activeSource} {...props} />
+            <LegendList dataSource={collection ?? activeSource} {...props} />
         ) : (
             <LegendList data={items} {...props} />
         );
@@ -122,11 +127,13 @@ async function runCase(sourceMode: boolean, horizontal: boolean, strict: boolean
             );
             return;
         }
-        if (sourceMode && listeners.size !== 1) throw new Error(`expected one source listener, got ${listeners.size}`);
+        if (sourceMode && !collection && listeners.size !== 1)
+            throw new Error(`expected one source listener, got ${listeners.size}`);
         if (scenario !== "scrolling") {
             for (const size of [90, 35]) {
                 items = items.map((item, index) => (index === 0 ? { ...item, size } : item));
-                if (sourceMode) notify(false);
+                if (collection) collection.update(0, items[0]);
+                else if (sourceMode) notify(false);
                 else render(size);
                 await until(
                     () => gapIs(size),
@@ -134,8 +141,11 @@ async function runCase(sourceMode: boolean, horizontal: boolean, strict: boolean
                 );
                 if (sourceMode && scenario !== "measurement") {
                     if (scenario === "replacement") {
-                        activeSource = { ...source };
+                        if (collection) collection = makeCollection();
+                        else activeSource = { ...source };
                         render(size);
+                    } else if (collection) {
+                        collection.replace(items);
                     } else {
                         notify(true, scenario === "revision-gap");
                     }
@@ -182,7 +192,8 @@ async function run() {
                       ]
                     : ["visibility-idle", "visibility", "measurement", "scrolling"];
                 for (const scenario of scenarios) {
-                    const name = `${scenario}: ${sourceMode ? "source" : "array"}, ${horizontal ? "horizontal" : "vertical"}, strict=${strict}`;
+                    if (collections && scenario === "revision-gap") continue;
+                    const name = `${scenario}: ${sourceMode ? (collections ? "collection" : "source") : "array"}, ${horizontal ? "horizontal" : "vertical"}, strict=${strict}`;
                     try {
                         await runCase(sourceMode, horizontal, strict, scenario);
                         results.push({ name, passed: true });

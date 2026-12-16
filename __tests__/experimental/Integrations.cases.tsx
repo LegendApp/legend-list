@@ -3,7 +3,7 @@ import "../setup";
 import * as React from "react";
 import { ScrollView, Text, View } from "react-native";
 
-import * as candidate from "@/experimental/LegendList.native";
+import * as candidate from "@/experimental/react-native";
 import type { LegendListRef } from "@/types.base";
 import { registerReanimatedModuleMock } from "../__mocks__/reanimated";
 import TestRenderer, { act, type ReactTestRenderer } from "../helpers/testRenderer";
