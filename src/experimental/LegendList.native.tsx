@@ -70,52 +70,50 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
     }, [measure]);
 
     return (
-        <>
-            <ScrollView
-                contentInsetAdjustmentBehavior="never"
-                nativeID={
-                    Controller
-                        ? (props.synchronous?.getScrollViewNativeID?.(props.nativeID) ?? props.nativeID)
-                        : props.nativeID
-                }
-                onLayout={(event) => resize(event.nativeEvent.layout.height)}
-                onScroll={(event) => {
-                    observe(event.nativeEvent.contentOffset.y);
-                    props.onScroll?.(event);
-                }}
-                ref={host}
-                removeClippedSubviews={false}
-                scrollEventThrottle={16}
-                style={props.style}
-            >
-                <View nativeID={Controller ? "legend-list-sync-row-layer" : undefined} style={{ height: frame.total }}>
-                    {frame.rows.map((row) => (
-                        <View
-                            collapsable={false}
-                            key={props.recycleItems ? row.slot : row.key}
-                            nativeID={Controller ? `legend-list-sync-row:${row.index}` : undefined}
-                            onLayout={row.fixed ? undefined : scheduleMeasure}
-                            ref={(node) => {
-                                if (node) cells.current.set(row.slot, node);
-                                else cells.current.delete(row.slot);
-                            }}
-                            style={{ left: row.left, position: "absolute", top: row.top, width: row.width }}
-                        >
-                            <Cell
-                                generation={frame.generation}
-                                index={row.index}
-                                item={row.item}
-                                renderItem={renderItem}
-                                version={row.version}
-                            />
-                        </View>
-                    ))}
-                </View>
-            </ScrollView>
+        <ScrollView
+            contentInsetAdjustmentBehavior="never"
+            nativeID={
+                Controller
+                    ? (props.synchronous?.getScrollViewNativeID?.(props.nativeID) ?? props.nativeID)
+                    : props.nativeID
+            }
+            onLayout={(event) => resize(event.nativeEvent.layout.height)}
+            onScroll={(event) => {
+                observe(event.nativeEvent.contentOffset.y);
+                props.onScroll?.(event);
+            }}
+            ref={host}
+            removeClippedSubviews={false}
+            scrollEventThrottle={16}
+            style={props.style}
+        >
+            <View nativeID={Controller ? "legend-list-sync-row-layer" : undefined} style={{ height: frame.total }}>
+                {frame.rows.map((row) => (
+                    <View
+                        collapsable={false}
+                        key={props.recycleItems ? row.slot : row.key}
+                        nativeID={Controller ? `legend-list-sync-row:${row.index}` : undefined}
+                        onLayout={row.fixed ? undefined : scheduleMeasure}
+                        ref={(node) => {
+                            if (node) cells.current.set(row.slot, node);
+                            else cells.current.delete(row.slot);
+                        }}
+                        style={{ left: row.left, position: "absolute", top: row.top, width: row.width }}
+                    >
+                        <Cell
+                            generation={frame.generation}
+                            index={row.index}
+                            item={row.item}
+                            renderItem={renderItem}
+                            version={row.version}
+                        />
+                    </View>
+                ))}
+            </View>
             {Controller && generation > 0 && (
                 <Controller generation={generation} onPrepare={preparation.onPrepare} scrollViewRef={host} />
             )}
-        </>
+        </ScrollView>
     );
 }
 export const LegendList = React.forwardRef(List) as <T>(

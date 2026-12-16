@@ -53,8 +53,8 @@ test("keeps native preparation attached to committed inputs and expires missing 
             tree = TestRenderer.create(app(0));
         });
         act(() => tree.root.findByType(ScrollView).props.onLayout({ nativeEvent: { layout: { height: 200 } } }));
-        // Native resolves scrollTag by searching descendants of the controller's parent.
-        expect(tree.root.findByType(ScrollView).findAllByType(Controller)).toHaveLength(0);
+        // Both list implementations keep the controller under its tagged scroll host.
+        expect(tree.root.findByType(ScrollView).findAllByType(Controller)).toHaveLength(1);
         const old = controller;
         act(() => old.onPrepare(3000, 0));
         expect(rows()).toContain("legend-list-sync-row:60");
