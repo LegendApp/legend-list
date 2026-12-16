@@ -139,7 +139,7 @@ function checkFinishedScrollFrame(ctx: StateContext, settled = false) {
     }
     if (!aligned || (target.isInitialScroll && !state.hasScrolled && offset > 1)) return;
     // Let the last native pixel settle. Another scroll event replaces this check.
-    if (!Platform.isWeb && animated && !settled && !isAtTargetPixel(scrollPending, offset)) {
+    if (!Platform.isWeb && animated && !settled && !isAtTargetPixel(state, scrollPending, offset)) {
         const quiet = state.isMomentumScrolling ? USER_MOMENTUM_STALL_TIMEOUT_MS : NATIVE_SCROLL_SETTLE_MS;
         const remaining = quiet - (Date.now() - (state.lastNativeScrollTime ?? 0));
         if (remaining > 0) {

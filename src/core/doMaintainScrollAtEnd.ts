@@ -187,10 +187,10 @@ export function doMaintainScrollAtEnd(
                 // same end in this frame would apply the data growth twice.
                 !Platform.isWeb &&
                 (state.ignoreScrollFromMVCP
-                    ? isAtTargetPixel(state.scroll, getEndTargetOffset(ctx, options?.viewOffset))
+                    ? isAtTargetPixel(state, state.scroll, getEndTargetOffset(ctx, options?.viewOffset))
                     : options?.viewOffset !== undefined &&
                       state.lastNativeScroll !== undefined &&
-                      isAtTargetPixel(state.lastNativeScroll, getEndTargetOffset(ctx, options.viewOffset)))
+                      isAtTargetPixel(state, state.lastNativeScroll, getEndTargetOffset(ctx, options.viewOffset)))
             ) {
                 finishMaintainScrollAtEnd(ctx);
             } else {

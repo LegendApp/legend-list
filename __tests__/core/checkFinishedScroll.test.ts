@@ -6,6 +6,7 @@ import { checkFinishedScroll, checkFinishedScrollFallback } from "../../src/core
 import { doScrollTo } from "../../src/core/doScrollTo.native";
 import { finishScrollTo } from "../../src/core/finishScrollTo";
 import { runScrollIfIdle, startScrollRequest } from "../../src/core/scrollRequestTracker";
+import { PixelRatio } from "../../src/platform/PixelRatio.native";
 import { Platform } from "../../src/platform/Platform";
 import { requestAdjust } from "../../src/utils/requestAdjust";
 import { createMockContext } from "../__mocks__/createMockContext";
@@ -51,6 +52,45 @@ describe("checkFinishedScrollFallback", () => {
         globalThis.setTimeout = originalSetTimeout;
         globalThis.clearTimeout = originalClearTimeout;
         globalThis.requestAnimationFrame = originalRequestAnimationFrame;
+    });
+
+    // Android converts a point to a float, rounds the command to a physical pixel, then
+    // reports the position in points as a float. Half-pixel ties can round either way in JS.
+    it.each([
+        [48300, 126788, false, true],
+        [100, 262, false, false],
+        [40099.9995, 105263, false, true],
+        [40099.9995, 105262, false, false],
+        [48300, 126788, true, true],
+        [48300, 126787, true, false],
+    ] as const)("checks Android landing %p at pixel %p (RTL %p)", (command, pixel, rtl, landed) => {
+        Platform.OS = "android";
+        const density = spyOn(PixelRatio, "get").mockReturnValue(2.625);
+        try {
+            const native = Math.fround(pixel / 2.625);
+            const scroll = rtl ? 60000 - native : native;
+            const offset = rtl ? 60000 - command : command;
+            const ctx = createMockContext(
+                { totalSize: 60300 },
+                {
+                    didContainersLayout: true,
+                    didFinishInitialScroll: true,
+                    hasScrolled: true,
+                    lastNativeScrollTime: Date.now(),
+                    nativeScrollGeometry: { content: 60300, length: 300 },
+                    props: { data: ["row"], horizontal: rtl, rtl },
+                    scroll,
+                    scrollingTo: { animated: true, offset, targetOffset: offset },
+                    scrollLength: 300,
+                    scrollPending: scroll,
+                },
+            );
+            checkFinishedScroll(ctx);
+            expect(!ctx.state.scrollingTo).toBe(landed);
+            expect(queue).toHaveLength(landed ? 0 : 1);
+        } finally {
+            density.mockRestore();
+        }
     });
 
     it.each(["ios", "android"] as const)("keeps %s RTL end retries in native coordinates", (platform) => {

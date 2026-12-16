@@ -22,7 +22,7 @@ export function replaceScrollTarget(state: InternalState, next?: InternalState["
             if (event && (state.props.onMomentumScrollEnd || state.props.onProgrammaticMomentumInternal)) {
                 // A worklet can interrupt after the view moved but before JS got the scroll event.
                 const pending =
-                    issued !== undefined && !isAtTargetPixel(state.lastNativeScroll ?? state.scroll, issued);
+                    issued !== undefined && !isAtTargetPixel(state, state.lastNativeScroll ?? state.scroll, issued);
                 queueMicrotask(() => {
                     if (state.isUnmounted) return;
                     const { onMomentumScrollEnd, onProgrammaticMomentumInternal } = state.props;
