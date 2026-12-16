@@ -356,3 +356,34 @@ for (const initialSeed of [830271, 194910, 712311, 988712, 12987]) {
         }
     });
 }
+
+for (const columns of [1, 3]) {
+    it(`retains the origin of zero sizes across splits, moves and promotions (${columns} columns)`, () => {
+        const store =
+            columns === 1
+                ? new PrefixLayoutStore(300, 12)
+                : new RowLayoutStore({ estimatedSize: 12, length: 300, numColumns: columns });
+        store.replaceKnownSizeEntries(
+            Array.from({ length: 300 }, (_, index) => ({
+                index,
+                size: index % 2 === 0 ? 0 : -0,
+                type: index === 128 ? ("cached" as const) : ("measured" as const),
+            })),
+        );
+        expect(store.getMeasuredCount()).toBe(299);
+        expect(store.findFirstUnmeasuredIndex()).toBe(128);
+        store.move(127, 5, 3);
+        expect(store.findFirstUnmeasuredIndex()).toBe(6);
+        expect(store.getSize(6)).toBe(0);
+        store.setMeasuredSize(6, -0);
+        expect(store.getMeasuredCount()).toBe(300);
+        expect(store.findFirstUnmeasuredIndex()).toBeUndefined();
+        expect(store.getPositiveMeasuredAverageSize()).toBeUndefined();
+        store.invalidateRange(6, 1);
+        expect(store.getMeasuredCount()).toBe(299);
+        expect(store.getTotalSize()).toBe(12);
+        store.setCachedSize(6, 0);
+        expect(store.getTotalSize()).toBe(0);
+        expect(store.findFirstUnmeasuredIndex()).toBe(6);
+    });
+}

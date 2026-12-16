@@ -1,744 +1,468 @@
 import {
     assertMoveRange,
     assertMutationRange,
-    type LayoutIndexRange,
     type LayoutStoreSizeEntry,
     type MutableLayoutStore,
     normalizeLength,
     normalizeSize,
 } from "@/core/LayoutStore";
+import { isMeasured, Samples, sampleSize } from "@/core/Samples";
 
-const PIECE_UNKNOWN = 0;
-const PIECE_KNOWN = 1;
-const SIZE_CACHED = 1;
-const SIZE_MEASURED = 2;
-const KNOWN_BLOCK_CAPACITY = 128;
+const CAPACITY = 128;
+type Tree = Run | undefined;
 
-type SizeKind = typeof SIZE_CACHED | typeof SIZE_MEASURED;
-
-interface UnknownPiece {
-    count: number;
-    type: typeof PIECE_UNKNOWN;
-}
-
-interface KnownPiece {
-    count: number;
-    kinds: Uint8Array;
-    knownSizeTotal: number;
-    measuredCount: number;
-    positiveMeasuredCount: number;
-    measuredSizeTotal: number;
-    sizes: Float64Array;
-    type: typeof PIECE_KNOWN;
-}
-
-type SequencePiece = KnownPiece | UnknownPiece;
-
-interface SequenceNode {
-    knownCount: number;
-    knownSizeTotal: number;
-    left?: SequenceNode;
-    logicalCount: number;
-    measuredCount: number;
-    positiveMeasuredCount: number;
-    measuredSizeTotal: number;
-    piece: SequencePiece;
+// Each run is either an arbitrary number of estimates or a small packed block.
+// Subtree totals exclude gaps so changing the estimate is O(1).
+let seed = 1;
+class Run extends Samples {
+    left?: Run;
+    right?: Run;
     priority: number;
-    right?: SequenceNode;
+    length: number;
+    gaps: number;
+    local = new Samples();
+
+    constructor(
+        public n: number,
+        public cells?: Float64Array,
+    ) {
+        super();
+        // Deterministic independent priorities for the implicit treap.
+        seed ^= seed << 13;
+        seed ^= seed >>> 17;
+        seed ^= seed << 5;
+        this.priority = seed;
+        this.length = n;
+        this.gaps = cells ? 0 : n;
+        if (cells) {
+            for (let i = 0; i < n; i++) this.local.add(cells[i], 1);
+            this.refresh();
+        }
+    }
+
+    refresh() {
+        const { left = empty, right = empty, local } = this;
+        this.length = left.length + this.n + right.length;
+        this.gaps = left.gaps + (this.cells ? 0 : this.n) + right.gaps;
+        this.total = left.total + local.total + right.total;
+        this.sum = left.sum + local.sum + right.sum;
+        this.count = left.count + local.count + right.count;
+        this.positive = left.positive + local.positive + right.positive;
+        return this;
+    }
+
+    prefix(end: number, estimate: number) {
+        if (!this.cells) return end * estimate;
+        if (end === this.n) return this.local.total;
+        let y = 0;
+        for (let i = 0; i < end; i++) y += Math.abs(this.cells[i]);
+        return y;
+    }
+
+    grow(size: number) {
+        const cells = this.cells!;
+        if (size > cells.length) {
+            this.cells = new Float64Array(Math.min(CAPACITY, Math.max(size, cells.length * 2)));
+            this.cells.set(cells);
+        }
+        return this.cells!;
+    }
 }
 
-export type PrefixLayoutStoreSizeEntry = LayoutStoreSizeEntry;
-
-export interface PrefixLayoutStoreDebugStats {
-    allocatedKnownSlots: number;
-    knownBlockCount: number;
-    knownCount: number;
-    nodeCount: number;
-    unknownRunCount: number;
+const empty = new Run(0);
+function gap(n: number) {
+    return n ? new Run(n) : undefined;
+}
+function extent(run: Tree, estimate: number) {
+    return run ? run.total + run.gaps * estimate : 0;
+}
+function merge(a: Tree, b: Tree): Tree {
+    if (!a || !b) return a ?? b;
+    if (a.priority < b.priority) {
+        a.right = merge(a.right, b);
+        return a.refresh();
+    }
+    b.left = merge(a, b.left);
+    return b.refresh();
 }
 
-let nextNodeId = 1;
+// A split through a block copies at most CAPACITY cells. Rejoin newly
+// prioritized fragments through merge so all ancestors retain heap order.
+function split(root: Tree, index: number): [Tree, Tree] {
+    if (!root || !index) return [undefined, root];
+    if (index === root.length) return [root, undefined];
+    const at = index - (root.left?.length ?? 0);
+    if (at <= 0) {
+        const [a, b] = split(root.left, index);
+        root.left = undefined;
+        return [a, merge(b, root.refresh())];
+    }
+    if (at >= root.n) {
+        const [a, b] = split(root.right, at - root.n);
+        root.right = undefined;
+        return [merge(root.refresh(), a), b];
+    }
+    const tail = new Run(root.n - at, root.cells?.slice(at, root.n));
+    const head = new Run(at, root.cells?.slice(0, at));
+    return [merge(root.left, head), merge(tail, root.right)];
+}
 
-export class SparseSequenceLayoutStore implements MutableLayoutStore {
-    private estimatedSize: number;
-    protected root?: SequenceNode;
+function join(a: Tree, b: Tree): Tree {
+    if (!a || !b) return a ?? b;
+    let left = a;
+    let right = b;
+    while (left.right) left = left.right;
+    while (right.left) right = right.left;
+    const n = left.n + right.n;
+    if (left.cells ? !right.cells || n > CAPACITY : !!right.cells) return merge(a, b);
+    const [before] = split(a, a.length - left.n);
+    const [, after] = split(b, right.n);
+    if (left.cells) left.grow(n).set(right.cells!.subarray(0, right.n), left.n);
+    return merge(merge(before, new Run(n, left.cells)), after);
+}
+
+function replace(root: Tree, index: number, count: number, withRun?: Run) {
+    const [before, rest] = split(root, index);
+    const [, after] = split(rest, count);
+    return join(join(before, withRun), after);
+}
+
+function nextMissing(run: Tree, start: number, from: number, includeCached: boolean): number | undefined {
+    if (!run || start + run.length <= from || (includeCached ? run.count === run.length : !run.gaps)) return;
+    const left = nextMissing(run.left, start, from, includeCached);
+    if (left !== undefined) return left;
+    const first = start + (run.left?.length ?? 0);
+    if (first + run.n > from) {
+        if (!run.cells) return Math.max(first, from);
+        if (includeCached && run.local.count < run.n) {
+            for (let i = Math.max(0, from - first); i < run.n; i++) if (!isMeasured(run.cells[i])) return first + i;
+        }
+    }
+    return nextMissing(run.right, first + run.n, from, includeCached);
+}
+
+function locate(run: Run, index: number, path?: Run[]): [Run, number] {
+    for (;;) {
+        path?.push(run);
+        const local = index - (run.left?.length ?? 0);
+        if (local < 0) run = run.left!;
+        else if (local < run.n) return [run, local];
+        else {
+            index = local - run.n;
+            run = run.right!;
+        }
+    }
+}
+
+function update(path: Run[]) {
+    for (let i = path.length - 1; i >= 0; i--) path[i].refresh();
+}
+
+function extend(root: Run, index: number, value: number, prepend: boolean) {
+    const path: Run[] = [];
+    const [run] = locate(root, index, path);
+    if (!run.cells || run.n === CAPACITY) return false;
+    const cells = run.grow(run.n + 1);
+    if (prepend) cells.copyWithin(1, 0, run.n);
+    cells[prepend ? 0 : run.n] = value;
+    run.n++;
+    run.local.add(value, 1);
+    update(path);
+    return true;
+}
+
+export class PrefixLayoutStore implements MutableLayoutStore {
+    protected root: Tree;
     offsetVersion = 0;
 
-    constructor(length: number, estimatedSize: number) {
-        normalizeLength(length);
-        this.estimatedSize = normalizeSize(estimatedSize);
-        this.root = createUnknownNode(length);
+    constructor(
+        length: number,
+        private estimatedSize: number,
+    ) {
+        this.root = gap(normalizeLength(length));
+        normalizeSize(estimatedSize);
     }
 
     get length() {
-        return getLogicalCount(this.root);
+        return this.root?.length ?? 0;
     }
-
-    findIndexAtOffset(offset: number) {
-        if (Number.isNaN(offset)) return;
-        const estimate = this.estimatedSize;
-        let node = this.root;
-        let logicalIndex = 0;
-        let prefixSize = 0;
-        while (node) {
-            const { left, piece } = node;
-            const leftEnd = prefixSize + getEffectiveSize(left, estimate);
-            if (!isLessThanOrEqualOffset(leftEnd, offset)) {
-                if (!left) return logicalIndex;
-                node = left;
-            } else {
-                logicalIndex += getLogicalCount(left);
-                prefixSize = leftEnd + getPieceEffectiveSize(piece, estimate);
-                if (!isLessThanOrEqualOffset(prefixSize, offset)) {
-                    return logicalIndex + findIndexInPiece(piece, leftEnd, offset, estimate);
-                }
-                logicalIndex += piece.count;
-                node = node.right;
-            }
-        }
+    getTotalSize() {
+        return extent(this.root, this.estimatedSize);
     }
-
-    findIndexRangeAtOffsets(startOffset: number, endOffset: number): LayoutIndexRange | undefined {
-        let range: LayoutIndexRange | undefined;
-        if (this.length > 0) {
-            const start = this.findIndexAtOffset(startOffset) ?? this.length - 1;
-            const end = this.findIndexAtOffset(endOffset) ?? this.length - 1;
-            range = { end: Math.max(start, end), start };
-        }
-        return range;
-    }
-
-    everyKnownIndex(matches: (index: number) => boolean) {
-        const check = (node: SequenceNode | undefined, start: number): boolean => {
-            if (!node?.knownCount) return true;
-            if (!check(node.left, start)) return false;
-            const first = start + getLogicalCount(node.left);
-            const end = first + node.piece.count;
-            if (node.piece.type === PIECE_KNOWN) {
-                for (let i = first; i < end; i++) if (!matches(i)) return false;
-            }
-            return check(node.right, end);
-        };
-        return check(this.root, 0);
-    }
-
-    findFirstUnmeasuredIndex(fromIndex = 0): number | undefined {
-        return findFirstUnresolvedIndex(this.root, 0, fromIndex, true);
-    }
-
-    findFirstUnknownIndex(fromIndex = 0): number | undefined {
-        return findFirstUnresolvedIndex(this.root, 0, fromIndex, false);
-    }
-
-    clearKnownSizes() {
-        this.offsetVersion++;
-        this.root = createUnknownNode(this.length);
-    }
-
-    clearKnownSize(index: number) {
-        this.assertIndex(index);
-        const size = readKnownSize(this.root!, index);
-        if (size === undefined) return false;
-        const didChange = size !== this.estimatedSize;
-        this.root = replaceRange(this.root, index, 1, createUnknownNode(1));
-        if (didChange) this.offsetVersion++;
-        return didChange;
-    }
-
-    setEstimatedSize(estimatedSize: number) {
-        const size = normalizeSize(estimatedSize);
-        if (size !== this.estimatedSize) this.offsetVersion++;
-        this.estimatedSize = size;
-    }
-
     getEstimatedSize() {
         return this.estimatedSize;
     }
-
-    getMeasuredAverageSize() {
-        const measuredCount = this.getMeasuredCount();
-        return measuredCount > 0 ? this.root!.measuredSizeTotal / measuredCount : undefined;
-    }
-
-    getPositiveMeasuredAverageSize() {
-        const count = this.root?.positiveMeasuredCount ?? 0;
-        return count > 0 ? this.root!.measuredSizeTotal / count : undefined;
-    }
-
     getMeasuredCount() {
-        return this.root?.measuredCount ?? 0;
+        return this.root?.count ?? 0;
+    }
+    getMeasuredAverageSize() {
+        return this.root?.count ? this.root.sum / this.root.count : undefined;
+    }
+    getPositiveMeasuredAverageSize() {
+        return this.root?.positive ? this.root.sum / this.root.positive : undefined;
     }
 
     hasIndex(index: number | undefined): index is number {
         return index !== undefined && Number.isInteger(index) && index >= 0 && index < this.length;
     }
+    private assertIndex(index: number) {
+        if (!this.hasIndex(index))
+            throw new RangeError(`PrefixLayoutStore index ${index} is out of bounds for length ${this.length}`);
+    }
 
-    getOffset(index: number) {
-        this.assertIndex(index);
-        let node = this.root!;
-        let offset = 0;
-        while (true) {
-            const left = node.left;
-            if (left) {
-                if (index < left.logicalCount) {
-                    node = left;
-                    continue;
-                }
-                offset += getEffectiveSize(left, this.estimatedSize);
-                index -= left.logicalCount;
-            }
-            const piece = node.piece;
-            if (index < piece.count) return offset + getPiecePrefixSize(piece, index, this.estimatedSize);
-            offset += getPieceEffectiveSize(piece, this.estimatedSize);
-            index -= piece.count;
-            node = node.right!;
-        }
+    findFirstUnmeasuredIndex(from = 0) {
+        return nextMissing(this.root, 0, from, true);
+    }
+    findFirstUnknownIndex(from = 0) {
+        return nextMissing(this.root, 0, from, false);
+    }
+    everyKnownIndex(matches: (index: number) => boolean) {
+        const visit = (run: Tree, start: number): boolean => {
+            if (!run || run.gaps === run.length) return true;
+            if (!visit(run.left, start)) return false;
+            const first = start + (run.left?.length ?? 0);
+            if (run.cells) for (let i = first; i < first + run.n; i++) if (!matches(i)) return false;
+            return visit(run.right, first + run.n);
+        };
+        return visit(this.root, 0);
     }
 
     getSize(index: number) {
         this.assertIndex(index);
-        return readKnownSize(this.root!, index) ?? this.estimatedSize;
+        const [run, i] = locate(this.root!, index);
+        return run.cells ? Math.abs(run.cells[i]) : this.estimatedSize;
     }
 
-    getTotalSize() {
-        return getEffectiveSize(this.root, this.estimatedSize);
+    getOffset(index: number) {
+        this.assertIndex(index);
+        let run = this.root!;
+        let top = 0;
+        for (;;) {
+            const i = index - (run.left?.length ?? 0);
+            if (i < 0) run = run.left!;
+            else {
+                top += extent(run.left, this.estimatedSize);
+                if (i < run.n) return top + run.prefix(i, this.estimatedSize);
+                top += run.prefix(run.n, this.estimatedSize);
+                index = i - run.n;
+                run = run.right!;
+            }
+        }
+    }
+
+    findIndexAtOffset(offset: number) {
+        if (Number.isNaN(offset)) return;
+        const estimate = this.estimatedSize;
+        let top = 0;
+        let index = 0;
+        let run = this.root;
+        while (run) {
+            const start = top + extent(run.left, estimate);
+            if (!passed(start, offset)) {
+                if (!run.left) return index;
+                run = run.left;
+                continue;
+            }
+            index += run.left?.length ?? 0;
+            top = start + run.prefix(run.n, estimate);
+            if (!passed(top, offset)) {
+                let i = 0;
+                if (run.cells) {
+                    // Sum locally just as getOffset does after a long estimated gap.
+                    let y = 0;
+                    for (; i < run.n - 1; i++) {
+                        y += Math.abs(run.cells[i]);
+                        if (!passed(start + y, offset)) break;
+                    }
+                } else if (estimate) {
+                    i = Math.min(run.n - 1, Math.max(0, Math.floor((offset - start) / estimate)));
+                    while (i + 1 < run.n && passed(start + (i + 1) * estimate, offset)) i++;
+                    while (i > 0 && !passed(start + i * estimate, offset)) i--;
+                }
+                return index + i;
+            }
+            index += run.n;
+            run = run.right;
+        }
+    }
+
+    findIndexRangeAtOffsets(top: number, bottom: number) {
+        if (!this.length) return;
+        const start = this.findIndexAtOffset(top) ?? this.length - 1;
+        return { end: Math.max(start, this.findIndexAtOffset(bottom) ?? this.length - 1), start };
     }
 
     forEachLayout(
         startIndex: number,
         endIndex: number,
         callback: (index: number, offset: number, size: number) => void,
-        maxOffset?: number,
+        maxOffset = Infinity,
     ) {
         const start = Math.max(0, Math.trunc(startIndex));
         const end = Math.min(this.length - 1, Math.trunc(endIndex));
-        let after = Infinity;
-        if (start <= end) {
-            const visit = (node: SequenceNode | undefined, baseIndex: number, base: number): boolean => {
-                if (!node) return false;
-                const pieceStart = baseIndex + getLogicalCount(node.left);
-                const pieceEnd = pieceStart + node.piece.count;
-                if (start < pieceStart && visit(node.left, baseIndex, base)) return true;
-                const first = Math.max(start, pieceStart);
-                const last = Math.min(end, pieceEnd - 1);
-                // Match getOffset's grouping exactly at fractional viewport boundaries.
-                const pieceOffset = base + getEffectiveSize(node.left, this.estimatedSize);
-                let prefix = first > last ? 0 : getPiecePrefixSize(node.piece, first - pieceStart, this.estimatedSize);
-                for (let index = first; index <= last; index++) {
-                    const offset = pieceOffset + prefix;
-                    if (maxOffset !== undefined && offset > maxOffset) {
-                        after = offset;
-                        return true;
-                    }
-                    const size =
-                        node.piece.type === PIECE_KNOWN ? node.piece.sizes[index - pieceStart]! : this.estimatedSize;
-                    callback(index, offset, size);
-                    prefix =
-                        node.piece.type === PIECE_UNKNOWN
-                            ? (index - pieceStart + 1) * this.estimatedSize
-                            : prefix + size;
+        const estimate = this.estimatedSize;
+        const walk = (run: Tree, base: number, top: number): number => {
+            if (!run) return Infinity;
+            const first = base + (run.left?.length ?? 0);
+            if (start < first) {
+                const after = walk(run.left, base, top);
+                if (after !== Infinity) return after;
+            }
+            const y = top + extent(run.left, estimate);
+            const last = Math.min(run.n - 1, end - first);
+            let i = Math.max(0, start - first);
+            if (i <= last) {
+                let prefix = run.prefix(i, estimate);
+                for (; i <= last; i++) {
+                    const pos = y + prefix;
+                    if (pos > maxOffset) return pos;
+                    const size = run.cells ? Math.abs(run.cells[i]) : estimate;
+                    callback(first + i, pos, size);
+                    prefix = run.cells ? prefix + size : (i + 1) * estimate;
                 }
-                return (
-                    end >= pieceEnd &&
-                    visit(node.right, pieceEnd, pieceOffset + getPieceEffectiveSize(node.piece, this.estimatedSize))
-                );
-            };
-            visit(this.root, 0, 0);
-        }
-        return after;
+            }
+            return end < first + run.n ? Infinity : walk(run.right, first + run.n, y + run.prefix(run.n, estimate));
+        };
+        return start <= end ? walk(this.root, 0, 0) : Infinity;
     }
 
-    replaceKnownSizeEntries(entries: PrefixLayoutStoreSizeEntry[], estimatedSize = this.estimatedSize) {
-        const normalizedEstimate = normalizeSize(estimatedSize);
-        let ordered = true;
-        for (let i = 0; i < entries.length; i++) {
-            const entry = entries[i]!;
-            this.assertIndex(entry.index);
-            normalizeSize(entry.size);
-            if (i && entries[i - 1]!.index >= entry.index) ordered = false;
-        }
+    setEstimatedSize(size: number) {
+        if (normalizeSize(size) !== this.estimatedSize) this.offsetVersion++;
+        this.estimatedSize = size;
+    }
 
-        // Already ordered measurements can go straight into packed runs.
-        if (!ordered) {
-            const byIndex = new Map<number, LayoutStoreSizeEntry>();
-            for (const entry of entries) {
-                if (entry.type === "measured" || byIndex.get(entry.index)?.type !== "measured") {
-                    byIndex.set(entry.index, entry);
-                }
-            }
-            entries = Array.from(byIndex.values()).sort((a, b) => a.index - b.index);
-        }
-
-        let root: SequenceNode | undefined;
-        let cursor = 0;
-        for (let i = 0; i < entries.length; ) {
-            const start = entries[i]!.index;
-            if (start > cursor) root = mergeTreesRaw(root, createUnknownNode(start - cursor));
-            let count = 1;
-            while (count < KNOWN_BLOCK_CAPACITY && entries[i + count]?.index === start + count) count++;
-            const sizes = new Float64Array(count);
-            const kinds = new Uint8Array(count);
-            for (let j = 0; j < count; j++) {
-                const entry = entries[i++]!;
-                sizes[j] = entry.size;
-                kinds[j] = entry.type === "measured" ? SIZE_MEASURED : SIZE_CACHED;
-            }
-            root = mergeTreesRaw(root, createNode(createKnownPiece(sizes, kinds, count)));
-            cursor = start + count;
-        }
-        if (cursor < this.length) root = mergeTreesRaw(root, createUnknownNode(this.length - cursor));
-        this.estimatedSize = normalizedEstimate;
-        this.root = root;
+    clearKnownSizes() {
+        this.root = gap(this.length);
         this.offsetVersion++;
     }
-
-    invalidateRange(index: number, count: number) {
-        assertMutationRange(this.length, index, count, "invalidateRange");
-        if (count > 0) {
-            this.root = replaceRange(this.root, index, count, createUnknownNode(count));
-            this.offsetVersion++;
-        }
-    }
-
-    move(from: number, to: number, count: number) {
-        assertMoveRange(this.length, from, to, count);
-        if (count > 0 && from !== to) {
-            const [before, fromIndex] = splitTree(this.root, from);
-            const [moved, after] = splitTree(fromIndex, count);
-            const withoutMoved = joinTrees(before, after);
-            const [atDestination, afterDestination] = splitTree(withoutMoved, to);
-            this.root = joinTrees(joinTrees(atDestination, moved), afterDestination);
-            this.offsetVersion++;
-        }
-    }
-
-    resize(length: number) {
-        const normalizedLength = normalizeLength(length);
-        if (normalizedLength > this.length) {
-            this.splice(this.length, 0, normalizedLength - this.length);
-        } else if (normalizedLength < this.length) {
-            this.splice(normalizedLength, this.length - normalizedLength, 0);
-        }
-    }
-
-    splice(index: number, deleteCount: number, insertCount: number) {
-        assertMutationRange(this.length, index, deleteCount, "splice");
-        normalizeLength(insertCount);
-        if (deleteCount > 0 || insertCount > 0) {
-            this.root = replaceRange(this.root, index, deleteCount, createUnknownNode(insertCount));
-            this.offsetVersion++;
-        }
-    }
-
-    setCachedSize(index: number, size: number) {
-        return this.setKnownSize(index, size, SIZE_CACHED);
-    }
-
-    setMeasuredSize(index: number, size: number) {
-        return this.setKnownSize(index, size, SIZE_MEASURED);
-    }
-
-    private setKnownSize(index: number, size: number, kind: SizeKind) {
+    clearKnownSize(index: number) {
         this.assertIndex(index);
-        const normalizedSize = normalizeSize(size);
-        const path: SequenceNode[] = [];
-        const { piece, offset } = findPieceAtIndex(this.root, index, path);
-        const previous = piece.type === PIECE_KNOWN ? piece.sizes[offset]! : this.estimatedSize;
-        const changed = previous !== normalizedSize;
-        if (piece.type === PIECE_KNOWN) {
-            if (!changed && piece.kinds[offset] === kind) return false;
-            const wasMeasured = piece.kinds[offset] === SIZE_MEASURED;
-            const prior = wasMeasured ? previous : 0;
-            const measured = kind === SIZE_MEASURED ? normalizedSize : 0;
-            piece.sizes[offset] = normalizedSize;
-            piece.kinds[offset] = kind;
-            piece.knownSizeTotal += normalizedSize - previous;
-            piece.measuredCount += Number(kind === SIZE_MEASURED) - Number(wasMeasured);
-            piece.measuredSizeTotal += measured - prior;
-            piece.positiveMeasuredCount += Number(measured > 0) - Number(prior > 0);
-            updatePath(path);
+        const [run, i] = locate(this.root!, index);
+        if (!run.cells) return false;
+        const changed = Math.abs(run.cells[i]) !== this.estimatedSize;
+        this.root = replace(this.root, index, 1, gap(1));
+        if (changed) this.offsetVersion++;
+        return changed;
+    }
+    setCachedSize(index: number, size: number) {
+        return this.write(index, sampleSize(normalizeSize(size), false));
+    }
+    setMeasuredSize(index: number, size: number) {
+        return this.write(index, sampleSize(normalizeSize(size), true));
+    }
+
+    private write(index: number, value: number) {
+        this.assertIndex(index);
+        const path: Run[] = [];
+        const root = this.root!;
+        const [run, i] = locate(root, index, path);
+        const old = run.cells?.[i] ?? this.estimatedSize;
+        const changed = Math.abs(old) !== Math.abs(value);
+        if (run.cells) {
+            if (Object.is(old, value)) return false;
+            run.local.add(old, -1);
+            run.local.add(value, 1);
+            run.cells[i] = value;
+            update(path);
         } else if (
-            piece.count > 1 &&
-            ((offset === 0 && index > 0 && extendBlock(this.root, index - 1, normalizedSize, kind, false)) ||
-                (offset === piece.count - 1 &&
-                    index + 1 < this.length &&
-                    extendBlock(this.root, index + 1, normalizedSize, kind, true)))
+            run.n > 1 &&
+            ((i === 0 && index > 0 && extend(root, index - 1, value, false)) ||
+                (i === run.n - 1 && index + 1 < this.length && extend(root, index + 1, value, true)))
         ) {
-            piece.count--;
-            updatePath(path);
-        } else {
-            const sizes = new Float64Array(1);
-            const kinds = new Uint8Array(1);
-            sizes[0] = normalizedSize;
-            kinds[0] = kind;
-            this.root = replaceRange(this.root, index, 1, createNode(createKnownPiece(sizes, kinds, 1)));
-        }
+            run.n--;
+            update(path);
+        } else this.root = replace(root, index, 1, new Run(1, Float64Array.of(value)));
         if (changed) this.offsetVersion++;
         return changed;
     }
 
-    private assertIndex(index: number) {
-        if (!this.hasIndex(index)) {
-            throw new RangeError(`PrefixLayoutStore index ${index} is out of bounds for length ${this.length}`);
+    replaceKnownSizeEntries(entries: LayoutStoreSizeEntry[], estimate = this.estimatedSize) {
+        normalizeSize(estimate);
+        let ordered = true;
+        for (let i = 0; i < entries.length; i++) {
+            const { index, size } = entries[i];
+            this.assertIndex(index);
+            normalizeSize(size);
+            if (i && entries[i - 1].index >= index) ordered = false;
+        }
+        if (!ordered) {
+            const unique = new Map<number, LayoutStoreSizeEntry>();
+            for (const e of entries)
+                if (e.type === "measured" || unique.get(e.index)?.type !== "measured") unique.set(e.index, e);
+            entries = [...unique.values()].sort((a, b) => a.index - b.index);
+        }
+        let root: Tree;
+        let cursor = 0;
+        for (let i = 0; i < entries.length; ) {
+            const first = entries[i].index;
+            root = merge(root, gap(first - cursor));
+            let count = 1;
+            while (count < CAPACITY && entries[i + count]?.index === first + count) count++;
+            const cells = new Float64Array(count);
+            for (let j = 0; j < count; j++) {
+                const e = entries[i++];
+                cells[j] = sampleSize(e.size, e.type === "measured");
+            }
+            root = merge(root, new Run(count, cells));
+            cursor = first + count;
+        }
+        this.root = merge(root, gap(this.length - cursor));
+        this.estimatedSize = estimate;
+        this.offsetVersion++;
+    }
+
+    resize(length: number) {
+        normalizeLength(length);
+        const at = Math.min(length, this.length);
+        this.splice(at, this.length - at, length - at);
+    }
+    splice(index: number, remove: number, insert: number) {
+        assertMutationRange(this.length, index, remove, "splice");
+        normalizeLength(insert);
+        if (remove || insert) {
+            this.root = replace(this.root, index, remove, gap(insert));
+            this.offsetVersion++;
         }
     }
+    invalidateRange(index: number, count: number) {
+        assertMutationRange(this.length, index, count, "invalidateRange");
+        this.splice(index, count, count);
+    }
+    move(from: number, to: number, count: number) {
+        assertMoveRange(this.length, from, to, count);
+        if (!count || from === to) return;
+        const [left, rest] = split(this.root, from);
+        const [moved, right] = split(rest, count);
+        const [before, after] = split(join(left, right), to);
+        this.root = join(join(before, moved), after);
+        this.offsetVersion++;
+    }
 }
 
-// Extend either edge of a packed block without splitting the adjacent unknown run.
-function extendBlock(root: SequenceNode | undefined, index: number, size: number, kind: SizeKind, prepend: boolean) {
-    const path: SequenceNode[] = [];
-    const { piece } = findPieceAtIndex(root, index, path);
-    if (piece.type !== PIECE_KNOWN || piece.count === KNOWN_BLOCK_CAPACITY) return false;
-    ensureKnownPieceCapacity(piece, piece.count + 1);
-    if (prepend) {
-        piece.sizes.copyWithin(1, 0, piece.count);
-        piece.kinds.copyWithin(1, 0, piece.count);
-    }
-    const at = prepend ? 0 : piece.count;
-    piece.sizes[at] = size;
-    piece.kinds[at] = kind;
-    piece.count++;
-    piece.knownSizeTotal += size;
-    if (kind === SIZE_MEASURED) {
-        piece.measuredCount++;
-        piece.positiveMeasuredCount += Number(size > 0);
-        piece.measuredSizeTotal += size;
-    }
-    updatePath(path);
-    return true;
-}
-
-// Keep the existing internal name as the compatibility seam while the implementation is a
-// packed implicit sparse sequence tree rather than an absolute-index prefix tree.
-export { SparseSequenceLayoutStore as PrefixLayoutStore };
-
-export class DebugPrefixLayoutStore extends SparseSequenceLayoutStore {
-    getDebugStats(): PrefixLayoutStoreDebugStats {
-        const stats: PrefixLayoutStoreDebugStats = {
+export class DebugPrefixLayoutStore extends PrefixLayoutStore {
+    getDebugStats() {
+        const stats = {
             allocatedKnownSlots: 0,
             knownBlockCount: 0,
-            knownCount: this.root?.knownCount ?? 0,
+            knownCount: this.length - (this.root?.gaps ?? 0),
             nodeCount: 0,
             unknownRunCount: 0,
         };
-        visitNodes(this.root, (node) => {
+        const visit = (run: Tree) => {
+            if (!run) return;
             stats.nodeCount++;
-            if (node.piece.type === PIECE_KNOWN) {
+            if (run.cells) {
                 stats.knownBlockCount++;
-                stats.allocatedKnownSlots += node.piece.sizes.length;
-            } else {
-                stats.unknownRunCount++;
-            }
-        });
+                stats.allocatedKnownSlots += run.cells.length;
+            } else stats.unknownRunCount++;
+            visit(run.left);
+            visit(run.right);
+        };
+        visit(this.root);
         return stats;
     }
 }
-
-function findFirstUnresolvedIndex(
-    node: SequenceNode | undefined,
-    index: number,
-    fromIndex: number,
-    includeCached: boolean,
-): number | undefined {
-    if (
-        !node ||
-        index + node.logicalCount <= fromIndex ||
-        (includeCached ? node.measuredCount : node.knownCount) === node.logicalCount
-    ) {
-        return undefined;
-    }
-    const left = findFirstUnresolvedIndex(node.left, index, fromIndex, includeCached);
-    if (left !== undefined) return left;
-    index += getLogicalCount(node.left);
-    const piece = node.piece;
-    if (index + piece.count > fromIndex) {
-        if (piece.type === PIECE_UNKNOWN) return Math.max(index, fromIndex);
-        if (includeCached && piece.measuredCount < piece.count) {
-            for (let offset = Math.max(0, fromIndex - index); offset < piece.count; offset++) {
-                if (piece.kinds[offset] !== SIZE_MEASURED) return index + offset;
-            }
-        }
-    }
-    return findFirstUnresolvedIndex(node.right, index + piece.count, fromIndex, includeCached);
-}
-
-function createUnknownNode(count: number) {
-    return count > 0 ? createNode({ count, type: PIECE_UNKNOWN }) : undefined;
-}
-
-const empty = {
-    knownCount: 0,
-    knownSizeTotal: 0,
-    logicalCount: 0,
-    measuredCount: 0,
-    measuredSizeTotal: 0,
-    positiveMeasuredCount: 0,
-};
-
-function createNode(piece: SequencePiece): SequenceNode {
-    return updateNode({ ...empty, left: undefined, piece, priority: getNodePriority(nextNodeId++), right: undefined });
-}
-
-function updateNode(node: SequenceNode) {
-    const { left = empty, piece, right = empty } = node;
-    const known = piece.type === PIECE_KNOWN ? piece : empty;
-    node.logicalCount = left.logicalCount + piece.count + right.logicalCount;
-    node.knownCount = left.knownCount + (piece.type === PIECE_KNOWN ? piece.count : 0) + right.knownCount;
-    node.knownSizeTotal = left.knownSizeTotal + known.knownSizeTotal + right.knownSizeTotal;
-    node.measuredCount = left.measuredCount + known.measuredCount + right.measuredCount;
-    node.positiveMeasuredCount = left.positiveMeasuredCount + known.positiveMeasuredCount + right.positiveMeasuredCount;
-    node.measuredSizeTotal = left.measuredSizeTotal + known.measuredSizeTotal + right.measuredSizeTotal;
-    return node;
-}
-
-function getLogicalCount(node: SequenceNode | undefined) {
-    return node ? node.logicalCount : 0;
-}
-
-function getEffectiveSize(node: SequenceNode | undefined, estimatedSize: number) {
-    return node ? node.knownSizeTotal + (node.logicalCount - node.knownCount) * estimatedSize : 0;
-}
-
-function getPieceEffectiveSize(piece: SequencePiece, estimatedSize: number) {
-    return piece.type === PIECE_KNOWN ? piece.knownSizeTotal : piece.count * estimatedSize;
-}
-
-function getPiecePrefixSize(piece: SequencePiece, count: number, estimatedSize: number) {
-    if (piece.type === PIECE_UNKNOWN) return count * estimatedSize;
-    let size = 0;
-    const sizes = piece.sizes;
-    for (let i = 0; i < count; i++) size += sizes[i]!;
-    return size;
-}
-
-function readKnownSize(node: SequenceNode, index: number) {
-    const { piece, offset } = findPieceAtIndex(node, index);
-    return piece.type === PIECE_KNOWN ? piece.sizes[offset] : undefined;
-}
-
-function findPieceAtIndex(root: SequenceNode | undefined, index: number, path?: SequenceNode[]) {
-    // All callers have already checked the logical index.
-    let node = root!;
-    while (true) {
-        if (path) path.push(node);
-        const left = getLogicalCount(node.left);
-        if (index < left) {
-            node = node.left!;
-        } else if (index < left + node.piece.count) {
-            return { offset: index - left, piece: node.piece };
-        } else {
-            index -= left + node.piece.count;
-            node = node.right!;
-        }
-    }
-}
-
-function updatePath(path: SequenceNode[]) {
-    for (let index = path.length - 1; index >= 0; index--) {
-        updateNode(path[index]!);
-    }
-}
-
-function ensureKnownPieceCapacity(piece: KnownPiece, count: number) {
-    if (piece.sizes.length < count) {
-        const sizes = new Float64Array(KNOWN_BLOCK_CAPACITY);
-        const kinds = new Uint8Array(KNOWN_BLOCK_CAPACITY);
-        sizes.set(piece.sizes.subarray(0, piece.count));
-        kinds.set(piece.kinds.subarray(0, piece.count));
-        piece.sizes = sizes;
-        piece.kinds = kinds;
-    }
-}
-
-function findIndexInPiece(piece: SequencePiece, prefixSize: number, offset: number, estimatedSize: number) {
-    let index = 0;
-    if (piece.type === PIECE_KNOWN) {
-        // Accumulate inside the piece, as getOffset does. Adding small sizes to a distant
-        // absolute offset one at a time can make a row miss its own boundary.
-        const { sizes, count } = piece;
-        let end = 0;
-        for (; index + 3 < count; index += 4) {
-            const next = end + sizes[index]! + sizes[index + 1]! + sizes[index + 2]! + sizes[index + 3]!;
-            if (prefixSize + next > offset) break;
-            end = next;
-        }
-        for (; index < count; index++) {
-            end += sizes[index]!;
-            if (!isLessThanOrEqualOffset(prefixSize + end, offset)) return index;
-        }
-        return count - 1;
-    } else if (estimatedSize > 0) {
-        index = Math.max(0, Math.min(piece.count - 1, Math.floor((offset - prefixSize) / estimatedSize)));
-        while (index < piece.count - 1 && isLessThanOrEqualOffset(prefixSize + (index + 1) * estimatedSize, offset)) {
-            index++;
-        }
-        while (index > 0 && !isLessThanOrEqualOffset(prefixSize + index * estimatedSize, offset)) {
-            index--;
-        }
-    }
-    return index;
-}
-
-function replaceRange(
-    root: SequenceNode | undefined,
-    index: number,
-    count: number,
-    replacement: SequenceNode | undefined,
-) {
-    const [before, fromIndex] = splitTree(root, index);
-    const [, after] = splitTree(fromIndex, count);
-    return joinTrees(joinTrees(before, replacement), after);
-}
-
-function splitTree(
-    root: SequenceNode | undefined,
-    leftLogicalCount: number,
-): [SequenceNode | undefined, SequenceNode | undefined] {
-    if (!root || leftLogicalCount === 0) return [undefined, root];
-    if (leftLogicalCount === root.logicalCount) return [root, undefined];
-
-    const leftCount = getLogicalCount(root.left);
-    if (leftLogicalCount < leftCount) {
-        const [before, after] = splitTree(root.left, leftLogicalCount);
-        root.left = after;
-        return [before, updateNode(root)];
-    }
-    if (leftLogicalCount > leftCount + root.piece.count) {
-        const [before, after] = splitTree(root.right, leftLogicalCount - leftCount - root.piece.count);
-        root.right = before;
-        return [updateNode(root), after];
-    }
-    if (leftLogicalCount === leftCount) {
-        const before = root.left;
-        root.left = undefined;
-        return [before, updateNode(root)];
-    }
-    if (leftLogicalCount === leftCount + root.piece.count) {
-        const after = root.right;
-        root.right = undefined;
-        return [updateNode(root), after];
-    }
-
-    const pieceOffset = leftLogicalCount - leftCount;
-    const [leftPiece, rightPiece] = splitPiece(root.piece, pieceOffset);
-    return [joinTrees(root.left, createNode(leftPiece)), joinTrees(createNode(rightPiece), root.right)];
-}
-
-function splitPiece(piece: SequencePiece, count: number): [SequencePiece, SequencePiece] {
-    return piece.type === PIECE_UNKNOWN
-        ? [
-              { count, type: PIECE_UNKNOWN },
-              { count: piece.count - count, type: PIECE_UNKNOWN },
-          ]
-        : [
-              createKnownPiece(piece.sizes.slice(0, count), piece.kinds.slice(0, count), count),
-              createKnownPiece(
-                  piece.sizes.slice(count, piece.count),
-                  piece.kinds.slice(count, piece.count),
-                  piece.count - count,
-              ),
-          ];
-}
-
-function joinTrees(left: SequenceNode | undefined, right: SequenceNode | undefined): SequenceNode | undefined {
-    if (!left) {
-        return right;
-    }
-    if (!right) {
-        return left;
-    }
-
-    let first = right;
-    while (first.left) first = first.left;
-    if (mergeIntoLast(left, first.piece)) right = removeFirst(right);
-    return mergeTreesRaw(left, right);
-}
-
-function removeFirst(node: SequenceNode): SequenceNode | undefined {
-    if (!node.left) return node.right;
-    node.left = removeFirst(node.left);
-    return updateNode(node);
-}
-
-// Only the two boundary pieces can newly fit together. Leave both trees intact on a miss.
-function mergeIntoLast(node: SequenceNode, right: SequencePiece): boolean {
-    const left = node.piece;
-    if (node.right) {
-        if (!mergeIntoLast(node.right, right)) return false;
-    } else if (left.type === PIECE_UNKNOWN && right.type === PIECE_UNKNOWN) {
-        left.count += right.count;
-    } else if (
-        left.type === PIECE_KNOWN &&
-        right.type === PIECE_KNOWN &&
-        left.count + right.count <= KNOWN_BLOCK_CAPACITY
-    ) {
-        ensureKnownPieceCapacity(left, left.count + right.count);
-        left.sizes.set(right.sizes.subarray(0, right.count), left.count);
-        left.kinds.set(right.kinds.subarray(0, right.count), left.count);
-        left.count += right.count;
-        left.knownSizeTotal += right.knownSizeTotal;
-        left.measuredCount += right.measuredCount;
-        left.measuredSizeTotal += right.measuredSizeTotal;
-        left.positiveMeasuredCount += right.positiveMeasuredCount;
-    } else {
-        return false;
-    }
-    updateNode(node);
-    return true;
-}
-
-function createKnownPiece(sizes: Float64Array, kinds: Uint8Array, count: number): KnownPiece {
-    let knownSizeTotal = 0;
-    let measuredCount = 0;
-    let positiveMeasuredCount = 0;
-    let measuredSizeTotal = 0;
-    for (let index = 0; index < count; index++) {
-        const size = sizes[index]!;
-        knownSizeTotal += size;
-        if (kinds[index] === SIZE_MEASURED) {
-            measuredCount++;
-            positiveMeasuredCount += Number(size > 0);
-            measuredSizeTotal += size;
-        }
-    }
-    return {
-        count,
-        kinds,
-        knownSizeTotal,
-        measuredCount,
-        measuredSizeTotal,
-        positiveMeasuredCount,
-        sizes,
-        type: PIECE_KNOWN,
-    };
-}
-
-function mergeTreesRaw(left: SequenceNode | undefined, right: SequenceNode | undefined): SequenceNode | undefined {
-    if (!left || !right) return left ?? right;
-    if (left.priority < right.priority) {
-        left.right = mergeTreesRaw(left.right, right);
-        return updateNode(left);
-    }
-    right.left = mergeTreesRaw(left, right.left);
-    return updateNode(right);
-}
-
-function visitNodes(node: SequenceNode | undefined, visit: (current: SequenceNode) => void) {
-    if (node) {
-        visitNodes(node.left, visit);
-        visit(node);
-        visitNodes(node.right, visit);
-    }
-}
-
-function getNodePriority(id: number) {
-    let value = (id + 0x9e3779b9) >>> 0;
-    value = Math.imul(value ^ (value >>> 16), 0x85ebca6b) >>> 0;
-    value = Math.imul(value ^ (value >>> 13), 0xc2b2ae35) >>> 0;
-    return (value ^ (value >>> 16)) >>> 0;
-}
-
-function isLessThanOrEqualOffset(prefixSize: number, offset: number) {
+function passed(prefixSize: number, offset: number) {
     return (
         prefixSize <= offset ||
         (Number.isFinite(prefixSize) &&
