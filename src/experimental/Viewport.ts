@@ -15,7 +15,7 @@ export interface ListInputs<T> {
     dataSource?: DataSource<T>;
     dataVersion?: React.Key;
     drawDistance?: number;
-    synchronous?: boolean;
+    synchronous?: boolean | "macos";
     estimatedItemSize?: number;
     estimateFromRows?: boolean;
     experimental_hideItemsUntilMeasured?: boolean;
@@ -85,6 +85,7 @@ type Update<T> =
     | { frame: Frame<T>; measurements: [Pick<Row<T>, "key" | "fixed" | "index">, number][] }
     | { target: Target }
     | { observed: number }
+    | { generation: number; dragging: boolean }
     | { generation: number; prepare: number | null; currentOffset?: number };
 
 export class Viewport<T> {
@@ -105,6 +106,8 @@ export class Viewport<T> {
     geometry = new Geometry<T>();
     private measured = new Map<string, number>();
     height = 0;
+    private dragGeneration?: number;
+    private forward?: boolean;
     private pending?: { source: number; destination: number; landing?: number };
     allocated = 0;
     generation = 0;
@@ -277,17 +280,20 @@ export class Viewport<T> {
                 next.overrideItemLayout !== before?.overrideItemLayout;
             const source = next.dataSource;
             const revision = source?.getRevision();
-            const changed =
+            const structural =
                 source !== before?.dataSource ||
                 this.revision !== revision ||
-                repacked ||
+                replaced ||
                 next.data !== before?.data ||
                 next.dataVersion !== before?.dataVersion ||
+                (source?.getLength() ?? next.data?.length) !== previous.length;
+            const changed =
+                structural ||
+                repacked ||
                 (next.extraData !== before?.extraData && !!next.getFixedItemSize) ||
                 next.keyExtractor !== before.keyExtractor ||
                 next.getFixedItemSize !== before.getFixedItemSize ||
-                next.getItemType !== before.getItemType ||
-                (source?.getLength() ?? next.data?.length) !== previous.length;
+                next.getItemType !== before.getItemType;
             const reset = source !== before?.dataSource || (this.revision !== revision && !change.edit?.relocate);
             this.revision = revision;
             this.inputs = next;
@@ -297,8 +303,12 @@ export class Viewport<T> {
                 next.estimatedItemSize !== before?.estimatedItemSize ||
                 next.estimateFromRows !== before?.estimateFromRows
             ) {
-                this.generation++;
-                this.pending = undefined;
+                // New callback identities may refresh sizes without invalidating native preparation.
+                if (structural || !before) {
+                    this.generation++;
+                    this.pending = undefined;
+                    if (replaced) this.forward = undefined;
+                }
                 const store = new Geometry(next);
                 const anchorIndex = previous.at(offset - priorLeading + (next.anchorOffset ?? 0));
                 const keep = next.maintainVisibleContentPosition;
@@ -422,6 +432,7 @@ export class Viewport<T> {
         } else if ("observed" in change) {
             if (this.landing?.initial && Math.abs(change.observed - offset) > 1) this.landing = undefined;
             offset = change.observed;
+            if (offset !== this.scroll) this.forward = offset > this.scroll;
             if (!this.deferred) {
                 if (offset > this.scroll && oldEnd - offset <= 1) this.intent = mode ? true : undefined;
                 else if (offset < this.scroll && this.intent) this.intent = undefined;
@@ -430,7 +441,7 @@ export class Viewport<T> {
             if (!pin && !this.inputs.stickyHeaderIndices?.length && !this.inputs.alwaysRender) {
                 const rows = this.frame.rows;
                 const last = rows[rows.length - 1];
-                const { top, bottom } = this.bounds(offset - this.leading, oldEnd - this.leading);
+                const { top, bottom } = this.bounds(offset - this.leading);
                 if (
                     last &&
                     offset >= 0 &&
@@ -444,6 +455,11 @@ export class Viewport<T> {
                 }
             }
             if (pin?.landing !== undefined && reached(offset, pin.source, pin.landing)) this.pending = undefined;
+        } else if ("dragging" in change) {
+            if (change.generation !== this.generation || change.dragging === (this.dragGeneration === this.generation))
+                return this.frame;
+            this.dragGeneration = change.dragging ? this.generation : undefined;
+            if (this.pending || change.dragging) return this.frame;
         } else {
             if (change.generation !== this.generation || (change.prepare === null && !this.pending)) return this.frame;
             const { prepare, currentOffset } = change;
@@ -521,16 +537,21 @@ export class Viewport<T> {
         return this.frame;
     }
 
-    private bounds(offset: number, end: number) {
-        const buffer = this.inputs.drawDistance ?? 250;
-        let top = Math.max(0, offset - buffer);
+    private bounds(offset: number) {
+        const pin = this.pending;
+        const compact =
+            this.inputs.synchronous === "macos" &&
+            (this.dragGeneration === this.generation || (pin && Math.abs(pin.destination - pin.source) > this.height));
+        const buffer = compact ? 0 : (this.inputs.drawDistance ?? 250);
+        let top = offset - buffer;
         let bottom = offset + this.height + buffer;
         if (this.inputs.synchronous && buffer > 0) {
-            // At an edge, give the controller the unused buffer plus one more row to coast into.
-            const reserve = 2 * buffer + this.geometry.estimate;
-            top = Math.max(0, Math.min(top, end - reserve));
-            bottom = Math.max(bottom, this.height + reserve);
+            const bias = (this.forward ?? offset < Math.max(50, buffer)) ? buffer / 2 : -buffer / 2;
+            top += bias;
+            bottom += bias;
+            if (top < 0) bottom = Math.max(bottom, this.height + 2 * buffer + this.geometry.estimate);
         }
+        top = Math.max(0, top);
         return { bottom, top };
     }
 
@@ -572,8 +593,16 @@ export class Viewport<T> {
             : [this.scroll];
         let through = -1;
         for (const start of windows) {
-            const { top, bottom } = this.bounds(Math.max(0, Math.min(start, end)) - this.leading, end - this.leading);
-            const index = Math.max(through + 1, store.at(top));
+            const { top, bottom } = this.bounds(Math.max(0, Math.min(start, end)) - this.leading);
+            const first = store.at(top);
+            if (start === this.scroll) {
+                this.startBuffered = first < store.length ? first : -1;
+                this.endBuffered =
+                    first < store.length
+                        ? Math.min(store.length, store.first(store.row(store.at(bottom)) + 1)) - 1
+                        : -1;
+            }
+            const index = Math.max(through + 1, first);
             if (index < store.length)
                 store.visit(
                     store.first(store.row(index)) < index ? store.first(store.row(index) + 1) : index,
@@ -582,8 +611,6 @@ export class Viewport<T> {
                 );
             through = rows.at(-1)?.index ?? through;
         }
-        this.startBuffered = rows[0]?.index ?? -1;
-        this.endBuffered = through;
         const line = this.scroll - this.leading + (stickyHeaderConfig?.offset ?? 0);
         let current = -1,
             nextTop = Infinity;

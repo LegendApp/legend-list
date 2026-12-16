@@ -13,6 +13,7 @@ export class Controls<T> {
     props!: ListProps<T>;
     host?: React.RefObject<any>;
     velocity = 0;
+    observed?: number;
     interacted = false;
     enabled = true;
     active = false;
@@ -195,6 +196,8 @@ export class Controls<T> {
         const g = v.geometry;
         const { height, scroll, frame, activeStickyIndex, start, end, startBuffered, endBuffered } = v;
         const p = this.props;
+        const physical = this.host?.current?.getCurrentScrollOffset?.();
+        const observed = Number.isFinite(physical) ? physical : (this.observed ?? scroll);
         const distanceFromEnd = Math.max(0, frame.total - height - scroll);
         const near = v.intent || v.nearEnd();
         const isNearEnd = distanceFromEnd <= height * (p.onEndReachedThreshold ?? 0.5);
@@ -204,7 +207,7 @@ export class Controls<T> {
             contentLength: frame.total,
             data: p.data ?? [],
             dataKey: p.dataKey,
-            distanceFromEnd,
+            distanceFromEnd: Math.max(0, frame.total - height - observed),
             elementAtIndex: (index) => v.elements.get(index),
             end,
             endBuffered,

@@ -3,6 +3,7 @@ import {
     Dimensions,
     I18nManager,
     PixelRatio,
+    Platform,
     RefreshControl,
     ScrollView,
     type ScrollViewProps,
@@ -58,7 +59,16 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         insetStart,
         insetEnd,
         footerSize,
-    } = useViewport(props, ref, write, !!Controller, host, before, after, () => Dimensions.get("window")[axis]);
+    } = useViewport(
+        props,
+        ref,
+        write,
+        Controller && Platform.OS === "macos" ? "macos" : !!Controller,
+        host,
+        before,
+        after,
+        () => Dimensions.get("window")[axis],
+    );
     const motion = React.useMemo(() => nativeMotion(controls, !!h), [controls, h]);
     React.useLayoutEffect(motion.mount, [motion]);
     const generation = frame.generation;
@@ -73,6 +83,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                 return () => {
                     active = false;
                     clearTimeout(timeout);
+                    viewport.update({ dragging: false, generation });
                     release();
                 };
             },
@@ -82,6 +93,9 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                 publish(viewport.update({ currentOffset, generation, prepare }));
                 // Native refreshes the pin during a stall. A lost acknowledgement must not retain both windows.
                 timeout = setTimeout(release, 500);
+            },
+            onScrollbarDrag(dragging: boolean) {
+                if (active) publish(viewport.update({ dragging, generation }));
             },
         };
     }, [generation, viewport, publish]);
@@ -243,7 +257,12 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
             <>
                 {Extent ? <Extent committedSize={committedSize}>{layer}</Extent> : layer}
                 {Controller && generation > 0 && (
-                    <Controller generation={generation} onPrepare={preparation.onPrepare} scrollViewRef={host} />
+                    <Controller
+                        generation={generation}
+                        onPrepare={preparation.onPrepare}
+                        onScrollbarDrag={preparation.onScrollbarDrag}
+                        scrollViewRef={host}
+                    />
                 )}
             </>
         ),
@@ -273,6 +292,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         },
         onScroll: (event) => {
             const value = event.nativeEvent.contentOffset[h ? "x" : "y"];
+            if (controls.enabled && Number.isFinite(value)) controls.observed = value;
             motion.scroll(value, event);
             if (Math.abs(value - viewport.scroll) > 1 / PixelRatio.get() + 0.01) observe(value);
             props.onScroll?.(event);

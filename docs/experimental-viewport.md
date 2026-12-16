@@ -43,7 +43,8 @@ These are gzip bytes for the named list export. Measurements use minified ES2020
 | Nested input, native motion, end following and anchored space | 13,408 | 13,403 |
 | Typed entry points and single-row animation context | 13,414 | 13,373 |
 | Late viewability subscriptions and Android programmatic momentum | 13,587 | 13,840 |
-| Same build with useDataSource | 14,485 | 14,738 |
+| Scrollbar preparation, zero-height layout and physical edge distance | 13,828 | 14,152 |
+| Same build with useDataSource | 14,723 | 15,050 |
 | Pinned reference, for comparison | 68,923 | 65,422 |
 
 ## Architecture
@@ -63,7 +64,11 @@ Release Hermes fixtures on iOS 27.2 and Android 15 checked the candidate with th
 
 The Android fixture also recorded a single pair of momentum callbacks for the animated jump. The same apps mounted the existing Animated and SectionList wrappers over the candidate. The animated list landed on item 15 at offset 750. Scrolling to the second section’s eleventh item landed on row 30. An isolated [integration test](../__tests__/experimental/Integrations.cases.tsx) checks all five wrappers, including Reanimated and both keyboard variants with mocked native peers. It asserts that each wrapper mounted the experimental list before checking the resulting scroll window.
 
-The rewrite remains experimental. Native event tests cover drag release with and without momentum, dropped momentum-end, cancellation, screen-reader toggles and keyboard-owned insets. Timed pans moved the visible window in both directions in both Release fixtures. Neither fixture includes a live screen reader, Reanimated or Keyboard Controller. The separate iOS development client for the latter two peers terminated in UIKit before loading JavaScript. Animated placement waits for 160 ms without further commits after the animation, bounded by one second. Rows changing after this window can still shift a target.
+A standalone macOS Release app used React Native macOS 0.83 and the Fabric controller with 2,000 fixed rows. The fixture invoked the mounted controller callbacks directly. Both lists reported buffered indices 0–13 initially, 0–4 during preparation and drag, and 0–13 on release. Both reached offsets 75,000 and 400 with buffered ranges 1,494–1,506 and 2–14. A parent render recreated the fixed-size callback between samples. This tests preparation and release, leaving physical thumb input unverified.
+
+A separate Android Release app ran both builds with Reanimated and Keyboard Controller. Both reported animated and shared offsets of 1,500 after a jump and 1,600 after prepending two rows. With Gboard visible, both keyboard wrappers scrolled from 4,624 to 4,960 and back with a 476-point viewport. In a shorter viewport the legacy wrapper briefly collapsed the list to height zero. The final runs retained row 101 and returned to row 96. The last positive height varied by 1.14 points across the two animations, with a corresponding difference in the distance reported while open. Both closed at 4,823.81.
+
+The rewrite remains experimental. Native event tests cover drag release with and without momentum, dropped momentum-end, cancellation, screen-reader toggles and keyboard-owned insets. Timed pans moved the visible window in both directions in both Release fixtures. Live screen reader interaction remains unverified. The separate iOS development client for Reanimated and Keyboard Controller terminated in UIKit before loading JavaScript. Animated placement waits for 160 ms without further commits after the animation, bounded by one second. Rows changing after this window can still shift a target.
 
 These comparisons cover a subset of the full library. In particular, they do not verify every integration, momentum and keyboard interaction, sparse mutation pattern or performance characteristic. The package build and tests of its existing runtime do not count as evidence for those behaviors.
 

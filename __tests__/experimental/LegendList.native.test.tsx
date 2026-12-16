@@ -424,7 +424,7 @@ test("reports Android programmatic momentum only after motion, with a fresh UI o
             first = e.nativeEvent.contentOffset.y;
             events.push("begin");
         },
-        onMomentumScrollEnd: (e) => events.push("end " + e.nativeEvent.contentOffset.y),
+        onMomentumScrollEnd: (e) => events.push(`end ${e.nativeEvent.contentOffset.y}`),
         onProgrammaticMomentumInternal: (name, event, read) => {
             events.push(name);
             if (read) return { ...event, contentOffset: { x: 0, y: 517 } };
@@ -482,3 +482,118 @@ for (const action of ["drag", "record", "scroll"])
             list.unmount();
         }
     });
+
+test("limits macOS scrollbar preparation to the two visible windows and restores overscan after release", () => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: "macos" });
+    let controller!: SynchronousScrollControllerProps;
+    function Controller(props: SynchronousScrollControllerProps) {
+        React.useLayoutEffect(() => {
+            controller = props;
+        });
+        return null;
+    }
+    const data = Array.from({ length: 100 }, (_, i) => i);
+    const synchronous = { getController: () => Controller };
+    const ref = React.createRef<Handle>();
+    const list = (version: number) => (
+        <LegendList
+            alwaysRender={{ indices: [99] }}
+            data={data}
+            dataVersion={version}
+            drawDistance={200}
+            estimatedItemSize={50}
+            getFixedItemSize={() => 50}
+            ref={ref}
+            renderItem={() => null}
+            synchronous={synchronous}
+        />
+    );
+    let tree!: ReactTestRenderer;
+    const indices = () =>
+        tree.root
+            .findAllByType(View)
+            .flatMap(({ props }) =>
+                props.nativeID?.startsWith("legend-list-sync-row:") ? [Number(props.nativeID.split(":")[1])] : [],
+            );
+    try {
+        act(() => {
+            tree = TestRenderer.create(list(1));
+        });
+        act(() => tree.root.findByType(ScrollView).props.onLayout({ nativeEvent: { layout: { height: 200 } } }));
+        act(() => controller.onPrepare(50, 0));
+        expect(indices()).toContain(7);
+        act(() => controller.onPrepare(2000, 0));
+        act(() => tree.update(list(1)));
+        expect(ref.current!.getState()).toMatchObject({ endBuffered: 4, startBuffered: 0 });
+        expect(indices()).toEqual([0, 1, 2, 3, 40, 41, 42, 43, 99]);
+        act(() => controller.onScrollbarDrag!(true));
+        act(() => controller.onPrepare(1999.6, 0));
+        expect(indices()).toContain(39);
+        act(() => controller.onPrepare(null));
+        expect(indices()).toEqual([0, 1, 2, 3, 99]);
+        act(() => controller.onScrollbarDrag!(false));
+        expect(ref.current!.getState().endBuffered).toBe(13);
+        const old = controller;
+        act(() => controller.onScrollbarDrag!(true));
+        act(() => controller.onPrepare(3000, 0));
+        act(() => controller.onScrollbarDrag!(false));
+        expect(indices()).toEqual([0, 1, 2, 3, 60, 61, 62, 63, 99]);
+        act(() => controller.onPrepare(null));
+        expect(indices()).toContain(7);
+        act(() => tree.update(list(2)));
+        act(() => old.onScrollbarDrag!(true));
+        act(() => controller.onPrepare(50, 0));
+        expect(indices()).toContain(7);
+    } finally {
+        act(() => tree?.unmount());
+        Object.assign(Platform, { OS: system });
+    }
+});
+
+test("keeps the last usable viewport, collection and inset reports through a zero-height keyboard layout", () => {
+    const ref = React.createRef<Handle>();
+    const dataSource = createDataSource(
+        Array.from({ length: 20 }, (_, i) => i),
+        { keyExtractor: String },
+    );
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    dataSource={dataSource}
+                    estimatedItemSize={50}
+                    maintainScrollAtEnd
+                    ref={ref}
+                    renderItem={() => null}
+                />,
+            );
+        });
+        const host = tree.root.findByType(ScrollView);
+        const resize = (height: number) =>
+            act(() => host.props.onLayout({ nativeEvent: { layout: { height, width: 350 } } }));
+        resize(276);
+        act(() => host.props.onScroll({ nativeEvent: { contentOffset: { y: 724 } } }));
+        act(() => ref.current!.setScrollProcessingEnabled(false));
+        resize(3);
+        resize(0);
+        act(() => host.props.onScroll({ nativeEvent: { contentOffset: { y: 1000 } } }));
+        act(() => ref.current!.setScrollProcessingEnabled(true));
+        act(() => ref.current!.reportContentInset({ bottom: 336 }));
+        expect(ref.current!.getState()).toMatchObject({
+            contentLength: 1336,
+            distanceFromEnd: 609,
+            scroll: 997,
+            scrollLength: 3,
+            start: 19,
+        });
+        act(() => dataSource.append(20));
+        expect(ref.current!.getState().contentLength).toBe(1386);
+        resize(276);
+        act(() => ref.current!.reportContentInset({ bottom: 0 }));
+        expect(ref.current!.getState()).toMatchObject({ contentLength: 1050, scrollLength: 276 });
+    } finally {
+        act(() => tree?.unmount());
+    }
+});

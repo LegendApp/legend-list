@@ -82,16 +82,22 @@ export function useViewport<T>(
     props: ListProps<T>,
     listRef: React.ForwardedRef<Handle>,
     write: (offset: number) => void,
-    synchronous = false,
+    synchronous: boolean | "macos" = false,
     host?: React.RefObject<unknown>,
     paddingStart = 0,
     paddingEnd = 0,
     windowSize?: () => number,
 ) {
     const { dataSource, extraData, horizontal } = props;
-    const [height, resize] = React.useState(() =>
+    const [height, setHeight] = React.useState(() =>
         props.showImmediately ? (props.estimatedListSize?.[horizontal ? "width" : "height"] ?? windowSize?.() ?? 0) : 0,
     );
+    // Keep tracking content while the keyboard temporarily collapses the host.
+    const collapsed = React.useRef(false);
+    const resize = React.useCallback((value: number) => {
+        collapsed.current = value <= 0;
+        if (value > 0) setHeight(value);
+    }, []);
     const [cross, setCross] = React.useState(0);
     const [header, setHeader] = React.useState<number>();
     const [footer, setFooter] = React.useState(0);
@@ -160,7 +166,8 @@ export function useViewport<T>(
             publish(
                 viewport.update({
                     ...layout({ insetEnd, insetStart, scrollInset }, controls.anchorOffset),
-                    suppressFollow: controls.suppressFollow && viewport.inputs?.scrollInset !== scrollInset,
+                    suppressFollow:
+                        collapsed.current || (controls.suppressFollow && viewport.inputs?.scrollInset !== scrollInset),
                 }),
             );
     }, [
