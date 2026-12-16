@@ -10,6 +10,7 @@ import type { LayoutChangeEvent, LayoutRectangle, LooseView } from "@/platform/s
 export function useOnLayoutSync<T extends ScrollViewMethods | LooseView | HTMLElement>(options: {
     ref: React.RefObject<T | null>;
     measureInLayoutEffect?: boolean;
+    measureOnChange?: React.ReactNode;
     onLayoutProp?: (event: LayoutChangeEvent) => void;
     onLayoutChange: (rectangle: LayoutRectangle, fromLayoutEffect: boolean) => void;
     webLayoutResync?: () => boolean;
@@ -25,20 +26,25 @@ export function useOnLayoutSync<T extends ScrollViewMethods | LooseView | HTMLEl
         [onLayoutChange, onLayoutProp],
     );
 
-    const observed = useRef<{ element: HTMLElement; stop: () => void } | null>(null);
+    const observed = useRef<{ element: HTMLElement; emit: (rect: DOMRect) => void; stop: () => void } | null>(null);
     const stop = () => {
         observed.current?.stop?.();
         observed.current = null;
     };
     useLayoutEffect(() => stop, [measureInLayoutEffect, webExternalScroll]);
     useLayoutEffect(() => {
+        const remeasure = latest.current.measureOnChange !== options.measureOnChange;
         latest.current = options;
         // The external scroll adapter measures the owner's viewport and list-relative position.
         if (webExternalScroll) return;
         const current = ref.current;
         const element = ((current as ScrollViewMethods | null)?.getScrollableNode?.() ?? current) as HTMLElement | null;
         // Recycling can retain the node across keys. A sticky wrapper can replace it under the same key.
-        if (observed.current?.element === element) return;
+        if (observed.current?.element === element) {
+            // A parent can scroll to the new end before ResizeObserver reports a replaced header or footer.
+            if (remeasure) observed.current.emit(element.getBoundingClientRect());
+            return;
+        }
         stop();
         if (!element) return;
 
@@ -61,7 +67,7 @@ export function useOnLayoutSync<T extends ScrollViewMethods | LooseView | HTMLEl
             } else if (target instanceof HTMLElement) emit(target.getBoundingClientRect());
             else if (contentRect) emit(contentRect);
         });
-        observed.current = { element, stop: unsubscribe };
+        observed.current = { element, emit, stop: unsubscribe };
     });
     return webExternalScroll ? { onLayout: onExternalLayout } : {};
 }

@@ -316,6 +316,21 @@ describe("animated web scrolls resolve only once landed", () => {
             expect(h.browser.offset).toBe(10500);
         });
 
+        it("keeps an instant end request when a replacement temporarily shrinks the DOM", async () => {
+            const h = setup();
+            h.browser.moveTo(9500);
+            h.state.lastNativeScroll = 9500;
+            h.ctx.interruptUserScroll = () => h.browser.interruptByUser();
+            h.browser.commitContentSize(5000);
+            const scroll = trackScroll(h.ref.scrollToEnd({ animated: false }));
+            expect(h.browser.offset).toBe(4500);
+            h.browser.commitContentSize(10000);
+            doMaintainScrollAtEnd(h.ctx);
+            await runUntilResolved(h, scroll);
+            expect(scroll.resolved).toBe(true);
+            expect(h.browser.offset).toBe(9500);
+        });
+
         it("lands scrollToEnd on the grown end", async () => {
             const h = setup();
             const scroll = trackScroll(h.ref.scrollToEnd({ animated: true }));

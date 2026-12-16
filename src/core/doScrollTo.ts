@@ -44,6 +44,16 @@ export function doScrollTo(ctx: StateContext, params: DoScrollToParams) {
     // An already aligned animation emits no events. Verify it like an instant write.
     const issued = animated ? reachable(offset) : offset;
     const afterWrite = readOffset();
+    // A replacement can dispatch before React commits the new scroll extent.
+    // The browser clamping our own write is not a user scrolling away.
+    if (
+        !animated &&
+        target.isScrollToEnd &&
+        afterWrite < offset - EDGE_POSITION_EPSILON &&
+        Math.abs(afterWrite - reachable(offset)) <= EDGE_POSITION_EPSILON
+    ) {
+        state.lastNativeScroll = afterWrite;
+    }
     const smooth = animated && !(Math.abs(afterWrite - issued) <= EDGE_POSITION_EPSILON);
 
     const verify = (scrollEnd = false) => {
