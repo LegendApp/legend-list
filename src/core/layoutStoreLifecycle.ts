@@ -68,6 +68,12 @@ function getMaterializeRange(state: InternalState, fallbackStart: number, fallba
     return { end, start };
 }
 
+// A single expanded row can make the mean taller than the viewport. Applying
+// that mean to every gap can force a new render for each short row measured.
+function canLearnEstimate(state: InternalState, average: number) {
+    return !state.scrollLength || average <= state.scrollLength;
+}
+
 function flushLayoutStoreEstimate(
     ctx: StateContext,
     estimatedSize: number,
@@ -81,6 +87,7 @@ function flushLayoutStoreEstimate(
     if (
         store &&
         store.length > 0 &&
+        canLearnEstimate(state, estimatedSize) &&
         Math.abs(estimatedSize - store.getEstimatedSize()) > INITIAL_ESTIMATE_FLUSH_THRESHOLD
     ) {
         const canCorrectAnchor = state.didContainersLayout && state.props.maintainVisibleContentPosition.size;
@@ -552,7 +559,7 @@ function seedLayoutStore(ctx: StateContext, slots?: string[], patch = false) {
     const settled = didFlush && (entries.length > 0 || !!fixed);
     let estimate = settled
         ? undefined
-        : count >= INITIAL_ESTIMATE_FLUSH_MIN_MEASUREMENTS
+        : count >= INITIAL_ESTIMATE_FLUSH_MIN_MEASUREMENTS && canLearnEstimate(state, total / count)
           ? total / count
           : fixed
             ? undefined

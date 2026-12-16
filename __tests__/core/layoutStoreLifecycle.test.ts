@@ -710,6 +710,26 @@ describe("layout store lifecycle", () => {
         expect(store.getTotalSize()).toBe(300);
     });
 
+    it("keeps an expanded message exact without extrapolating it across short replies", () => {
+        const ctx = createLayoutStoreContext(81);
+        const store = syncLayoutStoreStructure(ctx)!;
+        ctx.state.startNoBuffer = 79;
+        ctx.state.endNoBuffer = 80;
+        for (const [index, size] of [
+            [79, 50],
+            [80, 198887],
+        ]) {
+            ctx.state.idCache[index] = `item-${index}`;
+            ctx.state.sizesKnown.set(`item-${index}`, size);
+            setLayoutStoreMeasuredSize(ctx, index, size);
+        }
+
+        expect(maybeFlushInitialLayoutStoreEstimate(ctx)).toBe(false);
+        expect(store.getOffset(80)).toBe(7950);
+        expect(store.getSize(80)).toBe(198887);
+        expect(rebuildLayoutStoreExact(ctx)?.getOffset(80)).toBe(7950);
+    });
+
     it("defers the initial estimate scan until an active scroll finishes", () => {
         for (const numColumns of [1, 2]) {
             for (const isInitialScroll of [false, true]) {
