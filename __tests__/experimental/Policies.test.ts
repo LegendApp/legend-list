@@ -181,3 +181,22 @@ test("queues animated end following and top restoration from the anchored positi
     expect(top.scroll).toBe(120);
     expect(top.animate).toEqual({ offset: 0 });
 });
+
+test("sizes keeps the visible key and learned estimate while full drops them", () => {
+    const c = mount(inputs);
+    const { view, ref } = c;
+    view.update({ height: 200, inputs: { ...inputs, estimateFromRows: true } });
+    ref.setItemSize("0", { height: 80, width: 100 });
+    ref.setItemSize("1", { height: 40, width: 100 });
+    view.update({ observed: 85 });
+    expect(ref.anchorVisibleContent()).toEqual({ key: "1", offset: 5 });
+    ref.clearCaches({ mode: "sizes" });
+    expect(view.geometry.estimate).toBe(60);
+    expect(view.geometry.known(0)).toBeUndefined();
+    expect(view.scroll).toBe(65);
+    expect(view.held?.key).toBe("1");
+    ref.clearCaches({ mode: "full" });
+    expect(view.geometry.estimate).toBe(50);
+    expect(view.held).toBeUndefined();
+    expect(view.scroll).toBe(65);
+});

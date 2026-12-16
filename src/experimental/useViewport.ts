@@ -253,6 +253,7 @@ export function useViewport<T>(
         controls,
         footerSize,
         frame,
+        hostOffset,
         insetEnd,
         insetStart,
         observe,

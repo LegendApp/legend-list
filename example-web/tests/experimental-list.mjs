@@ -235,7 +235,14 @@ async function run(browser, reference) {
         ["unloaded", 9000, null],
         ["unloaded", 9003, () => window.source.prepend([-3, -2, -1])],
         ["9000", 9003, () => window.source.update(9003, 9000, "preserve")],
-        ["9000", 9013, () => window.source.move(9003, 9013)],
+        [
+            "9000",
+            9013,
+            () => {
+                window.source.move(9003, 9013);
+                window.list.ref.current.getScrollableNode().dispatchEvent(new Event("scroll"));
+            },
+        ],
         [
             "9000",
             9011,

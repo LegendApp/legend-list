@@ -62,6 +62,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
     const {
         cell,
         frame,
+        hostOffset,
         observe,
         publish,
         resize,
@@ -144,9 +145,8 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         const value = local();
         if (owner && (value >= v.frame.total || value <= -v.height)) return;
         const offset = owner ? Math.max(0, Math.min(value, v.frame.total - v.height)) : value;
-        if (offset !== v.scroll) {
-            observe(offset);
-        }
+        // A scroll event for the last write can arrive while a newer anchor awaits commit.
+        if (offset !== v.scroll && offset !== hostOffset.current) observe(offset);
         const node = owner ?? host.current!;
         props.onScroll?.({
             nativeEvent: {
@@ -160,7 +160,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                 zoomScale: 1,
             },
         });
-    }, [local, owner, props.onScroll, h, observe, v]);
+    }, [local, owner, props.onScroll, h, observe, v, hostOffset]);
     React.useLayoutEffect(() => {
         if (props.scrollElement === null) return;
         const node = host.current!;

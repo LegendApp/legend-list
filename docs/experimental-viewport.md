@@ -35,13 +35,15 @@ These are gzip bytes for the named list export. Measurements use minified ES2020
 | User scroll gestures | 12,133 | 11,904 |
 | Estimated first commit and scroll owner selection | 12,235 | 12,002 |
 | Platform scroll view props | 12,613 | 12,234 |
-| Same build with useDataSource | 13,502 | 13,128 |
+| Ignore stale web scroll events during collection moves | 12,621 | 12,241 |
+| Measurement and full cache resets | 12,706 | 12,330 |
+| Same build with useDataSource | 13,593 | 13,220 |
 | Pinned reference, for comparison | 68,923 | 65,422 |
 
 ## Architecture
 
 - [Geometry](../src/experimental/Geometry.ts) stores sparse row corrections in a Fenwick tree. Lists without an explicit estimate track positive measurements and known counts so a new mean preserves measured sizes. A hidden row contributes zero height and stays out of the mean. Custom grid spans use the shared row packer.
-- [Viewport](../src/experimental/Viewport.ts) owns scroll position, layout changes and row assignments. It keeps the current and prepared windows during a synchronous seek. Row keys survive structural edits. A disappearing anchor falls back to a surviving visible row. Collection operations move measured indexes without scanning the prefix.
+- [Viewport](../src/experimental/Viewport.ts) owns scroll position, layout changes and row assignments. It keeps the current and prepared windows during a synchronous seek. Row keys survive structural edits. A disappearing anchor falls back to a surviving visible row. Collection operations move measured indexes without scanning the prefix. A scroll event reporting the previously committed browser offset cannot overwrite a pending anchor adjustment. Clearing sizes keeps the learned estimate and the visible row’s offset. A full reset drops the estimate and held key.
 - [useViewport](../src/experimental/useViewport.ts) subscribes to the optional collection and writes offsets after React commits the matching extent. [Controls](../src/experimental/Controls.ts) handles navigation, cancellation, state and subscriptions. [Events](../src/experimental/Events.ts) compares committed frames for viewability and list callbacks.
 - [Web](../src/experimental/LegendList.tsx) observes sizes and supports local, window and shared scroll containers. [Native](../src/experimental/LegendList.native.tsx) coalesces measurements and supports the synchronous controller. Both use the same [row hooks](../src/experimental/hooks.ts).
 
@@ -51,11 +53,11 @@ Chrome 158 matched 65 checkpoints against the pinned reference. The first 25 inc
 
 The [example runner](../example-web/tests/experimental-fixtures.mjs) mounts all 32 web examples with the candidate. Each mount checks the rendered window, viewport, content extent and first visible element. Six examples also have interaction checks for chat history and end following, delayed initial alignment, row expansion, ancestor scaling, viewability dwell and animated scroll promises. The slow-row test checks row 300 at resolution and 600 ms later in vertical, horizontal and horizontal RTL lists. The runner provides the three numeric defaults used by the adaptive rendering example to avoid importing its production runtime dependency.
 
-Release Hermes fixtures on iOS 27.2 and Android 15 checked the candidate with the Fabric controller active. A 2,000-row collection opened at index 1,500. Both platforms reported the expected offsets for initial placement, prepend, move, batched edits, a layout-preserving content update, key lookup, scrolling an item into view, an animated jump and the return to the updated anchor. Both ended at offset 75,500 with content length 100,050.
+Release Hermes fixtures on iOS 27.2 and Android 15 checked the candidate with the Fabric controller active. A 2,000-row collection opened at index 1,500. Both platforms reported the expected offsets for initial placement, prepend, move, batched edits, a layout-preserving content update, key lookup, scrolling an item into view, an animated jump and the return to the updated anchor. Both retained offset 75,500 and content length 100,050 through a sizes reset and then a full cache reset.
 
 The same apps also mounted the existing Animated and SectionList wrappers over the candidate. The animated list landed on item 15 at offset 750. Scrolling to the second section’s eleventh item landed on row 30. An isolated [integration test](../__tests__/experimental/Integrations.cases.tsx) checks all five wrappers, including Reanimated and both keyboard variants with mocked native peers. It asserts that each wrapper mounted the experimental list before checking the resulting scroll window.
 
-The rewrite remains experimental. The two cache clearing modes currently share the same implementation. Accessibility scroll inference and nested input ownership still need coverage. Animated placement waits for 160 ms without further commits after the animation, bounded by one second. Rows changing after this window can still shift a target.
+The rewrite remains experimental. Accessibility scroll inference and nested input ownership still need coverage. Animated placement waits for 160 ms without further commits after the animation, bounded by one second. Rows changing after this window can still shift a target.
 
 These comparisons cover a subset of the full library. In particular, they do not verify every integration, momentum and keyboard interaction, sparse mutation pattern or performance characteristic. The package build and tests of its existing runtime do not count as evidence for those behaviors.
 

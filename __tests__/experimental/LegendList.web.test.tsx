@@ -1,5 +1,6 @@
 import * as React from "react";
 
+import { createDataSource } from "@/data-source";
 import { LegendList } from "@/experimental/LegendList";
 import type { Handle } from "@/experimental/useViewport";
 import { expect, test } from "bun:test";
@@ -50,6 +51,35 @@ test("synchronizes web scroll events and imperative jumps and releases observers
         });
         expect(host.scrollTop).toBe(4800);
         expect(tree.root.findAllByType("span").at(-1)!.props.children).toBe(99);
+
+        const source = createDataSource(
+            Array.from({ length: 100 }, (_, i) => i),
+            { keyExtractor: String },
+        );
+        host.scrollTop = 0;
+        act(() =>
+            tree.update(
+                <LegendList
+                    dataSource={source}
+                    estimatedItemSize={50}
+                    key="collection"
+                    maintainVisibleContentPosition
+                    ref={ref}
+                    renderItem={({ item }) => <span>{item}</span>}
+                />,
+            ),
+        );
+        act(() => {
+            void ref.current!.scrollToIndex({ animated: false, index: 30 });
+        });
+        expect(host.scrollTop).toBe(1500);
+        act(() => {
+            source.move(30, 40);
+            // The previous scroll write can dispatch before the move commits.
+            tree.root.findAllByType("div")[0]!.props.onScroll({ currentTarget: host });
+        });
+        expect(host.scrollTop).toBe(2000);
+        expect(ref.current!.getState().start).toBe(40);
     } finally {
         act(() => tree?.unmount());
         if (observer) Object.defineProperty(globalThis, "ResizeObserver", observer);

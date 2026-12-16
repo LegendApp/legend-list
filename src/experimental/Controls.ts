@@ -241,7 +241,7 @@ export class Controls<T> {
             return anchor;
         },
         cancelScroll: this.cancel,
-        clearCaches: () => this.publish(this.view.reset()),
+        clearCaches: (options) => this.publish(this.view.reset(options?.mode)),
         flashScrollIndicators: () => this.host?.current?.flashScrollIndicators?.(),
         getAnimatableRef: () => this.native("getAnimatableRef"),
         getNativeScrollRef: () => this.native("getNativeScrollRef"),

@@ -153,12 +153,23 @@ export class Viewport<T> {
         this.leading = header + insetStart + pad;
         return total + this.space + pad;
     }
-    reset() {
+    reset(mode: "sizes" | "full" = "sizes") {
+        if (!this.inputs) return this.frame;
+        const previous = this.geometry;
+        const index = this.start;
+        let target: Target = { offset: this.scroll };
+        if (mode === "full") this.held = undefined;
+        else if (this.inputs.maintainScrollAtEnd && this.frame.total - this.height - this.scroll <= 1)
+            target = { end: true };
+        else if (index >= 0)
+            target = { index, viewOffset: this.leading + previous.offset(index) - this.scroll, viewPosition: 0 };
         this.measured.clear();
-        this.geometry = new Geometry(this.inputs);
+        this.geometry = new Geometry(
+            mode === "full" ? this.inputs : { ...this.inputs, estimatedItemSize: previous.estimate },
+        );
         this.generation++;
         this.pending = undefined;
-        return this.update({ target: { offset: this.scroll } });
+        return this.update({ target });
     }
     positionAtIndex = (index: number) => this.geometry.offset(index);
 
