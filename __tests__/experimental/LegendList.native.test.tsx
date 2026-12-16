@@ -1266,6 +1266,39 @@ test("exposes the custom scroll component and its animation target separately", 
     expect(surface.current).toBeNull();
 });
 
+test("does not schedule another overscan commit for less than one estimated row", () => {
+    const clock = installFakeClock();
+    const props = {
+        data: Array.from({ length: 100 }, (_, id) => id),
+        estimatedItemSize: 48,
+        renderItem: () => null,
+    };
+    let host!: ReturnType<typeof useViewport<number>>;
+    const committed: number[] = [];
+    const write = () => {};
+    function Probe() {
+        const result = useViewport(props, null, write, true, undefined, 0, 0, undefined, { ios: false });
+        React.useLayoutEffect(() => {
+            host = result;
+            committed.push(result.frame.rows.length);
+        });
+        return null;
+    }
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(<Probe />);
+        });
+        act(() => host.resize(384, 320));
+        act(() => clock.advance(100));
+        act(() => clock.advance(16));
+        expect(committed).toEqual([0, 10, 20]);
+    } finally {
+        act(() => tree?.unmount());
+        clock.restore();
+    }
+});
+
 test.each([false, true])("widens the initial render window in steps (synchronous %s)", (synchronous) => {
     const Item = () => null;
     const clock = installFakeClock();
