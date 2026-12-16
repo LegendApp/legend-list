@@ -13,6 +13,7 @@ import {
     useRef,
 } from "react";
 
+import { devChecks } from "@/components/useDevChecks";
 import { interruptUserScroll } from "@/core/cancelScroll";
 import { clearInitialScrollAnchor } from "@/core/finishInitialScroll";
 import { rearmEndFollowIfSettled } from "@/core/finishMaintainScrollAtEnd";
@@ -26,9 +27,7 @@ import type { LayoutRectangle, NativeSyntheticEvent } from "@/platform/platform-
 import { StyleSheet } from "@/platform/StyleSheet";
 import { listen$, peek$, useSelector$, useStateContext } from "@/state/state";
 import type { InternalState } from "@/types.internal";
-import { IS_DEV } from "@/utils/devEnvironment";
 import { hasActiveInitialScroll } from "@/utils/hasActiveInitialScroll";
-import { warnDevOnce } from "@/utils/helpers";
 import { isInMVCPActiveMode } from "@/utils/isInMVCPActiveMode";
 import { getNativeHorizontalRTLScrollType, isHorizontalRTL, peekLogicalHorizontalOffset } from "@/utils/rtl";
 import { useRafCoalescer } from "@/utils/useRafCoalescer";
@@ -798,13 +797,13 @@ export const ListComponentScrollView = /* @__PURE__ */ forwardRef(function ListC
             : hiddenScrollIndicatorClassName
         : scrollViewClassNameProp;
 
-    if (IS_DEV) {
+    if (devChecks) {
         if (
             /(?:^|\s)(?:[a-z0-9_-]+:)*gap(?:-[xy])?-(?:\[[^\]]+\]|[^\s]+)/.test(
                 `${contentContainerClassName ?? ""} ${scrollViewClassNameProp ?? ""}`,
             )
         ) {
-            warnDevOnce(
+            devChecks?.warnDevOnce(
                 "className-gap",
                 "className/contentContainerClassName gap classes are not supported in LegendList because it needs to use exact values internally. Use contentContainerStyle={{ gap: ... }} or columnWrapperStyle instead.",
             );

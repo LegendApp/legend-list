@@ -98,7 +98,7 @@
         "test:release": "bun run test:coverage:branch && bun run tsc:src && bun run tsc:types && bun run build && bun run tsc:package-types && bun run test:regressions"
     },
     "peerDependencies": {
-        "react": "*"
+        "react": ">=18"
     },
     "peerDependenciesMeta": {
         "react-dom": {
@@ -117,7 +117,6 @@
         "@types/react": "~19.1.10",
         "@types/react-dom": "^19.2.0",
         "@types/react-test-renderer": "^19.1.0",
-        "@types/use-sync-external-store": "^1.5.0",
         "@typescript/native-preview": "^7.0.0-dev.20250816.1",
         "jest": "^30.0.4",
         "react": "19.1.0",
@@ -148,8 +147,5 @@
         "extends": [
             "@commitlint/config-conventional"
         ]
-    },
-    "dependencies": {
-        "use-sync-external-store": "^1.5.0"
     }
 }

@@ -1,3 +1,4 @@
+import { devChecks } from "@/components/useDevChecks";
 import { isEndOfContentTarget } from "@/core/endOfContentTarget";
 import { finishInitialScroll } from "@/core/finishInitialScroll";
 import { materializeFixedLayoutStoreRangeAtOffsets } from "@/core/fixedLayoutMaterialization";
@@ -21,7 +22,6 @@ import { Platform } from "@/platform/Platform";
 import { peek$, type StateContext } from "@/state/state";
 import type { BootstrapInitialScrollSession } from "@/types.internal";
 import { checkAllSizesKnown } from "@/utils/checkAllSizesKnown";
-import { IS_DEV } from "@/utils/devEnvironment";
 import { getId } from "@/utils/getId";
 
 const DEFAULT_BOOTSTRAP_REVEAL_MAX_FRAMES = 8;
@@ -51,7 +51,7 @@ function abortBootstrapRevealIfNeeded(ctx: StateContext, bootstrap: BootstrapIni
         bootstrap.passCount < DEFAULT_BOOTSTRAP_REVEAL_MAX_PASSES
     )
         return false;
-    if (IS_DEV) console.warn(BOOTSTRAP_REVEAL_ABORT_WARNING);
+    if (devChecks) console.warn(BOOTSTRAP_REVEAL_ABORT_WARNING);
     settleBootstrap(ctx, bootstrap.scroll, !!ctx.state.refScroller.current);
     return true;
 }

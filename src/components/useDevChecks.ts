@@ -140,5 +140,6 @@ export const devChecks =
               },
               scheduleViewabilityConfigWarning,
               useDevChecks,
+              warnDevOnce,
           }
         : undefined;

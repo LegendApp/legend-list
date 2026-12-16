@@ -1,3 +1,4 @@
+import { devChecks } from "@/components/useDevChecks";
 import { calculateItemsInView } from "@/core/calculateItemsInView";
 import { doInitialAllocateContainers } from "@/core/doInitialAllocateContainers";
 import { doMaintainScrollAtEnd } from "@/core/doMaintainScrollAtEnd";
@@ -7,8 +8,6 @@ import { getWindowSize } from "@/platform/getWindowSize";
 import type { LayoutRectangle } from "@/platform/scrollview-types";
 import { type StateContext, set$ } from "@/state/state";
 import { checkThresholds } from "@/utils/checkThresholds";
-import { IS_DEV } from "@/utils/devEnvironment";
-import { warnDevOnce } from "@/utils/helpers";
 import { invalidateHorizontalRTLScrollType } from "@/utils/rtl";
 
 export function handleLayout(
@@ -99,8 +98,8 @@ export function handleLayout(
             state.needsOtherAxisSize = otherAxisSize - crossAxisPadding < 10;
         }
 
-        if (IS_DEV && measuredLength === 0) {
-            warnDevOnce(
+        if (devChecks && measuredLength === 0) {
+            devChecks?.warnDevOnce(
                 "height0",
                 `List ${
                     state.props.horizontal ? "width" : "height"

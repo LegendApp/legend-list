@@ -67,7 +67,7 @@ export function stopScrollAnimation(ctx: StateContext, observed = getObservedScr
 
 function releaseScrollOwners(ctx: StateContext, supersedeInitial: boolean) {
     const { state } = ctx;
-    cancelNativeScrollToStart(ctx);
+    if (Platform.isWeb) cancelNativeScrollToStart(ctx);
     interruptMaintainScrollAtEnd(ctx);
     cancelImperativeScroll(state);
     // Before supersedeInitialScroll, whose released onScroll may set a new anchor re-entrantly.

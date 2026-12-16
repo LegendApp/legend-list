@@ -1,3 +1,4 @@
+import { devChecks } from "@/components/useDevChecks";
 import { getStartOffsetAdjustment } from "@/core/getStartOffsetAdjustment";
 import { getDataItem } from "@/core/IndexedData";
 import type { LooseScrollViewProps } from "@/platform/scrollview-types";
@@ -10,7 +11,7 @@ import type {
     ViewToken,
 } from "@/types.base";
 import type { LegendListPropsBase } from "@/types.internal";
-import { findContainerId, warnDevOnce } from "@/utils/helpers";
+import { findContainerId } from "@/utils/helpers";
 
 export function setupViewability(
     props: Pick<
@@ -34,7 +35,7 @@ export function setupViewability(
 
     const configIds = new Set(pairs.map(({ viewabilityConfig: config }) => config.id!));
     if (missingPairIds > 1 || configIds.size !== pairs.length) {
-        warnDevOnce(
+        devChecks?.warnDevOnce(
             "viewability-duplicate-config-id",
             "Each viewability config must have a unique id when using multiple configs.",
         );

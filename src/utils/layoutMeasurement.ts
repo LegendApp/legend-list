@@ -1,8 +1,9 @@
+import { devChecks } from "@/components/useDevChecks";
 import { PixelRatio } from "@/platform/PixelRatio";
 import { Platform } from "@/platform/Platform";
 import type { StateContext } from "@/state/state";
 import type { ContainerItemMetadata, InternalState } from "@/types.internal";
-import { roundSize, warnDevOnce } from "@/utils/helpers";
+import { roundSize } from "@/utils/helpers";
 
 const FLOATING_POINT_SLACK = 0.01;
 
@@ -16,7 +17,7 @@ export function getMeasuredItemSize(size: number, known: number | undefined) {
 
 export function normalizeLayoutSize(size: number, fallback = 0) {
     if (!Number.isFinite(size) || size < 0) {
-        warnDevOnce(
+        devChecks?.warnDevOnce(
             "invalid-layout-size",
             `Item sizes must be finite non-negative numbers. Received ${size}; using ${fallback} instead.`,
         );

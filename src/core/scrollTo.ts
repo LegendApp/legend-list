@@ -70,7 +70,7 @@ export function scrollTo(
     params: InternalScrollTarget & { noScrollingTo?: boolean; forceScroll?: boolean },
 ) {
     const state = ctx.state;
-    cancelNativeScrollToStart(ctx);
+    if (Platform.isWeb) cancelNativeScrollToStart(ctx);
     const { noScrollingTo, forceScroll, ...scrollTarget } = params;
     const { animated, isInitialScroll, offset: rawOffset, precomputedWithViewOffset } = scrollTarget;
     const { horizontal } = state.props;

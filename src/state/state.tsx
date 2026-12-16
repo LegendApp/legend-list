@@ -1,5 +1,4 @@
 import * as React from "react";
-import { useSyncExternalStore } from "use-sync-external-store/shim";
 
 import type { DoScrollToParams } from "@/core/doScrollParams";
 import { type AnimatedValue, createAnimatedValue } from "@/platform/Animated";
@@ -302,7 +301,7 @@ export function useArr$(signalNames: NonEmptySignalNames) {
         () => createSignalStore(ctx, key.split(SIGNAL_NAMES_SEPARATOR) as ListenerType[]),
         [ctx, key],
     );
-    return useSyncExternalStore(subscribe, get, get);
+    return React.useSyncExternalStore(subscribe, get, get);
 }
 
 export function useSelector$<T extends ListenerType>(signalName: T): ListenerTypeValueMap[T];
@@ -323,5 +322,5 @@ export function useSelector$<T extends ListenerType, R>(
         [ctx, signalName],
     );
     const read = selector ? () => selector(get()) : get;
-    return useSyncExternalStore(subscribe, read, read);
+    return React.useSyncExternalStore(subscribe, read, read);
 }

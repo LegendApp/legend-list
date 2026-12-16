@@ -101,7 +101,6 @@ function shouldQueueNativeMVCPAdjust(
 ) {
     if (
         !dataChanged ||
-        Platform.isWeb ||
         !state.props.maintainVisibleContentPosition.data ||
         scrollTarget !== undefined ||
         positionDiff >= -MVCP_POSITION_EPSILON
@@ -499,6 +498,7 @@ export function prepareMVCP(
             }
 
             if (
+                !isWeb &&
                 shouldQueueNativeMVCPAdjust(dataChanged, state, positionDiff, prevTotalSize, prevScroll, scrollTarget)
             ) {
                 state.pendingNativeMVCPAdjust = {

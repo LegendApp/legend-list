@@ -1,8 +1,9 @@
+import { devChecks } from "@/components/useDevChecks";
 import { type ContainerAllocation, createContainerAllocation, type PreparedItems } from "@/core/containerItemMetadata";
 import { Platform } from "@/platform/Platform";
 import * as slotSignal from "@/state/slotSignals";
 import { peek$, type StateContext } from "@/state/state";
-import { IS_DEV } from "@/utils/devEnvironment";
+import { isSparePoolPending } from "@/utils/getEffectiveDrawDistance";
 
 interface AvailableContainer {
     containerIndex: number;
@@ -152,7 +153,7 @@ export function findAvailableContainers(
         if (sticky) for (const group of sticky.groups.values()) reorder(group.requests);
     }
 
-    if (IS_DEV) {
+    if (devChecks && !isSparePoolPending(state)) {
         const numContainersPooled = peek$(ctx, "numContainersPooled") ?? Number.POSITIVE_INFINITY;
         if (
             nextNewContainerIndex > numContainersPooled &&

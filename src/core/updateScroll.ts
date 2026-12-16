@@ -168,7 +168,7 @@ export function updateScroll(
     } else if (isUserScrollEvent) {
         allowedEdge = beginReachedEdgeUserScroll(ctx, newScroll - prevScroll);
     }
-    const didResolvePendingNativeMVCPAdjust = resolvePendingNativeMVCPAdjust(ctx, newScroll);
+    const didResolvePendingNativeMVCPAdjust = !Platform.isWeb && resolvePendingNativeMVCPAdjust(ctx, newScroll);
     const scrollLength = state.scrollLength;
     const isLargeUserScrollJump =
         scrollLength > 0 && scrollingTo === undefined && scrollDelta > scrollLength && !state.pendingNativeMVCPAdjust;

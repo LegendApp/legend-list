@@ -45,6 +45,7 @@ const dtsConfigs: Options[] = Object.entries(dtsEntryPoints).map(([name, entry])
 export default defineConfig([
     {
         clean: true,
+        define: { __DEV__: "false" },
         dts: false,
         entry: webEntryPoints,
         external,
