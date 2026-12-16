@@ -29,6 +29,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
     let direction = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let delay = 0;
+    let followFrame: number | undefined;
 
     const android = Platform.OS === "android";
     let fling = false;
@@ -209,7 +210,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                 }
                 controls.animation = requestAnimationFrame(check);
             }
-            if ("index" in target) {
+            if ("index" in target || ("end" in target && !android)) {
                 controls.animation = requestAnimationFrame(() => {
                     controls.animation = requestAnimationFrame(check);
                     issue(destination());
@@ -261,8 +262,13 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         controls.animation = requestAnimationFrame(step);
         return true;
     }
-    function reset() {
+    function clearTimers() {
         clearTimeout(timer);
+        if (followFrame !== undefined) cancelAnimationFrame(followFrame);
+        followFrame = undefined;
+    }
+    function reset() {
+        clearTimers();
         delay = 0;
         controls.active = false;
         v.deferred = undefined;
@@ -275,8 +281,12 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         if (!pending || !controls.props.maintainScrollAtEnd) return;
         v.intent = v.nearEnd(pending.growth) || undefined;
         if (pending.growth && v.intent) {
-            const mode = controls.props.maintainScrollAtEnd;
-            void controls.ref.scrollToEnd({ animated: typeof mode === "object" && mode.animated === true });
+            followFrame = requestAnimationFrame(() => {
+                followFrame = undefined;
+                const mode = controls.props.maintainScrollAtEnd;
+                if (mode && v.intent && !controls.active && !controls.moving)
+                    void controls.ref.scrollToEnd({ animated: typeof mode === "object" && mode.animated === true });
+            });
         }
     }
     function wait(ms: number) {
@@ -299,6 +309,8 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             wait(500);
         },
         mount() {
+            // Suspense disconnects layout effects without discarding the reader's gesture.
+            if (delay) wait(100);
             controls.drive = drive;
             controls.cancelWrite = () => {
                 clearWrite();
@@ -343,14 +355,13 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                 controls.finishMotion = undefined;
                 receipt = undefined;
                 subscription.remove();
-                reset();
+                clearTimers();
             };
         },
         mountedSize,
         release() {
             if (v.deferred) wait(100);
         },
-        reset,
         scroll(y: number, event: ScrollEvent) {
             if (reveal) {
                 if (Math.abs(y - v.scroll) >= 1) return true;
@@ -405,6 +416,11 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             fling = false;
             if (Number.isFinite(y)) controls.observed = y;
             settle();
+        },
+        toTop() {
+            const reportedByReader = direction < 0 && !!sample && sample.y <= v.minOffset && last !== -Infinity;
+            reset();
+            if (!reportedByReader) controls.gesture();
         },
         waitForInitial,
     };

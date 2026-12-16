@@ -548,7 +548,10 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
             props.onMomentumScrollBegin?.(event);
         },
         onMomentumScrollEnd: (event) => {
-            motion.settle(event?.nativeEvent?.contentOffset?.[h ? "x" : "y"]);
+            const raw = event?.nativeEvent?.contentOffset?.[h ? "x" : "y"];
+            const value = controls.nativeOffset(raw);
+            if (viewport.deferred && Number.isFinite(value) && value !== controls.observed) observe(value);
+            motion.settle(value);
             sticky?.settle();
             props.onMomentumScrollEnd?.(event);
         },
@@ -603,8 +606,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
             props.onScrollEndDrag?.(event);
         },
         onScrollToTop: (event) => {
-            motion.reset();
-            controls.gesture();
+            motion.toTop();
             props.onScrollToTop?.(event);
         },
         ref: host,

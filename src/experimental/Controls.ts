@@ -45,7 +45,7 @@ export class Controls<T> {
     get moving() {
         return !!this.pending;
     }
-    private detached = false;
+    detached = false;
     attach = () => {
         this.detached = false;
         return () => {
@@ -60,6 +60,10 @@ export class Controls<T> {
     // A native scroll command can be acknowledged a frame or more after React committed its destination.
     expectOffset(offset: number) {
         if (!this.pending || this.animation !== undefined || this.view.landing) return;
+        if (offset === this.observed) {
+            this.animation = requestAnimationFrame(this.cancel);
+            return;
+        }
         this.awaitingOffset = offset;
         clearTimeout(this.quiet);
         this.quiet = setTimeout(this.cancel, 500);

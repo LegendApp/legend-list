@@ -354,9 +354,12 @@ export function useViewport<T>(
         return dataSource.subscribe((edit) => publish(viewport.mutate(dataSource, edit)));
     }, [dataSource, viewport, height > 0]);
 
+    const restore = React.useRef(false);
     const applied = React.useRef(0);
     const previousWidth = React.useRef(0);
     React.useLayoutEffect(() => {
+        // Revealing Suspense can replace the frame before layout effects reconnect.
+        if (controls.detached) restore.current = true;
         if (viewport.frame !== frame || !viewport.height) return;
         const request = viewport.initialOffset ?? viewport.scroll;
         viewport.initialOffset = undefined;
@@ -366,8 +369,13 @@ export function useViewport<T>(
             hostOffset.current = Math.max(viewport.minOffset, frame.total - height);
         // Another list can move a shared web scroll owner without changing our clamped offset.
         if (
+            (restore.current &&
+                viewport.inputs.native &&
+                !controls.active &&
+                viewport.inputs.maintainScrollAtEnd &&
+                (viewport.intent ?? viewport.nearEnd())) ||
             (viewport.inputs.inverted && previousWidth.current !== frame.total - height) ||
-            (controls.moving && controls.host?.current?.getRawScrollOffset) ||
+            (controls.moving && (viewport.request || controls.host?.current?.getRawScrollOffset)) ||
             Math.abs(request - hostOffset.current) >= 0.001
         ) {
             if (!controls.moving) controls.adjustments++;
@@ -382,6 +390,7 @@ export function useViewport<T>(
                 controls.commit();
                 return true;
             };
+        restore.current = false;
         previousWidth.current = frame.total - height;
         controls.commit();
     }, [frame, viewport, write, controls, height]);

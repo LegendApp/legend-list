@@ -257,7 +257,7 @@ export class Viewport<T> {
             !("suppressFollow" in change && change.suppressFollow) &&
             !!this.inputs &&
             !!mode &&
-            (this.intent ?? this.nearEnd(this.deferred?.growth));
+            (!!this.deferred || (this.intent ?? this.nearEnd()));
         if (following && on) {
             if ("inputs" in change) {
                 const next = change.inputs;
@@ -686,7 +686,7 @@ export class Viewport<T> {
             if (revision === store.revision) {
                 if (
                     this.inputs.nativeAnchor &&
-                    (this.overlap !== undefined || this.inputs.dataSource) &&
+                    (this.overlap !== undefined || this.deferred || this.inputs.dataSource) &&
                     restored !== undefined &&
                     !target &&
                     !follow

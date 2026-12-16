@@ -216,6 +216,7 @@ test("preserving layout only renders cells targeted by the edit", () => {
 function motionList(
     overrides: Pick<
         React.ComponentProps<typeof LegendList>,
+        | "onScroll"
         | "onMomentumScrollBegin"
         | "onEndReached"
         | "onStartReached"
@@ -237,20 +238,27 @@ function motionList(
         React.useImperativeHandle(forwarded, () => ({ scrollTo: ({ y }: { y: number }) => writes.push(y) }));
         return null;
     });
-    const app = (n: number) => (
-        <LegendList
-            data={Array.from({ length: n }, (_, i) => i)}
-            estimatedItemSize={50}
-            getFixedItemSize={() => 50}
-            keyExtractor={String}
-            maintainScrollAtEnd
-            maintainScrollAtEndThreshold={0.25}
-            onUserScroll={() => gestures++}
-            ref={ref}
-            renderItem={() => null}
-            renderScrollComponent={(props) => <Host {...props} />}
-            {...overrides}
-        />
+    const pending = new Promise<never>(() => {});
+    function Gate(): never {
+        throw pending;
+    }
+    const app = (n: number, suspend = false) => (
+        <React.Suspense fallback={null}>
+            <LegendList
+                data={Array.from({ length: n }, (_, i) => i)}
+                estimatedItemSize={50}
+                getFixedItemSize={() => 50}
+                keyExtractor={String}
+                maintainScrollAtEnd
+                maintainScrollAtEndThreshold={0.25}
+                onUserScroll={() => gestures++}
+                ref={ref}
+                renderItem={() => null}
+                renderScrollComponent={(props) => <Host {...props} />}
+                {...overrides}
+            />
+            {suspend && <Gate />}
+        </React.Suspense>
     );
     act(() => {
         tree = TestRenderer.create(app(20));
@@ -271,14 +279,125 @@ function motionList(
     return {
         extent: (height: number) => act(() => surface.onContentSizeChange(300, height)),
         gestures: () => gestures,
-        grow: (count: number) => act(() => tree.update(app(20 + count))),
+        grow: (count: number, suspend = false) => act(() => tree.update(app(20 + count, suspend))),
         ref,
-        run: (name: string) => act(() => surface[name]({})),
+        run: (name: string, y?: number) =>
+            act(() => surface[name](y === undefined ? {} : { nativeEvent: { contentOffset: { y } } })),
         scroll,
         unmount: () => act(() => tree.unmount()),
         writes,
     };
 }
+
+test.each([690, 400])("retains a released gesture at %i through Suspense until native motion settles", (offset) => {
+    const clock = installFakeClock();
+    const list = motionList();
+    try {
+        list.run("onScrollBeginDrag");
+        list.scroll(offset);
+        list.run("onScrollEndDrag");
+        list.run("onMomentumScrollBegin");
+        list.grow(3);
+        list.grow(3, true);
+        act(() => clock.advance(900));
+        expect(list.writes).toEqual([]);
+        list.grow(3);
+        act(() => clock.advance(160));
+        expect(list.writes).toEqual(offset === 690 ? [850] : []);
+        expect(list.ref.current!.getState().scroll).toBe(offset === 690 ? 850 : 400);
+    } finally {
+        list.unmount();
+        clock.restore();
+    }
+});
+
+test("restores the committed end when a captured ref was used while hidden", async () => {
+    const list = motionList();
+    try {
+        const handle = list.ref.current!;
+        list.grow(0, true);
+        await handle.scrollToOffset({ animated: false, offset: 400 });
+        expect(list.writes).toEqual([]);
+        list.grow(0);
+        expect(list.writes).toEqual([700]);
+        expect(handle.getState().scroll).toBe(700);
+    } finally {
+        list.unmount();
+    }
+});
+
+test.each(["onScrollBeginDrag", "onScrollToTop"])("cancels a queued iOS end animation on %s", async (event) => {
+    const os = Platform.OS;
+    Object.assign(Platform, { OS: "ios" });
+    const clock = installFakeClock();
+    const list = motionList();
+    try {
+        list.scroll(200);
+        let done = false;
+        act(() => {
+            void list.ref.current!.scrollToEnd({ animated: true }).then(() => {
+                done = true;
+            });
+        });
+        list.run(event);
+        act(() => clock.advance(250));
+        await Promise.resolve();
+        expect(list.writes).toEqual([]);
+        expect(done).toBe(true);
+    } finally {
+        list.unmount();
+        clock.restore();
+        Object.assign(Platform, { OS: os });
+    }
+});
+
+test("uses the last momentum offset before following growth that arrived mid-flick", () => {
+    const clock = installFakeClock();
+    let callbacks = 0;
+    const list = motionList({ onScroll: () => callbacks++ });
+    try {
+        callbacks = 0;
+        list.run("onScrollBeginDrag");
+        list.scroll(500);
+        list.run("onScrollEndDrag", 500);
+        list.run("onMomentumScrollBegin");
+        list.grow(3);
+        list.run("onMomentumScrollEnd", 680);
+        expect(list.ref.current!.getState().scroll).toBe(680);
+        expect(callbacks).toBe(1);
+        expect(list.writes).toEqual([]);
+        act(() => clock.advance(50));
+        expect(list.writes).toEqual([850]);
+    } finally {
+        list.unmount();
+        clock.restore();
+    }
+});
+
+test("forwards an explicit near-end write once even when native already reported the offset", async () => {
+    const clock = installFakeClock();
+    const list = motionList();
+    try {
+        list.run("onScrollBeginDrag");
+        list.scroll(690);
+        list.run("onScrollEndDrag", 690);
+        let done = false;
+        act(() => {
+            void list.ref.current!.scrollToOffset({ animated: false, offset: 690 }).then(() => {
+                done = true;
+            });
+        });
+        act(() => clock.advance(150));
+        await Promise.resolve();
+        expect(done).toBe(true);
+        expect(list.writes).toEqual([690]);
+        list.grow(2);
+        expect(list.writes).toEqual([690, 800]);
+    } finally {
+        list.unmount();
+        clock.restore();
+    }
+});
 
 test.each(["ios", "android"])("follows the end when native content length arrives after the append on %s", (os) => {
     const saved = Platform.OS;
@@ -467,9 +586,14 @@ test("reports only independent accessibility motion bursts across reader toggles
         list.scroll(380);
         list.scroll(330);
         expect(list.gestures()).toBe(4);
+        list.scroll(0);
+        list.run("onScrollToTop");
+        expect(list.gestures()).toBe(4);
+        list.run("onScrollToTop");
+        expect(list.gestures()).toBe(5);
         toggle(false);
         list.scroll(450);
-        expect(list.gestures()).toBe(4);
+        expect(list.gestures()).toBe(5);
     } finally {
         list.unmount();
         clock.restore();
