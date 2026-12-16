@@ -152,7 +152,8 @@ describe("calculateItemsInView container sync", () => {
             if (inset === "primed") list.scrollTo(0);
             list.scrollTo(SIZE * 40, inset !== "missing");
             const { ctx } = list;
-            const key = ctx.state.startBufferedId!;
+            const key = ctx.state.idCache[ctx.state.startBuffered]!;
+            expect(key).toBeDefined();
             act(() => {
                 updateItemSizes(ctx, { itemKey: key, size: { height: SIZE * 3, width: 300 } });
             });

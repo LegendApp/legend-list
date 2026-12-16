@@ -81,7 +81,6 @@ export function createMockState({
         sizes: new Map(),
         sizesKnown: new Map(),
         startBuffered: 0,
-        startBufferedId: undefined,
         startNoBuffer: 0,
         startReachedSnapshot: undefined,
         // Sticky container setup (empty by default)

@@ -213,11 +213,7 @@ function readVisibleRange(
                 }
             });
         }
-        Object.assign(state, {
-            endBuffered,
-            startBuffered,
-            startBufferedId: startBuffered === null ? null : state.idCache[startBuffered],
-        });
+        Object.assign(state, { endBuffered, startBuffered });
         // A shared scroll owner can leave this list entirely outside its viewport.
         if (startBuffered === null && state.props.hasExternalScroll) {
             if (buffer.bottom < 0) nextBottom = 0;
@@ -442,10 +438,10 @@ export function calculateItemsInView(
             const { startBuffered, endBuffered, startNoBuffer, endNoBuffer } = state;
             maybeEmitFirstVisibleItemChanged(state, firstVisible);
             if (!cached && !queuedInitialLayout && !state.didContainersLayout) {
-                const isInitialLayoutReady = hasActiveInitialScroll(state)
-                    ? checkAllSizesKnown(state, state.startBuffered, state.endBuffered)
-                    : checkAllSizesKnown(state, state.startNoBuffer, state.endNoBuffer) ||
-                      checkAllSizesKnown(state, state.startBuffered, state.endBuffered);
+                const isInitialLayoutReady =
+                    (!hasActiveInitialScroll(state) &&
+                        checkAllSizesKnown(state, state.startNoBuffer, state.endNoBuffer)) ||
+                    checkAllSizesKnown(state, state.startBuffered, state.endBuffered);
                 if (isInitialLayoutReady) {
                     setDidLayout(ctx);
                     handleInitialScrollLayoutReady(ctx);

@@ -346,7 +346,6 @@ export interface InternalState {
     sizesKnown: Map<string, number>;
     fixedItemSizeKeys?: Set<string>;
     startBuffered: number;
-    startBufferedId?: string;
     startNoBuffer: number | null;
     startReachedSnapshot: ThresholdSnapshot | undefined;
     stickyContainerPool: Set<number>;
