@@ -1,76 +1,102 @@
 import * as React from "react";
 
-import { type ListInputs, type Row, type Target, Viewport } from "./Viewport";
+import { observeDataSource } from "@/core/DataSourceObserver";
+import { DataSourceAdapter } from "@/core/IndexedData";
+import type { LegendListDataSource } from "@/types.base";
+import { type IndexTarget, type ListInputs, type Row, type Target, Viewport } from "./Viewport";
 
-export interface ListProps<T> extends ListInputs<T> {
-    recycleItems?: boolean;
-    renderItem: (info: { item: T; index: number }) => React.ReactNode;
-}
+export type ListProps<T> = Omit<ListInputs<T>, "synchronous"> & { recycleItems?: boolean; extraData?: unknown } & (
+        | {
+              data: readonly T[];
+              dataSource?: never;
+              renderItem: (info: { index: number; item: T; extraData: unknown }) => React.ReactNode;
+          }
+        | {
+              data?: never;
+              dataSource: LegendListDataSource<T>;
+              renderItem: (info: {
+                  index: number;
+                  item: T | undefined;
+                  extraData: unknown;
+                  dataSource: LegendListDataSource<T>;
+              }) => React.ReactNode;
+          }
+    );
 
 export interface Handle {
     getState(): { contentLength: number; positionAtIndex(index: number): number; scroll: number };
-    scrollToEnd(options?: { animated: false }): Promise<void>;
-    scrollToIndex(options: { index: number; animated: false }): Promise<void>;
+    scrollToEnd(options?: { animated: false; viewOffset?: number }): Promise<void>;
+    scrollToIndex(options: IndexTarget & { animated: false }): Promise<void>;
     scrollToOffset(options: { offset: number; animated: false }): Promise<void>;
 }
 
-type CellProps<T> = Pick<Row<T>, "item" | "index"> & Pick<ListProps<T>, "renderItem">;
+type CellProps<T> = Pick<Row<T>, "item" | "index"> & {
+    generation: number;
+    renderItem: (info: Pick<Row<T>, "item" | "index">) => React.ReactNode;
+};
 
 export const Cell = React.memo(function RenderItem<T>({ item, index, renderItem }: CellProps<T>) {
     return renderItem({ index, item });
 }) as <T>(props: CellProps<T>) => React.ReactElement;
 
-export function useViewport<T>(props: ListProps<T>, ref: React.ForwardedRef<Handle>, write: (offset: number) => void) {
+export function useViewport<T>(
+    props: ListProps<T>,
+    ref: React.ForwardedRef<Handle>,
+    write: (offset: number) => void,
+    synchronous = false,
+) {
     const [height, resize] = React.useState(0);
     const hostOffset = React.useRef(0);
-    const {
-        data,
-        dataVersion,
-        drawDistance,
-        estimatedItemSize,
-        initialScrollIndex,
-        keyExtractor,
-        maintainScrollAtEnd,
-        maintainVisibleContentPosition,
-        numColumns,
-        overrideItemLayout,
-    } = props;
+    const { dataSource, extraData } = props;
+    const renderItem = React.useMemo(() => {
+        if (dataSource) {
+            const render = props.renderItem;
+            return ({ index, item }: Pick<Row<T>, "index" | "item">) => render({ dataSource, extraData, index, item });
+        }
+        const render = props.renderItem;
+        return ({ index, item }: Pick<Row<T>, "index" | "item">) => render({ extraData, index, item: item! });
+    }, [props.renderItem, dataSource, extraData]);
     const [viewport] = React.useState(() => new Viewport<T>());
     const [frame, publish] = React.useState(viewport.frame);
     const requests = React.useRef<Array<() => void>>([]);
 
     React.useLayoutEffect(() => {
-        const inputs = {
-            data,
-            dataVersion,
-            drawDistance,
-            estimatedItemSize,
-            initialScrollIndex,
-            keyExtractor,
-            maintainScrollAtEnd,
-            maintainVisibleContentPosition,
-            numColumns,
-            overrideItemLayout,
-        };
-        if (height > 0) publish(viewport.update({ height, inputs }));
+        if (height > 0) publish(viewport.update({ height, inputs: { ...props, synchronous } }));
     }, [
         height,
         viewport,
-        data,
-        dataVersion,
-        drawDistance,
-        estimatedItemSize,
-        initialScrollIndex,
-        keyExtractor,
-        maintainScrollAtEnd,
-        maintainVisibleContentPosition,
-        numColumns,
-        overrideItemLayout,
+        props.data,
+        dataSource,
+        props.dataVersion,
+        props.drawDistance,
+        synchronous,
+        props.estimatedItemSize,
+        props.getFixedItemSize,
+        props.getItemType,
+        props.initialScrollAtEnd,
+        props.initialScrollIndex,
+        props.initialScrollOffset,
+        props.keyExtractor,
+        props.maintainScrollAtEnd,
+        props.maintainVisibleContentPosition,
+        props.numColumns,
+        props.overrideItemLayout,
     ]);
 
     React.useLayoutEffect(() => {
+        if (!dataSource || !height) return;
+        return observeDataSource(
+            new DataSourceAdapter(dataSource),
+            (batch, reason) => publish(viewport.mutate(dataSource, reason ? [{ type: "reset" }] : batch.operations)),
+            dataSource.getLength(),
+            dataSource.getRevision(),
+        );
+    }, [dataSource, viewport, height > 0]);
+
+    React.useLayoutEffect(() => {
         if (viewport.frame !== frame) return;
-        if (viewport.scroll !== hostOffset.current) {
+        // Even a no-op scrollTo cancels native momentum. Ignore subpixel arithmetic noise.
+        if (Math.abs(viewport.scroll - hostOffset.current) >= 0.001) {
             hostOffset.current = viewport.scroll;
             write(viewport.scroll);
         }
@@ -100,8 +126,8 @@ export function useViewport<T>(props: ListProps<T>, ref: React.ForwardedRef<Hand
                 positionAtIndex: viewport.positionAtIndex,
                 scroll: viewport.scroll,
             }),
-            scrollToEnd: () => jump({ end: true }),
-            scrollToIndex: ({ index }) => jump({ index }),
+            scrollToEnd: (options) => jump({ end: true, viewOffset: options?.viewOffset }),
+            scrollToIndex: (target) => jump(target),
             scrollToOffset: ({ offset }) => jump({ offset }),
         };
     }, [viewport]);
@@ -113,5 +139,5 @@ export function useViewport<T>(props: ListProps<T>, ref: React.ForwardedRef<Hand
         [],
     );
 
-    return { frame, observe, publish, resize, viewport };
+    return { frame, observe, publish, renderItem, resize, viewport };
 }

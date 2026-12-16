@@ -3,16 +3,17 @@ import * as React from "react";
 import { Cell, type Handle, type ListProps, useViewport } from "./useViewport";
 import type { Row } from "./Viewport";
 
-interface Props<T> extends ListProps<T> {
-    style: React.CSSProperties;
-}
+type Props<T> = ListProps<T> & {
+    className?: string;
+    style?: React.CSSProperties;
+};
 
 function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
     const host = React.useRef<HTMLDivElement>(null);
     const write = React.useCallback((offset: number) => {
         host.current!.scrollTop = offset;
     }, []);
-    const { frame, observe, publish, resize, viewport } = useViewport(props, ref, write);
+    const { frame, observe, publish, renderItem, resize, viewport } = useViewport(props, ref, write);
 
     React.useLayoutEffect(() => {
         const node = host.current!;
@@ -35,6 +36,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         });
         const children = host.current!.firstElementChild!.children;
         for (const [i, row] of frame.rows.entries()) {
+            if (row.fixed) continue;
             const child = children[i]!;
             cells.set(child, row);
             observer.observe(child);
@@ -44,6 +46,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
 
     return (
         <div
+            className={props.className}
             onScroll={(event) => {
                 const observed = event.currentTarget.scrollTop;
                 if (observed !== viewport.scroll) observe(observed);
@@ -57,7 +60,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                         key={props.recycleItems ? row.slot : row.key}
                         style={{ left: row.left, position: "absolute", top: row.top, width: row.width }}
                     >
-                        <Cell index={row.index} item={row.item} renderItem={props.renderItem} />
+                        <Cell generation={frame.generation} index={row.index} item={row.item} renderItem={renderItem} />
                     </div>
                 ))}
             </div>

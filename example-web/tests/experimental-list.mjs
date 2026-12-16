@@ -22,7 +22,11 @@ const production = {
 async function run(browser, entry) {
     const { outputFiles } = await esbuild.build({
         ...production,
-        alias: { react: resolve("example/node_modules/react"), "react-dom": resolve("example/node_modules/react-dom") },
+        alias: {
+            "@legendapp/list/react": entry,
+            react: resolve("example/node_modules/react"),
+            "react-dom": resolve("example/node_modules/react-dom"),
+        },
         stdin: {
             resolveDir: process.cwd(),
             loader: "tsx",
@@ -30,6 +34,8 @@ async function run(browser, entry) {
             import * as React from "react";
             import { createRoot } from "react-dom/client";
             import { LegendList } from ${JSON.stringify(entry)};
+            import Fixed from "./example-web/src/fixtures/FixedSizeItemsExample";
+            import Extra from "./example-web/src/fixtures/ExtraDataExample";
             const root = createRoot(document.querySelector("main"));
             const ref = React.createRef();
             let data = Array.from({length: 10000}, (_, id) => id);
@@ -43,6 +49,47 @@ async function run(browser, entry) {
             }
             window.list = {
                 ref,
+                showcase(fixed) { root.render(fixed ? <Fixed /> : <Extra />); },
+                source() {
+                    let revision = 0;
+                    let count = 10000;
+                    let reads = 0;
+                    let loaded = false;
+                    const listeners = new Set();
+                    const source = {
+                        getKey: i => String(i - (count - 10000)),
+                        getItem(i) {
+                            if(++reads > 2000) throw new Error("scanned source");
+                            const id = Number(source.getKey(i));
+                            return id === 9000 && !loaded ? undefined : id;
+                        },
+                        getLength: () => count,
+                        getRevision: () => revision,
+                        subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
+                    };
+                    window.change = () => {
+                        const previousLength = count;
+                        if (!revision) count+=3;
+                        else loaded = true;
+                        revision++;
+                        const op = loaded ? {type:"update",layout:"preserve",index:9003,count:1}
+                            : {type:"splice",index:0,deleteCount:0,insertCount:3};
+                        for (const listener of listeners) listener({previousLength,length:count,operations:[op],previousRevision:revision-1,revision});
+                    };
+                    window.subscriptions = () => listeners.size;
+                    root.render(<LegendList key="source" ref={ref} dataSource={source}
+                        maintainVisibleContentPosition estimatedItemSize={50} drawDistance={100}
+                        style={{height:400,width:360}} recycleItems
+                        renderItem={({item,index})=><div data-source={item??"unloaded"} style={{height:50}}>{index}</div>} />);
+                },
+                fixed() {
+                    const size = (item) => item === 31 ? 600 : item % 2 ? 60 : 40;
+                    root.render(<LegendList key="fixed" ref={ref} data={Array.from({length:1000}, (_, i) => i)}
+                        initialScrollIndex={{index:20,viewPosition:0.5,viewOffset:10}}
+                        keyExtractor={keyExtractor} estimatedItemSize={50} drawDistance={100}
+                        style={{height:400,width:360}} getFixedItemSize={size}
+                        renderItem={({item})=><div data-fixed={item} style={{height:size(item)}}>{item}</div>} />);
+                },
                 grid() {
                     root.render(<LegendList key="grid" ref={ref} data={Array.from({length:100}, (_, i) => i)}
                         keyExtractor={keyExtractor} estimatedItemSize={50} drawDistance={100}
@@ -62,7 +109,7 @@ async function run(browser, entry) {
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.setContent(
-        '<style>body{margin:0}</style><main style="display:flex;flex-direction:column;width:360px;height:400px"></main>',
+        '<style>body{margin:0}.min-h-0{min-height:0}.flex-1{flex:1}.box-border{box-sizing:border-box}.w-full{width:100%}.p-3{height:60px}</style><main style="display:flex;flex-direction:column;width:360px;height:400px"></main>',
     );
     await page.addScriptTag({ content: outputFiles[0].text });
     const results = [];
@@ -152,6 +199,76 @@ async function run(browser, entry) {
         [240, 90, 120],
     ]);
     results.push(grid);
+    await page.evaluate(() => window.list.fixed());
+    for (const [index, top, options] of [
+        [20, 190],
+        [700, 180, { viewPosition: 0.5 }],
+        [31, -200, { viewPosition: 0.5, viewPositionFallback: "end" }],
+        [31, 0, { viewPosition: 0.5, viewPositionFallback: "start" }],
+        [81, 15, { viewOffset: 15 }],
+    ]) {
+        if (options)
+            await page.evaluate((target) => window.list.ref.current.scrollToIndex(target), {
+                animated: false,
+                index,
+                ...options,
+            });
+        const selector = '[data-fixed="' + index + '"]';
+        await page
+            .waitForFunction(
+                ([selector, top]) => document.querySelector(selector)?.getBoundingClientRect().top === top,
+                [selector, top],
+            )
+            .catch(async (error) => {
+                console.error(
+                    entry,
+                    selector,
+                    top,
+                    await page.evaluate(
+                        (s) => [
+                            window.list.ref.current?.getState().scroll,
+                            document.querySelector(s)?.getBoundingClientRect().top,
+                        ],
+                        selector,
+                    ),
+                    errors,
+                );
+                throw error;
+            });
+        const offset = await page.evaluate(() => window.list.ref.current.getState().scroll);
+        results.push([index, top, offset]);
+    }
+    await page.evaluate(() => window.list.source());
+    await page.waitForSelector('[data-source="0"]');
+    await page.evaluate(() => window.list.ref.current.scrollToIndex({ index: 9000, animated: false }));
+    for (const [id, index] of [
+        ["unloaded", 9000],
+        ["unloaded", 9003],
+        ["9000", 9003],
+    ]) {
+        if (index !== 9000) await page.evaluate(() => window.change());
+        await page.waitForFunction(
+            ([id, index]) => {
+                const row = document.querySelector('[data-source="' + id + '"]');
+                return row?.textContent === String(index) && row.getBoundingClientRect().top === 0;
+            },
+            [id, index],
+        );
+        results.push([id, index, await page.evaluate(() => window.list.ref.current.getState().scroll)]);
+    }
+    await page.evaluate(() => window.list.showcase(true));
+    await page.getByText("Row 1", { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => window.subscriptions()), 0);
+    await page.mouse.wheel(0, 740);
+    const eleventh = page.getByText("Row 11", { exact: true });
+    await eleventh.waitFor();
+    await page.waitForFunction(() => document.elementFromPoint(5, 5)?.textContent?.includes("Row 11"));
+    results.push((await eleventh.boundingBox()).y);
+    await page.evaluate(() => window.list.showcase(false));
+    const selected = page.getByRole("button", { name: "Item 3", exact: true });
+    await selected.click();
+    await page.waitForFunction(() => document.querySelector('button[style*="background"]')?.textContent === "Item 3");
+    results.push(await selected.evaluate((node) => node.style.background));
     assert.deepEqual(errors, []);
     await page.close();
     return results;
@@ -170,7 +287,10 @@ try {
         const platform = native ? "native" : "web";
         const source = native ? "react-native.ts" : "react.ts";
         const experiment = native ? resolve("src/experimental/LegendList.native.tsx") : candidate;
-        for (const [label, entry] of [["reference", join(dir, "src", source)], ["experimental", experiment]]) {
+        for (const [label, entry] of [
+            ["reference", join(dir, "src", source)],
+            ["experimental", experiment],
+        ]) {
             const { outputFiles } = await esbuild.build({
                 ...production,
                 format: "esm",
@@ -179,7 +299,14 @@ try {
                 stdin: { contents: `export { LegendList } from ${JSON.stringify(entry)}`, resolveDir: process.cwd() },
             });
             const bytes = outputFiles[0].contents;
-            console.log(platform, label, bytes.length, "minified bytes,", gzipSync(bytes, { level: 9 }).length, "gzip bytes");
+            console.log(
+                platform,
+                label,
+                bytes.length,
+                "minified bytes,",
+                gzipSync(bytes, { level: 9 }).length,
+                "gzip bytes",
+            );
         }
     }
 } finally {

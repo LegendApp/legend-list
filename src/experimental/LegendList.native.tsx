@@ -5,15 +5,16 @@ import type { SynchronousScrollAdapter } from "@/types.base";
 import { Cell, type Handle, type ListProps, useViewport } from "./useViewport";
 import type { Row } from "./Viewport";
 
-interface Props<T> extends ListProps<T>, Pick<ScrollViewProps, "nativeID" | "onScroll" | "style"> {
-    synchronous?: SynchronousScrollAdapter;
-}
+type Props<T> = ListProps<T> &
+    Pick<ScrollViewProps, "nativeID" | "onScroll" | "style"> & {
+        synchronous?: SynchronousScrollAdapter;
+    };
 
 function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
     const host = React.useRef<ScrollView>(null);
     const write = React.useCallback((y: number) => host.current?.scrollTo({ animated: false, y }), []);
-    const { frame, observe, publish, resize, viewport } = useViewport(props, ref, write);
     const Controller = (props.numColumns ?? 1) === 1 ? props.synchronous?.getController() : undefined;
+    const { frame, observe, publish, renderItem, resize, viewport } = useViewport(props, ref, write, !!Controller);
     const generation = frame.generation;
 
     const preparation = React.useMemo(() => {
@@ -46,6 +47,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         const measurements: [Row<T>, number][] = [];
         let collecting = true;
         for (const row of frame.rows) {
+            if (row.fixed) continue;
             cells.current.get(row.slot)?.measure((_x, _y, _width, height) => {
                 if (collecting) measurements.push([row, height]);
                 else publish(viewport.update({ frame, measurements: [[row, height]] }));
@@ -92,14 +94,19 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                             collapsable={false}
                             key={props.recycleItems ? row.slot : row.key}
                             nativeID={Controller ? `legend-list-sync-row:${row.index}` : undefined}
-                            onLayout={scheduleMeasure}
+                            onLayout={row.fixed ? undefined : scheduleMeasure}
                             ref={(node) => {
                                 if (node) cells.current.set(row.slot, node);
                                 else cells.current.delete(row.slot);
                             }}
                             style={{ left: row.left, position: "absolute", top: row.top, width: row.width }}
                         >
-                            <Cell index={row.index} item={row.item} renderItem={props.renderItem} />
+                            <Cell
+                                generation={frame.generation}
+                                index={row.index}
+                                item={row.item}
+                                renderItem={renderItem}
+                            />
                         </View>
                     ))}
                 </View>

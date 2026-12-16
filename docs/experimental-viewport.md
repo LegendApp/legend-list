@@ -1,6 +1,6 @@
 # Experimental viewport
 
-The reference is `005fa3f192b7684fc5e377013b9134bccd7ddabc`, the synchronous implementation rebased onto sparse layout. The package entry points still use that implementation. The experiment lives under [src/experimental](../src/experimental) and shares the sparse prefix and grid geometry with the existing runtime.
+The reference is `005fa3f192b7684fc5e377013b9134bccd7ddabc`, the synchronous implementation rebased onto sparse layout. The package entry points still use that implementation. The experiment lives under [src/experimental](../src/experimental) and reuses the source subscription validator and index transforms from the existing runtime. The geometry and rendering loop are independent.
 
 ## One update, one set of rows
 
@@ -8,7 +8,11 @@ The reference is `005fa3f192b7684fc5e377013b9134bccd7ddabc`, the synchronous imp
 
 The [web adapter](../src/experimental/LegendList.tsx) measures cells with ResizeObserver. The [React Native adapter](../src/experimental/LegendList.native.tsx) batches View measurements and hosts the optional synchronous controller beside its ScrollView so the native tag lookup can resolve the scroll view. Single-column preparations expire after 500 ms without a refresh. Grids use ordinary scroll events.
 
-Both hosts render vertical keyed arrays and grids with optional spans. The [shared hook](../src/experimental/useViewport.ts) writes scroll offsets after React commits the corresponding extent. It supports a positive estimate, explicit draw distance, optional recycling, numeric initial index, instant jumps, boolean anchoring and end following. Array replacements can scan the array to relocate measured keys. Instant requests resolve at the host commit, before any later measurement corrections.
+[Geometry](../src/experimental/Geometry.ts) represents each row as an estimate plus a correction. A sparse Fenwick tree aggregates corrections so a seek or measurement takes logarithmic work in the row count for a single column. A grid uses the tallest cell in each row. Uniform grids derive row numbers arithmetically. Custom spans require packing the dataset. Offsets do not require reading the preceding items. Explicit array index navigation with a fixed-size callback resolves the prefix to calculate an exact offset. Indexed sources resolve the destination and window only.
+
+For source edits the viewport applies each operation to the measured indices and anchor, checks retained keys, and rebuilds the sparse corrections. Invalid notifications trigger a reset. Work depends on the number of measurements and operations. Array replacements can scan the array to relocate measured keys.
+
+Both hosts render vertical arrays, indexed sources with unloaded items and grids with optional spans. The [shared hook](../src/experimental/useViewport.ts) writes scroll offsets after React commits the corresponding extent. It supports a positive estimate, optional recycling, initial index, offset or end placement, aligned instant jumps, boolean anchoring and end following. Instant requests resolve at the host commit, before any later measurement corrections.
 
 ## Reproduce
 
@@ -19,12 +23,20 @@ bun test __tests__/experimental
 node example-web/tests/experimental-list.mjs
 ```
 
-The [browser comparison](../example-web/tests/experimental-list.mjs) extracts the pinned source from Git, runs the same 10,000-row scenario on both versions and checks visible row identity, pixel alignment, offset, content length, recycling and a mounted-row bound. It also compares the minified and gzipped LegendList export for both platforms, with external packages excluded. The experimental export has a smaller API, so the difference measures the headroom for adding features. The engine tests include a million-row jump and a dense reference model for fractional measurements and edits.
+The [browser comparison](../example-web/tests/experimental-list.mjs) extracts the pinned source from Git, runs the same 10,000-row scenario on both versions and checks visible row identity, pixel alignment, offset, content length, recycling and a mounted-row bound. It also compares the minified and gzipped LegendList export for both platforms, with external packages excluded. With the same esbuild settings the web export measured 4,872 bytes gzipped versus 68,923 for the reference. The native JavaScript export measured 5,192 versus 65,422 bytes. The native controller is separate. The experimental export has a smaller API, so these numbers cannot predict the size at full parity. The comparison includes the existing FixedSizeItems and ExtraData fixtures with minimal CSS, along with loading an initially missing item after a source splice. The engine tests compare 1,500 measurement changes with the reference prefix and grid stores, model fractional measurements and edits, and bound source reads for a million-row jump and mutation sequence.
 
 ## Native checks
 
 An iOS 27.2 simulator comparison used a Release Hermes fixture with React Native 0.88.1 and the same Fabric controller for both lists. The fixture starts with 2,000 keyed rows of height 50, a draw distance of 100 and recycling enabled. The reference and experiment reached offsets 75,000 and 400 for indices 1,500 and 8. Prepending two rows and growing the preceding row by 60 kept row 8 at the top at offsets 500 and 560. Both followed an append at the end. With three columns and the first cell spanning two, both placed index 1,500 at offset 25,000.
 
-A 175 ms JavaScript stall during a fling triggered preparation and landing callbacks. One short coast on the experiment did not repeat on two fresh mounts. This does not establish motion or performance parity. The controller lifetime test covers interrupted React renders, stale commands and missing acknowledgements.
+Fixed-size rows alternated between 40 and 60 points, with a 900-point row at index 31. Initial centering with a 10-point offset, centering index 1,500, and aligning the oversized row to the end matched at offsets 658, 75,508 and 1,736.
 
-Data sources, animated requests, horizontal and RTL layouts, sticky headers, viewability and the remaining public API are outside this experiment. Android and macOS have not been exercised.
+The first scroll event below 300 points stalled JavaScript for 175 ms. A floating-point difference between the observed and calculated offsets led to a redundant scroll command that cancelled momentum. The host now ignores differences under 0.001 points. The controller lifetime tests also cover interrupted React renders, stale commands and missing acknowledgements.
+
+After this change, five alternating flings on each implementation triggered preparation, landed and reported no cancellations. The experiment traveled 2,433–2,520 points and the reference traveled 2,390–2,485 points. The center strip of the viewport showed no significant exposed magenta background in 1,481 recorded frames. This checks coverage during the gesture and does not establish timing or performance parity.
+
+The simulator build used executable SHA-256 `8590569c9fe99378476859e6106b1761ce19a374f63e5d05fea277c3813f57f6` and Hermes bundle SHA-256 `3848a72d68964c7cf0d1b3dd156763df3f5641a3ba4377898665c34edc7152f8`. The fixture included both implementations and the unmodified synchronous controller.
+
+## Scope
+
+Animated requests, horizontal and RTL layouts, sticky headers, viewability and the remaining public API are outside this experiment. Android and macOS have not been exercised.

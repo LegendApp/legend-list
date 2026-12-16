@@ -2,6 +2,7 @@ import * as React from "react";
 import { ScrollView, View } from "react-native";
 
 import { LegendList } from "@/experimental/LegendList.native";
+import { useViewport } from "@/experimental/useViewport";
 import type { SynchronousScrollControllerProps } from "@/types.base";
 import { expect, test } from "bun:test";
 import { act } from "../helpers/testingLibrary";
@@ -75,5 +76,48 @@ test("keeps native preparation attached to committed inputs and expires missing 
     } finally {
         act(() => tree?.unmount());
         clock.restore();
+    }
+});
+
+test("does not issue a programmatic scroll during a coast for floating point measurement noise", () => {
+    const writes: number[] = [];
+    const write = (offset: number) => {
+        writes.push(offset);
+    };
+    const props = {
+        data: Array.from({ length: 100 }, (_, i) => i),
+        drawDistance: 100,
+        estimatedItemSize: 50,
+        keyExtractor: String,
+        renderItem: () => null,
+    };
+    let host!: ReturnType<typeof useViewport<number>>;
+    function Probe() {
+        const result = useViewport(props, null, write, true);
+        React.useLayoutEffect(() => {
+            host = result;
+        });
+        return null;
+    }
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(<Probe />);
+        });
+        act(() => host.resize(704));
+        const observed = 294 + 2 / 3;
+        act(() => host.observe(observed));
+        function measure(height: number) {
+            const { frame, viewport, publish } = host;
+            act(() => publish(viewport.update({ frame, measurements: [[frame.rows[0]!, height]] })));
+        }
+        measure(50 - 2 ** -44);
+        expect(host.viewport.scroll).not.toBe(observed);
+        expect(writes).toEqual([]);
+        measure(51);
+        expect(writes).toHaveLength(1);
+        expect(writes[0]).toBeCloseTo(observed + 1, 8);
+    } finally {
+        act(() => tree?.unmount());
     }
 });

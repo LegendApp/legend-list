@@ -192,3 +192,98 @@ describe("experimental viewport", () => {
         expect(viewport.frame.rows.length).toBe(5);
     });
 });
+
+test("seeks by fixed prefixes, ignores host measurements for fixed items and loads ordinary offsets lazily", () => {
+    let calls = 0;
+    const viewport = new Viewport<number>();
+    const data = new Array<number>(1000000);
+    const fixed = {
+        ...inputs,
+        data,
+        getFixedItemSize: (_: number, i: number) => {
+            calls++;
+            return i % 2 ? 60 : 40;
+        },
+        keyExtractor: (_: number, i: number) => String(i),
+    };
+    viewport.update({ height: 200, inputs: fixed });
+    viewport.update({ target: { offset: 40000000 } });
+    expect(calls).toBeLessThan(25);
+    const frame = viewport.update({ target: { index: 301, viewOffset: 15, viewPosition: 0.5 } });
+    expect(viewport.scroll).toBe(15040 - 70 - 15);
+    const row = frame.rows.find((r) => r.index === 301)!;
+    expect(viewport.update({ frame, measurements: [[row, 400]] })).toBe(frame);
+    const before = calls;
+    viewport.update({ target: { index: 200 } });
+    expect(calls).toBe(before);
+});
+
+test("does not duplicate an incomplete final grid row in overlapping prepared ranges", () => {
+    const viewport = new Viewport<number>();
+    viewport.update({ height: 300, inputs: { ...inputs, numColumns: 3 } });
+    viewport.update({ target: { end: true } });
+    const frame = viewport.update({ generation: viewport.generation, prepare: viewport.scroll - 30 });
+    expect(frame.rows.filter((row) => row.index === 99)).toHaveLength(1);
+});
+
+test("mutations relocate source measurements and the anchor without loading a distant prefix", () => {
+    const viewport = new Viewport<number>();
+    let reads = 0;
+    let prepended = 0;
+    let revision = 0;
+    let moved = false;
+    function id(index: number) {
+        if (moved) {
+            if (index === 900012) return 900000;
+            if (index >= 900002 && index < 900012) return index - 1;
+        }
+        return index - prepended;
+    }
+    const source = {
+        getItem: (index: number) => {
+            reads++;
+            return id(index);
+        },
+        getKey: (index: number) => String(id(index)),
+        getLength: () => 1000000 + prepended,
+        getRevision: () => revision,
+        subscribe: () => () => {},
+    };
+    const frame = viewport.update({
+        height: 200,
+        inputs: {
+            dataSource: source,
+            drawDistance: 50,
+            estimatedItemSize: 50,
+            getFixedItemSize: () => undefined,
+            initialScrollIndex: 900000,
+            maintainVisibleContentPosition: true,
+        },
+    });
+    viewport.update({ frame, measurements: [[frame.rows[0]!, 100]] });
+    expect(viewport.scroll).toBe(45000050);
+    revision++;
+    prepended = 2;
+    viewport.mutate(source, [{ deleteCount: 0, index: 0, insertCount: 2, type: "splice" }]);
+    expect(viewport.scroll).toBe(45000150);
+    revision++;
+    moved = true;
+    viewport.mutate(source, [{ count: 1, from: 900002, to: 900012, type: "move" }]);
+    expect(viewport.scroll).toBe(45000650);
+    expect(viewport.frame.rows.find((row) => row.top === viewport.scroll)?.item).toBe(900000);
+    revision++;
+    viewport.mutate(source, [{ count: 1, index: 900001, layout: "invalidate", type: "update" }]);
+    expect(viewport.scroll).toBe(45000600);
+    expect(viewport.frame.total).toBe(50000100);
+    expect(reads).toBeLessThan(60);
+});
+
+test("reserves the unused edge buffer for synchronous coasting and reuses it during the first drag", () => {
+    const viewport = new Viewport<number>();
+    const frame = viewport.update({ height: 704, inputs: { ...inputs, drawDistance: 100, synchronous: true } });
+    expect(frame.rows.at(-1)?.top).toBe(950);
+    expect(viewport.update({ observed: 95 })).toBe(frame);
+    const end = viewport.update({ target: { end: true } });
+    expect(end.rows[0]?.index).toBe(80);
+    expect(viewport.update({ observed: viewport.scroll - 95 })).toBe(end);
+});

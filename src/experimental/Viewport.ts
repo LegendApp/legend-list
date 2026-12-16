@@ -1,13 +1,20 @@
-import { PrefixLayoutStore } from "@/core/PrefixLayoutStore";
-import { RowLayoutStore } from "@/core/RowLayoutStore";
+import { transformIndex } from "@/core/LayoutStore";
+import type { DataSourceOperation, LegendListDataSource } from "@/types.base";
+import { Geometry } from "./Geometry";
 
 export interface ListInputs<T> {
-    data: readonly T[];
+    data?: readonly T[];
+    dataSource?: LegendListDataSource<T>;
     dataVersion?: string | number;
-    drawDistance: number;
+    drawDistance?: number;
+    synchronous?: boolean;
     estimatedItemSize: number;
-    initialScrollIndex?: number;
-    keyExtractor: (item: T, index: number) => string;
+    getFixedItemSize?: (item: T, index: number, type: string) => number | undefined;
+    getItemType?: (item: T, index: number) => string;
+    initialScrollAtEnd?: boolean;
+    initialScrollIndex?: number | IndexTarget;
+    initialScrollOffset?: number;
+    keyExtractor?: (item: T, index: number) => string;
     maintainScrollAtEnd?: boolean;
     maintainVisibleContentPosition?: boolean;
     numColumns?: number;
@@ -15,8 +22,9 @@ export interface ListInputs<T> {
 }
 
 export interface Row<T> {
+    fixed: boolean;
     index: number;
-    item: T;
+    item: T | undefined;
     key: string;
     left: `${number}%`;
     width: `${number}%`;
@@ -24,7 +32,14 @@ export interface Row<T> {
     top: number;
 }
 
-export type Target = { index: number } | { offset: number } | { end: true };
+export interface IndexTarget {
+    index: number;
+    viewPosition?: number;
+    viewPositionFallback?: "start" | "end";
+    viewOffset?: number;
+}
+
+export type Target = IndexTarget | { offset: number } | { end: true; viewOffset?: number };
 
 export interface Frame<T> {
     generation: number;
@@ -33,34 +48,17 @@ export interface Frame<T> {
 }
 
 type Update<T> =
-    | { inputs: ListInputs<T>; height: number }
+    | { inputs: ListInputs<T>; height: number; operations?: DataSourceOperation[] }
     | { frame: Frame<T>; measurements: [Row<T>, number][] }
     | { target: Target }
     | { observed: number }
     | { generation: number; prepare: number | null; currentOffset?: number };
 
-function geometryFor<T>({ data, estimatedItemSize, numColumns = 1, overrideItemLayout }: ListInputs<T>) {
-    if (numColumns === 1) return new PrefixLayoutStore(data.length, estimatedItemSize);
-    const spans =
-        overrideItemLayout &&
-        data.map((item, index) => {
-            const layout: { span?: number } = {};
-            overrideItemLayout(layout, item, index, numColumns);
-            return layout.span;
-        });
-    return new RowLayoutStore({ estimatedSize: estimatedItemSize, length: data.length, numColumns, spans });
-}
-
-function firstIndex(store: PrefixLayoutStore | RowLayoutStore, offset: number) {
-    return store instanceof PrefixLayoutStore
-        ? store.findIndexAtOffset(offset)
-        : store.findIndexRangeAtOffsets(offset, offset)?.start;
-}
-
 export class Viewport<T> {
     private inputs!: ListInputs<T>;
+    private revision?: number;
     private initialTarget?: Target;
-    private geometry: PrefixLayoutStore | RowLayoutStore = new PrefixLayoutStore(0, 0);
+    private geometry = new Geometry<T>();
     private measured = new Map<string, number>();
     private height = 0;
     private pending?: { source: number; destination: number; landing?: number };
@@ -69,7 +67,12 @@ export class Viewport<T> {
     scroll = 0;
     frame: Frame<T> = { generation: 0, rows: [], total: 0 };
 
-    positionAtIndex = (index: number) => this.geometry.getOffset(index);
+    positionAtIndex = (index: number) => this.geometry.offset(index);
+
+    mutate(source: LegendListDataSource<T>, operations: DataSourceOperation[]) {
+        if (this.inputs?.dataSource !== source) return this.frame;
+        return this.update({ height: this.height, inputs: this.inputs, operations });
+    }
 
     update(change: Update<T>) {
         if (!this.inputs && !("inputs" in change)) {
@@ -77,7 +80,7 @@ export class Viewport<T> {
             return this.frame;
         }
         const previous = this.geometry;
-        const oldEnd = Math.max(0, previous.getTotalSize() - this.height);
+        const oldEnd = Math.max(0, previous.total - this.height);
         const following = this.inputs?.maintainScrollAtEnd && oldEnd - this.scroll <= this.height * 0.1;
         let offset = this.scroll;
         let target = this.initialTarget;
@@ -88,51 +91,90 @@ export class Viewport<T> {
             const before = this.inputs;
             const repacked =
                 next.numColumns !== before?.numColumns || next.overrideItemLayout !== before?.overrideItemLayout;
+            const source = next.dataSource;
+            const revision = source?.getRevision();
             const changed =
+                change.operations !== undefined ||
+                source !== before?.dataSource ||
+                this.revision !== revision ||
                 repacked ||
                 next.data !== before?.data ||
                 next.dataVersion !== before.dataVersion ||
                 next.keyExtractor !== before.keyExtractor ||
-                next.data.length !== previous.length;
+                next.getFixedItemSize !== before.getFixedItemSize ||
+                next.getItemType !== before.getItemType ||
+                (source?.getLength() ?? next.data?.length) !== previous.length;
+            const missed = this.revision !== revision && !change.operations;
+            this.revision = revision;
             this.inputs = next;
             this.height = change.height;
-            if (changed || next.estimatedItemSize !== previous.getEstimatedSize()) {
+            if (changed || next.estimatedItemSize !== previous.estimate) {
                 this.generation++;
                 this.pending = undefined;
-                const store = geometryFor(next);
-                const anchorIndex = firstIndex(previous, offset);
+                const store = new Geometry(next);
+                const anchorIndex = previous.at(offset);
                 const anchor =
                     next.maintainVisibleContentPosition && this.frame.rows.find((row) => row.index === anchorIndex);
                 const retained = new Map<string, number>();
-                if ((!repacked && this.measured.size) || anchor) {
-                    for (let i = 0; i < next.data.length; i++) {
-                        const key = next.keyExtractor(next.data[i]!, i);
-                        const prior = this.measured.get(key);
-                        if (!repacked && prior !== undefined) {
-                            retained.set(key, i);
-                            store.setMeasuredSize(i, previous.getSize(prior));
+                function retain(key: string, prior: number, index: number) {
+                    if (!repacked && (!next.getFixedItemSize || !store.resolve(index))) {
+                        retained.set(key, index);
+                        store.measure(index, previous.size(prior));
+                    }
+                }
+                if (source) {
+                    const operations = change.operations;
+                    const reset = operations?.some((op) => op.type === "reset") || missed;
+                    const locate = (key: string, index: number, measurement: boolean) => {
+                        if (reset || source !== before?.dataSource) index = source.getIndex?.(key) ?? -1;
+                        else if (operations) {
+                            for (const op of operations) {
+                                index = transformIndex(index, op, measurement);
+                                if (index < 0) return -1;
+                            }
                         }
-                        if (anchor && key === anchor.key) offset = store.getOffset(i) + this.scroll - anchor.top;
+                        return index >= 0 && index < store.length && source.getKey(index) === key ? index : -1;
+                    };
+                    if (!reset && !repacked && source === before?.dataSource) {
+                        for (const [key, prior] of this.measured) {
+                            const index = locate(key, prior, true);
+                            if (index >= 0) retain(key, prior, index);
+                        }
+                    }
+                    if (anchor) {
+                        const index = locate(anchor.key, anchor.index, false);
+                        if (index >= 0) offset += store.offset(index) - anchor.top;
+                    }
+                } else if ((!repacked && this.measured.size) || anchor) {
+                    for (let i = 0; i < store.length; i++) {
+                        const key = store.key(i, store.item(i));
+                        const prior = this.measured.get(key);
+                        if (prior !== undefined) retain(key, prior, i);
+                        if (anchor && key === anchor.key) offset += store.offset(i) - anchor.top;
                     }
                 }
                 this.geometry = store;
                 this.measured = retained;
-                if (!target && !previous.length && next.initialScrollIndex !== undefined) {
-                    target = { index: next.initialScrollIndex };
+                if (!target && !previous.length && store.length) {
+                    const initial = next.initialScrollIndex;
+                    if (next.initialScrollAtEnd) target = { end: true };
+                    else if (initial !== undefined) target = typeof initial === "number" ? { index: initial } : initial;
+                    else if (next.initialScrollOffset !== undefined) target = { offset: next.initialScrollOffset };
                 }
             }
         } else if ("measurements" in change) {
             if (change.frame !== this.frame) return this.frame;
-            const anchor = firstIndex(previous, offset);
-            const oldTop = anchor === undefined ? 0 : previous.getOffset(anchor);
+            const anchor = previous.at(offset);
+            const oldTop = previous.offset(anchor);
             let changed = false;
             for (const [row, size] of change.measurements) {
+                if (row.fixed) continue;
                 this.measured.set(row.key, row.index);
-                if (previous.setMeasuredSize(row.index, size)) changed = true;
+                if (previous.measure(row.index, size)) changed = true;
             }
             if (!changed) return this.frame;
-            if (anchor !== undefined && this.inputs.maintainVisibleContentPosition !== false) {
-                offset += previous.getOffset(anchor) - oldTop;
+            if (anchor < previous.length && this.inputs.maintainVisibleContentPosition !== false) {
+                offset += previous.offset(anchor) - oldTop;
             }
         } else if ("target" in change) {
             this.pending = undefined;
@@ -143,15 +185,14 @@ export class Viewport<T> {
             if (!pin) {
                 const rows = this.frame.rows;
                 const last = rows[rows.length - 1];
-                const buffer = this.inputs.drawDistance;
-                const bottom = offset + this.height + buffer;
+                const { top, bottom } = this.bounds(offset, oldEnd);
                 if (
                     last &&
                     offset >= 0 &&
                     offset <= oldEnd &&
                     bottom > last.top &&
-                    (last.index === previous.length - 1 || bottom <= previous.getOffset(last.index + 1)) &&
-                    rows[0]?.index === firstIndex(previous, Math.max(0, offset - buffer))
+                    (last.index === previous.length - 1 || bottom <= previous.offset(last.index + 1)) &&
+                    rows[0]?.index === previous.at(top)
                 ) {
                     this.scroll = offset;
                     return this.frame;
@@ -173,27 +214,46 @@ export class Viewport<T> {
         }
 
         const store = this.geometry;
-        const total = store.getTotalSize();
-        const end = Math.max(0, total - this.height);
-        if (target) {
-            offset =
-                "end" in target
-                    ? end
-                    : "offset" in target
-                      ? target.offset
-                      : store.length
-                        ? store.getOffset(Math.max(0, Math.min(target.index, store.length - 1)))
-                        : 0;
-        } else if (following && !this.pending && ("inputs" in change || "measurements" in change)) {
-            offset = end;
+        if (target && "index" in target && store.length) {
+            const index = Math.max(0, Math.min(Math.trunc(target.index), store.length - 1));
+            store.resolveThrough(index);
+            const space = this.height - store.size(index);
+            const alignment =
+                space < 0 && target.viewPositionFallback
+                    ? Number(target.viewPositionFallback === "end")
+                    : (target.viewPosition ?? Number(index === store.length - 1));
+            offset = store.offset(index) - alignment * space - (target.viewOffset ?? 0);
+        } else if (target && "offset" in target) {
+            offset = target.offset;
         }
-        this.scroll = Math.max(0, Math.min(offset, end));
-        return this.publish(total, end);
+        const follow = !target && following && !this.pending && ("inputs" in change || "measurements" in change);
+        // A fixed-size callback can move the end while discovering rows in this window.
+        for (;;) {
+            const end = Math.max(0, store.total - this.height);
+            if (target && "end" in target) offset = end - (target.viewOffset ?? 0);
+            else if (follow) offset = end;
+            this.scroll = Math.max(0, Math.min(offset, end));
+            const revision = store.revision;
+            const frame = this.publish(store.total, end);
+            if (revision === store.revision) return frame;
+        }
+    }
+
+    private bounds(offset: number, end: number) {
+        const buffer = this.inputs.drawDistance ?? 250;
+        let top = Math.max(0, offset - buffer);
+        let bottom = offset + this.height + buffer;
+        if (this.inputs.synchronous && buffer > 0) {
+            // At an edge, give the controller the unused buffer plus one more row to coast into.
+            const reserve = 2 * buffer + this.geometry.estimate;
+            top = Math.max(0, Math.min(top, end - reserve));
+            bottom = Math.max(bottom, this.height + reserve);
+        }
+        return { bottom, top };
     }
 
     private publish(total: number, end: number) {
-        const { data, drawDistance, keyExtractor, numColumns = 1 } = this.inputs;
-        const grid = this.geometry instanceof RowLayoutStore ? this.geometry : undefined;
+        const { numColumns = 1 } = this.inputs;
         const rows: Row<T>[] = [];
         const available = new Map(this.frame.rows.map((row) => [row.key, row.slot]));
         const windows = this.pending
@@ -201,19 +261,17 @@ export class Viewport<T> {
             : [this.scroll];
         let through = -1;
         for (const start of windows) {
-            const top = Math.max(0, Math.min(start, end));
-            const bottom = top + this.height + drawDistance;
-            const range = this.geometry.findIndexRangeAtOffsets(Math.max(0, top - drawDistance), bottom);
-            if (!range || range.end <= through) continue;
-            this.geometry.forEachLayout(Math.max(through + 1, range.start), range.end, (index, y) => {
-                if (y >= bottom) return;
-                const item = data[index]!;
-                const key = keyExtractor(item, index);
+            const { top, bottom } = this.bounds(Math.max(0, Math.min(start, end)), end);
+            const startIndex = Math.max(through + 1, this.geometry.at(top));
+            this.geometry.visit(startIndex, bottom, (index, y, column, span) => {
+                const item = this.geometry.item(index);
+                const key = this.geometry.key(index, item);
                 const slot = available.get(key) ?? -1;
                 available.delete(key);
-                const left = grid ? ((grid.getColumn(index) - 1) * 100) / numColumns : 0;
-                const width = grid ? (grid.getSpan(index) * 100) / numColumns : 100;
-                rows.push({ index, item, key, left: `${left}%`, slot, top: y, width: `${width}%` });
+                const left = (column * 100) / numColumns;
+                const width = (span * 100) / numColumns;
+                const fixed = this.geometry.resolve(index, item);
+                rows.push({ fixed, index, item, key, left: `${left}%`, slot, top: y, width: `${width}%` });
             });
             through = rows[rows.length - 1]?.index ?? through;
         }
