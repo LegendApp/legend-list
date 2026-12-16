@@ -119,6 +119,7 @@ export type BootstrapInitialScrollSession = {
 type ScrollViewport = { offset: number; stickyIndex: number };
 
 export type InternalScrollTarget = ScrollTarget & {
+    deferJumpBuffer?: boolean;
     androidMotion?: {
         frames: number;
         lead: number;

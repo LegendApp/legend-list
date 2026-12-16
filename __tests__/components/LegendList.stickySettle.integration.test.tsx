@@ -1819,9 +1819,15 @@ describe("native sticky headers copy the settled offset into the JS value", () =
             expect(list.writes).toEqual([10000]);
             const destination = sticky ? [80, 96, 97, 98, 99] : [100, 101, 102];
             for (const index of [0, 1, 2, ...destination]) expect(list.mountedAtDispatch(index)).toBe(true);
+            if (!sticky) expect(list.mountedAtDispatch(104)).toBe(false);
             list.scroll(10000);
+            if (!sticky) {
+                list.scroll(10000);
+                expect(list.mounted(104)).toBe(false);
+            }
             await flushFrames();
             expect(list.context().state.scrollingTo).toBeUndefined();
+            if (!sticky) expect(list.mounted(104)).toBe(true);
         } finally {
             list.unmount();
         }

@@ -13,7 +13,7 @@ import { peek$, type StateContext, set$ } from "@/state/state";
 import { checkThresholds } from "@/utils/checkThresholds";
 import { beginReachedEdgeUserScroll, getDistanceFromStart, takeStartEdgeSeekAllowance } from "@/utils/edgeReachedGate";
 import type { DrawDistanceMode } from "@/utils/getEffectiveDrawDistance";
-import { scheduleFullDrawDistancePrewarm } from "@/utils/getEffectiveDrawDistance";
+import { resumeJumpBuffer, scheduleFullDrawDistancePrewarm } from "@/utils/getEffectiveDrawDistance";
 import { getScrollVelocity } from "@/utils/getScrollVelocity";
 import { hasActiveInitialScroll } from "@/utils/hasActiveInitialScroll";
 import { isInMVCPActiveMode } from "@/utils/isInMVCPActiveMode";
@@ -120,6 +120,7 @@ export function updateScroll(
             ? Math.min(prevScroll, state.refScroller.current?.getMaxScrollOffset?.() ?? prevScroll)
             : prevScroll;
     const scrollDelta = Math.abs(newScroll - prevScroll);
+    if (scrollDelta > 1) resumeJumpBuffer(state);
     const isUserScrollEvent =
         !!options?.fromNativeScrollEvent &&
         scrollDelta > 0.1 &&

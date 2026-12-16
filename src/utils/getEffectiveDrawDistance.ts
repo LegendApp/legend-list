@@ -35,9 +35,21 @@ export function isSparePoolPending(state: InternalState) {
     return !state.didFullDrawDistancePrewarm && state.props.drawDistance > INITIAL_DRAW_DISTANCE;
 }
 
-export function scheduleFullDrawDistancePrewarm(ctx: StateContext) {
+// Only an instant jump parks the limit at zero. A new gesture or animation
+// needs its leading rows before the first native movement, even in this frame.
+export function resumeJumpBuffer(state: InternalState) {
+    if (state.drawDistanceLimit !== 0) return false;
+    state.drawDistanceLimit = undefined;
+    state.scrollForNextCalculateItemsInView = undefined;
+    return true;
+}
+
+export function scheduleFullDrawDistancePrewarm(ctx: StateContext, afterJump = false) {
     const { state } = ctx;
-    if (state.props.drawDistance <= INITIAL_DRAW_DISTANCE || state.scheduledWork.has(WorkKey.fullDrawDistancePrewarm)) {
+    if (
+        state.props.drawDistance <= INITIAL_DRAW_DISTANCE ||
+        (!afterJump && state.scheduledWork.has(WorkKey.fullDrawDistancePrewarm))
+    ) {
         return;
     }
 
@@ -64,7 +76,9 @@ export function scheduleFullDrawDistancePrewarm(ctx: StateContext) {
             }
         }
         state.didFullDrawDistancePrewarm = peek$(ctx, "readyToRender");
-        if (state.drawDistanceLimit !== undefined) {
+        if (afterJump) {
+            if (!resumeJumpBuffer(state)) return;
+        } else if (state.drawDistanceLimit !== undefined) {
             state.drawDistanceLimit += Math.max(1, state.scrollLength / 2);
             if (state.drawDistanceLimit >= state.props.drawDistance) {
                 state.drawDistanceLimit = undefined;
@@ -74,5 +88,7 @@ export function scheduleFullDrawDistancePrewarm(ctx: StateContext) {
         }
         state.triggerCalculateItemsInView?.();
     };
-    state.scheduledWork.timeout(widen, FULL_DRAW_DISTANCE_PREWARM_DELAY, WorkKey.fullDrawDistancePrewarm);
+    // Queue behind the landing check, without imposing the cold mount delay.
+    if (afterJump) state.scheduledWork.frame(widen, WorkKey.fullDrawDistancePrewarm);
+    else state.scheduledWork.timeout(widen, FULL_DRAW_DISTANCE_PREWARM_DELAY, WorkKey.fullDrawDistancePrewarm);
 }

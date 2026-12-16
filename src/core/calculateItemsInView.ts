@@ -202,8 +202,18 @@ export function calculateItemsInView(
         const macOS = !Platform.isWeb && Platform.OS === "macos";
         const preparation = macOS ? state.scrollPreparation : undefined;
         const preparingJump = preparation && Math.abs(preparation.destination - preparation.source) > scrollLength;
+        // Project the destination before issuing an instant iOS jump. Only the
+        // visible rows need to commit while the source viewport is still pinned.
+        const jumpSource =
+            !Platform.isWeb && Platform.OS === "ios" && !state.scrollingTo?.animated
+                ? state.scrollingTo?.sourceViewport
+                : undefined;
         const drawDistance =
-            preparingJump || (macOS && state.scrollbarDragging)
+            jumpSource?.awaitingCommit ||
+            jumpSource?.jump ||
+            state.scrollingTo?.deferJumpBuffer ||
+            preparingJump ||
+            (macOS && state.scrollbarDragging)
                 ? 0
                 : getEffectiveDrawDistance(ctx, params.drawDistanceMode);
         const { didMeasureEstimatedLayout, forceFullItemPositions, initialLayout } = params;

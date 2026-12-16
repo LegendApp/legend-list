@@ -89,6 +89,7 @@ import { createColumnWrapperStyle } from "@/utils/createColumnWrapperStyle";
 import { createImperativeHandle } from "@/utils/createImperativeHandle";
 import { prepareReachedEdgeForNextUserScroll } from "@/utils/edgeReachedGate";
 import { getAlwaysRenderIndices } from "@/utils/getAlwaysRenderIndices";
+import { resumeJumpBuffer } from "@/utils/getEffectiveDrawDistance";
 import { getRenderedItem } from "@/utils/getRenderedItem";
 import { extractPadding, isArray } from "@/utils/helpers";
 import { normalizeLayoutSize } from "@/utils/layoutMeasurement";
@@ -977,6 +978,7 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
                 state.userScrollContentSize = undefined;
                 state.scheduledWork.cancel(WorkKey.endFollowRearm);
                 state.isDragging = true;
+                if (resumeJumpBuffer(state)) state.triggerCalculateItemsInView?.();
                 if (state.initialScrollAnchor) clearInitialScrollAnchor(state);
                 recordViewabilityInteraction(ctx);
                 interruptUserScroll(ctx);

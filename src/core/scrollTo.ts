@@ -20,6 +20,7 @@ import { updateScroll } from "@/core/updateScroll";
 import { Platform } from "@/platform/Platform";
 import type { StateContext } from "@/state/state";
 import { getDistanceFromStart } from "@/utils/edgeReachedGate";
+import { resumeJumpBuffer } from "@/utils/getEffectiveDrawDistance";
 import { getItemSizeAtIndex } from "@/utils/getItemSize";
 
 type InternalScrollTarget = NonNullable<StateContext["state"]["scrollingTo"]>;
@@ -143,7 +144,8 @@ export function scrollTo(
         if (!isInitialScroll && target && Math.abs(state.scroll - targetOffset) > 1) {
             if (animated) {
                 // Keep the current viewport while preparing the destination.
-                if (!prepared && state.scrollTargetPinnedRange) state.triggerCalculateItemsInView?.();
+                if (resumeJumpBuffer(state) || (!prepared && state.scrollTargetPinnedRange))
+                    state.triggerCalculateItemsInView?.();
             } else {
                 updateScroll(ctx, targetOffset, true, { markHasScrolled: false, preparingIndex: prepareIndex });
             }

@@ -6,6 +6,7 @@ import { recalculateSettledScroll } from "@/core/recalculateSettledScroll";
 import { WorkKey } from "@/core/ScheduledWork";
 import { Platform, PlatformAdjustBreaksScroll } from "@/platform/Platform";
 import type { StateContext } from "@/state/state";
+import { INITIAL_DRAW_DISTANCE, scheduleFullDrawDistancePrewarm } from "@/utils/getEffectiveDrawDistance";
 
 export function finishScrollTo(ctx: StateContext) {
     const state = ctx.state;
@@ -58,6 +59,10 @@ export function finishScrollTo(ctx: StateContext) {
             return;
         }
 
+        if (scrollingTo.deferJumpBuffer && state.props.drawDistance > INITIAL_DRAW_DISTANCE) {
+            state.drawDistanceLimit = 0;
+            scheduleFullDrawDistancePrewarm(ctx, true);
+        }
         recalculateSettledScroll(ctx);
         complete();
     }

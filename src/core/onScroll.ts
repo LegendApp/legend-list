@@ -252,6 +252,17 @@ export function onScroll(ctx: StateContext, event: NativeSyntheticEvent<NativeSc
         state.scrollForNextCalculateItemsInView = undefined;
     }
     if (target?.sourceViewport) {
+        // Keep the same viewport through repeated native echoes. Each echo
+        // can reschedule the frame that confirms completion.
+        if (
+            !Platform.isWeb &&
+            Platform.OS === "ios" &&
+            target.sourceViewport.jump &&
+            !target.animated &&
+            Math.abs(newScroll - state.scroll) <= 1
+        ) {
+            target.deferJumpBuffer = true;
+        }
         target.sourceViewport = undefined;
         ctx.syncStickyOffset?.(nativeOffset);
     }
