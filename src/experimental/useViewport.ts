@@ -252,7 +252,7 @@ export function useViewport<T>(
             identity: row.key,
             index: row.index,
             item: row.item,
-            last: viewport.last(row.index),
+            last: row.index >= viewport.geometry.length - (props.numColumns ?? 1),
             renderItem,
             type: row.type,
             version: row.version,

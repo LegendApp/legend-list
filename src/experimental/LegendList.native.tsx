@@ -2,6 +2,7 @@ import * as React from "react";
 import {
     Dimensions,
     I18nManager,
+    type LayoutChangeEvent,
     PixelRatio,
     Platform,
     RefreshControl,
@@ -37,6 +38,10 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
     const axis = h ? "width" : "height";
     const content = StyleSheet.flatten(props.contentContainerStyle);
     const pad = (h ? content?.paddingHorizontal : content?.paddingVertical) ?? content?.padding;
+    const crossPad = (h ? content?.paddingVertical : content?.paddingHorizontal) ?? content?.padding;
+    const padding =
+        (Number((h ? content?.paddingTop : content?.paddingLeft) ?? crossPad) || 0) +
+        (Number((h ? content?.paddingBottom : content?.paddingRight) ?? crossPad) || 0);
     const before = Number((h ? content?.paddingLeft : content?.paddingTop) ?? pad) || 0;
     const after = Number((h ? content?.paddingRight : content?.paddingBottom) ?? pad) || 0;
     const write = React.useCallback(
@@ -138,6 +143,12 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
             controls.measure = undefined;
         };
     }, [controls, scheduleMeasure]);
+    const cross = h ? "height" : "width";
+    const inferCross = controls.inferCross;
+    const measureIntrinsic = (event: LayoutChangeEvent) => {
+        controls.growCross(event.nativeEvent.layout[cross]);
+        scheduleMeasure();
+    };
     const position = (offset: number): ViewStyle =>
         h
             ? { flexDirection: "row", height: "100%", position: "absolute", start: offset, top: 0 }
@@ -150,7 +161,11 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
     const layer = (
         <View
             nativeID={Controller ? "legend-list-sync-row-layer" : undefined}
-            style={{ [axis]: committedSize, direction: rtl ? "rtl" : "ltr" }}
+            style={{
+                [axis]: committedSize,
+                [h ? "minHeight" : "minWidth"]: controls.intrinsic,
+                direction: rtl ? "rtl" : "ltr",
+            }}
         >
             {frame.rows.map((row, i) => {
                 const key = props.recycleItems ? row.slot : row.key;
@@ -180,6 +195,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                         (multi && gap && available
                             ? { start: column * unit, width: width * unit - gap }
                             : { start: row.left, width: row.width })),
+                    ...(inferCross && !multi && { [cross]: undefined }),
                     opacity: ready ? undefined : 0,
                     zIndex: row.sticky ? 1 : undefined,
                 };
@@ -200,7 +216,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                     children,
                     collapsable: false,
                     nativeID: Controller ? `legend-list-sync-row:${row.index}` : undefined,
-                    onLayout: row.fixed ? undefined : scheduleMeasure,
+                    onLayout: inferCross ? measureIntrinsic : row.fixed ? undefined : scheduleMeasure,
                     style,
                 };
                 const custom = props.positionComponentInternal;
@@ -279,7 +295,8 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
             : props.nativeID,
         onLayout: (event) => {
             resize(event.nativeEvent.layout[axis]);
-            setCross(event.nativeEvent.layout[h ? "height" : "width"]);
+            controls.inferCross = event.nativeEvent.layout[cross] - padding < 10;
+            setCross(event.nativeEvent.layout[cross]);
             props.onLayout?.(event);
         },
         onMomentumScrollBegin: (event) => {

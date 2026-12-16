@@ -597,3 +597,76 @@ test("keeps the last usable viewport, collection and inset reports through a zer
         act(() => tree?.unmount());
     }
 });
+
+test("accepts public subscriptions before the first native layout", () => {
+    const ref = React.createRef<Handle>();
+    let tree!: ReactTestRenderer;
+    const sizes: number[] = [];
+    const ready: boolean[] = [];
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList data={[1, 2]} estimatedItemSize={50} ref={ref} renderItem={() => null} />,
+            );
+        });
+        const state = ref.current!.getState();
+        const release = [
+            state.listen("headerSize", () => {}),
+            state.listen("footerSize", () => {}),
+            state.listen("readyToRender", (value) => ready.push(value)),
+            state.listen("otherAxisSize", (value) => sizes.push(value)),
+        ];
+        const layout = (width: number) =>
+            act(() =>
+                tree.root.findByType(ScrollView).props.onLayout({ nativeEvent: { layout: { height: 200, width } } }),
+            );
+        layout(320);
+        release.forEach((stop) => stop());
+        layout(400);
+        expect(ready).toEqual([true]);
+        expect(sizes).toEqual([]);
+    } finally {
+        act(() => tree?.unmount());
+    }
+});
+
+test.each([0, 32])("sizes a horizontal list from its children with %i points of padding", (paddingBottom) => {
+    let tree!: ReactTestRenderer;
+    const ref = React.createRef<Handle>();
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    contentContainerStyle={{ paddingBottom }}
+                    data={[1, 2, 3]}
+                    estimatedItemSize={50}
+                    getFixedItemSize={paddingBottom ? () => 50 : undefined}
+                    horizontal
+                    ref={ref}
+                    renderItem={() => null}
+                />,
+            );
+        });
+        const host = tree.root.findByType(ScrollView);
+        const sizes: (number | boolean)[] = [];
+        const ready = ref.current!.getState().listen("readyToRender", (value) => sizes.push(value));
+        const stop = ref.current!.getState().listen("otherAxisSize", (value) => sizes.push(value));
+        const layout = (height: number) => ({ nativeEvent: { layout: { height, width: 150 } } });
+        act(() => host.props.onLayout(layout(paddingBottom)));
+        const rows = () => host.findAllByType(View).filter((v) => v.props.style?.position === "absolute");
+        const measure = (item: number, height: number) => act(() => rows()[item]!.props.onLayout(layout(height)));
+        expect(rows()[0]!.props.style.height).toBeUndefined();
+        measure(0, 50);
+        measure(1, 75);
+        measure(2, 50);
+        expect(sizes).toEqual([50, 75]);
+        expect(host.findAllByType(View).some((v) => v.props.style?.minHeight === 75)).toBe(true);
+        act(() => host.props.onLayout(layout(paddingBottom + 75)));
+        expect(rows()[0]!.props.style.height).toBe("100%");
+        expect(sizes).toEqual([50, 75, true]);
+        ready();
+        stop();
+    } finally {
+        act(() => tree?.unmount());
+    }
+});

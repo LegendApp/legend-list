@@ -194,7 +194,9 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                       ? target.clientWidth
                       : target.clientHeight,
             );
-            setCross(h ? node.clientHeight : node.clientWidth);
+            const cross = h ? node.clientHeight : node.clientWidth;
+            controls.inferCross = cross < 10;
+            setCross(cross);
             props.onLayout?.({ nativeEvent: { layout: node.getBoundingClientRect() } });
         };
         measure();
@@ -206,7 +208,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
             observer.disconnect();
             if (useWindowScroll) window.removeEventListener("resize", measure);
         };
-    }, [h, owner, resize, setCross, props.onLayout, props.scrollElement, useWindowScroll]);
+    }, [h, controls, owner, resize, setCross, props.onLayout, props.scrollElement, useWindowScroll]);
     React.useLayoutEffect(() => {
         if (!owner) return;
         const target = useWindowScroll ? window : owner;
@@ -235,8 +237,10 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
             for (const entry of entries) {
                 const row = cells.get(entry.target);
                 const size = entry.contentRect[axis];
-                if (row) measurements.push([row, size]);
-                else if (entry.target === header.current) setHeader(size);
+                if (row) {
+                    if (!row.fixed) measurements.push([row, size]);
+                    controls.growCross(entry.contentRect[h ? "height" : "width"]);
+                } else if (entry.target === header.current) setHeader(size);
                 else if (entry.target === footer.current) setFooter(size);
                 else if (entry.target === separator.current) setSeparator(size);
             }
@@ -248,7 +252,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
             const child = children[i];
             if (!child) continue;
             v.elements.set(row.index, child);
-            if (row.fixed) continue;
+            if (row.fixed && !controls.inferCross) continue;
             cells.set(child, row);
             observer.observe(child);
         }
@@ -261,20 +265,24 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                 observer.observe(node);
             }
         return () => observer.disconnect();
-    }, [frame, v, axis, publish, setHeader, setFooter, setSeparator]);
+    }, [frame, v, axis, controls, h, publish, setHeader, setFooter, setSeparator]);
     const attributes = hostProps(props);
     delete attributes.testID;
     delete attributes.scrollEnabled;
     const position = (offset: number): React.CSSProperties => ({
         position: "absolute",
         [start]: offset,
-        ...(h ? { display: "flex", height: "100%", width: "max-content" } : { width: "100%" }),
+        ...(h
+            ? { display: "flex", height: controls.inferCross ? "auto" : "100%", width: "max-content" }
+            : { width: "100%" }),
     });
     const gap = props.columnWrapperStyle?.columnGap ?? props.columnWrapperStyle?.gap ?? 0;
     const style: React.CSSProperties = {
+        ...(h && { height: "100%" }),
         ...content,
         boxSizing: "border-box",
         [axis]: frame.total,
+        ...(controls.intrinsic && { [h ? "minHeight" : "minWidth"]: controls.intrinsic }),
         position: "relative",
         ...(h ? { paddingInline: 0 } : { paddingBlock: 0 }),
     };

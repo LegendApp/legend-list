@@ -29,57 +29,52 @@ const noop = () => {};
 export function useSyncLayout() {
     return React.useContext(Context)?.controls.sync ?? noop;
 }
-function useAssignment() {
-    const current = React.useContext(Context);
-    const prior = React.useRef<typeof current>(null);
-    const info = React.useMemo(
-        () => ({
-            index: current?.index ?? -1,
-            item: current?.item,
-            prevIndex: prior.current?.index,
-            prevItem: prior.current?.item,
-        }),
-        [current?.identity],
-    );
-    React.useLayoutEffect(() => {
-        prior.current = current;
-    });
-    return { current, info };
-}
 export function useRecyclingState<T>(initial: T | ((info: LegendListRecyclingState<T>) => T)) {
-    const { info, current } = useAssignment();
-    const owner = React.useMemo(
-        () => ({
-            initial:
-                typeof initial === "function"
-                    ? (initial as (assignment?: LegendListRecyclingState<T>) => T)(
-                          current ? (info as LegendListRecyclingState<T>) : undefined,
-                      )
-                    : initial,
-        }),
-        [info],
-    );
+    const row = React.useContext(Context);
+    const owner = React.useMemo(() => {
+        if (typeof initial !== "function") return { initial };
+        const initialize = initial as (assignment?: LegendListRecyclingState<T>) => T;
+        return {
+            initial: row
+                ? initialize({ index: row.index, item: row.item as T, prevIndex: undefined, prevItem: undefined })
+                : initialize(),
+        };
+    }, [row?.identity]);
+    const live = React.useRef(owner);
+    React.useLayoutEffect(() => {
+        live.current = owner;
+    }, [owner]);
     const [edit, set] = React.useState<{ owner: typeof owner; value: T }>();
     if (edit && edit.owner !== owner) set(undefined);
-    const sync = useSyncLayout();
+    const sync = row?.controls.sync;
     const update = React.useCallback(
         (action: React.SetStateAction<T>) => {
-            set((prev) => ({
-                owner,
-                value:
-                    typeof action === "function"
-                        ? (action as (value: T) => T)(prev?.owner === owner ? prev.value : owner.initial)
-                        : action,
-            }));
+            if (!sync || live.current !== owner) return;
+            set((prev) => {
+                if (live.current !== owner) return prev;
+                const current = prev?.owner === owner ? prev.value : owner.initial;
+                const value = typeof action === "function" ? (action as (previous: T) => T)(current) : action;
+                return Object.is(value, current) ? prev : { owner, value };
+            });
             sync();
         },
         [owner, sync],
     );
     return [edit?.owner === owner ? edit.value : owner.initial, update] as const;
 }
+
 export function useRecyclingEffect(effect: (info: LegendListRecyclingState<unknown>) => void | (() => void)) {
-    const { info, current } = useAssignment();
-    React.useEffect(() => (current ? effect(info) : undefined), [info]);
+    const row = React.useContext(Context);
+    const previous = React.useRef<typeof row>(null);
+    const assignment = React.useMemo(() => {
+        const old = previous.current;
+        if (old && row && old.identity !== row.identity)
+            return { index: row.index, item: row.item, prevIndex: old.index, prevItem: old.item };
+    }, [row?.identity]);
+    React.useLayoutEffect(() => {
+        previous.current = row;
+    });
+    React.useEffect(() => assignment && effect(assignment), [assignment]);
 }
 
 function useRowObserver(callback: ViewabilityAmountCallback, id?: string) {

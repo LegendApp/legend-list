@@ -457,7 +457,7 @@ async function runPolicies(browser, reference) {
             contents: `
             import * as React from "react";
             import {createRoot} from "react-dom/client";
-            import {LegendList,useViewability,useViewabilityAmount} from "@legendapp/list/react";
+            import {LegendList,useViewability,useViewabilityAmount,useRecyclingEffect,useRecyclingState,useIsLastItem} from "@legendapp/list/react";
             import External from "./example-web/src/fixtures/ExternalScrollExample";
             const root=createRoot(document.querySelector("main"));
             const ref=React.createRef();
@@ -465,6 +465,73 @@ async function runPolicies(browser, reference) {
             const fixed=()=>50;
             const renderItem=({item})=><div data-id={item} style={{height:50}}>{item}</div>;
             const data=Array.from({length:100},(_,i)=>i);
+            function Editable({item}){
+                const original = React.useRef();
+                const [value,edit] = useRecyclingState(({item,prevItem,prevIndex})=>{
+                    if(prevIndex !== undefined || prevItem !== undefined) window.reuse.prev=true;
+                    return item;
+                });
+                original.current ??= edit;
+                useRecyclingEffect(({prevIndex,prevItem,item,index})=>{
+                    const r=window.reuse;
+                    if(prevIndex===undefined) r.mounted++;
+                    else if(prevItem===prevIndex && item===index && index!==prevIndex) r.recycled++;
+                    else r.invalid++;
+                    return ()=>r.cleaned++;
+                });
+                return <div data-slot={item} data-reused={original.current!==edit} data-value={value} style={{height:50}}>
+                    <button onClick={()=>edit(v=>v+1000)}>edit</button>
+                    <button onClick={()=>original.current(-1)}>stale</button>
+                </div>;
+            }
+            window.recycleTest=()=>{
+                window.reuse={mounted:0,prev:false,recycled:0,cleaned:0,invalid:0};
+                root.render(<LegendList key="reuse" ref={ref} data={data} keyExtractor={keyExtractor} getFixedItemSize={fixed} estimatedItemSize={50}
+                    style={{width:320,height:200}} drawDistance={100} recycleItems renderItem={({item})=><Editable item={item}/>}/>);
+            };
+            window.crossTest=(height,grown)=>root.render(<LegendList horizontal key={"cross-"+height} ref={ref}
+                data={data} keyExtractor={keyExtractor} estimatedItemSize={50} style={{width:250,height}}
+                extraData={grown} renderItem={({item})=><div style={{width:50,height:item===1?(grown?115:75):50}}>{item}</div>}/>);
+            window.crossState=()=>{
+                const s=ref.current.getState(), node=document.querySelector("main").firstElementChild;
+                return [node.clientWidth,node.clientHeight,s.start,s.end,s.scrollLength,s.contentLength];
+            };
+            function Tail({item}){
+                return <div data-item={item} data-last={useIsLastItem()} style={{height:50}}>{item}</div>;
+            }
+            window.gridSignals = (items=data) => {
+                root.render(<LegendList key="grid-signals" numColumns={3} data={items} keyExtractor={keyExtractor}
+                    ref={ref} getFixedItemSize={fixed} estimatedItemSize={50} style={{width:320,height:200}}
+                    renderItem={({item})=><Tail item={item}/>}/>);
+                window.changeTail=()=>{
+                    window.tails=[];
+                    window.releaseTail=ref.current.getState().listen("lastItemKeys",keys=>window.tails.push(keys));
+                    window.gridSignals([...data,100]);
+                };
+            };
+            window.listenTest = () => {
+                const values=window.signals={ready:0,loads:0,positions:[],size:[],updates:[],edges:[]};
+                window.renderSignals=(items=data)=> root.render(<LegendList key="listeners" data={items} keyExtractor={keyExtractor}
+                    ref={ref} getFixedItemSize={fixed} estimatedItemSize={50} style={{width:320,height:200}}
+                    onReady={()=>values.ready++} onLoad={()=>values.loads++} renderItem={renderItem}/>);
+                window.renderSignals();
+                window.attachSignals=()=>{
+                    const s=ref.current.getState();
+                    const release=[
+                        s.listen("lastPositionUpdate",value=>values.updates.push(Number.isFinite(value) && value>0)),
+                        s.listen("totalSize",value=>values.size.push(value)),
+                        s.listen("isAtStart",value=>values.edges.push(value)),
+                        s.listenToPosition("1",value=>values.positions.push(value)),
+                    ];
+                    window.stopSignals=()=>release.forEach(fn=>fn());
+                    window.renderSignals([-1,...data]);
+                };
+                window.readSignals=()=>({
+                    loads:values.loads, ready:values.ready, position:values.positions.at(-1),
+                    size:values.size.at(-1), edge:values.edges.at(-1),
+                    timestamps:values.updates.length>0 && values.updates.every(Boolean),
+                });
+            };
             function Late({id}) {
                 useViewability(t=>window.notes[id].visible.push(t.isViewable));
                 useViewabilityAmount(t=>window.notes[id].amount.push(t.percentVisible));
@@ -560,6 +627,95 @@ async function runPolicies(browser, reference) {
             await page.evaluate((args) => window.mount(...args), args);
             await settle();
         };
+        await page.evaluate(() => window.recycleTest());
+        await settle();
+        checks.push(["recycling mount", await page.evaluate(() => window.reuse.mounted)]);
+        await page.evaluate(() => window.slide(2200));
+        await settle();
+        const recycled = await page.evaluate(() => {
+            const cell = [...document.querySelectorAll('[data-reused="true"]')].find(
+                (c) => Number(c.dataset.slot) >= 44,
+            );
+            if (!cell) throw Error("no visible reused row");
+            cell.querySelector("button").click();
+            return Number(cell.dataset.slot);
+        });
+        await settle();
+        const edited = await page.evaluate((id) => {
+            const cell = document.querySelector('[data-slot="' + id + '"]');
+            const changed = Number(cell.dataset.value) - id;
+            cell.querySelector("button:last-child").click();
+            return changed;
+        }, recycled);
+        await settle();
+        const preserved = await page.evaluate(
+            (id) => Number(document.querySelector('[data-slot="' + id + '"]').dataset.value) - id,
+            recycled,
+        );
+        checks.push(["recycled edits", edited, preserved]);
+        await page.evaluate(() => window.slide(0));
+        await settle();
+        const lifecycle = await page.evaluate(() => {
+            const { mounted, prev, recycled, cleaned, invalid } = window.reuse;
+            return [mounted, prev, recycled > 0, cleaned > 0, invalid];
+        });
+        checks.push(["recycling lifecycle", lifecycle]);
+        for (const standards of [false, true]) {
+            if (standards) {
+                await page.setContent("<!doctype html><style>body{margin:0}</style><main></main>");
+                await page.addScriptTag({ content: outputFiles[0].text });
+            }
+            for (const height of [undefined, 90]) {
+                for (const grown of [false, true]) {
+                    await page.evaluate(([h, g]) => window.crossTest(h ?? undefined, g), [height, grown]);
+                    await settle();
+                    checks.push([
+                        "horizontal height",
+                        standards,
+                        height,
+                        grown,
+                        await page.evaluate(() => window.crossState()),
+                    ]);
+                }
+            }
+        }
+        await page.evaluate(() => window.gridSignals());
+        await settle();
+        await page.evaluate(() => window.changeTail());
+        await settle();
+        checks.push(["offscreen final keys", await page.evaluate(() => window.tails)]);
+        await page.evaluate(() => window.slide(1600));
+        await settle();
+        checks.push([
+            "grid tail",
+            await page.evaluate(() => {
+                window.releaseTail();
+                return [
+                    window.tails,
+                    Array.from(document.querySelectorAll('[data-last="true"]'), (n) => n.dataset.item),
+                ];
+            }),
+        ]);
+        await page.evaluate(() => window.listenTest());
+        await settle();
+        await page.evaluate(() => window.attachSignals());
+        await settle();
+        checks.push(["listeners after prepend", await page.evaluate(() => window.readSignals())]);
+        await page.evaluate(() => window.slide(1100));
+        await settle();
+        const signals = await page.evaluate(() => {
+            const snapshot = window.readSignals();
+            window.stopSignals();
+            window.slide(0);
+            window.renderSignals();
+            return snapshot;
+        });
+        assert.deepEqual(signals, { loads: 1, ready: 1, position: 100, size: 5050, edge: false, timestamps: true });
+        checks.push(["listeners after scroll", signals]);
+        await settle();
+        const afterRelease = await page.evaluate(() => window.readSignals());
+        assert.deepEqual(afterRelease, signals);
+        checks.push(["listeners removed", afterRelease]);
         await page.evaluate(() => window.subscribeTest(false));
         await settle();
         await page.evaluate(() => window.toggle(true));

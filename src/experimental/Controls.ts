@@ -14,6 +14,14 @@ export class Controls<T> {
     host?: React.RefObject<any>;
     velocity = 0;
     observed?: number;
+    intrinsic = 0;
+    inferCross = false;
+    growCross(size: number) {
+        if (!this.inferCross || size <= this.intrinsic) return;
+        this.intrinsic = size;
+        for (const watch of this.watchers) watch();
+        this.refresh();
+    }
     interacted = false;
     enabled = true;
     active = false;
@@ -40,11 +48,21 @@ export class Controls<T> {
         readonly view: Viewport<T>,
         readonly publish: (frame: Frame<T>) => void,
     ) {}
-    watch<V>(read: () => V, callback: (value: V) => void) {
+    watch<V>(read: () => V, callback: (value: V) => void, seeded = true) {
         let last = read();
         const update = () => {
             const value = read();
-            if (!Object.is(last, value)) {
+            if (!seeded) {
+                seeded = true;
+                last = value;
+            } else if (
+                Array.isArray(last) &&
+                Array.isArray(value) &&
+                last.length === value.length &&
+                last.every((v, i) => v === value[i])
+            )
+                return;
+            else if (!Object.is(last, value)) {
                 last = value;
                 callback(value);
             }
@@ -163,27 +181,30 @@ export class Controls<T> {
         const v = this.view;
         switch (name) {
             case "totalSize":
-                return v.frame.total;
+                return v.geometry.total;
             case "anchoredEndSpaceSize":
                 return v.space;
             case "headerSize":
-                return v.inputs.header ?? 0;
+                return v.inputs?.header ?? 0;
             case "footerSize":
-                return v.inputs.footer ?? 0;
+                return v.inputs?.footer ?? 0;
             case "numContainers":
                 return v.frame.rows.length;
             case "numContainersPooled":
                 return v.allocated;
             case "otherAxisSize":
-                return v.inputs.cross;
+                return this.intrinsic;
             case "readyToRender":
-                return !!v.height;
+                return !!v.height && (!this.inferCross || !v.geometry.length);
             case "snapToOffsets":
                 return this.props.snapToIndices?.map(v.positionAtIndex);
-            case "lastPositionUpdate":
-                return v.frame;
-            case "lastItemKeys":
-                return v.frame.rows.filter((row) => v.last(row.index)).map((row) => row.key);
+            case "lastItemKeys": {
+                const g = v.geometry;
+                return Array.from({ length: Math.min(g.length, this.props.numColumns ?? 1) }, (_, i) => {
+                    const index = g.length - 1 - i;
+                    return g.key(index, g.item(index));
+                });
+            }
             case "adaptiveRender":
                 return this.mode;
             default:
@@ -224,7 +245,17 @@ export class Controls<T> {
             listen: <K extends import("@/state/state").LegendListListenerType>(
                 name: K,
                 callback: (value: import("@/state/state").ListenerTypeValueMap[K]) => void,
-            ) => this.watch(() => this.signal(name) as import("@/state/state").ListenerTypeValueMap[K], callback),
+            ) =>
+                name === "lastPositionUpdate"
+                    ? this.watch(
+                          () => (this.host?.current?.nodeType ? v.frame : undefined),
+                          () => (callback as (timestamp: number) => void)(Date.now()),
+                      )
+                    : this.watch(
+                          () => this.signal(name) as import("@/state/state").ListenerTypeValueMap[K],
+                          callback,
+                          !!v.height || (name !== "totalSize" && name !== "lastItemKeys"),
+                      ),
             listenToPosition: (key, callback) =>
                 this.watch(
                     () => this.position(key),
