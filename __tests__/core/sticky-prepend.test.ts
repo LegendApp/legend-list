@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { expect, it } from "bun:test";
 import { calculateItemsInView } from "../../src/core/calculateItemsInView";
 import { checkResetContainers } from "../../src/core/checkResetContainers";
@@ -22,7 +23,7 @@ it("preserves the prepend anchor when fixed sizes change the active sticky prede
     const rows = [...prependedRows, ...previousRows.slice(1)];
     const resolvedIds = new Set<string>();
     const ctx = createMockContext(
-        { numColumns: 1, numContainers: 12, readyToRender: true },
+        { [Signal.numColumns]: 1, numContainers: 12, readyToRender: true },
         {
             didContainersLayout: true,
             didFinishInitialScroll: true,

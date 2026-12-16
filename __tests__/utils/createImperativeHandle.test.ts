@@ -1,5 +1,6 @@
 import { WorkKey } from "@/core/ScheduledWork";
 import { Signal } from "@/state/Signal";
+import * as slotSignal from "@/state/slotSignals";
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { getContainerSlot } from "../../src/core/containerItemMetadata";
 import { getLayoutValue, setLayoutValue } from "../helpers/layoutStore";
@@ -174,7 +175,7 @@ describe("createImperativeHandle.scrollToEnd", () => {
             {
                 footerSize: 12,
                 headerSize: 24,
-                stylePaddingTop: 8,
+                [Signal.stylePaddingTop]: 8,
                 totalSize: 200,
             },
             {
@@ -528,7 +529,7 @@ describe("createImperativeHandle.scrollToEnd", () => {
             expect(ctx.state.endBuffered).toBeLessThan(before - 1);
             expect(ctx.state.containerItemKeys.size).toBeGreaterThan(0);
             for (const [key, id] of ctx.state.containerItemKeys) {
-                expect(ctx.state.indexByKey.get(key)).toBe(ctx.values.get(`containerItemIndex${id}`));
+                expect(ctx.state.indexByKey.get(key)).toBe(ctx.values.get(slotSignal.index(id)));
                 expect(ctx.values.get(`containerItemKey${id}`)).toBe(key);
             }
         } finally {
@@ -1627,7 +1628,7 @@ describe("createImperativeHandle visible anchors", () => {
             const data = ["tall", "short", "nextTall", "nextShort"];
             const sizes = new Map(data.map((key, index) => [key, index % 2 === 0 ? 300 : 50]));
             const ctx = createMockContext(
-                { numColumns: 2, totalSize: 600 },
+                { [Signal.numColumns]: 2, totalSize: 600 },
                 {
                     didContainersLayout: true,
                     didFinishInitialScroll: true,
@@ -1709,10 +1710,10 @@ describe("createImperativeHandle.anchorVisibleContent", () => {
                 headerSize: 0,
                 isFollowingEnd: true,
                 isWithinMaintainScrollAtEndThreshold: true,
-                numColumns: 1,
+                [Signal.numColumns]: 1,
                 numContainers: 12,
                 readyToRender: true,
-                stylePaddingTop: 0,
+                [Signal.stylePaddingTop]: 0,
                 totalSize: 1200,
             },
             {

@@ -1,3 +1,4 @@
+import * as slotSignal from "@/state/slotSignals";
 import { describe, expect, it, mock, spyOn } from "bun:test";
 import "../setup";
 
@@ -93,8 +94,8 @@ describe("DataSourceMutationCoordinator", () => {
         const ctx = createMockContext(
             {
                 activeStickyIndex: 2,
-                containerDataVersion1: 0,
-                containerItemData1: { id: "c" },
+                [slotSignal.dataVersion(1)]: 0,
+                [slotSignal.data(1)]: { id: "c" },
             },
             {
                 containerItemKeys: new Map([["c", 1]]),
@@ -150,7 +151,7 @@ describe("DataSourceMutationCoordinator", () => {
         );
         expect(ctx.state.idCache[3]).toBe("c");
         expect(ctx.state.pendingDataSourceChange?.anchors?.get("c")).toBe(20);
-        expect(ctx.values.get("containerDataVersion1")).toBe(1);
+        expect(ctx.values.get(slotSignal.dataVersion(1))).toBe(1);
         expect(ctx.values.get("activeStickyIndex")).toBe(3);
         expect(ctx.state.scrollTargetPinnedRange).toBeUndefined();
         expect(ctx.state.scrollingTo?.index).toBe(5);
@@ -165,7 +166,7 @@ describe("DataSourceMutationCoordinator", () => {
         const source = createSource(["a", "c", "d"]);
         const removedPosition = mock(() => {});
         const ctx = createMockContext(
-            { containerDataVersion1: 0, containerItemData1: { id: "c" } },
+            { [slotSignal.dataVersion(1)]: 0, [slotSignal.data(1)]: { id: "c" } },
             {
                 containerItemKeys: new Map([
                     ["b", 0],
@@ -213,7 +214,7 @@ describe("DataSourceMutationCoordinator", () => {
         expect(ctx.state.fixedItemSizeKeys).toEqual(new Set(["d"]));
         expect(ctx.state.sizes).toEqual(new Map([["d", 40]]));
         expect(ctx.state.containerItemKeys.has("b")).toBe(false);
-        expect(ctx.values.get("containerDataVersion1")).toBe(1);
+        expect(ctx.values.get(slotSignal.dataVersion(1))).toBe(1);
         expect(removedPosition).toHaveBeenCalledWith(undefined);
     });
 
@@ -377,7 +378,7 @@ it("keeps an inverse-only key visible to an update after another key passes vali
 it("updates a moved row once at its final index and discards a later deletion", () => {
     const source = createSource(["c", "b", "a"]);
     const ctx = createMockContext(
-        { containerItemData0: { id: "b" } },
+        { [slotSignal.data(0)]: { id: "b" } },
         {
             containerItemKeys: new Map([
                 ["b", 0],
@@ -412,7 +413,7 @@ it("updates a moved row once at its final index and discards a later deletion", 
     expect(ctx.state.indexByKey.size).toBe(3);
     expect(ctx.state.idCache).toEqual(["c", "b", "a"]);
     expect(ctx.state.sizesKnown).toEqual(new Map([["c", 30]]));
-    expect(ctx.values.get("containerDataVersion0")).toBe(1);
+    expect(ctx.values.get(slotSignal.dataVersion(0))).toBe(1);
     expect(ctx.state.containerSlots[0]?.generation).toBe(1);
     expect(ctx.state.containerSlots[0]?.item?.itemIndex).toBe(1);
     expect(ctx.state.containerItemKeys.has("d")).toBe(false);
@@ -434,7 +435,7 @@ it("invalidates fixed-size metadata for an in-place item update before publishin
     const item = { id: "a", size: 40 };
     const source = { ...createSource(["a"]), getItem: () => item };
     const ctx = createMockContext(
-        { containerItemData0: item, containerItemKey0: "a" },
+        { [slotSignal.data(0)]: item, containerItemKey0: "a" },
         {
             containerItemKeys: new Map([["a", 0]]),
             idCache: ["a"],
@@ -447,8 +448,8 @@ it("invalidates fixed-size metadata for an in-place item update before publishin
     applyDataSourceMutationBatches(ctx, source, [
         createBatch(1, 1, [{ count: 1, index: 0, layout: "invalidate", type: "update" }]),
     ]);
-    expect(ctx.values.get("containerDataVersion0")).toBe(1);
-    expect(ctx.values.get("containerItemIndex0")).toBe(0);
+    expect(ctx.values.get(slotSignal.dataVersion(0))).toBe(1);
+    expect(ctx.values.get(slotSignal.index(0))).toBe(0);
     expect(resolveContainerItemMetadata(ctx.state, 0, 0, item).fixedItemSize).toBe(90);
 });
 
@@ -470,7 +471,7 @@ it("refreshes a broad content range in a sparse source without scheduling layout
     ]);
     expect(result).toBeUndefined();
     expect(getItem.mock.calls).toEqual([[3000]]);
-    expect(ctx.values.get("containerItemData0")).toEqual({ id: "3000" });
+    expect(ctx.values.get(slotSignal.data(0))).toEqual({ id: "3000" });
     expect(ctx.state.pendingDataSourceChange).toBeUndefined();
     expect(ctx.state.scrollTargetPinnedRange).toEqual({ end: 3001, start: 2999 });
 });
@@ -489,7 +490,7 @@ it("applies large update-only batches with overlapping preserve and invalidate r
     store.setMeasuredSize(20, 50);
     store.setMeasuredSize(4999, 30);
     const ctx = createMockContext(
-        { containerItemData0: items[20], containerItemKey0: "k20" },
+        { [slotSignal.data(0)]: items[20], containerItemKey0: "k20" },
         {
             containerItemKeys: new Map([["k20", 0]]),
             idCache: items.map((item) => item.id),
@@ -516,7 +517,7 @@ it("applies large update-only batches with overlapping preserve and invalidate r
     expect(store.getSize(20)).toBe(10);
     expect(ctx.state.sizesKnown.has("k20")).toBe(false);
     expect(store.getSize(4999)).toBe(30);
-    expect(ctx.values.get("containerDataVersion0")).toBe(1);
+    expect(ctx.values.get(slotSignal.dataVersion(0))).toBe(1);
     expect(ctx.state.containerSlots[0]?.generation).toBe(1);
     expect(ctx.state.idCache[4999]).toBe("k4999");
 });

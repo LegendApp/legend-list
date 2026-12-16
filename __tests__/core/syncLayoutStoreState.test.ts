@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { beforeEach, describe, expect, it } from "bun:test";
 import "../setup"; // Import global test setup
 
@@ -16,7 +17,7 @@ describe("syncLayoutStoreState", () => {
             {
                 footerSize: 0,
                 headerSize: 0,
-                stylePaddingTop: 0,
+                [Signal.stylePaddingTop]: 0,
                 totalSize: 0,
             },
             { totalSize: 0 },
@@ -104,7 +105,7 @@ describe("syncLayoutStoreState", () => {
         });
 
         it("should use the max size of the last row in multi-column layouts", () => {
-            mockCtx.values.set("numColumns", 2);
+            mockCtx.values.set(Signal.numColumns, 2);
             mockState.props.data = Array.from({ length: 4 }, (_, i) => ({ id: i }));
 
             const sizes = [50, 120, 200, 100];

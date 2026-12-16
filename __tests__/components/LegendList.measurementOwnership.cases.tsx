@@ -1,3 +1,4 @@
+import * as slotSignal from "@/state/slotSignals";
 // Runs in a fresh process so ListComponent mocks cannot leak into other mounted suites.
 import { expect, mock, spyOn, test } from "bun:test";
 import "../setup";
@@ -323,7 +324,7 @@ test("replaces content at the same index and corrects subsequent offsets on layo
     await act(async () => screen.rerender(<LegendList {...props} data={replacement} />));
     expect(store.getSize(3)).toBe(40);
     const containerId = ctx.state.containerItemKeys.get("3")!;
-    expect(peek$(ctx, `containerItemData${containerId}`)).toBe(replacement[3]);
+    expect(peek$(ctx, slotSignal.data(containerId))).toBe(replacement[3]);
     await act(async () =>
         processContainerLayout({
             containerId,

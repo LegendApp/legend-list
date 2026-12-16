@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Text } from "react-native";
 
+import { Signal } from "@/state/Signal";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import {
     checkLayoutInvariants,
@@ -306,7 +307,7 @@ async function runScenario(seed: number, config: Config, steps: Step[], sizeSeed
                 device.ctx = [...lists][0] as StateContext | undefined;
                 if (device.ctx) {
                     const ctx = device.ctx;
-                    unlisten = listen$(ctx, "scrollAdjust", (value) => {
+                    unlisten = listen$(ctx, Signal.scrollAdjust, (value) => {
                         const delta = (value || 0) - lastAdjust;
                         lastAdjust = value || 0;
                         if (delta) {

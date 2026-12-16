@@ -1,3 +1,5 @@
+import { Signal } from "@/state/Signal";
+import * as slotSignal from "@/state/slotSignals";
 import { describe, expect, it } from "bun:test";
 import { getContainerSlot } from "../../src/core/containerItemMetadata";
 import "../setup";
@@ -22,17 +24,17 @@ describe("syncMountedContainer", () => {
             subscribe: () => () => {},
         };
         const ctx = createMockContext(
-            { containerItemData0: item, containerItemKey0: item.id },
+            { [slotSignal.data(0)]: item, containerItemKey0: item.id },
             { props: { dataSource } },
         );
         getContainerSlot(ctx.state, 0).item = createContainerItemMetadata(ctx.state, 0, item);
         expect(syncMountedContainer(ctx, 0, 0, { updateLayout: false }).didRefreshData).toBe(false);
-        expect(peek$(ctx, "containerItemData0")).toBe(item);
+        expect(peek$(ctx, slotSignal.data(0))).toBe(item);
         expect(reads).toBe(0);
 
         ctx.state.dataChangeEpoch++;
         expect(syncMountedContainer(ctx, 0, 0, { updateLayout: false }).didRefreshData).toBe(true);
-        expect(peek$(ctx, "containerItemData0")).toEqual({ id: "a", read: 1 });
+        expect(peek$(ctx, slotSignal.data(0))).toEqual({ id: "a", read: 1 });
     });
 
     it("refreshes a row mutated in place during a source reset", () => {
@@ -45,16 +47,16 @@ describe("syncMountedContainer", () => {
             subscribe: () => () => {},
         };
         const ctx = createMockContext(
-            { containerItemData0: row, containerItemKey0: row.id },
+            { [slotSignal.data(0)]: row, containerItemKey0: row.id },
             { dataSourceChange: { batches: null }, props: { dataSource } },
         );
         row.label = "changed";
         expect(syncMountedContainer(ctx, 0, 0, { updateLayout: false }).didRefreshData).toBe(true);
-        expect(peek$(ctx, "containerDataVersion0")).toBe(1);
+        expect(peek$(ctx, slotSignal.dataVersion(0))).toBe(1);
 
         ctx.state.dataSourceChange = undefined;
         expect(syncMountedContainer(ctx, 0, 0, { updateLayout: false }).didRefreshData).toBe(false);
-        expect(peek$(ctx, "containerDataVersion0")).toBe(1);
+        expect(peek$(ctx, slotSignal.dataVersion(0))).toBe(1);
     });
 
     it("reuses cached equality results prepared before a later changed item", () => {
@@ -85,7 +87,7 @@ describe("syncMountedContainer", () => {
 
         const didChange = checkStructuralDataChange(ctx.state, nextData, previousData);
         set$(ctx, "containerItemKey0", "item-1");
-        set$(ctx, "containerItemData0", previousData[0]);
+        set$(ctx, slotSignal.data(0), previousData[0]);
 
         const result = syncMountedContainer(ctx, 0, 0, { updateLayout: false });
 
@@ -124,7 +126,7 @@ describe("syncMountedContainer", () => {
 
         const didChange = checkStructuralDataChange(ctx.state, nextData, previousData);
         set$(ctx, "containerItemKey0", "item-2");
-        set$(ctx, "containerItemData0", previousData[1]);
+        set$(ctx, slotSignal.data(0), previousData[1]);
 
         const firstResult = syncMountedContainer(ctx, 0, 1, { updateLayout: false });
         const secondResult = syncMountedContainer(ctx, 0, 1, { updateLayout: false });
@@ -179,8 +181,8 @@ describe("syncMountedContainer", () => {
         );
         getContainerSlot(ctx.state, 0).item = createContainerItemMetadata(ctx.state, 0, retainedItem, "row");
         set$(ctx, "containerItemKey0", "retained");
-        set$(ctx, "containerItemIndex0", 0);
-        set$(ctx, "containerItemData0", retainedItem);
+        set$(ctx, slotSignal.index(0), 0);
+        set$(ctx, slotSignal.data(0), retainedItem);
 
         ctx.state.dataChangeEpoch = 1;
         ctx.state.idCache = ["prepended", "retained", "tail"];
@@ -190,8 +192,8 @@ describe("syncMountedContainer", () => {
         const metadata = ctx.state.containerSlots[0]?.item;
 
         expect(result.didRefreshData).toBe(false);
-        expect(peek$(ctx, "containerItemIndex0")).toBe(1);
-        expect(peek$(ctx, "containerItemData0")).toBe(retainedItem);
+        expect(peek$(ctx, slotSignal.index(0))).toBe(1);
+        expect(peek$(ctx, slotSignal.data(0))).toBe(retainedItem);
         expect(metadata?.dataChangeEpoch).toBe(1);
         expect(metadata?.itemIndex).toBe(1);
         expect(metadata?.itemData).toBe(retainedItem);
@@ -222,7 +224,7 @@ describe("syncMountedContainer", () => {
     it("reads row layout column and span from the active store", () => {
         const ctx = createMockContext(
             {
-                numColumns: 4,
+                [Signal.numColumns]: 4,
             },
             {
                 props: {
@@ -247,8 +249,8 @@ describe("syncMountedContainer", () => {
 
         expect(result.didChangePosition).toBe(true);
         expect(peek$(ctx, "containerPosition0")).toBe(50);
-        expect(peek$(ctx, "containerColumn0")).toBe(1);
-        expect(peek$(ctx, "containerSpan0")).toBe(4);
+        expect(peek$(ctx, slotSignal.column(0))).toBe(1);
+        expect(peek$(ctx, slotSignal.span(0))).toBe(4);
         expect(getLayoutValue(ctx.state, "columns", 2)).toBeUndefined();
         expect(getLayoutValue(ctx.state, "columnSpans", 2)).toBeUndefined();
     });

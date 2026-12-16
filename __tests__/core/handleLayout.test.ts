@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import "../setup"; // Import global test setup
 import { Dimensions } from "react-native";
@@ -27,8 +28,8 @@ describe("handleLayout", () => {
         mockCtx = createMockContext(
             {
                 contentSize: 1000,
-                numColumns: 1,
-                scrollSize: { height: 600, width: 400 },
+                [Signal.numColumns]: 1,
+                [Signal.scrollSize]: { height: 600, width: 400 },
             },
             {
                 firstFullyOnScreenIndex: undefined,
@@ -127,7 +128,7 @@ describe("handleLayout", () => {
         rebuildLayoutStoreExact(mockCtx);
         mockState.didColumnsChange = true;
         mockState.props.numColumns = 2;
-        mockCtx.values.set("numColumns", 2);
+        mockCtx.values.set(Signal.numColumns, 2);
         const clearKeys = spyOn(mockState.indexByKey, "clear");
         try {
             handleLayout(mockCtx, mockLayout, setCanRender);
@@ -196,7 +197,7 @@ describe("handleLayout", () => {
 
             expect(mockState.scrollLength).toBe(720);
             expect(mockState.otherAxisSize).toBe(400);
-            expect(mockCtx.values.get("scrollSize")).toEqual({
+            expect(mockCtx.values.get(Signal.scrollSize)).toEqual({
                 height: 720,
                 width: 400,
             });
@@ -212,7 +213,7 @@ describe("handleLayout", () => {
 
             expect(mockState.scrollLength).toBe(1024);
             expect(mockState.otherAxisSize).toBe(600);
-            expect(mockCtx.values.get("scrollSize")).toEqual({
+            expect(mockCtx.values.get(Signal.scrollSize)).toEqual({
                 height: 600,
                 width: 1024,
             });
@@ -226,7 +227,7 @@ describe("handleLayout", () => {
             handleLayout(mockCtx, mockLayout, setCanRender);
 
             expect(mockState.scrollLength).toBe(1400);
-            expect(mockCtx.values.get("scrollSize")).toEqual({
+            expect(mockCtx.values.get(Signal.scrollSize)).toEqual({
                 height: 1400,
                 width: 400,
             });
@@ -459,7 +460,7 @@ describe("handleLayout", () => {
         it("should update scrollSize context when dimensions change", () => {
             handleLayout(mockCtx, mockLayout, setCanRender);
 
-            expect(mockCtx.values.get("scrollSize")).toEqual({
+            expect(mockCtx.values.get(Signal.scrollSize)).toEqual({
                 height: 600,
                 width: 400,
             });
@@ -471,7 +472,7 @@ describe("handleLayout", () => {
 
             handleLayout(mockCtx, mockLayout, setCanRender);
 
-            expect(mockCtx.values.get("scrollSize")).toEqual({
+            expect(mockCtx.values.get(Signal.scrollSize)).toEqual({
                 height: 600,
                 width: 400,
             });
@@ -480,12 +481,12 @@ describe("handleLayout", () => {
         it("should not update scrollSize when dimensions haven't changed", () => {
             mockState.scrollLength = 600;
             mockState.otherAxisSize = 400;
-            mockCtx.values.set("scrollSize", { height: 600, width: 400 });
+            mockCtx.values.set(Signal.scrollSize, { height: 600, width: 400 });
 
             handleLayout(mockCtx, mockLayout, setCanRender);
 
             // Should still be updated due to implementation
-            expect(mockCtx.values.get("scrollSize")).toEqual({
+            expect(mockCtx.values.get(Signal.scrollSize)).toEqual({
                 height: 600,
                 width: 400,
             });

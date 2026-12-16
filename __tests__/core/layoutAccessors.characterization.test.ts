@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { describe, expect, it } from "bun:test";
 import "../setup";
 
@@ -13,7 +14,7 @@ function createLaidOutContext(sizes: number[]) {
     const data = createItems(sizes.length);
     const ctx = createMockContext(
         {
-            numColumns: 1,
+            [Signal.numColumns]: 1,
             totalSize: 0,
         },
         {

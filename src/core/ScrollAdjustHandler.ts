@@ -36,7 +36,7 @@ export class ScrollAdjustHandler {
         } else {
             this.appliedAdjust += add;
             if (Platform.isWeb) this.webAdjustSignal = this.appliedAdjust;
-            set$(this.ctx, "scrollAdjust", this.appliedAdjust);
+            set$(this.ctx, Signal.scrollAdjust, this.appliedAdjust);
         }
 
         if (this.ctx.state.scrollingTo) {
@@ -85,7 +85,7 @@ export class ScrollAdjustHandler {
                     state.scrollForNextCalculateItemsInView = undefined;
 
                     if (Platform.isWeb) this.webAdjustSignal = undefined;
-                    set$(this.ctx, "scrollAdjust", this.appliedAdjust);
+                    set$(this.ctx, Signal.scrollAdjust, this.appliedAdjust);
                 }
 
                 set$(this.ctx, Signal.scrollAdjustPending, 0);

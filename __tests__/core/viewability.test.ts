@@ -165,7 +165,7 @@ describe("viewability system", () => {
                 containerItemKey0: "row",
                 headerSize: 5,
                 numContainers: 1,
-                stylePaddingTop: 50,
+                [Signal.stylePaddingTop]: 50,
             });
             ctx.state = state;
 
@@ -300,7 +300,7 @@ describe("viewability system", () => {
                 containerItemKey4: "item-4",
                 headerSize: 0,
                 numContainers: 5,
-                stylePaddingTop: 0,
+                [Signal.stylePaddingTop]: 0,
             });
 
             mockState = createMockState();
@@ -863,7 +863,7 @@ describe("viewability system", () => {
                 containerItemKey4: "item-4",
                 headerSize: 30,
                 numContainers: 5,
-                stylePaddingTop: 20,
+                [Signal.stylePaddingTop]: 20,
             });
 
             mockState = createMockState({ scroll: 100 });
@@ -983,7 +983,7 @@ describe("viewability system", () => {
             const mockCtx = createMockContext({
                 headerSize: 0,
                 numContainers: 100,
-                stylePaddingTop: 0,
+                [Signal.stylePaddingTop]: 0,
             });
 
             // Create container mappings for first 100 items
@@ -1028,7 +1028,7 @@ describe("viewability system", () => {
             const mockCtx = createMockContext({
                 headerSize: 0,
                 numContainers: 10,
-                stylePaddingTop: 0,
+                [Signal.stylePaddingTop]: 0,
             });
 
             const mockState = createMockState();

@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { describe, expect, it } from "bun:test";
 import "../setup";
 
@@ -12,7 +13,7 @@ function scenario(size = 566, viewport = 474, callbacks = "both", threshold = 0.
     const start: number[] = [];
     const end: number[] = [];
     const ctx = createMockContext(
-        { footerSize: 0, headerSize: 0, stylePaddingTop: 0, totalSize: size },
+        { footerSize: 0, headerSize: 0, [Signal.stylePaddingTop]: 0, totalSize: size },
         {
             props: {
                 data: size ? Array.from({ length: 15 }, (_, id) => ({ id })) : [],
@@ -282,7 +283,7 @@ describe("reached edges lifecycle", () => {
                 ctx.state.props.stylePaddingLeft = 10;
                 ctx.state.props.stylePaddingRight = 6;
             } else {
-                ctx.values.set("stylePaddingTop", 10);
+                ctx.values.set(Signal.stylePaddingTop, 10);
                 ctx.state.props.stylePaddingBottom = 6;
             }
             setDidLayout(ctx);

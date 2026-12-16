@@ -2,6 +2,7 @@ import * as React from "react";
 import { Text } from "react-native";
 
 import { Signal } from "@/state/Signal";
+import * as slotSignal from "@/state/slotSignals";
 import { beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import * as calculateItemsInViewModule from "../../src/core/calculateItemsInView";
 import { getContainerLayoutEffectScope } from "../../src/core/scheduleContainerLayout";
@@ -119,17 +120,17 @@ describe("Containers layout-effect measurement scheduling", () => {
                 ctx.state = state;
                 ctx.state.containerItemKeys.set("a", 0);
                 ctx.state.containerItemKeys.set("b", 1);
-                set$(ctx, "containerColumn0", 1);
-                set$(ctx, "containerColumn1", 1);
-                set$(ctx, "containerSpan0", 1);
-                set$(ctx, "containerSpan1", 1);
-                set$(ctx, "containerItemData0", data[0]);
-                set$(ctx, "containerItemData1", data[1]);
+                set$(ctx, slotSignal.column(0), 1);
+                set$(ctx, slotSignal.column(1), 1);
+                set$(ctx, slotSignal.span(0), 1);
+                set$(ctx, slotSignal.span(1), 1);
+                set$(ctx, slotSignal.data(0), data[0]);
+                set$(ctx, slotSignal.data(1), data[1]);
                 set$(ctx, "containerItemKey0", "a");
                 set$(ctx, "containerItemKey1", "b");
                 set$(ctx, "containerPosition0", 0);
                 set$(ctx, "containerPosition1", 100);
-                set$(ctx, "numColumns", 1);
+                set$(ctx, Signal.numColumns, 1);
                 set$(ctx, "numContainers", 2);
                 set$(ctx, "numContainersPooled", 2);
                 set$(ctx, "otherAxisSize", 320);
@@ -347,7 +348,7 @@ describe("Containers layout-effect measurement scheduling", () => {
         measuredHeights.set(0, 180);
 
         await act(async () => {
-            set$(ctx, "extraData", { version: 1 });
+            set$(ctx, Signal.extraData, { version: 1 });
         });
         await act(async () => {
             await new Promise((resolve) => setTimeout(resolve, 0));

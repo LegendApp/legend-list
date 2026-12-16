@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { afterEach, describe, expect, it } from "bun:test";
 import "../setup";
 
@@ -25,7 +26,13 @@ describe("bootstrap initial scroll across the initial estimate flush", () => {
     it("renders the moved end and waits a pass before dispatching it", () => {
         Platform.OS = "web";
         const ctx = createMockContext(
-            { numColumns: 1, numContainers: 4, numContainersPooled: 4, readyToRender: false, stylePaddingTop: 0 },
+            {
+                [Signal.numColumns]: 1,
+                numContainers: 4,
+                numContainersPooled: 4,
+                readyToRender: false,
+                [Signal.stylePaddingTop]: 0,
+            },
             {
                 didContainersLayout: false,
                 didFinishInitialScroll: false,
@@ -83,7 +90,7 @@ describe("bootstrap initial scroll across the initial estimate flush", () => {
         next[2] = { fixed: 125, id: "new-key" };
         next[10] = prev[2];
         const ctx = createMockContext(
-            { readyToRender: false, stylePaddingTop: 0 },
+            { readyToRender: false, [Signal.stylePaddingTop]: 0 },
             {
                 dataChangeEpoch: 1,
                 didContainersLayout: false,

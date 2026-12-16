@@ -9,7 +9,7 @@ export function getContentSize(ctx: StateContext, includeContentContainerMinSize
     const { values, state } = ctx;
     const stylePaddingStart: number = state.props.horizontal
         ? state.props.stylePaddingLeft || 0
-        : values.get("stylePaddingTop") || 0;
+        : values.get(Signal.stylePaddingTop) || 0;
     const stylePaddingEnd: number = state.props.horizontal
         ? state.props.stylePaddingRight || 0
         : state.props.stylePaddingBottom || 0;

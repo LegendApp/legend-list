@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
 const fixture = `
+import * as slotSignal from "./src/state/slotSignals";
 import { Signal } from "./src/state/Signal";
 import * as React from "react";
 import { createRoot } from "react-dom/client";
@@ -27,7 +28,7 @@ function Slots() {
         ctx.values.set(Signal.containerLayoutEpoch, 0);
         for (const [id, key, index] of [[0, "middle", 5], [1, "first", 0], [2, "last", 9]]) {
             ctx.values.set("containerItemKey" + id, key);
-            ctx.values.set("containerItemIndex" + id, index);
+            ctx.values.set(slotSignal.index(id), index);
         }
     }
     window.assign = key => flushSync(() => {

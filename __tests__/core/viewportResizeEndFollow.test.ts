@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import { syncLayoutStoreStructure } from "../../src/core/layoutStoreLifecycle";
 import "../setup";
@@ -50,7 +51,7 @@ describe.each(["ios", "android"] as const)("end following across a viewport resi
             {
                 isFollowingEnd: true,
                 isWithinMaintainScrollAtEndThreshold: true,
-                numColumns: 1,
+                [Signal.numColumns]: 1,
                 numContainers: 20,
                 numContainersPooled: 20,
                 readyToRender: true,
@@ -202,7 +203,7 @@ describe.each(["ios", "android"] as const)("first estimated end landing (%s)", (
         const dispatch = spyOn(platformScroll, "doScrollTo").mockImplementation(doNativeScrollTo);
         const data = Array.from({ length: 20 }, (_, index) => ({ id: String(index) }));
         const ctx = createMockContext(
-            { numColumns: 1, totalSize: 2100 },
+            { [Signal.numColumns]: 1, totalSize: 2100 },
             {
                 didContainersLayout: true,
                 didFinishInitialScroll: true,
@@ -283,7 +284,13 @@ describe.each(["ios", "android"] as const)("first estimated end landing (%s)", (
         const dispatch = spyOn(platformScroll, "doScrollTo").mockImplementation(doNativeScrollTo);
         const data = Array.from({ length: 20 }, (_, index) => ({ id: String(index) }));
         const ctx = createMockContext(
-            { numColumns: 1, numContainers: 20, numContainersPooled: 20, readyToRender: true, totalSize: 2000 },
+            {
+                [Signal.numColumns]: 1,
+                numContainers: 20,
+                numContainersPooled: 20,
+                readyToRender: true,
+                totalSize: 2000,
+            },
             {
                 didContainersLayout: true,
                 didFinishInitialScroll: true,

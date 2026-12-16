@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { expect, it, spyOn } from "bun:test";
 import "../setup";
 
@@ -93,7 +94,7 @@ function mountChat(start: { initialScrollAtEnd: true } | { initialScrollIndex: n
     const sizeOf = (key: string) => rows.find((row) => row.id === key)!.size;
     // Native MVCP anchors on ScrollAdjust, so each adjustment moves the native offset by the same amount.
     const syncNativeAdjust = () => {
-        const adjust = peek$(ctx, "scrollAdjust") ?? 0;
+        const adjust = peek$(ctx, Signal.scrollAdjust) ?? 0;
         if (adjust !== appliedAdjust) {
             nativeOffset += adjust - appliedAdjust;
             appliedAdjust = adjust;

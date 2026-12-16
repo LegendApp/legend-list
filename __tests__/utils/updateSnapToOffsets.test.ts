@@ -1,3 +1,5 @@
+import { Signal } from "@/state/Signal";
+import * as slotSignal from "@/state/slotSignals";
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import "../setup"; // Import global test setup
 
@@ -24,7 +26,7 @@ describe("native RTL snap minimums", () => {
             const previousPlatform = Platform.OS;
             Platform.OS = platform;
             const ctx = createMockContext(
-                { numColumns: 1, otherAxisSize: 100, readyToRender: true },
+                { [Signal.numColumns]: 1, otherAxisSize: 100, readyToRender: true },
                 {
                     didContainersLayout: true,
                     didFinishInitialScroll: true,
@@ -47,7 +49,7 @@ describe("native RTL snap minimums", () => {
             try {
                 rebuildTestLayout(ctx);
                 expect(getLayoutValue(ctx.state, "positions", 3)).toBe(3 * itemSize);
-                ctx.values.set("containerItemData0", ctx.state.props.data[3]);
+                ctx.values.set(slotSignal.data(0), ctx.state.props.data[3]);
                 syncMountedContainer(ctx, 0, 3);
                 const emitted = ctx.values.get("snapToOffsets") as number[];
                 const nativeOffset = Math.min(400, Math.max(0, emitted[0]));

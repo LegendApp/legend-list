@@ -11,7 +11,7 @@ import { render } from "../helpers/testingLibrary";
 function Setup({ horizontal, adjust = 50 }: { horizontal: boolean; adjust?: number }) {
     const ctx = useStateContext();
     ctx.state = createMockState({ props: { horizontal } });
-    ctx.values.set("scrollAdjust", adjust);
+    ctx.values.set(Signal.scrollAdjust, adjust);
     ctx.values.set(Signal.scrollAdjustUserOffset, 25);
     return <ScrollAdjust />;
 }

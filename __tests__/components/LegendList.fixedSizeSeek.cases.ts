@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { peek$ } from "@/state/state";
 import { expect } from "bun:test";
 import { mountList } from "./LegendList.showImmediately.cases";
@@ -39,7 +40,7 @@ export async function seekPastFixedRow(platform: "ios" | "web", numColumns = 1, 
         list.emitScroll(3000);
         expect(list.state().scroll).toBe(3000);
         expect(list.state().startNoBuffer).toBe(30 * numColumns);
-        expect(peek$(list.context(), "scrollAdjust") ?? 0).toBe(0);
+        expect(peek$(list.context(), Signal.scrollAdjust) ?? 0).toBe(0);
         if (viewport) expect(viewport.scrollTop).toBe(3000);
         if (stickyHeaderIndices) expect(peek$(list.context(), "activeStickyIndex")).toBe(0);
     } finally {

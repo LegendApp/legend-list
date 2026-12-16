@@ -43,7 +43,7 @@ export type ListenerTypeValueMap = {
     [Signal.alignItemsAtEndPadding]: number;
     anchoredEndSpaceSize: number;
     [Signal.containerLayoutEpoch]: number;
-    extraData: any;
+    [Signal.extraData]: any;
     footerSize: number;
     headerSize: number;
     isFollowingEnd: boolean;
@@ -54,30 +54,30 @@ export type ListenerTypeValueMap = {
     isWithinMaintainScrollAtEndThreshold: boolean;
     lastItemKeys: string[];
     lastPositionUpdate: number;
-    maintainVisibleContentPosition: MaintainVisibleContentPositionNormalized;
-    numColumns: number;
+    [Signal.maintainVisibleContentPosition]: MaintainVisibleContentPositionNormalized;
+    [Signal.numColumns]: number;
     numContainers: number;
     numContainersPooled: number;
     otherAxisSize: number;
     readyToRender: boolean;
     isScrollActive: boolean;
-    scrollAdjust: number;
+    [Signal.scrollAdjust]: number;
     [Signal.scrollAdjustPending]: number;
     [Signal.scrollAdjustUserOffset]: number;
-    scrollSize: { width: number; height: number };
+    [Signal.scrollSize]: { width: number; height: number };
     snapToOffsets: number[];
     [Signal.stickySettle]: number;
-    stylePaddingTop: number;
+    [Signal.stylePaddingTop]: number;
     totalSize: number;
     adaptiveRender: "normal" | "light";
-    [key: `containerColumn${number}`]: number;
-    [key: `containerDataVersion${number}`]: number;
-    [key: `containerItemData${number}`]: any;
-    [key: `containerItemIndex${number}`]: number;
+    [key: `${Signal.slotColumn}${number}`]: number;
+    [key: `${Signal.slotDataVersion}${number}`]: number;
+    [key: `${Signal.slotData}${number}`]: any;
+    [key: `${Signal.slotIndex}${number}`]: number;
     [key: `containerItemKey${number}`]: string;
     [key: `containerLayoutReady${number}`]: boolean;
     [key: `containerPosition${number}`]: number;
-    [key: `containerSpan${number}`]: number;
+    [key: `${Signal.slotSpan}${number}`]: number;
 };
 
 export interface ViewabilityState {
@@ -154,7 +154,7 @@ export function StateProvider({ children }: { children: React.ReactNode }) {
         values: new Map<ListenerType, any>([
             [Signal.alignItemsAtEndPadding, 0],
             [Signal.containerLayoutEpoch, 0],
-            ["stylePaddingTop", 0],
+            [Signal.stylePaddingTop, 0],
             ["headerSize", 0],
             ["numContainers", 0],
             ["activeStickyIndex", -1],

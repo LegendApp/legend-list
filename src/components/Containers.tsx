@@ -3,6 +3,7 @@ import * as React from "react";
 import { ContainerLayoutCoordinator } from "@/components/ContainerLayoutCoordinator";
 import { ContainerSlot } from "@/components/ContainerSlot";
 import { useFreshDataTransitionVisibility } from "@/hooks/useFreshDataTransitionVisibility";
+import { Signal } from "@/state/Signal";
 import { ContainerStyleContext, useArr$, useStateContext } from "@/state/state";
 import type { StickyHeaderConfig } from "@/types.base";
 import { type GetRenderedItem, typedMemo } from "@/types.internal";
@@ -98,7 +99,7 @@ export const Containers = /* @__PURE__ */ typedMemo(function Containers<ItemT>({
     getRenderedItem,
     stickyHeaderConfig,
 }: ContainersProps<ItemT>) {
-    const [numContainersPooled, numColumns] = useArr$(["numContainersPooled", "numColumns"]);
+    const [numContainersPooled, numColumns] = useArr$(["numContainersPooled", Signal.numColumns]);
 
     const containers: React.ReactNode[] = [];
     for (let i = 0; renderRows && i < numContainersPooled; i++) {

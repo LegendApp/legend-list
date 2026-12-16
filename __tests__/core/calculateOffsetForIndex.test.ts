@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { beforeEach, describe, expect, it } from "bun:test";
 import "../setup"; // Import global test setup
 
@@ -84,28 +85,28 @@ describe("calculateOffsetForIndex", () => {
 
     describe("padding top exclusion", () => {
         it("should not add stylePaddingTop to position", () => {
-            mockCtx.values.set("stylePaddingTop", 50);
+            mockCtx.values.set(Signal.stylePaddingTop, 50);
 
             const result = calculateOffsetForIndex(mockCtx, 1);
             expect(result).toBe(100);
         });
 
         it("should handle zero stylePaddingTop", () => {
-            mockCtx.values.set("stylePaddingTop", 0);
+            mockCtx.values.set(Signal.stylePaddingTop, 0);
 
             const result = calculateOffsetForIndex(mockCtx, 1);
             expect(result).toBe(100);
         });
 
         it("should ignore negative stylePaddingTop", () => {
-            mockCtx.values.set("stylePaddingTop", -25);
+            mockCtx.values.set(Signal.stylePaddingTop, -25);
 
             const result = calculateOffsetForIndex(mockCtx, 1);
             expect(result).toBe(100);
         });
 
         it("should not add stylePaddingTop when it's null/undefined", () => {
-            mockCtx.values.set("stylePaddingTop", null);
+            mockCtx.values.set(Signal.stylePaddingTop, null);
 
             const result = calculateOffsetForIndex(mockCtx, 1);
             expect(result).toBe(100);
@@ -144,7 +145,7 @@ describe("calculateOffsetForIndex", () => {
 
     describe("combined offsets", () => {
         it("should ignore stylePaddingTop and headerSize when both are provided", () => {
-            mockCtx.values.set("stylePaddingTop", 25);
+            mockCtx.values.set(Signal.stylePaddingTop, 25);
             mockCtx.values.set("headerSize", 40);
 
             const result = calculateOffsetForIndex(mockCtx, 2);
@@ -152,7 +153,7 @@ describe("calculateOffsetForIndex", () => {
         });
 
         it("should handle both negative values", () => {
-            mockCtx.values.set("stylePaddingTop", -10);
+            mockCtx.values.set(Signal.stylePaddingTop, -10);
             mockCtx.values.set("headerSize", -20);
 
             const result = calculateOffsetForIndex(mockCtx, 2);
@@ -160,7 +161,7 @@ describe("calculateOffsetForIndex", () => {
         });
 
         it("should handle mixed positive/negative values", () => {
-            mockCtx.values.set("stylePaddingTop", 30);
+            mockCtx.values.set(Signal.stylePaddingTop, 30);
             mockCtx.values.set("headerSize", -15);
 
             const result = calculateOffsetForIndex(mockCtx, 2);
@@ -168,7 +169,7 @@ describe("calculateOffsetForIndex", () => {
         });
 
         it("should handle undefined index with offsets", () => {
-            mockCtx.values.set("stylePaddingTop", 25);
+            mockCtx.values.set(Signal.stylePaddingTop, 25);
             mockCtx.values.set("headerSize", 40);
 
             const result = calculateOffsetForIndex(mockCtx, undefined);
@@ -261,7 +262,7 @@ describe("calculateOffsetForIndex", () => {
     describe("real world scenarios", () => {
         it("should handle chat interface pattern (extra top inset)", () => {
             // Simulate chat UI with extra top inset
-            mockCtx.values.set("stylePaddingTop", 200); // Space above messages
+            mockCtx.values.set(Signal.stylePaddingTop, 200); // Space above messages
             mockCtx.values.set("headerSize", 0);
 
             const result = calculateOffsetForIndex(mockCtx, 2);
@@ -270,7 +271,7 @@ describe("calculateOffsetForIndex", () => {
 
         it("should handle list with sticky header", () => {
             mockCtx.values.set("headerSize", 60); // Sticky header
-            mockCtx.values.set("stylePaddingTop", 10); // Additional spacing
+            mockCtx.values.set(Signal.stylePaddingTop, 10); // Additional spacing
 
             const result = calculateOffsetForIndex(mockCtx, 1);
             expect(result).toBe(100);

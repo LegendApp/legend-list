@@ -1,5 +1,6 @@
 import React from "react";
 
+import { Signal } from "@/state/Signal";
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 import { getContainerSlot } from "../../src/core/containerItemMetadata";
 import "../setup"; // Import global test setup
@@ -30,7 +31,7 @@ describe("getRenderedItem", () => {
     beforeEach(() => {
         mockCtx = createMockContext(
             {
-                extraData: null,
+                [Signal.extraData]: null,
             },
             {
                 indexByKey: new Map([
@@ -85,7 +86,7 @@ describe("getRenderedItem", () => {
             const extraData = { theme: "dark", version: "1.0" };
             const renderItem = mock((props: any) => React.createElement("div", null, props.extraData.theme));
             mockState.props.renderItem = renderItem;
-            mockCtx.values.set("extraData", extraData);
+            mockCtx.values.set(Signal.extraData, extraData);
 
             const result = getRenderedItem(mockCtx, "item_1", containerId);
 
@@ -247,7 +248,7 @@ describe("getRenderedItem", () => {
 
             mockState.props.getItemType = () => "message";
             mockState.props.renderItem = complexRenderItem;
-            mockCtx.values.set("extraData", { theme: "dark" });
+            mockCtx.values.set(Signal.extraData, { theme: "dark" });
 
             const result = getRenderedItem(mockCtx, "item_1", containerId);
 
@@ -295,7 +296,7 @@ describe("getRenderedItem", () => {
 
     describe("context interaction", () => {
         it("should handle missing extraData in context", () => {
-            mockCtx.values.delete("extraData");
+            mockCtx.values.delete(Signal.extraData);
 
             const result = getRenderedItem(mockCtx, "item_0", containerId);
 
@@ -307,7 +308,7 @@ describe("getRenderedItem", () => {
             const testCases = [null, undefined, "", 0, false, [], {}, { complex: { nested: "data" } }];
 
             testCases.forEach((extraData, _idx) => {
-                mockCtx.values.set("extraData", extraData);
+                mockCtx.values.set(Signal.extraData, extraData);
 
                 const result = getRenderedItem(mockCtx, "item_0", containerId);
 

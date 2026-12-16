@@ -1,4 +1,5 @@
 import { WorkKey } from "@/core/ScheduledWork";
+import { Signal } from "@/state/Signal";
 import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 import "../setup";
 
@@ -191,7 +192,7 @@ describe("end follow intent", () => {
 describe("canonical scroll geometry", () => {
     it("captures the observed keyed reading position while the rendered range is stale", () => {
         const ctx = createMockContext(
-            { headerSize: 20, stylePaddingTop: 10 },
+            { headerSize: 20, [Signal.stylePaddingTop]: 10 },
             {
                 didFinishInitialScroll: true,
                 positions: [0, 100, 200],
@@ -459,7 +460,7 @@ describe("keyed navigation through layout changes", () => {
             };
             let observed = 0;
             const ctx = createMockContext(
-                { numColumns: 1, numContainers: 10, readyToRender: true },
+                { [Signal.numColumns]: 1, numContainers: 10, readyToRender: true },
                 {
                     didContainersLayout: true,
                     didFinishInitialScroll: true,
@@ -791,7 +792,7 @@ describe("end maintenance request ownership", () => {
         ctx.state.props.maintainScrollAtEnd = false;
         ctx.state.endBuffered = 2;
         ctx.values.set("numContainers", 3);
-        ctx.values.set("numColumns", 1);
+        ctx.values.set(Signal.numColumns, 1);
         ctx.state.userScrollAnchorReset = { keys: new Set(["unmeasured-reader"]) };
         const ref = createImperativeHandle(ctx);
         const request =

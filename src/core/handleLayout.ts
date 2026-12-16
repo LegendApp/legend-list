@@ -6,6 +6,7 @@ import { scrollToIndex } from "@/core/scrollToIndex";
 import { updateContentMetricsState } from "@/core/updateContentMetricsState";
 import { getWindowSize } from "@/platform/getWindowSize";
 import type { LayoutRectangle } from "@/platform/scrollview-types";
+import { Signal } from "@/state/Signal";
 import { type StateContext, set$ } from "@/state/state";
 import { checkThresholds } from "@/utils/checkThresholds";
 import { invalidateHorizontalRTLScrollType } from "@/utils/rtl";
@@ -81,7 +82,7 @@ export function handleLayout(
             scrollToIndex(ctx, { ...scrollTarget, forceScroll: true, index: scrollTarget.index });
         }
         if (didChange || otherAxisSize !== prevOtherAxisSize) {
-            set$(ctx, "scrollSize", { height: layout.height, width: layout.width });
+            set$(ctx, Signal.scrollSize, { height: layout.height, width: layout.width });
         }
 
         if (maintainScrollAtEnd?.onLayout) {

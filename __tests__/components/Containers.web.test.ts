@@ -1,5 +1,6 @@
 import * as React from "react";
 
+import { Signal } from "@/state/Signal";
 import { describe, expect, it } from "bun:test";
 import "../setup";
 
@@ -20,7 +21,7 @@ function StateSetup({
     const ctx = useStateContext();
     ctx.columnWrapperStyle = columnWrapperStyle;
     ctx.values.set("numContainersPooled", 0);
-    ctx.values.set("numColumns", 2);
+    ctx.values.set(Signal.numColumns, 2);
     ctx.values.set("otherAxisSize", 100);
     ctx.values.set("readyToRender", readyToRender);
     ctx.values.set("totalSize", 500);

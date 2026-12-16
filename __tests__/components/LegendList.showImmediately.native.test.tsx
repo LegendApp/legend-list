@@ -1,4 +1,6 @@
 import { WorkKey } from "@/core/ScheduledWork";
+import { Signal } from "@/state/Signal";
+import * as slotSignal from "@/state/slotSignals";
 import { expect, it, spyOn } from "bun:test";
 import "../setup";
 
@@ -427,9 +429,9 @@ it("keeps recycled rows and their subscribers aligned through a prepend and a ro
 
         // Model the native offset shift as the ScrollAdjust spacer moves.
         let nativeOffset = list.offset();
-        let previousAdjust = peek$(ctx, "scrollAdjust") ?? 0;
+        let previousAdjust = peek$(ctx, Signal.scrollAdjust) ?? 0;
         unsubscribe.push(
-            listen$(ctx, "scrollAdjust", (adjust) => {
+            listen$(ctx, Signal.scrollAdjust, (adjust) => {
                 nativeOffset += adjust - previousAdjust;
                 previousAdjust = adjust;
             }),
@@ -437,8 +439,8 @@ it("keeps recycled rows and their subscribers aligned through a prepend and a ro
         const snapshots: [string | undefined, number | undefined, unknown, number | undefined][] = [];
         for (let slot = 0; slot < peek$(ctx, "numContainersPooled"); slot++) {
             const key = `containerItemKey${slot}` as const;
-            const index = `containerItemIndex${slot}` as const;
-            const item = `containerItemData${slot}` as const;
+            const index = slotSignal.index(slot) as const;
+            const item = slotSignal.data(slot) as const;
             const position = `containerPosition${slot}` as const;
             const observe = () =>
                 snapshots.push([peek$(ctx, key), peek$(ctx, index), peek$(ctx, item), peek$(ctx, position)]);
@@ -516,11 +518,11 @@ it("keeps a surviving row anchored when a reversed fling loses its first fully v
         list.rerender({ data: ["older-a", "older-b", ...data.filter((item) => item !== "12")] });
         expect(list.rows()).toContainEqual(["13", 700]);
         // Moving the native adjustment spacer shifts the surface from 575px to 625px.
-        expect(peek$(ctx, "scrollAdjust")).toBe(50);
+        expect(peek$(ctx, Signal.scrollAdjust)).toBe(50);
         list.emitScroll(625);
 
         list.measureRows((key) => (key === "10" ? 85 : undefined));
-        expect(peek$(ctx, "scrollAdjust")).toBe(85);
+        expect(peek$(ctx, Signal.scrollAdjust)).toBe(85);
         list.emitScroll(660);
         for (let frame = 0; frame < 12; frame++) list.tick();
 
@@ -554,7 +556,7 @@ it("lands an absolute scroll when a preceding data shrink is still waiting for t
         expect(list.nativeContentStyle()?.height).toBe(1250);
         // The trim displaced the anchor by 250px. The list applies 150px and waits for the clamp.
         const ctx = list.context();
-        expect(peek$(ctx, "scrollAdjust")).toBe(-150);
+        expect(peek$(ctx, Signal.scrollAdjust)).toBe(-150);
         expect(list.scrollWrites).toEqual([]);
 
         visible.length = 0;
@@ -569,7 +571,7 @@ it("lands an absolute scroll when a preceding data shrink is still waiting for t
         list.emitScroll(500);
         list.tick();
 
-        expect(peek$(ctx, "scrollAdjust")).toBe(-150);
+        expect(peek$(ctx, Signal.scrollAdjust)).toBe(-150);
         expect(handle.getState().scroll).toBe(500);
         expect(list.rows().filter(([, top]) => top! >= 500 && top! < 650)).toEqual([
             ["15", 500],

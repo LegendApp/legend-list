@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 import "../setup";
 
@@ -184,7 +185,7 @@ describe("mvcp helpers", () => {
             setLayoutValue(ctx.state, "positions", 1, getLayoutValue(ctx.state, "positions", 1)! + 50);
             adjust?.();
             expect(ctx.state.scroll).toBe(120);
-            expect(ctx.values.get("scrollAdjust")).toBe(0);
+            expect(ctx.values.get(Signal.scrollAdjust)).toBe(0);
             expect(ctx.state.pendingNativeMVCPAdjust).toBeUndefined();
         }
     });

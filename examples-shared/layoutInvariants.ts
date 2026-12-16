@@ -31,7 +31,7 @@ const DEFAULT_TOLERANCE = 1;
 
 function startOffset(ctx: ListCtx) {
     const { state, values } = ctx;
-    const padding = state.props.horizontal ? state.props.stylePaddingLeft || 0 : values.get("stylePaddingTop") || 0;
+    const padding = state.props.horizontal ? state.props.stylePaddingLeft || 0 : values.get(Signal.stylePaddingTop) || 0;
     return padding + (values.get(Signal.alignItemsAtEndPadding) || 0) + (values.get("headerSize") || 0);
 }
 
@@ -135,7 +135,7 @@ export function checkLayoutInvariants(ctx: ListCtx, options: CheckLayoutOptions 
     const tolerance = options.tolerance ?? DEFAULT_TOLERANCE;
     const violations: LayoutViolation[] = [];
     const store = state.layout;
-    const numColumns = values.get("numColumns") ?? 1;
+    const numColumns = values.get(Signal.numColumns) ?? 1;
     const rendered = getRenderedContainers(ctx);
 
     if (numColumns === 1 && !options.blankOnly) {

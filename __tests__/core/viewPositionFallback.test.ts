@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { describe, expect, it, spyOn } from "bun:test";
 import "../setup";
 
@@ -91,7 +92,7 @@ describe("viewPositionFallback", () => {
         const ctx = context(610);
         ctx.scrollAxisGap = 20;
         ctx.values.set("headerSize", 40);
-        ctx.values.set("stylePaddingTop", 10);
+        ctx.values.set(Signal.stylePaddingTop, 10);
         expect(
             calculateOffsetWithOffsetPosition(ctx, 1000, {
                 index: 1,

@@ -183,7 +183,7 @@ describe("imperative scroll results", () => {
             trackScroll(createImperativeHandle(h.ctx).scrollIndexIntoView({ index: 2 }));
             await flushMicrotasks();
             expect(h.ctx.values.get(Signal.scrollAdjustPending)).toBe(0);
-            expect(h.ctx.values.get("scrollAdjust")).toBe(100);
+            expect(h.ctx.values.get(Signal.scrollAdjust)).toBe(100);
         });
 
         for (const [replacement, landing] of [
@@ -227,7 +227,7 @@ describe("imperative scroll results", () => {
                 await flushMicrotasks();
                 expect(next.resolved).toBe(true);
                 expect(h.ctx.values.get(Signal.scrollAdjustPending)).toBe(0);
-                expect(h.ctx.values.get("scrollAdjust")).toBe(adjust);
+                expect(h.ctx.values.get(Signal.scrollAdjust)).toBe(adjust);
             });
         }
     });

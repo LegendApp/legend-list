@@ -10,6 +10,8 @@ import { RowLayoutStore } from "@/core/RowLayoutStore";
 import { scrollToEnd as followEnd } from "@/core/scrollToEnd";
 import { updateItemSizes } from "@/core/updateItemSizes";
 import { Platform } from "@/platform/Platform";
+import { Signal } from "@/state/Signal";
+import * as slotSignal from "@/state/slotSignals";
 import { peek$, type StateContext, set$ } from "@/state/state";
 import { normalizeMaintainScrollAtEnd } from "@/utils/normalizeMaintainScrollAtEnd";
 import { normalizeMaintainVisibleContentPosition } from "@/utils/normalizeMaintainVisibleContentPosition";
@@ -49,10 +51,10 @@ function createDataChangeContext(
     const ctx = createMockContext(
         {
             headerSize: 0,
-            numColumns,
+            [Signal.numColumns]: numColumns,
             numContainers: Math.max(1, Math.min(10, data.length)),
             readyToRender: true,
-            stylePaddingTop: 0,
+            [Signal.stylePaddingTop]: 0,
             totalSize: 0,
         },
         {
@@ -536,7 +538,7 @@ describe("dataChanged prefix reconciliation", () => {
                 const key = previousData[index].id;
                 ctx.state.containerItemKeys.set(key, index);
                 set$(ctx, `containerItemKey${index}`, key);
-                set$(ctx, `containerItemData${index}`, previousData[index]);
+                set$(ctx, slotSignal.data(index), previousData[index]);
             }
 
             calculateItemsInView(ctx, { dataChanged: true });

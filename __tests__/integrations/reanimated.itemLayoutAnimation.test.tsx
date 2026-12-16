@@ -1,3 +1,4 @@
+import * as slotSignal from "@/state/slotSignals";
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 import "../setup";
 
@@ -115,7 +116,7 @@ const PositionComponentHarness = React.memo(function RenderPositionComponent({
 
     React.useLayoutEffect(() => {
         set$(ctx, `containerItemKey${containerId}` as any, itemKey as any);
-        set$(ctx, `containerItemIndex${containerId}` as any, 0 as any);
+        set$(ctx, slotSignal.index(containerId) as any, 0 as any);
         set$(ctx, `containerPosition${containerId}` as any, position as any);
         if (layoutReady !== undefined) {
             set$(ctx, `containerLayoutReady${containerId}` as any, layoutReady as any);

@@ -1,3 +1,5 @@
+import { Signal } from "./Signal";
+
 // Only the slot number is shared across lists. Bound the cache even when
 // a list deliberately keeps thousands of rows mounted.
 /* @__NO_SIDE_EFFECTS__ */
@@ -11,10 +13,10 @@ function slotSignalName<T extends string>(prefix: T) {
 }
 
 export const key = slotSignalName("containerItemKey");
-export const data = slotSignalName("containerItemData");
-export const index = slotSignalName("containerItemIndex");
+export const data = slotSignalName(Signal.slotData);
+export const index = slotSignalName(Signal.slotIndex);
 export const position = slotSignalName("containerPosition");
-export const column = slotSignalName("containerColumn");
-export const span = slotSignalName("containerSpan");
+export const column = slotSignalName(Signal.slotColumn);
+export const span = slotSignalName(Signal.slotSpan);
 export const layoutReady = slotSignalName("containerLayoutReady");
-export const dataVersion = slotSignalName("containerDataVersion");
+export const dataVersion = slotSignalName(Signal.slotDataVersion);

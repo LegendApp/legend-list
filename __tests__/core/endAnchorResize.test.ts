@@ -226,7 +226,7 @@ describe.each(["web", "ios", "android"] as const)("end anchoring across a late v
         state.props.maintainScrollAtEnd = undefined;
         state.props.maintainVisibleContentPosition = { data: false, size: false };
         state.props.drawDistance = 0;
-        values.set("numColumns", 1);
+        values.set(Signal.numColumns, 1);
         values.set("numContainers", 8);
         values.set("numContainersPooled", 8);
         state.triggerCalculateItemsInView = () => calculateItemsInView(ctx);

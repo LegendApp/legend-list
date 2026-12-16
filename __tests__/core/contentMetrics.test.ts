@@ -115,7 +115,7 @@ describe("updateContentMetrics", () => {
             {
                 footerSize: 20,
                 headerSize: 10,
-                stylePaddingTop: 100,
+                [Signal.stylePaddingTop]: 100,
                 totalSize: 100,
             },
             {
@@ -271,7 +271,7 @@ describe("updateContentMetrics", () => {
     it("deducts headers, footers, both insets and padding before end-aligning short iOS content", () => {
         Platform.OS = "ios";
         const ctx = createMockContext(
-            { footerSize: 20, headerSize: 64, stylePaddingTop: 12 },
+            { footerSize: 20, headerSize: 64, [Signal.stylePaddingTop]: 12 },
             {
                 props: {
                     alignItemsAtEndPaddingEnabled: true,

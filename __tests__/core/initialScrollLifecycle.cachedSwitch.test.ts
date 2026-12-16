@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { describe, expect, it } from "bun:test";
 import { getLayoutValue, rebuildTestLayout } from "../helpers/layoutStore";
 import "../setup";
@@ -42,11 +43,11 @@ describe("cached tall-row initial placement", () => {
                 const ctx = createMockContext(
                     {
                         headerSize: 0,
-                        numColumns: 1,
+                        [Signal.numColumns]: 1,
                         numContainers: 32,
                         numContainersPooled: 32,
                         readyToRender: true,
-                        stylePaddingTop: 0,
+                        [Signal.stylePaddingTop]: 0,
                     },
                     {
                         didContainersLayout: true,

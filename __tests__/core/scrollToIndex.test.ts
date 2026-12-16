@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import "../setup"; // Import global test setup
 
@@ -37,7 +38,7 @@ describe("scrollToIndex", () => {
         mockCtx = createMockContext(
             {
                 headerSize: 0,
-                stylePaddingTop: 0,
+                [Signal.stylePaddingTop]: 0,
             },
             {
                 props: {
@@ -135,7 +136,7 @@ describe("scrollToIndex", () => {
         });
 
         it("should include padding and header in offset calculation", () => {
-            mockCtx.values.set("stylePaddingTop", 20);
+            mockCtx.values.set(Signal.stylePaddingTop, 20);
             mockCtx.values.set("headerSize", 30);
 
             scrollToIndex(mockCtx, { index: 3 });
@@ -155,7 +156,7 @@ describe("scrollToIndex", () => {
 
         const createMixedFixedSizeContext = (fixedSizeIndexes: number[]) =>
             createMockContext(
-                { headerSize: 108, stylePaddingTop: 48 },
+                { headerSize: 108, [Signal.stylePaddingTop]: 48 },
                 {
                     props: {
                         data: Array.from({ length: 500 }, (_, index) => ({
@@ -437,7 +438,7 @@ describe("scrollToIndex", () => {
                 const getItem = mock((rowIndex: number) => ({ rowIndex }));
                 const stickyIndices = sticky ? [stickyIndex] : [];
                 const ctx = createMockContext(
-                    { numColumns: 1, numContainers: 24, readyToRender: true },
+                    { [Signal.numColumns]: 1, numContainers: 24, readyToRender: true },
                     {
                         didContainersLayout: true,
                         didFinishInitialScroll: true,
@@ -794,7 +795,7 @@ describe("scrollToIndex", () => {
 
         it("should handle complex offset scenarios", () => {
             // Complex scenario with padding, header, viewOffset, and viewPosition
-            mockCtx.values.set("stylePaddingTop", 25);
+            mockCtx.values.set(Signal.stylePaddingTop, 25);
             mockCtx.values.set("headerSize", 75);
 
             scrollToIndex(mockCtx, {

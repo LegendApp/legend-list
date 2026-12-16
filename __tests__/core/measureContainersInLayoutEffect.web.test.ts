@@ -1,4 +1,5 @@
 import { WorkKey } from "@/core/ScheduledWork";
+import { Signal } from "@/state/Signal";
 import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 import "../setup";
 
@@ -35,10 +36,10 @@ describe("measureContainersInLayoutEffect web", () => {
             {
                 footerSize: 0,
                 headerSize: 0,
-                numColumns: 1,
+                [Signal.numColumns]: 1,
                 numContainers: 3,
                 numContainersPooled: 3,
-                stylePaddingTop: 0,
+                [Signal.stylePaddingTop]: 0,
             },
             {
                 dataChangeEpoch: 1,

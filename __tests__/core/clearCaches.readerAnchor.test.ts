@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { afterEach, describe, expect, it } from "bun:test";
 import { getLayoutOffsets, getLayoutValue, setLayoutValue } from "../helpers/layoutStore";
 import "../setup";
@@ -41,7 +42,13 @@ describe("size-cache invalidation reader anchoring", () => {
         };
         const data = Array.from({ length: 30 }, (_, index) => index);
         const ctx = createMockContext(
-            { headerSize: 0, numColumns: 1, numContainers: 16, readyToRender: true, stylePaddingTop: 0 },
+            {
+                headerSize: 0,
+                [Signal.numColumns]: 1,
+                numContainers: 16,
+                readyToRender: true,
+                [Signal.stylePaddingTop]: 0,
+            },
             {
                 didContainersLayout: true,
                 didDataChange: true,
@@ -94,7 +101,7 @@ describe("size-cache invalidation reader anchoring", () => {
     it("refreshes authoritative fixed sizes ahead of retained estimates", () => {
         let fixedSize = 80;
         const ctx = createMockContext(
-            { numColumns: 1, numContainers: 2, numContainersPooled: 2, readyToRender: true },
+            { [Signal.numColumns]: 1, numContainers: 2, numContainersPooled: 2, readyToRender: true },
             {
                 didFinishInitialScroll: true,
                 idCache: ["item_0", "item_1"],
@@ -131,7 +138,7 @@ describe("size-cache invalidation reader anchoring", () => {
                 Platform.OS = platform;
                 const data = Array.from({ length: 10 }, (_, index) => ({ id: `row-${index}` }));
                 const ctx = createMockContext(
-                    { isWithinMaintainScrollAtEndThreshold: true, numColumns: 1, readyToRender: true },
+                    { isWithinMaintainScrollAtEndThreshold: true, [Signal.numColumns]: 1, readyToRender: true },
                     {
                         didContainersLayout: true,
                         didFinishInitialScroll: true,
@@ -190,7 +197,13 @@ describe("size-cache invalidation reader anchoring", () => {
                 return top;
             });
             const ctx = createMockContext(
-                { headerSize: 0, numColumns: 1, numContainers: 16, readyToRender: true, stylePaddingTop: 0 },
+                {
+                    headerSize: 0,
+                    [Signal.numColumns]: 1,
+                    numContainers: 16,
+                    readyToRender: true,
+                    [Signal.stylePaddingTop]: 0,
+                },
                 {
                     didContainersLayout: true,
                     didFinishInitialScroll: true,

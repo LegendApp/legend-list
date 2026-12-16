@@ -2,6 +2,7 @@ import * as React from "react";
 import { Text } from "react-native";
 
 import { Signal } from "@/state/Signal";
+import * as slotSignal from "@/state/slotSignals";
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 import { measureContainersInLayoutEffect } from "../../src/core/measureContainersInLayoutEffect.native";
 import { getContainerLayoutEffectScope } from "../../src/core/scheduleContainerLayout";
@@ -102,9 +103,9 @@ describe("Container assigned index", () => {
                         ),
                     },
                 });
-                set$(ctx, "numColumns", 1);
+                set$(ctx, Signal.numColumns, 1);
                 set$(ctx, "containerItemKey0", "b");
-                set$(ctx, "containerItemData0", b);
+                set$(ctx, slotSignal.data(0), b);
                 syncMountedContainer(ctx, 0, 1, { updateLayout: false });
                 initialized.current = true;
             }
@@ -163,12 +164,12 @@ describe("Container clearCaches measurement", () => {
                         keyExtractor: (item: TestItem) => item.id,
                     },
                 });
-                set$(ctx, "containerColumn7", 1);
-                set$(ctx, "containerSpan7", 1);
-                set$(ctx, "containerItemData7", data[0]);
+                set$(ctx, slotSignal.column(7), 1);
+                set$(ctx, slotSignal.span(7), 1);
+                set$(ctx, slotSignal.data(7), data[0]);
                 set$(ctx, "containerItemKey7", "a");
                 set$(ctx, "containerPosition7", 0);
-                set$(ctx, "numColumns", 1);
+                set$(ctx, Signal.numColumns, 1);
                 didInitialize.current = true;
             }
 
@@ -231,12 +232,12 @@ describe("Container clearCaches measurement", () => {
                         sizesAtRecalculate.push(ctx.state.sizesKnown.get("a"));
                     },
                 });
-                set$(ctx, "containerColumn0", 1);
-                set$(ctx, "containerSpan0", 1);
-                set$(ctx, "containerItemData0", data[0]);
+                set$(ctx, slotSignal.column(0), 1);
+                set$(ctx, slotSignal.span(0), 1);
+                set$(ctx, slotSignal.data(0), data[0]);
                 set$(ctx, "containerItemKey0", "a");
                 set$(ctx, "containerPosition0", 0);
-                set$(ctx, "numColumns", 1);
+                set$(ctx, Signal.numColumns, 1);
                 set$(ctx, "numContainers", 1);
                 set$(ctx, "totalSize", 80);
                 didInitialize.current = true;
@@ -316,12 +317,12 @@ describe("Container clearCaches measurement", () => {
                     startBuffered: 0,
                     totalSize: 80,
                 });
-                set$(ctx, "containerColumn0", 1);
-                set$(ctx, "containerSpan0", 1);
-                set$(ctx, "containerItemData0", data[0]);
+                set$(ctx, slotSignal.column(0), 1);
+                set$(ctx, slotSignal.span(0), 1);
+                set$(ctx, slotSignal.data(0), data[0]);
                 set$(ctx, "containerItemKey0", "a");
                 set$(ctx, "containerPosition0", 0);
-                set$(ctx, "numColumns", 1);
+                set$(ctx, Signal.numColumns, 1);
                 set$(ctx, "totalSize", 80);
                 didInitialize.current = true;
             }
@@ -408,17 +409,17 @@ describe("Container clearCaches measurement", () => {
                     totalSize: 200,
                     userScrollAnchorReset: { keys: new Set(["b"]) },
                 });
-                set$(ctx, "containerColumn0", 1);
-                set$(ctx, "containerColumn1", 1);
-                set$(ctx, "containerSpan0", 1);
-                set$(ctx, "containerSpan1", 1);
-                set$(ctx, "containerItemData0", data[0]);
-                set$(ctx, "containerItemData1", data[1]);
+                set$(ctx, slotSignal.column(0), 1);
+                set$(ctx, slotSignal.column(1), 1);
+                set$(ctx, slotSignal.span(0), 1);
+                set$(ctx, slotSignal.span(1), 1);
+                set$(ctx, slotSignal.data(0), data[0]);
+                set$(ctx, slotSignal.data(1), data[1]);
                 set$(ctx, "containerItemKey0", "a");
                 set$(ctx, "containerItemKey1", "b");
                 set$(ctx, "containerPosition0", 0);
                 set$(ctx, "containerPosition1", 100);
-                set$(ctx, "numColumns", 1);
+                set$(ctx, Signal.numColumns, 1);
                 set$(ctx, "numContainers", 2);
                 set$(ctx, "totalSize", 200);
                 ctx.state.containerItemKeys.set("a", 0);

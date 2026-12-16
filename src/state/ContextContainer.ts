@@ -18,6 +18,7 @@ import {
     viewabilityKey,
 } from "@/core/viewability";
 import { useLatestRef } from "@/hooks/useLatestRef";
+import { Signal } from "@/state/Signal";
 import * as slotSignal from "@/state/slotSignals";
 import {
     listen$,
@@ -194,7 +195,7 @@ export function useIsLastItem(): boolean {
 }
 
 export function useListScrollSize(): { width: number; height: number } {
-    const scrollSize = useSelector$("scrollSize");
+    const scrollSize = useSelector$(Signal.scrollSize);
     return scrollSize;
 }
 

@@ -49,7 +49,7 @@ const ContainersLayer = /* @__PURE__ */ typedMemo(function ContainersLayer({
     const size = !props.anchoredEndSpace ? minSize : animatedSize;
     const [readyToRender, numColumns, otherAxisSize = 0, footerSize = 0, , gridTop] = useArr$([
         "readyToRender",
-        "numColumns",
+        Signal.numColumns,
         "otherAxisSize",
         "footerSize",
         Signal.stickySettle,

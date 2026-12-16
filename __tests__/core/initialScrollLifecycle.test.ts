@@ -1,4 +1,5 @@
 import { WorkKey } from "@/core/ScheduledWork";
+import { Signal } from "@/state/Signal";
 import { afterEach, beforeEach, describe, expect, it, type Mock, mock, spyOn } from "bun:test";
 import { getLayoutOffsets, getLayoutValue, rebuildTestLayout } from "../helpers/layoutStore";
 import "../setup";
@@ -97,7 +98,7 @@ describe("initialScrollLifecycle", () => {
                 const dataA = Array.from({ length: 151 }, (_, index) => ({ id: `a-${index}` }));
                 const dataB = Array.from({ length: 19 }, (_, index) => ({ id: `b-${index}` }));
                 const ctx = createMockContext(
-                    { footerSize: 0, numColumns: 1, stylePaddingTop: 0 },
+                    { footerSize: 0, [Signal.numColumns]: 1, [Signal.stylePaddingTop]: 0 },
                     {
                         hasHadNonEmptyData: true,
                         initialScroll: {

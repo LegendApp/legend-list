@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import "../setup";
 
@@ -64,7 +65,7 @@ describe("native geometry velocity", () => {
             ctx.state.isFirst = false;
             ctx.state.scrollBufferDirection = direction;
             ctx.values.set("numContainers", 12);
-            ctx.values.set("numColumns", 1);
+            ctx.values.set(Signal.numColumns, 1);
             ctx.values.set("readyToRender", true);
             ctx.values.set("totalSize", data.length * 100);
             ctx.state.triggerCalculateItemsInView = (params) => calculateItemsInView(ctx, params);

@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { describe, expect, it } from "bun:test";
 import "../setup";
 
@@ -11,7 +12,7 @@ describe("empty page edge re-arm", () => {
         it(`${edge}: retries an empty page once on a new gesture without a size change`, () => {
             const calls: number[] = [];
             const ctx = createMockContext(
-                { footerSize: 0, headerSize: 0, stylePaddingTop: 0, totalSize: 128 },
+                { footerSize: 0, headerSize: 0, [Signal.stylePaddingTop]: 0, totalSize: 128 },
                 {
                     props: {
                         data: [{ id: "0" }, { id: "1" }],
@@ -41,7 +42,7 @@ describe("empty page edge re-arm", () => {
             it(`${edge}: re-pages twice after empty pages (new gesture: ${gesture})`, () => {
                 const calls: number[] = [];
                 const ctx = createMockContext(
-                    { footerSize: 0, headerSize: 0, stylePaddingTop: 0, totalSize: 128 },
+                    { footerSize: 0, headerSize: 0, [Signal.stylePaddingTop]: 0, totalSize: 128 },
                     {
                         props: {
                             data: [{ id: "0" }, { id: "1" }],

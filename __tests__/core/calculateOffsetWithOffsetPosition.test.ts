@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { beforeEach, describe, expect, it } from "bun:test";
 import "../setup"; // Import global test setup
 
@@ -75,7 +76,7 @@ describe("calculateOffsetWithOffsetPosition", () => {
         });
 
         it("should add stylePaddingTop and headerSize for index-based offsets", () => {
-            mockCtx.values.set("stylePaddingTop", 12);
+            mockCtx.values.set(Signal.stylePaddingTop, 12);
             mockCtx.values.set("headerSize", 40);
             const result = callCalculateOffset(150, { index: 1 });
             expect(result).toBe(202);

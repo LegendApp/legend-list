@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { expect, it, spyOn } from "bun:test";
 import "../setup";
 
@@ -343,9 +344,9 @@ it.each(["public", "native", "native inset", "prepend"])("uses learned sizes for
         expect(firstUnresolved.offset).toBeGreaterThan(700);
         expect(firstUnresolved.size).toBe(scalar);
 
-        const beforeAdjust = peek$(ctx, "scrollAdjust") ?? 0;
+        const beforeAdjust = peek$(ctx, Signal.scrollAdjust) ?? 0;
         act(() => source.splice(0, 0, [{ item: { fixed: 90, type: "short" }, key: "loader" }]));
-        const adjustment = (peek$(ctx, "scrollAdjust") ?? 0) - beforeAdjust;
+        const adjustment = (peek$(ctx, Signal.scrollAdjust) ?? 0) - beforeAdjust;
         expect(adjustment).toBe(90);
         act(() => observe(adjustment));
         await advance();

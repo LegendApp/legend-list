@@ -1,4 +1,5 @@
 import { WorkKey } from "@/core/ScheduledWork";
+import { Signal } from "@/state/Signal";
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { finishScrollTo } from "../../src/core/finishScrollTo";
 import "../setup";
@@ -256,7 +257,7 @@ describe("initial target geometry", () => {
         ctx.state.initialScroll = { ...ctx.state.initialScroll, kind: "offset" };
         ctx.values.set("headerSize", 60);
         ctx.values.set("footerSize", 40);
-        ctx.values.set("stylePaddingTop", 20);
+        ctx.values.set(Signal.stylePaddingTop, 20);
         ctx.state.props.stylePaddingBottom = 30;
         expect(resolveInitialScrollOffset(ctx, { contentOffset: 1200 } as any)).toBe(1200);
     });
@@ -310,7 +311,7 @@ describe("explicit end target geometry", () => {
         ctx.state.props.horizontal = horizontal;
         ctx.values.set("headerSize", 60);
         ctx.values.set("footerSize", 40);
-        ctx.values.set("stylePaddingTop", 20);
+        ctx.values.set(Signal.stylePaddingTop, 20);
         ctx.state.props.stylePaddingLeft = 20;
         ctx.state.props.stylePaddingRight = 30;
         ctx.state.props.stylePaddingBottom = 30;

@@ -72,6 +72,7 @@ import { subscribeScreenReader } from "@/platform/screenReader";
 import type { LooseScrollView, LooseScrollViewProps, LooseView, ViewStyle } from "@/platform/scrollview-types";
 import { useStickyScrollHandler } from "@/platform/useStickyScrollHandler";
 import { getContentSize } from "@/state/getContentSize";
+import { Signal } from "@/state/Signal";
 import { ContainerStyleContext, listen$, peek$, StateProvider, set$, useStateContext } from "@/state/state";
 import type { DataSourceMutationBatch, LegendListDataSource, LegendListMetrics, LegendListRef } from "@/types.base";
 import type {
@@ -485,7 +486,7 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
         internalState.triggerCalculateItemsInView = (params) => calculateItemsInView(ctx, params);
         internalState.reprocessCurrentScroll = () => updateScroll(ctx, internalState.scroll, true);
 
-        set$(ctx, "maintainVisibleContentPosition", maintainVisibleContentPositionConfig);
+        set$(ctx, Signal.maintainVisibleContentPosition, maintainVisibleContentPositionConfig);
         if (estimatedHeaderSize !== undefined) {
             set$(ctx, "headerSize", estimatedHeaderSize);
         }
@@ -631,7 +632,7 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
         state.freshDataTransitionEpoch = freshDataTransitionEpoch;
         state.committedDataLength = dataLength;
         previousInputs = previous;
-        const extraChanged = !Object.is(peek$(ctx, "extraData"), extraData);
+        const extraChanged = !Object.is(peek$(ctx, Signal.extraData), extraData);
         const fixed = !!nextProps.getFixedItemSize;
         refreshFixedSizes =
             !isFirstLocal && !preparesFreshArray && (fixed !== !!previous.getFixedItemSize || (fixed && extraChanged));
@@ -645,7 +646,7 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
         ctx.scrollAxisGap = nextScrollAxisGap;
         ctx.columnWrapperStyle = columnStyle;
         sizeCacheOwnerRef.current = sizeCacheOwner;
-        set$(ctx, "extraData", extraData);
+        set$(ctx, Signal.extraData, extraData);
 
         if (!isFirstLocal && !dataChanged && !state.didColumnsChange && !refreshGeometry && !refreshFixedSizes) {
             if (previous.hasReliableKeyExtractor !== nextProps.hasReliableKeyExtractor) {

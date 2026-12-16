@@ -9,6 +9,7 @@ import { maybeUpdateAnchoredEndSpace } from "@/core/updateAnchoredEndSpace";
 import { updateContentInsetEndAdjustment } from "@/core/updateContentInsetEndAdjustment";
 import { updateContentMetricsState } from "@/core/updateContentMetricsState";
 import { Platform } from "@/platform/Platform";
+import { Signal } from "@/state/Signal";
 import { peek$, type StateContext, set$ } from "@/state/state";
 import type { InternalState } from "@/types.internal";
 import { checkThresholds } from "@/utils/checkThresholds";
@@ -26,8 +27,8 @@ export function publishViewport(ctx: StateContext, lastItemKeys: string[]) {
     const { state } = ctx;
     const { numColumns, stylePaddingTop = 0, maintainVisibleContentPosition } = state.props;
     set$(ctx, "lastItemKeys", lastItemKeys);
-    set$(ctx, "numColumns", numColumns);
-    const previous = peek$(ctx, "stylePaddingTop");
+    set$(ctx, Signal.numColumns, numColumns);
+    const previous = peek$(ctx, Signal.stylePaddingTop);
     setPaddingTop(ctx, { stylePaddingTop });
     updateContentMetricsState(ctx);
     if (

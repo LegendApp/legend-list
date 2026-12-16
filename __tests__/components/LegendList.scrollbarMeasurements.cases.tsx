@@ -1,3 +1,4 @@
+import * as slotSignal from "@/state/slotSignals";
 // Isolated process: mock only the native view boundary, not list orchestration,
 // scroll adjustment, measurement batching, layout, or recycled row assignment.
 import { expect, mock, test } from "bun:test";
@@ -76,7 +77,7 @@ for (const sourceMode of [false, true]) {
             for (let index = ctx.state.startNoBuffer; index <= ctx.state.endNoBuffer; index++) {
                 const container = ctx.state.containerItemKeys.get(items[index].id);
                 expect(container).toBeDefined();
-                expect(ctx.values.get(`containerItemIndex${container}`)).toBe(index);
+                expect(ctx.values.get(slotSignal.index(container))).toBe(index);
             }
         };
         try {

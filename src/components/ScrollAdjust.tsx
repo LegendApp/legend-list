@@ -57,7 +57,7 @@ export function ScrollAdjust() {
     }, []);
 
     const callback = React.useCallback(() => {
-        const scrollAdjust = peek$(ctx, "scrollAdjust");
+        const scrollAdjust = peek$(ctx, Signal.scrollAdjust);
         const scrollAdjustUserOffset = peek$(ctx, Signal.scrollAdjustUserOffset);
 
         const scrollOffset = (scrollAdjust || 0) + (scrollAdjustUserOffset || 0);
@@ -156,7 +156,7 @@ export function ScrollAdjust() {
         }
     }, [clearTemporaryScrollAdjust, ctx]);
 
-    useValueListener$("scrollAdjust", callback);
+    useValueListener$(Signal.scrollAdjust, callback);
     useValueListener$(Signal.scrollAdjustUserOffset, callback);
 
     React.useLayoutEffect(() => {

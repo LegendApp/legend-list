@@ -1,5 +1,6 @@
 import type * as React from "react";
 
+import { Signal } from "@/state/Signal";
 import { beforeEach, expect, it, mock } from "bun:test";
 import { calculateItemsInView } from "../../src/core/calculateItemsInView";
 import { applyDataSourceMutationBatches } from "../../src/core/DataSourceMutationCoordinator";
@@ -59,7 +60,13 @@ async function renderReordered(mode: "read" | "later" | "type" | "stable-type", 
             ctx = Object.assign(
                 context,
                 createMockContext(
-                    { headerSize: 0, numColumns: 1, numContainers: 3, stylePaddingTop: 0, totalSize: 150 },
+                    {
+                        headerSize: 0,
+                        [Signal.numColumns]: 1,
+                        numContainers: 3,
+                        [Signal.stylePaddingTop]: 0,
+                        totalSize: 150,
+                    },
                     {
                         didContainersLayout: true,
                         props: {
@@ -103,8 +110,8 @@ async function renderReordered(mode: "read" | "later" | "type" | "stable-type", 
     const mounted = [...renders].sort();
     renders.length = 0;
 
-    act(() => set$(ctx!, "numColumns", 2));
-    act(() => set$(ctx!, "numColumns", 1));
+    act(() => set$(ctx!, Signal.numColumns, 2));
+    act(() => set$(ctx!, Signal.numColumns, 1));
     const layoutRenders = [...renders].sort();
     renders.length = 0;
 

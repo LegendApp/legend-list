@@ -1,4 +1,5 @@
 import { Signal } from "@/state/Signal";
+import * as slotSignal from "@/state/slotSignals";
 import "../setup";
 
 import * as React from "react";
@@ -73,9 +74,9 @@ function StickyHarness({
 
     ctx.values.set(`containerPosition7`, position);
     ctx.values.set(`containerItemKey7`, itemKey);
-    ctx.values.set(`containerItemIndex7`, resolvedIndex);
+    ctx.values.set(slotSignal.index(7), resolvedIndex);
     ctx.values.set("headerSize", 0);
-    ctx.values.set("stylePaddingTop", 0);
+    ctx.values.set(Signal.stylePaddingTop, 0);
     ctx.values.set("totalSize", nextStickyPosition + currentSize);
 
     return (
@@ -245,7 +246,7 @@ describe("PositionView.native", () => {
             flattenStyle(toJSON().props.style).transform[0][horizontal ? "translateX" : "translateY"];
         act(() => {
             set$(ctx, "headerSize", 10);
-            set$(ctx, "stylePaddingTop", 5);
+            set$(ctx, Signal.stylePaddingTop, 5);
             set$(ctx, Signal.alignItemsAtEndPadding, 150);
         });
         expect(translation().inputRange).toEqual([195, 215]);

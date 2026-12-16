@@ -1,6 +1,7 @@
 import type React from "react";
 
 import { getDataItem } from "@/core/IndexedData";
+import { Signal } from "@/state/Signal";
 import { peek$, type StateContext } from "@/state/state";
 import { isNullOrUndefined } from "@/utils/helpers";
 
@@ -30,7 +31,7 @@ export function getRenderedItem(
     if (index === undefined || (dataSource && (!assigned || indexByKey.get(key) !== index))) return null;
 
     let renderedItem: React.ReactNode = null;
-    const extraData = peek$(ctx, "extraData");
+    const extraData = peek$(ctx, Signal.extraData);
     const item = assigned ? assigned.itemData : getDataItem(state, index);
     const shouldRender = !!dataSource || !isNullOrUndefined(item);
     if (renderItem && shouldRender) {

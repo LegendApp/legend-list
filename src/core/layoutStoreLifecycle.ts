@@ -13,6 +13,7 @@ import { RowLayoutStore } from "@/core/RowLayoutStore";
 import { WorkKey } from "@/core/ScheduledWork";
 import { getEndCorrection, getScrollCorrectionMode } from "@/core/scrollCorrection";
 import { setTotalSize } from "@/core/setTotalSize";
+import { Signal } from "@/state/Signal";
 import { notifyPosition$, peek$, type StateContext } from "@/state/state";
 import type { InternalState } from "@/types.internal";
 import { getId } from "@/utils/getId";
@@ -326,7 +327,7 @@ export function syncActiveRowLayoutStoreSpans(ctx: StateContext) {
 
     if (store instanceof RowLayoutStore && overrideItemLayout && numColumns > 1) {
         const data = state.indexedData;
-        const extraData = peek$(ctx, "extraData");
+        const extraData = peek$(ctx, Signal.extraData);
         const cacheInput = getRowSpanCacheInput(state, extraData);
         const dataLength = data.getLength();
         const cachedSpans = store.spans?.length === dataLength && sameSpanInputs(store.spanInputs, cacheInput);
@@ -389,7 +390,7 @@ export function syncLayoutStoreStructure(ctx: StateContext) {
                 const reuse =
                     store.length === dataLength &&
                     state.props.overrideItemLayout &&
-                    sameSpanInputs(store.spanInputs, getRowSpanCacheInput(state, peek$(ctx, "extraData")));
+                    sameSpanInputs(store.spanInputs, getRowSpanCacheInput(state, peek$(ctx, Signal.extraData)));
                 if (!reuse) store.spanInputs = undefined;
                 store.resize(dataLength, reuse ? store.spans : undefined, state.props.numColumns);
             }

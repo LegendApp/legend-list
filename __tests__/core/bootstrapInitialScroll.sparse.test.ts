@@ -59,7 +59,7 @@ describe("sparse bootstrap viewport", () => {
     it("keeps header, padding, and pending adjustment in viewport coordinates", () => {
         const ctx = createContext(new PrefixLayoutStore(20, 50), 8);
         ctx.values.set("headerSize", 90);
-        ctx.values.set("stylePaddingTop", 30);
+        ctx.values.set(Signal.stylePaddingTop, 30);
         ctx.values.set(Signal.scrollAdjustPending, 25);
         expect(visible(ctx)).toEqual([8, 9, 10]);
     });

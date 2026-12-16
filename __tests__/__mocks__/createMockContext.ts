@@ -31,7 +31,7 @@ export function createMockContext(
         isNearEnd: state.isNearEnd ?? false,
         isNearStart: state.isNearStart ?? false,
         isWithinMaintainScrollAtEndThreshold: state.isWithinMaintainScrollAtEndThreshold ?? false,
-        scrollAdjust: 0,
+        [Signal.scrollAdjust]: 0,
         [Signal.scrollAdjustPending]: 0,
         [Signal.scrollAdjustUserOffset]: 0,
         scrollingTo: undefined,

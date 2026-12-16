@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { beforeEach, describe, expect, it, spyOn } from "bun:test";
 import "../setup"; // Import global test setup
 
@@ -28,7 +29,7 @@ describe("onScroll", () => {
         mockCtx = createMockContext(
             {
                 contentSize: 1000,
-                numColumns: 1,
+                [Signal.numColumns]: 1,
             },
             {
                 firstFullyOnScreenIndex: undefined,

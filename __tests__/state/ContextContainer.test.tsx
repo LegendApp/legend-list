@@ -1,3 +1,5 @@
+import { Signal } from "@/state/Signal";
+import * as slotSignal from "@/state/slotSignals";
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 import "../setup";
 
@@ -64,8 +66,8 @@ function SignalBackedContainerProvider({ children, signals }: { children: ReactN
     );
 
     ctx.values.set(`containerItemKey${containerId}`, itemKey);
-    ctx.values.set(`containerItemIndex${containerId}`, index);
-    ctx.values.set(`containerItemData${containerId}`, value);
+    ctx.values.set(slotSignal.index(containerId), index);
+    ctx.values.set(slotSignal.data(containerId), value);
 
     return <ContextContainer.Provider value={providerValue}>{children}</ContextContainer.Provider>;
 }
@@ -140,7 +142,7 @@ describe("ContextContainer hooks", () => {
             const snapshots: unknown[][] = [];
             const Probe = () => {
                 ctx = useStateContext();
-                const values = useArr$(["containerItemKey0", "extraData", "containerItemIndex0"]);
+                const values = useArr$(["containerItemKey0", Signal.extraData, slotSignal.index(0)]);
                 snapshots.push(values);
                 if (snapshots.length > 5) throw new Error("Repeated renders for unchanged values");
                 return null;
@@ -151,7 +153,7 @@ describe("ContextContainer hooks", () => {
                 </StateProvider>,
             );
             await flushAsync();
-            act(() => set$(ctx, "extraData", Number.NaN));
+            act(() => set$(ctx, Signal.extraData, Number.NaN));
             await flushAsync();
             const first = snapshots.at(-1);
             screen.rerender(
@@ -160,7 +162,7 @@ describe("ContextContainer hooks", () => {
                 </StateProvider>,
             );
             expect(snapshots.at(-1)).toBe(first);
-            act(() => set$(ctx, "containerItemIndex0", 3));
+            act(() => set$(ctx, slotSignal.index(0), 3));
             await flushAsync();
 
             expect(first).toEqual([undefined, Number.NaN, undefined]);
@@ -819,8 +821,8 @@ describe("ContextContainer hooks", () => {
                 );
 
                 ctx.values.set(`containerItemKey${signals.containerId}`, signals.itemKey);
-                ctx.values.set(`containerItemIndex${signals.containerId}`, signals.index);
-                ctx.values.set(`containerItemData${signals.containerId}`, signals.value);
+                ctx.values.set(slotSignal.index(signals.containerId), signals.index);
+                ctx.values.set(slotSignal.data(signals.containerId), signals.value);
 
                 return (
                     <ContextContainer.Provider value={providerValue}>
@@ -843,8 +845,8 @@ describe("ContextContainer hooks", () => {
 
             await act(async () => {
                 set$(capturedCtx!, `containerItemKey${signals.containerId}`, "item-1");
-                set$(capturedCtx!, `containerItemIndex${signals.containerId}`, 1);
-                set$(capturedCtx!, `containerItemData${signals.containerId}`, { id: 1, text: "Item 1" });
+                set$(capturedCtx!, slotSignal.index(signals.containerId), 1);
+                set$(capturedCtx!, slotSignal.data(signals.containerId), { id: 1, text: "Item 1" });
             });
             await flushAsync();
 
@@ -1081,8 +1083,8 @@ describe("ContextContainer hooks", () => {
                 );
 
                 ctx.values.set(`containerItemKey${signals.containerId}`, signals.itemKey);
-                ctx.values.set(`containerItemIndex${signals.containerId}`, signals.index);
-                ctx.values.set(`containerItemData${signals.containerId}`, signals.value);
+                ctx.values.set(slotSignal.index(signals.containerId), signals.index);
+                ctx.values.set(slotSignal.data(signals.containerId), signals.value);
 
                 return (
                     <ContextContainer.Provider value={providerValue}>
@@ -1110,8 +1112,8 @@ describe("ContextContainer hooks", () => {
 
             act(() => {
                 set$(capturedCtx!, `containerItemKey${signals.containerId}`, "item-1");
-                set$(capturedCtx!, `containerItemIndex${signals.containerId}`, 1);
-                set$(capturedCtx!, `containerItemData${signals.containerId}`, { id: 1, text: "Item 1" });
+                set$(capturedCtx!, slotSignal.index(signals.containerId), 1);
+                set$(capturedCtx!, slotSignal.data(signals.containerId), { id: 1, text: "Item 1" });
             });
 
             expect(capturedState).toBe("computed-1-1");
@@ -1147,8 +1149,8 @@ describe("ContextContainer hooks", () => {
             expect(capturedState).toBe("updated");
 
             act(() => {
-                set$(capturedCtx!, `containerItemIndex${signals.containerId}`, 1);
-                set$(capturedCtx!, `containerItemData${signals.containerId}`, { id: 1, text: "Item 1" });
+                set$(capturedCtx!, slotSignal.index(signals.containerId), 1);
+                set$(capturedCtx!, slotSignal.data(signals.containerId), { id: 1, text: "Item 1" });
             });
 
             expect(capturedState).toBe("updated");
@@ -1231,8 +1233,8 @@ describe("ContextContainer hooks", () => {
 
             act(() => {
                 set$(capturedCtx!, "containerItemKey0", "item-1");
-                set$(capturedCtx!, "containerItemIndex0", 1);
-                set$(capturedCtx!, "containerItemData0", { id: 1, text: "Item 1" });
+                set$(capturedCtx!, slotSignal.index(0), 1);
+                set$(capturedCtx!, slotSignal.data(0), { id: 1, text: "Item 1" });
             });
 
             expect(renders).toBe(1);
@@ -1331,8 +1333,8 @@ describe("ContextContainer hooks", () => {
             expect(renders).toBe(1);
 
             act(() => {
-                set$(capturedCtx!, `containerItemIndex${signals.containerId}`, 1);
-                set$(capturedCtx!, `containerItemData${signals.containerId}`, { id: 1, text: "Item 1" });
+                set$(capturedCtx!, slotSignal.index(signals.containerId), 1);
+                set$(capturedCtx!, slotSignal.data(signals.containerId), { id: 1, text: "Item 1" });
             });
 
             expect(capturedIsLast).toBe(false);
@@ -1384,7 +1386,7 @@ describe("ContextContainer hooks", () => {
             const TestComponent = () => {
                 const ctx = useStateContext();
                 // Set scrollSize before hook runs
-                ctx.values.set("scrollSize", { height: 800, width: 400 });
+                ctx.values.set(Signal.scrollSize, { height: 800, width: 400 });
                 const size = useListScrollSize();
                 capturedSize = size;
                 return <Text>{String(size.width)}</Text>;
@@ -1410,7 +1412,7 @@ describe("ContextContainer hooks", () => {
             const TestComponent = () => {
                 const ctx = useStateContext();
                 // Set scrollSize before hook runs
-                ctx.values.set("scrollSize", { height: 600, width: 300 });
+                ctx.values.set(Signal.scrollSize, { height: 600, width: 300 });
                 const size = useListScrollSize();
                 capturedSize = size;
                 return <Text>{String(size.width)}</Text>;

@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { describe, expect, it, mock, spyOn } from "bun:test";
 import "../setup";
 
@@ -43,7 +44,7 @@ function captureTimeouts() {
 function createLayoutStoreContext(dataLength = 3) {
     return createMockContext(
         {
-            numColumns: 1,
+            [Signal.numColumns]: 1,
             readyToRender: true,
         },
         {
@@ -124,7 +125,7 @@ describe("layout store lifecycle", () => {
         ctx.state.props.numColumns = 4;
         ctx.state.props.dataVersion = "a";
         ctx.state.props.overrideItemLayout = overrideItemLayout;
-        ctx.values.set("extraData", "a");
+        ctx.values.set(Signal.extraData, "a");
 
         const store = syncLayoutStoreStructure(ctx);
 
@@ -142,7 +143,7 @@ describe("layout store lifecycle", () => {
             1, 1, 4, 1, 1,
         ]);
 
-        ctx.values.set("extraData", "b");
+        ctx.values.set(Signal.extraData, "b");
         expect(syncActiveRowLayoutStoreSpans(ctx)).toBe(true);
         expect(overrideItemLayout).toHaveBeenCalledTimes(10);
 
@@ -160,7 +161,7 @@ describe("layout store lifecycle", () => {
         const store = syncLayoutStoreStructure(ctx) as RowLayoutStore;
         syncActiveRowLayoutStoreSpans(ctx);
         expect(store.getOffset(1)).toBe(0);
-        ctx.values.set("extraData", true);
+        ctx.values.set(Signal.extraData, true);
         ctx.state.dataSourceSpanInvalidationIndex = 11;
         syncActiveRowLayoutStoreSpans(ctx);
         expect(store.getSpan(0)).toBe(4);

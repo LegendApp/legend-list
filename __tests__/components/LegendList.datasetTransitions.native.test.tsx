@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { expect, it, spyOn } from "bun:test";
 import "../setup";
 
@@ -236,7 +237,7 @@ for (const keyed of [true, false]) {
                 if (item === nextData[0]) {
                     effects.push({
                         committedData: ctx.state.props.data === nextData,
-                        extraData: peek$(ctx, "extraData"),
+                        extraData: peek$(ctx, Signal.extraData),
                         knownSize: ctx.state.sizesKnown.get("0"),
                         nextPosition: list.ref.current?.getState().positionAtIndex(1),
                     });

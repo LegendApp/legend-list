@@ -7,6 +7,7 @@ import { useContainerMeasurement } from "@/hooks/useContainerMeasurement";
 import { Platform } from "@/platform/Platform";
 import type { DimensionValue, StyleProp, ViewStyle } from "@/platform/scrollview-types";
 import { ContextContainer } from "@/state/ContextContainer";
+import { Signal } from "@/state/Signal";
 import * as slotSignal from "@/state/slotSignals";
 import { ContainerStyleContext, useArr$, useStateContext } from "@/state/state";
 import type { ColumnWrapperStyle, StickyHeaderConfig } from "@/types.base";
@@ -107,8 +108,8 @@ export const Container = /* @__PURE__ */ typedMemo(function Container<ItemT>({
         slotSignal.span(id),
         slotSignal.data(id),
         slotSignal.dataVersion(id),
-        "numColumns",
-        "extraData",
+        Signal.numColumns,
+        Signal.extraData,
         slotSignal.index(id),
     ]);
     // A new header must pin in the same commit that enables it.

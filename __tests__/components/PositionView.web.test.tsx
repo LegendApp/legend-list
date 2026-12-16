@@ -1,5 +1,6 @@
 import * as React from "react";
 
+import * as slotSignal from "@/state/slotSignals";
 import { describe, expect, it } from "bun:test";
 import "../setup";
 
@@ -24,7 +25,7 @@ function StateSetup({
     ctx.values.set("containerPosition0", 32);
     ctx.values.set("activeStickyIndex", activeStickyIndex);
     if (itemIndex !== undefined) {
-        ctx.values.set("containerItemIndex0", itemIndex);
+        ctx.values.set(slotSignal.index(0), itemIndex);
     }
     return children;
 }

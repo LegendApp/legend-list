@@ -1,3 +1,4 @@
+import * as slotSignal from "@/state/slotSignals";
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import "../setup"; // Import global test setup
 
@@ -226,7 +227,7 @@ describe("doInitialAllocateContainers", () => {
 
             const numContainers = mockCtx.values.get("numContainers");
             for (let i = 0; i < numContainers; i++) {
-                expect(mockCtx.values.get(`containerColumn${i}`)).toBe(-1);
+                expect(mockCtx.values.get(slotSignal.column(i))).toBe(-1);
             }
         });
 
@@ -489,7 +490,7 @@ describe("doInitialAllocateContainers", () => {
             // Verify all containers are properly initialized
             for (let i = 0; i < numContainers; i++) {
                 expect(mockCtx.values.get(`containerPosition${i}`)).toBe(-10000000);
-                expect(mockCtx.values.get(`containerColumn${i}`)).toBe(-1);
+                expect(mockCtx.values.get(slotSignal.column(i))).toBe(-1);
             }
         });
     });

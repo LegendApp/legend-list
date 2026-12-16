@@ -1,5 +1,6 @@
 import { WorkKey } from "@/core/ScheduledWork";
 import { Signal } from "@/state/Signal";
+import * as slotSignal from "@/state/slotSignals";
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import "../setup";
 import { createRef, useState } from "react";
@@ -207,8 +208,8 @@ describe("LegendList props behavior", () => {
                 for (const [key, container] of ctx.state.containerItemKeys) {
                     const index = expected.findIndex((item) => item.id === key);
                     expect(index).toBeGreaterThanOrEqual(0);
-                    expect(peek$(ctx, `containerItemIndex${container}`)).toBe(index);
-                    expect(peek$(ctx, `containerItemData${container}`)).toBe(expected[index]);
+                    expect(peek$(ctx, slotSignal.index(container))).toBe(index);
+                    expect(peek$(ctx, slotSignal.data(container))).toBe(expected[index]);
                 }
                 for (const item of expected) expect(ctx.state.containerItemKeys.has(item.id)).toBe(true);
             };
@@ -357,8 +358,8 @@ describe("LegendList props behavior", () => {
                         expect(store.getSpan(index)).toBe(item.span);
                         const container = ctx.state.containerItemKeys.get(item.id);
                         expect(container).toBeDefined();
-                        expect(peek$(ctx, `containerItemIndex${container}`)).toBe(index);
-                        expect(peek$(ctx, `containerItemData${container}`)).toBe(item);
+                        expect(peek$(ctx, slotSignal.index(container))).toBe(index);
+                        expect(peek$(ctx, slotSignal.data(container))).toBe(item);
                         column += item.span;
                         rowSize = Math.max(rowSize, item.size);
                     }
@@ -838,7 +839,7 @@ describe("LegendList props behavior", () => {
             await act(async () => source.update(1, next, "preserve"));
             expect(getItem.mock.calls.every(([index]) => index === 1)).toBe(true);
             expect(lastListProps === before).toBe(true);
-            expect(peek$(ctx, `containerItemData${row}`)).toBe(next);
+            expect(peek$(ctx, slotSignal.data(row))).toBe(next);
             expect(original[1].item).toEqual({ title: "1" });
             expect(current.viewableItems[1].item).toBe(next);
             expect(onVisible).toHaveBeenCalledWith(current.viewableItems[1]);
@@ -846,10 +847,10 @@ describe("LegendList props behavior", () => {
             expect(ctx.mapViewabilityAmountValues.get(row)?.item).toBe(next);
             expect(onViewableItemsChanged).not.toHaveBeenCalled();
 
-            const version = peek$(ctx, `containerDataVersion${row}`)!;
+            const version = peek$(ctx, slotSignal.dataVersion(row))!;
             next.title = "edited";
             await act(async () => source.update(1, next, "preserve"));
-            expect(peek$(ctx, `containerDataVersion${row}`)).toBe(version + 1);
+            expect(peek$(ctx, slotSignal.dataVersion(row))).toBe(version + 1);
             expect(onVisible).toHaveBeenCalledTimes(1);
             expect(onAmount).toHaveBeenCalledTimes(1);
             expect(lastListProps === before).toBe(true);
@@ -2041,7 +2042,7 @@ describe("LegendList props behavior", () => {
                 "[legend-list] numColumns must be a positive integer. Received 0; using 1 instead.",
             );
             expect(ctx.state.props.numColumns).toBe(1);
-            expect(ctx.values.get("numColumns")).toBe(1);
+            expect(ctx.values.get(Signal.numColumns)).toBe(1);
             expect(ctx.state.layout).toBeDefined();
 
             rendered.unmount();

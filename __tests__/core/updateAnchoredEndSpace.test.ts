@@ -71,7 +71,7 @@ describe("updateAnchoredEndSpace", () => {
             Platform.OS = platform;
             const onSizeChanged = mock();
             const ctx = createMockContext(
-                { numColumns: 1, otherAxisSize: 100, readyToRender: true },
+                { [Signal.numColumns]: 1, otherAxisSize: 100, readyToRender: true },
                 {
                     didContainersLayout: true,
                     didFinishInitialScroll: true,

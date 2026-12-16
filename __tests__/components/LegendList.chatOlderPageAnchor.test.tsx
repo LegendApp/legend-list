@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Animated, Text } from "react-native";
 
+import { Signal } from "@/state/Signal";
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { installListRegistry, type ListCtx } from "../../examples-shared/layoutInvariants";
 import { batchItemSizeUpdates } from "../../src/core/updateItemSizes";
@@ -171,7 +172,7 @@ async function runChat(scenario: Scenario) {
             if (!device.ctx) {
                 device.ctx = [...lists][0] as StateContext | undefined;
                 if (device.ctx) {
-                    unlisten = listen$(device.ctx, "scrollAdjust", (value) => {
+                    unlisten = listen$(device.ctx, Signal.scrollAdjust, (value) => {
                         const delta = (value || 0) - lastAdjust;
                         lastAdjust = value || 0;
                         if (delta) {

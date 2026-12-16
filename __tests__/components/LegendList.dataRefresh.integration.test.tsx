@@ -1,6 +1,8 @@
 import * as React from "react";
 import { Text } from "react-native";
 
+import { Signal } from "@/state/Signal";
+import * as slotSignal from "@/state/slotSignals";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import type { StateContext } from "../../src/state/state";
 import { useArr$ } from "../../src/state/state";
@@ -21,7 +23,7 @@ function IntegrationContainer({
     getRenderedItem: (key: string, containerId: number) => any;
     id: number;
 }) {
-    const [data, itemKey, extraData] = useArr$([`containerItemData${id}`, `containerItemKey${id}`, "extraData"]);
+    const [data, itemKey, extraData] = useArr$([slotSignal.data(id), `containerItemKey${id}`, Signal.extraData]);
     const renderedItemInfo = React.useMemo(
         () => (itemKey !== undefined ? getRenderedItem(itemKey, id) : null),
         [data, extraData, getRenderedItem, itemKey],

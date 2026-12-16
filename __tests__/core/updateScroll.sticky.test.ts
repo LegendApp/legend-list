@@ -16,7 +16,7 @@ function setupStickyScroll(start: number, topPad = 0, pending = 0) {
     const onStickyHeaderChange = mock();
     const ctx = createMockContext(
         {
-            numColumns: 1,
+            [Signal.numColumns]: 1,
             numContainers: 20,
             readyToRender: true,
         },
@@ -43,7 +43,7 @@ function setupStickyScroll(start: number, topPad = 0, pending = 0) {
     ctx.values.set(Signal.alignItemsAtEndPadding, topPad / 3);
     ctx.values.set("headerSize", topPad / 3);
     ctx.values.set(Signal.scrollAdjustPending, pending);
-    ctx.values.set("stylePaddingTop", topPad / 3);
+    ctx.values.set(Signal.stylePaddingTop, topPad / 3);
     calculateItemsInView(ctx, { scrollVelocity: 0 });
     onStickyHeaderChange.mockClear();
     const send = (offset: number) => updateScroll(ctx, offset, undefined, { fromNativeScrollEvent: true });

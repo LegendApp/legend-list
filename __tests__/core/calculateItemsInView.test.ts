@@ -1,6 +1,7 @@
 import { WorkKey } from "@/core/ScheduledWork";
 import { Platform } from "@/platform/Platform";
 import { Signal } from "@/state/Signal";
+import * as slotSignal from "@/state/slotSignals";
 import { afterEach, beforeEach, describe, expect, it, jest, mock, spyOn } from "bun:test";
 import { calculateItemsInView } from "../../src/core/calculateItemsInView";
 import { interruptUserScroll } from "../../src/core/cancelScroll";
@@ -73,9 +74,9 @@ describe("calculateItemsInView", () => {
         mockCtx = createMockContext(
             {
                 headerSize: 0,
-                numColumns: 1,
+                [Signal.numColumns]: 1,
                 numContainers: 10,
-                stylePaddingTop: 0,
+                [Signal.stylePaddingTop]: 0,
                 totalSize: 1000,
             },
             {},
@@ -138,7 +139,7 @@ describe("calculateItemsInView", () => {
                     expect(mockState.scroll).toBe(expectedScroll);
                     for (const [key, slot] of slots) {
                         expect(mockState.containerItemKeys.get(key)).toBe(slot);
-                        expect(mockCtx.values.get(`containerItemIndex${slot}`)).toBe(
+                        expect(mockCtx.values.get(slotSignal.index(slot))).toBe(
                             data.findIndex((item) => item.id === key),
                         );
                     }
@@ -241,7 +242,7 @@ describe("calculateItemsInView", () => {
         mockState.props.rtl = rtl;
         mockState.props.stylePaddingLeft = 30;
         mockState.props.stylePaddingRight = 70;
-        mockCtx.values.set("stylePaddingTop", 200);
+        mockCtx.values.set(Signal.stylePaddingTop, 200);
         mockCtx.values.set("headerSize", 133);
         mockState.scrollLength = 10;
         mockState.scroll = 133 + (rtl ? 70 : 30) + 100;
@@ -290,7 +291,7 @@ describe("calculateItemsInView", () => {
         setupFixedSizeItems(30, 10);
         mockState.scroll = 100.1;
         mockState.scrollLength = 10;
-        mockCtx.values.set("stylePaddingTop", 0.7);
+        mockCtx.values.set(Signal.stylePaddingTop, 0.7);
         mockCtx.values.set(Signal.scrollAdjustPending, 0.1);
 
         calculateItemsInView(mockCtx, { scrollVelocity: 0 });
@@ -1344,7 +1345,7 @@ describe("calculateItemsInView", () => {
 
     describe("column layout support", () => {
         it("should adjust loop start for multi-column layouts", () => {
-            mockCtx.values.set("numColumns", 3);
+            mockCtx.values.set(Signal.numColumns, 3);
             mockState.props.data = Array.from({ length: 15 }, (_, i) => ({ id: i }));
 
             // Setup items in 3 columns
@@ -1442,7 +1443,7 @@ describe("calculateItemsInView", () => {
 
         it("rechecks a shorter grid cell after a resize even when the row height stays fixed", () => {
             mockState.props.numColumns = 2;
-            mockCtx.values.set("numColumns", 2);
+            mockCtx.values.set(Signal.numColumns, 2);
             setupFixedSizeItems(20, 100);
             mockState.layout = undefined;
             syncLayoutStoreStructure(mockCtx);
@@ -1528,7 +1529,7 @@ describe("calculateItemsInView", () => {
                     const id = `item_${i}`;
                     mockState.containerItemKeys.set(id, i);
                     mockCtx.values.set(`containerItemKey${i}`, id);
-                    mockCtx.values.set(`containerItemData${i}`, mockState.props.data[i]);
+                    mockCtx.values.set(slotSignal.data(i), mockState.props.data[i]);
                 }
 
                 calculateItemsInView(mockCtx);
@@ -1632,7 +1633,7 @@ describe("calculateItemsInView", () => {
                 const id = `item_${i}`;
                 mockState.containerItemKeys.set(id, i);
                 mockCtx.values.set(`containerItemKey${i}`, id);
-                mockCtx.values.set(`containerItemData${i}`, mockState.props.data[i]);
+                mockCtx.values.set(slotSignal.data(i), mockState.props.data[i]);
             }
 
             mockCtx.mapViewabilityAmountValues.set(2, {
@@ -1685,7 +1686,7 @@ describe("calculateItemsInView", () => {
                 const id = `item_${i}`;
                 mockState.containerItemKeys.set(id, i);
                 mockCtx.values.set(`containerItemKey${i}`, id);
-                mockCtx.values.set(`containerItemData${i}`, mockState.props.data[i]);
+                mockCtx.values.set(slotSignal.data(i), mockState.props.data[i]);
             }
 
             clearLayoutValues(mockState, "positions");
@@ -1826,7 +1827,7 @@ describe("calculateItemsInView", () => {
                 if (i < 11) {
                     mockState.containerItemKeys.set(id, i);
                     mockCtx.values.set(`containerItemKey${i}`, id);
-                    mockCtx.values.set(`containerItemData${i}`, previousItems[i]);
+                    mockCtx.values.set(slotSignal.data(i), previousItems[i]);
                 }
             }
             for (const item of prependedItems) {
@@ -1896,7 +1897,7 @@ describe("calculateItemsInView", () => {
                 const id = previousItems[i].id;
                 mockState.containerItemKeys.set(id, i - 10);
                 mockCtx.values.set(`containerItemKey${i - 10}`, id);
-                mockCtx.values.set(`containerItemData${i - 10}`, previousItems[i]);
+                mockCtx.values.set(slotSignal.data(i - 10), previousItems[i]);
             }
             for (const item of prependedItems) {
                 mockState.sizes.set(item.id, itemSize);
@@ -1944,7 +1945,7 @@ describe("calculateItemsInView", () => {
                 if (i < 11) {
                     mockState.containerItemKeys.set(id, i);
                     mockCtx.values.set(`containerItemKey${i}`, id);
-                    mockCtx.values.set(`containerItemData${i}`, previousItems[i]);
+                    mockCtx.values.set(slotSignal.data(i), previousItems[i]);
                 }
             }
             for (const item of prependedItems) {
@@ -1998,7 +1999,7 @@ describe("calculateItemsInView", () => {
                     if (i < 11) {
                         mockState.containerItemKeys.set(id, i);
                         mockCtx.values.set(`containerItemKey${i}`, id);
-                        mockCtx.values.set(`containerItemData${i}`, previousItems[i]);
+                        mockCtx.values.set(slotSignal.data(i), previousItems[i]);
                     }
                 }
                 for (const item of prependedItems) {
@@ -2071,7 +2072,7 @@ describe("calculateItemsInView", () => {
                 if (i < 11) {
                     mockState.containerItemKeys.set(id, i);
                     mockCtx.values.set(`containerItemKey${i}`, id);
-                    mockCtx.values.set(`containerItemData${i}`, previousItems[i]);
+                    mockCtx.values.set(slotSignal.data(i), previousItems[i]);
                 }
             }
 
@@ -2835,7 +2836,7 @@ describe("calculateItemsInView", () => {
                 const id = `item_${itemIndex}`;
                 mockState.containerItemKeys.set(id, containerIndex);
                 mockCtx.values.set(`containerItemKey${containerIndex}`, id);
-                mockCtx.values.set(`containerItemData${containerIndex}`, mockState.props.data[itemIndex]);
+                mockCtx.values.set(slotSignal.data(containerIndex), mockState.props.data[itemIndex]);
             }
 
             calculateItemsInView(mockCtx);

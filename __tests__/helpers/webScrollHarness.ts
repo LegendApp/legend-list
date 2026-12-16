@@ -1,4 +1,5 @@
 import { interruptUserScroll } from "@/core/cancelScroll";
+import { Signal } from "@/state/Signal";
 import { onScroll } from "../../src/core/onScroll";
 import { getContentSize } from "../../src/state/getContentSize";
 import type { StateContext } from "../../src/state/state";
@@ -116,7 +117,7 @@ export function createWebScrollHarness(options: WebScrollHarnessOptions = {}) {
     const clock = installFakeClock();
     const data = Array.from({ length: itemCount }, (_, index) => ({ id: index }));
     const ctx: StateContext = createMockContext(
-        { headerSize: 0, stylePaddingTop: 0 },
+        { headerSize: 0, [Signal.stylePaddingTop]: 0 },
         {
             horizontalRTLScrollType,
             props: { data, estimatedItemSize: 100, horizontal, rtl } as any,

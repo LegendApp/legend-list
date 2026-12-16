@@ -10,6 +10,7 @@ import { prepareMVCP } from "@/core/mvcp";
 import { scrollTo } from "@/core/scrollTo";
 import { syncMountedContainer } from "@/core/syncMountedContainer";
 import * as updateScrollModule from "@/core/updateScroll";
+import { Signal } from "@/state/Signal";
 import { peek$, set$ } from "@/state/state";
 import { normalizeMaintainVisibleContentPosition } from "@/utils/normalizeMaintainVisibleContentPosition";
 import * as requestAdjustModule from "@/utils/requestAdjust";
@@ -32,9 +33,9 @@ function createPrefixContext(options?: {
     const ctx = createMockContext(
         {
             headerSize: 0,
-            numColumns: 1,
+            [Signal.numColumns]: 1,
             numContainers: options?.numContainers ?? 10,
-            stylePaddingTop: 0,
+            [Signal.stylePaddingTop]: 0,
             totalSize: itemCount * itemSize,
         },
         {

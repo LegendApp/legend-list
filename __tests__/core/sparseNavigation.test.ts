@@ -1,5 +1,6 @@
 import { WorkKey } from "@/core/ScheduledWork";
 import { Signal } from "@/state/Signal";
+import * as slotSignal from "@/state/slotSignals";
 import { afterEach, expect, it, mock, spyOn } from "bun:test";
 import { calculateItemsInView } from "../../src/core/calculateItemsInView";
 import { interruptUserScroll } from "../../src/core/cancelScroll";
@@ -66,10 +67,10 @@ function setup(props: Partial<InternalState["props"]>) {
         {
             footerSize: 0,
             headerSize: 0,
-            numColumns: props.numColumns ?? 1,
+            [Signal.numColumns]: props.numColumns ?? 1,
             numContainers: 24,
             readyToRender: true,
-            stylePaddingTop: 0,
+            [Signal.stylePaddingTop]: 0,
         },
         {
             didContainersLayout: true,
@@ -126,7 +127,7 @@ function expectAssigned(sizes: number[], keys: number[], scroll: number) {
         if (size && top < scroll + 300 && top + size > scroll) {
             visible.push(index);
             const container = ctx.state.containerItemKeys.get(String(keys[index]));
-            expect(ctx.values.get(`containerItemIndex${container}`)).toBe(index);
+            expect(ctx.values.get(slotSignal.index(container))).toBe(index);
             expect(ctx.values.get(`containerPosition${container}`)).toBe(top);
         }
         top += size;
@@ -1264,7 +1265,7 @@ for (const [height, header, padding] of [
             onFirstVisibleItemChanged: ({ index }) => seen.push(index),
         });
         ctx.values.set("headerSize", header);
-        ctx.values.set("stylePaddingTop", padding);
+        ctx.values.set(Signal.stylePaddingTop, padding);
         calculateItemsInView(ctx);
         seen.length = 0;
         sendScroll(getScrollRangeEnd(ctx));
@@ -1575,7 +1576,7 @@ it("reuses the header slot when replacing all keys at the same indices", () => {
     ctx.state.didDataChange = true;
     checkResetContainers(ctx, next);
     expect(ctx.state.containerItemKeys.get("20")).toBe(slot);
-    expect(ctx.values.get(`containerItemData${slot}`)).toBe(20);
+    expect(ctx.values.get(slotSignal.data(slot))).toBe(20);
     expect(ctx.state.containerItemKeys.has("0")).toBe(false);
 });
 
@@ -1648,7 +1649,7 @@ it("reuses a released pin in the same pass, including the numeric key zero", () 
     ctx.state.scrollTargetPinnedRange = { end: 90, start: 90 };
     calculateItemsInView(ctx, { forceFullItemPositions: true });
     expect(ctx.values.get("numContainers")).toBe(count);
-    expect(ctx.values.get(`containerItemIndex${slot}`)).toBe(90);
+    expect(ctx.values.get(slotSignal.index(slot))).toBe(90);
     expect(containerItemKeys.has(0 as unknown as string)).toBe(false);
 });
 
@@ -1694,8 +1695,8 @@ it("retains both windows across a prepend during a distant jump without visiting
     expect(ctx.state.scrollingTo?.index).toBe(90001);
     for (const key of [0, 1, 2, 90000, 90001, 90002]) {
         const slot = ctx.state.containerItemKeys.get(String(key));
-        expect(ctx.values.get(`containerItemIndex${slot}`)).toBe(key + 1);
-        expect(ctx.values.get(`containerItemData${slot}`)).toBe(key);
+        expect(ctx.values.get(slotSignal.index(slot))).toBe(key + 1);
+        expect(ctx.values.get(slotSignal.data(slot))).toBe(key);
     }
     expect(ctx.state.containerItemKeys.size).toBeLessThan(25);
     expect(reads).toBeLessThan(100);

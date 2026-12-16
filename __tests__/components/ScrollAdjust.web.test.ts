@@ -337,7 +337,7 @@ describe("ScrollAdjust (web)", () => {
             });
 
             act(() => {
-                set$(ctx!, "scrollAdjust", -448);
+                set$(ctx!, Signal.scrollAdjust, -448);
             });
 
             expect(scrollByMock).not.toHaveBeenCalled();
@@ -490,7 +490,7 @@ describe("ScrollAdjust (web)", () => {
                 writes.push(rendered.scrollElement[scrollProp]);
             };
             try {
-                act(() => set$(rendered.ctx, "scrollAdjust", -20.75));
+                act(() => set$(rendered.ctx, Signal.scrollAdjust, -20.75));
                 expect(rendered.contentNode.style.paddingBottom).toBe("607px");
                 expect(rendered.spacer.style[sizeProp]).toBe("0.5px");
                 expect(writes).toEqual([75924.25]);
@@ -507,7 +507,7 @@ describe("ScrollAdjust (web)", () => {
         const animationFrames = installAnimationFrameQueue();
         const rendered = renderPaddingAdjustment();
         try {
-            act(() => set$(rendered.ctx, "scrollAdjust", -20.75));
+            act(() => set$(rendered.ctx, Signal.scrollAdjust, -20.75));
             act(() => rendered.renderer.unmount());
             rendered.spacer.style.height = "42px";
             act(() => animationFrames.flush());
@@ -528,7 +528,7 @@ describe("ScrollAdjust (web)", () => {
             renderer = rendered.renderer;
 
             act(() => {
-                set$(rendered.ctx, "scrollAdjust", -20.75);
+                set$(rendered.ctx, Signal.scrollAdjust, -20.75);
             });
 
             expect(rendered.contentNode.style.paddingBottom).toBe("607px");
@@ -566,7 +566,7 @@ describe("ScrollAdjust (web)", () => {
             renderer = rendered.renderer;
 
             act(() => {
-                set$(rendered.ctx, "scrollAdjust", -20.75);
+                set$(rendered.ctx, Signal.scrollAdjust, -20.75);
             });
 
             expect(rendered.contentNode.style.paddingBottom).toBe("607px");
@@ -594,12 +594,12 @@ describe("ScrollAdjust (web)", () => {
             expect(renderer.toJSON()).toBeNull();
 
             act(() => {
-                set$(rendered.ctx, "scrollAdjust", -20.75);
+                set$(rendered.ctx, Signal.scrollAdjust, -20.75);
             });
             rendered.contentNode.scrollHeight = 76723.5;
             rendered.ctx.state.scroll = 75924.75;
             act(() => {
-                set$(rendered.ctx, "scrollAdjust", -20.25);
+                set$(rendered.ctx, Signal.scrollAdjust, -20.25);
             });
 
             expect(rendered.contentNode.style.paddingBottom).toBe("607px");
@@ -624,7 +624,7 @@ describe("ScrollAdjust (web)", () => {
         rendered.ctx.state.refScroller.current!.getMaxScrollOffset = () =>
             75924 + (rendered.spacer.parentElement ? Number.parseFloat(rendered.spacer.style.height) : 0);
         try {
-            act(() => set$(rendered.ctx, "scrollAdjust", -20.75));
+            act(() => set$(rendered.ctx, Signal.scrollAdjust, -20.75));
             expect(rendered.spacer.style.height).toBe("0.5px");
             expect(getCommittedWebEndOffset(rendered.ctx)).toBe(75924);
             expect(rendered.spacer.parentElement).toBeNull();
@@ -648,7 +648,7 @@ describe("ScrollAdjust (web)", () => {
             renderer = rendered.renderer;
 
             act(() => {
-                set$(rendered.ctx, "scrollAdjust", -20.75);
+                set$(rendered.ctx, Signal.scrollAdjust, -20.75);
             });
             rendered.contentNode.style.paddingBottom = "586px";
 
@@ -667,7 +667,7 @@ describe("shared owner scroll adjustments", () => {
     it("applies a list-local correction without confusing the parent's offset with the list's offset", () => {
         const { ctx, renderer, scrollElement } = renderPaddingAdjustment({ externalOffset: 300, scroll: 320 });
         act(() => {
-            set$(ctx, "scrollAdjust", 20);
+            set$(ctx, Signal.scrollAdjust, 20);
         });
         expect(scrollElement.scrollBy).toHaveBeenCalledWith({ behavior: "auto", left: 0, top: 20 });
         act(() => renderer.unmount());
@@ -676,7 +676,7 @@ describe("shared owner scroll adjustments", () => {
         it(`does not pull an offscreen list into view (local offset ${offset})`, () => {
             const { ctx, renderer, scrollElement } = renderPaddingAdjustment({ externalOffset: offset, scroll: 320 });
             act(() => {
-                set$(ctx, "scrollAdjust", 20);
+                set$(ctx, Signal.scrollAdjust, 20);
             });
             expect(scrollElement.scrollBy).not.toHaveBeenCalled();
             act(() => renderer.unmount());

@@ -346,7 +346,7 @@ describe("scrollTo", () => {
             mockCtx.state.totalSize = 120 * 64;
             mockCtx.state.scrollLength = 812;
             mockCtx.values.set("headerSize", geometry.header);
-            mockCtx.values.set("stylePaddingTop", geometry.padding);
+            mockCtx.values.set(Signal.stylePaddingTop, geometry.padding);
             mockCtx.values.set(Signal.alignItemsAtEndPadding, geometry.alignment);
             mockCtx.values.set(Signal.scrollAdjustPending, geometry.pending);
             for (let index = 0; index < 120; index++) {
@@ -362,7 +362,7 @@ describe("scrollTo", () => {
         mockCtx.state.props.getFixedItemSize = () => 10;
         mockCtx.state.totalSize = 300;
         mockCtx.state.scrollLength = 10;
-        mockCtx.values.set("stylePaddingTop", 0.7);
+        mockCtx.values.set(Signal.stylePaddingTop, 0.7);
         mockCtx.values.set(Signal.scrollAdjustPending, 0.1);
         for (let index = 0; index < 30; index++) {
             setLayoutValue(mockCtx.state, "positions", index, index * 10);
@@ -376,7 +376,7 @@ describe("scrollTo", () => {
     it("pins visible cells when the last cell in the leading row is shorter than the scroll offset", () => {
         mockCtx.state.props.data = ["tall", "short", "nextTall", "nextShort"];
         mockCtx.state.props.numColumns = 2;
-        mockCtx.values.set("numColumns", 2);
+        mockCtx.values.set(Signal.numColumns, 2);
         mockCtx.state.sizesKnown = new Map([
             ["item_0", 300],
             ["item_1", 50],

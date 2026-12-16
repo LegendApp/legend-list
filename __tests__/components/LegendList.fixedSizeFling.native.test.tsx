@@ -1,5 +1,6 @@
 import * as React from "react";
 
+import { Signal } from "@/state/Signal";
 import { afterEach, expect, it, spyOn } from "bun:test";
 import "../setup";
 
@@ -93,7 +94,7 @@ function mountChat(mode: "end" | "index", rows: Row[]) {
 
     // Native MVCP moves the offset by each ScrollAdjust change; mounted rows then report their layout.
     const syncNative = () => {
-        const adjust = peek$(ctx, "scrollAdjust") ?? 0;
+        const adjust = peek$(ctx, Signal.scrollAdjust) ?? 0;
         if (adjust !== appliedAdjust) {
             scroll += adjust - appliedAdjust;
             appliedAdjust = adjust;
@@ -233,8 +234,8 @@ it("keeps a disjoint first input's destination during the event (end start)", ()
         makeRows((r) => 45 + (r % 5) * 20),
     );
     expect(chat.ctx.state.hasViewabilityInteraction).toBeFalsy();
-    const before = peek$(chat.ctx, "scrollAdjust") ?? 0;
+    const before = peek$(chat.ctx, Signal.scrollAdjust) ?? 0;
     chat.input(-1500);
     expect(chat.ctx.state.hasViewabilityInteraction).toBe(true);
-    expect(peek$(chat.ctx, "scrollAdjust") ?? 0).toBe(before);
+    expect(peek$(chat.ctx, Signal.scrollAdjust) ?? 0).toBe(before);
 });

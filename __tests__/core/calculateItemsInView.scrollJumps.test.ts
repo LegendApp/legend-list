@@ -1,3 +1,5 @@
+import { Signal } from "@/state/Signal";
+import * as slotSignal from "@/state/slotSignals";
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import { calculateItemsInView } from "../../src/core/calculateItemsInView";
 import { syncLayoutStoreStructure } from "../../src/core/layoutStoreLifecycle";
@@ -13,7 +15,13 @@ describe("calculateItemsInView far scroll jumps", () => {
 
     function setup(count: number, pinned = false) {
         ctx = createMockContext(
-            { headerSize: 0, numColumns: 1, numContainers: 40, stylePaddingTop: 0, totalSize: count * 23 },
+            {
+                headerSize: 0,
+                [Signal.numColumns]: 1,
+                numContainers: 40,
+                [Signal.stylePaddingTop]: 0,
+                totalSize: count * 23,
+            },
             {
                 otherAxisSize: 900,
                 props: {
@@ -42,8 +50,8 @@ describe("calculateItemsInView far scroll jumps", () => {
         const key = String(index + 1);
         const container = ctx.state.containerItemKeys.get(key);
         expect(container).toBeDefined();
-        expect(ctx.values.get(`containerItemIndex${container}`)).toBe(index);
-        expect(ctx.values.get(`containerItemData${container}`)).toEqual({ id: key });
+        expect(ctx.values.get(slotSignal.index(container))).toBe(index);
+        expect(ctx.values.get(slotSignal.data(container))).toEqual({ id: key });
     }
 
     function jump(index: number, offset = index * 23) {
@@ -134,7 +142,7 @@ describe("calculateItemsInView far scroll jumps", () => {
                 jump(5000);
                 expect(reads.mock.calls.length).toBe(state.containerItemKeys.size);
                 for (const [key, slot] of state.containerItemKeys) {
-                    const item = ctx.values.get(`containerItemData${slot}`);
+                    const item = ctx.values.get(slotSignal.data(slot));
                     expect(state.containerSlots[slot]?.item?.itemData).toBe(item);
                     expect(item).toEqual({ id: key });
                 }

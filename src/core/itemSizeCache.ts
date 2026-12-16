@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { peek$, type StateContext } from "@/state/state";
 import { getId } from "@/utils/getId";
 
@@ -25,7 +26,7 @@ function getInputs(ctx: StateContext) {
         props.renderItem,
         props.getItemType,
         props.overrideItemLayout,
-        peek$(ctx, "extraData"),
+        peek$(ctx, Signal.extraData),
         ctx.scrollAxisGap,
         props.stylePaddingTop,
         props.stylePaddingBottom,

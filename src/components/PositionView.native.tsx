@@ -82,7 +82,7 @@ const PositionViewSticky = /* @__PURE__ */ typedMemo(function PositionViewSticky
         slotSignal.position(id),
         Signal.alignItemsAtEndPadding,
         "headerSize",
-        "stylePaddingTop",
+        Signal.stylePaddingTop,
         slotSignal.key(id),
         slotSignal.index(id),
         "totalSize",

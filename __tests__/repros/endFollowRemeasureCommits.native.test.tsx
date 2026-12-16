@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Text } from "react-native";
 
+import { Signal } from "@/state/Signal";
 import { afterEach, expect, it, spyOn } from "bun:test";
 import "../setup";
 
@@ -77,7 +78,7 @@ async function frame(before?: () => void) {
             }
         }
         if (measurements.length) updateItemSizesBatch(ctx, measurements);
-        const adjust = peek$(ctx, "scrollAdjust") ?? 0;
+        const adjust = peek$(ctx, Signal.scrollAdjust) ?? 0;
         if (adjust !== appliedAdjust) {
             scroll += adjust - appliedAdjust;
             appliedAdjust = adjust;

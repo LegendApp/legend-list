@@ -1,4 +1,5 @@
 import { WorkKey } from "@/core/ScheduledWork";
+import { Signal } from "@/state/Signal";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { setLayoutValues } from "../helpers/layoutStore";
 import "../setup";
@@ -122,11 +123,11 @@ describe("bootstrapInitialScroll", () => {
                 const ctx = createMockContext(
                     {
                         headerSize: 0,
-                        numColumns: 1,
+                        [Signal.numColumns]: 1,
                         numContainers: 20,
                         numContainersPooled: 20,
                         readyToRender: true,
-                        stylePaddingTop: 0,
+                        [Signal.stylePaddingTop]: 0,
                     },
                     {
                         didContainersLayout: true,
@@ -214,7 +215,7 @@ describe("bootstrapInitialScroll", () => {
         const clock = installFakeClock();
         const data = Array.from({ length: 20 }, (_, index) => index);
         const ctx = createMockContext(
-            { headerSize: 0, numColumns: 1, numContainers: 20, numContainersPooled: 20, readyToRender: true },
+            { headerSize: 0, [Signal.numColumns]: 1, numContainers: 20, numContainersPooled: 20, readyToRender: true },
             {
                 didContainersLayout: true,
                 didFinishInitialScroll: true,
@@ -273,7 +274,13 @@ describe("bootstrapInitialScroll", () => {
             const clock = installFakeClock();
             const data = Array.from({ length: 20 }, (_, index) => index);
             const ctx = createMockContext(
-                { headerSize: 0, numColumns: 1, numContainers: 20, numContainersPooled: 20, readyToRender: true },
+                {
+                    headerSize: 0,
+                    [Signal.numColumns]: 1,
+                    numContainers: 20,
+                    numContainersPooled: 20,
+                    readyToRender: true,
+                },
                 {
                     didContainersLayout: true,
                     didFinishInitialScroll: true,
