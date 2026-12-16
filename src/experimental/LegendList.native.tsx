@@ -505,6 +505,8 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
             props.onMomentumScrollEnd?.(event);
         },
         onScroll: (event) => {
+            if (!h && !props.contentInset && !controls.inset)
+                viewport.nativeInset = event.nativeEvent.contentInset?.top;
             const raw = event.nativeEvent.contentOffset[h ? "x" : "y"];
             if (h && rtl && raw < 0) controls.negativeRTL = true;
             const value = controls.nativeOffset(raw, event.nativeEvent.contentSize?.width);
@@ -526,8 +528,16 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                 viewport.motionOffset === undefined &&
                 Math.abs(value - viewport.scroll) > tolerance &&
                 (controls.active || Math.abs(value - hostOffset.current) > tolerance)
-            )
-                observe(value);
+            ) {
+                const scrollFrame = viewport.frame;
+                observe(value, event.nativeEvent.contentSize?.[h ? "width" : "height"]);
+                if (
+                    onScroll &&
+                    viewport.frame !== scrollFrame &&
+                    (props.onFirstVisibleItemChanged || props.onStartReached || props.onEndReached)
+                )
+                    controls.events.commit();
+            }
             onScroll?.(event);
         },
         onScrollBeginDrag: (event) => {

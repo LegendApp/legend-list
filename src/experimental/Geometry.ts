@@ -21,6 +21,7 @@ export class Geometry<T> {
 
     // Only mixed layouts need to remember which callbacks declined a fixed size.
     private variable?: Set<number>;
+    private hints?: Set<number>;
     private prefix = 0;
     revision = 0;
 
@@ -124,6 +125,7 @@ export class Geometry<T> {
         const sizes = new Map<string, number>();
         const averages: Record<string, { count: number; average: number }> = Object.create(null);
         for (const [index, size] of this.sizes) {
+            if (this.hints?.has(index)) continue;
             const item = this.item(index);
             sizes.set(this.key(index, item), size);
             if (!size || (this.inputs?.getFixedItemSize && !this.variable?.has(index))) continue;
@@ -135,8 +137,46 @@ export class Geometry<T> {
         }
         return { averages, sizes };
     }
+    // Only deviations can change the position of a retained row outside the next window.
+    carry(previous: Geometry<T>, relocate: (i: number, kind: "size") => number) {
+        if (
+            (!previous.revision && previous.estimate === this.estimate) ||
+            !(previous.inputs?.getFixedItemSize || previous.hints)
+        )
+            return;
+        for (const [prior, size] of previous.sizes) {
+            const hint = previous.hints?.has(prior);
+            if (
+                size === this.estimate ||
+                (!hint && (!previous.inputs?.getFixedItemSize || previous.variable?.has(prior)))
+            )
+                continue;
+            const i = relocate(prior, "size");
+            if (i >= 0 && !this.resolve(i) && hint) this.guess(i, size);
+        }
+    }
+    private guess(index: number, size: number) {
+        this.measure(index, size);
+        this.hints ??= new Set();
+        this.hints.add(index);
+    }
+    // At a start seek, resolve the next row only after the previous row has its type estimate.
+    fill(index: number, bottom?: number) {
+        const type = this.inputs?.getItemType;
+        if (!type || !this.inputs?.dataSource || this.columns !== 1) return;
+        let averages: ReturnType<Geometry<T>["snapshot"]>["averages"] | undefined;
+        for (; index < this.length && (bottom === undefined || this.offset(index) <= bottom); index++) {
+            if (!this.sizes.has(index) && !this.resolve(index)) {
+                averages ??= this.snapshot().averages;
+                const item = this.item(index);
+                const avg = item !== undefined ? averages[type(item, index) || "default"]?.average : undefined;
+                if (avg && (bottom !== undefined || avg > this.estimate)) this.guess(index, Math.round(avg * 8) / 8);
+            }
+            if (bottom === undefined) break;
+        }
+    }
     known(index: number) {
-        return this.sizes.get(index);
+        return this.hints?.has(index) ? undefined : this.sizes.get(index);
     }
 
     index(key: string) {
@@ -187,6 +227,7 @@ export class Geometry<T> {
     }
 
     measure(index: number, size: number) {
+        this.hints?.delete(index);
         const known = this.sizes.get(index);
         if (known === size || index < 0 || index >= this.length || !Number.isFinite(size) || size < 0) return false;
         const row = this.row(index);
@@ -222,7 +263,7 @@ export class Geometry<T> {
             let count = 0,
                 sum = 0;
             for (let index = start; index <= end; index++) {
-                const size = this.sizes.get(index);
+                const size = this.known(index);
                 if (size === undefined) return false;
                 if (size > 0 && (!this.inputs?.getFixedItemSize || this.variable?.has(index))) {
                     count++;

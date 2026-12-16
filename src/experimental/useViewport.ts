@@ -370,7 +370,7 @@ export function useViewport<T>(
     }, [frame, viewport, write, controls, height]);
 
     const observe = React.useCallback(
-        (observed: number) => {
+        (observed: number, nativeSize?: number) => {
             if (viewport.generation === 0 || !controls.enabled) return;
             const before = viewport.frame;
             if (!controls.moving && observed !== viewport.scroll) {
@@ -378,7 +378,7 @@ export function useViewport<T>(
                 controls.events.scroll(observed - viewport.scroll);
             }
             const revision = viewport.geometry.revision;
-            const next = viewport.update({ observed });
+            const next = viewport.update({ nativeSize, observed });
             hostOffset.current = revision !== viewport.geometry.revision ? observed : viewport.scroll;
             if (next === before) controls.commit();
             else publish(next);

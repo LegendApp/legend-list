@@ -553,3 +553,96 @@ test("holds surviving chat rows while an upward input discovers both fixed and m
     v.update({ observed: v.scroll - height * 3 });
     expect(v.shift).toBe(shift);
 });
+
+test("a distant collection jump estimates by type only within the new window", () => {
+    const v = new Viewport<number>();
+    const source = createDataSource(
+        Array.from({ length: 2000 }, (_, i) => i),
+        { keyExtractor: String },
+    );
+    const detach = source.subscribe((edit) => v.mutate(source, edit));
+    const frame = v.update({
+        height: 300,
+        inputs: {
+            dataSource: source,
+            drawDistance: 150,
+            estimatedItemSize: 100,
+            estimateFromRows: "visible",
+            getFixedItemSize: (n) => (n === -2 ? 40 : n === 2 || n === 3 ? 100 : undefined),
+            getItemType: (n) => (n === 1 || n === -1 ? "large" : "small"),
+            maintainVisibleContentPosition: true,
+            native: true,
+            nativeAnchor: true,
+        },
+    });
+    v.update({
+        frame,
+        measurements: [
+            [frame.rows[0], 60],
+            [frame.rows[1], 800],
+        ],
+    });
+    expect(v.geometry.estimate).toBe(430);
+    v.update({ observed: 3000 });
+    const start = v.start;
+    const row = v.positionAtIndex(start) - v.scroll;
+    source.prepend([-2, -1, ...Array.from({ length: 40 }, (_, i) => -3 - i)]);
+    expect(v.positionAtIndex(start + 42) - v.scroll).toBe(row);
+    expect(v.geometry.size(1)).toBe(430);
+    v.update({ nativeSize: v.frame.total + 1, observed: 0 });
+    expect(v.geometry.size(1)).toBe(430);
+    v.update({ observed: 3000 });
+    v.update({ nativeSize: v.frame.total, observed: 0 });
+    expect(v.geometry.size(1)).toBe(800);
+    expect(v.geometry.known(1)).toBeUndefined();
+    expect(v.geometry.snapshot().averages.large).toEqual({ average: 800, count: 1 });
+    expect(v.positionAtIndex(2)).toBe(840);
+    expect(v.geometry.size(2)).toBe(430);
+    expect(v.frame.rows.map((r) => r.index)).toEqual([0, 1]);
+    source.prepend([-99]);
+    expect(v.geometry.size(2)).toBe(800);
+    source.update(2, -1, "invalidate");
+    expect(v.geometry.size(2)).toBe(430);
+    v.update({ target: { offset: 3000 } });
+    v.update({ target: { offset: 0 } });
+    expect(v.geometry.size(2)).toBe(800);
+    const message = v.frame.rows.find((r) => r.item === -1)!;
+    v.update({ frame: v.frame, measurements: [[message, 810]] });
+    expect(v.geometry.known(2)).toBe(810);
+    expect(v.geometry.snapshot().averages.large).toEqual({ average: 805, count: 2 });
+    detach();
+});
+
+test("a collection prepend preserves fixed deviations without rereading the uniform rows", () => {
+    const v = new Viewport<number>();
+    const source = createDataSource(
+        Array.from({ length: 100000 }, (_, i) => i),
+        { keyExtractor: String },
+    );
+    const detach = source.subscribe((edit) => v.mutate(source, edit));
+    let reads = 0;
+    v.update({
+        height: 200,
+        inputs: {
+            dataSource: source,
+            drawDistance: 100,
+            estimatedItemSize: 50,
+            getFixedItemSize: (row) => {
+                reads++;
+                return row === 0 ? 30 : 50;
+            },
+            maintainVisibleContentPosition: true,
+            native: true,
+            nativeAnchor: true,
+        },
+    });
+    for (let i = 10; i <= 10000; i += 10) v.update({ observed: 50 * i - 20 });
+    expect(v.start).toBe(10000);
+    reads = 0;
+    source.prepend([-1]);
+    expect(v.scroll).toBe(500030);
+    expect(v.shift).toBe(50);
+    expect(v.start).toBe(10001);
+    expect(reads).toBeLessThan(15);
+    detach();
+});

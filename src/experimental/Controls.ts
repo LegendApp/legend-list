@@ -325,7 +325,7 @@ export class Controls<T> {
                 ),
             positionAtIndex: v.positionAtIndex,
             positionByKey: this.position,
-            scroll: relative ?? v.motionOffset ?? (Number.isFinite(physical) ? physical : scroll),
+            scroll: relative ?? v.motionOffset ?? scroll,
             scrollLength: height,
             scrollVelocity: this.velocity,
             sizeAtIndex: (index) => g.known(index),

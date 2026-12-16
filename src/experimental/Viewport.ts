@@ -90,7 +90,7 @@ type Update<T> =
     | { inputs: ListInputs<T>; height: number; suppressFollow?: boolean; edit?: CollectionChange }
     | { frame: Frame<T>; measurements: [Pick<Row<T>, "key" | "fixed" | "index">, number][] }
     | { target: Target }
-    | { observed: number }
+    | { observed: number; nativeSize?: number }
     | { generation: number; dragging: boolean }
     | { generation: number; prepare: number | null; currentOffset?: number };
 
@@ -184,8 +184,10 @@ export class Viewport<T> {
         );
     }
     content = 0;
+    nativeInset?: number;
     get minOffset() {
-        return this.inputs?.insetTop ? -this.inputs.insetTop : 0;
+        const inset = this.inputs?.insetTop || this.nativeInset;
+        return inset ? -inset : 0;
     }
     get extent() {
         const { header = 0, footer = 0, insetStart = 0, insetEnd = 0, alignItemsAtEnd } = this.inputs ?? {};
@@ -365,6 +367,15 @@ export class Viewport<T> {
                                     keep.shouldRestorePosition?.(row.item!, row.index, before.data ?? []) !== false),
                       )
                     : [];
+                const pinBottom =
+                    next.maintainScrollAtEnd &&
+                    next.alignItemsAtEnd &&
+                    !next.anchorOffset &&
+                    !(
+                        next.native &&
+                        change.edit?.operations.every((op) => op.type === "splice" && op.index <= anchorIndex)
+                    );
+                if (pinBottom) candidates.reverse();
                 const positions = new Map<string, number>();
                 const retained = reused ? this.measured : new Map<string, number>();
                 const paused = this.paused;
@@ -378,6 +389,7 @@ export class Viewport<T> {
                 if (source) {
                     const relocate = change.edit?.relocate;
                     if (!reset && !repacked) {
+                        if (relocate) store.carry(previous, relocate);
                         for (const [key, prior] of this.measured) {
                             const index = relocate ? relocate(prior, "size") : prior;
                             if (index >= 0) retain(key, prior, index);
@@ -437,6 +449,8 @@ export class Viewport<T> {
                 if (anchor) {
                     const index = positions.get(anchor.key)!;
                     restored = index;
+                    if (source && pinBottom) this.overlap = index;
+                    if (source && index > anchor.index && this.measured.size) store.fill(index - 1);
                     offset += store.offset(index) - previous.offset(anchor.index);
                 } else if (this.held) {
                     const index = store.index(this.held.key);
@@ -586,6 +600,16 @@ export class Viewport<T> {
             else this.landing = undefined;
         }
         if (target) offset = this.destination(target);
+        if (
+            this.inputs.dataSource &&
+            this.measured.size &&
+            Math.abs(offset - this.minOffset) <= 1 &&
+            ((target && this.scroll > this.minOffset + 1) ||
+                ("observed" in change &&
+                    this.scroll - offset > this.height &&
+                    Math.abs((change.nativeSize ?? 0) - total) < 0.5))
+        )
+            store.fill(0, this.bounds(offset - this.leading).bottom);
         let follow =
             !target && !this.animate && following && !this.pending && ("inputs" in change || "measurements" in change);
         if (this.deferred && ("inputs" in change || "measurements" in change)) {
@@ -619,7 +643,7 @@ export class Viewport<T> {
             if (revision === store.revision) {
                 if (
                     this.inputs.nativeAnchor &&
-                    this.overlap !== undefined &&
+                    (this.overlap !== undefined || this.inputs.dataSource) &&
                     restored !== undefined &&
                     !target &&
                     !follow
