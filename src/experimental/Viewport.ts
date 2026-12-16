@@ -98,6 +98,10 @@ export class Viewport<T> {
     private revision?: number;
     // Imperative navigation can be batched with a parent data or layout update.
     request?: Target;
+    // Latest native receipt while a paced trip also renders ahead of the scroll view.
+    motionOffset?: number;
+    fling?: Target;
+    endWrite?: boolean;
     initialOffset?: number;
     deferred?: { growth: number };
     // Undefined permits threshold-based following. False records an explicit interruption.
@@ -269,6 +273,8 @@ export class Viewport<T> {
                 }
             } else following = !!on.itemLayout;
         }
+        if (this.endWrite && "measurements" in change) following = true;
+        if (this.fling) following = false;
         const priorLeading = this.leading;
         let offset = this.scroll;
         let restored: number | undefined;
@@ -491,6 +497,7 @@ export class Viewport<T> {
             if (!previous.learn(start, end, this.height) && !changed) return this.frame;
             const keep = this.inputs.maintainVisibleContentPosition;
             if (
+                !this.fling &&
                 anchor < previous.length &&
                 (this.held || (keep !== false && (typeof keep !== "object" || keep.size !== false)))
             ) {
@@ -636,6 +643,11 @@ export class Viewport<T> {
             if (top < 0 && this.drawLimit === Infinity && requested > 50)
                 bottom = Math.max(bottom, this.height + 2 * buffer + (this.inputs.estimatedItemSize ?? 0));
         }
+        if (this.motionOffset !== undefined && offset === this.scroll - this.leading) {
+            const slack = this.height * 3;
+            if (this.scroll > this.motionOffset) top = Math.min(top, offset - slack);
+            else bottom = Math.max(bottom, offset + this.height + slack);
+        }
         top = Math.max(0, top);
         // Known native rows at the viewport boundary can be committed without extra measurements.
         if (this.inputs.native && this.inputs.getFixedItemSize && !this.inputs.synchronous && !buffer) bottom += 0.001;
@@ -681,7 +693,9 @@ export class Viewport<T> {
         };
         const windows = this.pending
             ? [this.scroll, this.pending.source, this.pending.destination].sort((a, b) => a - b)
-            : [this.scroll];
+            : this.motionOffset === undefined
+              ? [this.scroll]
+              : [this.motionOffset, this.scroll].sort((a, b) => a - b);
         let through = -1;
         for (const start of windows) {
             const { top, bottom } = this.bounds(Math.max(0, Math.min(start, end)) - this.leading);

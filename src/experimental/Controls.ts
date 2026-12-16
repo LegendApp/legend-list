@@ -53,7 +53,8 @@ export class Controls<T> {
         };
     };
     private pending?: () => void;
-    private animation?: number;
+    animation?: number;
+    drive?: (target: Target, animated: boolean) => boolean;
     private awaitingOffset?: number;
     // A native scroll command can be acknowledged a frame or more after React committed its destination.
     expectOffset(offset: number) {
@@ -75,7 +76,10 @@ export class Controls<T> {
     private quiet?: ReturnType<typeof setTimeout>;
     watchers = new Set<() => void>();
     private lastTime = 0;
-    private lastOffset = 0;
+    lastOffset = 0;
+    afterCommit?: () => void;
+    cancelWrite?: () => void;
+    nativeWrite?: (offset: number) => void;
     events = new Events(this);
     constructor(
         readonly view: Viewport<T>,
@@ -112,6 +116,9 @@ export class Controls<T> {
         if (this.lastTime && now > this.lastTime) this.velocity = (offset - this.lastOffset) / (now - this.lastTime);
         this.lastTime = now;
         this.lastOffset = offset;
+        const dispatch = this.afterCommit;
+        this.afterCommit = undefined;
+        dispatch?.();
         if (this.pending && this.view.landing) {
             clearTimeout(this.quiet);
             this.quiet = setTimeout(this.cancel, Math.max(0, Math.min(160, this.view.landing.expires - now)));
@@ -132,6 +139,7 @@ export class Controls<T> {
         for (const watch of this.watchers) watch();
     }
     cancel = () => {
+        this.cancelWrite?.();
         if (this.animation !== undefined) cancelAnimationFrame(this.animation);
         this.animation = undefined;
         this.awaitingOffset = undefined;
@@ -140,7 +148,8 @@ export class Controls<T> {
         this.view.animate = undefined;
         this.pending?.();
         this.pending = undefined;
-        this.motionStart = undefined;
+        this.motionStart = this.view.motionOffset = undefined;
+        this.view.fling = this.afterCommit = undefined;
         this.finishMotion?.();
     };
     private interrupt = () => {
@@ -159,6 +168,15 @@ export class Controls<T> {
         this.view.held = undefined;
         this.props.onUserScroll?.();
     };
+    land(target: Target) {
+        // The destination can still move when the rows above it finish laying out.
+        if (this.animation !== undefined && !("offset" in target) && !this.view.inputs.getFixedItemSize) {
+            this.view.landing = { expires: performance.now() + 1000, target };
+        }
+        this.animation = undefined;
+        this.view.request = target;
+        this.publish(this.view.update({ target }));
+    }
     private move(target: Target, animated = true) {
         if (this.detached) return Promise.resolve();
         this.cancel();
@@ -168,6 +186,7 @@ export class Controls<T> {
         view.held = undefined;
         return new Promise<void>((done) => {
             this.pending = done;
+            if (view.height && this.drive?.(target, animated)) return;
             const start = performance.now(),
                 from = view.scroll;
             const step = () => {
@@ -176,21 +195,12 @@ export class Controls<T> {
                     const to = view.destination(target);
                     this.publish(view.update({ target: { offset: to + (from - to) * (1 - t) ** 3 } }));
                     this.animation = requestAnimationFrame(step);
-                } else finish();
-            };
-            const finish = () => {
-                // A mounted destination can still move when the rows above it finish laying out.
-                if (this.animation !== undefined && !("offset" in target) && !view.inputs.getFixedItemSize) {
-                    view.landing = { expires: performance.now() + 1000, target };
-                }
-                this.animation = undefined;
-                view.request = target;
-                this.publish(view.update({ target }));
+                } else this.land(target);
             };
             if (animated && view.height && typeof requestAnimationFrame === "function") {
                 this.motionStart = from;
                 this.animation = requestAnimationFrame(step);
-            } else finish();
+            } else this.land(target);
         });
     }
     private itemIndex(item: T) {
@@ -314,7 +324,7 @@ export class Controls<T> {
                 ),
             positionAtIndex: v.positionAtIndex,
             positionByKey: this.position,
-            scroll: relative ?? (Number.isFinite(physical) ? physical : scroll),
+            scroll: relative ?? v.motionOffset ?? (Number.isFinite(physical) ? physical : scroll),
             scrollLength: height,
             scrollVelocity: this.velocity,
             sizeAtIndex: (index) => g.known(index),

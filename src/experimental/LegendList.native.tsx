@@ -163,8 +163,9 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
     const awaitingWrite = React.useRef(false);
     const write = React.useCallback(
         (offset: number, owner: Controls<T>) => {
-            if (host.current) owner.expectOffset(offset);
             awaitingWrite.current = true;
+            if (owner.nativeWrite) return owner.nativeWrite(offset);
+            if (host.current) owner.expectOffset(offset);
             host.current?.scrollTo(
                 h ? { animated: false, x: owner.nativeOffset(offset) } : { animated: false, y: offset },
             );
@@ -415,6 +416,10 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         nativeID: Controller
             ? (props.synchronous?.getScrollViewNativeID?.(props.nativeID) ?? props.nativeID)
             : props.nativeID,
+        onContentSizeChange: (width, height) => {
+            motion.mountedSize(h ? width : height);
+            props.onContentSizeChange?.(width, height);
+        },
         onLayout: (event) => {
             const { width, height } = event.nativeEvent.layout;
             layout(width, height);
@@ -425,7 +430,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
             props.onMomentumScrollBegin?.(event);
         },
         onMomentumScrollEnd: (event) => {
-            motion.settle();
+            motion.settle(event?.nativeEvent?.contentOffset?.[h ? "x" : "y"]);
             props.onMomentumScrollEnd?.(event);
         },
         onScroll: (event) => {
@@ -446,6 +451,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
             if (
                 Number.isFinite(value) &&
                 !controls.acknowledge(value, epsilon) &&
+                viewport.motionOffset === undefined &&
                 Math.abs(value - viewport.scroll) > tolerance &&
                 (controls.active || Math.abs(value - hostOffset.current) > tolerance)
             )

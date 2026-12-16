@@ -256,7 +256,8 @@ export function useViewport<T>(
             const distance = viewport.inputs.drawDistance ?? 250;
             const next = viewport.drawLimit! + Math.max(1, viewport.height / 2);
             viewport.drawLimit = next < distance ? next : Infinity;
-            if (distance > 50) publish(viewport.update({ height: viewport.height, inputs: viewport.inputs }));
+            if (distance > 50)
+                publish(viewport.update({ height: viewport.height, inputs: viewport.inputs, suppressFollow: true }));
             if (viewport.drawLimit !== Infinity) timer = setTimeout(widen, 16);
         };
         let timer = setTimeout(widen, 100);

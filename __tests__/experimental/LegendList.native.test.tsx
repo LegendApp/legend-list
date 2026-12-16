@@ -269,6 +269,7 @@ function motionList(
     if (startAtEnd) scroll(700);
     writes.length = 0;
     return {
+        extent: (height: number) => act(() => surface.onContentSizeChange(300, height)),
         gestures: () => gestures,
         grow: (count: number) => act(() => tree.update(app(20 + count))),
         ref,
@@ -278,6 +279,114 @@ function motionList(
         writes,
     };
 }
+
+test.each(["ios", "android"])("follows the end when native content length arrives after the append on %s", (os) => {
+    const saved = Platform.OS;
+    Object.assign(Platform, { OS: os });
+    const clock = installFakeClock();
+    const list = motionList();
+    try {
+        list.extent(1000);
+        list.grow(2);
+        act(() => clock.advance(64));
+        expect(list.writes).toEqual(os === "android" ? [] : [800]);
+        list.extent(1100);
+        act(() => clock.tick());
+        const writes = os === "android" ? [800] : [800, 800];
+        expect(list.writes).toEqual(writes);
+        list.scroll(800, 1100);
+        act(() => clock.advance(600));
+        expect(list.writes).toEqual(writes);
+    } finally {
+        list.unmount();
+        clock.restore();
+        Object.assign(Platform, { OS: saved });
+    }
+});
+
+test("queues an instant command behind the Android animator and settles each request once", async () => {
+    const saved = Platform.OS;
+    Object.assign(Platform, { OS: "android" });
+    const clock = installFakeClock();
+    const list = motionList({ maintainScrollAtEnd: false }, false);
+    try {
+        list.scroll(0);
+        let settled = 0;
+        act(() => {
+            void list.ref.current!.scrollToOffset({ animated: true, offset: 600 }).then(() => settled++);
+        });
+        list.run("onMomentumScrollBegin");
+        act(() => {
+            void list.ref.current!.scrollToOffset({ animated: false, offset: 100 }).then(() => settled++);
+        });
+        list.scroll(250);
+        act(() => clock.tick());
+        await Promise.resolve();
+        expect(list.writes).toEqual([600]);
+        expect(settled).toBe(1);
+        list.run("onMomentumScrollEnd");
+        act(() => clock.tick());
+        expect(list.writes).toEqual([600, 100]);
+        list.scroll(100);
+        act(() => clock.tick());
+        await Promise.resolve();
+        expect(settled).toBe(2);
+    } finally {
+        list.unmount();
+        clock.restore();
+        Object.assign(Platform, { OS: saved });
+    }
+});
+
+test("paces a long Android trip through slow frames and a late append in one momentum cycle", async () => {
+    const saved = Platform.OS;
+    Object.assign(Platform, { OS: "android" });
+    const clock = installFakeClock();
+    const motion: string[] = [];
+    const list = motionList(
+        {
+            maintainScrollAtEnd: false,
+            onMomentumScrollBegin: () => motion.push("begin"),
+            onMomentumScrollEnd: () => motion.push("end"),
+        },
+        false,
+    );
+    try {
+        list.grow(180);
+        list.extent(10000);
+        list.scroll(0, 10000);
+        let done = false;
+        act(() => {
+            void list.ref.current!.scrollToEnd({ animated: true }).then(() => {
+                done = true;
+            });
+        });
+        let previous = 0;
+        let sent = 0;
+        for (let frame = 0; frame < 60 && !done; frame++) {
+            act(() => clock.tick(frame % 2 === 0 ? 100 : 16));
+            while (sent < list.writes.length) {
+                const y = list.writes[sent++];
+                expect(y).toBeGreaterThan(previous);
+                expect(y - previous).toBeLessThanOrEqual(900);
+                if (y === 9700) {
+                    list.grow(184);
+                    list.extent(10200);
+                }
+                list.scroll(y, y >= 9700 ? 10200 : 10000);
+                previous = y;
+            }
+            await Promise.resolve();
+        }
+        expect(done).toBe(true);
+        expect(previous).toBe(9900);
+        expect(motion).toEqual(["begin", "end"]);
+    } finally {
+        list.unmount();
+        clock.restore();
+        Object.assign(Platform, { OS: saved });
+    }
+});
 
 for (const exit of ["release", "momentum", "dropped", "away", "command", "unmount"]) {
     test(`resolves growth during native motion on ${exit}`, () => {

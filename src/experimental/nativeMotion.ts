@@ -7,6 +7,7 @@ import {
 } from "react-native";
 
 import type { Controls } from "./Controls";
+import type { Target } from "./Viewport";
 
 type ScrollEvent = NativeSyntheticEvent<NativeScrollEvent>;
 export type MotionProps = Pick<ScrollViewProps, "onMomentumScrollBegin" | "onMomentumScrollEnd"> & {
@@ -29,6 +30,203 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let delay = 0;
 
+    const android = Platform.OS === "android";
+    let fling = false;
+    let reported = 0;
+    let extent = Infinity;
+    let unmountedOffset: number | undefined;
+    let retry: number | undefined;
+    let release: ReturnType<typeof setTimeout> | undefined;
+    function clearWrite() {
+        if (release === undefined) return;
+        clearTimeout(release);
+        release = undefined;
+        if (retry !== undefined) cancelAnimationFrame(retry);
+        retry = unmountedOffset = undefined;
+        v.endWrite = false;
+    }
+    function send(y: number) {
+        controls.expectOffset(y);
+        controls.host?.current?.scrollTo({ [horizontal ? "x" : "y"]: controls.nativeOffset(y), animated: false });
+    }
+    function write(y: number) {
+        clearWrite();
+        if (v.fling) return;
+        const beyond = y + v.height > extent + (v.inputs.outside ?? 0) + 1 && v.motionOffset === undefined;
+        if (beyond) {
+            unmountedOffset = y;
+            v.endWrite = !!v.inputs.maintainScrollAtEnd && v.intent === true;
+            release = setTimeout(() => {
+                const missed = unmountedOffset;
+                clearWrite();
+                if (android && missed === v.scroll) send(missed);
+            }, 450);
+            if (android) return;
+            // iOS applies the first write when the extent arrives in this same frame.
+            if (v.endWrite)
+                retry = requestAnimationFrame(() => {
+                    retry = undefined;
+                });
+        }
+        send(y);
+    }
+    function mountedSize(size: number) {
+        extent = size;
+        if (unmountedOffset !== undefined && size >= unmountedOffset + v.height - 1 && retry === undefined) {
+            retry = requestAnimationFrame(() => {
+                const y = unmountedOffset;
+                if (y !== undefined) {
+                    unmountedOffset = retry = undefined;
+                    if (v.scroll === y) send(y);
+                }
+            });
+        }
+    }
+    function drive(target: Target, animated: boolean): boolean {
+        // The Android animator outlives an instant scrollTo. Wait for its final receipt.
+        if (android && fling && !animated) {
+            const resume = () => {
+                if (fling && Date.now() - reported < 500) controls.animation = requestAnimationFrame(resume);
+                else {
+                    fling = false;
+                    controls.animation = undefined;
+                    controls.land(target);
+                }
+            };
+            controls.animation = requestAnimationFrame(resume);
+            return true;
+        }
+        if (!animated || !controls.host?.current?.scrollTo) return false;
+        clearWrite();
+        if (android && "end" in target && extent < v.frame.total - 1) {
+            const start = Date.now();
+            const resume = () => {
+                if (extent < v.frame.total - 1 && Date.now() - start < 500)
+                    controls.animation = requestAnimationFrame(resume);
+                else {
+                    extent = Math.max(extent, v.frame.total);
+                    drive(target, true);
+                }
+            };
+            controls.animation = requestAnimationFrame(resume);
+            return true;
+        }
+        const from = v.scroll;
+        let generation = v.generation;
+        function destination() {
+            if (generation !== v.generation && "index" in target && "key" in target && typeof target.key === "string") {
+                target = { ...target, index: v.geometry.index(target.key) ?? target.index };
+                generation = v.generation;
+            }
+            return Math.min(Math.max(0, v.frame.total - v.height), Math.max(v.minOffset, v.destination(target)));
+        }
+        const goal = destination();
+        const screens = Math.abs(goal - from) / v.height;
+        if (!android || (screens <= 6 && !callbacks().onProgrammaticMomentumInternal)) {
+            let commanded = goal;
+            let arrival = controls.observed ?? from;
+            let since = Date.now();
+            let elapsed = 0;
+            let retries = 0;
+            let prior = 0;
+            function issue(to: number) {
+                v.fling = target;
+                commanded = to;
+                elapsed = 0;
+                reported = since = Date.now();
+                fling = true;
+                controls.host?.current?.scrollTo({
+                    [horizontal ? "x" : "y"]: controls.nativeOffset(to),
+                    animated: true,
+                });
+            }
+            function check(time: number) {
+                elapsed += prior ? time - prior : 16;
+                prior = time;
+                const to = destination();
+                const y = controls.observed ?? arrival;
+                if (arrival !== y) {
+                    arrival = y;
+                    since = reported;
+                    elapsed = 0;
+                }
+                const idle = Math.max(elapsed, Date.now() - since);
+                const delta = Math.abs(y - to);
+                if (
+                    delta < 0.01 ||
+                    (!fling && delta <= 1) ||
+                    (idle >= 64 && delta <= 0.5) ||
+                    (idle >= 500 && ((retries > 0 && idle >= 1000) || delta < 2))
+                ) {
+                    fling = false;
+                    controls.cancel();
+                    return;
+                }
+                if (
+                    (to !== commanded && (to === 0 || Math.abs(y - commanded) < 1)) ||
+                    idle >= (delta <= 1 ? 96 : retries ? 1000 : 500)
+                ) {
+                    if (retries++ < 2) issue(to);
+                    else {
+                        fling = false;
+                        controls.cancel();
+                        return;
+                    }
+                }
+                controls.animation = requestAnimationFrame(check);
+            }
+            if ("index" in target) {
+                controls.animation = requestAnimationFrame(() => {
+                    controls.animation = requestAnimationFrame(check);
+                    issue(destination());
+                });
+            } else {
+                controls.animation = requestAnimationFrame(check);
+                if (v.scroll !== controls.lastOffset) controls.afterCommit = () => issue(destination());
+                else issue(goal);
+            }
+            return true;
+        }
+        // Bound the distance between two issued frames, even after a delayed frame or retarget.
+        controls.motionStart = from;
+        v.motionOffset = controls.observed ?? from;
+        let previousTime = 0;
+        let position = from;
+        let progress = 0;
+        let landed: number | undefined;
+        const duration = Math.max(15, Math.min(90, Math.ceil((Math.PI * screens) / 3))) * 16;
+        function step(now: number) {
+            const dt = now - previousTime;
+            const ready = previousTime > 0;
+            previousTime = now;
+            controls.animation = requestAnimationFrame(step);
+            if (!ready) return;
+            const to = destination();
+            const limit = v.height * (dt > 24 ? 3 : 1.5);
+            progress = Math.min(1, progress + Math.max(1, dt) / duration);
+            if (Math.abs(to - position) > 90 * v.height) {
+                position = to - Math.sign(to - position) * v.height;
+                progress = 1;
+            } else if (progress < 1 || Math.abs(to - position) > limit) {
+                const next = from + ((to - from) * (1 - Math.cos(progress * Math.PI))) / 2;
+                position += Math.max(-limit, Math.min(limit, next - position));
+            } else {
+                if (position === to && landed !== undefined) {
+                    if (Math.abs(v.motionOffset! - to) < 1 || now - landed >= 500) {
+                        controls.cancel();
+                        // Drop the extra rows kept while native events were behind.
+                        controls.publish(v.update({ observed: v.scroll }));
+                    }
+                    return;
+                }
+                landed = now;
+                position = to;
+            }
+            controls.publish(v.update({ target: { offset: position } }));
+        }
+        controls.animation = requestAnimationFrame(step);
+        return true;
+    }
     function reset() {
         clearTimeout(timer);
         delay = 0;
@@ -55,6 +253,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
     return {
         drag() {
             reset();
+            fling = false;
             controls.gesture(false);
             controls.events.prepare();
             v.intent = undefined;
@@ -66,10 +265,13 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             wait(500);
         },
         mount() {
+            controls.drive = drive;
+            controls.cancelWrite = clearWrite;
+            controls.nativeWrite = write;
             let requested = true;
             let mounted = true;
             // Frame-by-frame Android scrollTo calls have no native fling to report.
-            if (Platform.OS === "android")
+            if (android)
                 controls.finishMotion = () => {
                     const event = receipt;
                     receipt = undefined;
@@ -98,17 +300,24 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             return () => {
                 requested = false;
                 mounted = false;
+                controls.drive = undefined;
+                controls.cancelWrite = controls.nativeWrite = undefined;
+                clearWrite();
                 controls.finishMotion = undefined;
                 receipt = undefined;
                 subscription.remove();
                 reset();
             };
         },
+        mountedSize,
         release() {
             if (v.deferred) wait(100);
         },
         reset,
         scroll(y: number, event: ScrollEvent) {
+            if (fling) reported = Date.now();
+            if ((unmountedOffset !== undefined || v.endWrite) && Math.abs(y - v.scroll) < 1) clearWrite();
+            if (v.motionOffset !== undefined) v.motionOffset = y;
             const e = event.nativeEvent;
             const from = controls.motionStart;
             if (from !== undefined && controls.finishMotion && (receipt || Math.abs(y - from) > 0.5)) {
@@ -151,6 +360,10 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             direction = sign;
             last = now;
         },
-        settle,
+        settle(y: number) {
+            fling = false;
+            if (Number.isFinite(y)) controls.observed = y;
+            settle();
+        },
     };
 }
