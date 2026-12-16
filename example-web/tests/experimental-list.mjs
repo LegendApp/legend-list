@@ -43,6 +43,13 @@ async function run(browser, entry) {
             }
             window.list = {
                 ref,
+                grid() {
+                    root.render(<LegendList key="grid" ref={ref} data={Array.from({length:100}, (_, i) => i)}
+                        keyExtractor={keyExtractor} estimatedItemSize={50} drawDistance={100}
+                        style={{height:400,width:360}} numColumns={3} recycleItems
+                        overrideItemLayout={(layout, item) => {if (item === 0) layout.span = 2;}}
+                        renderItem={({item})=><div data-grid={item} style={{height:item===1?90:50}}>{item}</div>} />);
+                },
                 prepend() {data = [-2,-1,...data]; render();},
                 append() {data = [...data,10000]; render();},
             };
@@ -129,6 +136,22 @@ async function run(browser, entry) {
     await check(9992, 499760, 500160);
     await page.evaluate(() => window.list.append());
     await check(9993, 499810, 500210);
+    await page.evaluate(() => window.list.grid());
+    await page.waitForFunction(() => document.querySelector('[data-grid="2"]')?.getBoundingClientRect().top === 90);
+    const grid = await page.evaluate(() =>
+        [0, 1, 2, 3, 4].map((i) => {
+            const { left, top, width } = document.querySelector('[data-grid="' + i + '"]').getBoundingClientRect();
+            return [left, top, width];
+        }),
+    );
+    assert.deepEqual(grid, [
+        [0, 0, 240],
+        [240, 0, 120],
+        [0, 90, 120],
+        [120, 90, 120],
+        [240, 90, 120],
+    ]);
+    results.push(grid);
     assert.deepEqual(errors, []);
     await page.close();
     return results;
@@ -142,21 +165,23 @@ try {
     const reference = await run(browser, join(dir, "src/react.ts"));
     const candidate = resolve("src/experimental/LegendList.tsx");
     assert.deepEqual(await run(browser, candidate), reference);
-    const { outputFiles } = await esbuild.build({
-        ...production,
-        format: "esm",
-        packages: "external",
-        entryPoints: [candidate],
-    });
-    console.log(
-        browser.version(),
-        reference.length,
-        "matched checkpoints. Experimental web subset",
-        outputFiles[0].contents.length,
-        "minified bytes,",
-        gzipSync(outputFiles[0].contents, { level: 9 }).length,
-        "gzip bytes",
-    );
+    console.log(browser.version(), reference.length, "matched checkpoints");
+    for (const native of [false, true]) {
+        const platform = native ? "native" : "web";
+        const source = native ? "react-native.ts" : "react.ts";
+        const experiment = native ? resolve("src/experimental/LegendList.native.tsx") : candidate;
+        for (const [label, entry] of [["reference", join(dir, "src", source)], ["experimental", experiment]]) {
+            const { outputFiles } = await esbuild.build({
+                ...production,
+                format: "esm",
+                packages: "external",
+                resolveExtensions: native ? [".native.tsx", ".native.ts", ".tsx", ".ts", ".js", ".json"] : undefined,
+                stdin: { contents: `export { LegendList } from ${JSON.stringify(entry)}`, resolveDir: process.cwd() },
+            });
+            const bytes = outputFiles[0].contents;
+            console.log(platform, label, bytes.length, "minified bytes,", gzipSync(bytes, { level: 9 }).length, "gzip bytes");
+        }
+    }
 } finally {
     await browser.close();
     rmSync(dir, { recursive: true, force: true });

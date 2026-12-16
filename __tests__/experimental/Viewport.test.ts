@@ -130,6 +130,41 @@ describe("experimental viewport", () => {
         }
     });
 
+    test("the latest request before the first native layout supersedes the initial index", () => {
+        const viewport = new Viewport<number>();
+        viewport.update({ target: { index: 10 } });
+        viewport.update({ target: { offset: 1225 } });
+        viewport.update({ height: 200, inputs: { ...inputs, initialScrollIndex: 1 } });
+        expect(viewport.scroll).toBe(1225);
+        expect(viewport.frame.rows.map((row) => row.index)).toContain(24);
+    });
+
+    test("packs spans, follows the tallest cell, and invalidates its height when column widths change", () => {
+        const viewport = new Viewport<number>();
+        const grid = {
+            ...inputs,
+            numColumns: 4,
+            overrideItemLayout(layout: { span?: number }, item: number) {
+                if (item === 0) layout.span = 3;
+            },
+        };
+        const frame = viewport.update({ height: 200, inputs: grid });
+        expect(frame.rows[0]!.width).toBe("75%");
+        expect(frame.rows[1]!.left).toBe("75%");
+        expect(frame.rows[2]!.top).toBe(50);
+        viewport.update({
+            frame,
+            measurements: [
+                [frame.rows[0]!, 90],
+                [frame.rows[1]!, 55],
+            ],
+        });
+        expect(viewport.positionAtIndex(2)).toBe(90);
+        const changed = viewport.update({ height: 200, inputs: { ...inputs, numColumns: 2 } });
+        expect(changed.rows[0]!.width).toBe("50%");
+        expect(viewport.positionAtIndex(2)).toBe(50);
+    });
+
     test("replays an initial target after an in-place refill", () => {
         const data = inputs.data.slice();
         const viewport = new Viewport<number>();

@@ -1,82 +1,27 @@
 import * as React from "react";
 
-import { type ListInputs, type Row, type Target, Viewport } from "./Viewport";
+import { Cell, type Handle, type ListProps, useViewport } from "./useViewport";
+import type { Row } from "./Viewport";
 
-interface Props<T> extends ListInputs<T> {
-    recycleItems?: boolean;
-    renderItem: (info: { item: T; index: number }) => React.ReactNode;
+interface Props<T> extends ListProps<T> {
     style: React.CSSProperties;
 }
 
-interface Handle {
-    getState(): { contentLength: number; positionAtIndex(index: number): number; scroll: number };
-    scrollToEnd(options?: { animated: false }): Promise<void>;
-    scrollToIndex(options: { index: number; animated: false }): Promise<void>;
-    scrollToOffset(options: { offset: number; animated: false }): Promise<void>;
-}
-
-type CellProps<T> = Pick<Row<T>, "item" | "index"> & Pick<Props<T>, "renderItem">;
-
-const Cell = React.memo(function RenderItem<T>({ item, index, renderItem }: CellProps<T>) {
-    return renderItem({ index, item });
-}) as <T>(props: CellProps<T>) => React.ReactElement;
-
 function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
-    const {
-        data,
-        dataVersion,
-        drawDistance,
-        estimatedItemSize,
-        initialScrollIndex,
-        keyExtractor,
-        maintainScrollAtEnd,
-        maintainVisibleContentPosition,
-    } = props;
     const host = React.useRef<HTMLDivElement>(null);
-    const [viewport] = React.useState(() => new Viewport<T>());
-    const [frame, publish] = React.useState(viewport.frame);
-    const requests = React.useRef<Array<() => void>>([]);
+    const write = React.useCallback((offset: number) => {
+        host.current!.scrollTop = offset;
+    }, []);
+    const { frame, observe, publish, resize, viewport } = useViewport(props, ref, write);
 
     React.useLayoutEffect(() => {
-        const inputs = {
-            data,
-            dataVersion,
-            drawDistance,
-            estimatedItemSize,
-            initialScrollIndex,
-            keyExtractor,
-            maintainScrollAtEnd,
-            maintainVisibleContentPosition,
-        };
         const node = host.current!;
-        let height = -1;
-        function resize() {
-            if (height === node.clientHeight) return;
-            height = node.clientHeight;
-            publish(viewport.update({ height, inputs }));
-        }
-        resize();
-        const observer = new ResizeObserver(resize);
+        const measure = () => resize(node.clientHeight);
+        measure();
+        const observer = new ResizeObserver(measure);
         observer.observe(node);
         return () => observer.disconnect();
-    }, [
-        viewport,
-        data,
-        dataVersion,
-        drawDistance,
-        estimatedItemSize,
-        initialScrollIndex,
-        keyExtractor,
-        maintainScrollAtEnd,
-        maintainVisibleContentPosition,
-    ]);
-
-    React.useLayoutEffect(() => {
-        if (viewport.frame !== frame) return;
-        const node = host.current!;
-        if (node.scrollTop !== viewport.scroll) node.scrollTop = viewport.scroll;
-        for (const resolve of requests.current.splice(0)) resolve();
-    }, [frame, viewport]);
+    }, [resize]);
 
     React.useLayoutEffect(() => {
         const cells = new Map<Element, Row<T>>();
@@ -97,37 +42,11 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         return () => observer.disconnect();
     }, [frame, viewport]);
 
-    React.useImperativeHandle(ref, () => {
-        function jump(target: Target) {
-            return new Promise<void>((resolve) => {
-                requests.current.push(resolve);
-                publish(viewport.update({ target }));
-            });
-        }
-        return {
-            getState: () => ({
-                contentLength: viewport.frame.total,
-                positionAtIndex: viewport.positionAtIndex,
-                scroll: viewport.scroll,
-            }),
-            scrollToEnd: () => jump({ end: true }),
-            scrollToIndex: ({ index }) => jump({ index }),
-            scrollToOffset: ({ offset }) => jump({ offset }),
-        };
-    }, [viewport]);
-
-    React.useLayoutEffect(
-        () => () => {
-            for (const resolve of requests.current.splice(0)) resolve();
-        },
-        [],
-    );
-
     return (
         <div
             onScroll={(event) => {
                 const observed = event.currentTarget.scrollTop;
-                if (observed !== viewport.scroll) publish(viewport.update({ observed }));
+                if (observed !== viewport.scroll) observe(observed);
             }}
             ref={host}
             style={{ ...props.style, overflowAnchor: "none", overflowY: "auto" }}
@@ -136,7 +55,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                 {frame.rows.map((row) => (
                     <div
                         key={props.recycleItems ? row.slot : row.key}
-                        style={{ position: "absolute", top: row.top, width: "100%" }}
+                        style={{ left: row.left, position: "absolute", top: row.top, width: row.width }}
                     >
                         <Cell index={row.index} item={row.item} renderItem={props.renderItem} />
                     </div>

@@ -1,4 +1,5 @@
 import { PrefixLayoutStore } from "@/core/PrefixLayoutStore";
+import { RowLayoutStore } from "@/core/RowLayoutStore";
 
 export interface ListInputs<T> {
     data: readonly T[];
@@ -9,19 +10,24 @@ export interface ListInputs<T> {
     keyExtractor: (item: T, index: number) => string;
     maintainScrollAtEnd?: boolean;
     maintainVisibleContentPosition?: boolean;
+    numColumns?: number;
+    overrideItemLayout?: (layout: { span?: number }, item: T, index: number, maxColumns: number) => void;
 }
 
 export interface Row<T> {
     index: number;
     item: T;
     key: string;
+    left: `${number}%`;
+    width: `${number}%`;
     slot: number;
     top: number;
 }
 
 export type Target = { index: number } | { offset: number } | { end: true };
 
-interface Frame<T> {
+export interface Frame<T> {
+    generation: number;
     rows: Row<T>[];
     total: number;
 }
@@ -33,30 +39,57 @@ type Update<T> =
     | { observed: number }
     | { generation: number; prepare: number | null; currentOffset?: number };
 
+function geometryFor<T>({ data, estimatedItemSize, numColumns = 1, overrideItemLayout }: ListInputs<T>) {
+    if (numColumns === 1) return new PrefixLayoutStore(data.length, estimatedItemSize);
+    const spans =
+        overrideItemLayout &&
+        data.map((item, index) => {
+            const layout: { span?: number } = {};
+            overrideItemLayout(layout, item, index, numColumns);
+            return layout.span;
+        });
+    return new RowLayoutStore({ estimatedSize: estimatedItemSize, length: data.length, numColumns, spans });
+}
+
+function firstIndex(store: PrefixLayoutStore | RowLayoutStore, offset: number) {
+    return store instanceof PrefixLayoutStore
+        ? store.findIndexAtOffset(offset)
+        : store.findIndexRangeAtOffsets(offset, offset)?.start;
+}
+
 export class Viewport<T> {
     private inputs!: ListInputs<T>;
-    private geometry = new PrefixLayoutStore(0, 0);
+    private initialTarget?: Target;
+    private geometry: PrefixLayoutStore | RowLayoutStore = new PrefixLayoutStore(0, 0);
     private measured = new Map<string, number>();
     private height = 0;
     private pending?: { source: number; destination: number; landing?: number };
     private nextSlot = 0;
     generation = 0;
     scroll = 0;
-    frame: Frame<T> = { rows: [], total: 0 };
+    frame: Frame<T> = { generation: 0, rows: [], total: 0 };
 
     positionAtIndex = (index: number) => this.geometry.getOffset(index);
 
     update(change: Update<T>) {
+        if (!this.inputs && !("inputs" in change)) {
+            if ("target" in change) this.initialTarget = change.target;
+            return this.frame;
+        }
         const previous = this.geometry;
         const oldEnd = Math.max(0, previous.getTotalSize() - this.height);
         const following = this.inputs?.maintainScrollAtEnd && oldEnd - this.scroll <= this.height * 0.1;
         let offset = this.scroll;
-        let target: Target | undefined;
+        let target = this.initialTarget;
+        this.initialTarget = undefined;
 
         if ("inputs" in change) {
             const next = change.inputs;
             const before = this.inputs;
+            const repacked =
+                next.numColumns !== before?.numColumns || next.overrideItemLayout !== before?.overrideItemLayout;
             const changed =
+                repacked ||
                 next.data !== before?.data ||
                 next.dataVersion !== before.dataVersion ||
                 next.keyExtractor !== before.keyExtractor ||
@@ -66,16 +99,16 @@ export class Viewport<T> {
             if (changed || next.estimatedItemSize !== previous.getEstimatedSize()) {
                 this.generation++;
                 this.pending = undefined;
-                const store = new PrefixLayoutStore(next.data.length, next.estimatedItemSize);
-                const anchorIndex = previous.findIndexAtOffset(offset);
+                const store = geometryFor(next);
+                const anchorIndex = firstIndex(previous, offset);
                 const anchor =
                     next.maintainVisibleContentPosition && this.frame.rows.find((row) => row.index === anchorIndex);
                 const retained = new Map<string, number>();
-                if (this.measured.size || anchor) {
+                if ((!repacked && this.measured.size) || anchor) {
                     for (let i = 0; i < next.data.length; i++) {
                         const key = next.keyExtractor(next.data[i]!, i);
                         const prior = this.measured.get(key);
-                        if (prior !== undefined) {
+                        if (!repacked && prior !== undefined) {
                             retained.set(key, i);
                             store.setMeasuredSize(i, previous.getSize(prior));
                         }
@@ -84,13 +117,13 @@ export class Viewport<T> {
                 }
                 this.geometry = store;
                 this.measured = retained;
-                if (!previous.length && next.initialScrollIndex !== undefined) {
+                if (!target && !previous.length && next.initialScrollIndex !== undefined) {
                     target = { index: next.initialScrollIndex };
                 }
             }
         } else if ("measurements" in change) {
             if (change.frame !== this.frame) return this.frame;
-            const anchor = previous.findIndexAtOffset(offset);
+            const anchor = firstIndex(previous, offset);
             const oldTop = anchor === undefined ? 0 : previous.getOffset(anchor);
             let changed = false;
             for (const [row, size] of change.measurements) {
@@ -117,8 +150,8 @@ export class Viewport<T> {
                     offset >= 0 &&
                     offset <= oldEnd &&
                     bottom > last.top &&
-                    (last.index === previous.length - 1 || bottom <= last.top + previous.getSize(last.index)) &&
-                    rows[0]?.index === previous.findIndexAtOffset(Math.max(0, offset - buffer))
+                    (last.index === previous.length - 1 || bottom <= previous.getOffset(last.index + 1)) &&
+                    rows[0]?.index === firstIndex(previous, Math.max(0, offset - buffer))
                 ) {
                     this.scroll = offset;
                     return this.frame;
@@ -126,7 +159,7 @@ export class Viewport<T> {
             }
             if (pin?.landing !== undefined && reached(offset, pin.source, pin.landing)) this.pending = undefined;
         } else {
-            if (change.generation !== this.generation) return this.frame;
+            if (change.generation !== this.generation || (change.prepare === null && !this.pending)) return this.frame;
             const { prepare, currentOffset } = change;
             const pin = this.pending;
             if (prepare !== null) {
@@ -159,7 +192,8 @@ export class Viewport<T> {
     }
 
     private publish(total: number, end: number) {
-        const { data, drawDistance, keyExtractor } = this.inputs;
+        const { data, drawDistance, keyExtractor, numColumns = 1 } = this.inputs;
+        const grid = this.geometry instanceof RowLayoutStore ? this.geometry : undefined;
         const rows: Row<T>[] = [];
         const available = new Map(this.frame.rows.map((row) => [row.key, row.slot]));
         const windows = this.pending
@@ -177,7 +211,9 @@ export class Viewport<T> {
                 const key = keyExtractor(item, index);
                 const slot = available.get(key) ?? -1;
                 available.delete(key);
-                rows.push({ index, item, key, slot, top: y });
+                const left = grid ? ((grid.getColumn(index) - 1) * 100) / numColumns : 0;
+                const width = grid ? (grid.getSpan(index) * 100) / numColumns : 100;
+                rows.push({ index, item, key, left: `${left}%`, slot, top: y, width: `${width}%` });
             });
             through = rows[rows.length - 1]?.index ?? through;
         }
@@ -188,7 +224,7 @@ export class Viewport<T> {
             row.slot = free.next().value ?? next++;
         }
         this.nextSlot = next;
-        this.frame = { rows, total };
+        this.frame = { generation: this.generation, rows, total };
         return this.frame;
     }
 }
