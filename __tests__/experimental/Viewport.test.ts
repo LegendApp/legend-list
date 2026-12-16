@@ -239,7 +239,7 @@ test("mutations relocate source measurements and the anchor without loading a di
             },
         },
     );
-    const detach = source.subscribe(({ operations }) => viewport.mutate(source, operations));
+    const detach = source.subscribe((edit) => viewport.mutate(source, edit));
     const frame = viewport.update({
         height: 200,
         inputs: {

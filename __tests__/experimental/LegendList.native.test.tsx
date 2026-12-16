@@ -169,3 +169,46 @@ test("the hook keeps one collection through rerenders and detaches replaced sour
         act(() => tree?.unmount());
     }
 });
+
+test("preserving layout only renders cells targeted by the edit", () => {
+    const dataSource = createDataSource(
+        Array.from({ length: 100 }, (_, id) => ({ id, label: "" })),
+        {
+            keyExtractor: (row) => String(row.id),
+        },
+    );
+    const rendered: string[] = [];
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    dataSource={dataSource}
+                    drawDistance={0}
+                    estimatedItemSize={50}
+                    recycleItems
+                    renderItem={({ item }) => {
+                        rendered.push(item!.label);
+                        return null;
+                    }}
+                />,
+            );
+        });
+        act(() => tree.root.findByType(ScrollView).props.onLayout({ nativeEvent: { layout: { height: 200 } } }));
+        expect(rendered).toHaveLength(4);
+        rendered.length = 0;
+        act(() => dataSource.update(99, { id: 99, label: "outside" }, "preserve"));
+        expect(rendered).toEqual([]);
+        const row = dataSource.getItem(1)!;
+        row.label = "same object";
+        act(() =>
+            dataSource.batch(() => {
+                dataSource.update(1, row, "preserve");
+                dataSource.update(2, { id: 2, label: "new object" }, "preserve");
+            }),
+        );
+        expect(rendered).toEqual(["same object", "new object"]);
+    } finally {
+        act(() => tree?.unmount());
+    }
+});

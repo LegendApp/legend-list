@@ -30,6 +30,7 @@ export interface Handle {
 
 type CellProps<T> = Pick<Row<T>, "item" | "index"> & {
     generation: number;
+    version?: number;
     renderItem: (info: Pick<Row<T>, "item" | "index">) => React.ReactNode;
 };
 
@@ -83,7 +84,7 @@ export function useViewport<T>(
 
     React.useLayoutEffect(() => {
         if (!dataSource || !height) return;
-        return dataSource.subscribe(({ operations }) => publish(viewport.mutate(dataSource, operations)));
+        return dataSource.subscribe((edit) => publish(viewport.mutate(dataSource, edit)));
     }, [dataSource, viewport, height > 0]);
 
     React.useLayoutEffect(() => {

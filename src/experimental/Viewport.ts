@@ -1,6 +1,5 @@
-import { transformIndex } from "@/core/LayoutStore";
 import type { DataSource } from "@/data-source";
-import type { DataSourceOperation } from "@/types.base";
+import type { CollectionChange } from "@/types.internal";
 import { Geometry } from "./Geometry";
 
 export interface ListInputs<T> {
@@ -30,6 +29,7 @@ export interface Row<T> {
     left: `${number}%`;
     width: `${number}%`;
     slot: number;
+    version?: number;
     top: number;
 }
 
@@ -49,7 +49,7 @@ export interface Frame<T> {
 }
 
 type Update<T> =
-    | { inputs: ListInputs<T>; height: number; operations?: DataSourceOperation[] }
+    | { inputs: ListInputs<T>; height: number; edit?: CollectionChange }
     | { frame: Frame<T>; measurements: [Row<T>, number][] }
     | { target: Target }
     | { observed: number }
@@ -70,9 +70,23 @@ export class Viewport<T> {
 
     positionAtIndex = (index: number) => this.geometry.offset(index);
 
-    mutate(source: DataSource<T>, operations: DataSourceOperation[]) {
+    mutate(source: DataSource<T>, edit: CollectionChange) {
         if (this.inputs?.dataSource !== source) return this.frame;
-        return this.update({ height: this.height, inputs: this.inputs, operations });
+        if (this.revision !== edit.previousRevision) return this.update({ height: this.height, inputs: this.inputs });
+        if (edit.content) {
+            this.revision = edit.revision;
+            let rows: Row<T>[] | undefined;
+            const frame = this.frame;
+            for (let i = 0; i < frame.rows.length; i++) {
+                const row = frame.rows[i];
+                if (!edit.content.has(row.index)) continue;
+                rows ??= frame.rows.slice();
+                rows[i] = { ...row, item: source.getItem(row.index), version: edit.revision };
+            }
+            if (rows) this.frame = { ...frame, rows };
+            return this.frame;
+        }
+        return this.update({ edit, height: this.height, inputs: this.inputs });
     }
 
     update(change: Update<T>) {
@@ -95,7 +109,6 @@ export class Viewport<T> {
             const source = next.dataSource;
             const revision = source?.getRevision();
             const changed =
-                change.operations !== undefined ||
                 source !== before?.dataSource ||
                 this.revision !== revision ||
                 repacked ||
@@ -105,7 +118,7 @@ export class Viewport<T> {
                 next.getFixedItemSize !== before.getFixedItemSize ||
                 next.getItemType !== before.getItemType ||
                 (source?.getLength() ?? next.data?.length) !== previous.length;
-            const missed = this.revision !== revision && !change.operations;
+            const reset = source !== before?.dataSource || (this.revision !== revision && !change.edit?.relocate);
             this.revision = revision;
             this.inputs = next;
             this.height = change.height;
@@ -124,27 +137,25 @@ export class Viewport<T> {
                     }
                 }
                 if (source) {
-                    const operations = change.operations;
-                    const reset = operations?.some((op) => op.type === "reset") || missed;
-                    const locate = (key: string, index: number, measurement: boolean) => {
-                        if (reset || source !== before?.dataSource) index = source.getIndex(key) ?? -1;
-                        else if (operations) {
-                            for (const op of operations) {
-                                index = transformIndex(index, op, measurement);
-                                if (index < 0) return -1;
-                            }
-                        }
-                        return index >= 0 && index < store.length && source.getKey(index) === key ? index : -1;
-                    };
-                    if (!reset && !repacked && source === before?.dataSource) {
+                    const relocate = change.edit?.relocate;
+                    if (!reset && !repacked) {
                         for (const [key, prior] of this.measured) {
-                            const index = locate(key, prior, true);
+                            const index = relocate ? relocate(prior, true) : prior;
                             if (index >= 0) retain(key, prior, index);
                         }
                     }
                     if (anchor) {
-                        const index = locate(anchor.key, anchor.index, false);
-                        if (index >= 0) offset += store.offset(index) - anchor.top;
+                        const index = reset
+                            ? source.getIndex(anchor.key)
+                            : (relocate?.(anchor.index, false) ?? anchor.index);
+                        if (
+                            index !== undefined &&
+                            index >= 0 &&
+                            index < store.length &&
+                            source.getKey(index) === anchor.key
+                        ) {
+                            offset += store.offset(index) - anchor.top;
+                        }
                     }
                 } else if ((!repacked && this.measured.size) || anchor) {
                     for (let i = 0; i < store.length; i++) {

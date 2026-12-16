@@ -106,6 +106,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                                 index={row.index}
                                 item={row.item}
                                 renderItem={renderItem}
+                                version={row.version}
                             />
                         </View>
                     ))}

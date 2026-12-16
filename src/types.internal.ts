@@ -201,6 +201,13 @@ export interface LegendListInternalRef extends LegendListRef {
     reportContentInsetForScrollInternal?: LegendListRef["reportContentInset"];
 }
 
+export interface CollectionChange extends DataSourceMutationBatch {
+    /** @internal */
+    content?: ReadonlySet<number>;
+    /** @internal */
+    relocate?: (index: number, measurement: boolean) => number;
+}
+
 interface DataSourceChange {
     anchors?: Map<string, number>;
     // A reset supersedes every incremental edit before the next commit.

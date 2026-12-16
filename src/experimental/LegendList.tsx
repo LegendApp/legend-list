@@ -60,7 +60,13 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                         key={props.recycleItems ? row.slot : row.key}
                         style={{ left: row.left, position: "absolute", top: row.top, width: row.width }}
                     >
-                        <Cell generation={frame.generation} index={row.index} item={row.item} renderItem={renderItem} />
+                        <Cell
+                            generation={frame.generation}
+                            index={row.index}
+                            item={row.item}
+                            renderItem={renderItem}
+                            version={row.version}
+                        />
                     </div>
                 ))}
             </div>

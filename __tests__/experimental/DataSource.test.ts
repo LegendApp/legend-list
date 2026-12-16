@@ -22,7 +22,7 @@ test("collection edits publish one consistent batch to the existing runtime and 
     );
     const viewport = new Viewport<number>();
     viewport.update({ height: 200, inputs: { dataSource: source, estimatedItemSize: 10 } });
-    const detach = source.subscribe(({ operations }) => viewport.mutate(source, operations));
+    const detach = source.subscribe((edit) => viewport.mutate(source, edit));
     source.batch(() => {
         source.prepend([-1]);
         source.batch(() => {
@@ -90,4 +90,76 @@ test("invalid edits do not corrupt the collection or leave a batch open", () => 
     source.append(5);
     expect(source.getRevision()).toBe(2);
     expect(Array.from({ length: source.getLength() }, (_, i) => source.getItem(i))).toEqual([1, 2, 3, 4, 5]);
+});
+
+test("content edits touch only mounted matches and leave the measured layout and pending destination intact", () => {
+    let keys = 0;
+    const dataSource = createDataSource(
+        Array.from({ length: 10000 }, (_, id) => ({ id, text: "" })),
+        {
+            keyExtractor(item) {
+                keys++;
+                return String(item.id);
+            },
+        },
+    );
+    const viewport = new Viewport<{ id: number; text: string }>();
+    const inputs = { dataSource, drawDistance: 0, estimatedItemSize: 50 };
+    viewport.update({ height: 200, inputs });
+    const detach = dataSource.subscribe((edit) => viewport.mutate(dataSource, edit));
+    for (let index = 0; index < 500; index += 4) {
+        const frame = viewport.update({ target: { index } });
+        viewport.update({ frame, measurements: frame.rows.map((row) => [row, 52]) });
+    }
+    const prepared = viewport.update({ generation: viewport.generation, prepare: 450000 });
+    const first = prepared.rows[0];
+    const last = prepared.rows.at(-1)!;
+    keys = 0;
+    dataSource.update(100, { id: 100, text: "offscreen" }, "preserve");
+    expect(viewport.frame).toBe(prepared);
+    dataSource.batch(() => {
+        dataSource.update(first.index, { id: first.index, text: "visible" }, "preserve");
+        dataSource.update(last.index, { id: last.index, text: "destination" }, "preserve");
+    });
+    expect(viewport.frame.rows[0].item?.text).toBe("visible");
+    expect(viewport.frame.rows.at(-1)?.item?.text).toBe("destination");
+    expect(viewport.frame.rows[1]).toBe(prepared.rows[1]);
+    expect(viewport.frame.total).toBe(prepared.total);
+    expect(viewport.generation).toBe(prepared.generation);
+    expect(keys).toBe(6);
+    expect(viewport.update({ height: 200, inputs }).total).toBe(prepared.total);
+    expect(viewport.update({ target: { index: 100 } }).rows[0].item?.text).toBe("offscreen");
+    detach();
+});
+
+test("a replacement or missed edit finds the anchor again before applying later batches", () => {
+    const source = createDataSource(
+        Array.from({ length: 100 }, (_, i) => i),
+        options,
+    );
+    const viewport = new Viewport<number>();
+    const inputs = {
+        dataSource: source,
+        estimatedItemSize: 50,
+        initialScrollOffset: 505,
+        maintainVisibleContentPosition: true,
+    };
+    viewport.update({ height: 200, inputs });
+    const attach = () => source.subscribe((edit) => viewport.mutate(source, edit));
+    const stop = attach();
+    source.replace(Array.from({ length: 100 }, (_, i) => i - 2));
+    expect(viewport.scroll).toBe(605);
+    stop();
+    source.prepend([-4, -3]);
+    const detach = attach();
+    source.update(0, -4, "preserve");
+    expect(viewport.scroll).toBe(705);
+    source.batch(() => {
+        source.remove(0, 2);
+        source.move(12, 5);
+        source.update(5, 10, "preserve");
+    });
+    expect(viewport.scroll).toBe(255);
+    expect(viewport.frame.rows.find((row) => row.top === 250)?.item).toBe(10);
+    detach();
 });
