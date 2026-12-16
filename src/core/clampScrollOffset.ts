@@ -2,10 +2,21 @@ import { PixelRatio } from "@/platform/PixelRatio";
 import { Platform } from "@/platform/Platform";
 import { getContentSize } from "@/state/getContentSize";
 import type { StateContext } from "@/state/state";
-import type { ScrollTarget } from "@/types.internal";
+import type { InternalState, ScrollTarget } from "@/types.internal";
+import { toNativeHorizontalOffset } from "@/utils/rtl";
 
-export function isAtTargetPixel(scroll: number, target: number) {
-    return Math.abs(target - scroll) * PixelRatio.get() < 0.5;
+function androidPixel(state: InternalState, offset: number, scale: number) {
+    // Match the float conversions in Android's scroll command before comparing physical pixels.
+    const point = toNativeHorizontalOffset(state, offset, state.nativeScrollGeometry?.content);
+    return Math.round(Math.fround(Math.fround(point) * scale));
+}
+
+export function isAtTargetPixel(state: InternalState, scroll: number, target: number) {
+    if (scroll === target) return true;
+    const scale = PixelRatio.get();
+    return Platform.OS === "android"
+        ? androidPixel(state, scroll, scale) === androidPixel(state, target, scale)
+        : Math.abs(target - scroll) * scale < 0.5;
 }
 
 export function getContentInsetTop(ctx: StateContext) {
