@@ -31,6 +31,120 @@ type Props<T> = ListProps<T> &
         contentExtentComponentInternal?: React.ComponentType<React.PropsWithChildren<{ committedSize: number }>>;
     };
 
+function position(h: boolean | undefined, offset: number): ViewStyle {
+    return h
+        ? { flexDirection: "row", height: "100%", position: "absolute", start: offset, top: 0 }
+        : { position: "absolute", top: offset, width: "100%" };
+}
+
+type NativeProps<T> = Omit<Row<T>, "key"> &
+    Pick<ReturnType<typeof useViewport<T>>, "cell" | "controls"> & {
+        identity: string;
+        attached: Set<number>;
+        inferCross: boolean;
+        epsilon: number;
+        h: boolean;
+        synchronous: boolean;
+        start: ViewStyle["start"];
+        size: ViewStyle["width"];
+        ready: boolean;
+        Separator?: Props<T>["ItemSeparatorComponent"];
+        setSeparator?: (value: number) => void;
+        backdrop?: NonNullable<Props<T>["stickyHeaderConfig"]>["backdropComponent"];
+        custom?: PositionComponent;
+        active: boolean;
+        epoch: number;
+        moving: boolean;
+    };
+
+const NativeRow = React.memo(function RenderNativeRow<T>(props: NativeProps<T>) {
+    const {
+        index,
+        identity,
+        controls,
+        attached,
+        inferCross,
+        epsilon,
+        h,
+        synchronous,
+        start,
+        size,
+        ready,
+        Separator,
+        setSeparator,
+        backdrop,
+        custom,
+        top,
+        active,
+        epoch,
+        moving,
+    } = props;
+    const axis = h ? "width" : "height";
+    const cross = h ? "height" : "width";
+    const refView = React.useCallback(
+        (node: View | null) => {
+            if (node) {
+                attached.add(index);
+                controls.view.elements.set(index, node);
+            } else {
+                attached.delete(index);
+                controls.view.elements.delete(index);
+            }
+        },
+        [controls, attached, index, identity],
+    );
+    const style: ViewStyle = {
+        ...position(h, top),
+        ...(!h && { start, width: size }),
+        ...(inferCross && { [cross]: undefined }),
+        opacity: ready ? undefined : 0,
+        zIndex: props.sticky ? 1 : undefined,
+    };
+    const children = (
+        <>
+            {backdrop && component(backdrop)}
+            {props.cell({ ...props, key: identity })}
+            {Separator && (
+                <View onLayout={setSeparator ? (event) => setSeparator(event.nativeEvent.layout[axis]) : undefined}>
+                    <Separator leadingItem={props.item!} />
+                </View>
+            )}
+        </>
+    );
+    const attributes = {
+        children,
+        collapsable: false,
+        nativeID: synchronous ? `legend-list-sync-row:${index}` : undefined,
+        onLayout:
+            props.fixed && !inferCross
+                ? undefined
+                : (event: LayoutChangeEvent) => {
+                      const layout = event.nativeEvent.layout;
+                      if (inferCross) controls.growCross(layout[cross]);
+                      if (!props.fixed && Math.abs(layout[axis] - controls.view.geometry.size(index)) > epsilon)
+                          controls.measure?.(identity);
+                  },
+        style,
+    };
+    if (custom)
+        return (
+            <Position
+                {...attributes}
+                active={active}
+                component={custom}
+                epoch={epoch}
+                horizontal={h}
+                id={props.slot}
+                identity={identity}
+                moving={moving}
+                position={top}
+                ready={ready}
+                refView={refView}
+            />
+        );
+    return <View {...attributes} ref={refView} />;
+}) as <T>(props: NativeProps<T>) => React.ReactElement;
+
 function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
     const host = React.useRef<ScrollView>(null);
     const { horizontal: h, ItemSeparatorComponent: Separator } = props;
@@ -44,8 +158,12 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         (Number((h ? content?.paddingBottom : content?.paddingRight) ?? crossPad) || 0);
     const before = Number((h ? content?.paddingLeft : content?.paddingTop) ?? pad) || 0;
     const after = Number((h ? content?.paddingRight : content?.paddingBottom) ?? pad) || 0;
+    const awaitingWrite = React.useRef(false);
     const write = React.useCallback(
-        (offset: number) => host.current?.scrollTo(h ? { animated: false, x: offset } : { animated: false, y: offset }),
+        (offset: number) => {
+            awaitingWrite.current = true;
+            host.current?.scrollTo(h ? { animated: false, x: offset } : { animated: false, y: offset });
+        },
         [h],
     );
     const Controller = !h && (props.numColumns ?? 1) === 1 ? props.synchronous?.getController() : undefined;
@@ -107,43 +225,46 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
     }, [generation, viewport, publish]);
     React.useLayoutEffect(() => (Controller ? preparation.attach() : undefined), [Controller, preparation]);
 
-    const cells = React.useRef(new Map<number, View>());
+    const attached = React.useRef(new Set<number>());
+    const epsilon = 1 / PixelRatio.get() + 0.01;
     const measure = React.useCallback(
         (requested?: Set<string>) => {
             if (frame !== viewport.frame) return;
             const measurements: [Row<T>, number][] = [];
             let collecting = true;
             for (const row of frame.rows) {
-                if (row.fixed || (requested && !requested.has(row.key))) continue;
-                cells.current.get(row.slot)?.measure((_x, _y, width, measuredHeight) => {
+                if (row.fixed) continue;
+                if (
+                    requested
+                        ? !requested.has(row.key)
+                        : !attached.current.has(row.index) && viewport.geometry.known(row.index) !== undefined
+                )
+                    continue;
+                const node = viewport.elements.get(row.index) as View | undefined;
+                node?.measure((_x, _y, width, measuredHeight) => {
                     const raw = h ? width : measuredHeight;
                     const known = viewport.geometry.size(row.index);
-                    const height = Math.abs(raw - known) <= 1 / PixelRatio.get() + 0.01 ? known : raw;
+                    const height = Math.abs(raw - known) <= epsilon ? known : raw;
                     if (collecting) measurements.push([row, height]);
                     else publish(viewport.update({ frame, measurements: [[row, height]] }));
                 });
             }
             collecting = false;
+            if (!requested) attached.current.clear();
             if (measurements.length) publish(viewport.update({ frame, measurements }));
         },
-        [frame, publish, viewport, h],
+        [frame, publish, viewport, h, epsilon],
     );
     React.useLayoutEffect(measure, [measure]);
     const scheduleMeasure = React.useMemo(() => {
-        let pending: Set<string> | null | undefined;
-        return (key?: unknown) => {
-            const scheduled = pending !== undefined;
-            if (typeof key !== "string") pending = null;
-            else if (pending !== null) {
-                pending ??= new Set();
-                pending.add(key);
-            }
-            if (!scheduled)
+        const pending = new Set<string>();
+        return (key: string) => {
+            if (!pending.size)
                 queueMicrotask(() => {
-                    const requested = pending;
-                    pending = undefined;
-                    measure(requested ?? undefined);
+                    measure(pending);
+                    pending.clear();
                 });
+            pending.add(key);
         };
     }, [measure]);
 
@@ -155,14 +276,8 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
     }, [controls, scheduleMeasure]);
     const cross = h ? "height" : "width";
     const inferCross = controls.inferCross;
-    const measureIntrinsic = (event: LayoutChangeEvent) => {
-        controls.growCross(event.nativeEvent.layout[cross]);
-        scheduleMeasure();
-    };
-    const position = (offset: number): ViewStyle =>
-        h
-            ? { flexDirection: "row", height: "100%", position: "absolute", start: offset, top: 0 }
-            : { position: "absolute", top: offset, width: "100%" };
+    // Keep recycled native views in their original slots as the visible range moves.
+    const rows = props.recycleItems ? frame.rows.slice().sort((a, b) => a.slot - b.slot) : frame.rows;
     const Extent = !h && props.contentExtentComponentInternal;
     const committedSize = Math.max(
         0,
@@ -177,82 +292,48 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                 direction: rtl ? "rtl" : "ltr",
             }}
         >
-            {frame.rows.map((row, i) => {
-                const key = props.recycleItems ? row.slot : row.key;
-                const refView = (node: View | null) => {
-                    if (node) {
-                        cells.current.set(row.slot, node);
-                        viewport.elements.set(row.index, node);
-                    } else {
-                        cells.current.delete(row.slot);
-                        viewport.elements.delete(row.index);
-                    }
-                };
-                const ready =
-                    !props.experimental_hideItemsUntilMeasured ||
-                    row.fixed ||
-                    viewport.geometry.known(row.index) !== undefined;
-                const top = viewport.leading + row.top;
-                const gap = props.columnWrapperStyle?.columnGap ?? props.columnWrapperStyle?.gap ?? 0;
+            {rows.map(({ key, ...row }) => {
                 const multi = (props.numColumns ?? 1) > 1;
-                const column = viewport.geometry.column(row.index);
-                const width = viewport.geometry.span(row.index);
+                const gap = props.columnWrapperStyle?.columnGap ?? props.columnWrapperStyle?.gap ?? 0;
                 const available = viewport.inputs.cross ?? 0;
                 const unit = (available + gap) / (props.numColumns ?? 1);
-                const style: ViewStyle = {
-                    ...position(top),
-                    ...(!h &&
-                        (multi && gap && available
-                            ? { start: column * unit, width: width * unit - gap }
-                            : { start: row.left, width: row.width })),
-                    ...(inferCross && !multi && { [cross]: undefined }),
-                    opacity: ready ? undefined : 0,
-                    zIndex: row.sticky ? 1 : undefined,
-                };
-                const children = (
-                    <>
-                        {row.sticky && component(props.stickyHeaderConfig?.backdropComponent)}
-                        {cell(row)}
-                        {Separator && !viewport.last(row.index) && (
-                            <View
-                                onLayout={i === 0 ? (event) => setSeparator(event.nativeEvent.layout[axis]) : undefined}
-                            >
-                                <Separator leadingItem={row.item!} />
-                            </View>
-                        )}
-                    </>
-                );
-                const attributes = {
-                    children,
-                    collapsable: false,
-                    nativeID: Controller ? `legend-list-sync-row:${row.index}` : undefined,
-                    onLayout: inferCross ? measureIntrinsic : row.fixed ? undefined : scheduleMeasure,
-                    style,
-                };
                 const custom = props.positionComponentInternal;
-                if (custom)
-                    return (
-                        <Position
-                            {...attributes}
-                            active={controls.active}
-                            component={custom}
-                            epoch={controls.adjustments}
-                            horizontal={!!h}
-                            id={row.slot}
-                            identity={row.key}
-                            key={key}
-                            moving={controls.moving}
-                            position={top}
-                            ready={ready}
-                            refView={refView}
-                        />
-                    );
-                return <View key={key} {...attributes} ref={refView} />;
+                const pixels = multi && gap && available;
+                const top = viewport.leading + row.top;
+                return (
+                    <NativeRow
+                        {...row}
+                        active={!!custom && controls.active}
+                        attached={attached.current}
+                        backdrop={row.sticky ? props.stickyHeaderConfig?.backdropComponent : undefined}
+                        cell={cell}
+                        controls={controls}
+                        custom={custom}
+                        epoch={custom ? controls.adjustments : 0}
+                        epsilon={epsilon}
+                        h={!!h}
+                        identity={key}
+                        inferCross={inferCross && !multi}
+                        key={props.recycleItems ? row.slot : key}
+                        moving={!!custom && controls.moving}
+                        ready={
+                            !props.experimental_hideItemsUntilMeasured ||
+                            row.fixed ||
+                            viewport.geometry.known(row.index) !== undefined
+                        }
+                        Separator={Separator && !viewport.last(row.index) ? Separator : undefined}
+                        setSeparator={Separator && row.index === frame.rows[0].index ? setSeparator : undefined}
+                        size={pixels ? viewport.geometry.span(row.index) * unit - gap : row.width}
+                        start={pixels ? viewport.geometry.column(row.index) * unit : row.left}
+                        synchronous={!!Controller}
+                        top={top}
+                    />
+                );
             })}
             {props.ListHeaderComponent && (
                 <View
                     onLayout={(e) => setHeader(e.nativeEvent.layout[axis])}
-                    style={[position(insetStart), props.ListHeaderComponentStyle]}
+                    style={[position(h, insetStart), props.ListHeaderComponentStyle]}
                 >
                     {component(props.ListHeaderComponent)}
                 </View>
@@ -263,6 +344,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                     onLayout={(e) => setFooter(e.nativeEvent.layout[axis])}
                     style={[
                         position(
+                            h,
                             committedSize -
                                 (props.anchoredEndSpaceOwnerInternal === "scroll" ? 0 : viewport.trailing) -
                                 insetEnd -
@@ -322,11 +404,17 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
             if (controls.enabled && Number.isFinite(value)) controls.observed = value;
             motion.scroll(value, event);
             // A previous write can reach JS between the next jump and its React commit.
-            const epsilon = controls.moving ? 1 / PixelRatio.get() + 0.01 : 0.001;
+            // Do not add a rounded half-pixel to the logical anchor on every prepend.
+            const tolerance = controls.moving
+                ? epsilon
+                : awaitingWrite.current && !controls.active
+                  ? epsilon / 2
+                  : 0.001;
+            awaitingWrite.current = false;
             if (
                 Number.isFinite(value) &&
-                Math.abs(value - viewport.scroll) > epsilon &&
-                (controls.active || Math.abs(value - hostOffset.current) > epsilon)
+                Math.abs(value - viewport.scroll) > tolerance &&
+                (controls.active || Math.abs(value - hostOffset.current) > tolerance)
             )
                 observe(value);
             props.onScroll?.(event);

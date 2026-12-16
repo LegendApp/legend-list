@@ -312,23 +312,30 @@ export function useViewport<T>(
     React.useImperativeHandle(listRef, () => controls.ref, [controls]);
     React.useLayoutEffect(() => controls.events.dispose, [controls]);
 
-    function cell(row: Row<T>) {
-        return React.createElement(Cell<T>, {
-            controls,
-            data: viewport.inputs.data,
-            dataKey: viewport.inputs.dataKey,
-            dataVersion: viewport.inputs.dataVersion,
-            height: horizontal ? cross : height,
-            identity: row.key,
-            index: row.index,
-            item: row.item,
-            last: row.index >= viewport.geometry.length - (props.numColumns ?? 1),
-            renderItem,
-            type: row.type,
-            version: row.version,
-            width: horizontal ? height : cross,
-        });
-    }
+    const cellData = viewport.inputs?.data;
+    const dataKey = viewport.inputs?.dataKey;
+    const dataVersion = viewport.inputs?.dataVersion;
+    const last = (viewport.geometry?.length ?? 0) - (props.numColumns ?? 1);
+    const cell = React.useCallback(
+        (row: Row<T>) => {
+            return React.createElement(Cell<T>, {
+                controls,
+                data: cellData,
+                dataKey,
+                dataVersion,
+                height: horizontal ? cross : height,
+                identity: row.key,
+                index: row.index,
+                item: row.item,
+                last: row.index >= last,
+                renderItem,
+                type: row.type,
+                version: row.version,
+                width: horizontal ? height : cross,
+            });
+        },
+        [cellData, dataKey, dataVersion, last, controls, horizontal, height, cross, renderItem],
+    );
     React.useLayoutEffect(() => {
         const ref = props.refScrollView;
         if (typeof ref === "function") ref(host?.current);

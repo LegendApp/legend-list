@@ -1,5 +1,5 @@
 import * as React from "react";
-import { AccessibilityInfo, Platform, ScrollView, View } from "react-native";
+import { AccessibilityInfo, PixelRatio, Platform, ScrollView, View } from "react-native";
 
 import { createDataSource, type DataSource, useDataSource } from "@/data-source";
 import { LegendList, useRecyclingState, useSyncLayout } from "@/experimental/LegendList.native";
@@ -885,6 +885,16 @@ test("coalesces explicit layout requests for the assigned native rows", async ()
             await Promise.resolve();
         });
         expect(measured).toEqual([1, 3]);
+        measured.length = 0;
+        await act(async () => {
+            for (const { props } of tree.root.findAllByType(View)) {
+                if (!props.nativeID?.startsWith("legend-list-sync-row:")) continue;
+                const index = Number(props.nativeID.split(":")[1]);
+                props.onLayout({ nativeEvent: { layout: { height: index === 2 ? 75 : 50 } } });
+            }
+            await Promise.resolve();
+        });
+        expect(measured).toEqual([2]);
     } finally {
         act(() => tree?.unmount());
     }
@@ -1031,6 +1041,27 @@ test("an acknowledgement for the previous native write cannot redirect a pending
         list.run("onScrollBeginDrag");
         list.scroll(600);
         expect(list.ref.current!.getState().start).toBe(12);
+    } finally {
+        list.unmount();
+    }
+});
+
+test("preserves logical anchor positions when a native write is rounded to the nearest pixel", () => {
+    const list = motionList({}, false);
+    const half = 0.5 / PixelRatio.get();
+    try {
+        for (let i = 1; i <= 8; i++) {
+            act(() => {
+                void list.ref.current!.scrollToOffset({ animated: false, offset: i * 50 });
+            });
+            list.scroll(i * 50 + half);
+            expect(list.ref.current!.getState().scroll).toBe(i * 50);
+        }
+        list.scroll(400 + half * 2);
+        expect(list.ref.current!.getState().scroll).toBe(400 + half * 2);
+        list.run("onScrollBeginDrag");
+        list.scroll(400 + half * 3);
+        expect(list.ref.current!.getState().scroll).toBe(400 + half * 3);
     } finally {
         list.unmount();
     }
