@@ -1,0 +1,273 @@
+import type { Insets, LegendListRef, LegendListState } from "@/types.base";
+import { Events } from "./Events";
+import type { ListProps } from "./useViewport";
+import type { Frame, Target, Viewport } from "./Viewport";
+
+type Inset = Partial<Insets> | null | undefined;
+type Ref = LegendListRef & {
+    reportContentInsetForScrollInternal(inset: Inset): void;
+    reportViewabilityInsetEndInternal(end: number): void;
+};
+
+export class Controls<T> {
+    props!: ListProps<T>;
+    host?: React.RefObject<any>;
+    velocity = 0;
+    interacted = false;
+    enabled = true;
+    sync = () => this.measure?.();
+    measure?: () => void;
+    inset: Inset;
+    occluded = 0;
+    anchorOffset = 0;
+    get moving() {
+        return !!this.pending;
+    }
+    private pending?: () => void;
+    private animation?: number;
+    watchers = new Set<() => void>();
+    private lastTime = 0;
+    private lastOffset = 0;
+    events = new Events(this);
+    constructor(
+        readonly view: Viewport<T>,
+        readonly publish: (frame: Frame<T>) => void,
+    ) {}
+    watch<V>(read: () => V, callback: (value: V) => void) {
+        let last = read();
+        const update = () => {
+            const value = read();
+            if (!Object.is(last, value)) {
+                last = value;
+                callback(value);
+            }
+        };
+        this.watchers.add(update);
+        return () => {
+            this.watchers.delete(update);
+        };
+    }
+    commit() {
+        const now = performance.now();
+        const offset = this.view.scroll;
+        if (this.lastTime && now > this.lastTime) this.velocity = (offset - this.lastOffset) / (now - this.lastTime);
+        this.lastTime = now;
+        this.lastOffset = offset;
+        if (this.animation === undefined) this.cancel();
+        this.events.commit();
+        for (const watch of this.watchers) watch();
+    }
+    cancel = () => {
+        if (this.animation !== undefined) cancelAnimationFrame(this.animation);
+        this.animation = undefined;
+        this.pending?.();
+        this.pending = undefined;
+    };
+    private move(target: Target, animated = true) {
+        this.cancel();
+        const view = this.view;
+        view.held = undefined;
+        return new Promise<void>((done) => {
+            this.pending = done;
+            const start = performance.now(),
+                from = view.scroll;
+            const step = () => {
+                const t = Math.min(1, (performance.now() - start) / 250);
+                if (t < 1) {
+                    const to = view.destination(target);
+                    this.publish(view.update({ target: { offset: to + (from - to) * (1 - t) ** 3 } }));
+                    this.animation = requestAnimationFrame(step);
+                } else finish();
+            };
+            const finish = () => {
+                this.animation = undefined;
+                this.publish(view.update({ target }));
+            };
+            if (animated && view.height && typeof requestAnimationFrame === "function")
+                this.animation = requestAnimationFrame(step);
+            else finish();
+        });
+    }
+    private itemIndex(item: T) {
+        const { geometry: g } = this.view;
+        for (let i = 0; i < g.length; i++) if (g.item(i) === item) return i;
+        return -1;
+    }
+    private into({
+        index,
+        itemOffset = 0,
+        itemLength,
+        viewportMargin,
+        animated,
+    }: Parameters<Ref["scrollIndexIntoView"]>[0]) {
+        const v = this.view;
+        if (index < 0 || index >= v.geometry.length) return Promise.resolve();
+        v.geometry.resolveThrough(index);
+        const start = v.leading + v.positionAtIndex(index) + itemOffset - (viewportMargin?.start ?? 0);
+        const end =
+            start +
+            (viewportMargin?.start ?? 0) +
+            (itemLength ?? v.geometry.size(index) - itemOffset) +
+            (viewportMargin?.end ?? 0) -
+            v.height;
+        if (start < v.scroll || end > v.scroll)
+            return this.move({ offset: start < v.scroll ? start : Math.min(start, end) }, animated);
+        return Promise.resolve();
+    }
+    position = (key: string) => {
+        const i = this.view.geometry.index(key);
+        return i === undefined ? undefined : this.view.positionAtIndex(i);
+    };
+    private signal(name: string): unknown {
+        const v = this.view;
+        switch (name) {
+            case "totalSize":
+                return v.frame.total;
+            case "anchoredEndSpaceSize":
+                return v.space;
+            case "headerSize":
+                return v.inputs.header ?? 0;
+            case "footerSize":
+                return v.inputs.footer ?? 0;
+            case "numContainers":
+                return v.frame.rows.length;
+            case "numContainersPooled":
+                return v.allocated;
+            case "otherAxisSize":
+                return v.inputs.cross;
+            case "readyToRender":
+                return !!v.height;
+            case "snapToOffsets":
+                return this.props.snapToIndices?.map(v.positionAtIndex);
+            case "lastPositionUpdate":
+                return v.frame;
+            case "lastItemKeys":
+                return v.frame.rows.filter((row) => v.last(row.index)).map((row) => row.key);
+            case "adaptiveRender":
+                return this.mode;
+            default:
+                return this.state()[name as keyof LegendListState];
+        }
+    }
+    mode: "normal" | "light" = "normal";
+    state = (): LegendListState => {
+        const v = this.view;
+        const g = v.geometry;
+        const { height, scroll, frame, activeStickyIndex, start, end, startBuffered, endBuffered } = v;
+        const p = this.props;
+        const distanceFromEnd = Math.max(0, frame.total - height - scroll);
+        const near = distanceFromEnd <= height * (p.maintainScrollAtEndThreshold ?? 0.1);
+        const isNearEnd = distanceFromEnd <= height * (p.onEndReachedThreshold ?? 0.5);
+        const isNearStart = scroll <= height * (p.onStartReachedThreshold ?? 0.5);
+        return {
+            activeStickyIndex,
+            contentLength: frame.total,
+            data: p.data ?? [],
+            dataKey: p.dataKey,
+            distanceFromEnd,
+            elementAtIndex: (index) => v.elements.get(index),
+            end,
+            endBuffered,
+            getAverageItemSizes: () => g.snapshot().averages,
+            indexByKey: (key) => g.index(key),
+            isAtEnd: distanceFromEnd <= 1,
+            isAtStart: scroll <= 1,
+            isEndReached: isNearEnd,
+            isFollowingEnd: !!p.maintainScrollAtEnd && near,
+            isNearEnd,
+            isNearStart,
+            isStartReached: isNearStart,
+            isWithinMaintainScrollAtEndThreshold: near,
+            listen: <K extends import("@/state/state").LegendListListenerType>(
+                name: K,
+                callback: (value: import("@/state/state").ListenerTypeValueMap[K]) => void,
+            ) => this.watch(() => this.signal(name) as import("@/state/state").ListenerTypeValueMap[K], callback),
+            listenToPosition: (key, callback) =>
+                this.watch(
+                    () => this.position(key),
+                    (value) => {
+                        if (value !== undefined) callback(value);
+                    },
+                ),
+            positionAtIndex: v.positionAtIndex,
+            positionByKey: this.position,
+            scroll,
+            scrollLength: height,
+            scrollVelocity: this.velocity,
+            sizeAtIndex: (index) => g.known(index),
+            get sizes() {
+                return g.snapshot().sizes;
+            },
+            start,
+            startBuffered,
+        };
+    };
+    private refresh = () => this.publish(this.view.refresh());
+    private native = (name: string) => this.host?.current?.[name]?.() ?? this.host?.current;
+    private report = (inset: Inset) => {
+        this.inset = inset;
+        this.refresh();
+    };
+    ref: Ref = {
+        anchorVisibleContent: ({ key, hold = true } = {}) => {
+            const v = this.view;
+            const g = v.geometry;
+            const i = key === undefined ? v.start : g.index(key);
+            if (i === undefined || i < 0 || i >= g.length) return;
+            const anchor = { key: key ?? g.key(i, g.item(i)), offset: v.scroll - v.leading - g.offset(i) };
+            if (hold && !(this.props.maintainScrollAtEnd && this.state().isAtEnd)) v.held = anchor;
+            return anchor;
+        },
+        cancelScroll: this.cancel,
+        clearCaches: () => this.publish(this.view.reset()),
+        flashScrollIndicators: () => this.host?.current?.flashScrollIndicators?.(),
+        getAnimatableRef: () => this.native("getAnimatableRef"),
+        getNativeScrollRef: () => this.native("getNativeScrollRef"),
+        getScrollableNode: () => this.native("getScrollableNode"),
+        getScrollResponder: () => this.native("getScrollResponder"),
+        getState: this.state,
+        recordInteraction: () => {
+            this.interacted = true;
+            this.refresh();
+        },
+        reportContentInset: this.report,
+        reportContentInsetForScrollInternal: this.report,
+        reportViewabilityInsetEndInternal: (end) => {
+            this.occluded = end;
+            this.refresh();
+        },
+        scrollIndexIntoView: (options) => this.into(options),
+        scrollItemIntoView: (options) => this.into({ ...options, index: this.itemIndex(options.item) }),
+        scrollToEnd: (options) => this.move({ end: true, viewOffset: options?.viewOffset }, options?.animated),
+        scrollToIndex: (options) => this.move(options, options.animated),
+        scrollToItem: (options) => {
+            const index = this.itemIndex(options.item);
+            return index < 0 ? Promise.resolve() : this.move({ ...options, index }, options.animated);
+        },
+        scrollToKey: (options) => {
+            const index = this.view.geometry.index(options.key);
+            return index === undefined ? Promise.resolve() : this.move({ ...options, index }, options.animated);
+        },
+        scrollToOffset: (options) => this.move(options, options.animated),
+        setItemSize: (key, size) => {
+            const v = this.view;
+            const index = v.geometry.index(key);
+            if (index !== undefined)
+                this.publish(
+                    v.update({
+                        frame: v.frame,
+                        measurements: [
+                            [{ fixed: false, index, key }, this.props.horizontal ? size.width : size.height],
+                        ],
+                    }),
+                );
+        },
+        setScrollProcessingEnabled: (enabled) => {
+            this.enabled = enabled;
+        },
+        setVisibleContentAnchorOffset: (value) => {
+            this.anchorOffset = typeof value === "function" ? value(this.anchorOffset) : value;
+            this.refresh();
+        },
+    };
+}

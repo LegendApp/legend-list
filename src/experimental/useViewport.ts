@@ -1,76 +1,154 @@
 import * as React from "react";
 
 import type { DataSource } from "@/data-source";
-import { type IndexTarget, type ListInputs, type Row, type Target, Viewport } from "./Viewport";
+import type { LegendListPropsBase, LegendListRef } from "@/types.base";
+import { Controls } from "./Controls";
+import { Context } from "./hooks";
+import { type Row, Viewport } from "./Viewport";
 
-export type ListProps<T> = Omit<ListInputs<T>, "synchronous"> & { recycleItems?: boolean; extraData?: unknown } & (
+type Common<T> = Omit<
+    LegendListPropsBase<T, object>,
+    "data" | "renderItem" | "children" | "dataSource" | "synchronous" | "onScroll"
+> & {
+    horizontal?: boolean;
+    contentInset?: Partial<import("@/types.base").Insets>;
+};
+type Info<T> = { index: number; extraData: unknown; type: string | undefined; item: T };
+export type ListProps<T> = Common<T> &
+    (
         | {
               data: readonly T[];
               dataSource?: never;
-              renderItem: (info: { index: number; item: T; extraData: unknown }) => React.ReactNode;
+              children?: never;
+              renderItem: (info: Info<T> & { data: readonly T[] }) => React.ReactNode;
           }
         | {
               data?: never;
               dataSource: DataSource<T>;
-              renderItem: (info: {
-                  index: number;
-                  item: T | undefined;
-                  extraData: unknown;
-                  dataSource: DataSource<T>;
-              }) => React.ReactNode;
+              children?: never;
+              renderItem: (info: Info<T | undefined> & { dataSource: DataSource<T> }) => React.ReactNode;
           }
+        | { data?: never; dataSource?: never; children: React.ReactNode; renderItem?: never }
     );
+export type Handle = LegendListRef;
 
-export interface Handle {
-    getState(): { contentLength: number; positionAtIndex(index: number): number; scroll: number };
-    scrollToEnd(options?: { animated: false; viewOffset?: number }): Promise<void>;
-    scrollToIndex(options: IndexTarget & { animated: false }): Promise<void>;
-    scrollToOffset(options: { offset: number; animated: false }): Promise<void>;
-}
-
-type CellProps<T> = Pick<Row<T>, "item" | "index"> & {
+type CellProps<T> = Pick<Row<T>, "item" | "index" | "type"> & {
+    controls: Controls<T>;
+    identity: string;
+    last: boolean;
+    width: number;
+    height: number;
     generation: number;
     version?: number;
-    renderItem: (info: Pick<Row<T>, "item" | "index">) => React.ReactNode;
+    renderItem: (info: Pick<Row<T>, "item" | "index" | "type">) => React.ReactNode;
 };
-
-export const Cell = React.memo(function RenderItem<T>({ item, index, renderItem }: CellProps<T>) {
-    return renderItem({ index, item });
+export const Cell = React.memo(function RenderItem<T>(props: CellProps<T>) {
+    const { item, index, type, renderItem } = props;
+    return React.createElement(Context.Provider, { value: props }, renderItem({ index, item, type }));
 }) as <T>(props: CellProps<T>) => React.ReactElement;
+
+export function component(value: ListProps<unknown>["ListHeaderComponent"]) {
+    return !value || React.isValidElement(value) ? value : React.createElement(value);
+}
 
 export function useViewport<T>(
     props: ListProps<T>,
-    ref: React.ForwardedRef<Handle>,
+    listRef: React.ForwardedRef<Handle>,
     write: (offset: number) => void,
     synchronous = false,
+    host?: React.RefObject<unknown>,
+    paddingStart = 0,
+    paddingEnd = 0,
 ) {
-    const [height, resize] = React.useState(0);
+    const { dataSource, extraData, horizontal } = props;
+    const [height, resize] = React.useState(
+        props.showImmediately ? (props.estimatedListSize?.[horizontal ? "width" : "height"] ?? 0) : 0,
+    );
+    const [cross, setCross] = React.useState(0);
+    const [header, setHeader] = React.useState<number>();
+    const [footer, setFooter] = React.useState(0);
+    const [separator, setSeparator] = React.useState(0);
     const hostOffset = React.useRef(0);
-    const { dataSource, extraData } = props;
+    const data = React.useMemo(
+        () => props.data ?? (dataSource ? undefined : (React.Children.toArray(props.children) as T[])),
+        [props.data, dataSource, props.children],
+    );
     const renderItem = React.useMemo(() => {
-        if (dataSource) {
+        if (props.dataSource) {
             const render = props.renderItem;
-            return ({ index, item }: Pick<Row<T>, "index" | "item">) => render({ dataSource, extraData, index, item });
+            return (row: Pick<Row<T>, "item" | "index" | "type">) =>
+                render({ ...row, dataSource: props.dataSource, extraData, type: row.type });
         }
         const render = props.renderItem;
-        return ({ index, item }: Pick<Row<T>, "index" | "item">) => render({ extraData, index, item: item! });
-    }, [props.renderItem, dataSource, extraData]);
+        if (!render) return ({ item }: Pick<Row<T>, "item">) => item as React.ReactNode;
+        return ({ item, index, type }: Pick<Row<T>, "item" | "index" | "type">) =>
+            render({ data: data!, extraData, index, item: item!, type });
+    }, [props.renderItem, data, dataSource, extraData]);
     const [viewport] = React.useState(() => new Viewport<T>());
     const [frame, publish] = React.useState(viewport.frame);
-    const requests = React.useRef<Array<() => void>>([]);
-
+    const [controls] = React.useState(() => new Controls(viewport, publish));
+    const inset = controls.inset ?? props.contentInset;
+    const insetStart = paddingStart + (inset?.[horizontal ? "left" : "top"] ?? 0);
+    const insetEnd =
+        paddingEnd + (inset?.[horizontal ? "right" : "bottom"] ?? 0) + (props.contentInsetEndAdjustment ?? 0);
+    const headerSize = props.ListHeaderComponent ? (header ?? props.estimatedHeaderSize ?? 0) : 0;
+    const footerSize = props.ListFooterComponent ? footer : 0;
+    const estimate = (props.estimatedItemSize ?? 100) + (props.ItemSeparatorComponent ? separator : 0);
     React.useLayoutEffect(() => {
-        if (height > 0) publish(viewport.update({ height, inputs: { ...props, synchronous } }));
+        controls.props = props;
+        controls.host = host;
+    });
+    React.useLayoutEffect(() => {
+        if (height > 0)
+            publish(
+                viewport.update({
+                    height,
+                    inputs: {
+                        ...props,
+                        anchorOffset: controls.anchorOffset,
+                        cross,
+                        data,
+                        estimatedItemSize: estimate,
+                        estimateFromRows: !props.estimatedItemSize && !props.getFixedItemSize,
+                        footer: footerSize,
+                        header: headerSize,
+                        insetEnd,
+                        insetStart,
+                        synchronous,
+                    },
+                }),
+            );
     }, [
         height,
+        cross,
+        headerSize,
+        footerSize,
+        insetStart,
+        insetEnd,
+        estimate,
+        controls.anchorOffset,
+        horizontal,
+        props.rtl,
+        props.columnWrapperStyle,
+        props.dataKey,
+        props.alwaysRender,
+        props.stickyHeaderIndices,
+        props.stickyHeaderConfig,
+        props.alignItemsAtEnd,
+        props.anchoredEndSpace,
+        props.maintainScrollAtEndThreshold,
         viewport,
-        props.data,
+        data,
         dataSource,
         props.dataVersion,
         props.drawDistance,
         synchronous,
-        props.estimatedItemSize,
         props.getFixedItemSize,
+        props.estimatedItemSize,
+        props.experimental_hideItemsUntilMeasured,
+        extraData,
+        props.itemsAreEqual,
+        props.onItemSizeChanged,
         props.getItemType,
         props.initialScrollAtEnd,
         props.initialScrollIndex,
@@ -81,57 +159,73 @@ export function useViewport<T>(
         props.numColumns,
         props.overrideItemLayout,
     ]);
-
     React.useLayoutEffect(() => {
         if (!dataSource || !height) return;
         return dataSource.subscribe((edit) => publish(viewport.mutate(dataSource, edit)));
     }, [dataSource, viewport, height > 0]);
 
     React.useLayoutEffect(() => {
-        if (viewport.frame !== frame) return;
-        // Even a no-op scrollTo cancels native momentum. Ignore subpixel arithmetic noise.
-        if (Math.abs(viewport.scroll - hostOffset.current) >= 0.001) {
+        if (viewport.frame !== frame || !viewport.height) return;
+        if (controls.moving || Math.abs(viewport.scroll - hostOffset.current) >= 0.001) {
             hostOffset.current = viewport.scroll;
             write(viewport.scroll);
         }
-        for (const resolve of requests.current.splice(0)) resolve();
-    }, [frame, viewport, write]);
+        controls.commit();
+    }, [frame, viewport, write, controls]);
 
     const observe = React.useCallback(
         (observed: number) => {
-            if (viewport.generation === 0) return;
+            if (viewport.generation === 0 || !controls.enabled) return;
+            const before = viewport.frame;
             const next = viewport.update({ observed });
             hostOffset.current = viewport.scroll;
-            publish(next);
+            if (next === before) controls.commit();
+            else publish(next);
         },
-        [viewport],
+        [viewport, controls],
     );
+    React.useImperativeHandle(listRef, () => controls.ref, [controls]);
+    React.useLayoutEffect(() => controls.events.dispose, [controls]);
 
-    React.useImperativeHandle(ref, () => {
-        function jump(target: Target) {
-            return new Promise<void>((resolve) => {
-                requests.current.push(resolve);
-                publish(viewport.update({ target }));
-            });
-        }
-        return {
-            getState: () => ({
-                contentLength: viewport.frame.total,
-                positionAtIndex: viewport.positionAtIndex,
-                scroll: viewport.scroll,
-            }),
-            scrollToEnd: (options) => jump({ end: true, viewOffset: options?.viewOffset }),
-            scrollToIndex: (target) => jump(target),
-            scrollToOffset: ({ offset }) => jump({ offset }),
+    function cell(row: Row<T>) {
+        return React.createElement(Cell<T>, {
+            controls,
+            generation: frame.generation,
+            height: horizontal ? cross : height,
+            identity: row.key,
+            index: row.index,
+            item: row.item,
+            last: viewport.last(row.index),
+            renderItem,
+            type: row.type,
+            version: row.version,
+            width: horizontal ? height : cross,
+        });
+    }
+    React.useLayoutEffect(() => {
+        const ref = props.refScrollView;
+        if (typeof ref === "function") ref(host?.current);
+        else if (ref) ref.current = host?.current;
+        return () => {
+            if (typeof ref === "function") ref(null);
+            else if (ref) ref.current = null;
         };
-    }, [viewport]);
-
-    React.useLayoutEffect(
-        () => () => {
-            for (const resolve of requests.current.splice(0)) resolve();
-        },
-        [],
-    );
-
-    return { frame, observe, publish, renderItem, resize, viewport };
+    }, [host, props.refScrollView]);
+    return {
+        cell,
+        controls,
+        footerSize,
+        frame,
+        insetEnd,
+        insetStart,
+        observe,
+        publish,
+        renderItem,
+        resize,
+        setCross,
+        setFooter,
+        setHeader,
+        setSeparator,
+        viewport,
+    };
 }

@@ -7,9 +7,13 @@ export class Geometry<T> {
     private readonly deltas = new Map<number, number>();
     private readonly sizes = new Map<number, number>();
     private readonly packing?: PackedRows;
+    private readonly gap: number;
     private readonly count: number;
     private readonly columns: number;
-    readonly estimate: number;
+    estimate: number;
+    private readonly counts?: Map<number, number>;
+    private sum = 0;
+    private positive = 0;
     readonly length: number;
     total: number;
 
@@ -20,10 +24,12 @@ export class Geometry<T> {
     constructor(private inputs?: ListInputs<T>) {
         const columns = inputs?.numColumns ?? 1;
         this.columns = columns;
+        if (columns === 1 && inputs?.estimateFromRows) this.counts = new Map();
         const length = inputs?.dataSource?.getLength() ?? inputs?.data?.length ?? 0;
         if (!Number.isInteger(length) || length < 0 || length > 0xffffffff) throw new RangeError("Invalid length");
         this.length = length;
-        this.estimate = inputs?.estimatedItemSize ?? 0;
+        this.estimate = inputs ? (inputs.estimatedItemSize ?? 100) : 0;
+        this.gap = inputs?.columnWrapperStyle?.rowGap ?? inputs?.columnWrapperStyle?.gap ?? 0;
         if (inputs && !(this.estimate > 0 && Number.isFinite(this.estimate))) throw new RangeError("Invalid estimate");
         if (columns < 1 || !Number.isInteger(columns)) throw new RangeError("Invalid column count");
         if (columns > 1 && inputs?.overrideItemLayout) {
@@ -37,7 +43,7 @@ export class Geometry<T> {
             });
         }
         this.count = this.packing?.first.length ?? Math.ceil(length / columns);
-        this.total = this.count * this.estimate;
+        this.total = this.count * this.estimate + Math.max(0, this.count - 1) * this.gap;
     }
 
     item(index: number) {
@@ -50,11 +56,33 @@ export class Geometry<T> {
         return inputs.dataSource?.getKey(index) ?? inputs.keyExtractor?.(item!, index) ?? String(index);
     }
 
-    private row(index: number) {
+    snapshot() {
+        const sizes = new Map<string, number>();
+        const averages: Record<string, { count: number; average: number }> = Object.create(null);
+        for (const [index, size] of this.sizes) {
+            const item = this.item(index);
+            sizes.set(this.key(index, item), size);
+            const type = item === undefined ? "" : (this.inputs?.getItemType?.(item, index) ?? "");
+            averages[type] ??= { average: 0, count: 0 };
+            const value = averages[type];
+            value.average += (size - value.average) / ++value.count;
+        }
+        return { averages, sizes };
+    }
+    known(index: number) {
+        return this.sizes.get(index);
+    }
+
+    index(key: string) {
+        if (this.inputs?.dataSource) return this.inputs.dataSource.getIndex(key);
+        for (let i = 0; i < this.length; i++) if (this.key(i, this.item(i)) === key) return i;
+    }
+
+    row(index: number) {
         return this.packing?.row[index] ?? Math.floor(index / this.columns);
     }
 
-    private first(row: number) {
+    first(row: number) {
         return this.packing ? (this.packing.first[row] ?? this.length) : Math.min(this.length, row * this.columns);
     }
 
@@ -93,37 +121,57 @@ export class Geometry<T> {
     }
 
     measure(index: number, size: number) {
-        if (this.sizes.get(index) === size || !Number.isFinite(size) || size < 0) return false;
+        const known = this.sizes.get(index);
+        if (known === size || index < 0 || index >= this.length || !Number.isFinite(size) || size < 0) return false;
         const row = this.row(index);
         const before = this.height(row);
         this.sizes.set(index, size);
         const change = this.height(row) - before;
-        if (!change) return false;
-        this.revision++;
+        if (!change && !this.counts) return false;
         this.total += change;
+        if (this.counts) {
+            this.positive += Number(size > 0) - Number((known ?? 0) > 0);
+            this.sum += size - (known ?? 0);
+        }
         for (let i = row + 1; i <= this.count; i += (i & -i) >>> 0) {
-            const sum = (this.deltas.get(i) ?? 0) + change;
+            if (this.counts && known === undefined) this.counts.set(i, (this.counts.get(i) ?? 0) + 1);
+            const sum = (this.deltas.get(i) ?? 0) + (this.counts ? size - (known ?? 0) : change);
             if (sum) this.deltas.set(i, sum);
             else this.deltas.delete(i);
         }
+        if (!change) return false;
+        this.revision++;
         return true;
     }
 
+    learn() {
+        if (!this.positive) return false;
+        const next = this.sum / this.positive;
+        if (Math.abs(next - this.estimate) < 0.01) return false;
+        this.total += (next - this.estimate) * (this.length - this.sizes.size);
+        this.estimate = next;
+        this.revision++;
+        return true;
+    }
+    private delta(row: number) {
+        return (this.deltas.get(row) ?? 0) - (this.counts?.get(row) ?? 0) * this.estimate;
+    }
     offset(index: number) {
         if (index >= this.length) return this.total;
         let row = this.row(index);
-        let y = row * this.estimate;
-        for (; row > 0; row -= (row & -row) >>> 0) y += this.deltas.get(row) ?? 0;
+        let y = row * (this.estimate + this.gap);
+        for (; row > 0; row -= (row & -row) >>> 0) y += this.delta(row);
         return y;
     }
 
     at(y: number) {
+        if (y >= this.total) return this.length;
         let row = 0;
         let top = 0;
         for (let step = 2 ** Math.floor(Math.log2(this.count)); step >= 1; step /= 2) {
             const next = row + step;
             if (next > this.count) continue;
-            const bottom = top + step * this.estimate + (this.deltas.get(next) ?? 0);
+            const bottom = top + step * (this.estimate + this.gap) + this.delta(next);
             if (bottom <= y) {
                 row = next;
                 top = bottom;
@@ -132,15 +180,22 @@ export class Geometry<T> {
         return this.first(row);
     }
 
+    column(index: number) {
+        return this.packing?.column[index] ?? index % this.columns;
+    }
+    span(index: number) {
+        return this.packing?.span[index] ?? 1;
+    }
+
     visit(start: number, bottom: number, emit: (index: number, y: number, column: number, span: number) => void) {
         if (start >= this.length) return;
         let y = this.offset(start);
         for (let row = this.row(start); row < this.count && y < bottom; row++) {
             const end = this.first(row + 1);
             for (let i = this.first(row); i < end; i++) {
-                emit(i, y, this.packing?.column[i] ?? i % this.columns, this.packing?.span[i] ?? 1);
+                emit(i, y, this.column(i), this.span(i));
             }
-            y += this.height(row);
+            y += this.height(row) + this.gap;
         }
     }
 }

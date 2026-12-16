@@ -1,0 +1,128 @@
+import { Controls } from "@/experimental/Controls";
+import { Geometry } from "@/experimental/Geometry";
+import type { ListProps } from "@/experimental/useViewport";
+import { Viewport } from "@/experimental/Viewport";
+import { expect, test } from "bun:test";
+
+const data = Array.from({ length: 100 }, (_, i) => i);
+const inputs = { data, drawDistance: 100, estimatedItemSize: 50, keyExtractor: String, renderItem: () => null };
+function mount(props: ListProps<number> = inputs) {
+    const view = new Viewport<number>();
+    const controls = new Controls(view, () => controls.commit());
+    controls.props = props;
+    view.update({ height: 200, inputs: props });
+    controls.commit();
+    return controls;
+}
+
+test("learns from positive sizes without moving the anchor or estimating hidden rows", () => {
+    const geometry = new Geometry({ data, estimatedItemSize: 70, estimateFromRows: true });
+    const sizes = new Map<number, number>();
+    for (let i = 0; i < 150; i++) {
+        const index = (i * 37) % 100;
+        const size = i % 7 ? ((i % 11) + 1) * 10 : 0;
+        sizes.set(index, size);
+        geometry.measure(index, size);
+        geometry.learn();
+        const known = [...sizes.values()].filter((n) => n > 0);
+        const avg = known.length ? known.reduce((a, b) => a + b) / known.length : 70;
+        let offset = 0;
+        for (let j = 0; j < data.length; j++) {
+            const expected = sizes.get(j) ?? avg;
+            expect(geometry.offset(j)).toBeCloseTo(offset, 6);
+            if (expected) expect(geometry.at(offset + expected / 2)).toBe(j);
+            offset += expected;
+        }
+        expect(geometry.total).toBeCloseTo(offset, 6);
+    }
+});
+
+test("anchors the next surviving message when the first day marker disappears", () => {
+    const v = new Viewport<number>();
+    const original = { ...inputs, maintainVisibleContentPosition: true };
+    v.update({ height: 200, inputs: original });
+    v.update({ observed: 12 });
+    v.update({ height: 200, inputs: { ...original, data: [-3, -2, -1, ...data.slice(1)] } });
+    expect(v.scroll).toBe(112);
+    expect(v.positionAtIndex(3) - v.scroll).toBe(38);
+});
+
+test("remembers a held key, reports positions and sizes, and releases subscriptions", async () => {
+    const sizes: number[] = [];
+    const controls = mount({ ...inputs, onItemSizeChanged: (info) => sizes.push(info.size) });
+    const { view, ref } = controls;
+    await ref.scrollToOffset({ animated: false, offset: 112 });
+    expect(ref.anchorVisibleContent()).toEqual({ key: "2", offset: 12 });
+    const positions: number[] = [];
+    const totals: number[] = [];
+    const off = ref.getState().listenToPosition("2", (value) => positions.push(value));
+    const unsubscribe = ref.getState().listen("totalSize", (value) => totals.push(value));
+    ref.setItemSize("0", { height: 90, width: 200 });
+    expect(ref.getState().positionByKey("2")).toBe(140);
+    expect(ref.getState().sizes.get("0")).toBe(90);
+    view.update({ height: 200, inputs: { ...view.inputs, data: [-1, ...data] } });
+    controls.commit();
+    expect(view.scroll).toBe(202);
+    expect(positions).toEqual([140, 190]);
+    expect(totals).toEqual([5040, 5090]);
+    expect(sizes).toEqual([90]);
+    off();
+    unsubscribe();
+    ref.clearCaches();
+    expect(ref.getState().sizeAtIndex(1)).toBeUndefined();
+    expect(totals).toHaveLength(2);
+    expect(positions).toHaveLength(2);
+});
+
+test("distinguishes waiting, partial, and exact boundary visibility and reacts to occlusion", () => {
+    const seen: number[][] = [];
+    const controls = mount({
+        ...inputs,
+        viewabilityConfigCallbackPairs: [
+            {
+                onViewableItemsChanged: ({ viewableItems }) => seen.push(viewableItems.map((v) => v.index)),
+                viewabilityConfig: { id: "read", itemVisiblePercentThreshold: 80, waitForInteraction: true },
+            },
+        ],
+    });
+    expect(seen).toEqual([]);
+    controls.ref.recordInteraction?.();
+    controls.view.update({ observed: 20 });
+    controls.commit();
+    controls.ref.reportViewabilityInsetEndInternal(50);
+    expect(seen).toEqual([
+        [0, 1, 2, 3],
+        [1, 2, 3],
+        [1, 2],
+    ]);
+});
+
+test("does not reuse a live slot for another type and pushes sticky rows out of the way", () => {
+    const v = new Viewport<number>();
+    v.update({
+        height: 200,
+        inputs: {
+            ...inputs,
+            alwaysRender: { keys: ["90"] },
+            getItemType: (i) => String(i % 3),
+            stickyHeaderIndices: [0, 10, 20],
+        },
+    });
+    const first = new Map(v.frame.rows.map((row) => [row.slot, row.type]));
+    v.update({ observed: 475 });
+    expect(v.frame.rows.find((row) => row.sticky)?.top).toBe(450);
+    expect(v.frame.rows.find((row) => row.key === "90")?.index).toBe(90);
+    for (const row of v.frame.rows) if (first.has(row.slot)) expect(row.type).toEqual(first.get(row.slot));
+    v.update({ observed: 500 });
+    expect(v.activeStickyIndex).toBe(10);
+});
+
+test("limits end following to selected causes", () => {
+    const v = new Viewport<number>();
+    const initial = { ...inputs, initialScrollAtEnd: true, maintainScrollAtEnd: { on: { dataAppend: true } } };
+    v.update({ height: 200, inputs: initial });
+    v.update({ height: 200, inputs: { ...initial, data: [...data, 100] } });
+    expect(v.scroll).toBe(4850);
+    v.update({ height: 150, inputs: v.inputs });
+    expect(v.scroll).toBe(4850);
+});

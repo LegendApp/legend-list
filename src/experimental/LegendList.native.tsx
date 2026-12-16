@@ -1,20 +1,54 @@
 import * as React from "react";
-import { ScrollView, type ScrollViewProps, View } from "react-native";
+import {
+    I18nManager,
+    PixelRatio,
+    RefreshControl,
+    ScrollView,
+    type ScrollViewProps,
+    StyleSheet,
+    View,
+    type ViewStyle,
+} from "react-native";
 
 import type { SynchronousScrollAdapter } from "@/types.base";
-import { Cell, type Handle, type ListProps, useViewport } from "./useViewport";
+import { component, type Handle, type ListProps, useViewport } from "./useViewport";
 import type { Row } from "./Viewport";
 
 type Props<T> = ListProps<T> &
-    Pick<ScrollViewProps, "nativeID" | "onScroll" | "style"> & {
+    Omit<ScrollViewProps, keyof ListProps<T> | "children"> & {
         synchronous?: SynchronousScrollAdapter;
     };
 
 function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
     const host = React.useRef<ScrollView>(null);
-    const write = React.useCallback((y: number) => host.current?.scrollTo({ animated: false, y }), []);
-    const Controller = (props.numColumns ?? 1) === 1 ? props.synchronous?.getController() : undefined;
-    const { frame, observe, publish, renderItem, resize, viewport } = useViewport(props, ref, write, !!Controller);
+    const { horizontal: h, ItemSeparatorComponent: Separator } = props;
+    const rtl = props.rtl ?? I18nManager?.isRTL;
+    const axis = h ? "width" : "height";
+    const content = StyleSheet.flatten(props.contentContainerStyle);
+    const pad = (h ? content?.paddingHorizontal : content?.paddingVertical) ?? content?.padding;
+    const before = Number((h ? content?.paddingLeft : content?.paddingTop) ?? pad) || 0;
+    const after = Number((h ? content?.paddingRight : content?.paddingBottom) ?? pad) || 0;
+    const write = React.useCallback(
+        (offset: number) => host.current?.scrollTo(h ? { animated: false, x: offset } : { animated: false, y: offset }),
+        [h],
+    );
+    const Controller = !h && (props.numColumns ?? 1) === 1 ? props.synchronous?.getController() : undefined;
+    const {
+        frame,
+        observe,
+        publish,
+        cell,
+        controls,
+        resize,
+        viewport,
+        setHeader,
+        setFooter,
+        setSeparator,
+        setCross,
+        insetStart,
+        insetEnd,
+        footerSize,
+    } = useViewport(props, ref, write, !!Controller, host, before, after);
     const generation = frame.generation;
 
     const preparation = React.useMemo(() => {
@@ -48,14 +82,17 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         let collecting = true;
         for (const row of frame.rows) {
             if (row.fixed) continue;
-            cells.current.get(row.slot)?.measure((_x, _y, _width, height) => {
+            cells.current.get(row.slot)?.measure((_x, _y, width, measuredHeight) => {
+                const raw = h ? width : measuredHeight;
+                const known = viewport.geometry.size(row.index);
+                const height = Math.abs(raw - known) <= 1 / PixelRatio.get() + 0.01 ? known : raw;
                 if (collecting) measurements.push([row, height]);
                 else publish(viewport.update({ frame, measurements: [[row, height]] }));
             });
         }
         collecting = false;
         if (measurements.length) publish(viewport.update({ frame, measurements }));
-    }, [frame, publish, viewport]);
+    }, [frame, publish, viewport, h]);
     React.useLayoutEffect(measure, [measure]);
     const scheduleMeasure = React.useMemo(() => {
         let scheduled = false;
@@ -69,53 +106,160 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         };
     }, [measure]);
 
-    return (
-        <ScrollView
-            contentInsetAdjustmentBehavior="never"
-            nativeID={
-                Controller
-                    ? (props.synchronous?.getScrollViewNativeID?.(props.nativeID) ?? props.nativeID)
-                    : props.nativeID
-            }
-            onLayout={(event) => resize(event.nativeEvent.layout.height)}
-            onScroll={(event) => {
-                observe(event.nativeEvent.contentOffset.y);
-                props.onScroll?.(event);
-            }}
-            ref={host}
-            removeClippedSubviews={false}
-            scrollEventThrottle={16}
-            style={props.style}
-        >
-            <View nativeID={Controller ? "legend-list-sync-row-layer" : undefined} style={{ height: frame.total }}>
-                {frame.rows.map((row) => (
-                    <View
-                        collapsable={false}
-                        key={props.recycleItems ? row.slot : row.key}
-                        nativeID={Controller ? `legend-list-sync-row:${row.index}` : undefined}
-                        onLayout={row.fixed ? undefined : scheduleMeasure}
-                        ref={(node) => {
-                            if (node) cells.current.set(row.slot, node);
-                            else cells.current.delete(row.slot);
-                        }}
-                        style={{ left: row.left, position: "absolute", top: row.top, width: row.width }}
-                    >
-                        <Cell
-                            generation={frame.generation}
-                            index={row.index}
-                            item={row.item}
-                            renderItem={renderItem}
-                            version={row.version}
-                        />
-                    </View>
-                ))}
-            </View>
-            {Controller && generation > 0 && (
-                <Controller generation={generation} onPrepare={preparation.onPrepare} scrollViewRef={host} />
-            )}
-        </ScrollView>
-    );
+    React.useLayoutEffect(() => {
+        controls.measure = scheduleMeasure;
+        return () => {
+            controls.measure = undefined;
+        };
+    }, [controls, scheduleMeasure]);
+    const position = (offset: number): ViewStyle =>
+        h
+            ? { flexDirection: "row", height: "100%", position: "absolute", start: offset, top: 0 }
+            : { position: "absolute", top: offset, width: "100%" };
+    const scrollProps: ScrollViewProps & React.RefAttributes<ScrollView> = {
+        bounces: props.bounces,
+        children: (
+            <>
+                <View
+                    nativeID={Controller ? "legend-list-sync-row-layer" : undefined}
+                    style={{ [axis]: frame.total, direction: rtl ? "rtl" : "ltr" }}
+                >
+                    {frame.rows.map((row, i) => (
+                        <View
+                            collapsable={false}
+                            key={props.recycleItems ? row.slot : row.key}
+                            nativeID={Controller ? `legend-list-sync-row:${row.index}` : undefined}
+                            onLayout={row.fixed ? undefined : scheduleMeasure}
+                            ref={(node) => {
+                                if (node) {
+                                    cells.current.set(row.slot, node);
+                                    viewport.elements.set(row.index, node);
+                                } else {
+                                    cells.current.delete(row.slot);
+                                    viewport.elements.delete(row.index);
+                                }
+                            }}
+                            style={{
+                                ...position(viewport.leading + row.top),
+                                ...(!h && { start: row.left, width: row.width }),
+                                opacity:
+                                    props.experimental_hideItemsUntilMeasured &&
+                                    !row.fixed &&
+                                    viewport.geometry.known(row.index) === undefined
+                                        ? 0
+                                        : undefined,
+                                zIndex: row.sticky ? 1 : undefined,
+                            }}
+                        >
+                            {row.sticky && component(props.stickyHeaderConfig?.backdropComponent)}
+                            {cell(row)}
+                            {Separator && !viewport.last(row.index) && (
+                                <View
+                                    onLayout={
+                                        i === 0 ? (event) => setSeparator(event.nativeEvent.layout[axis]) : undefined
+                                    }
+                                >
+                                    <Separator leadingItem={row.item!} />
+                                </View>
+                            )}
+                        </View>
+                    ))}
+                    {props.ListHeaderComponent && (
+                        <View
+                            onLayout={(e) => setHeader(e.nativeEvent.layout[axis])}
+                            style={[position(insetStart), props.ListHeaderComponentStyle]}
+                        >
+                            {component(props.ListHeaderComponent)}
+                        </View>
+                    )}
+                    {!viewport.geometry.length && component(props.ListEmptyComponent)}
+                    {props.ListFooterComponent && (
+                        <View
+                            onLayout={(e) => setFooter(e.nativeEvent.layout[axis])}
+                            style={[position(frame.total - insetEnd - footerSize), props.ListFooterComponentStyle]}
+                        >
+                            {component(props.ListFooterComponent)}
+                        </View>
+                    )}
+                </View>
+                {Controller && generation > 0 && (
+                    <Controller generation={generation} onPrepare={preparation.onPrepare} scrollViewRef={host} />
+                )}
+            </>
+        ),
+        contentContainerStyle: [
+            content,
+            h
+                ? { paddingHorizontal: 0, paddingLeft: 0, paddingRight: 0 }
+                : { paddingBottom: 0, paddingTop: 0, paddingVertical: 0 },
+        ],
+        contentInsetAdjustmentBehavior: "never",
+        decelerationRate: props.decelerationRate,
+        horizontal: h,
+        keyboardDismissMode: props.keyboardDismissMode,
+        keyboardShouldPersistTaps: props.keyboardShouldPersistTaps,
+        nativeID: Controller
+            ? (props.synchronous?.getScrollViewNativeID?.(props.nativeID) ?? props.nativeID)
+            : props.nativeID,
+        nestedScrollEnabled: props.nestedScrollEnabled,
+        onContentSizeChange: props.onContentSizeChange,
+        onLayout: (event) => {
+            resize(event.nativeEvent.layout[axis]);
+            setCross(event.nativeEvent.layout[h ? "height" : "width"]);
+            props.onLayout?.(event);
+        },
+        onMomentumScrollBegin: props.onMomentumScrollBegin,
+        onMomentumScrollEnd: props.onMomentumScrollEnd,
+        onScroll: (event) => {
+            const value = event.nativeEvent.contentOffset[h ? "x" : "y"];
+            if (Math.abs(value - viewport.scroll) > 1 / PixelRatio.get() + 0.01) observe(value);
+            if (controls.interacted) props.onUserScroll?.();
+            props.onScroll?.(event);
+        },
+        onScrollBeginDrag: (event) => {
+            controls.cancel();
+            controls.interacted = true;
+            viewport.held = undefined;
+            props.onScrollBeginDrag?.(event);
+        },
+        onScrollEndDrag: props.onScrollEndDrag,
+        pagingEnabled: props.pagingEnabled,
+        ref: host,
+        refreshControl:
+            props.refreshControl ??
+            (props.onRefresh ? (
+                <RefreshControl
+                    onRefresh={props.onRefresh}
+                    progressViewOffset={props.progressViewOffset}
+                    refreshing={!!props.refreshing}
+                />
+            ) : undefined),
+        removeClippedSubviews: false,
+        scrollEnabled: props.scrollEnabled,
+        scrollEventThrottle: props.scrollEventThrottle ?? 16,
+        showsHorizontalScrollIndicator: props.showsHorizontalScrollIndicator,
+        showsVerticalScrollIndicator: props.showsVerticalScrollIndicator,
+        snapToInterval: props.snapToInterval,
+        snapToOffsets:
+            props.snapToIndices?.map((index) => viewport.leading + viewport.positionAtIndex(index)) ??
+            props.snapToOffsets,
+        style: props.style,
+        testID: props.testID,
+    };
+    return props.renderScrollComponent ? props.renderScrollComponent(scrollProps) : <ScrollView {...scrollProps} />;
 }
 export const LegendList = React.forwardRef(List) as <T>(
     props: Props<T> & React.RefAttributes<Handle>,
 ) => React.ReactElement;
+
+export {
+    useAdaptiveRender,
+    useAdaptiveRenderChange,
+    useIsLastItem,
+    useListScrollSize,
+    useRecyclingEffect,
+    useRecyclingState,
+    useSyncLayout,
+    useViewability,
+    useViewabilityAmount,
+} from "./hooks";

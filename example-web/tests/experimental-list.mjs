@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { gzipSync } from "node:zlib";
+import { candidate, checkGraph, measure, measureReference } from "./experimental-bundle.mjs";
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
 const require = createRequire(import.meta.url);
@@ -19,8 +19,10 @@ const production = {
     define: { __DEV__: "false", "process.env.NODE_ENV": '"production"' },
 };
 
-async function run(browser, entry) {
-    const { outputFiles } = await esbuild.build({
+async function run(browser, reference) {
+    const entry = reference ?? candidate();
+    const { outputFiles, metafile } = await esbuild.build({
+        metafile: true,
         ...production,
         alias: {
             "@legendapp/list/react": entry,
@@ -91,6 +93,7 @@ async function run(browser, entry) {
         `,
         },
     });
+    if (!reference) checkGraph(metafile, false, true);
     const page = await browser.newPage();
     page.setDefaultTimeout(4000);
     const errors = [];
@@ -233,11 +236,16 @@ async function run(browser, entry) {
         ["unloaded", 9003, () => window.source.prepend([-3, -2, -1])],
         ["9000", 9003, () => window.source.update(9003, 9000, "preserve")],
         ["9000", 9013, () => window.source.move(9003, 9013)],
-        ["9000", 9011, () => window.source.batch(() => {
-            window.source.remove(0, 3);
-            window.source.splice(1, 0, -4);
-            window.source.append(10000);
-        })],
+        [
+            "9000",
+            9011,
+            () =>
+                window.source.batch(() => {
+                    window.source.remove(0, 3);
+                    window.source.splice(1, 0, -4);
+                    window.source.append(10000);
+                }),
+        ],
     ]) {
         if (edit) await page.evaluate(edit);
         await page.waitForFunction(
@@ -251,11 +259,14 @@ async function run(browser, entry) {
     }
     await page.evaluate(() => window.list.showcase(true));
     await page.getByText("Row 1", { exact: true }).waitFor();
-    assert.equal(await page.evaluate(() => {
-        const before = window.list.reads();
-        window.source.prepend([-5]);
-        return window.list.reads() - before;
-    }), 0);
+    assert.equal(
+        await page.evaluate(() => {
+            const before = window.list.reads();
+            window.source.prepend([-5]);
+            return window.list.reads() - before;
+        }),
+        0,
+    );
     await page.mouse.wheel(0, 740);
     const eleventh = page.getByText("Row 11", { exact: true });
     await eleventh.waitFor();
@@ -271,9 +282,11 @@ async function run(browser, entry) {
     return results;
 }
 
-// Exercise the complete host separately from the small vertical prototype.
-async function runFull(browser, entry) {
-    const { outputFiles } = await esbuild.build({
+// Use the same independent entry for both sets of fixtures.
+async function runFull(browser, reference) {
+    const entry = reference ?? candidate();
+    const { outputFiles, metafile } = await esbuild.build({
+        metafile: true,
         ...production,
         alias: {
             react: resolve("example/node_modules/react"),
@@ -335,6 +348,7 @@ async function runFull(browser, entry) {
             `,
         },
     });
+    if (!reference) checkGraph(metafile, false, false);
     const page = await browser.newPage();
     page.setDefaultTimeout(5000);
     const errors = [];
@@ -404,56 +418,159 @@ async function runFull(browser, entry) {
     }
 }
 
+async function runPolicies(browser, reference) {
+    const { outputFiles, metafile } = await esbuild.build({
+        metafile: true,
+        ...production,
+        jsx: "automatic",
+        alias: {
+            "@legendapp/list/react": reference ?? candidate(),
+            react: resolve("example/node_modules/react"),
+            "react-dom": resolve("example/node_modules/react-dom"),
+        },
+        stdin: {
+            resolveDir: process.cwd(),
+            loader: "tsx",
+            contents: `
+            import * as React from "react";
+            import {createRoot} from "react-dom/client";
+            import {LegendList} from "@legendapp/list/react";
+            import External from "./example-web/src/fixtures/ExternalScrollExample";
+            const root=createRoot(document.querySelector("main"));
+            const ref=React.createRef();
+            const keyExtractor=String;
+            const fixed=()=>50;
+            const renderItem=({item})=><div data-id={item} style={{height:50}}>{item}</div>;
+            const data=Array.from({length:100},(_,i)=>i);
+            window.mount=(mode,options={},items=data)=>{
+                document.body.style.height=mode==="window"?"auto":"100vh";
+                root.render(mode==="external"?<External/>:
+                    <LegendList key={mode} ref={ref} data={items} estimatedItemSize={50} getFixedItemSize={fixed}
+                    renderItem={renderItem} keyExtractor={keyExtractor} drawDistance={100}
+                    style={mode==="window"?{}:{width:320,height:200}} useWindowScroll={mode==="window"} {...options}/>);
+            };
+            window.jump=(method,options)=>ref.current[method]({animated:false,...options});
+            window.read=()=>{
+                const s=ref.current.getState();
+                return {offset:s.scroll,length:s.contentLength,start:s.start,end:s.end,
+                    rows:[...document.querySelectorAll("[data-id]")].map(node=>[+node.dataset.id,node.getBoundingClientRect().top])
+                        .filter(([,top])=>top<200&&top>-50).sort((a,b)=>a[1]-b[1])};
+            };
+        `,
+        },
+    });
+    if (!reference) checkGraph(metafile, false, false);
+    const page = await browser.newPage({ viewport: { width: 640, height: 640 } });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.setDefaultTimeout(4000);
+    try {
+        await page.setContent("<style>body{margin:0}</style><main></main>");
+        await page.addScriptTag({ content: outputFiles[0].text });
+        const checks = [];
+        const settle = () =>
+            page.evaluate(async () => {
+                for (let i = 0; i < 6; i++) await new Promise(requestAnimationFrame);
+            });
+        const capture = async (label) => {
+            await settle();
+            const result = await page.evaluate(() => window.read());
+            assert.ok(result.rows.length, label + " has no rows");
+            checks.push([label, result]);
+        };
+        const mount = async (...args) => {
+            await page.evaluate((args) => window.mount(...args), args);
+            await settle();
+        };
+        await mount("chat", { maintainVisibleContentPosition: true });
+        await page.evaluate(() => window.jump("scrollToOffset", { offset: 12 }));
+        await capture("partial");
+        const older = Array.from({ length: 120 }, (_, i) => i - 20).filter((i) => i !== 0);
+        await mount("chat", { maintainVisibleContentPosition: true }, older);
+        await capture("first anchor removed");
+        await mount("dataset", { dataKey: "a", initialScrollIndex: 30 });
+        await capture("initial");
+        await mount("dataset", { dataKey: "b", initialScrollIndex: 12 });
+        await capture("dataset reset");
+        await page.evaluate(() =>
+            window.jump("scrollIndexIntoView", {
+                index: 22,
+                itemOffset: 10,
+                itemLength: 20,
+                viewportMargin: { start: 10, end: 15 },
+            }),
+        );
+        await capture("view margins");
+        await mount("short", { alignItemsAtEnd: true }, [1, 2, 3]);
+        await capture("bottom aligned");
+        await mount("space", { anchoredEndSpace: { anchorIndex: 98 } });
+        await page.evaluate(() => window.jump("scrollToEnd", {}));
+        await capture("anchored space");
+        await mount("padding", { contentContainerStyle: { paddingTop: 21, paddingBottom: 14 } });
+        await page.evaluate(() => window.jump("scrollToIndex", { index: 44, viewOffset: 13 }));
+        await capture("padding");
+        await mount("window");
+        await page.evaluate(() => window.jump("scrollToIndex", { index: 34 }));
+        await capture("window");
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await mount("external");
+        for (const name of ["First", "Second", "First"]) {
+            await page.getByText(name + ": row 250", { exact: true }).click();
+            await settle();
+            const top = await page.evaluate((name) => {
+                const owner = document.querySelector("[data-scroll-owner]");
+                const target = document.querySelector(
+                    '[data-testid="' + name.toLowerCase() + '-list"] [data-row="250"]',
+                );
+                if (!target)
+                    throw new Error(
+                        JSON.stringify({
+                            name,
+                            scroll: owner.scrollTop,
+                            lists: [...owner.querySelectorAll("[data-testid]")].map((el) => [
+                                el.dataset.testid,
+                                el.getBoundingClientRect().top,
+                                el.clientHeight,
+                                el.querySelector("[data-row]")?.dataset.row,
+                            ]),
+                        }),
+                    );
+                return target.getBoundingClientRect().top - owner.getBoundingClientRect().top - owner.clientTop;
+            }, name);
+            // Shared scroll owners store integral scroll offsets even when sibling heights are fractional.
+            assert.ok(Math.abs(top) < 0.5, name + " aligned at " + top);
+            checks.push([name, Math.abs(Math.round(top))]);
+        }
+        assert.deepEqual(errors, []);
+        return checks;
+    } finally {
+        await page.close();
+    }
+}
+
 const browser = await chromium.launch({ channel: "chrome" });
 const dir = mkdtempSync(join(tmpdir(), "legend-list-reference-"));
 try {
     const archive = execFileSync("git", ["archive", base, "src", "tsconfig.json"], { maxBuffer: 5000000 });
     execFileSync("tar", ["-xf", "-", "-C", dir], { input: archive });
-    const reference = await run(browser, join(dir, "src/react.ts"));
-    const candidate = resolve("src/experimental/LegendList.tsx");
-    assert.deepEqual(await run(browser, candidate), reference);
-    const full = resolve("src/react.ts");
-    assert.deepEqual(await run(browser, full), reference);
-    const complete = await runFull(browser, join(dir, "src/react.ts"));
-    assert.deepEqual(await runFull(browser, full), complete);
-    console.log(browser.version(), reference.length, "shared and", complete.length, "full API checkpoints matched");
+    const pinned = join(dir, "src/react.ts");
+    for (const scenario of [run, runFull, runPolicies]) {
+        const reference = await scenario(browser, pinned);
+        const actual = await scenario(browser);
+        assert.deepEqual(actual, reference);
+        console.log(browser.version(), scenario.name, reference.length, "independent checkpoints matched");
+    }
     for (const native of [false, true]) {
-        const platform = native ? "native" : "web";
-        const source = native ? "react-native.ts" : "react.ts";
-        const experiment = native ? resolve("src/experimental/LegendList.native.tsx") : candidate;
-        for (const [label, entry] of [
-            ["reference", join(dir, "src", source)],
-            ["full", resolve("src", source)],
-            ["full-with-source", resolve("src", source)],
-            ["experimental", experiment],
-            ["with-source", experiment],
-        ]) {
-            const { outputFiles, metafile } = await esbuild.build({
-                metafile: true,
-                ...production,
-                format: "esm",
-                packages: "external",
-                resolveExtensions: native ? [".native.tsx", ".native.ts", ".tsx", ".ts", ".js", ".json"] : undefined,
-                stdin: {
-                    contents:
-                        `export { LegendList } from ${JSON.stringify(entry)};` +
-                        (label.endsWith("with-source") ? 'export { useDataSource } from "./src/data-source";' : ""),
-                    resolveDir: process.cwd(),
-                },
-            });
-            if (label !== "reference") {
-                assert.equal("src/data-source.ts" in metafile.inputs, label.endsWith("with-source"));
-            }
-            const bytes = outputFiles[0].contents;
-            console.log(
-                platform,
-                label,
-                bytes.length,
-                "minified bytes,",
-                gzipSync(bytes, { level: 9 }).length,
-                "gzip bytes",
-            );
-        }
+        console.log(
+            native ? "native" : "web",
+            "minified and gzip bytes",
+            "reference",
+            await measureReference(native, dir),
+            "independent",
+            await measure(native, false),
+            "with collection",
+            await measure(native, true),
+        );
     }
 } finally {
     await browser.close();
