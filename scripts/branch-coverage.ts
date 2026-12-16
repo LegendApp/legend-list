@@ -82,10 +82,8 @@ function runCoverage() {
     console.log("Collecting full-suite coverage...");
     collect([]);
     for (const file of [
-        "__tests__/hooks/useContainerMeasurement.legacy.cases.ts",
         "__tests__/hooks/useContainerMeasurement.web.cases.ts",
         "__tests__/hooks/createResizeObserver.web.cases.ts",
-        "__tests__/utils/requestAdjust.oldarch.cases.ts",
         "__tests__/core/measureContainersInLayoutEffect.native.test.ts",
     ])
         collect([`./${file}`]);
@@ -96,7 +94,6 @@ function runCoverage() {
     for (const file of [
         "__tests__/components/LegendList.props.test.tsx",
         "__tests__/components/LegendList.bootstrapInitialScroll.test.tsx",
-        "__tests__/components/LegendList.bootstrapInitialScroll.oldarch.cases.tsx",
         "__tests__/components/LegendList.measurementOwnership.cases.tsx",
         "__tests__/components/LegendList.scrollbarMeasurements.cases.tsx",
         "__tests__/components/LegendList.viewabilitySubscriptions.cases.tsx",
