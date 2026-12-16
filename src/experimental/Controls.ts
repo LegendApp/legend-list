@@ -9,6 +9,11 @@ type Ref = LegendListRef & {
     reportViewabilityInsetEndInternal(end: number): void;
 };
 
+// The public ref returns null when no row is on screen, despite its historical number type.
+function visibleIndex(index: number) {
+    return (index < 0 ? null : index) as number;
+}
+
 export class Controls<T> {
     props!: ListProps<T>;
     host?: React.RefObject<any>;
@@ -31,6 +36,11 @@ export class Controls<T> {
     suppressFollow = false;
     occluded = 0;
     anchorOffset = 0;
+    negativeRTL = false;
+    nativeOffset(value: number, width = this.view.frame.total) {
+        if (!this.view.inputs?.inverted) return value;
+        return this.negativeRTL ? -value : Math.max(0, width - this.view.height - value);
+    }
     get moving() {
         return !!this.pending;
     }
@@ -102,7 +112,10 @@ export class Controls<T> {
         if (auto && !this.pending) {
             const native = this.host?.current;
             if ("end" in auto && native?.scrollTo && !native.getRawScrollOffset) {
-                native.scrollTo({ animated: true, [this.props.horizontal ? "x" : "y"]: this.view.destination(auto) });
+                native.scrollTo({
+                    animated: true,
+                    [this.props.horizontal ? "x" : "y"]: this.nativeOffset(this.view.destination(auto)),
+                });
             } else void this.move(auto);
         }
         this.events.commit();
@@ -254,7 +267,7 @@ export class Controls<T> {
             dataKey: p.dataKey,
             distanceFromEnd: Math.max(0, frame.total - height - observed),
             elementAtIndex: (index) => v.elements.get(index),
-            end,
+            end: visibleIndex(end),
             endBuffered,
             getAverageItemSizes: () => g.snapshot().averages,
             indexByKey: (key) => g.index(key),
@@ -296,7 +309,7 @@ export class Controls<T> {
             get sizes() {
                 return g.snapshot().sizes;
             },
-            start,
+            start: visibleIndex(start),
             startBuffered,
         };
     };

@@ -122,8 +122,16 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         insetStart,
         insetEnd,
         footerSize,
-    } = useViewport(props, ref, write, false, scrollRef, before, after, () =>
-        typeof window === "undefined" ? 0 : h ? window.innerWidth : window.innerHeight,
+    } = useViewport(
+        props,
+        ref,
+        write,
+        false,
+        scrollRef,
+        before,
+        after,
+        () => (typeof window === "undefined" ? 0 : h ? window.innerWidth : window.innerHeight),
+        { minSize: h ? content?.minWidth : content?.minHeight },
     );
     React.useLayoutEffect(() => {
         if (props.scrollEnabled === false) return;
@@ -506,7 +514,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                     <div
                         ref={footer}
                         style={{
-                            ...position(frame.total - insetEnd - footerSize),
+                            ...position(v.content - v.trailing - insetEnd - footerSize),
                             ...(props.ListFooterComponentStyle as React.CSSProperties),
                         }}
                     >

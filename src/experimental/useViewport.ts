@@ -118,6 +118,7 @@ export function useViewport<T>(
     paddingStart = 0,
     paddingEnd = 0,
     windowSize?: () => number,
+    { minSize, ios, inverted }: { minSize?: unknown; ios?: boolean; inverted?: boolean } = {},
 ) {
     const { dataSource, extraData, horizontal, renderItem: render } = props;
     const [height, setHeight] = React.useState(() =>
@@ -176,17 +177,21 @@ export function useViewport<T>(
     const footerSize = props.ListFooterComponent ? footer : 0;
     const estimate = (props.estimatedItemSize ?? 100) + (props.ItemSeparatorComponent ? separator : 0);
     function offsets(report?: Partial<import("@/types.base").Insets> | null) {
-        const end = horizontal ? "right" : "bottom";
-        const start = horizontal ? "left" : "top";
-        const inset = (report?.[end] ?? props.contentInset?.[end] ?? 0) + (props.contentInsetEndAdjustment ?? 0);
+        const end = horizontal ? (inverted ? "left" : "right") : "bottom";
+        const native = ios ? props.contentInset : undefined;
+        const inset = (report?.[end] ?? native?.[end] ?? 0) + Math.max(0, props.contentInsetEndAdjustment ?? 0);
         const owned = props.anchoredEndSpaceOwnerInternal === "scroll";
         return {
-            insetEnd: paddingEnd + (owned ? 0 : inset),
-            insetStart: paddingStart + (report?.[start] ?? props.contentInset?.[start] ?? 0),
-            scrollInset: owned ? inset : 0,
+            insetEnd: paddingEnd,
+            insetStart: paddingStart,
+            insetTop: ios && !horizontal ? Math.max(0, report?.top ?? native?.top ?? 0) : 0,
+            inverted,
+            minimum: typeof minSize === "number" && Number.isFinite(minSize) ? minSize : 0,
+            outside: !owned && !inverted && ios !== undefined ? inset : 0,
+            scrollInset: owned || inverted || ios === undefined ? inset : 0,
         };
     }
-    function layout(edges = offsets(), anchorOffset = 0) {
+    function layout(bounds = offsets(), anchorOffset = 0) {
         return {
             height,
             inputs: {
@@ -198,7 +203,7 @@ export function useViewport<T>(
                 estimateFromRows: !props.estimatedItemSize && !props.getFixedItemSize ? true : ("visible" as const),
                 footer: footerSize,
                 header: headerSize,
-                ...edges,
+                ...bounds,
                 synchronous,
             },
         };
@@ -224,7 +229,8 @@ export function useViewport<T>(
         let timer = setTimeout(widen, 100);
         return () => clearTimeout(timer);
     }, [viewport, height > 0]);
-    const { insetStart, insetEnd, scrollInset } = offsets(controls.inset);
+    const edges = offsets(controls.inset);
+    const { insetStart, insetEnd, scrollInset } = edges;
     React.useLayoutEffect(() => {
         access.current = data;
         controls.props = props;
@@ -234,7 +240,7 @@ export function useViewport<T>(
         if (height > 0)
             publish(
                 viewport.update({
-                    ...layout({ insetEnd, insetStart, scrollInset }, controls.anchorOffset),
+                    ...layout(edges, controls.anchorOffset),
                     suppressFollow:
                         collapsed.current || (controls.suppressFollow && viewport.inputs?.scrollInset !== scrollInset),
                 }),
@@ -248,6 +254,10 @@ export function useViewport<T>(
         insetEnd,
         estimate,
         scrollInset,
+        edges.minimum,
+        edges.insetTop,
+        edges.outside,
+        edges.inverted,
         controls.anchorOffset,
         horizontal,
         props.rtl,
@@ -288,12 +298,14 @@ export function useViewport<T>(
         return dataSource.subscribe((edit) => publish(viewport.mutate(dataSource, edit)));
     }, [dataSource, viewport, height > 0]);
 
+    const previousWidth = React.useRef(0);
     React.useLayoutEffect(() => {
         if (viewport.frame !== frame || !viewport.height) return;
         const request = viewport.initialOffset ?? viewport.scroll;
         viewport.initialOffset = undefined;
         // Another list can move a shared web scroll owner without changing our clamped offset.
         if (
+            (viewport.inputs.inverted && previousWidth.current !== frame.total - height) ||
             (controls.moving && controls.host?.current?.getRawScrollOffset) ||
             Math.abs(request - hostOffset.current) >= 0.001
         ) {
@@ -301,8 +313,9 @@ export function useViewport<T>(
             write(request, controls);
             hostOffset.current = viewport.scroll;
         }
+        previousWidth.current = frame.total - height;
         controls.commit();
-    }, [frame, viewport, write, controls]);
+    }, [frame, viewport, write, controls, height]);
 
     const observe = React.useCallback(
         (observed: number) => {

@@ -39,6 +39,10 @@ export interface ListInputs<T> {
     insetStart?: number;
     insetEnd?: number;
     scrollInset?: number;
+    minimum?: number;
+    outside?: number;
+    insetTop?: number;
+    inverted?: boolean;
     getFixedItemSize?: (item: T, index: number, type: string) => number | undefined;
     getItemType?: (item: T, index: number) => string | undefined;
     initialScrollAtEnd?: boolean;
@@ -165,12 +169,18 @@ export class Viewport<T> {
             Math.min(store.length, store.first(store.row(store.at(this.scroll + this.height - this.leading)) + 1)) - 1
         );
     }
+    content = 0;
+    get minOffset() {
+        return this.inputs?.insetTop ? -this.inputs.insetTop : 0;
+    }
     get extent() {
         const { header = 0, footer = 0, insetStart = 0, insetEnd = 0, alignItemsAtEnd } = this.inputs ?? {};
         const total = this.geometry.total + header + footer + insetStart + insetEnd + this.trailing;
-        const pad = alignItemsAtEnd ? Math.max(0, this.height - total) : 0;
+        const { minimum = 0, outside = 0 } = this.inputs ?? {};
+        const pad = alignItemsAtEnd ? Math.max(0, this.height - total - outside) : 0;
         this.leading = header + insetStart + pad;
-        return total + pad;
+        this.content = total + pad;
+        return Math.max(minimum, this.content) + outside;
     }
     reset(mode: "sizes" | "full" = "sizes") {
         if (!this.inputs) return this.frame;
@@ -551,10 +561,13 @@ export class Viewport<T> {
         // A fixed-size callback can move the end while discovering rows in this window.
         for (;;) {
             const extent = store.revision ? this.extent : total;
-            const end = Math.max(0, extent - this.height);
+            const end = Math.max(this.minOffset, extent - this.height);
+            // Raw offsets can reach native zero. Row alignment excludes blank space added by a minimum size.
+            let limit = Math.max(0, end);
+            if (target && "index" in target) limit = this.content + (this.inputs.outside ?? 0) - this.height;
             if (target && "end" in target) offset = end - (target.viewOffset ?? 0);
             else if (follow) offset = end;
-            this.scroll = Math.max(0, Math.min(offset, end));
+            this.scroll = Math.max(this.minOffset, Math.min(offset, limit));
             const revision = store.revision;
             const anchor = restored !== undefined && !target && !follow ? store.offset(restored) : undefined;
             const frame = this.publish(extent, end, edit);
@@ -583,7 +596,9 @@ export class Viewport<T> {
         } else if (target && "offset" in target) {
             return target.offset;
         }
-        return "end" in target ? Math.max(0, this.frame.total - this.height) - (target.viewOffset ?? 0) : 0;
+        return "end" in target
+            ? Math.max(this.minOffset, this.frame.total - this.height) - (target.viewOffset ?? 0)
+            : 0;
     }
 
     refresh() {

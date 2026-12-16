@@ -1185,3 +1185,77 @@ test("instant native navigation waits for its own landing and resolves after the
         clock.restore();
     }
 });
+
+test("native insets extend the minimum without changing row alignment or excluding raw zero", () => {
+    const previous = Platform.OS;
+    Platform.OS = "ios";
+    const ref = React.createRef<Handle>();
+    let tree: ReactTestRenderer | undefined;
+    let surface!: React.ComponentProps<typeof ScrollView>;
+    const writes: number[] = [];
+    const Host = React.forwardRef((props: React.ComponentProps<typeof ScrollView>, forwarded) => {
+        surface = props;
+        React.useImperativeHandle(forwarded, () => ({
+            scrollTo: ({ x, y }: { x: number; y: number }) => writes.push(y ?? x),
+        }));
+        return null;
+    });
+    const inset = { bottom: 86, left: 0, right: 0, top: 116 };
+    const app = (minHeight?: number, horizontal = false) => (
+        <LegendList
+            contentContainerStyle={horizontal ? { minWidth: 1000 } : { minHeight }}
+            contentInset={horizontal ? { ...inset, left: 86 } : inset}
+            data={[1]}
+            estimatedHeaderSize={300}
+            estimatedItemSize={50}
+            getFixedItemSize={() => 50}
+            horizontal={horizontal}
+            ListHeaderComponent={() => <View />}
+            ref={ref}
+            renderItem={() => null}
+            renderScrollComponent={(props) => <Host {...props} />}
+            rtl={horizontal}
+        />
+    );
+    const resize = (height: number) =>
+        act(() => surface.onLayout!({ nativeEvent: { layout: { height, width: height } } } as never));
+    const move = (options?: number) => {
+        act(() => {
+            if (options === undefined) void ref.current!.scrollToEnd({ animated: false });
+            else void ref.current!.scrollToOffset({ animated: false, offset: options });
+        });
+        return ref.current!.getState().scroll;
+    };
+    try {
+        act(() => {
+            tree = TestRenderer.create(app());
+        });
+        resize(874);
+        expect(surface.contentInset).toEqual(inset);
+        expect(move()).toBe(-116);
+        expect(move(0)).toBe(0);
+        act(() => tree!.update(app(861.667)));
+        expect(move(1000)).toBeCloseTo(73.667, 6);
+        expect(writes.at(-1)).toBeCloseTo(73.667, 6);
+        expect(ref.current!.getState().contentLength).toBeCloseTo(947.667, 6);
+        act(() => tree!.update(app(1300)));
+        act(() => {
+            void ref.current!.scrollToIndex({ animated: false, index: 0, viewPosition: 0 });
+        });
+        expect(ref.current!.getState().scroll).toBe(-116);
+        expect(move()).toBe(512);
+        act(() => tree!.update(app(undefined, true)));
+        resize(600);
+        expect(move(0)).toBe(0);
+        expect(writes.at(-1)).toBe(400);
+        expect(move(950)).toBe(400);
+        expect(writes.at(-1)).toBe(0);
+        act(() =>
+            surface.onScroll!({ nativeEvent: { contentOffset: { x: 0 }, contentSize: { width: 1000 } } } as never),
+        );
+        expect(ref.current!.getState()).toMatchObject({ distanceFromEnd: 0, isAtEnd: true, scroll: 400 });
+    } finally {
+        act(() => tree?.unmount());
+        Platform.OS = previous;
+    }
+});

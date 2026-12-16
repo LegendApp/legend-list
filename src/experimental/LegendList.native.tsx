@@ -157,8 +157,9 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
     const padding =
         (Number((h ? content?.paddingTop : content?.paddingLeft) ?? crossPad) || 0) +
         (Number((h ? content?.paddingBottom : content?.paddingRight) ?? crossPad) || 0);
-    const before = Number((h ? content?.paddingLeft : content?.paddingTop) ?? pad) || 0;
-    const after = Number((h ? content?.paddingRight : content?.paddingBottom) ?? pad) || 0;
+    const before = Number((h ? (rtl ? content?.paddingRight : content?.paddingLeft) : content?.paddingTop) ?? pad) || 0;
+    const after =
+        Number((h ? (rtl ? content?.paddingLeft : content?.paddingRight) : content?.paddingBottom) ?? pad) || 0;
     const [initial] = React.useState(() => {
         const value = props.initialScrollOffset;
         if (value === undefined || props.initialScrollAtEnd || props.initialScrollIndex != null) return;
@@ -169,7 +170,9 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         (offset: number, owner: Controls<T>) => {
             if (host.current) owner.expectOffset(offset);
             awaitingWrite.current = true;
-            host.current?.scrollTo(h ? { animated: false, x: offset } : { animated: false, y: offset });
+            host.current?.scrollTo(
+                h ? { animated: false, x: owner.nativeOffset(offset) } : { animated: false, y: offset },
+            );
         },
         [h],
     );
@@ -199,6 +202,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         before,
         after,
         () => Dimensions.get("window")[axis],
+        { inverted: !!(h && rtl), ios: Platform.OS === "ios", minSize: h ? content?.minWidth : content?.minHeight },
     );
     const motion = React.useMemo(() => nativeMotion(controls, !!h), [controls, h]);
     React.useLayoutEffect(motion.mount, [motion]);
@@ -306,7 +310,9 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
     const Extent = !h && props.contentExtentComponentInternal;
     const committedSize = Math.max(
         0,
-        frame.total - (props.anchoredEndSpaceOwnerInternal === "scroll" ? viewport.trailing : 0),
+        frame.total -
+            (viewport.inputs?.outside ?? 0) -
+            (props.anchoredEndSpaceOwnerInternal === "scroll" ? viewport.trailing : 0),
     );
     const layer = (
         <View
@@ -368,13 +374,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                 <View
                     onLayout={(e) => setFooter(e.nativeEvent.layout[axis])}
                     style={[
-                        position(
-                            h,
-                            committedSize -
-                                (props.anchoredEndSpaceOwnerInternal === "scroll" ? 0 : viewport.trailing) -
-                                insetEnd -
-                                footerSize,
-                        ),
+                        position(h, viewport.content - viewport.trailing - insetEnd - footerSize),
                         props.ListFooterComponentStyle,
                     ]}
                 >
@@ -405,6 +405,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                 ? { paddingHorizontal: 0, paddingLeft: 0, paddingRight: 0 }
                 : { paddingBottom: 0, paddingTop: 0, paddingVertical: 0 },
         ],
+        contentInset: props.contentInset,
         contentInsetAdjustmentBehavior: "never",
         ...(initial && { contentOffset: initial }),
         horizontal: h,
@@ -425,7 +426,9 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
             props.onMomentumScrollEnd?.(event);
         },
         onScroll: (event) => {
-            const value = event.nativeEvent.contentOffset[h ? "x" : "y"];
+            const raw = event.nativeEvent.contentOffset[h ? "x" : "y"];
+            if (h && rtl && raw < 0) controls.negativeRTL = true;
+            const value = controls.nativeOffset(raw, event.nativeEvent.contentSize?.width);
             if (controls.enabled && Number.isFinite(value)) controls.observed = value;
             motion.scroll(value, event);
             // A previous write can reach JS between the next jump and its React commit.

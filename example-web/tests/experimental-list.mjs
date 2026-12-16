@@ -1086,6 +1086,18 @@ async function runPolicies(browser, reference) {
         await mount("padding", { contentContainerStyle: { paddingTop: 21, paddingBottom: 14 } });
         await page.evaluate(() => window.jump("scrollToIndex", { index: 44, viewOffset: 13 }));
         await capture("padding");
+        for (const minHeight of [380, "160%"]) {
+            await mount("minimum-" + minHeight, { contentContainerStyle: { minHeight } }, [0, 1]);
+            for (const [method, options] of [
+                ["scrollToEnd", {}],
+                ["scrollToIndex", { index: 0, viewPosition: 0 }],
+                ["scrollToOffset", { offset: 300 }],
+            ]) {
+                await page.evaluate(([method, options]) => window.jump(method, options), [method, options]);
+                await settle();
+                checks.push(["minimum", minHeight, method, await page.evaluate(() => window.read())]);
+            }
+        }
         await mount("window");
         await page.evaluate(() => window.jump("scrollToIndex", { index: 34 }));
         await capture("window");

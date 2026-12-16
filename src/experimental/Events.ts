@@ -151,7 +151,7 @@ export class Events<T> {
         const prev = this.last;
         const state = c.state();
         this.last = state;
-        const { start, activeStickyIndex: is } = state;
+        const { start, activeStickyIndex: is } = v;
         const first = !prev || prev.dataKey !== state.dataKey;
         if (!prev) p.onLoad?.({ elapsedTimeInMs: performance.now() - this.started });
         if (first) p.onReady?.();
