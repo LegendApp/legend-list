@@ -343,7 +343,10 @@ export function calculateItemsInView(
         const legacyData = indexedData.array;
         const stickyHeaderIndicesArr = state.props.stickyHeaderIndicesArr || [];
         const stickyHeaderIndicesSet = state.props.stickyHeaderIndicesSet || EMPTY_INDEX_SET;
-        const drawDistance = getEffectiveDrawDistance(ctx, params.drawDistanceMode);
+        // Keep both viewports pinned during a jump. The landing or cancellation pass restores overscan.
+        const preparation = IsNative && Platform.OS === "macos" ? state.scrollPreparation : undefined;
+        const preparingJump = preparation && Math.abs(preparation.destination - preparation.source) > scrollLength;
+        const drawDistance = preparingJump ? 0 : getEffectiveDrawDistance(ctx, params.drawDistanceMode);
         const { didMeasureEstimatedLayout, forceFullItemPositions, initialLayout } = params;
         // Initial allocation already owns the seeded layout and its fixed prefix.
         const didDataChange = !!params.dataChanged && !state.isFirst;

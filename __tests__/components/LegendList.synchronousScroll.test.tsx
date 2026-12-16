@@ -163,7 +163,7 @@ it.each([
         <LegendList
             alwaysRender={{ indices: [99] }}
             {...(mode === "array" ? { data, dataVersion } : { dataSource })}
-            drawDistance={0}
+            drawDistance={platform === "macos" ? 200 : 0}
             estimatedItemSize={50}
             estimatedListSize={{ height: 200, width: 300 }}
             getFixedItemSize={() => 50}
@@ -217,7 +217,13 @@ it.each([
         expect(row(40)).toBeFalsy();
         expect(row(99)).toBeTruthy();
 
+        if (platform === "macos") {
+            expect(ctx!.state.endBuffered).toBeGreaterThan(ctx!.state.endNoBuffer!);
+            act(() => controller!.onPrepare(50, 0));
+            expect(ctx!.state.endBuffered).toBeGreaterThan(ctx!.state.endNoBuffer!);
+        }
         act(() => controller!.onPrepare(2000, 0));
+        expect(ctx!.state.endBuffered).toBe(ctx!.state.endNoBuffer);
         expect(row(0)).toBeTruthy();
         expect(row(39)).toBeFalsy();
         expect(row(40)).toBeTruthy();
@@ -248,11 +254,14 @@ it.each([
         expect(ctx!.state.scrollPreparation).toBeUndefined();
         expect([...ctx!.state.props.alwaysRenderIndicesSet]).toEqual([99]);
         expect(row(41)).toBeTruthy();
+        if (platform === "macos") expect(ctx!.state.endBuffered).toBeGreaterThan(ctx!.state.endNoBuffer!);
         expect(row(99)).toBeTruthy();
 
         act(() => controller!.onPrepare(3000, 2050));
         expect(row(60)).toBeTruthy();
+        expect(ctx!.state.endBuffered).toBe(ctx!.state.endNoBuffer);
         act(() => controller!.onPrepare(null));
+        if (platform === "macos") expect(ctx!.state.endBuffered).toBeGreaterThan(ctx!.state.endNoBuffer!);
         expect(ctx!.state.scrollPreparation).toBeUndefined();
         expect([...ctx!.state.props.alwaysRenderIndicesSet]).toEqual([99]);
 
