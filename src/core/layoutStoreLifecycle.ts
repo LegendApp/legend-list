@@ -10,6 +10,7 @@ import {
 } from "@/core/LayoutStore";
 import { PrefixLayoutStore } from "@/core/PrefixLayoutStore";
 import { RowLayoutStore } from "@/core/RowLayoutStore";
+import { WorkKey } from "@/core/ScheduledWork";
 import { getEndCorrection, getScrollCorrectionMode } from "@/core/scrollCorrection";
 import { setTotalSize } from "@/core/setTotalSize";
 import { notifyPosition$, peek$, type StateContext } from "@/state/state";
@@ -220,13 +221,13 @@ export function schedulePeriodicLayoutStoreEstimateFlush(ctx: StateContext) {
 
     if (
         store &&
-        !state.scheduledWork.has("layoutStoreEstimateFlush") &&
+        !state.scheduledWork.has(WorkKey.layoutStoreEstimateFlush) &&
         hasEnoughNewMeasurementsForPeriodicFlush(store)
     ) {
         state.scheduledWork.timeout(
             () => flushPeriodicLayoutStoreEstimate(ctx),
             PERIODIC_ESTIMATE_FLUSH_DELAY,
-            "layoutStoreEstimateFlush",
+            WorkKey.layoutStoreEstimateFlush,
         );
         didSchedule = true;
     }
@@ -235,7 +236,7 @@ export function schedulePeriodicLayoutStoreEstimateFlush(ctx: StateContext) {
 }
 
 function resetLayoutTracking(state: InternalState) {
-    state.scheduledWork.cancel("layoutStoreEstimateFlush");
+    state.scheduledWork.cancel(WorkKey.layoutStoreEstimateFlush);
     const store = state.layout;
     if (store) {
         store.didFlushInitialEstimate = false;

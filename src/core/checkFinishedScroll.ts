@@ -11,6 +11,7 @@ import {
 } from "@/core/getCurrentTargetOffset";
 import { getDataLength } from "@/core/IndexedData";
 import { getObservedScrollOffset } from "@/core/observedScroll";
+import { WorkKey } from "@/core/ScheduledWork";
 import { Platform } from "@/platform/Platform";
 import { getContentSize } from "@/state/getContentSize";
 import type { StateContext } from "@/state/state";
@@ -47,7 +48,7 @@ export function reissueClampedNativeEndScroll(ctx: StateContext, size?: number) 
         if (!needsRetry || (target.endRetry?.offset === targetOffset && target.endRetry.size === size)) return;
         // An optimistic end may still be awaiting the same commit's native scroll event.
         if (waitForScroll && state.scroll === targetOffset) {
-            state.scheduledWork.frame(() => retry(false), "platformScrollCompletion");
+            state.scheduledWork.frame(() => retry(false), WorkKey.platformScrollCompletion);
             return;
         }
         const scroller = state.refScroller.current;
@@ -55,7 +56,7 @@ export function reissueClampedNativeEndScroll(ctx: StateContext, size?: number) 
         target.endRetry = { offset: targetOffset, size };
         scroller.scrollTo({ animated: false, ...getNativeScrollPoint(ctx, targetOffset) });
     };
-    state.scheduledWork.cancel("platformScrollCompletion");
+    state.scheduledWork.cancel(WorkKey.platformScrollCompletion);
     retry(true);
 }
 
@@ -106,7 +107,7 @@ export function checkFinishedScroll(ctx: StateContext, options?: { onlyIfAligned
     )
         return;
     // Measurements and adjustments in this frame can still move the destination.
-    scheduledWork.frame(() => checkFinishedScrollFrame(ctx), "checkFinishedScrollFrame");
+    scheduledWork.frame(() => checkFinishedScrollFrame(ctx), WorkKey.checkFinishedScrollFrame);
 }
 
 function checkFinishedScrollFrame(ctx: StateContext, settled = false) {
@@ -120,7 +121,7 @@ function checkFinishedScrollFrame(ctx: StateContext, settled = false) {
         moved &&
         target.androidMotion &&
         Math.abs(scrollPending - issued) < 1 &&
-        !scheduledWork.has("platformScrollCompletion")
+        !scheduledWork.has(WorkKey.platformScrollCompletion)
     ) {
         // The final paced step itself can measure another row. Correct without a new fling.
         retryScroll(ctx, target, offset);
@@ -130,7 +131,7 @@ function checkFinishedScrollFrame(ctx: StateContext, settled = false) {
         if (!Platform.isWeb && target.isScrollToEnd && (target.viewOffset ?? 0) > 0 && offset < issued) {
             // Redirect a shrinking end before native stops at the old offset.
             if (!target.androidMotion && !aligned) {
-                scheduledWork.cancel("checkFinishedScrollFallback");
+                scheduledWork.cancel(WorkKey.checkFinishedScrollFallback);
                 checkFinishedScrollFallback(ctx);
                 retryScroll(ctx, target, offset, true);
             }
@@ -145,7 +146,11 @@ function checkFinishedScrollFrame(ctx: StateContext, settled = false) {
         const quiet = state.isMomentumScrolling ? USER_MOMENTUM_STALL_TIMEOUT_MS : NATIVE_SCROLL_SETTLE_MS;
         const remaining = quiet - (Date.now() - (state.lastNativeScrollTime ?? 0));
         if (remaining > 0) {
-            scheduledWork.timeout(() => checkFinishedScrollFrame(ctx, true), remaining, "checkFinishedScrollFrame");
+            scheduledWork.timeout(
+                () => checkFinishedScrollFrame(ctx, true),
+                remaining,
+                WorkKey.checkFinishedScrollFrame,
+            );
             return;
         }
     }
@@ -203,8 +208,8 @@ export function checkFinishedScrollFallback(ctx: StateContext) {
     const { scheduledWork, scrollingTo: target, nativeScrollGeometry: geometry } = state;
     if (
         !target ||
-        scheduledWork.has("checkFinishedScrollFallback") ||
-        (!Platform.isWeb && scheduledWork.has("androidScroll"))
+        scheduledWork.has(WorkKey.checkFinishedScrollFallback) ||
+        (!Platform.isWeb && scheduledWork.has(WorkKey.androidScroll))
     ) {
         return;
     }
@@ -222,7 +227,7 @@ export function checkFinishedScrollFallback(ctx: StateContext) {
     let checks = 0;
     let previousScroll = state.scrollPending;
     const schedule = (delay: number) => {
-        if (state.scrollingTo === target) scheduledWork.timeout(check, delay, "checkFinishedScrollFallback");
+        if (state.scrollingTo === target) scheduledWork.timeout(check, delay, WorkKey.checkFinishedScrollFallback);
     };
     const check = () => {
         if (state.scrollingTo !== target) return;
@@ -239,7 +244,7 @@ export function checkFinishedScrollFallback(ctx: StateContext) {
             nativeRequest &&
             target.animated &&
             Date.now() - (state.lastNativeScrollTime ?? 0) < USER_MOMENTUM_STALL_TIMEOUT_MS;
-        if ((progress || moving) && (!aligned || moved || scheduledWork.has("checkFinishedScrollFrame"))) {
+        if ((progress || moving) && (!aligned || moved || scheduledWork.has(WorkKey.checkFinishedScrollFrame))) {
             // A stale momentum-end event can arrive during an animation.
             checks = 0;
             return schedule(100);
@@ -257,7 +262,7 @@ export function checkFinishedScrollFallback(ctx: StateContext) {
             if (state.scrollingTo !== target) return;
             scheduledWork.frame(
                 () => retryScroll(ctx, target, initialRetryOffset(ctx, target)),
-                "checkFinishedScrollRetryFrame",
+                WorkKey.checkFinishedScrollRetryFrame,
             );
             return schedule(SILENT_INITIAL_SCROLL_RETRY_DELAY_MS);
         }
@@ -265,7 +270,7 @@ export function checkFinishedScrollFallback(ctx: StateContext) {
             !Platform.isWeb &&
             !exhausted &&
             (target.androidMotion
-                ? scheduledWork.has("platformScrollCompletion") || moved
+                ? scheduledWork.has(WorkKey.platformScrollCompletion) || moved
                 : nativeRequest &&
                   !aligned &&
                   (isEndAlignedLastItemTarget(ctx, target) ||
@@ -280,7 +285,7 @@ export function checkFinishedScrollFallback(ctx: StateContext) {
             !state.scrollRequest?.waiting;
         if (retry || retryJump) {
             // A stalled paced scroll can land in its pinned window without another fling.
-            if (target.androidMotion) scheduledWork.cancel("platformScrollCompletion");
+            if (target.androidMotion) scheduledWork.cancel(WorkKey.platformScrollCompletion);
             const animated = !!target.animated && !target.androidMotion;
             retryScroll(ctx, target, offset, animated);
             return schedule(animated ? USER_MOMENTUM_STALL_TIMEOUT_MS : 100);

@@ -1,3 +1,5 @@
+import { WorkKey } from "@/core/ScheduledWork";
+import { Signal } from "@/state/Signal";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import { getLayoutValue } from "../helpers/layoutStore";
 import "../setup";
@@ -286,7 +288,7 @@ describe.each(["web", "ios", "android"] as const)("end anchoring across a late v
                 expect(state.scroll).toBe(200);
             }
             expect(scrollTo).not.toHaveBeenCalled();
-            expect(state.scheduledWork.has("initialScrollAlignment")).toBe(false);
+            expect(state.scheduledWork.has(WorkKey.initialScrollAlignment)).toBe(false);
         });
     }
 
@@ -354,7 +356,7 @@ describe.each(["web", "ios", "android"] as const)("end anchoring across a late v
             ctx.state.lastLayout!.height = 1000;
             ctx.state.scroll = 0;
             ctx.state.lastNativeScroll = 0;
-            ctx.values.set("alignItemsAtEndPadding", 184);
+            ctx.values.set(Signal.alignItemsAtEndPadding, 184);
             setObserved(0);
             resize(ctx, length);
             if (platform !== "web") flushFrame();

@@ -1,3 +1,4 @@
+import { WorkKey } from "@/core/ScheduledWork";
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import "../setup";
 
@@ -372,7 +373,7 @@ describe.each([false, true])("native end following during momentum (screen reade
                 list.beginMomentum();
                 for (let i = 0; i < 2; i++) {
                     list.setSuspended(true);
-                    expect(list.context().state.scheduledWork.has("endFollowRearm")).toBe(false);
+                    expect(list.context().state.scheduledWork.has(WorkKey.endFollowRearm)).toBe(false);
                     list.setSuspended(false);
                     await flushFrames();
                     // Consume the historical reveal command, then move before the watchdog.

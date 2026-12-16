@@ -9,6 +9,7 @@ import { getDataLength } from "@/core/IndexedData";
 import { advanceCurrentInitialScrollSession, setInitialScrollTarget } from "@/core/initialScroll";
 import { schedulePreservedEndAnchorCorrection } from "@/core/initialScrollAnchor";
 import { prepareFreshLayoutStore } from "@/core/prepareDataLayout";
+import { WorkKey } from "@/core/ScheduledWork";
 import { type StateContext, set$ } from "@/state/state";
 import { resetInitialRenderState, setInitialRenderState } from "@/utils/setInitialRenderState";
 
@@ -41,7 +42,7 @@ export function handleInitialScrollLayoutReady(ctx: StateContext) {
     // Perform a second pass on the next frame to settle with measured sizes.
     runScroll();
     if (ctx.state.initialScroll?.kind !== "offset") {
-        ctx.state.scheduledWork.frame(runScroll, "initialScrollLayout");
+        ctx.state.scheduledWork.frame(runScroll, WorkKey.initialScrollLayout);
     }
 
     checkFinishedScroll(ctx, { onlyIfAligned: true });
@@ -110,8 +111,8 @@ export function handleInitialScrollDataChange(
     if (replay) {
         // A new dataset owns a new target. Only retargeting the same dataset may keep its measurements and retries.
         state.hasHadNonEmptyData = true;
-        state.scheduledWork.cancel("initialScrollFrame");
-        state.scheduledWork.cancel("initialScrollLayout");
+        state.scheduledWork.cancel(WorkKey.initialScrollFrame);
+        state.scheduledWork.cancel(WorkKey.initialScrollLayout);
         clearPreservedInitialScrollTarget(state);
         state.initialScroll = latestInitialScroll;
         if (!state.props.dataSource) prepareFreshLayoutStore(ctx);

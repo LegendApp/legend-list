@@ -1,6 +1,6 @@
 import * as React from "react";
 
-import { Platform } from "@/platform/Platform";
+import { Signal } from "@/state/Signal";
 import { describe, expect, it, mock } from "bun:test";
 import {
     getScrollAdjustAxis,
@@ -34,7 +34,7 @@ function createCtx(horizontal = false, scrollElement?: HTMLElement) {
                     : null,
             },
         },
-        values: new Map([["scrollAdjustUserOffset", 0]]),
+        values: new Map([[Signal.scrollAdjustUserOffset, 0]]),
     } as any;
 }
 
@@ -391,13 +391,13 @@ describe("ScrollAdjust (web)", () => {
             });
 
             act(() => {
-                set$(ctx!, "scrollAdjustUserOffset", 50);
+                set$(ctx!, Signal.scrollAdjustUserOffset, 50);
             });
             expect(scrollElement.scrollTop).toBe(1050);
 
             ctx!.state.scroll = 1050;
             act(() => {
-                set$(ctx!, "scrollAdjustUserOffset", 100);
+                set$(ctx!, Signal.scrollAdjustUserOffset, 100);
             });
 
             expect(scrollElement.scrollTop).toBe(1100);
@@ -455,10 +455,10 @@ describe("ScrollAdjust (web)", () => {
             });
 
             act(() => {
-                set$(ctx!, "scrollAdjustUserOffset", 50);
+                set$(ctx!, Signal.scrollAdjustUserOffset, 50);
             });
             act(() => {
-                set$(ctx!, "scrollAdjustUserOffset", 100);
+                set$(ctx!, Signal.scrollAdjustUserOffset, 100);
             });
 
             expect(scrollElement.scrollTop).toBe(1100);

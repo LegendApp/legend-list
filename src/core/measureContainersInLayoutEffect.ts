@@ -1,6 +1,7 @@
 import { evaluateBootstrapInitialScroll } from "@/core/bootstrapInitialScroll";
 import { getScrollRangeEnd } from "@/core/clampScrollOffset";
 import { measureContainerLayoutSize, setContainerLayoutBaseline } from "@/core/containerLayoutBaseline";
+import { WorkKey } from "@/core/ScheduledWork";
 import {
     type ItemSizeMeasurement,
     isContainerItemCurrent,
@@ -80,6 +81,6 @@ export function measureContainersInLayoutEffect(
                     evaluateBootstrapInitialScroll(ctx);
                 }
             }
-        }, "bootstrapMeasuredLayout");
+        }, WorkKey.bootstrapMeasuredLayout);
     }
 }

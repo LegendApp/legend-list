@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { peek$, type StateContext } from "@/state/state";
 import { isHorizontalRTL } from "@/utils/rtl";
 
@@ -7,13 +8,13 @@ export function getStartOffsetAdjustment(ctx: StateContext) {
         ? (isHorizontalRTL(state) ? state.props.stylePaddingRight : state.props.stylePaddingLeft) || 0
         : peek$(ctx, "stylePaddingTop") || 0;
 
-    return stylePaddingStart + (peek$(ctx, "alignItemsAtEndPadding") || 0) + (peek$(ctx, "headerSize") || 0);
+    return stylePaddingStart + (peek$(ctx, Signal.alignItemsAtEndPadding) || 0) + (peek$(ctx, "headerSize") || 0);
 }
 
 export function getItemSpaceOffset(
     ctx: StateContext,
     scrollOffset: number,
-    pending = peek$(ctx, "scrollAdjustPending") ?? 0,
+    pending = peek$(ctx, Signal.scrollAdjustPending) ?? 0,
     startOffset = getStartOffsetAdjustment(ctx),
 ) {
     return Math.round(scrollOffset + (pending - startOffset));

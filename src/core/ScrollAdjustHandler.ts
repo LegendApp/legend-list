@@ -3,6 +3,7 @@ import { checkFinishedScroll } from "@/core/checkFinishedScroll";
 import { clampScrollOffset } from "@/core/clampScrollOffset";
 import { getCurrentTargetOffset } from "@/core/getCurrentTargetOffset";
 import { Platform, PlatformAdjustBreaksScroll } from "@/platform/Platform";
+import { Signal } from "@/state/Signal";
 import { type StateContext, set$ } from "@/state/state";
 import type { InternalScrollTarget } from "@/types.internal";
 
@@ -42,7 +43,7 @@ export class ScrollAdjustHandler {
 
         if (shouldDeferAdjust) {
             this.pendingAdjust += add;
-            set$(this.ctx, "scrollAdjustPending", this.pendingAdjust);
+            set$(this.ctx, Signal.scrollAdjustPending, this.pendingAdjust);
         } else {
             this.appliedAdjust += add;
             if (Platform.isWeb) this.webAdjustSignal = this.appliedAdjust;
@@ -98,7 +99,7 @@ export class ScrollAdjustHandler {
                     set$(this.ctx, "scrollAdjust", this.appliedAdjust);
                 }
 
-                set$(this.ctx, "scrollAdjustPending", 0);
+                set$(this.ctx, Signal.scrollAdjustPending, 0);
                 calculateItemsInView(this.ctx);
             }
         }

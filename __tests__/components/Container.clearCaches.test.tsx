@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Text } from "react-native";
 
+import { Signal } from "@/state/Signal";
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 import { measureContainersInLayoutEffect } from "../../src/core/measureContainersInLayoutEffect.native";
 import { getContainerLayoutEffectScope } from "../../src/core/scheduleContainerLayout";
@@ -52,7 +53,7 @@ async function flushAsync() {
 
 function LayoutCoordinator({ children }: { children: React.ReactNode }) {
     const ctx = useStateContext();
-    const [containerLayoutEpoch] = useArr$(["containerLayoutEpoch"]);
+    const [containerLayoutEpoch] = useArr$([Signal.containerLayoutEpoch]);
 
     React.useLayoutEffect(() => {
         const targetContainerIds = getContainerLayoutEffectScope(ctx);

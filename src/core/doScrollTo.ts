@@ -6,6 +6,7 @@ import { finishScrollTo } from "@/core/finishScrollTo";
 import { getIssuedOffset } from "@/core/getCurrentTargetOffset";
 import { getDataLength } from "@/core/IndexedData";
 import { readScrollOffset } from "@/core/observedScroll";
+import { WorkKey } from "@/core/ScheduledWork";
 import { interruptIfScrolledAway } from "@/core/updateScroll";
 import type { StateContext } from "@/state/state";
 import type { InternalScrollTarget, LegendListScrollerRef } from "@/types.internal";
@@ -29,7 +30,7 @@ export function doScrollTo(ctx: StateContext, params: DoScrollToParams) {
     const { scrollingTo: target, scheduledWork } = state;
     const { offset, horizontal = false } = params;
     const animated = !!params.animated;
-    scheduledWork.cancel("platformScrollCompletion");
+    scheduledWork.cancel(WorkKey.platformScrollCompletion);
     const scroller = state.refScroller.current;
     if (!scroller?.getScrollableNode()) return;
 
@@ -72,7 +73,7 @@ export function doScrollTo(ctx: StateContext, params: DoScrollToParams) {
     };
 
     if (smooth) listenForScrollEnd(ctx, scroller, verify);
-    else scheduledWork.frame(verify, "platformScrollCompletion");
+    else scheduledWork.frame(verify, WorkKey.platformScrollCompletion);
 }
 
 function retryLanding(
@@ -136,7 +137,7 @@ function listenForScrollEnd(ctx: StateContext, scroller: LegendListScrollerRef, 
     node.addEventListener("scroll", onScroll);
     if (supportsScrollEnd) node.addEventListener("scrollend", onScrollEnd);
 
-    ctx.state.scheduledWork.register("platformScrollCompletion", () => {
+    ctx.state.scheduledWork.register(WorkKey.platformScrollCompletion, () => {
         node.removeEventListener("scroll", onScroll);
         if (supportsScrollEnd) node.removeEventListener("scrollend", onScrollEnd);
         clearTimeout(idleTimeout);

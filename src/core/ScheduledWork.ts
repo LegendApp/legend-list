@@ -1,35 +1,37 @@
-export type ScheduledWorkKey =
-    | `viewability:${string}`
-    | "adaptiveRender"
-    | "androidScroll"
-    | "alignItemsAtEndPaddingFallback"
-    | "appScrollRearm"
-    | "bootstrapMeasuredLayout"
-    | "checkFinishedScrollFallback"
-    | "checkFinishedScrollFrame"
-    | "checkFinishedScrollRetryFrame"
-    | `containerMeasurementRetry${number}`
-    | "dataChangeLayout"
-    | "endFollowRearm"
-    | "fullDrawDistancePrewarm"
-    | "ignoreScrollFromMVCP"
-    | "imperativeScrollReady"
-    | "itemSizeFollow"
-    | "layoutStoreEstimateFlush"
-    | "initialScrollFrame"
-    | "initialScrollCompletion"
-    | "initialScrollLayout"
-    | "initialScrollAlignment"
-    | "maintainScrollAtEnd"
-    | "mvcpAutoscrollToStart"
-    | "mvcpRecalculate"
-    | "nativeScrollToStart"
-    | "platformScrollCompletion"
-    | "scrollTargetRetarget"
-    | "stickySettle"
-    | "preservedInitialScroll"
-    | "reachedEdgeSettle"
-    | "renderRangeProjection";
+// Named work shares a map with numeric timer handles. Keep its keys distinct.
+export enum WorkKey {
+    adaptiveRender = "a",
+    androidScroll = "b",
+    alignItemsAtEndPaddingFallback = "c",
+    appScrollRearm = "d",
+    bootstrapMeasuredLayout = "e",
+    checkFinishedScrollFallback = "f",
+    checkFinishedScrollFrame = "g",
+    checkFinishedScrollRetryFrame = "h",
+    dataChangeLayout = "i",
+    endFollowRearm = "j",
+    fullDrawDistancePrewarm = "k",
+    ignoreScrollFromMVCP = "l",
+    imperativeScrollReady = "m",
+    itemSizeFollow = "n",
+    layoutStoreEstimateFlush = "o",
+    initialScrollFrame = "p",
+    initialScrollCompletion = "q",
+    initialScrollLayout = "r",
+    initialScrollAlignment = "s",
+    maintainScrollAtEnd = "t",
+    mvcpAutoscrollToStart = "u",
+    mvcpRecalculate = "v",
+    nativeScrollToStart = "w",
+    platformScrollCompletion = "x",
+    scrollTargetRetarget = "y",
+    stickySettle = "z",
+    preservedInitialScroll = "A",
+    reachedEdgeSettle = "B",
+    renderRangeProjection = "C",
+}
+
+export type ScheduledWorkKey = WorkKey | `viewability:${string}` | `containerMeasurementRetry${number}`;
 
 interface Work {
     callback?: () => void;

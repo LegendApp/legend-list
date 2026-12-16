@@ -9,6 +9,7 @@ import { checkFinishedScrollFallback } from "@/core/checkFinishedScroll";
 import { measureRowsSkippedWhileHidden } from "@/core/scheduleContainerLayout";
 import { useFreshDataTransitionVisibility } from "@/hooks/useFreshDataTransitionVisibility";
 import { useValue$ } from "@/hooks/useValue$";
+import { Signal } from "@/state/Signal";
 import * as slotSignal from "@/state/slotSignals";
 import { ContainerStyleContext, peek$, useArr$, useSelector$, useStateContext } from "@/state/state";
 import { typedMemo } from "@/types.internal";
@@ -51,7 +52,7 @@ const ContainersLayer = /* @__PURE__ */ typedMemo(function ContainersLayer({
         "numColumns",
         "otherAxisSize",
         "footerSize",
-        "stickySettle",
+        Signal.stickySettle,
         ...(gridStart === undefined ? [] : [slotSignal.position(gridStart)]),
     ]);
     const jump = ctx.state.scrollingTo?.sourceViewport?.jump;

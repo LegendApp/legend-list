@@ -9,6 +9,7 @@ import {
     setLayoutStoreMeasuredSize,
 } from "@/core/layoutStoreLifecycle";
 import { prepareMVCP } from "@/core/mvcp";
+import { WorkKey } from "@/core/ScheduledWork";
 import { setTotalSize } from "@/core/setTotalSize";
 import { maybeUpdateAnchoredEndSpace } from "@/core/updateAnchoredEndSpace";
 import { Platform } from "@/platform/Platform";
@@ -38,14 +39,14 @@ export function runOrScheduleMVCPRecalculate(ctx: StateContext, isFollowingEnd?:
             state.userScrollAnchorReset = undefined;
         }
     } else if (Platform.isWeb && state.mvcpAnchorLock && !isFollowingEnd) {
-        if (!state.scheduledWork.has("mvcpRecalculate")) {
+        if (!state.scheduledWork.has(WorkKey.mvcpRecalculate)) {
             state.scheduledWork.frame(
                 () => calculateItemsInView(ctx, { doMVCP: true, mvcpAdjustmentSource: "item-size" }),
-                "mvcpRecalculate",
+                WorkKey.mvcpRecalculate,
             );
         }
     } else {
-        if (Platform.isWeb) state.scheduledWork.cancel("mvcpRecalculate");
+        if (Platform.isWeb) state.scheduledWork.cancel(WorkKey.mvcpRecalculate);
         calculateItemsInView(ctx, { doMVCP: true, mvcpAdjustmentSource: "item-size" });
     }
 }
@@ -114,7 +115,7 @@ function flushItemSizeUpdates(ctx: StateContext, result: ItemSizeUpdateResult) {
             if (epoch === state.dataChangeEpoch && !state.endFollowInterrupted) {
                 doMaintainScrollAtEnd(ctx, { immediate: true });
             }
-        }, "itemSizeFollow");
+        }, WorkKey.itemSizeFollow);
     }
     if (pendingLayout) return;
     if (result.didChange) {

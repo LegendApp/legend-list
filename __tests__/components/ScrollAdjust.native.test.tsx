@@ -1,4 +1,5 @@
-import { describe, expect, it, mock, spyOn } from "bun:test";
+import { Signal } from "@/state/Signal";
+import { describe, expect, it } from "bun:test";
 import "../setup";
 
 import { ScrollAdjust } from "@/components/ScrollAdjust";
@@ -11,7 +12,7 @@ function Setup({ horizontal, adjust = 50 }: { horizontal: boolean; adjust?: numb
     const ctx = useStateContext();
     ctx.state = createMockState({ props: { horizontal } });
     ctx.values.set("scrollAdjust", adjust);
-    ctx.values.set("scrollAdjustUserOffset", 25);
+    ctx.values.set(Signal.scrollAdjustUserOffset, 25);
     return <ScrollAdjust />;
 }
 

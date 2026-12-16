@@ -1,3 +1,5 @@
+import { WorkKey } from "@/core/ScheduledWork";
+import { Signal } from "@/state/Signal";
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import "../setup";
 
@@ -82,10 +84,10 @@ describe("scrollTo", () => {
         globalThis.cancelAnimationFrame = ((id: number) => {
             cancelCalls.push(id);
         }) as typeof cancelAnimationFrame;
-        mockCtx.state.scheduledWork.frame(() => {}, "checkFinishedScrollFrame");
-        mockCtx.state.scheduledWork.frame(() => {}, "checkFinishedScrollRetryFrame");
-        mockCtx.state.scheduledWork.timeout(() => {}, 100, "checkFinishedScrollFallback");
-        mockCtx.state.scheduledWork.register("platformScrollCompletion", platformCleanup);
+        mockCtx.state.scheduledWork.frame(() => {}, WorkKey.checkFinishedScrollFrame);
+        mockCtx.state.scheduledWork.frame(() => {}, WorkKey.checkFinishedScrollRetryFrame);
+        mockCtx.state.scheduledWork.timeout(() => {}, 100, WorkKey.checkFinishedScrollFallback);
+        mockCtx.state.scheduledWork.register(WorkKey.platformScrollCompletion, platformCleanup);
 
         try {
             scrollTo(mockCtx, { animated: true, offset: 60 });
@@ -97,10 +99,10 @@ describe("scrollTo", () => {
         expect(cancelCalls).toHaveLength(2);
         expect(clearTimeoutCalls).toHaveLength(1);
         expect(platformCleanup).toHaveBeenCalledTimes(1);
-        expect(mockCtx.state.scheduledWork.has("checkFinishedScrollFrame")).toBe(false);
-        expect(mockCtx.state.scheduledWork.has("checkFinishedScrollRetryFrame")).toBe(false);
-        expect(mockCtx.state.scheduledWork.has("checkFinishedScrollFallback")).toBe(false);
-        expect(mockCtx.state.scheduledWork.has("platformScrollCompletion")).toBe(false);
+        expect(mockCtx.state.scheduledWork.has(WorkKey.checkFinishedScrollFrame)).toBe(false);
+        expect(mockCtx.state.scheduledWork.has(WorkKey.checkFinishedScrollRetryFrame)).toBe(false);
+        expect(mockCtx.state.scheduledWork.has(WorkKey.checkFinishedScrollFallback)).toBe(false);
+        expect(mockCtx.state.scheduledWork.has(WorkKey.platformScrollCompletion)).toBe(false);
     });
 
     it("keeps initial iOS scrolls local while arming the native watchdog", () => {
@@ -345,8 +347,8 @@ describe("scrollTo", () => {
             mockCtx.state.scrollLength = 812;
             mockCtx.values.set("headerSize", geometry.header);
             mockCtx.values.set("stylePaddingTop", geometry.padding);
-            mockCtx.values.set("alignItemsAtEndPadding", geometry.alignment);
-            mockCtx.values.set("scrollAdjustPending", geometry.pending);
+            mockCtx.values.set(Signal.alignItemsAtEndPadding, geometry.alignment);
+            mockCtx.values.set(Signal.scrollAdjustPending, geometry.pending);
             for (let index = 0; index < 120; index++) {
                 setLayoutValue(mockCtx.state, "positions", index, index * 64);
             }
@@ -361,7 +363,7 @@ describe("scrollTo", () => {
         mockCtx.state.totalSize = 300;
         mockCtx.state.scrollLength = 10;
         mockCtx.values.set("stylePaddingTop", 0.7);
-        mockCtx.values.set("scrollAdjustPending", 0.1);
+        mockCtx.values.set(Signal.scrollAdjustPending, 0.1);
         for (let index = 0; index < 30; index++) {
             setLayoutValue(mockCtx.state, "positions", index, index * 10);
         }

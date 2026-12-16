@@ -3,11 +3,14 @@ import * as React from "react";
 import { View } from "react-native";
 
 import { Platform } from "@/platform/Platform";
+import { Signal } from "@/state/Signal";
 import { useArr$, useStateContext } from "@/state/state";
 
 export function ScrollAdjust() {
     const ctx = useStateContext();
-    const [scrollAdjust, scrollAdjustUserOffset] = useArr$(["scrollAdjust", "scrollAdjustUserOffset"]);
+    // Use a large bias to ensure this value never goes negative
+    const bias = 10_000_000;
+    const [scrollAdjust, scrollAdjustUserOffset] = useArr$(["scrollAdjust", Signal.scrollAdjustUserOffset]);
     const scrollOffset = (scrollAdjust || 0) + (scrollAdjustUserOffset || 0);
     // Yoga rounds the large layout origin before Fabric measures its scroll adjustment.
     const useTranslation = Platform.OS === "ios";

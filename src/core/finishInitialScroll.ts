@@ -4,6 +4,7 @@ import { isEndOfContentTarget } from "@/core/endOfContentTarget";
 import { getDataLength } from "@/core/IndexedData";
 import { getObservedScrollOffset } from "@/core/observedScroll";
 import { recalculateSettledScroll } from "@/core/recalculateSettledScroll";
+import { WorkKey } from "@/core/ScheduledWork";
 import { Platform } from "@/platform/Platform";
 import { type StateContext, set$ } from "@/state/state";
 import { setInitialRenderState } from "@/utils/setInitialRenderState";
@@ -14,8 +15,8 @@ function syncInitialScrollOffset(state: StateContext["state"], offset: number) {
 }
 
 export function clearInitialScrollAnchor(state: StateContext["state"]) {
-    state.scheduledWork.cancel("preservedInitialScroll");
-    state.scheduledWork.cancel("initialScrollAlignment");
+    state.scheduledWork.cancel(WorkKey.preservedInitialScroll);
+    state.scheduledWork.cancel(WorkKey.initialScrollAlignment);
     state.initialScrollAnchor = undefined;
 }
 
@@ -26,11 +27,11 @@ function preserveInitialScrollAnchor(
     // Keep geometry only: completion and measurement state belong to initialization.
     const { bootstrap: _, completion: __, ...anchor } = target;
     state.initialScrollAnchor = { ...anchor, contentOffset: state.scrollPending ?? state.scroll };
-    state.scheduledWork.timeout(() => clearInitialScrollAnchor(state), 2000, "preservedInitialScroll");
+    state.scheduledWork.timeout(() => clearInitialScrollAnchor(state), 2000, WorkKey.preservedInitialScroll);
 }
 
 export function clearPreservedInitialScrollTarget(state: StateContext["state"]) {
-    state.scheduledWork.cancel("initialScrollCompletion");
+    state.scheduledWork.cancel(WorkKey.initialScrollCompletion);
     clearInitialScrollAnchor(state);
     state.initialScroll = undefined;
 }
@@ -39,8 +40,8 @@ export function supersedeInitialScroll(ctx: StateContext) {
     const state = ctx.state;
 
     if (state.initialScroll || state.initialScrollAnchor || state.scrollingTo?.isInitialScroll) {
-        state.scheduledWork.cancel("initialScrollFrame");
-        state.scheduledWork.cancel("initialScrollLayout");
+        state.scheduledWork.cancel(WorkKey.initialScrollFrame);
+        state.scheduledWork.cancel(WorkKey.initialScrollLayout);
         if (state.scrollingTo?.isInitialScroll) {
             replaceScrollTarget(state);
         }
@@ -63,7 +64,7 @@ export function finishInitialScroll(
     const state = ctx.state;
     const freshDataTransitionEpoch = state.freshDataTransitionEpoch;
     const target = state.initialScroll;
-    state.scheduledWork.cancel("initialScrollCompletion");
+    state.scheduledWork.cancel(WorkKey.initialScrollCompletion);
 
     if (options?.resolvedOffset !== undefined) {
         syncInitialScrollOffset(state, options.resolvedOffset);
@@ -117,7 +118,7 @@ export function finishInitialScroll(
     };
 
     if (options?.waitForCompletionFrame) {
-        state.scheduledWork.frame(complete, "initialScrollCompletion");
+        state.scheduledWork.frame(complete, WorkKey.initialScrollCompletion);
         return;
     }
 

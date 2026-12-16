@@ -1,8 +1,10 @@
 import { USER_MOMENTUM_STALL_TIMEOUT_MS } from "@/constants";
 import { cancelImperativeScroll, syncScrollActive } from "@/core/cancelImperativeScroll";
 import { clampScrollOffset } from "@/core/clampScrollOffset";
+import { WorkKey } from "@/core/ScheduledWork";
 import { getAlignItemsAtEndPadding } from "@/core/updateContentMetricsState";
 import { Platform } from "@/platform/Platform";
+import { Signal } from "@/state/Signal";
 import { peek$, type StateContext, set$ } from "@/state/state";
 import { requestAdjust } from "@/utils/requestAdjust";
 
@@ -25,7 +27,7 @@ export function armAppScrollRearm(ctx: StateContext) {
     ctx.state.scheduledWork.timeout(
         () => rearmEndFollowIfSettled(ctx),
         USER_MOMENTUM_STALL_TIMEOUT_MS,
-        "appScrollRearm",
+        WorkKey.appScrollRearm,
     );
 }
 
@@ -37,7 +39,7 @@ export function rearmEndFollowIfSettled(ctx: StateContext) {
         (!state.visibleContentAnchor || state.visibleContentAnchor.sizeOnly) &&
         !state.isDragging &&
         state.userScrollContentSize === undefined &&
-        !state.scheduledWork.has("appScrollRearm") &&
+        !state.scheduledWork.has(WorkKey.appScrollRearm) &&
         !state.scrollingTo &&
         !state.scrollRequest &&
         peek$(ctx, "isWithinMaintainScrollAtEndThreshold")
@@ -50,7 +52,7 @@ export function rearmEndFollowIfSettled(ctx: StateContext) {
 
 export function finishMaintainScrollAtEnd(ctx: StateContext) {
     const { state } = ctx;
-    const currentPadding = peek$(ctx, "alignItemsAtEndPadding") || 0;
+    const currentPadding = peek$(ctx, Signal.alignItemsAtEndPadding) || 0;
     const nextPadding = getAlignItemsAtEndPadding(ctx);
     state.maintainingScrollAtEnd = undefined;
     state.pendingMaintainScrollAtEnd = false;
@@ -59,7 +61,7 @@ export function finishMaintainScrollAtEnd(ctx: StateContext) {
         if (!state.containerItemKeys.has(key)) state.pendingEndMeasurements!.delete(key);
     }
     if (currentPadding !== nextPadding) {
-        set$(ctx, "alignItemsAtEndPadding", nextPadding);
+        set$(ctx, Signal.alignItemsAtEndPadding, nextPadding);
         state.scrollForNextCalculateItemsInView = undefined;
         state.triggerCalculateItemsInView?.({ forceFullItemPositions: true });
         const nextScroll = clampScrollOffset(ctx, state.scroll + nextPadding - currentPadding);

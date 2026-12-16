@@ -3,6 +3,7 @@ import * as React from "react";
 import { batchItemSizeUpdates } from "@/core/updateItemSizes";
 import { Platform } from "@/platform/Platform";
 import type { LooseScrollViewProps } from "@/platform/scrollview-types";
+import { Signal } from "@/state/Signal";
 import { peek$, useStateContext } from "@/state/state";
 import type { LegendListRef } from "@/types.base";
 import type { LegendListPropsBase } from "@/types.internal";
@@ -146,7 +147,7 @@ export async function mountList(platform: "android" | "ios" | "web", overrides: 
                 }),
             );
         },
-        endPadding: () => peek$(ctx, "alignItemsAtEndPadding") ?? 0,
+        endPadding: () => peek$(ctx, Signal.alignItemsAtEndPadding) ?? 0,
         extent: (height: number) => act(() => nativeProps.onContentSizeChange!(250, height)),
         firstCommit: () => firstCommit,
         layout: (size: number) => {

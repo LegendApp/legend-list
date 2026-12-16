@@ -1,3 +1,5 @@
+import { WorkKey } from "@/core/ScheduledWork";
+import { Signal } from "@/state/Signal";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import "../setup";
 
@@ -234,7 +236,7 @@ async function mountStickyList({
             ...jsUpdate.mock.calls.map(([offset]: any) => offset),
         ],
         // Sticky containers re-render on each bump, committing the settled transform.
-        stickySettles: () => peek$(ctx!, "stickySettle") ?? 0,
+        stickySettles: () => peek$(ctx!, Signal.stickySettle) ?? 0,
         swapRows: (a: number, b: number) => {
             rows = rows.slice();
             [rows[a], rows[b]] = [rows[b], rows[a]];
@@ -1598,7 +1600,7 @@ describe("native sticky headers copy the settled offset into the JS value", () =
             expect(state.scroll).toBe(10000);
             expect(state.lastNativeScroll).toBe(500);
             act(() => {
-                state.scheduledWork.flush("checkFinishedScrollFallback");
+                state.scheduledWork.flush(WorkKey.checkFinishedScrollFallback);
             });
             expect(list.writes).toEqual([10000, 10000]);
             expect(state.scrollingTo).toBeDefined();
@@ -1632,10 +1634,10 @@ describe("native sticky headers copy the settled offset into the JS value", () =
             let pending!: Promise<void>;
             act(() => {
                 pending = jump(16000);
-                expect(state.scheduledWork.has("checkFinishedScrollFallback")).toBe(false);
+                expect(state.scheduledWork.has(WorkKey.checkFinishedScrollFallback)).toBe(false);
             });
             expect(list.writes).toEqual([10000, 16000]);
-            expect(state.scheduledWork.has("checkFinishedScrollFallback")).toBe(true);
+            expect(state.scheduledWork.has(WorkKey.checkFinishedScrollFallback)).toBe(true);
             await act(async () => {
                 await pending;
             });

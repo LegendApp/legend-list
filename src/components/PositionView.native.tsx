@@ -5,6 +5,7 @@ import { GridCellStyle } from "@/components/GridCellStyle.native";
 import { getStickyPushLimit } from "@/components/stickyPositionUtils";
 import { POSITION_OUT_OF_VIEW } from "@/constants";
 import { getNativeScrollPoint } from "@/core/doScrollParams";
+import { Signal } from "@/state/Signal";
 import * as slotSignal from "@/state/slotSignals";
 import { useArr$, useStateContext } from "@/state/state";
 import type { StickyHeaderConfig } from "@/types.base";
@@ -79,14 +80,14 @@ const PositionViewSticky = /* @__PURE__ */ typedMemo(function PositionViewSticky
         itemIndex,
     ] = useArr$([
         slotSignal.position(id),
-        "alignItemsAtEndPadding",
+        Signal.alignItemsAtEndPadding,
         "headerSize",
         "stylePaddingTop",
         slotSignal.key(id),
         slotSignal.index(id),
         "totalSize",
         // Re-render when a scroll settles so the commit carries the settled offset.
-        "stickySettle",
+        Signal.stickySettle,
     ]);
     // A reorder can move the next header without changing the total size.
     const pushLimit = getStickyPushLimit(ctx, itemIndex, itemKey);

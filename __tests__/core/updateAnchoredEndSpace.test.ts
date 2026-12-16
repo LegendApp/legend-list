@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 import { getScrollRangeEnd } from "../../src/core/clampScrollOffset";
 import { getNativeScrollPoint } from "../../src/core/doScrollParams";
@@ -350,10 +351,10 @@ describe("updateAnchoredEndSpace", () => {
         mockState.props.anchoredEndSpace = { anchorIndex: 0 };
         mockState.totalSize = 100;
         mockState.sizesKnown.set("item_0", 100);
-        set$(mockCtx, "alignItemsAtEndPadding", 200);
+        set$(mockCtx, Signal.alignItemsAtEndPadding, 200);
 
         expect(maybeUpdateAnchoredEndSpace(mockCtx)).toBe(200);
-        expect(peek$(mockCtx, "alignItemsAtEndPadding")).toBe(0);
+        expect(peek$(mockCtx, Signal.alignItemsAtEndPadding)).toBe(0);
     });
 
     it("uses logical end padding for horizontal LTR and RTL lists", () => {

@@ -13,6 +13,7 @@ import { clearItemSizeEstimates } from "@/core/itemSizeCache";
 import { getLayoutOffset, getLayoutSize } from "@/core/layoutAccessors";
 import { clearLayoutStoreKnownSizes, rebuildLayoutStoreExact, syncLayoutStoreState } from "@/core/layoutStoreLifecycle";
 import { getObservedScrollOffset } from "@/core/observedScroll";
+import { WorkKey } from "@/core/ScheduledWork";
 import { triggerMountedContainerLayouts } from "@/core/scheduleContainerLayout";
 import { dispatchScrollRequest, type ScrollRequestRun, startScrollRequest } from "@/core/scrollRequestTracker";
 import { findVisibleItemIndex, scrollTo } from "@/core/scrollTo";
@@ -26,6 +27,7 @@ import { Platform } from "@/platform/Platform";
 import { isScreenReaderEnabled } from "@/platform/screenReader";
 import { getContentInsetEnd } from "@/state/getContentInsetEnd";
 import { getContentSize } from "@/state/getContentSize";
+import { Signal } from "@/state/Signal";
 import {
     type LegendListListenerType,
     type ListenerTypeValueMap,
@@ -73,7 +75,7 @@ export function createImperativeHandle(
     const isSettlingAfterDataChange = () =>
         !!state.didDataChange ||
         !!state.didColumnsChange ||
-        state.scheduledWork.has("mvcpRecalculate") ||
+        state.scheduledWork.has(WorkKey.mvcpRecalculate) ||
         state.ignoreScrollFromMVCP !== undefined;
 
     const findItemIndex = (item: unknown) => {
@@ -141,10 +143,10 @@ export function createImperativeHandle(
                 return;
             }
 
-            if (state.scrollRequest === request) state.scheduledWork.frame(check, "imperativeScrollReady");
+            if (state.scrollRequest === request) state.scheduledWork.frame(check, WorkKey.imperativeScrollReady);
         };
 
-        if (state.scrollRequest === request) state.scheduledWork.frame(check, "imperativeScrollReady");
+        if (state.scrollRequest === request) state.scheduledWork.frame(check, WorkKey.imperativeScrollReady);
     };
 
     const runScrollWithPromise = (run: ScrollRequestRun, isReady?: () => boolean, toEnd = false) =>
@@ -449,8 +451,8 @@ export function createImperativeHandle(
             state.scrollProcessingEnabled = enabled;
         },
         setVisibleContentAnchorOffset: (value: number | ((val: number) => number)) => {
-            const val = isFunction(value) ? value(peek$(ctx, "scrollAdjustUserOffset") || 0) : value;
-            set$(ctx, "scrollAdjustUserOffset", val);
+            const val = isFunction(value) ? value(peek$(ctx, Signal.scrollAdjustUserOffset) || 0) : value;
+            set$(ctx, Signal.scrollAdjustUserOffset, val);
         },
     };
 }

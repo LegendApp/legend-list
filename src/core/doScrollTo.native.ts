@@ -7,7 +7,9 @@ import {
     scheduleAndroidScroll,
 } from "@/core/doScrollParams";
 import { getCurrentTargetOffset } from "@/core/getCurrentTargetOffset";
+import { WorkKey } from "@/core/ScheduledWork";
 import { notifyStickyHeaderChange } from "@/core/stickyHeaders";
+import { Signal } from "@/state/Signal";
 import { peek$, type StateContext, set$ } from "@/state/state";
 import type { InternalScrollTarget } from "@/types.internal";
 
@@ -126,7 +128,7 @@ export function prepareScroll(
     state.triggerCalculateItemsInView?.();
     if (state.scrollingTo !== target) return;
     // A custom scroller may omit the size event. Bound the wait like other native commands.
-    state.scheduledWork.timeout(send, USER_MOMENTUM_STALL_TIMEOUT_MS, "androidScroll");
+    state.scheduledWork.timeout(send, USER_MOMENTUM_STALL_TIMEOUT_MS, WorkKey.androidScroll);
     if (!waitForExtent && ctx.pendingContainerIds === undefined) scheduleAndroidScroll(ctx);
 }
 
@@ -171,7 +173,7 @@ export function doScrollTo(ctx: StateContext, params: DoScrollToParams) {
                     state.scrollForNextCalculateItemsInView = undefined;
                     state.triggerCalculateItemsInView?.();
                     if (state.scrollingTo !== target) return;
-                    state.scheduledWork.frame(tick, "platformScrollCompletion");
+                    state.scheduledWork.frame(tick, WorkKey.platformScrollCompletion);
                     return;
                 }
                 // Recover missed 60 Hz steps, limited below to the prepared window.
@@ -198,9 +200,9 @@ export function doScrollTo(ctx: StateContext, params: DoScrollToParams) {
                     if (last || state.scrollingTo?.androidMotion !== motion) return;
                     break;
                 }
-                state.scheduledWork.frame(tick, "platformScrollCompletion");
+                state.scheduledWork.frame(tick, WorkKey.platformScrollCompletion);
             };
-            state.scheduledWork.frame(tick, "platformScrollCompletion");
+            state.scheduledWork.frame(tick, WorkKey.platformScrollCompletion);
             checkFinishedScrollFallback(ctx);
             return;
         }
@@ -217,7 +219,7 @@ export function doScrollTo(ctx: StateContext, params: DoScrollToParams) {
         (state.androidContentSize === undefined || sticky >= 0 || source.stickyIndex >= 0)
     ) {
         // Commit both windows before native movement, including a shared live header.
-        const refresh = () => set$(ctx, "stickySettle", (peek$(ctx, "stickySettle") ?? 0) + 1);
+        const refresh = () => set$(ctx, Signal.stickySettle, (peek$(ctx, Signal.stickySettle) ?? 0) + 1);
         const project = (index: number) => {
             source.jump = {
                 dispatch() {

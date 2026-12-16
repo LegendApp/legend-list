@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { beforeEach, describe, expect, it, spyOn } from "bun:test";
 import "../setup"; // Import global test setup
 
@@ -160,7 +161,7 @@ describe("viewability system", () => {
                 sizes: new Map([["row", 100]]),
             });
             const ctx = createMockContext({
-                alignItemsAtEndPadding: 10,
+                [Signal.alignItemsAtEndPadding]: 10,
                 containerItemKey0: "row",
                 headerSize: 5,
                 numContainers: 1,

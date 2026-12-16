@@ -1,3 +1,4 @@
+import { WorkKey } from "@/core/ScheduledWork";
 import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 import "../setup";
 
@@ -137,7 +138,7 @@ describe("end follow intent", () => {
         handle.reportContentInsetForScrollInternal!({ bottom: 40 });
         expect(ctx.state.contentInsetOverride?.bottom).toBe(40);
         expect(maintain).not.toHaveBeenCalled();
-        expect(ctx.state.scheduledWork.has("maintainScrollAtEnd")).toBe(false);
+        expect(ctx.state.scheduledWork.has(WorkKey.maintainScrollAtEnd)).toBe(false);
         expect(ctx.state.scroll).toBe(300);
         expect(ctx.state.scrollPending).toBe(300);
         ctx.state.scheduledWork.dispose();
@@ -179,7 +180,7 @@ describe("end follow intent", () => {
         const promise = handle.scrollToIndex({ animated: true, index: 0 });
         handle.cancelScroll();
         await promise;
-        expect(ctx.state.scheduledWork.has("imperativeScrollReady")).toBe(false);
+        expect(ctx.state.scheduledWork.has(WorkKey.imperativeScrollReady)).toBe(false);
         expect(ctx.state.scrollingTo).toBeUndefined();
         expect(ctx.state.scrollRequest).toBeUndefined();
         expect(handle.getState().scroll).toBe(73);
@@ -595,7 +596,7 @@ describe("keyed navigation through layout changes", () => {
             });
             expect(await promise).toBeUndefined();
             expect(ctx.state.scrollRequest).toBeUndefined();
-            expect(ctx.state.scheduledWork.has("imperativeScrollReady")).toBe(false);
+            expect(ctx.state.scheduledWork.has(WorkKey.imperativeScrollReady)).toBe(false);
             frames.shift()?.(0);
             expect(scrollTo).not.toHaveBeenCalled();
             expect(ctx.state.scrollingTo).toBeUndefined();

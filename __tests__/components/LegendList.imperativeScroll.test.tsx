@@ -1,3 +1,4 @@
+import { WorkKey } from "@/core/ScheduledWork";
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 import "../setup";
 
@@ -119,7 +120,7 @@ describe("LegendList imperative scrolls", () => {
             expect(peek$(ctx, "isScrollActive")).toBe(true);
             expect(state.scrollRequest?.resolve).toBeDefined();
             expect(!!ctx.state.scrollRequest?.waiting).toBe(queued);
-            expect(state.scheduledWork.has("imperativeScrollReady")).toBe(queued);
+            expect(state.scheduledWork.has(WorkKey.imperativeScrollReady)).toBe(queued);
             if (queued) {
                 expect(state.scrollingTo).toBeUndefined();
             } else {
@@ -130,7 +131,7 @@ describe("LegendList imperative scrolls", () => {
             expect(state.isUnmounted).toBe(true);
             expect(state.scrollRequest).toBeUndefined();
             expect(state.scrollingTo).toBeUndefined();
-            expect(state.scheduledWork.has("imperativeScrollReady")).toBe(false);
+            expect(state.scheduledWork.has(WorkKey.imperativeScrollReady)).toBe(false);
             expect(!!ctx.state.scrollRequest?.waiting).toBe(false);
             expect(peek$(ctx, "isScrollActive")).toBe(false);
             expect(await request).toBeUndefined();

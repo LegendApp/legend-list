@@ -1,3 +1,4 @@
+import { WorkKey } from "@/core/ScheduledWork";
 import { Platform } from "@/platform/Platform";
 import { peek$, type StateContext, set$ } from "@/state/state";
 import type { AdaptiveRender, AdaptiveRenderChangeReason } from "@/types.base";
@@ -10,7 +11,7 @@ export const DEFAULT_WEB_ADAPTIVE_RENDER_EXIT_VELOCITY = 3;
 export const DEFAULT_WEB_ADAPTIVE_RENDER_EXIT_DELAY = 250;
 
 function clearAdaptiveRenderExitTimeout(ctx: StateContext) {
-    ctx.state.scheduledWork.cancel("adaptiveRender");
+    ctx.state.scheduledWork.cancel(WorkKey.adaptiveRender);
 }
 
 function scheduleAdaptiveRenderExit(ctx: StateContext, exitDelay: number) {
@@ -19,7 +20,11 @@ function scheduleAdaptiveRenderExit(ctx: StateContext, exitDelay: number) {
     if (exitDelay <= 0) {
         setAdaptiveRender(ctx, "normal", "scroll");
     } else {
-        state.scheduledWork.timeout(() => setAdaptiveRender(ctx, "normal", "scroll"), exitDelay, "adaptiveRender");
+        state.scheduledWork.timeout(
+            () => setAdaptiveRender(ctx, "normal", "scroll"),
+            exitDelay,
+            WorkKey.adaptiveRender,
+        );
     }
 }
 
@@ -59,7 +64,7 @@ export function updateAdaptiveRender(ctx: StateContext, scrollVelocity: number, 
         (isWeb ? DEFAULT_WEB_ADAPTIVE_RENDER_EXIT_DELAY : DEFAULT_ADAPTIVE_RENDER_EXIT_DELAY);
     const threshold = currentMode === "light" ? exitVelocity : enterVelocity;
     const nextMode = options?.forceLight || Math.abs(scrollVelocity) > threshold ? "light" : "normal";
-    const previousMode = state.scheduledWork.has("adaptiveRender") ? "normal" : currentMode;
+    const previousMode = state.scheduledWork.has(WorkKey.adaptiveRender) ? "normal" : currentMode;
 
     if (nextMode !== previousMode && (nextMode === "light" || currentMode === "light")) {
         if (nextMode === "light") {

@@ -1,3 +1,4 @@
+import { WorkKey } from "@/core/ScheduledWork";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { setLayoutValues } from "../helpers/layoutStore";
 import "../setup";
@@ -186,9 +187,9 @@ describe("bootstrapInitialScroll", () => {
                     expect(logicalOffset()).toBe(interrupt ? 200 : 300);
                     if (interrupt) {
                         expect(ctx.state.initialScrollAnchor).toBeUndefined();
-                        expect(ctx.state.scheduledWork.has("initialScrollAlignment")).toBe(false);
+                        expect(ctx.state.scheduledWork.has(WorkKey.initialScrollAlignment)).toBe(false);
                     } else {
-                        expect(ctx.state.scheduledWork.has("initialScrollAlignment")).toBe(false);
+                        expect(ctx.state.scheduledWork.has(WorkKey.initialScrollAlignment)).toBe(false);
                         // Growth above the target moves its logical offset by 50px.
                         updateItemSizesBatch(ctx, [
                             { itemKey: "item_4", size: { height: mode ? 100 : 150, width: mode ? 150 : 100 } },
@@ -198,7 +199,7 @@ describe("bootstrapInitialScroll", () => {
                         clock.tick();
                         expect(logicalOffset()).toBe(350);
                         clock.tick();
-                        expect(ctx.state.scheduledWork.has("initialScrollAlignment")).toBe(false);
+                        expect(ctx.state.scheduledWork.has(WorkKey.initialScrollAlignment)).toBe(false);
                     }
                 } finally {
                     ctx.state.scheduledWork.dispose();
@@ -252,14 +253,14 @@ describe("bootstrapInitialScroll", () => {
             await Promise.resolve();
             clock.tick();
             expect(observed).toBe(1700);
-            expect(ctx.state.scheduledWork.has("initialScrollAlignment")).toBe(true);
+            expect(ctx.state.scheduledWork.has(WorkKey.initialScrollAlignment)).toBe(true);
             // A clamped no-op emits no scroll event; committing height alone does not either.
             clock.advance(64);
             domHeight = ctx.state.totalSize;
             clock.tick();
             expect(observed).toBe(1800);
             clock.tick();
-            expect(ctx.state.scheduledWork.has("initialScrollAlignment")).toBe(false);
+            expect(ctx.state.scheduledWork.has(WorkKey.initialScrollAlignment)).toBe(false);
         } finally {
             ctx.state.scheduledWork.dispose();
             clock.restore();
@@ -328,7 +329,7 @@ describe("bootstrapInitialScroll", () => {
                 }
                 expect(observed).toBe(200);
                 expect(ctx.state.initialScrollAnchor).toBeUndefined();
-                expect(ctx.state.scheduledWork.has("initialScrollAlignment")).toBe(false);
+                expect(ctx.state.scheduledWork.has(WorkKey.initialScrollAlignment)).toBe(false);
             } finally {
                 ctx.state.scheduledWork.dispose();
                 clock.restore();
@@ -481,7 +482,7 @@ describe("bootstrapInitialScroll", () => {
             viewPosition: 1,
         });
         expect(ctx.state.initialScroll).toBeUndefined();
-        expect(ctx.state.scheduledWork.has("initialScrollAlignment")).toBe(true);
+        expect(ctx.state.scheduledWork.has(WorkKey.initialScrollAlignment)).toBe(true);
     });
 
     it("clears preserved footer state once footer layout settles after bootstrap has finished", () => {
@@ -630,7 +631,7 @@ describe("bootstrapInitialScroll", () => {
             viewPosition: 1,
         });
         expect(ctx.state.initialScroll).toBeUndefined();
-        expect(ctx.state.scheduledWork.has("initialScrollAlignment")).toBe(true);
+        expect(ctx.state.scheduledWork.has(WorkKey.initialScrollAlignment)).toBe(true);
     });
 
     it("hands rapid appends to end following after initial scrolling has finished", async () => {
@@ -1387,11 +1388,11 @@ describe("bootstrapInitialScroll", () => {
         });
         expect(ctx.state.initialScroll?.bootstrap).toBeUndefined();
         expect(ctx.state.scroll).toBe(500);
-        expect(ctx.state.scheduledWork.has("initialScrollAlignment")).toBe(true);
+        expect(ctx.state.scheduledWork.has(WorkKey.initialScrollAlignment)).toBe(true);
         expect(rafCallbacks.length).toBe(1);
 
         rafCallbacks.shift()?.(0);
-        ctx.state.scheduledWork.cancel("ignoreScrollFromMVCP");
+        ctx.state.scheduledWork.cancel(WorkKey.ignoreScrollFromMVCP);
 
         expect(ctx.state.scroll).toBe(450);
         expect(ctx.state.initialScroll ?? ctx.state.initialScrollAnchor).toMatchObject({
@@ -1453,7 +1454,7 @@ describe("bootstrapInitialScroll", () => {
                 ctx.state.lastNativeScroll = nativeOffset;
                 ctx.state.scrollPending = nativeOffset;
                 for (let frame = 0; frame < 4 && frames.length > 0; frame++) frames.shift()?.(0);
-                expect(ctx.state.scheduledWork.has("initialScrollAlignment")).toBe(false);
+                expect(ctx.state.scheduledWork.has(WorkKey.initialScrollAlignment)).toBe(false);
                 expect(nativeOffset).toBe(1569);
                 expect(ctx.state.scroll).toBe(1569);
             } finally {

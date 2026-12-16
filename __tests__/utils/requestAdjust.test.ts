@@ -1,3 +1,4 @@
+import { WorkKey } from "@/core/ScheduledWork";
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import "../setup"; // Import global test setup
 
@@ -272,7 +273,7 @@ describe("requestAdjust", () => {
 
             expect(mockState.scroll).toBe(120);
             expect(mockState.ignoreScrollFromMVCP).toBeUndefined();
-            expect(mockState.scheduledWork.has("ignoreScrollFromMVCP")).toBe(false);
+            expect(mockState.scheduledWork.has(WorkKey.ignoreScrollFromMVCP)).toBe(false);
             expect(timeoutCallbacks).toHaveLength(0);
         });
 
@@ -280,7 +281,7 @@ describe("requestAdjust", () => {
             requestAdjust(mockCtx, 20);
 
             expect(mockState.ignoreScrollFromMVCP).toEqual({ lt: 110 });
-            expect(mockState.scheduledWork.has("ignoreScrollFromMVCP")).toBe(true);
+            expect(mockState.scheduledWork.has(WorkKey.ignoreScrollFromMVCP)).toBe(true);
             expect(timeoutCallbacks).toHaveLength(1);
         });
 
@@ -335,7 +336,7 @@ describe("requestAdjust", () => {
             requestDataAdjust(20);
 
             expect(timeoutCallbacks.size).toBe(1);
-            expect(mockState.scheduledWork.has("ignoreScrollFromMVCP")).toBe(true);
+            expect(mockState.scheduledWork.has(WorkKey.ignoreScrollFromMVCP)).toBe(true);
 
             // Execute timeout
             const callbacks = Array.from(timeoutCallbacks.values());
@@ -410,7 +411,7 @@ describe("requestAdjust", () => {
 
             // Second adjustment should clear first timeout
             requestDataAdjust(15);
-            expect(mockState.scheduledWork.has("ignoreScrollFromMVCP")).toBe(true);
+            expect(mockState.scheduledWork.has(WorkKey.ignoreScrollFromMVCP)).toBe(true);
             expect(Array.from(timeoutCallbacks.keys())[0]).not.toBe(firstTimeout);
             expect(timeoutCallbacks.size).toBe(1); // Old one cleared, new one added
         });
@@ -613,7 +614,7 @@ describe("requestAdjust", () => {
 
             // Clear and create new timeout
             requestAdjust(mockCtx, 15, "data");
-            expect(mockState.scheduledWork.has("ignoreScrollFromMVCP")).toBe(true);
+            expect(mockState.scheduledWork.has(WorkKey.ignoreScrollFromMVCP)).toBe(true);
             expect(Array.from(timeoutCallbacks.keys())[0]).not.toBe(timeoutHandle);
             expect(timeoutCallbacks.has(timeoutHandle)).toBe(false); // Old one cleared
 

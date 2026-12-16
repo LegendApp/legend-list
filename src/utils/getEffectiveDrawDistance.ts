@@ -1,4 +1,5 @@
 import { getDataLength } from "@/core/IndexedData";
+import { WorkKey } from "@/core/ScheduledWork";
 import { peek$, type StateContext, set$ } from "@/state/state";
 import type { InternalState } from "@/types.internal";
 import { getInitialContainerPoolSize } from "@/utils/containerPool";
@@ -36,7 +37,7 @@ export function isSparePoolPending(state: InternalState) {
 
 export function scheduleFullDrawDistancePrewarm(ctx: StateContext) {
     const { state } = ctx;
-    if (state.props.drawDistance <= INITIAL_DRAW_DISTANCE || state.scheduledWork.has("fullDrawDistancePrewarm")) {
+    if (state.props.drawDistance <= INITIAL_DRAW_DISTANCE || state.scheduledWork.has(WorkKey.fullDrawDistancePrewarm)) {
         return;
     }
 
@@ -68,10 +69,10 @@ export function scheduleFullDrawDistancePrewarm(ctx: StateContext) {
             if (state.drawDistanceLimit >= state.props.drawDistance) {
                 state.drawDistanceLimit = undefined;
             } else {
-                state.scheduledWork.timeout(widen, DRAW_DISTANCE_STEP_DELAY, "fullDrawDistancePrewarm");
+                state.scheduledWork.timeout(widen, DRAW_DISTANCE_STEP_DELAY, WorkKey.fullDrawDistancePrewarm);
             }
         }
         state.triggerCalculateItemsInView?.();
     };
-    state.scheduledWork.timeout(widen, FULL_DRAW_DISTANCE_PREWARM_DELAY, "fullDrawDistancePrewarm");
+    state.scheduledWork.timeout(widen, FULL_DRAW_DISTANCE_PREWARM_DELAY, WorkKey.fullDrawDistancePrewarm);
 }

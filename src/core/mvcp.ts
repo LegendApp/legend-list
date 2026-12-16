@@ -4,6 +4,7 @@ import { getDataItem, getDataLength } from "@/core/IndexedData";
 import { getLayoutOffset } from "@/core/layoutAccessors";
 import { hasNativeScrollToStart } from "@/core/nativeScrollToStart";
 import { getObservedScrollOffset } from "@/core/observedScroll";
+import { WorkKey } from "@/core/ScheduledWork";
 import { getEndCorrection, getScrollCorrectionMode } from "@/core/scrollCorrection";
 import { Platform } from "@/platform/Platform";
 import { getContentInsetEnd } from "@/state/getContentInsetEnd";
@@ -536,7 +537,7 @@ export function prepareMVCP(
                             state.mvcpAnchorLock = undefined;
                             ctx.scrollTo!({ animated: true, offset: 0 });
                         }
-                    }, "mvcpAutoscrollToStart");
+                    }, WorkKey.mvcpAutoscrollToStart);
                 }
             }
         };

@@ -33,6 +33,7 @@ import {
     getRenderScrollOffset,
     getRenderViewportEnd,
 } from "@/core/renderScrollRange";
+import { WorkKey } from "@/core/ScheduledWork";
 import { getScrollTargetViewport, reconcileActiveScrollTarget } from "@/core/scrollTo";
 import { prepareEndScroll, resolveInitialScrollOffset } from "@/core/scrollWindow";
 import { shouldMaintainScrollAtEndOnDataChange } from "@/core/shouldMaintainScrollAtEndOnDataChange";
@@ -41,6 +42,7 @@ import { getViewabilityStartOffset, hasViewabilityConsumers, updateViewableItems
 import { batchedUpdates } from "@/platform/batchedUpdates";
 import { Platform } from "@/platform/Platform";
 import { getContentSize } from "@/state/getContentSize";
+import { Signal } from "@/state/Signal";
 import { peek$, type StateContext, set$ } from "@/state/state";
 import type { InternalState, ScrollAdjustmentSource } from "@/types.internal";
 import { checkAllSizesKnown } from "@/utils/checkAllSizesKnown";
@@ -60,7 +62,7 @@ const EMPTY_INDEX_SET = new Set<number>();
 
 function scheduleRenderRangeProjectionSettle(ctx: StateContext) {
     const state = ctx.state;
-    const key = "renderRangeProjection";
+    const key = WorkKey.renderRangeProjection;
     state.renderRangeProjectionSettleAt = performance.now() + RENDER_RANGE_PROJECTION_SETTLE_DELAY;
     if (state.scheduledWork.has(key)) {
         return;
@@ -278,7 +280,7 @@ export function schedulePendingDataChangeLayout(ctx: StateContext) {
         if (!state.isUnmounted && state.didDataChange && state.layoutDataChangeEpoch !== state.dataChangeEpoch) {
             calculateItemsInView(ctx, { dataChanged: true, doMVCP: true });
         }
-    }, "dataChangeLayout");
+    }, WorkKey.dataChangeLayout);
 }
 
 export function calculateItemsInView(
@@ -390,7 +392,7 @@ export function calculateItemsInView(
         let nativeScrollState = scrollState;
         const updateScroll = (nextScrollState: number) => {
             nativeScrollState = nextScrollState;
-            scrollAdjustPending = peek$(ctx, "scrollAdjustPending") ?? 0;
+            scrollAdjustPending = peek$(ctx, Signal.scrollAdjustPending) ?? 0;
             // Subtract top padding to put scroll into the coordinate system of the item positions
             const itemOffset = getItemSpaceOffset(ctx, nextScrollState, scrollAdjustPending, topPad);
             scroll = getRenderScrollOffset(ctx, itemOffset, totalSize, topPad);
@@ -573,9 +575,9 @@ export function calculateItemsInView(
 
         // A deferred item-size correction must land in any pass that repositions items, or they move without it.
         const shouldApplyDeferredMVCP =
-            !hasEstimatedInitialLayout && !params.doMVCP && state.scheduledWork.has("mvcpRecalculate");
+            !hasEstimatedInitialLayout && !params.doMVCP && state.scheduledWork.has(WorkKey.mvcpRecalculate);
         if (shouldApplyDeferredMVCP) {
-            state.scheduledWork.cancel("mvcpRecalculate");
+            state.scheduledWork.cancel(WorkKey.mvcpRecalculate);
         }
         const doMVCP = !hasEstimatedInitialLayout && (params.doMVCP || shouldApplyDeferredMVCP);
         const mvcpAdjustmentSource = shouldApplyDeferredMVCP ? "item-size" : params.mvcpAdjustmentSource;
@@ -711,7 +713,7 @@ export function calculateItemsInView(
             }
         }
         const scrollBeforeMVCP = state.scroll;
-        const scrollAdjustPendingBeforeMVCP = peek$(ctx, "scrollAdjustPending") ?? 0;
+        const scrollAdjustPendingBeforeMVCP = peek$(ctx, Signal.scrollAdjustPending) ?? 0;
         const didRetargetScroll = didDataChange && reconcileActiveScrollTarget(ctx);
         const applyMVCP =
             checkMVCP ??
@@ -764,7 +766,7 @@ export function calculateItemsInView(
         const didMVCPAdjustScroll =
             !!applyMVCP &&
             (state.scroll !== scrollBeforeMVCP ||
-                (peek$(ctx, "scrollAdjustPending") ?? 0) !== scrollAdjustPendingBeforeMVCP);
+                (peek$(ctx, Signal.scrollAdjustPending) ?? 0) !== scrollAdjustPendingBeforeMVCP);
         if (didMVCPAdjustScroll) {
             updateScroll(state.scroll);
             updateScrollRange();

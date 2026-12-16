@@ -1,3 +1,4 @@
+import { WorkKey } from "@/core/ScheduledWork";
 import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 import "../setup";
 
@@ -225,7 +226,7 @@ describe("measureContainersInLayoutEffect web", () => {
         const bufferRead = spyOn(bufferElement, "getBoundingClientRect");
         try {
             measureContainersInLayoutEffect(ctx);
-            expect(ctx.state.scheduledWork.has("bootstrapMeasuredLayout")).toBe(true);
+            expect(ctx.state.scheduledWork.has(WorkKey.bootstrapMeasuredLayout)).toBe(true);
             bufferRead.mockClear();
             const tailId = ctx.state.containerItemKeys.get("tail")!;
             ctx.viewRefs.set(tailId, {
@@ -261,7 +262,7 @@ describe("measureContainersInLayoutEffect web", () => {
             await Promise.resolve();
             expect(bufferRead).not.toHaveBeenCalled();
             expect(ctx.state.sizesKnown.get("tail")).toBe(122);
-            expect(ctx.state.scheduledWork.has("bootstrapMeasuredLayout")).toBe(false);
+            expect(ctx.state.scheduledWork.has(WorkKey.bootstrapMeasuredLayout)).toBe(false);
         } finally {
             ctx.state.scheduledWork.dispose();
         }

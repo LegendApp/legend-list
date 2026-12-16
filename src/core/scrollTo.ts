@@ -14,6 +14,7 @@ import { getItemSpaceOffset } from "@/core/getStartOffsetAdjustment";
 import { getDataLength } from "@/core/IndexedData";
 import { syncLayoutStoreState } from "@/core/layoutStoreLifecycle";
 import { cancelNativeScrollToStart } from "@/core/nativeScrollToStart";
+import { WorkKey } from "@/core/ScheduledWork";
 import { prepareEndScroll } from "@/core/scrollWindow";
 import { updateScroll } from "@/core/updateScroll";
 import { Platform } from "@/platform/Platform";
@@ -196,7 +197,7 @@ export function reconcileActiveScrollTarget(ctx: StateContext) {
                 offset: calculateOffsetForIndex(ctx, index),
                 precomputedWithViewOffset: false,
             });
-        }, "scrollTargetRetarget");
+        }, WorkKey.scrollTargetRetarget);
         return true;
     }
 }

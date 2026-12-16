@@ -1,4 +1,5 @@
 import { isAtTargetPixel } from "@/core/clampScrollOffset";
+import { WorkKey } from "@/core/ScheduledWork";
 import { Platform } from "@/platform/Platform";
 import { type StateContext, set$ } from "@/state/state";
 
@@ -8,12 +9,12 @@ type InternalState = StateContext["state"];
 // be waiting for layout, so the request promise has a separate lifetime.
 export function replaceScrollTarget(state: InternalState, next?: InternalState["scrollingTo"]) {
     const { scheduledWork, scrollingTo } = state;
-    scheduledWork.cancel("checkFinishedScrollFrame");
-    scheduledWork.cancel("checkFinishedScrollRetryFrame");
-    scheduledWork.cancel("checkFinishedScrollFallback");
-    scheduledWork.cancel("platformScrollCompletion");
+    scheduledWork.cancel(WorkKey.checkFinishedScrollFrame);
+    scheduledWork.cancel(WorkKey.checkFinishedScrollRetryFrame);
+    scheduledWork.cancel(WorkKey.checkFinishedScrollFallback);
+    scheduledWork.cancel(WorkKey.platformScrollCompletion);
     if (!Platform.isWeb) {
-        scheduledWork.cancel("androidScroll");
+        scheduledWork.cancel(WorkKey.androidScroll);
         scrollingTo?.sourceViewport?.jump?.restore();
         if (scrollingTo?.androidMotion) {
             const { event, issued } = scrollingTo.androidMotion;
@@ -57,7 +58,7 @@ export function syncScrollActive(ctx: StateContext) {
 
 export function detachScrollRequest(state: InternalState, request: InternalState["scrollRequest"]) {
     if (!request || state.scrollRequest !== request) return;
-    if (request.waiting) state.scheduledWork.cancel("imperativeScrollReady");
+    if (request.waiting) state.scheduledWork.cancel(WorkKey.imperativeScrollReady);
     state.scrollRequest = undefined;
     return request.resolve;
 }

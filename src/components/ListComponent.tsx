@@ -24,6 +24,7 @@ import type {
     ViewStyle,
 } from "@/platform/scrollview-types";
 import { View } from "@/platform/ViewComponents";
+import { Signal } from "@/state/Signal";
 import { useArr$, useSelector$, useStateContext } from "@/state/state";
 import { type GetRenderedItem, type InternalState, type LegendListPropsBase, typedMemo } from "@/types.internal";
 import { getComponent } from "@/utils/getComponent";
@@ -82,7 +83,7 @@ const AlignItemsAtEndSpacer = /* @__PURE__ */ typedMemo(function AlignItemsAtEnd
 }: {
     horizontal: boolean;
 }) {
-    const alignItemsAtEndPadding = useSelector$("alignItemsAtEndPadding") ?? 0;
+    const alignItemsAtEndPadding = useSelector$(Signal.alignItemsAtEndPadding) ?? 0;
 
     if (alignItemsAtEndPadding <= 0) {
         return null;

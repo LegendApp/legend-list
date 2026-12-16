@@ -1,6 +1,7 @@
 import { EDGE_POSITION_EPSILON } from "@/constants";
 import { getDataLength } from "@/core/IndexedData";
 import { getContentSize } from "@/state/getContentSize";
+import { Signal } from "@/state/Signal";
 import { peek$, type StateContext, set$ } from "@/state/state";
 import { checkThreshold } from "@/utils/checkThreshold";
 import { type ReachedEdge, resetSharedEdgeGateIfOutsideHysteresis } from "@/utils/edgeReachedGate";
@@ -26,7 +27,7 @@ export function checkAtBottom(ctx: StateContext, allowedEdge?: ReachedEdge | "bo
     const allowEmptyDataChange =
         dataLength === 0 &&
         !!state.endReachedSnapshot?.dataLength &&
-        contentSize - (peek$(ctx, "alignItemsAtEndPadding") || 0) > state.totalSize;
+        contentSize - (peek$(ctx, Signal.alignItemsAtEndPadding) || 0) > state.totalSize;
     resetSharedEdgeGateIfOutsideHysteresis(ctx, contentSize);
     if (dataLength === 0 && scrollLength > 0 && contentSize <= scrollLength && !allowEmptyDataChange) {
         set$(ctx, "isAtEnd", true);

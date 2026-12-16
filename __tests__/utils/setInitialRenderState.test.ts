@@ -1,3 +1,4 @@
+import { WorkKey } from "@/core/ScheduledWork";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import "../setup";
 
@@ -147,7 +148,7 @@ describe("setInitialRenderState", () => {
                 },
             },
         );
-        ctx.state.scheduledWork.timeout(() => {}, 1000, "adaptiveRender");
+        ctx.state.scheduledWork.timeout(() => {}, 1000, WorkKey.adaptiveRender);
 
         resetInitialRenderState(ctx, {
             resetInitialScroll: true,
@@ -159,7 +160,7 @@ describe("setInitialRenderState", () => {
         expect(ctx.state.queuedInitialLayout).toBe(false);
         expect(ctx.values.get("readyToRender")).toBe(false);
         expect(ctx.values.get("adaptiveRender")).toBe("light");
-        expect(ctx.state.scheduledWork.has("adaptiveRender")).toBe(false);
+        expect(ctx.state.scheduledWork.has(WorkKey.adaptiveRender)).toBe(false);
         expect(changes).toEqual([["light", "initial"]]);
 
         setInitialRenderState(ctx, { didLayout: true });

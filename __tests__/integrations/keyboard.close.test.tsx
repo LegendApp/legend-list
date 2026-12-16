@@ -1,3 +1,4 @@
+import { WorkKey } from "@/core/ScheduledWork";
 import { beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { setLayoutValue } from "../helpers/layoutStore";
 import "../setup";
@@ -964,7 +965,7 @@ describe("animated end scroll with frozen keyboard close", () => {
                         expect(harness.ctx!.state.scroll).toBe(trueEnd);
                         expect(harness.ctx!.state.scrollPending).toBe(trueEnd);
                         expect(harness.ctx!.state.scrollingTo).toBeUndefined();
-                        expect(harness.ctx!.state.scheduledWork.has("checkFinishedScrollFallback")).toBe(false);
+                        expect(harness.ctx!.state.scheduledWork.has(WorkKey.checkFinishedScrollFallback)).toBe(false);
                         expect(harness.nativeCommands).toHaveLength(1); // Neither end-follow nor fallback reissues.
                         expect(commands).toHaveLength(0);
                         expect(freeze.value).toBe(false);

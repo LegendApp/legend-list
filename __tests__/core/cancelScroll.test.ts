@@ -1,3 +1,5 @@
+import { WorkKey } from "@/core/ScheduledWork";
+import { Signal } from "@/state/Signal";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import "../setup";
 
@@ -76,7 +78,7 @@ describe("cancelScroll", () => {
                 ctx.state.scrollingTo = { offset: 600 };
                 return true;
             });
-        }, "checkFinishedScrollRetryFrame");
+        }, WorkKey.checkFinishedScrollRetryFrame);
         finishScrollTo(ctx);
         expect(next).not.toHaveBeenCalled();
         expect(ctx.state.scrollingTo?.offset).toBe(600);
@@ -173,7 +175,7 @@ describe("cancelScroll", () => {
         ctx.state.lastNativeScroll = 600;
         // A +100 adjustment deferred during the animation raised the model scroll and opened an ignore window.
         ctx.state.scroll = 700;
-        ctx.values.set("scrollAdjustPending", 100);
+        ctx.values.set(Signal.scrollAdjustPending, 100);
         const ignoreWindow = { lt: 650 };
         ctx.state.ignoreScrollFromMVCP = ignoreWindow;
         ctx.state.scrollAdjustHandler.commitPendingAdjust = mock(() => {
@@ -194,7 +196,7 @@ describe("cancelScroll", () => {
             ctx.state.refScroller.current = { scrollTo: mock(() => {}) } as any;
             ctx.state.scrollPending = 500;
             ctx.state.scroll = 500 + pending;
-            ctx.values.set("scrollAdjustPending", pending);
+            ctx.values.set(Signal.scrollAdjustPending, pending);
             ctx.state.scrollAdjustHandler.commitPendingAdjust = mock(() => {
                 expect(ctx.state.scroll).toBe(500);
             });

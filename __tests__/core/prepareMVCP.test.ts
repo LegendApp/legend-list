@@ -1,3 +1,4 @@
+import { WorkKey } from "@/core/ScheduledWork";
 import { beforeEach, describe, expect, it, spyOn } from "bun:test";
 import "../setup"; // Import global test setup
 
@@ -147,7 +148,7 @@ describe("prepareMVCP", () => {
 
             expect(requestAdjustSpy).toHaveBeenCalledWith(mockCtx, 50, "item-size");
             expect(mockState.ignoreScrollFromMVCP).toBeUndefined();
-            expect(mockState.scheduledWork.has("ignoreScrollFromMVCP")).toBe(false);
+            expect(mockState.scheduledWork.has(WorkKey.ignoreScrollFromMVCP)).toBe(false);
         });
 
         it("should preserve suppression for MVCP adjustments from other triggers", () => {
@@ -159,8 +160,8 @@ describe("prepareMVCP", () => {
 
             expect(requestAdjustSpy).toHaveBeenCalledWith(mockCtx, 50, undefined);
             expect(mockState.ignoreScrollFromMVCP).toEqual({ lt: 25 });
-            expect(mockState.scheduledWork.has("ignoreScrollFromMVCP")).toBe(true);
-            mockState.scheduledWork.cancel("ignoreScrollFromMVCP");
+            expect(mockState.scheduledWork.has(WorkKey.ignoreScrollFromMVCP)).toBe(true);
+            mockState.scheduledWork.cancel(WorkKey.ignoreScrollFromMVCP);
         });
 
         it("should suppress stale native scroll events for data MVCP", () => {
@@ -172,8 +173,8 @@ describe("prepareMVCP", () => {
 
             expect(requestAdjustSpy).toHaveBeenCalledWith(mockCtx, 50, "data");
             expect(mockState.ignoreScrollFromMVCP).toEqual({ lt: 25 });
-            expect(mockState.scheduledWork.has("ignoreScrollFromMVCP")).toBe(true);
-            mockState.scheduledWork.cancel("ignoreScrollFromMVCP");
+            expect(mockState.scheduledWork.has(WorkKey.ignoreScrollFromMVCP)).toBe(true);
+            mockState.scheduledWork.cancel(WorkKey.ignoreScrollFromMVCP);
         });
 
         it("should not adjust while an animated maintainScrollAtEnd is holding the end", () => {

@@ -7,6 +7,7 @@ import { cancelNativeScrollToStart } from "@/core/nativeScrollToStart";
 import { getObservedScrollOffset } from "@/core/observedScroll";
 import { updateScroll } from "@/core/updateScroll";
 import { Platform } from "@/platform/Platform";
+import { Signal } from "@/state/Signal";
 import { peek$, type StateContext } from "@/state/state";
 
 /** Returns whether it stopped a running animation with an instant write. */
@@ -27,7 +28,7 @@ export function cancelScroll(
             ctx,
             source?.origin?.offset ??
                 source?.offset ??
-                (peek$(ctx, "scrollAdjustPending") ? state.scrollPending : undefined),
+                (peek$(ctx, Signal.scrollAdjustPending) ? state.scrollPending : undefined),
         );
     // A superseded animation keeps running natively while its replacement waits to dispatch.
     const wasAnimating =
@@ -39,7 +40,7 @@ export function cancelScroll(
     // Deferred adjustments are not applied natively yet, so the observed offset is current even
     // inside their MVCP ignore window; dropping it would count them twice in the commit below.
     const ignoreScrollFromMVCP = state.ignoreScrollFromMVCP;
-    if (peek$(ctx, "scrollAdjustPending")) state.ignoreScrollFromMVCP = undefined;
+    if (peek$(ctx, Signal.scrollAdjustPending)) state.ignoreScrollFromMVCP = undefined;
     updateScroll(ctx, stopOffset, true, { markHasScrolled: false });
     state.ignoreScrollFromMVCP = ignoreScrollFromMVCP;
     if (stopped) stopScrollAnimation(ctx, observed, inputDelta);

@@ -4,6 +4,7 @@ import { clearInitialScrollAnchor } from "@/core/finishInitialScroll";
 import { getDataLength } from "@/core/IndexedData";
 import { resolveInitialScrollOffset } from "@/core/initialScroll";
 import { getObservedScrollOffset } from "@/core/observedScroll";
+import { WorkKey } from "@/core/ScheduledWork";
 import { Platform } from "@/platform/Platform";
 import { peek$, type StateContext } from "@/state/state";
 import type { InternalState } from "@/types.internal";
@@ -48,7 +49,8 @@ function canCorrectAnchor(ctx: StateContext, anchor: Target) {
 export function schedulePreservedEndAnchorCorrection(ctx: StateContext) {
     const { state } = ctx;
     const anchor = state.initialScrollAnchor;
-    if (!anchor || state.scheduledWork.has("initialScrollAlignment") || !canCorrectAnchor(ctx, anchor)) return false;
+    if (!anchor || state.scheduledWork.has(WorkKey.initialScrollAlignment) || !canCorrectAnchor(ctx, anchor))
+        return false;
     // Layout can change while an adjustment is in flight. Keep its acknowledgement
     // boundary so the next frame cannot apply the outstanding delta twice.
     const correct = () => {
@@ -78,14 +80,14 @@ export function schedulePreservedEndAnchorCorrection(ctx: StateContext) {
             scroller.scrollTo({ animated: false, ...getNativeScrollPoint(ctx, offset) });
             state.triggerCalculateItemsInView?.();
         }
-        if (state.initialScrollAnchor === anchor) state.scheduledWork.frame(correct, "initialScrollAlignment");
+        if (state.initialScrollAnchor === anchor) state.scheduledWork.frame(correct, WorkKey.initialScrollAlignment);
     };
     // A DOM extent that has committed can land before paint. Retry on a frame
     // when the new extent cannot yet accommodate the target.
     if (Platform.isWeb && state.refScroller.current?.getMaxScrollOffset) {
-        state.scheduledWork.microtask(correct, "initialScrollAlignment");
+        state.scheduledWork.microtask(correct, WorkKey.initialScrollAlignment);
     } else {
-        state.scheduledWork.frame(correct, "initialScrollAlignment");
+        state.scheduledWork.frame(correct, WorkKey.initialScrollAlignment);
     }
     return true;
 }
@@ -100,7 +102,7 @@ export function clearFinishedBootstrapInitialScrollTargetIfMovedAway(
     if (!anchor || state.scrollingTo) return;
     const observed = observedOffset ?? getObservedScrollOffset(ctx, state.scrollPending);
     const target = anchor.contentOffset ?? resolveInitialScrollOffset(ctx, anchor);
-    if (state.scheduledWork.has("initialScrollAlignment")) {
+    if (state.scheduledWork.has(WorkKey.initialScrollAlignment)) {
         if (nativeGeometryChanged) return;
         const from = anchor.lastRequestOffset ?? target;
         const to = resolveInitialScrollOffset(ctx, anchor);
@@ -165,7 +167,7 @@ export function updateInitialScrollAnchor(
             next.preserveForFooterLayout = undefined;
         }
         next.contentOffset = target.contentOffset ?? getObservedScrollOffset(ctx, state.scrollPending);
-        state.scheduledWork.cancel("initialScrollAlignment");
+        state.scheduledWork.cancel(WorkKey.initialScrollAlignment);
         state.initialScrollAnchor = next;
         schedulePreservedEndAnchorCorrection(ctx);
     }

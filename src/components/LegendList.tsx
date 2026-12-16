@@ -43,7 +43,7 @@ import {
 } from "@/core/layoutStoreLifecycle";
 import { onScroll } from "@/core/onScroll";
 import { resetLayoutCachesForDataChange } from "@/core/resetLayoutCachesForDataChange";
-import { ScheduledWork } from "@/core/ScheduledWork";
+import { ScheduledWork, WorkKey } from "@/core/ScheduledWork";
 import { ScrollAdjustHandler } from "@/core/ScrollAdjustHandler";
 import { scrollTo } from "@/core/scrollTo";
 import { scrollToEnd } from "@/core/scrollToEnd";
@@ -972,7 +972,7 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
             onScrollBeginDrag: (event: NativeSyntheticEvent<NativeScrollEvent>) => {
                 state.isMomentumScrolling = false;
                 state.userScrollContentSize = undefined;
-                state.scheduledWork.cancel("endFollowRearm");
+                state.scheduledWork.cancel(WorkKey.endFollowRearm);
                 state.isDragging = true;
                 if (state.initialScrollAnchor) clearInitialScrollAnchor(state);
                 recordViewabilityInteraction(ctx);

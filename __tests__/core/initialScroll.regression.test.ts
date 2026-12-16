@@ -1,3 +1,4 @@
+import { WorkKey } from "@/core/ScheduledWork";
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { finishScrollTo } from "../../src/core/finishScrollTo";
 import "../setup";
@@ -627,14 +628,14 @@ it("an old expiry callback cannot clear a replacement target's anchor", () => {
     const cancel = spyOn(ctx.state.scheduledWork, "cancel");
     try {
         finishInitialScroll(ctx, { preserveTarget: true, resolvedOffset: 200 });
-        expect(cancel.mock.calls.filter(([key]) => key === "initialScrollAlignment")).toHaveLength(1);
+        expect(cancel.mock.calls.filter(([key]) => key === WorkKey.initialScrollAlignment)).toHaveLength(1);
     } finally {
         cancel.mockRestore();
     }
     expiry.callback();
     expect(ctx.state.initialScrollAnchor?.index).toBe(3);
     expect(ctx.state.initialScrollAnchor?.contentOffset).toBe(200);
-    expect(ctx.state.scheduledWork.has("preservedInitialScroll")).toBe(true);
+    expect(ctx.state.scheduledWork.has(WorkKey.preservedInitialScroll)).toBe(true);
     expect(ctx.values.get("readyToRender")).toBe(true);
 });
 
@@ -682,7 +683,7 @@ it.each(["web"] as const)("releases queued and outstanding end corrections on mo
         frame();
         expect(requested).toHaveBeenCalledTimes(callsBeforeUserScroll);
         expect(ctx.state.initialScrollAnchor).toBeUndefined();
-        expect(ctx.state.scheduledWork.has("initialScrollAlignment")).toBe(false);
+        expect(ctx.state.scheduledWork.has(WorkKey.initialScrollAlignment)).toBe(false);
         expect(ctx.state.lastNativeScroll).toBe(300);
         expect(ctx.values.get("readyToRender")).toBe(true);
     }

@@ -3,6 +3,7 @@ import { clearInitialScrollAnchor, finishInitialScroll } from "@/core/finishInit
 import { getIssuedOffset } from "@/core/getCurrentTargetOffset";
 import { getDataLength } from "@/core/IndexedData";
 import { getObservedScrollOffset } from "@/core/observedScroll";
+import { WorkKey } from "@/core/ScheduledWork";
 import { scrollTo } from "@/core/scrollTo";
 import { resolveInitialScrollOffset } from "@/core/scrollWindow";
 import { Platform } from "@/platform/Platform";
@@ -55,7 +56,7 @@ export function setInitialScrollTarget(
     },
 ) {
     const { state } = ctx;
-    state.scheduledWork.cancel("initialScrollCompletion");
+    state.scheduledWork.cancel(WorkKey.initialScrollCompletion);
     clearInitialScrollAnchor(state);
     state.initialScroll = { kind: "index", ...state.initialScroll, ...target };
 

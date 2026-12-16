@@ -5,6 +5,7 @@ import { getIssuedOffset } from "@/core/getCurrentTargetOffset";
 import { getDataKey } from "@/core/IndexedData";
 import { getLayoutOffset } from "@/core/layoutAccessors";
 import { resolvePendingNativeMVCPAdjust } from "@/core/mvcp";
+import { WorkKey } from "@/core/ScheduledWork";
 import { flushSync } from "@/platform/flushSync";
 import { Platform } from "@/platform/Platform";
 import { getContentSize } from "@/state/getContentSize";
@@ -255,7 +256,7 @@ export function updateScroll(
             state.mvcpAnchorLock = undefined;
             state.pendingNativeMVCPAdjust = undefined;
             state.userScrollAnchorReset = { keys: new Set() };
-            state.scheduledWork.cancel("mvcpRecalculate");
+            state.scheduledWork.cancel(WorkKey.mvcpRecalculate);
             if (options?.fromLayoutClamp) runCalculateItems();
             else flushSync(runCalculateItems);
             if (peek$(ctx, "readyToRender")) scheduleFullDrawDistancePrewarm(ctx);

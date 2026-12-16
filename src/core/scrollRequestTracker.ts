@@ -1,6 +1,7 @@
 import { detachScrollRequest, syncScrollActive } from "@/core/cancelImperativeScroll";
 import { cancelScroll, stopScrollAnimation } from "@/core/cancelScroll";
 import { interruptMaintainScrollAtEnd, rearmEndFollowIfSettled } from "@/core/finishMaintainScrollAtEnd";
+import { WorkKey } from "@/core/ScheduledWork";
 import { Platform } from "@/platform/Platform";
 import { type StateContext, set$ } from "@/state/state";
 import type { ScrollRequest } from "@/types.internal";
@@ -63,7 +64,7 @@ export function startScrollRequest(ctx: StateContext, resolve: () => void, isInt
             }
             if (!Platform.isWeb) supersedeInstantScroll(ctx, request);
         }
-        state.scheduledWork.cancel("appScrollRearm");
+        state.scheduledWork.cancel(WorkKey.appScrollRearm);
         state.pendingEndMeasurements = undefined;
         state.visibleContentAnchor = undefined;
         state.userScrollAnchorReset = undefined;

@@ -1,3 +1,4 @@
+import { WorkKey } from "@/core/ScheduledWork";
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import "../setup"; // Import global test setup
 
@@ -155,10 +156,10 @@ describe("updateItemSizes", () => {
         const store = syncLayoutStoreStructure(ctx)!;
         ctx.state.layout!.didFlushInitialEstimate = true;
         for (let index = 0; index < 3; index++) setLayoutStoreMeasuredSize(ctx, index, 50);
-        expect(ctx.state.scheduledWork.has("layoutStoreEstimateFlush")).toBe(false);
+        expect(ctx.state.scheduledWork.has(WorkKey.layoutStoreEstimateFlush)).toBe(false);
         updateItemSizesBatch(ctx, [{ containerId: 3, itemKey: "k3", size: { height: 100, width: 400 } }]);
         expect(store.getMeasuredCount()).toBe(4);
-        expect(ctx.state.scheduledWork.has("layoutStoreEstimateFlush")).toBe(true);
+        expect(ctx.state.scheduledWork.has(WorkKey.layoutStoreEstimateFlush)).toBe(true);
         ctx.state.scheduledWork.dispose();
     });
 

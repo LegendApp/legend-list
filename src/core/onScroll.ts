@@ -3,6 +3,7 @@ import { checkFinishedScroll, getCurrentTargetOffset } from "@/core/checkFinishe
 import { clampScrollOffset } from "@/core/clampScrollOffset";
 import { armAppScrollRearm } from "@/core/finishMaintainScrollAtEnd";
 import { clearFinishedBootstrapInitialScrollTargetIfMovedAway } from "@/core/initialScrollAnchor";
+import { WorkKey } from "@/core/ScheduledWork";
 import { scrollTo } from "@/core/scrollTo";
 import { maybeUpdateAnchoredEndSpace } from "@/core/updateAnchoredEndSpace";
 import { areInsetsEqual } from "@/core/updateContentMetrics";
@@ -11,6 +12,7 @@ import { recordViewabilityInteraction } from "@/core/viewability";
 import { Platform } from "@/platform/Platform";
 import type { NativeScrollEvent, NativeSyntheticEvent } from "@/platform/platform-types";
 import { isScreenReaderEnabled } from "@/platform/screenReader";
+import { Signal } from "@/state/Signal";
 import { peek$, type StateContext } from "@/state/state";
 import { hasActiveInitialScroll } from "@/utils/hasActiveInitialScroll";
 import { toLogicalHorizontalOffset } from "@/utils/rtl";
@@ -118,12 +120,12 @@ export function onScroll(ctx: StateContext, event: NativeSyntheticEvent<NativeSc
                     state.pendingMaintainScrollAtEnd ||
                     state.pendingEndMeasurements?.size ||
                     hasActiveInitialScroll(state) ||
-                    state.scheduledWork.has("appScrollRearm") ||
+                    state.scheduledWork.has(WorkKey.appScrollRearm) ||
                     state.isDragging ||
                     state.isMomentumScrolling ||
                     state.userScrollContentSize !== undefined ||
                     state.pendingNativeMVCPAdjust ||
-                    peek$(ctx, "scrollAdjustPending") ||
+                    peek$(ctx, Signal.scrollAdjustPending) ||
                     state.ignoreScrollFromMVCP ||
                     insetChanged
                 );
@@ -190,7 +192,7 @@ export function onScroll(ctx: StateContext, event: NativeSyntheticEvent<NativeSc
         if (target?.endRetry) target.endRetry = undefined;
         state.lastNativeScroll = newScroll;
         state.lastNativeScrollTime = Date.now();
-        if (state.scheduledWork.has("appScrollRearm")) armAppScrollRearm(ctx);
+        if (state.scheduledWork.has(WorkKey.appScrollRearm)) armAppScrollRearm(ctx);
         if (!Platform.isWeb && notify) ctx.onStickyScroll?.(nativeOffset);
     }
 

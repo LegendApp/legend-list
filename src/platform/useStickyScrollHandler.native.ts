@@ -3,10 +3,12 @@ import { Animated, type NativeScrollEvent, type NativeSyntheticEvent, Platform }
 
 import { USER_MOMENTUM_WAIT_TIMEOUT_MS } from "@/constants";
 import { getDataLength } from "@/core/IndexedData";
+import { WorkKey } from "@/core/ScheduledWork";
 import { useCombinedRef } from "@/hooks/useCombinedRef";
 import { useLatestRef } from "@/hooks/useLatestRef";
 import { createAnimatedValue } from "@/platform/Animated";
 import type { LooseScrollView } from "@/platform/scrollview-types";
+import { Signal } from "@/state/Signal";
 import { listen$, peek$, type StateContext, set$ } from "@/state/state";
 import { toNativeHorizontalOffset } from "@/utils/rtl";
 
@@ -123,20 +125,20 @@ export function useStickyScrollHandler(
             if (value.__onAnimatedValueUpdateReceived) value.__onAnimatedValueUpdateReceived(offset);
             else value.setValue(offset);
             // Re-render sticky headers so a commit writes the settled transform.
-            set$(ctx, "stickySettle", (peek$(ctx, "stickySettle") ?? 0) + 1);
+            set$(ctx, Signal.stickySettle, (peek$(ctx, Signal.stickySettle) ?? 0) + 1);
         };
         // Only sync the JS copy for instant jumps. A queued native write could overwrite a newer gesture.
         if (value.__onAnimatedValueUpdateReceived) ctx.syncStickyOffset = settle;
         // A fling release clears isScrollActive just before momentum begins; wait for it.
         // Scrolling again cancels the wait, so the settle only runs while inactive.
         const unlisten = listen$(ctx, "isScrollActive", (active) => {
-            if (active) scheduledWork.cancel("stickySettle");
-            else scheduledWork.timeout(settle, USER_MOMENTUM_WAIT_TIMEOUT_MS, "stickySettle");
+            if (active) scheduledWork.cancel(WorkKey.stickySettle);
+            else scheduledWork.timeout(settle, USER_MOMENTUM_WAIT_TIMEOUT_MS, WorkKey.stickySettle);
         });
         return () => {
             ctx.syncStickyOffset = undefined;
             unlisten();
-            scheduledWork.cancel("stickySettle");
+            scheduledWork.cancel(WorkKey.stickySettle);
             ctx.onStickyScroll = undefined;
         };
     }, [attachRef, ctx, horizontal, isNativeSticky]);

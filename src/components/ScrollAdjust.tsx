@@ -1,6 +1,7 @@
 import * as React from "react";
 
 import { useValueListener$ } from "@/hooks/useValueListener$";
+import { Signal } from "@/state/Signal";
 import { peek$, type StateContext, useStateContext } from "@/state/state";
 import { LEGEND_LIST_CONTENT_CONTAINER_CLASS } from "./webConstants";
 import { scrollAdjustBy } from "./webScrollUtils";
@@ -56,7 +57,7 @@ export function ScrollAdjust() {
 
     const callback = React.useCallback(() => {
         const scrollAdjust = peek$(ctx, "scrollAdjust");
-        const scrollAdjustUserOffset = peek$(ctx, "scrollAdjustUserOffset");
+        const scrollAdjustUserOffset = peek$(ctx, Signal.scrollAdjustUserOffset);
 
         const scrollOffset = (scrollAdjust || 0) + (scrollAdjustUserOffset || 0);
         // The signal delta tells us whether an adjustment request changed, but
@@ -156,7 +157,7 @@ export function ScrollAdjust() {
     }, [clearTemporaryScrollAdjust, ctx]);
 
     useValueListener$("scrollAdjust", callback);
-    useValueListener$("scrollAdjustUserOffset", callback);
+    useValueListener$(Signal.scrollAdjustUserOffset, callback);
 
     React.useLayoutEffect(() => {
         ctx.clearTemporaryScrollAdjust = clearTemporaryScrollAdjust;

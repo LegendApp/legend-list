@@ -1,3 +1,5 @@
+import { WorkKey } from "@/core/ScheduledWork";
+import { Signal } from "@/state/Signal";
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import "../setup";
 
@@ -470,7 +472,7 @@ describe("checkFinishedScrollFallback", () => {
         const scrollTo = mock(() => {});
         const resolve = mock(() => {});
         const ctx = createMockContext(
-            { alignItemsAtEndPadding: 250, totalSize: 250 },
+            { [Signal.alignItemsAtEndPadding]: 250, totalSize: 250 },
             {
                 didContainersLayout: true,
                 hasScrolled: true,
@@ -506,7 +508,7 @@ describe("checkFinishedScrollFallback", () => {
             flushTimers(1);
             expect(scrollTo).not.toHaveBeenCalled();
             expect(resolve).not.toHaveBeenCalled();
-            expect(ctx.values.get("alignItemsAtEndPadding")).toBe(250);
+            expect(ctx.values.get(Signal.alignItemsAtEndPadding)).toBe(250);
         }
 
         // A measurement moves the end after native stops at the old target.
@@ -589,7 +591,7 @@ describe("checkFinishedScrollFallback", () => {
             // still queued. Optimistic scrollPending must not resolve the request.
             checkFinishedScroll(ctx);
             expect(resolve).not.toHaveBeenCalled();
-            expect(ctx.state.scheduledWork.has("checkFinishedScrollFallback")).toBe(true);
+            expect(ctx.state.scheduledWork.has(WorkKey.checkFinishedScrollFallback)).toBe(true);
 
             if (adjustFirst) nativeOffset += delta;
             nativeOffset = nativeCommands.shift()!;
@@ -614,7 +616,7 @@ describe("checkFinishedScrollFallback", () => {
             expect(nativeOffset).toBeCloseTo(measuredTarget);
             expect(resolve).toHaveBeenCalledTimes(1);
             expect(ctx.state.scrollingTo).toBeUndefined();
-            expect(ctx.state.scheduledWork.has("checkFinishedScrollFallback")).toBe(false);
+            expect(ctx.state.scheduledWork.has(WorkKey.checkFinishedScrollFallback)).toBe(false);
             flushTimers(2);
             expect(resolve).toHaveBeenCalledTimes(1);
             expect(scrollTo).toHaveBeenCalledTimes(adjustFirst ? 1 : 0);
@@ -904,7 +906,7 @@ describe("checkFinishedScrollFallback", () => {
         flushTimers(1);
         expect(writes).toEqual([219]);
         expect(ctx.state.scrollingTo).toBeUndefined();
-        expect(ctx.state.scheduledWork.has("checkFinishedScrollFallback")).toBe(false);
+        expect(ctx.state.scheduledWork.has(WorkKey.checkFinishedScrollFallback)).toBe(false);
     });
 
     it("jiggles silent Android initial dispatches before finishing", () => {
@@ -1416,7 +1418,7 @@ describe("checkFinishedScroll", () => {
         checkFinishedScroll(ctx);
 
         expect(cancelCalls).toEqual([0]);
-        expect(ctx.state.scheduledWork.has("checkFinishedScrollFrame")).toBe(true);
+        expect(ctx.state.scheduledWork.has(WorkKey.checkFinishedScrollFrame)).toBe(true);
     });
 
     it("finishes when the scroll reaches the resolved end clamp target", () => {

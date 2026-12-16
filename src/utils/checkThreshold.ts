@@ -1,4 +1,5 @@
 import { getDataLength } from "@/core/IndexedData";
+import { WorkKey } from "@/core/ScheduledWork";
 import { getContentSize } from "@/state/getContentSize";
 import type { StateContext } from "@/state/state";
 import type { ThresholdSnapshot } from "@/types.internal";
@@ -106,7 +107,7 @@ function dispatchReachedEdge(ctx: StateContext, edge: ReachedEdge, distance: num
             snapshot.isRequestPending = false;
             // Recheck once the request's rows commit, so a page that stays inside the threshold keeps paging.
             if (!ctx.state.isUnmounted) {
-                ctx.state.scheduledWork.frame(() => ctx.state.reprocessCurrentScroll?.(), "reachedEdgeSettle");
+                ctx.state.scheduledWork.frame(() => ctx.state.reprocessCurrentScroll?.(), WorkKey.reachedEdgeSettle);
             }
         };
         result.then(settle, settle);

@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import "../setup"; // Import global test setup
 
 import { interruptUserScroll } from "../../src/core/cancelScroll";
@@ -23,7 +24,7 @@ export function createMockContext(
     const defaults: Record<string, any> = {
         activeStickyIndex: state.activeStickyIndex ?? -1,
         adaptiveRender: "normal",
-        alignItemsAtEndPadding: 0,
+        [Signal.alignItemsAtEndPadding]: 0,
         contentInset: { ...DEFAULT_CONTENT_INSET },
         isAtEnd: state.isAtEnd ?? false,
         isAtStart: state.isAtStart ?? false,
@@ -31,8 +32,8 @@ export function createMockContext(
         isNearStart: state.isNearStart ?? false,
         isWithinMaintainScrollAtEndThreshold: state.isWithinMaintainScrollAtEndThreshold ?? false,
         scrollAdjust: 0,
-        scrollAdjustPending: 0,
-        scrollAdjustUserOffset: 0,
+        [Signal.scrollAdjustPending]: 0,
+        [Signal.scrollAdjustUserOffset]: 0,
         scrollingTo: undefined,
         totalSize: state.totalSize ?? 0,
     };

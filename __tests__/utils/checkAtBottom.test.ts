@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { afterEach, describe, expect, it } from "bun:test";
 import "../setup";
 
@@ -15,7 +16,7 @@ describe("checkAtBottom", () => {
             let calls = 0;
             const alignmentPadding = 680 - headerSize;
             const ctx = createMockContext(
-                { alignItemsAtEndPadding: alignmentPadding, headerSize, totalSize: 120 },
+                { [Signal.alignItemsAtEndPadding]: alignmentPadding, headerSize, totalSize: 120 },
                 {
                     didContainersLayout: true,
                     props: {
@@ -37,7 +38,7 @@ describe("checkAtBottom", () => {
                 ctx.state.totalSize = 0;
                 ctx.values.set("totalSize", 0);
                 updateContentMetricsState(ctx);
-                expect(ctx.values.get("alignItemsAtEndPadding")).toBe(alignmentPadding);
+                expect(ctx.values.get(Signal.alignItemsAtEndPadding)).toBe(alignmentPadding);
                 checkAtBottom(ctx);
                 checkAtBottom(ctx);
                 expect(calls).toBe(headerSize ? 2 : 1);

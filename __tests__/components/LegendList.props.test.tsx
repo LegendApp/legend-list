@@ -1,3 +1,5 @@
+import { WorkKey } from "@/core/ScheduledWork";
+import { Signal } from "@/state/Signal";
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import "../setup";
 import { createRef, useState } from "react";
@@ -1376,12 +1378,12 @@ describe("LegendList props behavior", () => {
         const state = await getStateFromRender();
         for (const lastRequestOffset of [undefined, 600]) {
             state.initialScrollAnchor = { contentOffset: 640, kind: "end", lastRequestOffset };
-            state.scheduledWork.frame(() => {}, "initialScrollAlignment");
+            state.scheduledWork.frame(() => {}, WorkKey.initialScrollAlignment);
             act(() => {
                 lastListProps.onInternalScrollBeginDrag({ nativeEvent: {} });
             });
             expect(state.initialScrollAnchor).toBeUndefined();
-            expect(state.scheduledWork.has("initialScrollAlignment")).toBe(false);
+            expect(state.scheduledWork.has(WorkKey.initialScrollAlignment)).toBe(false);
         }
         rendered.unmount();
     });
@@ -1512,11 +1514,11 @@ describe("LegendList props behavior", () => {
             />,
         );
         const state = await getStateFromRender();
-        state.scheduledWork.timeout(() => {}, 1000, "adaptiveRender");
+        state.scheduledWork.timeout(() => {}, 1000, WorkKey.adaptiveRender);
 
         rendered.unmount();
 
-        expect(state.scheduledWork.has("adaptiveRender")).toBe(false);
+        expect(state.scheduledWork.has(WorkKey.adaptiveRender)).toBe(false);
     });
 
     it("cancels and settles imperative scroll work on unmount", async () => {
@@ -1545,8 +1547,8 @@ describe("LegendList props behavior", () => {
             const state = ctx.state;
             set$(ctx, "isScrollActive", true);
             const lifecycleState = state as any;
-            lifecycleState.scheduledWork.register("checkFinishedScrollFrame", () => cancelAnimationFrame(0));
-            lifecycleState.scheduledWork.register("platformScrollCompletion", cancelPlatformCompletion);
+            lifecycleState.scheduledWork.register(WorkKey.checkFinishedScrollFrame, () => cancelAnimationFrame(0));
+            lifecycleState.scheduledWork.register(WorkKey.platformScrollCompletion, cancelPlatformCompletion);
             lifecycleState.scrollRequest = { pendingEnd: () => {}, resolve: resolveScroll, waiting: true };
             lifecycleState.scrollingTo = { animated: false, offset: 100 };
             lifecycleState.scrollTargetPinnedRange = { end: 1, start: 0 };
@@ -1587,12 +1589,12 @@ describe("LegendList props behavior", () => {
                 />,
             );
             const state = await getStateFromRender();
-            state.scheduledWork.frame(() => {}, "fullDrawDistancePrewarm");
+            state.scheduledWork.frame(() => {}, WorkKey.fullDrawDistancePrewarm);
 
             rendered.unmount();
 
             expect(cancelCalls).toHaveLength(1);
-            expect(state.scheduledWork.has("fullDrawDistancePrewarm")).toBe(false);
+            expect(state.scheduledWork.has(WorkKey.fullDrawDistancePrewarm)).toBe(false);
         } finally {
             globalThis.cancelAnimationFrame = originalCancelAnimationFrame;
         }
@@ -2364,7 +2366,7 @@ describe("LegendList props behavior", () => {
             }),
         );
         const ctx = await getContextFromRender();
-        ctx.state.scheduledWork.timeout(() => {}, 10_000, "adaptiveRender");
+        ctx.state.scheduledWork.timeout(() => {}, 10_000, WorkKey.adaptiveRender);
 
         expect(ctx.values.get("adaptiveRender")).toBe("light");
 
@@ -2372,7 +2374,7 @@ describe("LegendList props behavior", () => {
         await flushAsync();
 
         expect(ctx.values.get("adaptiveRender")).toBe("normal");
-        expect(ctx.state.scheduledWork.has("adaptiveRender")).toBe(false);
+        expect(ctx.state.scheduledWork.has(WorkKey.adaptiveRender)).toBe(false);
         expect(changes).toEqual([]);
 
         rendered.unmount();
@@ -3677,11 +3679,11 @@ describe("LegendList props behavior", () => {
             act(() => lastListProps.onLayout(layoutEvent));
             await flushAsync();
             const ctx = await getContextFromRender();
-            expect(peek$(ctx, "alignItemsAtEndPadding")).toBe(200 - 40 - 62);
+            expect(peek$(ctx, Signal.alignItemsAtEndPadding)).toBe(200 - 40 - 62);
 
             rendered.rerender(list(116));
             await flushAsync();
-            expect(peek$(ctx, "alignItemsAtEndPadding")).toBe(200 - 40 - 116);
+            expect(peek$(ctx, Signal.alignItemsAtEndPadding)).toBe(200 - 40 - 116);
             rendered.unmount();
         } finally {
             Platform.OS = previous;
@@ -3747,7 +3749,7 @@ describe("LegendList props behavior", () => {
                     expect(scrollToCalls.map((call) => call.offset)).toEqual(testCase.reanchor ? [-after] : []);
                     if (!testCase.reanchor) expect(ctx.state.scroll).toBe(testCase.scroll ?? -before);
                     if (testCase.alignItemsAtEnd) {
-                        expect(peek$(ctx, "alignItemsAtEndPadding")).toBe(Math.max(0, 200 - 40 - after));
+                        expect(peek$(ctx, Signal.alignItemsAtEndPadding)).toBe(Math.max(0, 200 - 40 - after));
                     }
                     rendered.unmount();
                 } finally {
@@ -3858,7 +3860,7 @@ describe("LegendList props behavior", () => {
         ctx.state.scroll = -96;
         rendered.rerender(list(replacement));
         await flushAsync();
-        expect(peek$(ctx, "alignItemsAtEndPadding")).toBe(40);
+        expect(peek$(ctx, Signal.alignItemsAtEndPadding)).toBe(40);
         expect(ctx.state.scroll).toBe(-96);
         expect(getLayoutOffsets(ctx.state)).toEqual([0, 20]);
         rendered.unmount();

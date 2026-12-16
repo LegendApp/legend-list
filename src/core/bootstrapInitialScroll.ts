@@ -18,7 +18,9 @@ import {
 } from "@/core/initialScrollAnchor";
 import { syncLayoutStoreState } from "@/core/layoutStoreLifecycle";
 import { getObservedScrollOffset } from "@/core/observedScroll";
+import { WorkKey } from "@/core/ScheduledWork";
 import { Platform } from "@/platform/Platform";
+import { Signal } from "@/state/Signal";
 import { peek$, type StateContext } from "@/state/state";
 import type { BootstrapInitialScrollSession } from "@/types.internal";
 import { checkAllSizesKnown } from "@/utils/checkAllSizesKnown";
@@ -32,7 +34,7 @@ const BOOTSTRAP_REVEAL_ABORT_WARNING =
 // Inspect the target viewport separately from the mounted buffer: measurements
 // can move the resolved target beyond the rows currently mounted.
 function getBootstrapRevealVisibleIndices(ctx: StateContext, offset: number) {
-    const viewportStart = offset - getStartOffsetAdjustment(ctx) + (peek$(ctx, "scrollAdjustPending") ?? 0);
+    const viewportStart = offset - getStartOffsetAdjustment(ctx) + (peek$(ctx, Signal.scrollAdjustPending) ?? 0);
     const viewportEnd = viewportStart + ctx.state.scrollLength;
     const { didChange, range } = materializeFixedLayoutStoreRangeAtOffsets(ctx, viewportStart, viewportEnd);
     if (didChange) syncLayoutStoreState(ctx);
@@ -61,7 +63,7 @@ function ensureBootstrapInitialScrollFrameTicker(ctx: StateContext) {
     if (
         state.hasEstimatedInitialLayout ||
         !state.initialScroll?.bootstrap ||
-        state.scheduledWork.has("initialScrollFrame")
+        state.scheduledWork.has(WorkKey.initialScrollFrame)
     )
         return;
     state.scheduledWork.frame(() => {
@@ -74,7 +76,7 @@ function ensureBootstrapInitialScrollFrameTicker(ctx: StateContext) {
             state.triggerCalculateItemsInView?.({ forceFullItemPositions: true });
         }
         ensureBootstrapInitialScrollFrameTicker(ctx);
-    }, "initialScrollFrame");
+    }, WorkKey.initialScrollFrame);
 }
 
 // A retarget keeps the original mount budget and seed, but starts a new convergence check.
@@ -104,7 +106,7 @@ export function startBootstrapInitialScrollOnMount(ctx: StateContext) {
     const shouldFinishWithPreservedTarget = getDataLength(state) === 0 && target.index !== undefined;
 
     if (shouldFinishAtOrigin || shouldFinishWithPreservedTarget) {
-        state.scheduledWork.cancel("initialScrollFrame");
+        state.scheduledWork.cancel(WorkKey.initialScrollFrame);
         finishInitialScroll(ctx, {
             // Empty data retains its target for the first non-empty layout; origin targets are complete.
             preserveTarget: !shouldFinishAtOrigin,
@@ -251,7 +253,7 @@ export function evaluateBootstrapInitialScroll(ctx: StateContext) {
 function settleBootstrap(ctx: StateContext, resolvedOffset: number, dispatch: boolean) {
     const { state } = ctx;
     const target = state.initialScroll!;
-    state.scheduledWork.cancel("initialScrollFrame");
+    state.scheduledWork.cancel(WorkKey.initialScrollFrame);
     target.bootstrap = undefined;
     if (dispatch) {
         dispatchInitialScroll(ctx, {

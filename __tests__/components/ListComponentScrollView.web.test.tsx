@@ -1,3 +1,4 @@
+import { WorkKey } from "@/core/ScheduledWork";
 import { afterEach, beforeEach, describe, expect, it, jest, mock, spyOn } from "bun:test";
 import "../setup";
 
@@ -1374,7 +1375,7 @@ describe("ListComponentScrollView (web)", () => {
                     expect(mockCtx.state.initialScrollAnchor).toBe(anchor);
                     wheel(event as WheelEvent);
                     expect(mockCtx.state.initialScrollAnchor).toBeUndefined();
-                    expect(cancelWork).toHaveBeenCalledWith("initialScrollAlignment");
+                    expect(cancelWork).toHaveBeenCalledWith(WorkKey.initialScrollAlignment);
                 }
             } finally {
                 cancelWork.mockRestore();

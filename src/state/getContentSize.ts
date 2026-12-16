@@ -1,6 +1,7 @@
 import { getDataLength } from "@/core/IndexedData";
 import { Platform } from "@/platform/Platform";
 import { getContentInsetEnd } from "@/state/getContentInsetEnd";
+import { Signal } from "@/state/Signal";
 import type { StateContext } from "@/state/state";
 import { isHorizontalRTL } from "@/utils/rtl";
 
@@ -12,7 +13,7 @@ export function getContentSize(ctx: StateContext, includeContentContainerMinSize
     const stylePaddingEnd: number = state.props.horizontal
         ? state.props.stylePaddingRight || 0
         : state.props.stylePaddingBottom || 0;
-    const alignItemsAtEndPadding: number = values.get("alignItemsAtEndPadding") || 0;
+    const alignItemsAtEndPadding: number = values.get(Signal.alignItemsAtEndPadding) || 0;
     const headerSize: number = values.get("headerSize") || 0;
     const footerSize: number = values.get("footerSize") || 0;
     const contentInsetEnd = getContentInsetEnd(ctx);

@@ -1,3 +1,4 @@
+import { WorkKey } from "@/core/ScheduledWork";
 import { afterEach, beforeEach, describe, expect, it, type Mock, mock, spyOn } from "bun:test";
 import { getLayoutOffsets, getLayoutValue, rebuildTestLayout } from "../helpers/layoutStore";
 import "../setup";
@@ -60,7 +61,7 @@ describe("initialScrollLifecycle", () => {
             state.maintainingScrollAtEnd = "pending-instant";
             state.pendingMaintainScrollAtEnd = true;
             state.userScrollContentSize = 1000;
-            state.scheduledWork.register("platformScrollCompletion", cancelCompletion);
+            state.scheduledWork.register(WorkKey.platformScrollCompletion, cancelCompletion);
             state.endFollowInterrupted = true;
             state.visibleContentAnchor = { key: "reader", offset: 20 };
             state.pendingEndMeasurements = new Set(["tail"]);
@@ -448,7 +449,7 @@ describe("initialScrollLifecycle", () => {
 
         expect(retargetActiveInitialScrollAtEnd(ctx)).toBe(true);
         rafCallbacks.shift()?.(0);
-        ctx.state.scheduledWork.cancel("ignoreScrollFromMVCP");
+        ctx.state.scheduledWork.cancel(WorkKey.ignoreScrollFromMVCP);
         expect(advanceCurrentInitialScrollSessionSpy).not.toHaveBeenCalledWith(
             ctx,
             expect.objectContaining({ forceScroll: true }),

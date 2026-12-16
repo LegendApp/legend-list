@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import "../setup";
 
@@ -120,14 +121,14 @@ describe("ScrollAdjustHandler", () => {
             expect((handler as any).appliedAdjust).toBe(0);
             expect((handler as any).pendingAdjust).toBe(19);
             expect(mockCtx.values.get("scrollAdjust")).toBe(0);
-            expect(mockCtx.values.get("scrollAdjustPending")).toBe(19);
+            expect(mockCtx.values.get(Signal.scrollAdjustPending)).toBe(19);
 
             finishScrollTo(mockCtx);
 
             expect((handler as any).appliedAdjust).toBe(19);
             expect((handler as any).pendingAdjust).toBe(0);
             expect(mockCtx.values.get("scrollAdjust")).toBe(19);
-            expect(mockCtx.values.get("scrollAdjustPending")).toBe(0);
+            expect(mockCtx.values.get(Signal.scrollAdjustPending)).toBe(0);
             expect(mockCtx.state.scroll).toBe(119);
         });
 
@@ -157,7 +158,7 @@ describe("ScrollAdjustHandler", () => {
 
             expect((handler as any).appliedAdjust).toBe(51);
             expect(mockCtx.values.get("scrollAdjust")).toBe(51);
-            expect(mockCtx.values.get("scrollAdjustPending")).toBe(0);
+            expect(mockCtx.values.get(Signal.scrollAdjustPending)).toBe(0);
             expect(mockCtx.state.scroll).toBe(151);
         });
     });

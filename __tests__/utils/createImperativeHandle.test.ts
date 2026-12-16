@@ -1,3 +1,5 @@
+import { WorkKey } from "@/core/ScheduledWork";
+import { Signal } from "@/state/Signal";
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { getContainerSlot } from "../../src/core/containerItemMetadata";
 import { getLayoutValue, setLayoutValue } from "../helpers/layoutStore";
@@ -92,7 +94,7 @@ describe("createImperativeHandle.scrollToEnd", () => {
             ctx,
             expect.objectContaining({ animated: false, index: 0, viewPosition: 1 }),
         );
-        expect(ctx.state.scheduledWork.has("imperativeScrollReady")).toBe(false);
+        expect(ctx.state.scheduledWork.has(WorkKey.imperativeScrollReady)).toBe(false);
         expect(ctx.state.scrollRequest?.pendingEnd).toBeUndefined();
     });
 
@@ -406,7 +408,7 @@ describe("createImperativeHandle.scrollToEnd", () => {
         expect(ctx.values.get("totalSize")).toBe(420);
         expect(triggerFirstLayout).toHaveBeenCalledTimes(0);
         expect(triggerSecondLayout).toHaveBeenCalledTimes(0);
-        expect(ctx.values.get("containerLayoutEpoch")).toBe(1);
+        expect(ctx.values.get(Signal.containerLayoutEpoch)).toBe(1);
         expect(calls).toEqual(["calculate"]);
         expect(triggerCalculateItemsInView).toHaveBeenCalledWith({ doMVCP: true, forceFullItemPositions: true });
     });
@@ -705,7 +707,7 @@ describe("createImperativeHandle.scrollToEnd", () => {
                     offset: 100,
                 },
             } as any);
-            ctx.state.scheduledWork.register("initialScrollFrame", () => cancelAnimationFrame(42));
+            ctx.state.scheduledWork.register(WorkKey.initialScrollFrame, () => cancelAnimationFrame(42));
             const handle = createImperativeHandle(ctx, scheduleCommit);
             const promise = handle.scrollToEnd({ animated: true });
 
@@ -741,7 +743,7 @@ describe("createImperativeHandle.scrollToEnd", () => {
                 index: params.index,
                 offset: params.index * 100,
             };
-            nextCtx.state.scheduledWork.frame(() => finishScrollTo(nextCtx), "checkFinishedScrollFrame");
+            nextCtx.state.scheduledWork.frame(() => finishScrollTo(nextCtx), WorkKey.checkFinishedScrollFrame);
         });
 
         try {
@@ -2003,7 +2005,7 @@ describe("createImperativeHandle.cancelScroll", () => {
             createImperativeHandle(ctx).cancelScroll();
             expect(ctx.values.get("isFollowingEnd")).toBe(false);
             expect(ctx.state.endFollowInterrupted).toBe(true);
-            expect(ctx.state.scheduledWork.has("appScrollRearm")).toBe(true);
+            expect(ctx.state.scheduledWork.has(WorkKey.appScrollRearm)).toBe(true);
         } finally {
             ctx.state.scheduledWork.dispose();
             Platform.OS = platform;

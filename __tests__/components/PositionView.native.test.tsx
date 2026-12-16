@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import "../setup";
 
 import * as React from "react";
@@ -245,13 +246,13 @@ describe("PositionView.native", () => {
         act(() => {
             set$(ctx, "headerSize", 10);
             set$(ctx, "stylePaddingTop", 5);
-            set$(ctx, "alignItemsAtEndPadding", 150);
+            set$(ctx, Signal.alignItemsAtEndPadding, 150);
         });
         expect(translation().inputRange).toEqual([195, 215]);
         expect(translation().outputRange).toEqual([30, 50]);
-        act(() => set$(ctx, "alignItemsAtEndPadding", 50));
+        act(() => set$(ctx, Signal.alignItemsAtEndPadding, 50));
         expect(translation().inputRange).toEqual([95, 115]);
-        act(() => set$(ctx, "alignItemsAtEndPadding", 0));
+        act(() => set$(ctx, Signal.alignItemsAtEndPadding, 0));
         expect(translation().inputRange).toEqual([45, 65]);
         expect(toJSON().props.pointerEvents).toBe("box-none");
         expect(toJSON().children[0].props.onTouchEnd).toBe(onTouchEnd);

@@ -1,6 +1,8 @@
 import { getContentInsetTop } from "@/core/clampScrollOffset";
 import { getDataLength } from "@/core/IndexedData";
+import { WorkKey } from "@/core/ScheduledWork";
 import { getContentInsetEnd } from "@/state/getContentInsetEnd";
+import { Signal } from "@/state/Signal";
 import { peek$, type StateContext, set$ } from "@/state/state";
 
 function getRawContentLength(ctx: StateContext) {
@@ -29,7 +31,7 @@ export function getAlignItemsAtEndPadding(ctx: StateContext) {
 
 export function updateContentMetricsState(ctx: StateContext) {
     const { state } = ctx;
-    const previousPadding = peek$(ctx, "alignItemsAtEndPadding") || 0;
+    const previousPadding = peek$(ctx, Signal.alignItemsAtEndPadding) || 0;
     const nextPadding = getAlignItemsAtEndPadding(ctx);
 
     if (previousPadding !== nextPadding) {
@@ -45,11 +47,11 @@ export function updateContentMetricsState(ctx: StateContext) {
             // Keep the current padding only when a synchronous maintain pass claims it as animation runway.
             state.scheduledWork.microtask(() => {
                 if (!state.maintainingScrollAtEnd && !state.pendingMaintainScrollAtEnd) {
-                    set$(ctx, "alignItemsAtEndPadding", getAlignItemsAtEndPadding(ctx));
+                    set$(ctx, Signal.alignItemsAtEndPadding, getAlignItemsAtEndPadding(ctx));
                 }
-            }, "alignItemsAtEndPaddingFallback");
+            }, WorkKey.alignItemsAtEndPaddingFallback);
         } else if (!isMaintainExpected) {
-            set$(ctx, "alignItemsAtEndPadding", nextPadding);
+            set$(ctx, Signal.alignItemsAtEndPadding, nextPadding);
         }
     }
 }

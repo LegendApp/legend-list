@@ -5,6 +5,7 @@ import { scheduleContainerLayout } from "@/core/scheduleContainerLayout";
 import { getStickyHeaderPosition } from "@/core/stickyHeaders";
 import { syncMountedContainer } from "@/core/syncMountedContainer";
 import { Platform } from "@/platform/Platform";
+import { Signal } from "@/state/Signal";
 import * as slotSignal from "@/state/slotSignals";
 import { type DeferredListeners, peek$, type StateContext, set$ } from "@/state/state";
 import { getExpandedContainerPoolSize } from "@/utils/containerPool";
@@ -107,7 +108,7 @@ export function reconcileContainers(ctx: StateContext, range: ContainerRange) {
             }
         }
         if (!Platform.isWeb && containerItemKeys.size && (stickyHeadersChanged || stickyHeaderIndicesSet.size)) {
-            set$(ctx, "stickySettle", (peek$(ctx, "stickySettle") ?? 0) + 1, deferred);
+            set$(ctx, Signal.stickySettle, (peek$(ctx, Signal.stickySettle) ?? 0) + 1, deferred);
         }
     }
     if (stickyContainerPool.size) releaseDistantHeaders(ctx, range, remove);
@@ -256,7 +257,7 @@ export function reconcileContainers(ctx: StateContext, range: ContainerRange) {
         scheduleContainerLayout(ctx, changedContainerIds);
     } else if (Platform.isWeb && didChangeIndex) {
         // Retained rows changed order; wake the coordinator to sort DOM order without remeasuring.
-        set$(ctx, "containerLayoutEpoch", (peek$(ctx, "containerLayoutEpoch") ?? 0) + 1);
+        set$(ctx, Signal.containerLayoutEpoch, (peek$(ctx, Signal.containerLayoutEpoch) ?? 0) + 1);
     }
 
     if (Platform.isWeb && didChangePositions) {

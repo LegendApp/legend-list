@@ -1,3 +1,4 @@
+import { WorkKey } from "@/core/ScheduledWork";
 import { expect, it, spyOn } from "bun:test";
 import "../setup";
 
@@ -138,7 +139,7 @@ it("renders a disjoint fling viewport and its sticky header before draw-distance
         expect(list.nativeContentStyle()?.opacity).toBe(1);
         expect(state.startNoBuffer).toBe(0);
         expect(peek$(ctx, "activeStickyIndex")).toBe(0);
-        expect(state.scheduledWork.has("fullDrawDistancePrewarm")).toBe(true);
+        expect(state.scheduledWork.has(WorkKey.fullDrawDistancePrewarm)).toBe(true);
 
         list.emitScroll(0, "onScrollBeginDrag");
         list.emitScroll(20, "onScrollEndDrag");
@@ -150,7 +151,7 @@ it("renders a disjoint fling viewport and its sticky header before draw-distance
         expect(list.rows().filter(([, top]) => top! >= 750 && top! < 925)).toEqual(positions(15, 18));
         expect(peek$(ctx, "activeStickyIndex")).toBe(14);
         expect(state.didFullDrawDistancePrewarm).toBeFalsy();
-        expect(state.scheduledWork.has("fullDrawDistancePrewarm")).toBe(true);
+        expect(state.scheduledWork.has(WorkKey.fullDrawDistancePrewarm)).toBe(true);
     } finally {
         list.unmount();
         if (originalInterpolate) animations.interpolate = originalInterpolate;

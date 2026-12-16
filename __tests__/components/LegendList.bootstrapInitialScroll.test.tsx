@@ -1,3 +1,4 @@
+import { WorkKey } from "@/core/ScheduledWork";
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import "../setup";
 import * as React from "react";
@@ -712,7 +713,7 @@ describe("LegendList bootstrap initial scroll", () => {
             try {
                 rendered = render(strictMode ? <React.StrictMode>{list}</React.StrictMode> : list);
                 expect(firstCorrection).toBeDefined();
-                expect(ctx!.state.scheduledWork.has("initialScrollAlignment")).toBe(true);
+                expect(ctx!.state.scheduledWork.has(WorkKey.initialScrollAlignment)).toBe(true);
                 if (strictMode) {
                     expect(setups).toBe(2);
                     expect(correctionAfterReplay).toMatchObject({ index: 19, viewPosition: 1 });
@@ -723,10 +724,10 @@ describe("LegendList bootstrap initial scroll", () => {
                     act(() => clock.advance(64));
                     expect(scrollOffsets.length).toBeGreaterThan(0);
                     expect(observedOffset).toBe(maxOffset);
-                    expect(ctx!.state.scheduledWork.has("initialScrollAlignment")).toBe(false);
+                    expect(ctx!.state.scheduledWork.has(WorkKey.initialScrollAlignment)).toBe(false);
                     // Start another clamped correction so final unmount also has pending work.
                     updateItemSizesBatch(ctx!, [{ itemKey: "item_19", size: { height: 400, width: 320 } }]);
-                    expect(ctx!.state.scheduledWork.has("initialScrollAlignment")).toBe(true);
+                    expect(ctx!.state.scheduledWork.has(WorkKey.initialScrollAlignment)).toBe(true);
                 }
                 rendered.unmount();
                 expect(ctx!.state.isUnmounted).toBe(true);
@@ -737,7 +738,7 @@ describe("LegendList bootstrap initial scroll", () => {
                 act(() => clock.advance(1600));
                 expect(scheduleFrame.mock.calls.length).toBe(framesBefore);
                 expect(scrollOffsets).toHaveLength(callsBefore);
-                expect(ctx!.state.scheduledWork.has("initialScrollAlignment")).toBe(false);
+                expect(ctx!.state.scheduledWork.has(WorkKey.initialScrollAlignment)).toBe(false);
 
                 // An old-architecture measurement can arrive after cleanup has run.
                 updateItemSizesBatch(ctx!, [{ itemKey: "item_19", size: { height: 500, width: 320 } }]);
@@ -747,7 +748,7 @@ describe("LegendList bootstrap initial scroll", () => {
                 act(() => clock.advance(1600));
                 expect(scheduleFrame.mock.calls.length).toBe(framesAfterMeasurement);
                 expect(scrollOffsets).toHaveLength(callsBefore);
-                expect(ctx!.state.scheduledWork.has("initialScrollAlignment")).toBe(false);
+                expect(ctx!.state.scheduledWork.has(WorkKey.initialScrollAlignment)).toBe(false);
             } finally {
                 rendered?.unmount();
                 clock.restore();
@@ -793,7 +794,7 @@ describe("LegendList bootstrap initial scroll", () => {
                 expect(state.scrollRequest).toBeUndefined();
                 expect(state.scrollRequest?.pendingEnd).toBeUndefined();
                 expect(state.scrollingTo).toBeUndefined();
-                expect(state.scheduledWork.has("imperativeScrollReady")).toBe(false);
+                expect(state.scheduledWork.has(WorkKey.imperativeScrollReady)).toBe(false);
             }
             expect(scrollToCalls).toHaveLength(0);
         });

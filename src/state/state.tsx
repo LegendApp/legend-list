@@ -2,6 +2,7 @@ import * as React from "react";
 
 import { type AnimatedValue, createAnimatedValue } from "@/platform/Animated";
 import type { LooseView } from "@/platform/scrollview-types";
+import { Signal } from "@/state/Signal";
 import type {
     ColumnWrapperStyle,
     ScrollToEndOptions,
@@ -39,9 +40,9 @@ export type LegendListListenerType = Extract<
 
 export type ListenerTypeValueMap = {
     activeStickyIndex: number;
-    alignItemsAtEndPadding: number;
+    [Signal.alignItemsAtEndPadding]: number;
     anchoredEndSpaceSize: number;
-    containerLayoutEpoch: number;
+    [Signal.containerLayoutEpoch]: number;
     extraData: any;
     footerSize: number;
     headerSize: number;
@@ -61,11 +62,11 @@ export type ListenerTypeValueMap = {
     readyToRender: boolean;
     isScrollActive: boolean;
     scrollAdjust: number;
-    scrollAdjustPending: number;
-    scrollAdjustUserOffset: number;
+    [Signal.scrollAdjustPending]: number;
+    [Signal.scrollAdjustUserOffset]: number;
     scrollSize: { width: number; height: number };
     snapToOffsets: number[];
-    stickySettle: number;
+    [Signal.stickySettle]: number;
     stylePaddingTop: number;
     totalSize: number;
     adaptiveRender: "normal" | "light";
@@ -151,8 +152,8 @@ export function StateProvider({ children }: { children: React.ReactNode }) {
         scrollAxisGap: 0,
         state: undefined as any,
         values: new Map<ListenerType, any>([
-            ["alignItemsAtEndPadding", 0],
-            ["containerLayoutEpoch", 0],
+            [Signal.alignItemsAtEndPadding, 0],
+            [Signal.containerLayoutEpoch, 0],
             ["stylePaddingTop", 0],
             ["headerSize", 0],
             ["numContainers", 0],
@@ -164,7 +165,7 @@ export function StateProvider({ children }: { children: React.ReactNode }) {
             ["isWithinMaintainScrollAtEndThreshold", false],
             ["adaptiveRender", "normal"],
             ["totalSize", 0],
-            ["scrollAdjustPending", 0],
+            [Signal.scrollAdjustPending, 0],
         ]),
         viewRefs: new Map(),
     }));

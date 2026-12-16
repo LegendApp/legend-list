@@ -3,6 +3,7 @@ import * as React from "react";
 import { measureContainersInLayoutEffect } from "@/core/measureContainersInLayoutEffect";
 import { getContainerLayoutEffectScope } from "@/core/scheduleContainerLayout";
 import { Platform } from "@/platform/Platform";
+import { Signal } from "@/state/Signal";
 import { useSelector$, useStateContext } from "@/state/state";
 import { typedMemo } from "@/types.internal";
 import { sortContainerElements } from "@/utils/reordering";
@@ -16,7 +17,7 @@ export const ContainerLayoutCoordinator = /* @__PURE__ */ typedMemo(function Con
     children: React.ReactNode;
 }) {
     const ctx = useStateContext();
-    const containerLayoutEpoch = useSelector$("containerLayoutEpoch");
+    const containerLayoutEpoch = useSelector$(Signal.containerLayoutEpoch);
 
     React.useLayoutEffect(() => {
         if (Platform.isWeb) {

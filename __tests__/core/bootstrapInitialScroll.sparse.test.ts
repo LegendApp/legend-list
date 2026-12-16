@@ -1,3 +1,5 @@
+import { WorkKey } from "@/core/ScheduledWork";
+import { Signal } from "@/state/Signal";
 import { describe, expect, it } from "bun:test";
 import { evaluateBootstrapInitialScroll } from "../../src/core/bootstrapInitialScroll";
 import { createListLayout } from "../../src/core/LayoutStore";
@@ -31,7 +33,7 @@ function createContext(store: PrefixLayoutStore | RowLayoutStore, index: number,
 
 function visible(ctx: ReturnType<typeof createContext>) {
     evaluateBootstrapInitialScroll(ctx);
-    ctx.state.scheduledWork.cancel("initialScrollFrame");
+    ctx.state.scheduledWork.cancel(WorkKey.initialScrollFrame);
     return ctx.state.initialScroll?.bootstrap?.visibleIndices;
 }
 
@@ -58,7 +60,7 @@ describe("sparse bootstrap viewport", () => {
         const ctx = createContext(new PrefixLayoutStore(20, 50), 8);
         ctx.values.set("headerSize", 90);
         ctx.values.set("stylePaddingTop", 30);
-        ctx.values.set("scrollAdjustPending", 25);
+        ctx.values.set(Signal.scrollAdjustPending, 25);
         expect(visible(ctx)).toEqual([8, 9, 10]);
     });
 

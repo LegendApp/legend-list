@@ -1,3 +1,4 @@
+import { WorkKey } from "@/core/ScheduledWork";
 import { describe, expect, it, mock, spyOn } from "bun:test";
 import "../setup";
 
@@ -87,8 +88,8 @@ describe("user scroll settlement", () => {
             expect(ctx.state.userScrollContentSize).toBeUndefined();
             expect(ctx.state.isMomentumScrolling).toBe(false);
             expect(ctx.values.get("isScrollActive")).toBe(false);
-            expect(ctx.state.scheduledWork.has("endFollowRearm")).toBe(false);
-            expect(ctx.state.scheduledWork.has("maintainScrollAtEnd")).toBe(false);
+            expect(ctx.state.scheduledWork.has(WorkKey.endFollowRearm)).toBe(false);
+            expect(ctx.state.scheduledWork.has(WorkKey.maintainScrollAtEnd)).toBe(false);
             expect(scrollToEnd.mock.calls).toEqual([]);
         } finally {
             ctx.state.scheduledWork.dispose();
@@ -113,7 +114,7 @@ describe("user scroll settlement", () => {
             if (owner === "request") ctx.state.scrollingTo = { offset: 690 } as any;
             if (owner === "completion") ctx.state.scrollRequest = { resolve: resolve };
             if (owner === "app native scroll") {
-                ctx.state.scheduledWork.timeout(() => {}, 2000, "appScrollRearm");
+                ctx.state.scheduledWork.timeout(() => {}, 2000, WorkKey.appScrollRearm);
             }
             if (owner === "reader anchor") ctx.state.visibleContentAnchor = { key: "reader", offset: 10 };
             const request = ctx.state.scrollingTo;
@@ -138,7 +139,7 @@ describe("user scroll settlement", () => {
                 ctx.state.scrollingTo = undefined;
                 ctx.state.scrollRequest = undefined;
                 ctx.state.visibleContentAnchor = undefined;
-                ctx.state.scheduledWork.cancel("appScrollRearm");
+                ctx.state.scheduledWork.cancel(WorkKey.appScrollRearm);
                 rearmEndFollowIfSettled(ctx);
                 expect(ctx.values.get("isFollowingEnd")).toBe(true);
                 expect(scrollToEnd.mock.calls).toEqual([]);

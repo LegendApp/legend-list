@@ -4,6 +4,7 @@ import { finishMaintainScrollAtEnd } from "@/core/finishMaintainScrollAtEnd";
 import { getDataLength } from "@/core/IndexedData";
 import { hasNativeScrollToStart } from "@/core/nativeScrollToStart";
 import { getObservedScrollOffset } from "@/core/observedScroll";
+import { WorkKey } from "@/core/ScheduledWork";
 import { canFollowEnd } from "@/core/scrollCorrection";
 import { runScrollIfIdle } from "@/core/scrollRequestTracker";
 import { interruptIfScrolledAway, updateScroll } from "@/core/updateScroll";
@@ -206,7 +207,7 @@ export function doMaintainScrollAtEnd(
         if (immediate) {
             run();
         } else {
-            state.scheduledWork.frame(run, "maintainScrollAtEnd");
+            state.scheduledWork.frame(run, WorkKey.maintainScrollAtEnd);
         }
     } else if (
         state.maintainingScrollAtEnd === "animated" ||

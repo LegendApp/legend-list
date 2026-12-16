@@ -3,6 +3,7 @@ import { doMaintainScrollAtEnd } from "@/core/doMaintainScrollAtEnd";
 import { finishInitialScroll } from "@/core/finishInitialScroll";
 import { getDataLength } from "@/core/IndexedData";
 import { recalculateSettledScroll } from "@/core/recalculateSettledScroll";
+import { WorkKey } from "@/core/ScheduledWork";
 import { Platform, PlatformAdjustBreaksScroll } from "@/platform/Platform";
 import type { StateContext } from "@/state/state";
 
@@ -11,7 +12,7 @@ export function finishScrollTo(ctx: StateContext) {
     const scrollingTo = state?.scrollingTo;
     if (scrollingTo) {
         // A retry can synchronously dispatch a replacement through the scroller.
-        state.scheduledWork.flush("checkFinishedScrollRetryFrame");
+        state.scheduledWork.flush(WorkKey.checkFinishedScrollRetryFrame);
         if (state.scrollingTo !== scrollingTo) return;
         const request = state.scrollRequest?.waiting ? undefined : state.scrollRequest;
         const finishesInitialScroll = scrollingTo.isInitialScroll || state.initialScroll !== undefined;

@@ -1,4 +1,5 @@
 import { resetAdaptiveRender, setAdaptiveRender } from "@/core/adaptiveRender";
+import { WorkKey } from "@/core/ScheduledWork";
 import { peek$, type StateContext, set$ } from "@/state/state";
 import { INITIAL_DRAW_DISTANCE, scheduleFullDrawDistancePrewarm } from "@/utils/getEffectiveDrawDistance";
 import { flushInitialMountAdjusts } from "@/utils/requestAdjust";
@@ -19,7 +20,7 @@ export function resetInitialRenderState(
         state.queuedInitialLayout = false;
         state.scrollBufferDirection = undefined;
         state.scrollHistory.length = 0;
-        state.scheduledWork.cancel("renderRangeProjection");
+        state.scheduledWork.cancel(WorkKey.renderRangeProjection);
         // A fresh dataset has not delivered either edge notification yet.
         state.edgeReachedGate = undefined;
         state.isStartReached = null;

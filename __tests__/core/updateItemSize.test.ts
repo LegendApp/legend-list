@@ -1,3 +1,4 @@
+import { WorkKey } from "@/core/ScheduledWork";
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import "../setup"; // Import global test setup
 
@@ -748,7 +749,7 @@ describe("item size update functions", () => {
 
                     expect(calculateSpy).not.toHaveBeenCalled();
                     expect(rafCallbacks.length).toBe(1);
-                    expect(mockState.scheduledWork.has("mvcpRecalculate")).toBe(true);
+                    expect(mockState.scheduledWork.has(WorkKey.mvcpRecalculate)).toBe(true);
 
                     rafCallbacks[0](0);
 
@@ -757,7 +758,7 @@ describe("item size update functions", () => {
                         doMVCP: true,
                         mvcpAdjustmentSource: "item-size",
                     });
-                    expect(mockState.scheduledWork.has("mvcpRecalculate")).toBe(false);
+                    expect(mockState.scheduledWork.has(WorkKey.mvcpRecalculate)).toBe(false);
                 } finally {
                     rafSpy.mockRestore();
                     calculateSpy.mockRestore();
@@ -803,7 +804,7 @@ describe("item size update functions", () => {
                         // The end follow scrolls to the new total, so positions must commit with it.
                         expect(calculateSpy).toHaveBeenCalledTimes(1);
                         expect(rafSpy).not.toHaveBeenCalled();
-                        expect(mockState.scheduledWork.has("mvcpRecalculate")).toBe(false);
+                        expect(mockState.scheduledWork.has(WorkKey.mvcpRecalculate)).toBe(false);
                     } finally {
                         rafSpy.mockRestore();
                         maintainSpy.mockRestore();
@@ -837,7 +838,7 @@ describe("item size update functions", () => {
                     };
 
                     updateItemAndFlush(mockCtx, "item_0", { height: 150, width: 400 });
-                    expect(mockState.scheduledWork.has("mvcpRecalculate")).toBe(true);
+                    expect(mockState.scheduledWork.has(WorkKey.mvcpRecalculate)).toBe(true);
 
                     mockState.mvcpAnchorLock = undefined;
                     updateItemAndFlush(mockCtx, "item_0", { height: 180, width: 400 });
@@ -848,7 +849,7 @@ describe("item size update functions", () => {
                         doMVCP: true,
                         mvcpAdjustmentSource: "item-size",
                     });
-                    expect(mockState.scheduledWork.has("mvcpRecalculate")).toBe(false);
+                    expect(mockState.scheduledWork.has(WorkKey.mvcpRecalculate)).toBe(false);
                 } finally {
                     globalThis.cancelAnimationFrame = originalCancelAnimationFrame;
                     rafSpy.mockRestore();
@@ -883,7 +884,7 @@ describe("item size update functions", () => {
                         expect(calculateSpy).toHaveBeenNthCalledWith(1, mockCtx);
                         expect(calculateSpy).toHaveBeenNthCalledWith(2, mockCtx);
                         expect(mockState.userScrollAnchorReset).toBeUndefined();
-                        expect(mockState.scheduledWork.has("mvcpRecalculate")).toBe(false);
+                        expect(mockState.scheduledWork.has(WorkKey.mvcpRecalculate)).toBe(false);
                     } finally {
                         rafSpy.mockRestore();
                         calculateSpy.mockRestore();
@@ -921,7 +922,7 @@ describe("item size update functions", () => {
                     expect(calculateSpy).toHaveBeenNthCalledWith(2, mockCtx);
                     expect(rafCallbacks.length).toBe(0);
                     expect(mockState.userScrollAnchorReset?.keys).toEqual(new Set(["item_2", "item_3"]));
-                    expect(mockState.scheduledWork.has("mvcpRecalculate")).toBe(false);
+                    expect(mockState.scheduledWork.has(WorkKey.mvcpRecalculate)).toBe(false);
                 } finally {
                     rafSpy.mockRestore();
                     calculateSpy.mockRestore();
@@ -956,7 +957,7 @@ describe("item size update functions", () => {
                     expect(calculateSpy).toHaveBeenCalledTimes(2);
                     expect(rafCallbacks.length).toBe(0);
                     expect(mockState.userScrollAnchorReset?.keys).toEqual(new Set(["item_2", "item_3"]));
-                    expect(mockState.scheduledWork.has("mvcpRecalculate")).toBe(false);
+                    expect(mockState.scheduledWork.has(WorkKey.mvcpRecalculate)).toBe(false);
 
                     for (let i = 2; i < 4; i++) {
                         updateItemAndFlush(mockCtx, `item_${i}`, { height: 150 + i * 10, width: 400 });
@@ -1001,7 +1002,7 @@ describe("item size update functions", () => {
                     expect(calculateSpy).toHaveBeenNthCalledWith(2, mockCtx);
                     expect(rafCallbacks.length).toBe(0);
                     expect(mockState.userScrollAnchorReset?.keys).toEqual(new Set(["item_2", "item_3"]));
-                    expect(mockState.scheduledWork.has("mvcpRecalculate")).toBe(false);
+                    expect(mockState.scheduledWork.has(WorkKey.mvcpRecalculate)).toBe(false);
                 } finally {
                     rafSpy.mockRestore();
                     calculateSpy.mockRestore();

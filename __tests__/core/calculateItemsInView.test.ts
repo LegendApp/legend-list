@@ -1,4 +1,6 @@
+import { WorkKey } from "@/core/ScheduledWork";
 import { Platform } from "@/platform/Platform";
+import { Signal } from "@/state/Signal";
 import { afterEach, beforeEach, describe, expect, it, jest, mock, spyOn } from "bun:test";
 import { calculateItemsInView } from "../../src/core/calculateItemsInView";
 import { interruptUserScroll } from "../../src/core/cancelScroll";
@@ -289,7 +291,7 @@ describe("calculateItemsInView", () => {
         mockState.scroll = 100.1;
         mockState.scrollLength = 10;
         mockCtx.values.set("stylePaddingTop", 0.7);
-        mockCtx.values.set("scrollAdjustPending", 0.1);
+        mockCtx.values.set(Signal.scrollAdjustPending, 0.1);
 
         calculateItemsInView(mockCtx, { scrollVelocity: 0 });
 
@@ -303,17 +305,17 @@ describe("calculateItemsInView", () => {
     it("retains the start-padding snapshot when layout changes padding before an MVCP update", () => {
         setupFixedSizeItems(30, 10);
         mockState.scrollLength = 10;
-        mockCtx.values.set("alignItemsAtEndPadding", 20);
+        mockCtx.values.set(Signal.alignItemsAtEndPadding, 20);
         // Updating the stale total size clears alignment padding during this pass.
         mockState.totalSize = 290;
         const prepareMVCPSpy = spyOn(mvcpModule, "prepareMVCP").mockImplementation(() => () => {
             mockState.scroll = 100;
-            mockCtx.values.set("scrollAdjustPending", 10);
+            mockCtx.values.set(Signal.scrollAdjustPending, 10);
         });
         try {
             calculateItemsInView(mockCtx, { doMVCP: true, scrollVelocity: 0 });
 
-            expect(mockCtx.values.get("alignItemsAtEndPadding")).toBe(0);
+            expect(mockCtx.values.get(Signal.alignItemsAtEndPadding)).toBe(0);
             expect(mockState.startNoBuffer).toBe(9);
             const slot = mockState.containerItemKeys.get("item_9")!;
             expect(slot).toBeDefined();
@@ -326,14 +328,14 @@ describe("calculateItemsInView", () => {
     it("applies a deferred item-size MVCP correction in the next pass that repositions items", () => {
         setupFixedSizeItems(30, 10);
         const deferredPass = mock(() => {});
-        mockState.scheduledWork.frame(deferredPass, "mvcpRecalculate");
+        mockState.scheduledWork.frame(deferredPass, WorkKey.mvcpRecalculate);
         const prepareMVCPSpy = spyOn(mvcpModule, "prepareMVCP").mockImplementation(() => undefined);
         try {
             // A scroll-driven pass runs before the deferred frame.
             calculateItemsInView(mockCtx, { scrollVelocity: 0 });
 
             expect(prepareMVCPSpy).toHaveBeenCalledWith(mockCtx, false, "item-size", 0);
-            expect(mockState.scheduledWork.has("mvcpRecalculate")).toBe(false);
+            expect(mockState.scheduledWork.has(WorkKey.mvcpRecalculate)).toBe(false);
         } finally {
             prepareMVCPSpy.mockRestore();
         }
@@ -821,10 +823,10 @@ describe("calculateItemsInView", () => {
                 expect(mockState.startNoBuffer).toBe(10);
                 expect(mockState.endNoBuffer).toBe(12);
                 expect(mockState.userScrollAnchorReset?.keys).toEqual(new Set(["item_10", "item_11", "item_12"]));
-                expect(mockCtx.values.get("containerLayoutEpoch")).toBe(1);
+                expect(mockCtx.values.get(Signal.containerLayoutEpoch)).toBe(1);
 
                 calculateItemsInView(mockCtx);
-                expect(mockCtx.values.get("containerLayoutEpoch")).toBe(1);
+                expect(mockCtx.values.get(Signal.containerLayoutEpoch)).toBe(1);
             } finally {
                 Platform.OS = prevPlatform;
             }
@@ -1178,7 +1180,7 @@ describe("calculateItemsInView", () => {
                 bottom: 900,
                 top: 300,
             });
-            expect(mockState.scheduledWork.has("renderRangeProjection")).toBe(true);
+            expect(mockState.scheduledWork.has(WorkKey.renderRangeProjection)).toBe(true);
         });
 
         it("redistributes buffered range backward while keeping total buffer size stable when scrolling up", () => {
@@ -1233,7 +1235,7 @@ describe("calculateItemsInView", () => {
                 jest.advanceTimersByTime(1);
                 expect(recalculate).toHaveBeenCalledTimes(1);
                 expect(mockState.scrollHistory).toHaveLength(0);
-                expect(mockState.scheduledWork.has("renderRangeProjection")).toBe(false);
+                expect(mockState.scheduledWork.has(WorkKey.renderRangeProjection)).toBe(false);
             } finally {
                 mockState.scheduledWork.dispose();
                 setTimer.mockRestore();
@@ -1256,7 +1258,7 @@ describe("calculateItemsInView", () => {
 
                 // Settled history needs two samples for velocity, but the first
                 // real movement already tells us which way the buffer should face.
-                mockState.scheduledWork.cancel("renderRangeProjection");
+                mockState.scheduledWork.cancel(WorkKey.renderRangeProjection);
                 mockState.scrollHistory.length = 0;
                 updateScroll(mockCtx, 990, false, { fromNativeScrollEvent: true });
                 expect(getScrollVelocity(mockState)).toBe(0);
@@ -1308,7 +1310,7 @@ describe("calculateItemsInView", () => {
                     ];
                     resetInitialRenderState(mockCtx, { resetLayout: true });
                     mockCtx.values.set("readyToRender", true);
-                    expect(mockState.scheduledWork.has("renderRangeProjection")).toBe(false);
+                    expect(mockState.scheduledWork.has(WorkKey.renderRangeProjection)).toBe(false);
                     calculateItemsInView(mockCtx);
                     // A new dataset has no remembered direction: use initial placement.
                     expect([mockState.startBuffered, mockState.endBuffered]).toEqual([12, 28]);
@@ -1336,7 +1338,7 @@ describe("calculateItemsInView", () => {
             expect(mockState.endNoBuffer).toBe(6);
             expect(mockState.startBuffered).toBe(2);
             expect(mockState.endBuffered).toBe(6);
-            expect(mockState.scheduledWork.has("renderRangeProjection")).toBe(false);
+            expect(mockState.scheduledWork.has(WorkKey.renderRangeProjection)).toBe(false);
         });
     });
 

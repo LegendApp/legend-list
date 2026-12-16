@@ -1,3 +1,5 @@
+import { WorkKey } from "@/core/ScheduledWork";
+import { Signal } from "@/state/Signal";
 import { afterEach, expect, it, mock, spyOn } from "bun:test";
 import { calculateItemsInView } from "../../src/core/calculateItemsInView";
 import { interruptUserScroll } from "../../src/core/cancelScroll";
@@ -415,7 +417,7 @@ it("stays within the lead until timeout then sends the pinned Android destinatio
         measureContainersInLayoutEffect(ctx, getContainerLayoutEffectScope(ctx));
         clock.advance(3000);
         expect(ctx.state.scrollingTo).toBeUndefined();
-        expect(ctx.state.scheduledWork.has("platformScrollCompletion")).toBe(false);
+        expect(ctx.state.scheduledWork.has(WorkKey.platformScrollCompletion)).toBe(false);
         expect(scrollTo.mock.calls.length).toBeGreaterThan(0);
         expect(scrollTo.mock.calls.slice(0, -1).every(([p]) => p.y <= 901)).toBe(true);
         expect(scrollTo.mock.calls.at(-1)![0]).toEqual({ animated: false, x: 0, y: 10000 });
@@ -451,7 +453,7 @@ it("lands a short sticky Android motion once with pixel-rounded reports", async 
         expect(pixels.length).toBeGreaterThan(1);
         expect(pixels.at(-1)).toBe(19);
         expect(pixels.every((pixel, i) => pixel > (pixels[i - 1] ?? 0))).toBe(true);
-        expect(ctx.state.scheduledWork.has("platformScrollCompletion")).toBe(false);
+        expect(ctx.state.scheduledWork.has(WorkKey.platformScrollCompletion)).toBe(false);
     } finally {
         clock.restore();
     }
@@ -861,7 +863,7 @@ for (const [from, platform] of [
         syncLayoutStoreState(ctx);
         checkResetContainers(ctx, []);
         await Promise.resolve();
-        expect(ctx.values.get("scrollAdjustPending") ?? 0).toBe(from === 100 ? 180000 : 0);
+        expect(ctx.values.get(Signal.scrollAdjustPending) ?? 0).toBe(from === 100 ? 180000 : 0);
         const start = from === 100 ? 1900 : 100;
         expect(ctx.state.scrollingTo?.index).toBe(start);
         expect(ctx.state.scrollTargetPinnedRange).toEqual({ end: start + 3, start });
@@ -876,7 +878,7 @@ for (const [from, platform] of [
         }
         finishScrollTo(ctx);
         expect(ctx.state.scroll).toBe(start * 100);
-        expect(ctx.values.get("scrollAdjustPending") ?? 0).toBe(0);
+        expect(ctx.values.get(Signal.scrollAdjustPending) ?? 0).toBe(0);
     });
 }
 
@@ -1383,7 +1385,7 @@ for (const numColumns of [1, 2]) {
         void ref.scrollToEnd({ animated: true, viewOffset: 5 });
         const issued = scrollTo.mock.calls.at(-1)![0].y;
         updateItemSizes(ctx, { itemKey: "0", size: { height: 150, width: 300 } });
-        expect(ctx.values.get("scrollAdjustPending")).toBe(50);
+        expect(ctx.values.get(Signal.scrollAdjustPending)).toBe(50);
         ctx.state.scroll = ctx.state.scrollPending = issued;
         finishScrollTo(ctx);
         expect(ctx.state.scroll).toBe(numColumns === 2 ? 275 : 775);

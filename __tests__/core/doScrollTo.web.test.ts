@@ -1,3 +1,4 @@
+import { WorkKey } from "@/core/ScheduledWork";
 import { describe, expect, it, mock } from "bun:test";
 import { setLayoutValue } from "../helpers/layoutStore";
 
@@ -275,12 +276,12 @@ describe("doScrollTo (web)", () => {
                 scrollTo: scrollerScrollTo,
             },
         } as any;
-        ctx.state.scheduledWork.register("platformScrollCompletion", cancelPlatformCompletion);
+        ctx.state.scheduledWork.register(WorkKey.platformScrollCompletion, cancelPlatformCompletion);
 
         doScrollTo(ctx, { animated: false, horizontal: false, offset: 120 });
 
         expect(cancelPlatformCompletion).toHaveBeenCalledTimes(1);
-        expect(ctx.state.scheduledWork.has("platformScrollCompletion")).toBe(false);
+        expect(ctx.state.scheduledWork.has(WorkKey.platformScrollCompletion)).toBe(false);
         expect(scrollerScrollTo).not.toHaveBeenCalled();
     });
 
@@ -389,7 +390,7 @@ describe("doScrollTo (web)", () => {
 
         try {
             doScrollTo(ctx, { animated: false, horizontal: false, offset: 40 });
-            ctx.state.scheduledWork.cancel("platformScrollCompletion");
+            ctx.state.scheduledWork.cancel(WorkKey.platformScrollCompletion);
 
             expect(clearedHandles).toEqual([0]);
             scheduledCallbacks[0]!(0);
@@ -427,7 +428,7 @@ describe("doScrollTo (web)", () => {
         ctx.state.scrollingTo = { animated: true, offset: 40 };
 
         doScrollTo(ctx, { animated: true, horizontal: false, offset: 40 });
-        ctx.state.scheduledWork.cancel("platformScrollCompletion");
+        ctx.state.scheduledWork.cancel(WorkKey.platformScrollCompletion);
 
         expect(removeEventListener).toHaveBeenCalledWith("scroll", expect.any(Function));
         expect(removeEventListener).toHaveBeenCalledWith("scrollend", expect.any(Function));

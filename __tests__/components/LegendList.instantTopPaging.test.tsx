@@ -1,3 +1,4 @@
+import { WorkKey } from "@/core/ScheduledWork";
 import { describe, expect, it, spyOn } from "bun:test";
 import "../setup";
 
@@ -351,7 +352,7 @@ describe("public instant seek to the start of a paged chat", () => {
                     });
                 });
                 await seek;
-                expect(chat.state().scheduledWork.has("imperativeScrollReady")).toBe(true);
+                expect(chat.state().scheduledWork.has(WorkKey.imperativeScrollReady)).toBe(true);
                 chat.scroll(0);
                 await advanceFrames();
                 expect(chat.state().scrollingTo).toBeUndefined();
@@ -375,10 +376,10 @@ describe("public instant seek to the start of a paged chat", () => {
                 act(() => {
                     replacement = chat.ref.current!.scrollToKey({ animated: false, key: "not-laid-out" });
                 });
-                expect(chat.state().scheduledWork.has("imperativeScrollReady")).toBe(true);
+                expect(chat.state().scheduledWork.has(WorkKey.imperativeScrollReady)).toBe(true);
                 if (trigger === "layout") chat.layout(301);
                 else chat.scroll(0);
-                expect(chat.state().scheduledWork.has("imperativeScrollReady")).toBe(true);
+                expect(chat.state().scheduledWork.has(WorkKey.imperativeScrollReady)).toBe(true);
                 expect(chat.starts()).toBe(0);
 
                 chat.scroll(500);

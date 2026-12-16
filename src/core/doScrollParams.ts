@@ -1,4 +1,5 @@
 import { getCommittedWebEndOffset, getCurrentTargetOffset } from "@/core/getCurrentTargetOffset";
+import { WorkKey } from "@/core/ScheduledWork";
 import { Platform } from "@/platform/Platform";
 import { getContentSize } from "@/state/getContentSize";
 import type { StateContext } from "@/state/state";
@@ -24,13 +25,13 @@ export function needsAndroidExtent(ctx: StateContext, offset: number) {
 // before mount items. Check the current target after that frame's UI work.
 export function scheduleAndroidScroll(ctx: StateContext) {
     const { scheduledWork } = ctx.state;
-    if (!scheduledWork.has("androidScroll")) return false;
+    if (!scheduledWork.has(WorkKey.androidScroll)) return false;
     scheduledWork.frame(() => {
         const target = ctx.state.scrollingTo;
         if (target && !needsAndroidExtent(ctx, getCurrentTargetOffset(ctx, target))) {
-            scheduledWork.flush("androidScroll");
+            scheduledWork.flush(WorkKey.androidScroll);
         }
-    }, "platformScrollCompletion");
+    }, WorkKey.platformScrollCompletion);
     return true;
 }
 

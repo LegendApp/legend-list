@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import "../setup"; // Import global test setup
 
@@ -855,20 +856,20 @@ describe("doMaintainScrollAtEnd", () => {
             mockState.scrollLength = 400;
             mockCtx.values.set("totalSize", 150);
             updateContentMetricsState(mockCtx);
-            expect(mockCtx.values.get("alignItemsAtEndPadding")).toBe(250);
+            expect(mockCtx.values.get(Signal.alignItemsAtEndPadding)).toBe(250);
 
             mockCtx.values.set("totalSize", 200);
             updateContentMetricsState(mockCtx);
             doMaintainScrollAtEnd(mockCtx);
 
-            expect(mockCtx.values.get("alignItemsAtEndPadding")).toBe(250);
+            expect(mockCtx.values.get(Signal.alignItemsAtEndPadding)).toBe(250);
             rafCallback?.();
             expect(scrollToEndSpy).toHaveBeenCalledWith(mockCtx, { animated: true });
 
             mockState.scroll = 50;
             await finishNextImperativeScroll();
 
-            expect(mockCtx.values.get("alignItemsAtEndPadding")).toBe(200);
+            expect(mockCtx.values.get(Signal.alignItemsAtEndPadding)).toBe(200);
             expect(mockState.scroll).toBe(0);
             expect(triggerCalculateItemsInView).toHaveBeenCalledWith({ forceFullItemPositions: true });
             expect(requestAdjust).toHaveBeenCalledWith(-50);
@@ -892,7 +893,7 @@ describe("doMaintainScrollAtEnd", () => {
             mockState.scroll = 300;
             await finishNextImperativeScroll();
 
-            expect(mockCtx.values.get("alignItemsAtEndPadding")).toBe(0);
+            expect(mockCtx.values.get(Signal.alignItemsAtEndPadding)).toBe(0);
             expect(mockState.scroll).toBe(50);
             expect(requestAdjust).toHaveBeenCalledWith(-250);
         });
@@ -921,7 +922,7 @@ describe("doMaintainScrollAtEnd", () => {
             doMaintainScrollAtEnd(mockCtx);
             rafCallback?.();
             await Promise.resolve();
-            expect(mockCtx.values.get("alignItemsAtEndPadding")).toBe(250);
+            expect(mockCtx.values.get(Signal.alignItemsAtEndPadding)).toBe(250);
             expect(mockState.maintainingScrollAtEnd).toBe("animated");
 
             // iOS clamps into the smaller range before native MVCP applies ScrollAdjust.
@@ -930,7 +931,7 @@ describe("doMaintainScrollAtEnd", () => {
             const clampedScroll = nativeScroll;
             await finishNextImperativeScroll();
 
-            expect(mockCtx.values.get("alignItemsAtEndPadding")).toBe(Math.max(0, 400 - size));
+            expect(mockCtx.values.get(Signal.alignItemsAtEndPadding)).toBe(Math.max(0, 400 - size));
             expect(nativeScroll).toBe(expectedScroll);
             expect(mockState.scroll).toBe(expectedScroll);
             if (clampedScroll === expectedScroll) {
@@ -957,15 +958,15 @@ describe("doMaintainScrollAtEnd", () => {
             mockCtx.values.set("totalSize", 240);
             updateContentMetricsState(mockCtx);
             doMaintainScrollAtEnd(mockCtx);
-            expect(mockCtx.values.get("alignItemsAtEndPadding")).toBe(250);
+            expect(mockCtx.values.get(Signal.alignItemsAtEndPadding)).toBe(250);
 
             await finishNextImperativeScroll();
-            expect(mockCtx.values.get("alignItemsAtEndPadding")).toBe(250);
+            expect(mockCtx.values.get(Signal.alignItemsAtEndPadding)).toBe(250);
             rafCallback?.();
             mockState.scroll = 90;
             await finishNextImperativeScroll();
 
-            expect(mockCtx.values.get("alignItemsAtEndPadding")).toBe(160);
+            expect(mockCtx.values.get(Signal.alignItemsAtEndPadding)).toBe(160);
             expect(mockState.scroll).toBe(0);
         });
     });

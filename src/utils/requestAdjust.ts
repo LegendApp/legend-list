@@ -1,5 +1,6 @@
 import { hasNativeScrollToStart } from "@/core/nativeScrollToStart";
 import { getObservedScrollOffset } from "@/core/observedScroll";
+import { WorkKey } from "@/core/ScheduledWork";
 import { Platform } from "@/platform/Platform";
 import { peek$, type StateContext } from "@/state/state";
 import type { ScrollAdjustmentSource } from "@/types.internal";
@@ -98,7 +99,7 @@ export function requestAdjust(ctx: StateContext, positionDiff: number, reason?: 
                         }
                     },
                     delay,
-                    "ignoreScrollFromMVCP",
+                    WorkKey.ignoreScrollFromMVCP,
                 );
             }
         } else {

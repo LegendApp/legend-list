@@ -1,3 +1,4 @@
+import { WorkKey } from "@/core/ScheduledWork";
 import { afterEach, expect, it } from "bun:test";
 import { setLayoutValue } from "../helpers/layoutStore";
 import "../setup";
@@ -315,7 +316,7 @@ for (const input of ["wheel", "PageDown", "End", "explicit", "dispose", "unmount
             } else {
                 act(() => h.dispatch("keydown", { defaultPrevented: false, key: input }));
             }
-            expect(h.ctx.state.scheduledWork.has("nativeScrollToStart")).toBe(false);
+            expect(h.ctx.state.scheduledWork.has(WorkKey.nativeScrollToStart)).toBe(false);
             if (input !== "unmount") {
                 h.node.scrollTop = 1000;
                 h.ctx.state.scroll = 1000;
@@ -344,10 +345,10 @@ for (const replacement of ["Home", "PageDown", "dispose"] as const) {
         act(() => h.dispatch("scrollend"));
         act(() => h.clock.tick());
         act(() => h.clock.tick());
-        expect(h.ctx.state.scheduledWork.has("nativeScrollToStart")).toBe(replacement === "Home");
+        expect(h.ctx.state.scheduledWork.has(WorkKey.nativeScrollToStart)).toBe(replacement === "Home");
         // The large jump also queues the draw distance prewarm.
         const prewarmPending = replacement !== "dispose";
-        expect(h.ctx.state.scheduledWork.has("fullDrawDistancePrewarm")).toBe(prewarmPending);
+        expect(h.ctx.state.scheduledWork.has(WorkKey.fullDrawDistancePrewarm)).toBe(prewarmPending);
         expect(h.clock.pendingTimerCount()).toBe(Number(replacement === "Home") + Number(prewarmPending));
     });
 }
