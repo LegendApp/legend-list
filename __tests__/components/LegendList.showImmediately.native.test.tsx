@@ -9,12 +9,9 @@ import { Animated } from "react-native";
 
 import * as platformScroll from "../../src/core/doScrollTo";
 import { doScrollTo as doNativeScrollTo } from "../../src/core/doScrollTo.native";
-import { updateItemSizes } from "../../src/core/updateItemSizes";
-import type { LooseScrollViewProps } from "../../src/platform/scrollview-types";
-import { listen$, peek$, useStateContext } from "../../src/state/state";
-import type { LegendListRef } from "../../src/types.base";
-import TestRenderer, { act, type ReactTestRenderer } from "../helpers/testRenderer";
-import { installFakeClock } from "../helpers/webScrollHarness";
+import * as windowSize from "../../src/platform/getWindowSize";
+import { listen$, peek$ } from "../../src/state/state";
+import { act } from "../helpers/testRenderer";
 import { Empty, mountList, positions } from "./LegendList.showImmediately.cases";
 
 it("mounts visible fixed rows at their final positions before Fabric layout", async () => {
@@ -770,5 +767,51 @@ it("mounts tail rows before Fabric layout and corrects the end target", async ()
         expect(list.offset()).toBe(1250);
     } finally {
         list.unmount();
+    }
+});
+
+it("reuses a synchronous iOS viewport only for compatible remounts and corrects it on layout", async () => {
+    const data = Array.from({ length: 20 }, (_, i) => String(i));
+    const synchronous = { getController: () => () => null };
+    const dimensions = spyOn(windowSize, "getWindowSize").mockReturnValue({ height: 800, width: 250 });
+    const mount = (props: Parameters<typeof mountList>[1] = {}) =>
+        mountList("ios", {
+            data,
+            estimatedListSize: undefined,
+            showImmediately: undefined,
+            synchronous,
+            ...props,
+        });
+    try {
+        const first = await mount();
+        first.mount();
+        expect(first.firstCommit()).toEqual([]);
+        first.layout(150);
+        first.unmount();
+        const second = await mount();
+        second.mount();
+        expect(second.firstCommit()).toEqual(positions(0, 3));
+        second.layout(250);
+        expect(second.rows()).toEqual(positions(0, 5));
+        second.unmount();
+        for (const props of [
+            { showImmediately: false },
+            { data: [...data] },
+            { dataVersion: 2 },
+            { synchronous: undefined },
+            { initialScrollIndex: 2 },
+        ]) {
+            const list = await mount(props);
+            list.mount();
+            expect(list.firstCommit()).toEqual([]);
+            list.unmount();
+        }
+        dimensions.mockReturnValue({ height: 250, width: 800 });
+        const rotated = await mount();
+        rotated.mount();
+        expect(rotated.firstCommit()).toEqual([]);
+        rotated.unmount();
+    } finally {
+        dimensions.mockRestore();
     }
 });

@@ -173,6 +173,19 @@ function shouldIgnoreTransientMacOSScrollMeasurement({
     );
 }
 
+// Keep only geometry, never rows or render callbacks. A remount still measures
+// the actual scroll view in its layout effect before reporting the visible range.
+const viewportByData = new WeakMap<
+    object,
+    {
+        height: number;
+        windowWidth: number;
+        windowHeight: number;
+        dataKey: unknown;
+        dataVersion: unknown;
+    }
+>();
+
 // biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
 const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner<T>(
     props: LegendListInnerProps<T>,
@@ -418,11 +431,41 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
     // Separator measurements depend on tail membership; keep them instance-local.
     const sizeCacheOwner = dataSource || props.ItemSeparatorComponent ? undefined : (keyExtractorProp ?? dataProp);
 
+    const adapter = !Platform.isWeb && !horizontal && numColumnsProp === 1 ? synchronous : undefined;
+    const Controller = useMemo(() => adapter?.getController(), [adapter]);
+    const viewportOwner =
+        Controller &&
+        Platform.OS === "ios" &&
+        getFixedItemSize &&
+        !dataSource &&
+        !initialScrollProp &&
+        !estimatedListSize &&
+        props.showImmediately !== false &&
+        dataLength > 0
+            ? dataProp
+            : undefined;
+
     if (!ctx.state) {
-        const initialScrollLength = (estimatedListSize ??
-            (!showImmediately ? { height: 0, width: 0 } : getWindowSize()))[horizontal ? "width" : "height"];
+        const cached = viewportOwner && viewportByData.get(viewportOwner);
+        const windowSize = cached && getWindowSize();
+        const cachedHeight =
+            cached &&
+            windowSize &&
+            windowSize.height === cached.windowHeight &&
+            windowSize.width === cached.windowWidth &&
+            cached.dataKey === dataKey &&
+            cached.dataVersion === dataVersion
+                ? cached.height
+                : undefined;
+        const initialScrollLength =
+            cachedHeight ??
+            (estimatedListSize ?? (!showImmediately ? { height: 0, width: 0 } : getWindowSize()))[
+                horizontal ? "width" : "height"
+            ];
         const hasEstimatedInitialLayout =
-            showImmediately && Number.isFinite(initialScrollLength) && initialScrollLength > 0;
+            (showImmediately || cachedHeight !== undefined) &&
+            Number.isFinite(initialScrollLength) &&
+            initialScrollLength > 0;
         ctx.values.set("adaptiveRender", experimental_adaptiveRender?.initialMode ?? "normal");
 
         ctx.state = {
@@ -801,6 +844,20 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
             const previousOtherAxisSize = state.otherAxisSize;
             const hadEstimatedInitialLayout = state.hasEstimatedInitialLayout;
             handleLayout(ctx, layout, setCanRender);
+            if (viewportOwner) {
+                const windowSize = getWindowSize();
+                if (layout.height > 0 && layout.width > 0 && layout.height <= windowSize.height) {
+                    viewportByData.set(viewportOwner, {
+                        dataKey,
+                        dataVersion,
+                        height: layout.height,
+                        windowHeight: windowSize.height,
+                        windowWidth: windowSize.width,
+                    });
+                } else {
+                    viewportByData.delete(viewportOwner);
+                }
+            }
             maybeUpdateAnchoredEndSpace(ctx);
             const didLayoutAffectBootstrapTarget =
                 previousScrollLength !== state.scrollLength || previousOtherAxisSize !== state.otherAxisSize;
@@ -817,7 +874,16 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
 
             advanceCurrentInitialScrollSession(ctx);
         },
-        [dataLength, horizontal, initialScrollAtEnd, stylePaddingEndState, usesBootstrapInitialScroll],
+        [
+            dataLength,
+            dataKey,
+            dataVersion,
+            viewportOwner,
+            horizontal,
+            initialScrollAtEnd,
+            stylePaddingEndState,
+            usesBootstrapInitialScroll,
+        ],
     );
 
     const { onLayout } = useOnLayoutSync({
@@ -1010,8 +1076,6 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
         dataLength,
     );
     // Only style and sticky changes should invalidate every mounted container.
-    const adapter = !Platform.isWeb && !horizontal && numColumnsProp === 1 ? synchronous : undefined;
-    const Controller = useMemo(() => adapter?.getController(), [adapter]);
     const containerStyle = useMemo(
         () => ({
             anchoredEndSpace: !!anchoredEndSpace,

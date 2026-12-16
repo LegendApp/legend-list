@@ -237,7 +237,9 @@ interface LegendListSpecificProps<ItemT, TItemType extends string | undefined> {
 
     /**
      * Opt into native scroll preparation with the adapter from
-     * `@legendapp/list-synchronous-scroll`. Unsupported platforms and list layouts use ordinary scrolling.
+     * `@legendapp/list-synchronous-scroll`. On iOS, fixed-size lists can reuse the last
+     * measured viewport for the same data array on remount. Set `showImmediately={false}`
+     * to always wait for layout. Unsupported platforms and list layouts use ordinary scrolling.
      */
     synchronous?: SynchronousScrollAdapter;
 
