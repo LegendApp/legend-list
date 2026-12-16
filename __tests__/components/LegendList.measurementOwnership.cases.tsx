@@ -65,12 +65,14 @@ for (const mode of ["invalidate", "reset", "replace", "revision-gap"])
             );
             const containerId = ctx.state.containerItemKeys.get("0");
             let oldMeasurement: any;
+            const triggerLayout = mock();
             ctx.viewRefs.set(containerId, {
                 current: {
                     measure: (callback: any) => {
                         oldMeasurement = callback;
                     },
                 },
+                triggerLayout,
             });
             measureContainersInLayoutEffect(ctx, new Set([containerId]));
             expect(oldMeasurement).toBeDefined();
@@ -92,6 +94,7 @@ for (const mode of ["invalidate", "reset", "replace", "revision-gap"])
                         revision: 1,
                     });
             });
+            if (mode === "invalidate") expect(triggerLayout).toHaveBeenCalledTimes(1);
             const before = ctx.state.sizesKnown.get("0");
             await act(async () => oldMeasurement(0, 0, 320, 77));
             expect(ctx.state.sizesKnown.get("0")).toBe(before);

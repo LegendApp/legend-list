@@ -47,7 +47,7 @@ describe("measurement during data replacement", () => {
         ctx.state.props.getFixedItemSize = fixed;
         ctx.state.props.data = [skeleton];
         const retry = mock(() => updateItemSizes(ctx, { containerId: 0, itemKey: "pinned", size }));
-        ctx.containerLayoutTriggers.set(0, retry);
+        ctx.viewRefs.set(0, { current: null, triggerLayout: retry });
         updateItemSizes(ctx, { containerId: 0, itemKey: "pinned", size });
         expect(ctx.state.sizesKnown.get("pinned")).toBe(75);
         expect(fixed).not.toHaveBeenCalled();
@@ -68,7 +68,7 @@ describe("measurement during data replacement", () => {
             ctx.state.props.data = change === "reorder" ? [pinned, skeleton] : [skeleton, pinned];
             const index = change === "reorder" ? 0 : 1;
             const retry = mock(() => updateItemSizes(ctx, { containerId: 0, itemKey: "pinned", size }));
-            ctx.containerLayoutTriggers.set(0, retry);
+            ctx.viewRefs.set(0, { current: null, triggerLayout: retry });
             updateItemSizes(ctx, { containerId: 0, itemKey: "pinned", size });
             expect(ctx.state.sizesKnown.get("pinned")).toBe(75);
             ctx.state.indexByKey.set("pinned", index);
@@ -100,7 +100,7 @@ describe("measurement during data replacement", () => {
         ctx.state.sizes.set(key, 75);
         ctx.state.props.data = flatten(true);
         const retry = mock(() => updateItemSizes(ctx, { containerId: 0, itemKey: key, size }));
-        ctx.containerLayoutTriggers.set(0, retry);
+        ctx.viewRefs.set(0, { current: null, triggerLayout: retry });
         updateItemSizes(ctx, { containerId: 0, itemKey: key, size });
         expect(ctx.state.sizesKnown.get(key)).toBe(75);
         ctx.state.indexByKey.set(key, 3);
@@ -122,11 +122,34 @@ describe("measurement during data replacement", () => {
         ctx.state.scheduledWork.dispose();
     });
 
+    for (const missing of [true, false])
+        it(`does not keep waking a mounted view when the index is still ${missing ? "missing" : "stale"} after commit`, async () => {
+            const ctx = context();
+            if (missing) ctx.state.indexByKey.clear();
+            else ctx.state.props.data = [skeleton];
+            let requests = 0;
+            const measure = () => updateItemSizes(ctx, { containerId: 0, itemKey: "pinned", size });
+            ctx.viewRefs.set(0, {
+                current: null,
+                triggerLayout: () => {
+                    if (++requests < 4) measure();
+                },
+            });
+            try {
+                measure();
+                for (let i = 0; i < 6; i++) await Promise.resolve();
+                expect(requests).toBe(0);
+                expect(ctx.state.sizesKnown.get("pinned")).toBe(75);
+            } finally {
+                ctx.state.scheduledWork.dispose();
+            }
+        });
+
     it("retries an unavailable index and measures the current assignment", async () => {
         const ctx = context();
         ctx.state.indexByKey.clear();
         const retry = mock(() => updateItemSizes(ctx, { containerId: 0, itemKey: "skeleton", size }));
-        ctx.containerLayoutTriggers.set(0, retry);
+        ctx.viewRefs.set(0, { current: null, triggerLayout: retry });
         updateItemSizes(ctx, { containerId: 0, itemKey: "pinned", size });
         expect(ctx.state.sizesKnown.get("pinned")).toBe(75);
         ctx.state.props.data = [skeleton];
@@ -167,14 +190,14 @@ describe("measurement during data replacement", () => {
             ctx.state.props.getFixedItemSize = fixed;
             const measure = mock((callback) => callback(0, 0, 400, 60));
             const rect = mock(() => size);
-            ctx.viewRefs.set(0, { current: { getBoundingClientRect: rect, measure } } as any);
             const retry = mock(() => {});
-            ctx.containerLayoutTriggers.set(0, retry);
+            ctx.viewRefs.set(0, { current: { getBoundingClientRect: rect, measure }, triggerLayout: retry } as any);
             (native ? measureNative : measureContainersInLayoutEffect)(ctx);
             expect(ctx.state.sizesKnown.get("pinned")).toBe(75);
             expect(fixed).not.toHaveBeenCalled();
             expect(measure).not.toHaveBeenCalled();
             expect(rect).not.toHaveBeenCalled();
+            ctx.state.props.data = [pinned];
             await Promise.resolve();
             expect(retry).toHaveBeenCalledTimes(1);
             ctx.state.scheduledWork.dispose();

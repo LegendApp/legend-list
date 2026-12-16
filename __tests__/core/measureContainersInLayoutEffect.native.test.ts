@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { getContainerSlot } from "../../src/core/containerItemMetadata";
 import "../setup";
 
@@ -472,12 +472,14 @@ describe("measureContainersInLayoutEffect", () => {
         ctx.state.idCache = items.map((item) => item.id);
         syncLayoutStoreStructure(ctx);
         let oldMeasurement: (x: number, y: number, width: number, height: number) => void;
+        const triggerLayout = mock();
         ctx.viewRefs.set(0, {
             current: {
                 measure: (callback: typeof oldMeasurement) => {
                     oldMeasurement = callback;
                 },
             },
+            triggerLayout,
         } as any);
         measureContainersInLayoutEffect(ctx, new Set([0]));
         applyDataSourceMutationBatches(ctx, source, [
@@ -490,6 +492,7 @@ describe("measureContainersInLayoutEffect", () => {
             },
         ]);
         oldMeasurement!(0, 0, 400, 120);
+        expect(triggerLayout).toHaveBeenCalledTimes(1);
         expect(ctx.state.sizesKnown.has("item_0")).toBe(false);
         expect(ctx.values.get("containerLayoutReady0")).toBe(false);
         expect(calculateSpy).not.toHaveBeenCalled();
@@ -522,7 +525,11 @@ describe("measureContainersInLayoutEffect", () => {
         ctx.state.props.dataSource = source;
         ctx.state.idCache = items.map((item) => item.id);
         syncLayoutStoreStructure(ctx);
-        ctx.viewRefs.set(0, { current: { measure: (callback: any) => callback(0, 0, 400, 120) } } as any);
+        const triggerLayout = mock();
+        ctx.viewRefs.set(0, {
+            current: { measure: (callback: any) => callback(0, 0, 400, 120) },
+            triggerLayout,
+        } as any);
         ctx.viewRefs.set(1, {
             current: {
                 measure: (callback: any) => {
@@ -540,6 +547,7 @@ describe("measureContainersInLayoutEffect", () => {
             },
         } as any);
         measureContainersInLayoutEffect(ctx);
+        expect(triggerLayout).toHaveBeenCalledTimes(1);
         expect(ctx.state.sizesKnown.has("item_0")).toBe(false);
         expect(ctx.values.get("containerLayoutReady0")).toBe(false);
         expect(ctx.state.sizesKnown.get("item_1")).toBe(230);

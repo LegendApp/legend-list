@@ -105,7 +105,6 @@ export function createMockContext(
     const ctx: StateContext = {
         animatedScrollY,
         columnWrapperStyle: undefined,
-        containerLayoutTriggers: new Map() as StateContext["containerLayoutTriggers"],
         contextNum: 0,
         listeners,
         mapViewabilityAmountCallbacks: new Map() as StateContext["mapViewabilityAmountCallbacks"],

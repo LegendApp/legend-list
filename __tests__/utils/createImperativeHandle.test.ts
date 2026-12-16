@@ -389,8 +389,8 @@ describe("createImperativeHandle.scrollToEnd", () => {
         const triggerSecondLayout = mock(() => {
             calls.push("layout:1");
         });
-        ctx.containerLayoutTriggers.set(0, triggerFirstLayout);
-        ctx.containerLayoutTriggers.set(1, triggerSecondLayout);
+        ctx.viewRefs.set(0, { current: null, triggerLayout: triggerFirstLayout });
+        ctx.viewRefs.set(1, { current: null, triggerLayout: triggerSecondLayout });
 
         const handle = createImperativeHandle(ctx);
         handle.clearCaches();
@@ -494,6 +494,45 @@ describe("createImperativeHandle.scrollToEnd", () => {
             previous: 40,
             size: 72,
         });
+    });
+
+    it("keeps every assigned slot addressable after a full cache clear with a smaller range", () => {
+        const data = Array.from({ length: 1000 }, (_, i) => ({ id: `item_${i}` }));
+        const ctx = createMockContext(
+            { numContainers: 16, numContainersPooled: 16, otherAxisSize: 320, readyToRender: true },
+            {
+                didContainersLayout: true,
+                didFinishInitialScroll: true,
+                isFirst: false,
+                props: {
+                    data,
+                    drawDistance: 0,
+                    estimatedItemSize: 40,
+                    keyExtractor: (item) => item.id,
+                    recycleItems: true,
+                },
+                scrollLength: 640,
+            },
+        );
+        try {
+            ctx.state.triggerCalculateItemsInView = (params) => calculateItemsInView(ctx, params);
+            rebuildLayoutStoreExact(ctx);
+            calculateItemsInView(ctx, { forceFullItemPositions: true });
+            const handle = createImperativeHandle(ctx);
+            handle.clearCaches();
+            const before = ctx.state.containerItemKeys.size;
+            expect(before).toBeGreaterThan(5);
+            ctx.state.scrollLength = 80;
+            handle.clearCaches({ mode: "full" });
+            expect(ctx.state.endBuffered).toBeLessThan(before - 1);
+            expect(ctx.state.containerItemKeys.size).toBeGreaterThan(0);
+            for (const [key, id] of ctx.state.containerItemKeys) {
+                expect(ctx.state.indexByKey.get(key)).toBe(ctx.values.get(`containerItemIndex${id}`));
+                expect(ctx.values.get(`containerItemKey${id}`)).toBe(key);
+            }
+        } finally {
+            ctx.state.scheduledWork.dispose();
+        }
     });
 
     it("clearCaches full mode also clears key and position caches", () => {

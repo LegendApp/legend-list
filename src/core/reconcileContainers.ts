@@ -192,24 +192,6 @@ export function reconcileContainers(ctx: StateContext, range: ContainerRange) {
         }
     }
 
-    // Allocation consumed any slots it reused. Empty header slots stay available to later headers.
-    if (pendingRemoval) {
-        for (const i of pendingRemoval) {
-            const itemKey = peek$(ctx, slotSignal.key(i));
-            if (itemKey !== undefined) {
-                containerItemKeys.delete(itemKey);
-                markChanged(i);
-            }
-            getContainerSlot(state, i).item = undefined;
-            set$(ctx, slotSignal.key(i), undefined, deferred);
-            set$(ctx, slotSignal.index(i), undefined, deferred);
-            set$(ctx, slotSignal.data(i), undefined, deferred);
-            set$(ctx, slotSignal.position(i), POSITION_OUT_OF_VIEW, deferred);
-            set$(ctx, slotSignal.column(i), -1, deferred);
-            set$(ctx, slotSignal.span(i), 1, deferred);
-        }
-    }
-
     let didChangePositions = false;
     let didChangeIndex = false;
     // The store advances its version when offsets or grid topology change.
@@ -227,8 +209,14 @@ export function reconcileContainers(ctx: StateContext, range: ContainerRange) {
     state.containerSyncAdjust = canReuse ? scrollAdjustPending : undefined;
 
     const syncSlot = (i: number) => {
-        const itemIndex = indexByKey.get(peek$(ctx, slotSignal.key(i)));
-        if (itemIndex === undefined) return;
+        const key = peek$(ctx, slotSignal.key(i));
+        if (key === undefined || pendingRemoval?.has(i)) return;
+        const itemIndex = indexByKey.get(key);
+        // A full cache clear may only rebuild a smaller buffered range.
+        if (itemIndex === undefined) {
+            remove(i);
+            return;
+        }
         didChangeIndex ||= peek$(ctx, slotSignal.index(i)) !== itemIndex;
         didChangePositions =
             syncMountedContainer(ctx, i, itemIndex, {
@@ -242,6 +230,24 @@ export function reconcileContainers(ctx: StateContext, range: ContainerRange) {
         if (changedContainerIds) for (const id of changedContainerIds) syncSlot(id);
     } else {
         for (let i = 0; i < numContainers; i++) syncSlot(i);
+    }
+
+    // Allocation consumed any slots it reused. Empty header slots stay available to later headers.
+    if (pendingRemoval) {
+        for (const i of pendingRemoval) {
+            const itemKey = peek$(ctx, slotSignal.key(i));
+            if (itemKey !== undefined) {
+                containerItemKeys.delete(itemKey);
+                markChanged(i);
+            }
+            getContainerSlot(state, i).item = undefined;
+            set$(ctx, slotSignal.key(i), undefined, deferred);
+            set$(ctx, slotSignal.index(i), undefined, deferred);
+            set$(ctx, slotSignal.data(i), undefined, deferred);
+            set$(ctx, slotSignal.position(i), POSITION_OUT_OF_VIEW, deferred);
+            set$(ctx, slotSignal.column(i), -1, deferred);
+            set$(ctx, slotSignal.span(i), 1, deferred);
+        }
     }
 
     for (const [listener, value] of deferred) {

@@ -181,6 +181,46 @@ describe("useContainerMeasurement web", () => {
         calculateSpy.mockRestore();
     });
 
+    it("skips a shrink superseded while confirming another row in the frame", () => {
+        const frames: FrameRequestCallback[] = [];
+        globalThis.requestAnimationFrame = (callback) => frames.push(callback);
+        const calculateSpy = spyOn(calculateItemsInViewModule, "calculateItemsInView").mockImplementation(() => {});
+        const ctx = createContext();
+        ctx.state.sizesKnown.set("item_0", 200);
+        ctx.state.sizesKnown.set("item_1", 200);
+        const later = createMeasurementState("item_1", 200);
+        const staleRead = mock(() => ({ height: 110, width: 400 }));
+        const measureLater = (height: number) =>
+            processContainerLayout({
+                containerId: 1,
+                ctx,
+                rectangle: { height, width: 400, x: 0, y: 0 },
+                ref: { current: { getBoundingClientRect: staleRead } as any },
+                state: later,
+            });
+        processContainerLayout({
+            containerId: 0,
+            ctx,
+            rectangle: { height: 150, width: 400, x: 0, y: 0 },
+            ref: {
+                current: {
+                    getBoundingClientRect: () => {
+                        measureLater(235);
+                        return { height: 150, width: 400 };
+                    },
+                } as any,
+            },
+            state: createMeasurementState("item_0", 200),
+        });
+        measureLater(110);
+        expect(frames).toHaveLength(1);
+        frames[0](0);
+        expect(staleRead).not.toHaveBeenCalled();
+        expect(ctx.state.sizesKnown.get("item_1")).toBe(235);
+        expect(calculateSpy).toHaveBeenCalledTimes(1);
+        calculateSpy.mockRestore();
+    });
+
     it("replaces an earlier pending shrink for the same container", () => {
         const frameCallbacks: FrameRequestCallback[] = [];
         globalThis.requestAnimationFrame = mock((callback: FrameRequestCallback) => {

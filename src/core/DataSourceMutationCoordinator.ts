@@ -246,7 +246,7 @@ export function applyDataSourceMutationBatches(
             set$(ctx, slotSignal.data(containerId), item);
             refreshContainerData(ctx, containerId);
             if (invalidatedKeys.has(key)) {
-                ctx.containerLayoutTriggers.get(containerId)?.();
+                ctx.viewRefs.get(containerId)?.triggerLayout();
             }
         }
     }
