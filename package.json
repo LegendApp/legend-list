@@ -11,6 +11,12 @@
             "require": "./animated.js",
             "default": "./animated.js"
         },
+        "./data-source": {
+            "types": "./data-source.d.ts",
+            "import": "./data-source.mjs",
+            "require": "./data-source.js",
+            "default": "./data-source.js"
+        },
         "./keyboard": {
             "types": "./keyboard.d.ts",
             "import": "./keyboard.mjs",

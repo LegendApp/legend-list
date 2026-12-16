@@ -1,6 +1,6 @@
 # Experimental viewport
 
-The reference is `005fa3f192b7684fc5e377013b9134bccd7ddabc`, the synchronous implementation rebased onto sparse layout. The package entry points still use that implementation. The experiment lives under [src/experimental](../src/experimental) and reuses the source subscription validator and index transforms from the existing runtime. The geometry and rendering loop are independent.
+The reference is `005fa3f192b7684fc5e377013b9134bccd7ddabc`, the synchronous implementation rebased onto sparse layout. The production list entry points still use that implementation. The experiment lives under [src/experimental](../src/experimental) and shares index transforms with the existing runtime. The optional [data source](data-source.md) works with both. The geometry and rendering loop are independent.
 
 ## One update, one set of rows
 
@@ -10,9 +10,9 @@ The [web adapter](../src/experimental/LegendList.tsx) measures cells with Resize
 
 [Geometry](../src/experimental/Geometry.ts) represents each row as an estimate plus a correction. A sparse Fenwick tree aggregates corrections so a seek or measurement takes logarithmic work in the row count for a single column. A grid uses the tallest cell in each row. Uniform grids derive row numbers arithmetically. Custom spans require packing the dataset. Offsets do not require reading the preceding items. Explicit array index navigation with a fixed-size callback resolves the prefix to calculate an exact offset. Indexed sources resolve the destination and window only.
 
-For source edits the viewport applies each operation to the measured indices and anchor, checks retained keys, and rebuilds the sparse corrections. Invalid notifications trigger a reset. Work depends on the number of measurements and operations. Array replacements can scan the array to relocate measured keys.
+For source edits the viewport applies each operation to the measured indices and anchor, checks retained keys, and rebuilds the sparse corrections. Replacing the collection or missing a revision triggers a reset. Work depends on the number of measurements and operations. Array replacements can scan the array to relocate measured keys.
 
-Both hosts render vertical arrays, indexed sources with unloaded items and grids with optional spans. The [shared hook](../src/experimental/useViewport.ts) writes scroll offsets after React commits the corresponding extent. It supports a positive estimate, optional recycling, initial index, offset or end placement, aligned instant jumps, boolean anchoring and end following. Instant requests resolve at the host commit, before any later measurement corrections.
+Both hosts render vertical arrays, LegendList collections with optional placeholder items and grids with optional spans. The [shared hook](../src/experimental/useViewport.ts) writes scroll offsets after React commits the corresponding extent. It supports a positive estimate, optional recycling, initial index, offset or end placement, aligned instant jumps, boolean anchoring and end following. Instant requests resolve at the host commit, before any later measurement corrections.
 
 ## Reproduce
 
@@ -23,7 +23,7 @@ bun test __tests__/experimental
 node example-web/tests/experimental-list.mjs
 ```
 
-The [browser comparison](../example-web/tests/experimental-list.mjs) extracts the pinned source from Git, runs the same 10,000-row scenario on both versions and checks visible row identity, pixel alignment, offset, content length, recycling and a mounted-row bound. It also compares the minified and gzipped LegendList export for both platforms, with external packages excluded. With the same esbuild settings the web export measured 4,872 bytes gzipped versus 68,923 for the reference. The native JavaScript export measured 5,192 versus 65,422 bytes. The native controller is separate. The experimental export has a smaller API, so these numbers cannot predict the size at full parity. The comparison includes the existing FixedSizeItems and ExtraData fixtures with minimal CSS, along with loading an initially missing item after a source splice. The engine tests compare 1,500 measurement changes with the reference prefix and grid stores, model fractional measurements and edits, and bound source reads for a million-row jump and mutation sequence.
+The [browser comparison](../example-web/tests/experimental-list.mjs) extracts the pinned source from Git, runs the same 10,000-row scenario on both versions and checks visible row identity, pixel alignment, offset, content length, recycling and a mounted-row bound. It also compares the minified and gzipped LegendList export for both platforms, with external packages excluded. With the same esbuild settings the web export measured 4,191 bytes gzipped versus 68,923 for the reference. The native JavaScript export measured 4,517 versus 65,422 bytes. Including the optional hook yielded 4,847 bytes on web and 5,177 on native. The test checks that the collection module is absent from both list-only bundles. The native controller is separate. The experimental export has a smaller API, so these numbers cannot predict the size at full parity. The comparison includes the existing FixedSizeItems and ExtraData fixtures with minimal CSS, along with updating an initially missing item, moving the anchor and applying a batch of edits through the collection. The engine tests compare 1,500 measurement changes with the reference prefix and grid stores, model fractional measurements and edits, and bound source reads for a million-row jump and mutation sequence.
 
 ## Native checks
 

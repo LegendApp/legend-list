@@ -1,20 +1,50 @@
 # Mutation-aware data sources
 
-Use `dataSource` when the owning model already has indexed access and knows its edits precisely. This is especially useful for editors, databases, paged timelines, piece tables, ropes, and other collections where building a new full array would dominate update time.
-
-Existing `data` arrays remain supported. Choose one mode per list:
+For an immutable array, keep passing `data={items}`. For frequent edits, use the optional collection export. It owns the data and tells each attached list exactly which items changed.
 
 ```tsx
-<LegendList data={items} renderItem={renderItem} />
+import { useDataSource } from "@legendapp/list/data-source";
+import { LegendList } from "@legendapp/list/react-native";
 
-// or
+function Messages({ initial }: { initial: Message[] }) {
+    const messages = useDataSource(initial, { keyExtractor: message => message.id });
 
-<LegendList dataSource={source} renderItem={renderItem} />
+    return (
+        <LegendList
+            dataSource={messages}
+            estimatedItemSize={56}
+            renderItem={({ item }) => item && <MessageRow message={item} />}
+        />
+    );
+}
 ```
 
-`data` and `dataSource` are mutually exclusive in the public TypeScript interface.
+Use `createDataSource(initial, options)` outside React or to share the same collection between lists. Both factories shallow-copy the initial array. The hook keeps its original instance and key extractor across renders. Use stable, unique keys and call `replace` to load a new snapshot.
 
-## Interface
+```ts
+messages.append(message);
+messages.prepend(olderMessages);
+messages.update(index, editedMessage);
+messages.move(from, to);
+messages.splice(index, deleteCount, ...inserted);
+messages.remove(index);
+messages.replace(snapshot);
+```
+
+An update invalidates the item's measurement by default. Pass `"preserve"` as the third argument when the layout stays the same. Changing the key replaces the row. For a range move, pass a third argument for the count and calculate the destination after removal.
+
+```ts
+messages.batch(() => {
+    messages.prepend(olderMessages);
+    messages.append(newMessage);
+});
+```
+
+A synchronous batch publishes once, including completed edits if its callback throws. Each edit uses the indexes left by earlier edits. The collection uses an array, so prepending and moving items can still shift many elements. Key lookup by `getIndex` is linear. Lists receive precise edits without needing to rediscover them by scanning both snapshots.
+
+## Existing runtime protocol
+
+The collection handles the protocol below. The production entry points also accept existing indexed sources. The experimental viewport expects a LegendList collection.
 
 ```ts
 interface LegendListDataSource<ItemT> {

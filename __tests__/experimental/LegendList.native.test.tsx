@@ -1,8 +1,9 @@
 import * as React from "react";
 import { ScrollView, View } from "react-native";
 
+import { createDataSource, type DataSource, useDataSource } from "@/data-source";
 import { LegendList } from "@/experimental/LegendList.native";
-import { useViewport } from "@/experimental/useViewport";
+import { type Handle, useViewport } from "@/experimental/useViewport";
 import type { SynchronousScrollControllerProps } from "@/types.base";
 import { expect, test } from "bun:test";
 import { act } from "../helpers/testingLibrary";
@@ -117,6 +118,53 @@ test("does not issue a programmatic scroll during a coast for floating point mea
         measure(51);
         expect(writes).toHaveLength(1);
         expect(writes[0]).toBeCloseTo(observed + 1, 8);
+    } finally {
+        act(() => tree?.unmount());
+    }
+});
+
+test("the hook keeps one collection through rerenders and detaches replaced sources", () => {
+    let source!: DataSource<number>;
+    const alternate = createDataSource([10, 11], { keyExtractor: String });
+    const refs = [React.createRef<Handle>(), React.createRef<Handle>()];
+    function App({ swap }: { swap: boolean }) {
+        source = useDataSource(swap ? [100] : [0, 1, 2], { keyExtractor: String });
+        return (
+            <>
+                {refs.map((ref, i) => (
+                    <LegendList
+                        dataSource={swap && i ? alternate : source}
+                        estimatedItemSize={50}
+                        getFixedItemSize={() => 50}
+                        key={i}
+                        ref={ref}
+                        renderItem={() => null}
+                    />
+                ))}
+            </>
+        );
+    }
+    let tree!: ReactTestRenderer;
+    const lengths = () => refs.map((ref) => ref.current!.getState().contentLength);
+    try {
+        act(() => {
+            tree = TestRenderer.create(<App swap={false} />);
+        });
+        act(() => {
+            for (const view of tree.root.findAllByType(ScrollView)) {
+                view.props.onLayout({ nativeEvent: { layout: { height: 200 } } });
+            }
+        });
+        const first = source;
+        act(() => source.append(3));
+        expect(lengths()).toEqual([200, 200]);
+        act(() => tree.update(<App swap />));
+        expect(source).toBe(first);
+        expect(lengths()).toEqual([200, 100]);
+        act(() => source.prepend([-1]));
+        expect(lengths()).toEqual([250, 100]);
+        act(() => alternate.remove(0));
+        expect(lengths()).toEqual([250, 50]);
     } finally {
         act(() => tree?.unmount());
     }

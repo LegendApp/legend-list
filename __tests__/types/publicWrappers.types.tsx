@@ -1,3 +1,4 @@
+import { createDataSource } from "@legendapp/list/data-source";
 import type { LegendListDataSource } from "@legendapp/list/react-native";
 
 interface Item {
@@ -399,3 +400,15 @@ const KeyboardLegacyArray = (
     />
 );
 void KeyboardLegacyArray;
+
+const messages = createDataSource([{ id: "one" }], { keyExtractor: (item) => item.id });
+messages.append({ id: "two" });
+// @ts-expect-error Mutations preserve the inferred item type.
+messages.update(0, { id: 1 });
+const collections = [
+    <Web dataSource={messages} key="web" renderItem={({ item }) => item?.id} />,
+    <Native dataSource={messages} key="native" renderItem={({ item }) => item?.id} />,
+    <Reanimated dataSource={messages} key="reanimated" renderItem={({ item }) => item?.id} />,
+    <Keyboard dataSource={messages} key="keyboard" renderItem={({ item }) => item?.id} />,
+];
+void collections;

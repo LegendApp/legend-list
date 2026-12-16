@@ -1,8 +1,6 @@
 import * as React from "react";
 
-import { observeDataSource } from "@/core/DataSourceObserver";
-import { DataSourceAdapter } from "@/core/IndexedData";
-import type { LegendListDataSource } from "@/types.base";
+import type { DataSource } from "@/data-source";
 import { type IndexTarget, type ListInputs, type Row, type Target, Viewport } from "./Viewport";
 
 export type ListProps<T> = Omit<ListInputs<T>, "synchronous"> & { recycleItems?: boolean; extraData?: unknown } & (
@@ -13,12 +11,12 @@ export type ListProps<T> = Omit<ListInputs<T>, "synchronous"> & { recycleItems?:
           }
         | {
               data?: never;
-              dataSource: LegendListDataSource<T>;
+              dataSource: DataSource<T>;
               renderItem: (info: {
                   index: number;
                   item: T | undefined;
                   extraData: unknown;
-                  dataSource: LegendListDataSource<T>;
+                  dataSource: DataSource<T>;
               }) => React.ReactNode;
           }
     );
@@ -85,12 +83,7 @@ export function useViewport<T>(
 
     React.useLayoutEffect(() => {
         if (!dataSource || !height) return;
-        return observeDataSource(
-            new DataSourceAdapter(dataSource),
-            (batch, reason) => publish(viewport.mutate(dataSource, reason ? [{ type: "reset" }] : batch.operations)),
-            dataSource.getLength(),
-            dataSource.getRevision(),
-        );
+        return dataSource.subscribe(({ operations }) => publish(viewport.mutate(dataSource, operations)));
     }, [dataSource, viewport, height > 0]);
 
     React.useLayoutEffect(() => {

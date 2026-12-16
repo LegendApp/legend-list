@@ -1,10 +1,11 @@
 import { transformIndex } from "@/core/LayoutStore";
-import type { DataSourceOperation, LegendListDataSource } from "@/types.base";
+import type { DataSource } from "@/data-source";
+import type { DataSourceOperation } from "@/types.base";
 import { Geometry } from "./Geometry";
 
 export interface ListInputs<T> {
     data?: readonly T[];
-    dataSource?: LegendListDataSource<T>;
+    dataSource?: DataSource<T>;
     dataVersion?: string | number;
     drawDistance?: number;
     synchronous?: boolean;
@@ -69,7 +70,7 @@ export class Viewport<T> {
 
     positionAtIndex = (index: number) => this.geometry.offset(index);
 
-    mutate(source: LegendListDataSource<T>, operations: DataSourceOperation[]) {
+    mutate(source: DataSource<T>, operations: DataSourceOperation[]) {
         if (this.inputs?.dataSource !== source) return this.frame;
         return this.update({ height: this.height, inputs: this.inputs, operations });
     }
@@ -126,7 +127,7 @@ export class Viewport<T> {
                     const operations = change.operations;
                     const reset = operations?.some((op) => op.type === "reset") || missed;
                     const locate = (key: string, index: number, measurement: boolean) => {
-                        if (reset || source !== before?.dataSource) index = source.getIndex?.(key) ?? -1;
+                        if (reset || source !== before?.dataSource) index = source.getIndex(key) ?? -1;
                         else if (operations) {
                             for (const op of operations) {
                                 index = transformIndex(index, op, measurement);

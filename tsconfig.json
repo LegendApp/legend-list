@@ -39,6 +39,9 @@
             "@/utils/*": [
                 "./src/utils/*"
             ],
+            "@legendapp/list/data-source": [
+                "./src/data-source"
+            ],
             "@legendapp/list/react-native": [
                 "./src/react-native"
             ],

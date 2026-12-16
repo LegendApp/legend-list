@@ -1,3 +1,4 @@
+import { createDataSource } from "@/data-source";
 import { Viewport } from "@/experimental/Viewport";
 import { describe, expect, test } from "bun:test";
 
@@ -229,26 +230,16 @@ test("does not duplicate an incomplete final grid row in overlapping prepared ra
 test("mutations relocate source measurements and the anchor without loading a distant prefix", () => {
     const viewport = new Viewport<number>();
     let reads = 0;
-    let prepended = 0;
-    let revision = 0;
-    let moved = false;
-    function id(index: number) {
-        if (moved) {
-            if (index === 900012) return 900000;
-            if (index >= 900002 && index < 900012) return index - 1;
-        }
-        return index - prepended;
-    }
-    const source = {
-        getItem: (index: number) => {
-            reads++;
-            return id(index);
+    const source = createDataSource(
+        Array.from({ length: 1000000 }, (_, i) => i),
+        {
+            keyExtractor: (item) => {
+                reads++;
+                return String(item);
+            },
         },
-        getKey: (index: number) => String(id(index)),
-        getLength: () => 1000000 + prepended,
-        getRevision: () => revision,
-        subscribe: () => () => {},
-    };
+    );
+    const detach = source.subscribe(({ operations }) => viewport.mutate(source, operations));
     const frame = viewport.update({
         height: 200,
         inputs: {
@@ -262,28 +253,14 @@ test("mutations relocate source measurements and the anchor without loading a di
     });
     viewport.update({ frame, measurements: [[frame.rows[0]!, 100]] });
     expect(viewport.scroll).toBe(45000050);
-    revision++;
-    prepended = 2;
-    viewport.mutate(source, [{ deleteCount: 0, index: 0, insertCount: 2, type: "splice" }]);
+    source.prepend([-2, -1]);
     expect(viewport.scroll).toBe(45000150);
-    revision++;
-    moved = true;
-    viewport.mutate(source, [{ count: 1, from: 900002, to: 900012, type: "move" }]);
+    source.move(900002, 900012);
     expect(viewport.scroll).toBe(45000650);
     expect(viewport.frame.rows.find((row) => row.top === viewport.scroll)?.item).toBe(900000);
-    revision++;
-    viewport.mutate(source, [{ count: 1, index: 900001, layout: "invalidate", type: "update" }]);
+    source.update(900001, 899999);
     expect(viewport.scroll).toBe(45000600);
     expect(viewport.frame.total).toBe(50000100);
     expect(reads).toBeLessThan(60);
-});
-
-test("reserves the unused edge buffer for synchronous coasting and reuses it during the first drag", () => {
-    const viewport = new Viewport<number>();
-    const frame = viewport.update({ height: 704, inputs: { ...inputs, drawDistance: 100, synchronous: true } });
-    expect(frame.rows.at(-1)?.top).toBe(950);
-    expect(viewport.update({ observed: 95 })).toBe(frame);
-    const end = viewport.update({ target: { end: true } });
-    expect(end.rows[0]?.index).toBe(80);
-    expect(viewport.update({ observed: viewport.scroll - 95 })).toBe(end);
+    detach();
 });

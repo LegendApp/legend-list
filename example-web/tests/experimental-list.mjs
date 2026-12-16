@@ -34,6 +34,7 @@ async function run(browser, entry) {
             import * as React from "react";
             import { createRoot } from "react-dom/client";
             import { LegendList } from ${JSON.stringify(entry)};
+            import { useDataSource } from "./src/data-source";
             import Fixed from "./example-web/src/fixtures/FixedSizeItemsExample";
             import Extra from "./example-web/src/fixtures/ExtraDataExample";
             const root = createRoot(document.querySelector("main"));
@@ -47,41 +48,27 @@ async function run(browser, entry) {
                     estimatedItemSize={50} drawDistance={250} recycleItems={true}
                     style={{height:400,width:360}} renderItem={renderItem} />);
             }
+            let reads = 0;
+            const initial = data.slice();
+            initial[9000] = undefined;
+            function Source() {
+                const source = useDataSource(initial, {
+                    keyExtractor(item) {
+                        if (++reads > 2000) throw new Error("scanned source");
+                        return String(item ?? 9000);
+                    },
+                });
+                window.source = source;
+                return <LegendList ref={ref} dataSource={source}
+                    maintainVisibleContentPosition estimatedItemSize={50} drawDistance={100}
+                    style={{height:400,width:360}} recycleItems
+                    renderItem={({item,index})=><div data-source={item??"unloaded"} style={{height:50}}>{index}</div>} />;
+            }
             window.list = {
                 ref,
                 showcase(fixed) { root.render(fixed ? <Fixed /> : <Extra />); },
-                source() {
-                    let revision = 0;
-                    let count = 10000;
-                    let reads = 0;
-                    let loaded = false;
-                    const listeners = new Set();
-                    const source = {
-                        getKey: i => String(i - (count - 10000)),
-                        getItem(i) {
-                            if(++reads > 2000) throw new Error("scanned source");
-                            const id = Number(source.getKey(i));
-                            return id === 9000 && !loaded ? undefined : id;
-                        },
-                        getLength: () => count,
-                        getRevision: () => revision,
-                        subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
-                    };
-                    window.change = () => {
-                        const previousLength = count;
-                        if (!revision) count+=3;
-                        else loaded = true;
-                        revision++;
-                        const op = loaded ? {type:"update",layout:"preserve",index:9003,count:1}
-                            : {type:"splice",index:0,deleteCount:0,insertCount:3};
-                        for (const listener of listeners) listener({previousLength,length:count,operations:[op],previousRevision:revision-1,revision});
-                    };
-                    window.subscriptions = () => listeners.size;
-                    root.render(<LegendList key="source" ref={ref} dataSource={source}
-                        maintainVisibleContentPosition estimatedItemSize={50} drawDistance={100}
-                        style={{height:400,width:360}} recycleItems
-                        renderItem={({item,index})=><div data-source={item??"unloaded"} style={{height:50}}>{index}</div>} />);
-                },
+                source() { root.render(<Source />); },
+                reads() { return reads; },
                 fixed() {
                     const size = (item) => item === 31 ? 600 : item % 2 ? 60 : 40;
                     root.render(<LegendList key="fixed" ref={ref} data={Array.from({length:1000}, (_, i) => i)}
@@ -241,12 +228,18 @@ async function run(browser, entry) {
     await page.evaluate(() => window.list.source());
     await page.waitForSelector('[data-source="0"]');
     await page.evaluate(() => window.list.ref.current.scrollToIndex({ index: 9000, animated: false }));
-    for (const [id, index] of [
-        ["unloaded", 9000],
-        ["unloaded", 9003],
-        ["9000", 9003],
+    for (const [id, index, edit] of [
+        ["unloaded", 9000, null],
+        ["unloaded", 9003, () => window.source.prepend([-3, -2, -1])],
+        ["9000", 9003, () => window.source.update(9003, 9000, "preserve")],
+        ["9000", 9013, () => window.source.move(9003, 9013)],
+        ["9000", 9011, () => window.source.batch(() => {
+            window.source.remove(0, 3);
+            window.source.splice(1, 0, -4);
+            window.source.append(10000);
+        })],
     ]) {
-        if (index !== 9000) await page.evaluate(() => window.change());
+        if (edit) await page.evaluate(edit);
         await page.waitForFunction(
             ([id, index]) => {
                 const row = document.querySelector('[data-source="' + id + '"]');
@@ -258,7 +251,11 @@ async function run(browser, entry) {
     }
     await page.evaluate(() => window.list.showcase(true));
     await page.getByText("Row 1", { exact: true }).waitFor();
-    assert.equal(await page.evaluate(() => window.subscriptions()), 0);
+    assert.equal(await page.evaluate(() => {
+        const before = window.list.reads();
+        window.source.prepend([-5]);
+        return window.list.reads() - before;
+    }), 0);
     await page.mouse.wheel(0, 740);
     const eleventh = page.getByText("Row 11", { exact: true });
     await eleventh.waitFor();
@@ -290,14 +287,23 @@ try {
         for (const [label, entry] of [
             ["reference", join(dir, "src", source)],
             ["experimental", experiment],
+            ["with-source", experiment],
         ]) {
-            const { outputFiles } = await esbuild.build({
+            const { outputFiles, metafile } = await esbuild.build({
+                metafile: true,
                 ...production,
                 format: "esm",
                 packages: "external",
                 resolveExtensions: native ? [".native.tsx", ".native.ts", ".tsx", ".ts", ".js", ".json"] : undefined,
-                stdin: { contents: `export { LegendList } from ${JSON.stringify(entry)}`, resolveDir: process.cwd() },
+                stdin: {
+                    contents: `export { LegendList } from ${JSON.stringify(entry)};` +
+                        (label === "with-source" ? 'export { useDataSource } from "./src/data-source";' : ""),
+                    resolveDir: process.cwd(),
+                },
             });
+            if (label !== "reference") {
+                assert.equal("src/data-source.ts" in metafile.inputs, label === "with-source");
+            }
             const bytes = outputFiles[0].contents;
             console.log(
                 platform,
