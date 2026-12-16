@@ -90,6 +90,8 @@ export class Viewport<T> {
     inputs!: ListInputs<T>;
     private revision?: number;
     private initialTarget?: Target;
+    animate?: Target;
+    landing?: { target: Target; expires: number; initial?: boolean };
     geometry = new Geometry<T>();
     private measured = new Map<string, number>();
     height = 0;
@@ -188,20 +190,34 @@ export class Viewport<T> {
         const oldEnd = Math.max(0, this.frame.total - this.height);
         const mode = this.inputs?.maintainScrollAtEnd;
         const on = typeof mode === "object" && mode.on;
-        const cause =
-            "inputs" in change
-                ? change.height !== this.height
-                    ? "layout"
-                    : change.inputs.footer !== this.inputs?.footer
-                      ? "footerLayout"
-                      : (change.inputs.dataSource?.getLength() ?? change.inputs.data?.length ?? 0) > previous.length
-                        ? "dataAppend"
-                        : "dataChange"
-                : "itemLayout";
-        const following =
-            mode &&
-            (!on || (on[cause] ?? (cause === "dataAppend" ? on.dataChange : undefined))) &&
-            oldEnd - this.scroll <= this.height * (this.inputs.maintainScrollAtEndThreshold ?? 0.1);
+        let following =
+            !!mode && oldEnd - this.scroll <= this.height * (this.inputs.maintainScrollAtEndThreshold ?? 0.1);
+        if (following && on) {
+            if ("inputs" in change) {
+                const next = change.inputs;
+                if (change.height !== this.height) following = !!on.layout;
+                else if (next.footer !== this.inputs.footer) following = !!on.footerLayout;
+                else {
+                    following = !!on.dataChange;
+                    if (
+                        on.dataAppend !== undefined &&
+                        (next.dataSource?.getLength() ?? next.data?.length ?? 0) > previous.length
+                    ) {
+                        const append = change.edit
+                            ? change.edit.operations.every(
+                                  (op) => op.type === "update" || (op.type === "splice" && op.index >= previous.length),
+                              )
+                            : next.data &&
+                              this.inputs.data?.every(
+                                  (item, index) =>
+                                      previous.key(index, item) ===
+                                      (next.keyExtractor?.(next.data![index], index) ?? String(index)),
+                              );
+                        if (append) following = on.dataAppend;
+                    }
+                }
+            } else following = !!on.itemLayout;
+        }
         const priorLeading = this.leading;
         let offset = this.scroll;
         let target = this.initialTarget;
@@ -211,7 +227,16 @@ export class Viewport<T> {
             const next = change.inputs;
             const before = this.inputs;
             const replaced = !!before && next.dataKey !== before.dataKey;
+            if (
+                this.landing?.initial &&
+                !next.initialScrollAtEnd &&
+                (next.data !== before?.data || next.dataVersion !== before?.dataVersion || change.edit)
+            )
+                this.landing = undefined;
             if (replaced) {
+                following = false;
+                this.animate = undefined;
+                this.landing = undefined;
                 this.held = undefined;
                 offset = 0;
             }
@@ -315,12 +340,14 @@ export class Viewport<T> {
                     keep.autoscrollToTopThreshold !== undefined &&
                     this.scroll <= keep.autoscrollToTopThreshold
                 )
-                    target = { offset: 0 };
+                    this.animate = { offset: 0 };
                 if (!target && (!previous.length || replaced) && store.length) {
                     const initial = next.initialScrollIndex;
                     if (next.initialScrollAtEnd) target = { end: true };
                     else if (initial !== undefined) target = typeof initial === "number" ? { index: initial } : initial;
                     else if (next.initialScrollOffset !== undefined) target = { offset: next.initialScrollOffset };
+                    if (target && !("offset" in target) && !next.maintainScrollAtEnd)
+                        this.landing = { expires: performance.now() + 2000, initial: true, target };
                 }
             }
         } else if ("measurements" in change) {
@@ -356,8 +383,10 @@ export class Viewport<T> {
             }
         } else if ("target" in change) {
             this.pending = undefined;
+            if (this.landing?.initial) this.landing = undefined;
             target = change.target;
         } else if ("observed" in change) {
+            if (this.landing?.initial && Math.abs(change.observed - offset) > 1) this.landing = undefined;
             offset = change.observed;
             const pin = this.pending;
             if (!pin && !this.inputs.stickyHeaderIndices?.length && !this.inputs.alwaysRender) {
@@ -395,8 +424,17 @@ export class Viewport<T> {
         const total = this.extent;
         if ("inputs" in change && priorLeading && previous.length && this.scroll >= priorLeading && !target)
             offset += this.leading - priorLeading;
+        if (this.landing && ("measurements" in change || "inputs" in change)) {
+            if (performance.now() < this.landing.expires) target ??= this.landing.target;
+            else this.landing = undefined;
+        }
         if (target) offset = this.destination(target);
-        const follow = !target && following && !this.pending && ("inputs" in change || "measurements" in change);
+        let follow =
+            !target && !this.animate && following && !this.pending && ("inputs" in change || "measurements" in change);
+        if (follow && typeof mode === "object" && mode.animated && total - this.height > offset) {
+            this.animate = { end: true };
+            follow = false;
+        }
         // A fixed-size callback can move the end while discovering rows in this window.
         for (;;) {
             const extent = store.revision ? this.extent : total;

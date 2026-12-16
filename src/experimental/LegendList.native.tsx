@@ -1,5 +1,6 @@
 import * as React from "react";
 import {
+    Dimensions,
     I18nManager,
     PixelRatio,
     RefreshControl,
@@ -15,7 +16,7 @@ import { Position, type PositionComponent } from "./Position.native";
 
 export { internal } from "./Position.native";
 
-import { component, type Handle, type ListProps, useViewport } from "./useViewport";
+import { component, type Handle, hostProps, type ListProps, useViewport } from "./useViewport";
 import type { Row } from "./Viewport";
 
 type Props<T> = ListProps<T> &
@@ -54,7 +55,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         insetStart,
         insetEnd,
         footerSize,
-    } = useViewport(props, ref, write, !!Controller, host, before, after);
+    } = useViewport(props, ref, write, !!Controller, host, before, after, () => Dimensions.get("window")[axis]);
     const generation = frame.generation;
 
     const preparation = React.useMemo(() => {
@@ -123,8 +124,8 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
             ? { flexDirection: "row", height: "100%", position: "absolute", start: offset, top: 0 }
             : { position: "absolute", top: offset, width: "100%" };
     const scrollProps: ScrollViewProps & React.RefAttributes<ScrollView> = {
+        ...hostProps(props),
         ...(props.animatedPropsInternal ? { animatedProps: props.animatedPropsInternal } : {}),
-        bounces: props.bounces,
         children: (
             <>
                 <View
@@ -236,15 +237,10 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                 : { paddingBottom: 0, paddingTop: 0, paddingVertical: 0 },
         ],
         contentInsetAdjustmentBehavior: "never",
-        decelerationRate: props.decelerationRate,
         horizontal: h,
-        keyboardDismissMode: props.keyboardDismissMode,
-        keyboardShouldPersistTaps: props.keyboardShouldPersistTaps,
         nativeID: Controller
             ? (props.synchronous?.getScrollViewNativeID?.(props.nativeID) ?? props.nativeID)
             : props.nativeID,
-        nestedScrollEnabled: props.nestedScrollEnabled,
-        onContentSizeChange: props.onContentSizeChange,
         onLayout: (event) => {
             resize(event.nativeEvent.layout[axis]);
             setCross(event.nativeEvent.layout[h ? "height" : "width"]);
@@ -261,21 +257,21 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         onScroll: (event) => {
             const value = event.nativeEvent.contentOffset[h ? "x" : "y"];
             if (Math.abs(value - viewport.scroll) > 1 / PixelRatio.get() + 0.01) observe(value);
-            if (controls.interacted) props.onUserScroll?.();
             props.onScroll?.(event);
         },
         onScrollBeginDrag: (event) => {
-            controls.cancel();
             controls.active = true;
-            controls.interacted = true;
-            viewport.held = undefined;
+            controls.gesture();
             props.onScrollBeginDrag?.(event);
         },
         onScrollEndDrag: (event) => {
             controls.active = false;
             props.onScrollEndDrag?.(event);
         },
-        pagingEnabled: props.pagingEnabled,
+        onScrollToTop: (event) => {
+            controls.gesture();
+            props.onScrollToTop?.(event);
+        },
         ref: host,
         refreshControl:
             props.refreshControl ??
@@ -287,16 +283,10 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                 />
             ) : undefined),
         removeClippedSubviews: false,
-        scrollEnabled: props.scrollEnabled,
         scrollEventThrottle: props.scrollEventThrottle ?? 16,
-        showsHorizontalScrollIndicator: props.showsHorizontalScrollIndicator,
-        showsVerticalScrollIndicator: props.showsVerticalScrollIndicator,
-        snapToInterval: props.snapToInterval,
         snapToOffsets:
             props.snapToIndices?.map((index) => viewport.leading + viewport.positionAtIndex(index)) ??
             props.snapToOffsets,
-        style: props.style,
-        testID: props.testID,
     };
     return props.renderScrollComponent ? props.renderScrollComponent(scrollProps) : <ScrollView {...scrollProps} />;
 }

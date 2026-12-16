@@ -27,6 +27,7 @@ export class Controls<T> {
     }
     private pending?: () => void;
     private animation?: number;
+    private quiet?: ReturnType<typeof setTimeout>;
     watchers = new Set<() => void>();
     private lastTime = 0;
     private lastOffset = 0;
@@ -55,15 +56,30 @@ export class Controls<T> {
         if (this.lastTime && now > this.lastTime) this.velocity = (offset - this.lastOffset) / (now - this.lastTime);
         this.lastTime = now;
         this.lastOffset = offset;
-        if (this.animation === undefined) this.cancel();
+        if (this.pending && this.view.landing) {
+            clearTimeout(this.quiet);
+            this.quiet = setTimeout(this.cancel, Math.max(0, Math.min(160, this.view.landing.expires - now)));
+        } else if (this.pending && this.animation === undefined) this.cancel();
+        const auto = this.view.animate;
+        this.view.animate = undefined;
+        if (auto && !this.pending) void this.move(auto);
         this.events.commit();
         for (const watch of this.watchers) watch();
     }
     cancel = () => {
         if (this.animation !== undefined) cancelAnimationFrame(this.animation);
         this.animation = undefined;
+        clearTimeout(this.quiet);
+        this.view.landing = undefined;
+        this.view.animate = undefined;
         this.pending?.();
         this.pending = undefined;
+    };
+    gesture = () => {
+        this.cancel();
+        this.interacted = true;
+        this.view.held = undefined;
+        this.props.onUserScroll?.();
     };
     private move(target: Target, animated = true) {
         this.cancel();
@@ -82,6 +98,10 @@ export class Controls<T> {
                 } else finish();
             };
             const finish = () => {
+                // A mounted destination can still move when the rows above it finish laying out.
+                if (this.animation !== undefined && !("offset" in target) && !view.inputs.getFixedItemSize) {
+                    view.landing = { expires: performance.now() + 1000, target };
+                }
                 this.animation = undefined;
                 this.publish(view.update({ target }));
             };

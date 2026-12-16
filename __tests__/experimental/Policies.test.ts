@@ -126,3 +126,58 @@ test("limits end following to selected causes", () => {
     v.update({ height: 150, inputs: v.inputs });
     expect(v.scroll).toBe(4850);
 });
+
+test("keeps delayed end placement through changing geometry until the user leaves it", () => {
+    const v = new Viewport<number>();
+    const initial = { ...inputs, initialScrollAtEnd: true, maintainVisibleContentPosition: false };
+    v.update({ height: 200, inputs: { ...initial, data: [] } });
+    v.update({ height: 200, inputs: initial });
+    expect(v.scroll).toBe(4800);
+    v.update({ height: 150, inputs: { ...initial, footer: 40 } });
+    expect(v.scroll).toBe(4890);
+    v.update({ observed: 400 });
+    v.update({ height: 180, inputs: initial });
+    expect(v.scroll).toBe(400);
+});
+
+test("a replaced configuration cannot resurrect previously visible rows", () => {
+    const seen: number[][] = [];
+    const c = mount({
+        ...inputs,
+        onViewableItemsChanged: ({ viewableItems }) => seen.push(viewableItems.map((t) => t.index)),
+        viewabilityConfig: { id: "a", itemVisiblePercentThreshold: 50 },
+    });
+    for (const id of ["b", "a"]) {
+        c.props = { ...c.props, viewabilityConfig: { id, itemVisiblePercentThreshold: 50 } };
+        c.commit();
+    }
+    expect(seen).toEqual([
+        [0, 1, 2, 3],
+        [0, 1, 2, 3],
+        [0, 1, 2, 3],
+    ]);
+});
+
+test("only follows genuine appends when dataAppend alone is enabled", () => {
+    const v = new Viewport<number>();
+    const initial = { ...inputs, initialScrollAtEnd: true, maintainScrollAtEnd: { on: { dataAppend: true } } };
+    v.update({ height: 200, inputs: initial });
+    v.update({ height: 200, inputs: { ...initial, data: [-1, ...data] } });
+    expect(v.scroll).toBe(4800);
+});
+
+test("queues animated end following and top restoration from the anchored position", () => {
+    const v = new Viewport<number>();
+    const initial = { ...inputs, initialScrollAtEnd: true, maintainScrollAtEnd: { animated: true } };
+    v.update({ height: 200, inputs: initial });
+    v.update({ height: 200, inputs: { ...initial, data: [...data, 100] } });
+    expect(v.scroll).toBe(4800);
+    expect(v.animate).toEqual({ end: true });
+    const top = new Viewport<number>();
+    const keep = { ...inputs, maintainVisibleContentPosition: { autoscrollToTopThreshold: 30, data: true } };
+    top.update({ height: 200, inputs: keep });
+    top.update({ observed: 20 });
+    top.update({ height: 200, inputs: { ...keep, data: [-2, -1, ...data] } });
+    expect(top.scroll).toBe(120);
+    expect(top.animate).toEqual({ offset: 0 });
+});

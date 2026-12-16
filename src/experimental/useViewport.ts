@@ -47,6 +47,32 @@ export const Cell = React.memo(function RenderItem<T>(props: CellProps<T>) {
     return React.createElement(Context.Provider, { value: props }, renderItem({ index, item, type }));
 }) as <T>(props: CellProps<T>) => React.ReactElement;
 
+// Keep collection data, layout policy and integration internals off both host views.
+const listKeys = new Set(
+    `
+    data dataSource dataKey dataVersion children renderItem extraData itemsAreEqual keyExtractor
+    alignItemsAtEnd alwaysRender columnWrapperStyle drawDistance synchronous estimatedItemSize
+    estimatedListSize getFixedItemSize getItemType ItemSeparatorComponent initialScrollAtEnd
+    initialScrollIndex initialScrollOffset ListEmptyComponent ListFooterComponent ListFooterComponentStyle
+    ListHeaderComponent ListHeaderComponentStyle estimatedHeaderSize maintainScrollAtEnd
+    maintainScrollAtEndThreshold maintainVisibleContentPosition anchoredEndSpace contentInsetEndAdjustment
+    numColumns rtl onEndReached onEndReachedThreshold onItemSizeChanged onLoad onReady onMetricsChange
+    onFirstVisibleItemChanged experimental_adaptiveRender experimental_hideItemsUntilMeasured
+    onRefresh onUserScroll onStartReached onStartReachedThreshold onStickyHeaderChange
+    onViewableItemsChanged overrideItemLayout progressViewOffset recycleItems showImmediately refScrollView
+    refreshing renderScrollComponent snapToIndices viewabilityConfig viewabilityConfigCallbackPairs
+    stickyHeaderIndices stickyHeaderConfig useWindowScroll positionComponentInternal animatedPropsInternal
+    contentInset contentContainerStyle contentContainerClassName scrollElement horizontal onLayout onScroll
+`
+        .trim()
+        .split(/\s+/),
+);
+export function hostProps<P extends object>(props: P) {
+    const result: Record<string, unknown> = {};
+    for (const key in props) if (!listKeys.has(key)) result[key] = props[key];
+    return result;
+}
+
 export function component(value: ListProps<unknown>["ListHeaderComponent"]) {
     return !value || React.isValidElement(value) ? value : React.createElement(value);
 }
@@ -59,10 +85,11 @@ export function useViewport<T>(
     host?: React.RefObject<unknown>,
     paddingStart = 0,
     paddingEnd = 0,
+    windowSize?: () => number,
 ) {
     const { dataSource, extraData, horizontal } = props;
-    const [height, resize] = React.useState(
-        props.showImmediately ? (props.estimatedListSize?.[horizontal ? "width" : "height"] ?? 0) : 0,
+    const [height, resize] = React.useState(() =>
+        props.showImmediately ? (props.estimatedListSize?.[horizontal ? "width" : "height"] ?? windowSize?.() ?? 0) : 0,
     );
     const [cross, setCross] = React.useState(0);
     const [header, setHeader] = React.useState<number>();
@@ -84,40 +111,47 @@ export function useViewport<T>(
         return ({ item, index, type }: Pick<Row<T>, "item" | "index" | "type">) =>
             render({ data: data!, extraData, index, item: item!, type });
     }, [props.renderItem, data, dataSource, extraData]);
-    const [viewport] = React.useState(() => new Viewport<T>());
-    const [frame, publish] = React.useState(viewport.frame);
-    const [controls] = React.useState(() => new Controls(viewport, publish));
-    const inset = controls.inset ?? props.contentInset;
-    const insetStart = paddingStart + (inset?.[horizontal ? "left" : "top"] ?? 0);
-    const insetEnd =
-        paddingEnd + (inset?.[horizontal ? "right" : "bottom"] ?? 0) + (props.contentInsetEndAdjustment ?? 0);
     const headerSize = props.ListHeaderComponent ? (header ?? props.estimatedHeaderSize ?? 0) : 0;
     const footerSize = props.ListFooterComponent ? footer : 0;
     const estimate = (props.estimatedItemSize ?? 100) + (props.ItemSeparatorComponent ? separator : 0);
+    function offsets(inset = props.contentInset) {
+        return {
+            insetEnd:
+                paddingEnd + (inset?.[horizontal ? "right" : "bottom"] ?? 0) + (props.contentInsetEndAdjustment ?? 0),
+            insetStart: paddingStart + (inset?.[horizontal ? "left" : "top"] ?? 0),
+        };
+    }
+    function layout(edges = offsets(), anchorOffset = 0) {
+        return {
+            height,
+            inputs: {
+                ...props,
+                anchorOffset,
+                cross,
+                data,
+                estimatedItemSize: estimate,
+                estimateFromRows: !props.estimatedItemSize && !props.getFixedItemSize,
+                footer: footerSize,
+                header: headerSize,
+                ...edges,
+                synchronous,
+            },
+        };
+    }
+    const [viewport] = React.useState(() => {
+        const view = new Viewport<T>();
+        if (height > 0) view.update(layout());
+        return view;
+    });
+    const [frame, publish] = React.useState(viewport.frame);
+    const [controls] = React.useState(() => new Controls(viewport, publish));
+    const { insetStart, insetEnd } = offsets(controls.inset ?? props.contentInset);
     React.useLayoutEffect(() => {
         controls.props = props;
         controls.host = host;
     });
     React.useLayoutEffect(() => {
-        if (height > 0)
-            publish(
-                viewport.update({
-                    height,
-                    inputs: {
-                        ...props,
-                        anchorOffset: controls.anchorOffset,
-                        cross,
-                        data,
-                        estimatedItemSize: estimate,
-                        estimateFromRows: !props.estimatedItemSize && !props.getFixedItemSize,
-                        footer: footerSize,
-                        header: headerSize,
-                        insetEnd,
-                        insetStart,
-                        synchronous,
-                    },
-                }),
-            );
+        if (height > 0) publish(viewport.update(layout({ insetEnd, insetStart }, controls.anchorOffset)));
     }, [
         height,
         cross,
@@ -150,6 +184,8 @@ export function useViewport<T>(
         props.itemsAreEqual,
         props.onItemSizeChanged,
         props.getItemType,
+        props.viewabilityConfig,
+        props.viewabilityConfigCallbackPairs,
         props.initialScrollAtEnd,
         props.initialScrollIndex,
         props.initialScrollOffset,

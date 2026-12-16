@@ -4,12 +4,13 @@ The candidate lives under [src/experimental](../src/experimental). Its baseline 
 
 ## Reproduce
 
-Install the root and example dependencies, then run these commands from the package root. The browser comparison needs Chrome and Playwright. Set `PLAYWRIGHT_MODULE` to a Playwright ESM entry if it lives outside the project.
+Install the root, example and example-web dependencies, then run these commands from the package root. The browser comparison needs Chrome and Playwright. Set `PLAYWRIGHT_MODULE` to a Playwright ESM entry if it lives outside the project.
 
 ```sh
 bun test __tests__/experimental
 node example-web/tests/experimental-bundle.mjs
 node example-web/tests/experimental-list.mjs
+node example-web/tests/experimental-fixtures.mjs
 ```
 
 The [comparison](../example-web/tests/experimental-list.mjs) extracts the baseline from Git. Both sides run every scenario. The [bundle check](../example-web/tests/experimental-bundle.mjs) inspects esbuild's input graph and emitted bytes. It requires the experimental platform adapter, React hook, controls, viewport and geometry. It rejects imports from the public runtime, including external package imports. The shared grid packer is allowed. Tests that request the optional collection can also use its module and index transform. Both sides use the same collection fixture because the baseline predates the separate export.
@@ -27,7 +28,15 @@ These are gzip bytes for the named list export. Measurements use minified ES2020
 | Both platform adapters, row hooks and initial browser parity | 10,157 | 10,499 |
 | External scroll owners, anchor fallback, unmeasured sizes and native rounding | 11,276 | 11,118 |
 | Native wrapper support and column spacing | 11,293 | 11,516 |
-| Same build with useDataSource | 12,206 | 12,426 |
+| Animated target correction through delayed measurements | 11,400 | 11,621 |
+| Initial alignment through late data, footer and viewport changes | 11,507 | 11,728 |
+| Viewability configuration changes and dwell timers | 11,532 | 11,756 |
+| Animated end following and top restoration | 11,656 | 11,895 |
+| User scroll gestures | 12,133 | 11,904 |
+| Estimated first commit and scroll owner selection | 12,235 | 12,002 |
+| Platform scroll view props | 12,613 | 12,234 |
+| Same build with useDataSource | 13,502 | 13,128 |
+| Pinned reference, for comparison | 68,923 | 65,422 |
 
 ## Architecture
 
@@ -38,11 +47,15 @@ These are gzip bytes for the named list export. Measurements use minified ES2020
 
 ## Verification scope
 
-Chrome 158 matched 60 checkpoints against the pinned reference. The first 25 include FixedSizeItems, ExtraData, sparse updates, grids and aligned seeks. Another 23 cover horizontal and RTL lists, sticky headers, children, empty state, separators, pins, recycling, visibility and imperative navigation. The final 12 exercise chat marker replacement, dataset reset, viewport margins, alignment, anchored space, padding, window scrolling and two lists sharing one scroll owner. Shared-owner alignment is checked within half a CSS pixel on each build because the browser rounds scroll offsets.
+Chrome 158 matched 65 checkpoints against the pinned reference. The first 25 include FixedSizeItems, ExtraData, sparse updates, grids and aligned seeks. Another 23 cover horizontal and RTL lists, sticky headers, children, empty state, separators, pins, recycling, visibility and imperative navigation. The final 17 exercise animated prepend and append, user gestures, the first commit with and without showImmediately, chat marker replacement, dataset reset, viewport margins, alignment, anchored space, padding, window scrolling and two lists sharing one scroll owner. Shared-owner alignment is checked within half a CSS pixel on each build because the browser rounds scroll offsets.
+
+The [example runner](../example-web/tests/experimental-fixtures.mjs) mounts all 32 web examples with the candidate. Each mount checks the rendered window, viewport, content extent and first visible element. Six examples also have interaction checks for chat history and end following, delayed initial alignment, row expansion, ancestor scaling, viewability dwell and animated scroll promises. The slow-row test checks row 300 at resolution and 600 ms later in vertical, horizontal and horizontal RTL lists. The runner provides the three numeric defaults used by the adaptive rendering example to avoid importing its production runtime dependency.
 
 Release Hermes fixtures on iOS 27.2 and Android 15 checked the candidate with the Fabric controller active. A 2,000-row collection opened at index 1,500. Both platforms reported the expected offsets for initial placement, prepend, move, batched edits, a layout-preserving content update, key lookup, scrolling an item into view, an animated jump and the return to the updated anchor. Both ended at offset 75,500 with content length 100,050.
 
 The same apps also mounted the existing Animated and SectionList wrappers over the candidate. The animated list landed on item 15 at offset 750. Scrolling to the second section’s eleventh item landed on row 30. An isolated [integration test](../__tests__/experimental/Integrations.cases.tsx) checks all five wrappers, including Reanimated and both keyboard variants with mocked native peers. It asserts that each wrapper mounted the experimental list before checking the resulting scroll window.
+
+The rewrite remains experimental. The two cache clearing modes currently share the same implementation. Accessibility scroll inference and nested input ownership still need coverage. Animated placement waits for 160 ms without further commits after the animation, bounded by one second. Rows changing after this window can still shift a target.
 
 These comparisons cover a subset of the full library. In particular, they do not verify every integration, momentum and keyboard interaction, sparse mutation pattern or performance characteristic. The package build and tests of its existing runtime do not count as evidence for those behaviors.
 

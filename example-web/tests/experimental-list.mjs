@@ -458,13 +458,18 @@ async function runPolicies(browser, reference) {
             const fixed=()=>50;
             const renderItem=({item})=><div data-id={item} style={{height:50}}>{item}</div>;
             const data=Array.from({length:100},(_,i)=>i);
+            function FirstCommit(){
+                React.useLayoutEffect(()=>{window.firstRows=[...document.querySelectorAll("[data-id]")].map(row=>Number(row.dataset.id))},[]);
+                return null;
+            }
             window.mount=(mode,options={},items=data)=>{
                 document.body.style.height=mode==="window"?"auto":"100vh";
                 root.render(mode==="external"?<External/>:
-                    <LegendList key={mode} ref={ref} data={items} estimatedItemSize={50} getFixedItemSize={fixed}
-                    renderItem={renderItem} keyExtractor={keyExtractor} drawDistance={100}
-                    style={mode==="window"?{}:{width:320,height:200}} useWindowScroll={mode==="window"} {...options}/>);
+                    <><LegendList key={mode} ref={ref} data={items} estimatedItemSize={50} getFixedItemSize={fixed}
+                    renderItem={renderItem} keyExtractor={keyExtractor} drawDistance={100} onUserScroll={()=>window.gestures++}
+                    style={mode==="window"?{}:{width:320,height:200}} useWindowScroll={mode==="window"} {...options}/><FirstCommit key={mode+"-first"}/></>);
             };
+            window.gestures=0;
             window.jump=(method,options)=>ref.current[method]({animated:false,...options});
             window.read=()=>{
                 const s=ref.current.getState();
@@ -504,6 +509,51 @@ async function runPolicies(browser, reference) {
         const older = Array.from({ length: 120 }, (_, i) => i - 20).filter((i) => i !== 0);
         await mount("chat", { maintainVisibleContentPosition: true }, older);
         await capture("first anchor removed");
+        const follow = { initialScrollAtEnd: true, maintainScrollAtEnd: { animated: true } };
+        await mount("follow", follow);
+        await mount(
+            "follow",
+            follow,
+            Array.from({ length: 104 }, (_, i) => i),
+        );
+        await page.waitForFunction(() => window.read().offset === 5000);
+        await capture("animated append");
+        const keep = { maintainVisibleContentPosition: { data: true, autoscrollToTopThreshold: 40 } };
+        await mount("prepend", keep);
+        await page.evaluate(() => window.jump("scrollToOffset", { offset: 20 }));
+        await mount(
+            "prepend",
+            keep,
+            Array.from({ length: 102 }, (_, i) => i - 2),
+        );
+        await page.waitForFunction(() => window.read().offset === 0);
+        await capture("animated prepend");
+        for (const showImmediately of [true, false]) {
+            await mount("first-" + showImmediately, {
+                drawDistance: 0,
+                showImmediately,
+                estimatedListSize: { width: 320, height: 175 },
+                initialScrollIndex: 10,
+            });
+            const rows = await page.evaluate(() => window.firstRows);
+            assert.deepEqual(rows, showImmediately ? [10, 11, 12, 13] : []);
+            checks.push(["first commit", rows]);
+        }
+        await mount("gesture", { "aria-label": "Feed", "data-surface": "test", tabIndex: 0 });
+        const surface = page.locator('[data-surface="test"]');
+        assert.equal(await surface.getAttribute("aria-label"), "Feed");
+        assert.equal(await surface.getAttribute("tabindex"), "0");
+        assert.equal(await surface.getAttribute("data"), null);
+        await page.mouse.move(120, 120);
+        await page.mouse.wheel(0, -100);
+        await settle();
+        assert.equal(await page.evaluate(() => window.gestures), 0);
+        await page.mouse.wheel(0, 100);
+        await page.waitForFunction(() => window.read().offset > 0);
+        await page.evaluate(() => window.jump("scrollToOffset", { offset: 800, animated: true }));
+        await settle();
+        assert.equal(await page.evaluate(() => window.gestures), 1);
+        checks.push(["gestures after command", await page.evaluate(() => window.gestures)]);
         await mount("dataset", { dataKey: "a", initialScrollIndex: 30 });
         await capture("initial");
         await mount("dataset", { dataKey: "b", initialScrollIndex: 12 });

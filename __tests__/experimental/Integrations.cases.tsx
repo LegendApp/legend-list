@@ -74,3 +74,47 @@ for (const [name, List] of Object.entries(variants)) {
         }
     });
 }
+
+test("mounts the estimated native window immediately and forwards host props without list data", () => {
+    const ref = React.createRef<LegendListRef>();
+    let gestures = 0;
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <candidate.LegendList
+                    accessibilityLabel="Results"
+                    data={data}
+                    drawDistance={0}
+                    estimatedItemSize={50}
+                    estimatedListSize={{ height: 175, width: 320 }}
+                    initialScrollIndex={10}
+                    onUserScroll={() => gestures++}
+                    ref={ref}
+                    renderItem={({ item }) => <Text>{item}</Text>}
+                    showImmediately
+                />,
+            );
+        });
+        expect(tree.root.findAllByType(Text).map((node) => node.props.children)).toEqual(["10", "11", "12", "13"]);
+        const host = tree.root.findByType(ScrollView);
+        expect(host.props.accessibilityLabel).toBe("Results");
+        expect(host.props.data).toBeUndefined();
+        expect(host.props.initialScrollIndex).toBeUndefined();
+        act(() => {
+            host.props.onScrollBeginDrag({});
+            host.props.onScroll({ nativeEvent: { contentOffset: { y: 580 } } });
+            host.props.onScrollEndDrag({});
+            host.props.onMomentumScrollBegin({});
+            host.props.onScroll({ nativeEvent: { contentOffset: { y: 640 } } });
+            host.props.onMomentumScrollEnd({});
+        });
+        expect(gestures).toBe(1);
+        act(() => {
+            void ref.current?.scrollToOffset({ animated: false, offset: 800 });
+        });
+        expect(gestures).toBe(1);
+    } finally {
+        act(() => tree?.unmount());
+    }
+});

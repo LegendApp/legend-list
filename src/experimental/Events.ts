@@ -92,8 +92,12 @@ export class Events<T> {
         clearTimeout(this.timer);
         const c = this.controls;
         const { view: v, props: p } = c;
-        if (!p.onViewableItemsChanged && !p.viewabilityConfigCallbackPairs && !this.observers.size && !this.groups.size)
+        if (!p.onViewableItemsChanged && !p.viewabilityConfigCallbackPairs && !this.observers.size) {
+            this.groups.clear();
             return;
+        }
+        const previous = this.groups;
+        this.groups = new Map();
         const now = performance.now();
         let wait = Infinity;
         const amounts = new Map<string, ViewAmountToken>();
@@ -117,7 +121,7 @@ export class Events<T> {
         }
         const process = ({ viewabilityConfig: cfg, onViewableItemsChanged }: ViewabilityConfigCallbackPair<T>) => {
             const id = cfg.id ?? "";
-            const prior = this.groups.get(id);
+            const prior = previous.get(id);
             const visible = new Map<string, ViewAmountToken>();
             const since = new Map<string, number>();
             const changed: ViewToken<T>[] = [];
@@ -171,6 +175,6 @@ export class Events<T> {
             const value = amounts.get(observer.key);
             if (observer.id === undefined && value) observer.notify(value);
         }
-        if (wait < Infinity) this.timer = setTimeout(this.visibility, Math.ceil(wait));
+        if (wait < Infinity) this.timer = setTimeout(this.visibility, Math.min(2147483647, Math.ceil(wait)));
     };
 }

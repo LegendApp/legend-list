@@ -1,23 +1,24 @@
 import * as React from "react";
 
-import { component, type Handle, type ListProps, useViewport } from "./useViewport";
+import { component, type Handle, hostProps, type ListProps, useViewport } from "./useViewport";
 import type { Row } from "./Viewport";
 
-type Props<T> = ListProps<T> & {
-    className?: string;
-    id?: string;
-    role?: React.AriaRole;
-    "data-testid"?: string;
-    "aria-label"?: string;
-    contentContainerClassName?: string;
-    scrollElement?: HTMLElement | null;
-    style?: React.CSSProperties;
-    contentContainerStyle?: React.CSSProperties;
-    onScroll?: import("@/types.web").LegendListProps<T>["onScroll"];
-    onLayout?: (event: { nativeEvent: { layout: DOMRect } }) => void;
-    scrollEnabled?: boolean;
-    testID?: string;
-};
+type Props<T> = ListProps<T> &
+    Omit<React.HTMLAttributes<HTMLDivElement>, keyof ListProps<T> | "onScroll"> & {
+        className?: string;
+        id?: string;
+        role?: React.AriaRole;
+        "data-testid"?: string;
+        "aria-label"?: string;
+        contentContainerClassName?: string;
+        scrollElement?: HTMLElement | null;
+        style?: React.CSSProperties;
+        contentContainerStyle?: React.CSSProperties;
+        onScroll?: import("@/types.web").LegendListProps<T>["onScroll"];
+        onLayout?: (event: { nativeEvent: { layout: DOMRect } }) => void;
+        scrollEnabled?: boolean;
+        testID?: string;
+    };
 
 function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
     const { horizontal: h, rtl, ItemSeparatorComponent: Separator, contentContainerStyle: content } = props;
@@ -39,18 +40,18 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                 pad ??
                 content?.padding,
         ) || 0;
-    const owner =
-        props.useWindowScroll && typeof document !== "undefined" ? document.scrollingElement : props.scrollElement;
+    const useWindowScroll = props.scrollElement === undefined && props.useWindowScroll;
+    const owner = useWindowScroll && typeof document !== "undefined" ? document.scrollingElement : props.scrollElement;
     const field = h ? "scrollLeft" : "scrollTop";
     const local = React.useCallback(() => {
         const node = host.current!;
         if (!owner) return node[field] * sign;
         const rect = node.getBoundingClientRect();
-        const edge = props.useWindowScroll
+        const edge = useWindowScroll
             ? 0
             : owner.getBoundingClientRect()[start] + (h ? owner.clientLeft : owner.clientTop);
         return (edge - rect[start]) * sign;
-    }, [owner, field, start, sign, h, props.useWindowScroll]);
+    }, [owner, field, start, sign, h, useWindowScroll]);
     const write = React.useCallback(
         (offset: number) => {
             if (owner) owner[field] += (offset - local()) * sign;
@@ -73,12 +74,71 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         insetStart,
         insetEnd,
         footerSize,
-    } = useViewport(props, ref, write, false, host, before, after);
-    const interact = React.useCallback(() => {
-        controls.cancel();
-        controls.interacted = true;
-        v.held = undefined;
-    }, [controls, v]);
+    } = useViewport(props, ref, write, false, host, before, after, () =>
+        typeof window === "undefined" ? 0 : h ? window.innerWidth : window.innerHeight,
+    );
+    React.useLayoutEffect(() => {
+        if (props.scrollEnabled === false) return;
+        const node = owner ?? host.current!;
+        const target: EventTarget = useWindowScroll ? window : node;
+        let last = -Infinity,
+            previous = 0,
+            touching = false;
+        const handle = (event: Event) => {
+            if (event.defaultPrevented || !v.height) return;
+            const offset = local(),
+                end = v.frame.total - v.height;
+            if (owner && (offset >= v.frame.total || offset <= -v.height)) return;
+            let delta = 0;
+            if (event instanceof WheelEvent) {
+                if (event.ctrlKey) return;
+                delta = h ? event.deltaX * sign || (event.shiftKey ? event.deltaY : 0) : event.deltaY;
+                const fresh =
+                    event.timeStamp - last > 150 || delta * previous < 0 || Math.abs(delta) > Math.abs(previous) * 2;
+                last = event.timeStamp;
+                previous = delta;
+                if (!fresh) return;
+            } else if (event instanceof KeyboardEvent) {
+                const el = event.target;
+                if (
+                    event.repeat ||
+                    event.ctrlKey ||
+                    event.altKey ||
+                    event.metaKey ||
+                    (el instanceof HTMLElement && (el.isContentEditable || el.matches("input,textarea,select,button")))
+                )
+                    return;
+                const { key } = event;
+                if (key === "Home" || key === "PageUp") delta = -1;
+                if (key === "End" || key === "PageDown") delta = 1;
+                if (key === " ") delta = event.shiftKey ? -1 : 1;
+                if (key === (h ? "ArrowLeft" : "ArrowUp")) delta = -sign;
+                if (key === (h ? "ArrowRight" : "ArrowDown")) delta = sign;
+            } else if (event.type === "touchstart") {
+                touching = true;
+                return;
+            } else if (event.type === "touchmove") {
+                if (!touching) return;
+                touching = false;
+                return controls.gesture();
+            } else {
+                const e = event as PointerEvent;
+                const box = node.getBoundingClientRect();
+                if (
+                    e.button === 0 &&
+                    (h ? e.clientY - box.top >= node.clientHeight : e.clientX - box.left >= node.clientWidth)
+                )
+                    controls.gesture();
+                return;
+            }
+            if (delta && (controls.moving || (delta < 0 ? offset > 1 : offset < end - 1))) controls.gesture();
+        };
+        const events = ["wheel", "keydown", "touchstart", "touchmove", "pointerdown"];
+        for (const name of events) target.addEventListener(name, handle, { passive: true });
+        return () => {
+            for (const name of events) target.removeEventListener(name, handle);
+        };
+    }, [props.scrollEnabled, useWindowScroll, owner, local, h, sign, v, controls]);
     const scroll = React.useCallback(() => {
         if (!v.height) return;
         const value = local();
@@ -86,7 +146,6 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         const offset = owner ? Math.max(0, Math.min(value, v.frame.total - v.height)) : value;
         if (offset !== v.scroll) {
             observe(offset);
-            if (controls.interacted) props.onUserScroll?.();
         }
         const node = owner ?? host.current!;
         props.onScroll?.({
@@ -101,13 +160,14 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                 zoomScale: 1,
             },
         });
-    }, [local, owner, props.onScroll, props.onUserScroll, controls, h, observe, v]);
+    }, [local, owner, props.onScroll, h, observe, v]);
     React.useLayoutEffect(() => {
+        if (props.scrollElement === null) return;
         const node = host.current!;
         const target = owner ?? node;
         const measure = () => {
             resize(
-                props.useWindowScroll
+                useWindowScroll
                     ? h
                         ? window.innerWidth
                         : window.innerHeight
@@ -122,15 +182,15 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         const observer = new ResizeObserver(measure);
         observer.observe(node);
         if (owner) observer.observe(owner);
-        if (props.useWindowScroll) window.addEventListener("resize", measure);
+        if (useWindowScroll) window.addEventListener("resize", measure);
         return () => {
             observer.disconnect();
-            if (props.useWindowScroll) window.removeEventListener("resize", measure);
+            if (useWindowScroll) window.removeEventListener("resize", measure);
         };
-    }, [h, owner, resize, setCross, props.onLayout, props.useWindowScroll]);
+    }, [h, owner, resize, setCross, props.onLayout, props.scrollElement, useWindowScroll]);
     React.useLayoutEffect(() => {
         if (!owner) return;
-        const target = props.useWindowScroll ? window : owner;
+        const target = useWindowScroll ? window : owner;
         const update = () => {
             if (v.height && node.getClientRects().length) scroll();
         };
@@ -143,15 +203,11 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                 observer.observe(sibling);
         }
         target.addEventListener("scroll", scroll);
-        target.addEventListener("wheel", interact);
-        target.addEventListener("pointerdown", interact);
         return () => {
             observer.disconnect();
             target.removeEventListener("scroll", scroll);
-            target.removeEventListener("wheel", interact);
-            target.removeEventListener("pointerdown", interact);
         };
-    }, [owner, scroll, interact, v, props.useWindowScroll]);
+    }, [owner, scroll, v, useWindowScroll]);
 
     React.useLayoutEffect(() => {
         const cells = new Map<Element, Row<T>>();
@@ -187,6 +243,9 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
             }
         return () => observer.disconnect();
     }, [frame, v, axis, publish, setHeader, setFooter, setSeparator]);
+    const attributes = hostProps(props);
+    delete attributes.testID;
+    delete attributes.scrollEnabled;
     const position = (offset: number): React.CSSProperties => ({
         position: "absolute",
         [start]: offset,
@@ -202,16 +261,11 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
     };
     return (
         <div
-            {...{ "aria-label": props["aria-label"] }}
-            className={props.className}
+            {...attributes}
             data-testid={props["data-testid"] ?? props.testID}
             dir={rtl === undefined ? undefined : rtl ? "rtl" : "ltr"}
-            id={props.id}
-            onPointerDown={interact}
             onScroll={owner ? undefined : scroll}
-            onWheel={interact}
             ref={host}
-            role={props.role}
             style={{
                 ...props.style,
                 overflowAnchor: "none",

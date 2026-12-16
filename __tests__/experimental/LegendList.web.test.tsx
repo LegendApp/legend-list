@@ -17,7 +17,11 @@ test("synchronizes web scroll events and imperative jumps and releases observers
             active.delete(this);
         }
     }
-    const host = { clientHeight: 200, firstElementChild: { children: [] }, scrollTop: 0 };
+    const host = Object.assign(new EventTarget(), {
+        clientHeight: 200,
+        firstElementChild: { children: [] },
+        scrollTop: 0,
+    });
     const ref = React.createRef<Handle>();
     let tree!: ReactTestRenderer;
     Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: Observer });
