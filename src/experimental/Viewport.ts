@@ -25,6 +25,7 @@ export interface ListInputs<T> {
     itemsAreEqual?: (previous: T, next: T, index: number, data: readonly T[]) => boolean;
     cross?: number;
     native?: boolean;
+    nativeAnchor?: boolean;
     anchorOffset?: number;
     rtl?: boolean;
     columnWrapperStyle?: ColumnWrapperStyle;
@@ -120,6 +121,8 @@ export class Viewport<T> {
     height = 0;
     private dragGeneration?: number;
     private forward?: boolean;
+    private overlap?: number;
+    shift = 0;
     // A mounted host supplies a directional overscan budget and widens it after paint.
     drawLimit?: number;
     private pending?: { source: number; destination: number; landing?: number };
@@ -276,9 +279,11 @@ export class Viewport<T> {
         if (this.endWrite && "measurements" in change) following = true;
         if (this.fling) following = false;
         const priorLeading = this.leading;
+        const incoming = "observed" in change ? change.observed : this.scroll;
         let offset = this.scroll;
         let restored: number | undefined;
         let target = this.request;
+        if (!("measurements" in change)) this.overlap = undefined;
 
         if ("inputs" in change) {
             const next = change.inputs;
@@ -299,8 +304,9 @@ export class Viewport<T> {
                 this.held = undefined;
                 offset = 0;
             }
+            const refilling = !!this.paused && previous.sampled && next.estimateFromRows === "visible";
             const repacked =
-                replaced ||
+                (replaced && !(refilling && next.keyExtractor)) ||
                 next.horizontal !== before?.horizontal ||
                 next.columnWrapperStyle !== before?.columnWrapperStyle ||
                 next.numColumns !== before?.numColumns ||
@@ -337,7 +343,7 @@ export class Viewport<T> {
                     if (replaced) this.forward = undefined;
                 }
                 const retainSample =
-                    !replaced &&
+                    (!replaced || refilling) &&
                     previous.sampled &&
                     before?.estimatedItemSize === next.estimatedItemSize &&
                     next.estimateFromRows === "visible";
@@ -459,7 +465,7 @@ export class Viewport<T> {
                         this.initialOffset = next.initialScrollOffset;
                         target = { offset: this.initialOffset };
                     }
-                    if (target && !("offset" in target) && !next.maintainScrollAtEnd)
+                    if (target && !("offset" in target) && ("index" in target || !next.maintainScrollAtEnd))
                         this.landing = { expires: performance.now() + 2000, initial: true, target };
                 }
             }
@@ -467,11 +473,14 @@ export class Viewport<T> {
             if (change.frame !== this.frame) return this.frame;
             const anchor =
                 (this.held && previous.index(this.held.key)) ??
+                this.overlap ??
                 previous.at(offset - this.leading + (this.inputs.anchorOffset ?? 0));
             const oldTop = previous.offset(anchor);
             const sample = !previous.sampled && this.inputs.estimateFromRows === "visible";
             const start = sample ? this.start : -1;
-            const end = sample ? this.end : -1;
+            let end = sample ? this.end : -1;
+            // A row touching only the trailing edge can be outside the mounted range at zero overscan.
+            if (end > start && !this.frame.rows.some((row) => row.index === end)) end--;
             let changed = false;
             for (const [row, size] of change.measurements) {
                 if (row.fixed || !Number.isFinite(size) || size < 0) continue;
@@ -502,6 +511,7 @@ export class Viewport<T> {
                 (this.held || (keep !== false && (typeof keep !== "object" || keep.size !== false)))
             ) {
                 offset += previous.offset(anchor) - oldTop;
+                restored = anchor;
             }
         } else if ("target" in change) {
             this.initialOffset = undefined;
@@ -532,6 +542,19 @@ export class Viewport<T> {
                     this.scroll = offset;
                     return this.frame;
                 }
+            }
+            // Resolving new fixed sizes above an overlapping window moves every surviving row.
+            if (
+                !pin &&
+                offset < this.scroll &&
+                this.inputs.getFixedItemSize &&
+                this.startBuffered >= 0 &&
+                previous.offset(this.startBuffered) + this.leading < offset + this.height
+            ) {
+                restored = this.overlap = Math.min(
+                    this.start,
+                    previous.at(offset + this.height - this.leading - 0.001),
+                );
             }
             if (pin?.landing !== undefined && reached(offset, pin.source, pin.landing)) this.pending = undefined;
         } else if ("dragging" in change) {
@@ -594,6 +617,14 @@ export class Viewport<T> {
             const frame = this.publish(extent, end, edit);
             edit = undefined;
             if (revision === store.revision) {
+                if (
+                    this.inputs.nativeAnchor &&
+                    this.overlap !== undefined &&
+                    restored !== undefined &&
+                    !target &&
+                    !follow
+                )
+                    this.shift += this.scroll - incoming;
                 if (target || follow) this.intent = mode && end - this.scroll <= 1 ? true : undefined;
                 return frame;
             }

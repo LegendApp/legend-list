@@ -1368,3 +1368,72 @@ test("native insets extend the minimum without changing row alignment or excludi
         Platform.OS = previous;
     }
 });
+
+test.each([false, true])(
+    "retries row measurements after a hidden page swaps its data (horizontal %s)",
+    (horizontal) => {
+        let hidden = false;
+        let empty = false;
+        let tree!: ReactTestRenderer;
+        const list = React.createRef<Handle>();
+        type Measure = (x: number, y: number, width: number, height: number) => void;
+        const Surface = React.forwardRef((props: React.PropsWithChildren, ref) => {
+            React.useImperativeHandle(ref, () => ({
+                measure: (write: Measure) => write(0, 0, hidden ? 0 : 300, hidden ? 0 : 600),
+                scrollTo: () => {},
+            }));
+            return <>{props.children}</>;
+        });
+        const Row = ({ children, refView }: React.PropsWithChildren<{ refView: React.Ref<View> }>) => {
+            React.useImperativeHandle(
+                refView,
+                () =>
+                    ({
+                        measure: (write: Measure) =>
+                            hidden || empty
+                                ? write(0, 0, 0, 0)
+                                : write(0, 0, horizontal ? 40 : 300, horizontal ? 0 : 40),
+                    }) as View,
+                [],
+            );
+            return <>{children}</>;
+        };
+        const renderList = (extraData: number) => {
+            const app = (
+                <LegendList
+                    contentContainerStyle={{ minHeight: 600 }}
+                    data={extraData ? ["b"] : ["a"]}
+                    estimatedItemSize={120}
+                    extraData={extraData}
+                    horizontal={horizontal}
+                    keyExtractor={String}
+                    positionComponentInternal={Row}
+                    recycleItems
+                    ref={list}
+                    renderItem={() => null}
+                    renderScrollComponent={(props) => <Surface {...props} />}
+                />
+            );
+            act(() => {
+                if (tree) tree.update(app);
+                else tree = TestRenderer.create(app);
+            });
+        };
+        try {
+            renderList(0);
+            expect(list.current!.getState().sizeAtIndex(0)).toBe(40);
+            hidden = true;
+            renderList(1);
+            expect(list.current!.getState().sizes.has("b")).toBe(false);
+            hidden = false;
+            const layer = tree.root.findByType(View);
+            act(() => layer.props.onLayout({ nativeEvent: { layout: { height: 600, width: 300 } } }));
+            expect(list.current!.getState().sizes.get("b")).toBe(40);
+            empty = true;
+            renderList(2);
+            expect(list.current!.getState().sizes.get("b")).toBe(0);
+        } finally {
+            act(() => tree?.unmount());
+        }
+    },
+);

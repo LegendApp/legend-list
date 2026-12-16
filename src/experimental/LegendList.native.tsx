@@ -32,6 +32,9 @@ type Props<T> = ListProps<T> &
         contentExtentComponentInternal?: React.ComponentType<React.PropsWithChildren<{ committedSize: number }>>;
     };
 
+function measureHost(host: ScrollView | null) {
+    return host?.getNativeScrollRef?.() ?? (host as Partial<Pick<View, "measure">> | null);
+}
 function position(h: boolean | undefined, offset: number): ViewStyle {
     return h
         ? { flexDirection: "row", height: "100%", position: "absolute", start: offset, top: 0 }
@@ -122,7 +125,10 @@ const NativeRow = React.memo(function RenderNativeRow<T>(props: NativeProps<T>) 
                 : (event: LayoutChangeEvent) => {
                       const layout = event.nativeEvent.layout;
                       if (inferCross) controls.growCross(layout[cross]);
-                      if (!props.fixed && Math.abs(layout[axis] - controls.view.geometry.size(index)) > epsilon)
+                      if (
+                          !props.fixed &&
+                          (controls.hidden || Math.abs(layout[axis] - controls.view.geometry.size(index)) > epsilon)
+                      )
                           controls.measure?.(identity);
                   },
         style,
@@ -172,6 +178,9 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         },
         [h],
     );
+    // During an upward fling let Fabric account for newly measured rows in the same layout pass.
+    const nativeAnchor =
+        !h && Platform.OS !== "macos" && !!props.getFixedItemSize && props.maintainVisibleContentPosition !== false;
     const Controller = !h && (props.numColumns ?? 1) === 1 ? props.synchronous?.getController() : undefined;
     const {
         frame,
@@ -198,7 +207,12 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         before,
         after,
         () => Dimensions.get("window")[axis],
-        { inverted: !!(h && rtl), ios: Platform.OS === "ios", minSize: h ? content?.minWidth : content?.minHeight },
+        {
+            inverted: !!(h && rtl),
+            ios: Platform.OS === "ios",
+            minSize: h ? content?.minWidth : content?.minHeight,
+            nativeAnchor,
+        },
     );
     const [initial] = React.useState(() => {
         const raw =
@@ -207,9 +221,20 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         if (value !== undefined) return h ? { x: value, y: 0 } : { x: 0, y: value };
     });
     const onScroll = useScrollCallback(props.onScroll, props.scrollEventThrottle);
-    const motion = React.useMemo(() => nativeMotion(controls, !!h), [controls, h]);
-    React.useLayoutEffect(motion.mount, [motion]);
     const generation = frame.generation;
+    const [visible, reveal] = React.useReducer(
+        () => true,
+        !!(
+            props.showImmediately ||
+            props.getFixedItemSize ||
+            (!props.initialScrollAtEnd && props.initialScrollIndex == null)
+        ),
+    );
+    const motion = React.useMemo(() => nativeMotion(controls, !!h), [controls, h]);
+    React.useLayoutEffect(() => {
+        if (!visible && generation > 0) return motion.waitForInitial(reveal, initial?.[h ? "x" : "y"]);
+    }, [motion, visible, generation > 0, initial, h]);
+    React.useLayoutEffect(motion.mount, [motion]);
 
     const preparation = React.useMemo(() => {
         let timeout: ReturnType<typeof setTimeout>;
@@ -241,38 +266,68 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
 
     const attached = React.useRef(new Set<number>());
     const epsilon = 1 / PixelRatio.get() + 0.01;
+    const measuredExtra = React.useRef(props.extraData);
     const measure = React.useCallback(
         (requested?: Set<string>) => {
             if (frame !== viewport.frame) return;
             const measurements: [Row<T>, number][] = [];
+            const all = controls.hidden || measuredExtra.current !== viewport.inputs?.extraData;
+            if (!requested) measuredExtra.current = viewport.inputs?.extraData;
             let collecting = true;
+            let hostVisible: boolean | undefined;
+            function record(row: Row<T>, value: number) {
+                if (collecting) measurements.push([row, value]);
+                else publish(viewport.update({ frame, measurements: [[row, value]] }));
+            }
+            function empty(row: Row<T>) {
+                // Fabric reports every descendant of a hidden tab as 0×0. A visible horizontal row can also be empty.
+                if (hostVisible !== undefined) {
+                    if (hostVisible) record(row, 0);
+                    return;
+                }
+                const node = measureHost(host.current);
+                controls.hidden = true;
+                node?.measure?.((_x, _y, width, height) => {
+                    if (frame !== viewport.frame) return;
+                    hostVisible = width > 0 || height > 0;
+                    controls.hidden = !hostVisible;
+                    if (hostVisible) record(row, 0);
+                });
+            }
+            if (all) controls.hidden = false;
             for (const row of frame.rows) {
                 if (row.fixed) continue;
                 if (
-                    requested
+                    !all &&
+                    (requested
                         ? !requested.has(row.key)
-                        : !attached.current.has(row.index) && viewport.geometry.known(row.index) !== undefined
+                        : !attached.current.has(row.index) && viewport.geometry.known(row.index) !== undefined)
                 )
                     continue;
                 const node = viewport.elements.get(row.index) as View | undefined;
                 node?.measure((_x, _y, width, measuredHeight) => {
+                    if (frame !== viewport.frame) return;
+                    if (width === 0 && measuredHeight === 0) return empty(row);
                     const raw = h ? width : measuredHeight;
                     const known = viewport.geometry.size(row.index);
                     const height = Math.abs(raw - known) <= epsilon ? known : raw;
-                    if (collecting) measurements.push([row, height]);
-                    else publish(viewport.update({ frame, measurements: [[row, height]] }));
+                    record(row, height);
                 });
             }
             collecting = false;
             if (!requested) attached.current.clear();
             if (measurements.length) publish(viewport.update({ frame, measurements }));
         },
-        [frame, publish, viewport, h, epsilon],
+        [frame, publish, viewport, h, epsilon, controls],
     );
+    const remeasure = () => {
+        if (controls.hidden) measure();
+    };
     React.useLayoutEffect(measure, [measure]);
     const scheduleMeasure = React.useMemo(() => {
         const pending = new Set<string>();
         return (key: string) => {
+            if (controls.hidden) return measure();
             if (!pending.size)
                 queueMicrotask(() => {
                     measure(pending);
@@ -280,7 +335,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                 });
             pending.add(key);
         };
-    }, [measure]);
+    }, [measure, controls]);
 
     React.useLayoutEffect(() => {
         controls.measure = scheduleMeasure;
@@ -299,7 +354,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
     );
     React.useLayoutEffect(() => {
         let synchronous = true;
-        const node = host.current?.getNativeScrollRef?.() ?? (host.current as Partial<Pick<View, "measure">> | null);
+        const node = measureHost(host.current);
         node?.measure?.((_x, _y, width, height) => {
             if (!synchronous || !(width > 0 && height > 0)) return;
             if (Platform.OS === "macos" && (h ? width : height) > Dimensions.get("window")[axis] + 1) return;
@@ -321,8 +376,10 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
     const layer = (
         <View
             nativeID={Controller ? "legend-list-sync-row-layer" : undefined}
+            onLayout={remeasure}
             style={{
                 [axis]: committedSize,
+                opacity: visible ? 1 : 0,
                 [h ? "minHeight" : "minWidth"]: controls.intrinsic,
                 direction: rtl ? "rtl" : "ltr",
             }}
@@ -392,6 +449,18 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         ...(props.animatedPropsInternal ? { animatedProps: props.animatedPropsInternal } : {}),
         children: (
             <>
+                {nativeAnchor && (
+                    <View
+                        collapsable={false}
+                        style={{
+                            height: 0,
+                            position: "absolute",
+                            top: 4194304 + (Platform.OS === "ios" ? 0 : viewport.shift),
+                            transform: Platform.OS === "ios" ? [{ translateY: viewport.shift }] : undefined,
+                            width: 0,
+                        }}
+                    />
+                )}
                 {Extent ? <Extent committedSize={committedSize}>{layer}</Extent> : layer}
                 {Controller && generation > 0 && (
                     <Controller
@@ -413,6 +482,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         contentInsetAdjustmentBehavior: "never",
         ...(initial && { contentOffset: initial }),
         horizontal: h,
+        maintainVisibleContentPosition: nativeAnchor ? { minIndexForVisible: 0 } : undefined,
         nativeID: Controller
             ? (props.synchronous?.getScrollViewNativeID?.(props.nativeID) ?? props.nativeID)
             : props.nativeID,
@@ -423,6 +493,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         onLayout: (event) => {
             const { width, height } = event.nativeEvent.layout;
             layout(width, height);
+            remeasure();
             props.onLayout?.(event);
         },
         onMomentumScrollBegin: (event) => {
@@ -438,7 +509,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
             if (h && rtl && raw < 0) controls.negativeRTL = true;
             const value = controls.nativeOffset(raw, event.nativeEvent.contentSize?.width);
             if (controls.enabled && Number.isFinite(value)) controls.observed = value;
-            motion.scroll(value, event);
+            const settling = motion.scroll(value, event);
             // A previous write can reach JS between the next jump and its React commit.
             // Do not add a rounded half-pixel to the logical anchor on every prepend.
             const tolerance =
@@ -450,6 +521,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
             awaitingWrite.current = false;
             if (
                 Number.isFinite(value) &&
+                !settling &&
                 !controls.acknowledge(value, epsilon) &&
                 viewport.motionOffset === undefined &&
                 Math.abs(value - viewport.scroll) > tolerance &&
@@ -463,6 +535,11 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
             props.onScrollBeginDrag?.(event);
         },
         onScrollEndDrag: (event) => {
+            const value = event.nativeEvent?.contentOffset?.[h ? "x" : "y"];
+            if (controls.active && Number.isFinite(value) && value !== controls.observed) {
+                controls.observed = controls.nativeOffset(value);
+                observe(controls.observed);
+            }
             motion.release();
             props.onScrollEndDrag?.(event);
         },

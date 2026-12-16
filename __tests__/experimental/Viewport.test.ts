@@ -401,36 +401,40 @@ test("retains a measured array prefix across immutable append and same-key edits
     expect(viewport.positionAtIndex(495)).toBe(495 * 50);
 });
 
-test("samples a distant initial shift and includes unseen fixed heights in subsequent array navigation", () => {
-    let calls = 0;
-    const v = new Viewport<number>();
-    const data = Array.from({ length: 100000 }, (_, i) => i);
-    v.update({
-        height: 500,
-        inputs: {
-            ...inputs,
-            data,
-            drawDistance: 0,
-            estimateFromRows: "visible",
-            getFixedItemSize: (id) => {
-                calls++;
-                return id === 50100 ? 400 : 100;
+test.each([false, true])(
+    "samples distant starts and resolves unknown heights on later array navigation (follow end %s)",
+    (maintainScrollAtEnd) => {
+        let calls = 0;
+        const v = new Viewport<number>();
+        const data = Array.from({ length: 100000 }, (_, i) => i);
+        v.update({
+            height: 500,
+            inputs: {
+                ...inputs,
+                data,
+                drawDistance: 0,
+                estimateFromRows: "visible",
+                getFixedItemSize: (id) => {
+                    calls++;
+                    return id === 50100 ? 400 : 100;
+                },
+                initialScrollIndex: { index: 10000, viewOffset: 500000 },
+                maintainScrollAtEnd,
             },
-            initialScrollIndex: { index: 10000, viewOffset: 500000 },
-        },
-    });
-    expect(v.scroll).toBe(500000);
-    expect(v.frame.total).toBe(10000000);
-    expect(v.start).toBe(5000);
-    expect(calls).toBeLessThan(100);
-    v.update({ target: { index: 90000 } });
-    expect(v.start).toBe(90000);
-    expect(v.scroll).toBe(9000300);
-    const afterSeek = calls;
-    v.update({ target: { index: 70000 } });
-    expect(v.scroll).toBe(7000300);
-    expect(calls).toBe(afterSeek);
-});
+        });
+        expect(v.scroll).toBe(500000);
+        expect(v.frame.total).toBe(10000000);
+        expect(v.start).toBe(5000);
+        expect(calls).toBeLessThan(100);
+        v.update({ target: { index: 90000 } });
+        expect(v.start).toBe(90000);
+        expect(v.scroll).toBe(9000300);
+        const afterSeek = calls;
+        v.update({ target: { index: 70000 } });
+        expect(v.scroll).toBe(7000300);
+        expect(calls).toBe(afterSeek);
+    },
+);
 
 test("a zero estimate can locate a sized tail after a run of collapsed rows", () => {
     const v = new Viewport<number>();
@@ -474,4 +478,78 @@ test("retains measured offsets through a transient empty array and invalidates t
     v.update({ height: 200, inputs: { ...props, data: [] } });
     v.update({ height: 200, inputs: { ...props, data, dataKey: "fresh" } });
     expect(v.positionAtIndex(1)).toBe(50);
+});
+
+test.each([true, false])("refilling after a page break keeps the measured estimate, keyed %s", (keyed) => {
+    const v = new Viewport<number>();
+    const props = {
+        ...inputs,
+        data: [0, 1, 2, 3],
+        drawDistance: 0,
+        estimateFromRows: "visible" as const,
+        keyExtractor: keyed ? (item: number) => String(item % 10) : undefined,
+    };
+    const frame = v.update({ height: 150, inputs: props });
+    v.update({ frame, measurements: frame.rows.slice(0, 3).map((row) => [row, 80] as const) });
+    v.update({ height: 150, inputs: { ...props, data: [] } });
+    const refill = v.update({ height: 150, inputs: { ...props, data: [10, 11, 12, 13], dataKey: "new" } });
+    expect(v.geometry.known(0)).toBe(keyed ? 80 : undefined);
+    expect(v.positionAtIndex(1)).toBe(80);
+    v.update({ frame: refill, measurements: [[refill.rows[0], 60]] });
+    expect(v.positionAtIndex(1)).toBe(60);
+});
+
+test("holds surviving chat rows while an upward input discovers both fixed and measured sizes", () => {
+    const v = new Viewport<number>();
+    const sizes = [45, 75, 100, 53, 75, 43, 25];
+    const size = (i: number) => sizes[i % sizes.length];
+    const height = 360;
+    const step = 270;
+    v.update({
+        height,
+        inputs: {
+            ...inputs,
+            data: Array.from({ length: 600 }, (_, i) => i),
+            drawDistance: 80,
+            estimatedItemSize: 60,
+            getFixedItemSize: (item) => (item % 3 === 0 ? undefined : size(item)),
+            initialScrollAtEnd: true,
+            maintainScrollAtEnd: true,
+            native: true,
+            nativeAnchor: true,
+        },
+    });
+    function measure() {
+        const { frame } = v;
+        v.update({
+            frame,
+            measurements: frame.rows
+                .filter((r) => !r.fixed && v.geometry.known(r.index) === undefined)
+                .map((row) => [row, size(row.index)]),
+        });
+    }
+    for (let i = 0; i < 4; i++) measure();
+    let matched = 0;
+    for (let pass = 0; pass < 75; pass++) {
+        const before = v.scroll;
+        const adjusted = v.shift;
+        const stayed = v.frame.rows.filter(
+            (row) => row.top < before + height - step && row.top + size(row.index) > before,
+        );
+        const next = before - step;
+        v.update({ observed: next });
+        for (let phase = 0; phase < 2; phase++) {
+            if (phase) measure();
+            expect(v.scroll).toBe(next + v.shift - adjusted);
+            for (const prior of stayed) {
+                const row = v.frame.rows.find((r) => r.key === prior.key)!;
+                expect(row.top - v.scroll).toBe(prior.top - before + step);
+                matched++;
+            }
+        }
+    }
+    expect(matched).toBeGreaterThan(100);
+    const shift = v.shift;
+    v.update({ observed: v.scroll - height * 3 });
+    expect(v.shift).toBe(shift);
 });

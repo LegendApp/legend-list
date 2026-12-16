@@ -1,5 +1,5 @@
 import * as React from "react";
-import type { ScrollViewProps } from "react-native";
+import { Platform, type ScrollViewProps, View } from "react-native";
 
 import { LegendList } from "@/experimental/LegendList.native";
 import type { LegendListRef } from "@/types.base";
@@ -290,3 +290,76 @@ test("throttling only affects consumer callbacks and cancels a stale trailing ev
         clock.restore();
     }
 });
+
+test.each(["unchanged", "corrected", "interrupted"])(
+    "starts a measured native list at its estimated index (%s)",
+    (scenario) => {
+        const saved = Platform.OS;
+        Object.assign(Platform, { OS: scenario === "interrupted" ? "android" : "ios" });
+        const clock = installFakeClock();
+        const ref = React.createRef<LegendListRef>();
+        let surface!: ScrollViewProps;
+        const writes: number[] = [];
+        const Host = React.forwardRef((props: ScrollViewProps, forwarded) => {
+            surface = props;
+            React.useImperativeHandle(forwarded, () => ({ scrollTo: ({ y }: { y: number }) => writes.push(y) }));
+            return <>{props.children}</>;
+        });
+        let tree!: ReactTestRenderer;
+        const opacity = () => tree.root.findAllByType(View)[0]?.props.style.opacity;
+        const event = (y: number) => ({ nativeEvent: { contentOffset: { x: 0, y } } }) as never;
+        try {
+            act(() => {
+                tree = TestRenderer.create(
+                    <LegendList
+                        data={Array.from({ length: 30 }, (_, i) => i)}
+                        drawDistance={300}
+                        estimatedItemSize={50}
+                        estimatedListSize={{ height: 150, width: 200 }}
+                        initialScrollIndex={{ index: 4, viewOffset: 13, viewPosition: 0.5 }}
+                        keyExtractor={String}
+                        ref={ref}
+                        renderItem={() => null}
+                        renderScrollComponent={(props) => <Host {...props} />}
+                    />,
+                );
+            });
+            expect(surface.contentOffset?.y).toBe(137);
+            expect(opacity()).toBe(0);
+            act(() => surface.onLayout!({ nativeEvent: { layout: { height: 150, width: 250 } } } as never));
+            expect(writes).toEqual([]);
+            const resize = (height: number) => act(() => ref.current!.setItemSize("4", { height, width: 250 }));
+            if (scenario === "unchanged") {
+                resize(50);
+                act(() => clock.advance(50));
+                expect(writes).toEqual([]);
+            } else {
+                resize(90);
+                expect(writes).toEqual([157]);
+                expect(opacity()).toBe(0);
+                if (scenario === "interrupted") {
+                    for (let i = 0; i < 6 && writes.length < 2; i++) act(() => clock.tick());
+                    expect(writes).toEqual([157, 156]);
+                    act(() => surface.onScrollBeginDrag!(event(156)));
+                    act(() => surface.onScroll!(event(425)));
+                    act(() => surface.onScrollEndDrag!(event(475)));
+                    act(() => clock.advance(600));
+                    expect(writes).toEqual([157, 156]);
+                    expect(ref.current!.getState().scroll).toBe(475);
+                } else {
+                    act(() => surface.onScroll!(event(137)));
+                    resize(130);
+                    expect(writes).toEqual([157, 177]);
+                    expect(opacity()).toBe(0);
+                    act(() => surface.onScroll!(event(177)));
+                    expect(ref.current!.getState().scroll).toBe(177);
+                }
+            }
+            expect(opacity()).toBe(1);
+        } finally {
+            act(() => tree?.unmount());
+            clock.restore();
+            Object.assign(Platform, { OS: saved });
+        }
+    },
+);

@@ -31,6 +31,7 @@ export class Controls<T> {
     enabled = true;
     active = false;
     adjustments = 0;
+    hidden = false;
     measure?: (key: string) => void;
     inset: Inset;
     suppressFollow = false;

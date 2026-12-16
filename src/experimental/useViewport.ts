@@ -4,7 +4,7 @@ import type { DataSource } from "@/data-source";
 import type { LegendListPropsBase, LegendListRef } from "@/types.base";
 import { Controls } from "./Controls";
 import { Context } from "./hooks";
-import { type Row, Viewport } from "./Viewport";
+import { type Frame, type Row, Viewport } from "./Viewport";
 
 type Common<T> = Omit<
     LegendListPropsBase<T, object>,
@@ -149,7 +149,12 @@ export function useViewport<T>(
     paddingStart = 0,
     paddingEnd = 0,
     windowSize?: () => number,
-    { minSize, ios, inverted }: { minSize?: unknown; ios?: boolean; inverted?: boolean } = {},
+    {
+        minSize,
+        ios,
+        inverted,
+        nativeAnchor,
+    }: { minSize?: unknown; ios?: boolean; inverted?: boolean; nativeAnchor?: boolean } = {},
 ) {
     const { dataSource, extraData, horizontal, renderItem: render } = props;
     const [height, setHeight] = React.useState(() =>
@@ -235,6 +240,7 @@ export function useViewport<T>(
                 footer: footerSize,
                 header: headerSize,
                 native: ios !== undefined,
+                nativeAnchor,
                 ...bounds,
                 synchronous,
             },
@@ -244,11 +250,19 @@ export function useViewport<T>(
         const view = new Viewport<T>();
         const initial = props.initialScrollIndex;
         view.drawLimit = synchronous || (typeof initial === "object" && initial?.viewPosition) ? Infinity : 50;
-        if (height > 0) view.update(layout());
+        // A native host can start at an estimated offset even while its first rows wait for layout.
+        const seed =
+            height ||
+            (ios !== undefined &&
+                (props.initialScrollAtEnd || initial != null) &&
+                props.estimatedListSize?.[horizontal ? "width" : "height"]);
+        if (seed && seed > 0) view.update({ ...layout(), height: seed });
         return view;
     });
-    const hostOffset = React.useRef(ios !== undefined && props.showImmediately ? viewport.scroll : 0);
-    const [frame, publish] = React.useState(viewport.frame);
+    const hostOffset = React.useRef(ios !== undefined ? viewport.scroll : 0);
+    const [frame, publish] = React.useState<Frame<T>>(() =>
+        height ? viewport.frame : { generation: 0, rows: [], total: 0 },
+    );
     const [controls] = React.useState(() => new Controls(viewport, publish));
     React.useEffect(() => {
         if (!height || viewport.drawLimit === Infinity) return;
@@ -292,6 +306,7 @@ export function useViewport<T>(
         edges.insetTop,
         edges.outside,
         edges.inverted,
+        nativeAnchor,
         controls.anchorOffset,
         horizontal,
         props.rtl,
@@ -332,11 +347,14 @@ export function useViewport<T>(
         return dataSource.subscribe((edit) => publish(viewport.mutate(dataSource, edit)));
     }, [dataSource, viewport, height > 0]);
 
+    const applied = React.useRef(0);
     const previousWidth = React.useRef(0);
     React.useLayoutEffect(() => {
         if (viewport.frame !== frame || !viewport.height) return;
         const request = viewport.initialOffset ?? viewport.scroll;
         viewport.initialOffset = undefined;
+        hostOffset.current += viewport.shift - applied.current;
+        applied.current = viewport.shift;
         // Another list can move a shared web scroll owner without changing our clamped offset.
         if (
             (viewport.inputs.inverted && previousWidth.current !== frame.total - height) ||
@@ -359,8 +377,9 @@ export function useViewport<T>(
                 controls.interacted = true;
                 controls.events.scroll(observed - viewport.scroll);
             }
+            const revision = viewport.geometry.revision;
             const next = viewport.update({ observed });
-            hostOffset.current = viewport.scroll;
+            hostOffset.current = revision !== viewport.geometry.revision ? observed : viewport.scroll;
             if (next === before) controls.commit();
             else publish(next);
         },

@@ -49,6 +49,39 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         controls.expectOffset(y);
         controls.host?.current?.scrollTo({ [horizontal ? "x" : "y"]: controls.nativeOffset(y), animated: false });
     }
+    // Keep a measured start hidden until the native scroll view reaches the corrected offset.
+    let reveal: (() => void) | undefined;
+    let startup: number | undefined;
+    function waitForInitial(show: () => void, seed?: number) {
+        const start = Date.now();
+        let ticks = 0;
+        let goal = v.scroll;
+        function check() {
+            if (v.scroll !== goal) {
+                ticks = 0;
+                goal = v.scroll;
+            }
+            ticks++;
+            const seeded = seed === goal && ticks >= 2 && controls.observed === undefined;
+            if (!v.landing?.initial || !v.scroll || seeded || Date.now() - start >= 450) reveal?.();
+            else {
+                if (android && ticks === 3) send(Math.max(0, goal - 1));
+                if (ticks === 4) send(goal);
+                startup = requestAnimationFrame(check);
+            }
+        }
+        function clear() {
+            if (startup !== undefined) cancelAnimationFrame(startup);
+            startup = undefined;
+            reveal = undefined;
+        }
+        reveal = () => {
+            clear();
+            show();
+        };
+        startup = requestAnimationFrame(check);
+        return clear;
+    }
     function write(y: number) {
         clearWrite();
         if (v.fling) return;
@@ -266,7 +299,10 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         },
         mount() {
             controls.drive = drive;
-            controls.cancelWrite = clearWrite;
+            controls.cancelWrite = () => {
+                clearWrite();
+                reveal?.();
+            };
             controls.nativeWrite = write;
             let requested = true;
             let mounted = true;
@@ -315,6 +351,10 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         },
         reset,
         scroll(y: number, event: ScrollEvent) {
+            if (reveal) {
+                if (Math.abs(y - v.scroll) >= 1) return true;
+                reveal();
+            }
             if (fling) reported = Date.now();
             if ((unmountedOffset !== undefined || v.endWrite) && Math.abs(y - v.scroll) < 1) clearWrite();
             if (v.motionOffset !== undefined) v.motionOffset = y;
@@ -365,5 +405,6 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             if (Number.isFinite(y)) controls.observed = y;
             settle();
         },
+        waitForInitial,
     };
 }
