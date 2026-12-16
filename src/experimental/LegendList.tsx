@@ -227,6 +227,11 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
             },
         });
     }, [local, owner, props.onScroll, h, sign, observe, v, hostOffset, controls]);
+    const [sizes] = React.useState(() => ({
+        cells: new Map<Element, Row<T> | null>(),
+        frame,
+        observer: undefined as ResizeObserver | undefined,
+    }));
     React.useLayoutEffect(() => {
         if (props.scrollElement === null) return;
         const node = host.current!;
@@ -247,7 +252,22 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
             props.onLayout?.({ nativeEvent: { layout: node.getBoundingClientRect() } });
         };
         measure();
-        const observer = new ResizeObserver(measure);
+        const observer = new ResizeObserver((entries) => {
+            const measurements: [Row<T>, number][] = [];
+            for (const entry of entries) {
+                const row = sizes.cells.get(entry.target);
+                const size = entry.contentRect[axis];
+                if (row) {
+                    if (!row.fixed) measurements.push([row, size]);
+                    controls.growCross(entry.contentRect[h ? "height" : "width"]);
+                } else if (entry.target === node || entry.target === owner) measure();
+                else if (entry.target === header.current) setHeader(size);
+                else if (entry.target === footer.current) setFooter(size);
+                else if (entry.target === separator.current) setSeparator(size);
+            }
+            if (measurements.length) publish(v.update({ frame: sizes.frame, measurements }));
+        });
+        sizes.observer = observer;
         observer.observe(node);
         if (owner) observer.observe(owner);
         const scroller = useWindowScroll ? window : target;
@@ -255,10 +275,29 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         if (useWindowScroll) window.addEventListener("resize", measure);
         return () => {
             observer.disconnect();
+            sizes.observer = undefined;
+            sizes.cells.clear();
             scroller.removeEventListener("scrollend", controls.events.prepare);
             if (useWindowScroll) window.removeEventListener("resize", measure);
         };
-    }, [h, controls, owner, padding, resize, setCross, props.onLayout, props.scrollElement, useWindowScroll]);
+    }, [
+        h,
+        controls,
+        owner,
+        padding,
+        resize,
+        setCross,
+        props.onLayout,
+        props.scrollElement,
+        useWindowScroll,
+        sizes,
+        axis,
+        setHeader,
+        setFooter,
+        setSeparator,
+        publish,
+        v,
+    ]);
     React.useLayoutEffect(() => {
         if (!owner) return;
         controls.events.relativeOffset = local;
@@ -310,21 +349,9 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
     }, [axis, controls, publish, v]);
 
     React.useLayoutEffect(() => {
-        const cells = new Map<Element, Row<T>>();
-        const observer = new ResizeObserver((entries) => {
-            const measurements: [Row<T>, number][] = [];
-            for (const entry of entries) {
-                const row = cells.get(entry.target);
-                const size = entry.contentRect[axis];
-                if (row) {
-                    if (!row.fixed) measurements.push([row, size]);
-                    controls.growCross(entry.contentRect[h ? "height" : "width"]);
-                } else if (entry.target === header.current) setHeader(size);
-                else if (entry.target === footer.current) setFooter(size);
-                else if (entry.target === separator.current) setSeparator(size);
-            }
-            if (measurements.length) publish(v.update({ frame, measurements }));
-        });
+        const { observer, cells: previous } = sizes;
+        if (!observer) return;
+        const cells = new Map<Element, Row<T> | null>();
         const children = host.current!.firstElementChild!.children;
         v.elements.clear();
         for (const [i, row] of frame.rows.entries()) {
@@ -333,18 +360,28 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
             v.elements.set(row.index, child);
             if (row.fixed && !controls.inferCross) continue;
             cells.set(child, row);
-            observer.observe(child);
         }
         for (const node of [header.current, footer.current, separator.current])
             if (node) {
+                cells.set(node, null);
+                if (previous.has(node)) continue;
                 const size = node.getBoundingClientRect()[axis];
                 if (node === header.current) setHeader(size);
                 else if (node === footer.current) setFooter(size);
                 else setSeparator(size);
-                observer.observe(node);
             }
-        return () => observer.disconnect();
-    }, [frame, v, axis, controls, h, publish, setHeader, setFooter, setSeparator]);
+        // A recycled element can keep the same dimensions while representing a new, unmeasured item.
+        for (const [node, row] of previous) {
+            const next = cells.get(node);
+            if (next === undefined || next?.key !== row?.key || (next && v.geometry.known(next.index) === undefined)) {
+                observer.unobserve(node);
+                previous.delete(node);
+            }
+        }
+        for (const node of cells.keys()) if (!previous.has(node)) observer.observe(node);
+        sizes.cells = cells;
+        sizes.frame = frame;
+    });
     const hidden = !owner && !(h ? showX : showY);
     const indicator = hidden ? `legend-list-scrollbar-${h ? "x" : "y"}-hidden` : "";
     React.useInsertionEffect(() => {

@@ -87,3 +87,68 @@ test("synchronizes web scroll events and imperative jumps and releases observers
     }
     expect(active.size).toBe(0);
 });
+
+test("keeps a single observer and measures a recycled element even when its height does not change", () => {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, "ResizeObserver");
+    const bindings: object[] = [];
+    let disconnected = 0;
+    let measures!: (nodes: object[]) => void;
+    let observers = 0;
+    class Observer {
+        constructor(callback: (entries: unknown[]) => void) {
+            observers++;
+            measures = (nodes) =>
+                callback(nodes.map((target) => ({ contentRect: { height: 50, width: 320 }, target })));
+        }
+        observe(node: object) {
+            bindings.push(node);
+        }
+        unobserve() {}
+        disconnect() {
+            disconnected++;
+        }
+    }
+    const children = [{}, {}, {}, {}];
+    const host = Object.assign(new EventTarget(), {
+        clientHeight: 200,
+        clientWidth: 320,
+        firstElementChild: { children },
+        scrollTop: 0,
+    });
+    const ref = React.createRef<Handle>();
+    let tree!: ReactTestRenderer;
+    Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: Observer });
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    data={[0, 1, 2, 3, 4, 5]}
+                    drawDistance={0}
+                    estimatedItemSize={50}
+                    recycleItems
+                    ref={ref}
+                    renderItem={() => null}
+                />,
+                { createNodeMock: () => host },
+            );
+        });
+        act(() => measures(children));
+        expect(ref.current!.getState().sizeAtIndex(2)).toBe(50);
+        bindings.length = 0;
+        const recycled = children.shift()!;
+        children.push(recycled);
+        host.scrollTop = 50;
+        act(() => tree.root.findAllByType("div")[0]!.props.onScroll({ currentTarget: host }));
+        expect(observers).toBe(1);
+        expect(bindings).toHaveLength(1);
+        expect(bindings[0]).toBe(recycled);
+        act(() => measures(bindings));
+        expect(ref.current!.getState().sizeAtIndex(4)).toBe(50);
+        expect(ref.current!.getState().elementAtIndex(4)).toBe(recycled);
+    } finally {
+        act(() => tree?.unmount());
+        if (descriptor) Object.defineProperty(globalThis, "ResizeObserver", descriptor);
+        else Reflect.deleteProperty(globalThis, "ResizeObserver");
+    }
+    expect(disconnected).toBe(1);
+});
