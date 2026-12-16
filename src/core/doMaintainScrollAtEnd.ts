@@ -6,7 +6,7 @@ import { hasNativeScrollToStart } from "@/core/nativeScrollToStart";
 import { getObservedScrollOffset } from "@/core/observedScroll";
 import { canFollowEnd } from "@/core/scrollCorrection";
 import { runScrollIfIdle } from "@/core/scrollRequestTracker";
-import { isWebScrollAwayFromEnd, updateScroll } from "@/core/updateScroll";
+import { interruptIfScrolledAway, updateScroll } from "@/core/updateScroll";
 import { Platform } from "@/platform/Platform";
 import { getContentSize } from "@/state/getContentSize";
 import { peek$, type StateContext, set$ } from "@/state/state";
@@ -21,19 +21,11 @@ export function doMaintainScrollAtEnd(
     // Home already interrupted following. A measurement observing its next native
     // frame must not infer a second interruption and release that browser owner.
     if (Platform.isWeb && hasNativeScrollToStart(ctx)) return false;
-    // A measurement may beat the browser's scroll event after scrollIntoView.
-    if (Platform.isWeb) {
-        const observed = getObservedScrollOffset(ctx);
-        const comparable = Math.min(
-            state.scroll,
-            state.lastNativeScroll ?? observed,
-            state.refScroller.current?.getMaxScrollOffset?.() ?? state.scroll,
-        );
-        if (isWebScrollAwayFromEnd(ctx, observed, comparable, state.lastNativeScroll)) {
-            ctx.interruptUserScroll!();
-            return false;
-        }
-    }
+    if (
+        Platform.isWeb &&
+        interruptIfScrolledAway(ctx, getObservedScrollOffset(ctx), state.refScroller.current?.getMaxScrollOffset?.())
+    )
+        return false;
     // Measurements can arrive after drag start canceled the previous follow.
     // Suspend following during a drag or while a shared owner is scrolled outside this list.
     if (

@@ -4,7 +4,7 @@ import type { InternalState } from "@/types.internal";
 export type IndexedData<ItemT> = ArrayDataAdapter<ItemT> | DataSourceAdapter<ItemT>;
 
 export class ArrayDataAdapter<ItemT> {
-    declare readonly source?: undefined;
+    readonly source?: undefined;
 
     constructor(
         readonly array: readonly ItemT[],
@@ -25,7 +25,7 @@ export class ArrayDataAdapter<ItemT> {
 }
 
 export class DataSourceAdapter<ItemT> {
-    declare readonly array?: undefined;
+    readonly array?: undefined;
     subscription?: { length: number; revision: number; stop: () => void };
 
     constructor(readonly source: LegendListDataSource<ItemT>) {}

@@ -6,7 +6,7 @@ import { finishScrollTo } from "@/core/finishScrollTo";
 import { getIssuedOffset } from "@/core/getCurrentTargetOffset";
 import { getDataLength } from "@/core/IndexedData";
 import { readScrollOffset } from "@/core/observedScroll";
-import { isWebScrollAwayFromEnd } from "@/core/updateScroll";
+import { interruptIfScrolledAway } from "@/core/updateScroll";
 import type { StateContext } from "@/state/state";
 import type { InternalScrollTarget, LegendListScrollerRef } from "@/types.internal";
 import { clampScrollIndex } from "@/utils/clampScrollIndex";
@@ -48,17 +48,7 @@ export function doScrollTo(ctx: StateContext, params: DoScrollToParams) {
     const verify = (scrollEnd = false) => {
         if (state.scrollingTo !== target) return;
         const current = readOffset();
-        if (!smooth) {
-            const comparable = Math.min(
-                state.scroll,
-                state.lastNativeScroll ?? current,
-                scroller.getMaxScrollOffset?.() ?? state.scroll,
-            );
-            if (isWebScrollAwayFromEnd(ctx, current, comparable, state.lastNativeScroll)) {
-                ctx.interruptUserScroll!();
-                return;
-            }
-        }
+        if (!smooth && interruptIfScrolledAway(ctx, current, scroller.getMaxScrollOffset?.())) return;
         const resolved = getCurrentTargetOffset(ctx, target);
         if (target.isInitialScroll) {
             if (!smooth && Math.abs(current - resolved) > EDGE_POSITION_EPSILON)

@@ -39,6 +39,15 @@ export function isWebScrollAwayFromEnd(
     );
 }
 
+// A measurement or programmatic write can observe browser movement before its scroll event.
+export function interruptIfScrolledAway(ctx: StateContext, observed: number, maximum: number | undefined) {
+    const { scroll, lastNativeScroll } = ctx.state;
+    const comparable = Math.min(scroll, lastNativeScroll ?? observed, maximum ?? scroll);
+    if (!isWebScrollAwayFromEnd(ctx, observed, comparable, lastNativeScroll)) return false;
+    ctx.interruptUserScroll!();
+    return true;
+}
+
 export function updateScroll(
     ctx: StateContext,
     newScroll: number,

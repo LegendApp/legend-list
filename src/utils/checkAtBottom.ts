@@ -6,7 +6,7 @@ import { checkThreshold } from "@/utils/checkThreshold";
 import { type ReachedEdge, resetSharedEdgeGateIfOutsideHysteresis } from "@/utils/edgeReachedGate";
 import { hasActiveInitialScroll } from "@/utils/hasActiveInitialScroll";
 
-export function checkAtBottom(ctx: StateContext, allowedEdge?: ReachedEdge | "both") {
+export function checkAtBottom(ctx: StateContext, allowedEdge?: ReachedEdge | "both", contentSize?: number) {
     const state = ctx.state;
     if (!state) {
         return;
@@ -20,7 +20,7 @@ export function checkAtBottom(ctx: StateContext, allowedEdge?: ReachedEdge | "bo
     } = state;
 
     const dataLength = getDataLength(state);
-    const contentSize = getContentSize(ctx);
+    contentSize ??= getContentSize(ctx);
     const distanceFromEnd = contentSize - scroll - scrollLength;
     // Empty results can leave padding or other content at the end; estimates and alignment runway do not count.
     const allowEmptyDataChange =

@@ -9,7 +9,7 @@ import { getDistanceFromStart, type ReachedEdge } from "@/utils/edgeReachedGate"
 
 // Away from both edges with nothing reached, armed or following, the full check would change nothing.
 // An interrupted end follow only rearms within the end threshold, so it does not need the full check here.
-function isSettledAwayFromEdges(ctx: StateContext) {
+function isSettledAwayFromEdges(ctx: StateContext, contentSize: number) {
     const { state } = ctx;
     const { props, scrollLength } = state;
     if (
@@ -31,7 +31,6 @@ function isSettledAwayFromEdges(ctx: StateContext) {
     ) {
         return false;
     }
-    const contentSize = getContentSize(ctx);
     const endThreshold = Math.max(props.onEndReachedThreshold!, props.maintainScrollAtEndThreshold ?? 0);
     return (
         contentSize >= scrollLength &&
@@ -41,10 +40,11 @@ function isSettledAwayFromEdges(ctx: StateContext) {
 }
 
 export function checkThresholds(ctx: StateContext, allowedEdge?: ReachedEdge) {
-    if (isSettledAwayFromEdges(ctx)) return;
+    const contentSize = getContentSize(ctx);
+    if (isSettledAwayFromEdges(ctx, contentSize)) return;
     // If both edges were eligible, the first callback must not block the second.
     const allowance = ctx.state.edgeReachedGate ? allowedEdge : "both";
-    checkAtBottom(ctx, allowance);
+    checkAtBottom(ctx, allowance, contentSize);
     checkAtTop(ctx, allowance);
     rearmEndFollowIfSettled(ctx);
 }
