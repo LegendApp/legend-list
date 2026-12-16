@@ -1,3 +1,4 @@
+import { PackedRows } from "@/core/packRows";
 import type { ListInputs } from "./Viewport";
 
 // A Fenwick tree stores only deviations from the estimate. Its indexes are one-based rows.
@@ -5,7 +6,7 @@ import type { ListInputs } from "./Viewport";
 export class Geometry<T> {
     private readonly deltas = new Map<number, number>();
     private readonly sizes = new Map<number, number>();
-    private readonly packing?: { first: number[]; row: Uint32Array; column: Uint32Array; span: Uint32Array };
+    private readonly packing?: PackedRows;
     private readonly count: number;
     private readonly columns: number;
     readonly estimate: number;
@@ -26,28 +27,14 @@ export class Geometry<T> {
         if (inputs && !(this.estimate > 0 && Number.isFinite(this.estimate))) throw new RangeError("Invalid estimate");
         if (columns < 1 || !Number.isInteger(columns)) throw new RangeError("Invalid column count");
         if (columns > 1 && inputs?.overrideItemLayout) {
-            const first: number[] = [];
-            const row = new Uint32Array(length);
-            const column = new Uint32Array(length);
-            const span = new Uint32Array(length);
-            let used = columns;
-            for (let index = 0; index < length; index++) {
+            this.packing = new PackedRows(length, columns);
+            const override = inputs.overrideItemLayout;
+            this.packing.pack(columns, (index) => {
                 const layout: { span?: number } = {};
                 const item = this.item(index);
-                if (item !== undefined) inputs.overrideItemLayout(layout, item, index, columns);
-                const width = Number.isFinite(layout.span)
-                    ? Math.max(1, Math.min(columns, Math.round(layout.span!)))
-                    : 1;
-                if (used + width > columns) {
-                    first.push(index);
-                    used = 0;
-                }
-                row[index] = first.length - 1;
-                column[index] = used;
-                span[index] = width;
-                used += width;
-            }
-            this.packing = { column, first, row, span };
+                if (item !== undefined) override(layout, item, index, columns);
+                return layout.span;
+            });
         }
         this.count = this.packing?.first.length ?? Math.ceil(length / columns);
         this.total = this.count * this.estimate;
