@@ -70,7 +70,7 @@ export function processContainerLayout({ containerId, ctx, rectangle, ref, state
     }
 
     const axis = state.horizontal ? "width" : "height";
-    if (Platform.OS === "web") {
+    if (Platform.isWeb) {
         // Confirm transient shrinks after the browser has settled. Use the
         // assigned item's size since the same element can serve another item.
         const previous = listState.sizesKnown.get(itemKey);

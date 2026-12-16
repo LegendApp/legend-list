@@ -44,7 +44,7 @@ function needsStickyRecalculation(ctx: StateContext) {
     const next = getLayoutOffsetForStore(layout, range.nextIndex);
     if (current === undefined && next === undefined) return false;
 
-    const totalSize = getContentSize(ctx, Platform.OS === "web" || !isHorizontalRTL(state));
+    const totalSize = getContentSize(ctx, Platform.isWeb || !isHorizontalRTL(state));
     const scroll = getRenderScrollOffset(ctx, getItemSpaceOffset(ctx, state.scroll), totalSize);
     return (current !== undefined && scroll < current) || (next !== undefined && scroll >= next);
 }
@@ -61,7 +61,7 @@ export function isWebScrollAwayFromEnd(
     const { state } = ctx;
     const { scrollingTo } = state;
     return (
-        Platform.OS === "web" &&
+        Platform.isWeb &&
         newScroll < previousComparableScroll - 1 &&
         !state.pendingNativeMVCPAdjust &&
         (!scrollingTo ||
@@ -139,15 +139,14 @@ export function updateScroll(
 
     // Only backward web scroll events need to distinguish a clamp from user scrolling.
     const previousComparableScroll =
-        Platform.OS === "web" && options?.fromNativeScrollEvent && newScroll < prevScroll
+        Platform.isWeb && options?.fromNativeScrollEvent && newScroll < prevScroll
             ? Math.min(prevScroll, state.refScroller.current?.getMaxScrollOffset?.() ?? prevScroll)
             : prevScroll;
     const scrollDelta = Math.abs(newScroll - prevScroll);
     const isUserScrollEvent =
         !!options?.fromNativeScrollEvent &&
         scrollDelta > 0.1 &&
-        (Platform.OS !== "web" ||
-            (!hasActiveInitialScroll(state) && Math.abs(newScroll - previousComparableScroll) > 0.1)) &&
+        (!Platform.isWeb || (!hasActiveInitialScroll(state) && Math.abs(newScroll - previousComparableScroll) > 0.1)) &&
         !adjustChanged &&
         scrollingTo === undefined &&
         !state.pendingNativeMVCPAdjust;
@@ -158,7 +157,7 @@ export function updateScroll(
     }
     const didCancelMaintainScrollAtEnd =
         !!(state.maintainingScrollAtEnd || state.pendingMaintainScrollAtEnd || peek$(ctx, "isFollowingEnd")) &&
-        (Platform.OS === "web"
+        (Platform.isWeb
             ? !!options?.fromNativeScrollEvent &&
               isWebScrollAwayFromEnd(ctx, newScroll, previousComparableScroll, options.previousNativeScroll)
             : isUserScrollEvent &&
@@ -173,7 +172,7 @@ export function updateScroll(
                       (state.props.maintainScrollAtEndThreshold ?? 0) * state.scrollLength,
                   ));
     if (didCancelMaintainScrollAtEnd) {
-        if (Platform.OS === "web") {
+        if (Platform.isWeb) {
             ctx.interruptUserScroll!();
         } else {
             // Native-ref and custom scroller commands have no list owner.
@@ -250,7 +249,7 @@ export function updateScroll(
                 const previousNativeScroll = options?.previousNativeScroll;
                 if (
                     isUserScrollEvent &&
-                    Platform.OS !== "web" &&
+                    !Platform.isWeb &&
                     state.didFinishInitialScroll &&
                     !state.props.hasExternalScroll &&
                     !options?.nativeGeometryChanged &&

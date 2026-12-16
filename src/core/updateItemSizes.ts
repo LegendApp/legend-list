@@ -36,7 +36,7 @@ export function runOrScheduleMVCPRecalculate(ctx: StateContext, isFollowingEnd?:
         if (state.userScrollAnchorReset?.keys.size === 0) {
             state.userScrollAnchorReset = undefined;
         }
-    } else if (Platform.OS === "web" && state.mvcpAnchorLock && !isFollowingEnd) {
+    } else if (Platform.isWeb && state.mvcpAnchorLock && !isFollowingEnd) {
         if (!state.scheduledWork.has("mvcpRecalculate")) {
             state.scheduledWork.frame(
                 () => calculateItemsInView(ctx, { doMVCP: true, mvcpAdjustmentSource: "item-size" }),
@@ -44,7 +44,7 @@ export function runOrScheduleMVCPRecalculate(ctx: StateContext, isFollowingEnd?:
             );
         }
     } else {
-        if (Platform.OS === "web") state.scheduledWork.cancel("mvcpRecalculate");
+        if (Platform.isWeb) state.scheduledWork.cancel("mvcpRecalculate");
         calculateItemsInView(ctx, { doMVCP: true, mvcpAdjustmentSource: "item-size" });
     }
 }
@@ -107,7 +107,7 @@ function flushItemSizeUpdates(ctx: StateContext, result: ItemSizeUpdateResult) {
     const pendingLayout =
         state.didDataChange && !state.isFirst && state.layoutDataChangeEpoch !== state.dataChangeEpoch;
     if (pendingLayout) schedulePendingDataChangeLayout(ctx);
-    if (result.shouldMaintainScrollAtEnd && (pendingLayout || Platform.OS === "web")) {
+    if (result.shouldMaintainScrollAtEnd && (pendingLayout || Platform.isWeb)) {
         const epoch = state.dataChangeEpoch;
         state.scheduledWork.microtask(() => {
             if (epoch === state.dataChangeEpoch && !state.endFollowInterrupted) {
@@ -137,7 +137,7 @@ function flushItemSizeUpdates(ctx: StateContext, result: ItemSizeUpdateResult) {
         maybeUpdateAnchoredEndSpace(ctx);
         checkThresholds(ctx);
     }
-    if (result.shouldMaintainScrollAtEnd && Platform.OS !== "web") {
+    if (result.shouldMaintainScrollAtEnd && !Platform.isWeb) {
         doMaintainScrollAtEnd(ctx, { immediate: true });
     }
     // A first measurement equal to its estimate still advances estimate sampling.
@@ -226,7 +226,7 @@ export function updateItemSizesBatch(ctx: StateContext, measurements: ItemSizeMe
         // An unchanged total can include old-architecture pending shrink or temporary padding;
         // leave those published sizes alone.
         // Read web end-follow geometry before the total-size notification can commit.
-        if (result.shouldMaintainScrollAtEnd && Platform.OS === "web") {
+        if (result.shouldMaintainScrollAtEnd && Platform.isWeb) {
             doMaintainScrollAtEnd(ctx, { prepareOnly: true });
         }
         if (state.totalSize !== previousTotalSize) {
@@ -350,7 +350,7 @@ function writeItemSize(
         prevSizeKnown ??
         (Platform.OS === "android" && fixedItemSize !== undefined ? fixedItemSize + ctx.scrollAxisGap : undefined);
     const size = getMeasuredItemSize(rawSize, referenceSize);
-    if (Platform.OS !== "web" && size === prevSizeKnown && prevSize === size) {
+    if (!Platform.isWeb && size === prevSizeKnown && prevSize === size) {
         setLayoutStoreMeasuredSize(ctx, index, size, notifyTotalSize);
         return 0;
     }

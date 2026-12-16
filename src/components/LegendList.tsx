@@ -13,7 +13,7 @@ import { DebugView } from "@/components/DebugView";
 import { ListComponent } from "@/components/ListComponent";
 import { devChecks } from "@/components/useDevChecks";
 import { ENABLE_DEBUG_VIEW } from "@/constants";
-import { IsNative, IsNewArchitecture } from "@/constants-platform";
+import { IsNewArchitecture } from "@/constants-platform";
 import { resetAdaptiveRender } from "@/core/adaptiveRender";
 import {
     handleBootstrapInitialScrollFooterLayout,
@@ -395,7 +395,7 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
     const refScroller = useRef<LooseScrollView>(null);
     const combinedRef = useCombinedRef(refScroller, refScrollView);
     const stickyHeaderIndices = stickyHeaderIndicesProp;
-    const contentInsetEndAdjustmentResolved = Platform.OS === "web" ? contentInsetEndAdjustment : undefined;
+    const contentInsetEndAdjustmentResolved = Platform.isWeb ? contentInsetEndAdjustment : undefined;
     const alwaysRenderIndices = useMemo(() => {
         const indices = getAlwaysRenderIndices(alwaysRender, indexedData, anchoredEndSpace?.anchorIndex);
         return { key: indices.join(","), set: new Set(indices) };
@@ -412,9 +412,9 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
         dataVersion,
     ]);
 
-    const scrollElementResolved = Platform.OS === "web" && !renderScrollComponent ? scrollElement : undefined;
+    const scrollElementResolved = Platform.isWeb && !renderScrollComponent ? scrollElement : undefined;
     const useWindowScrollResolved =
-        Platform.OS === "web" && !!useWindowScroll && scrollElementResolved === undefined && !renderScrollComponent;
+        Platform.isWeb && !!useWindowScroll && scrollElementResolved === undefined && !renderScrollComponent;
 
     const hasExternalScroll = useWindowScrollResolved || scrollElementResolved !== undefined;
 
@@ -707,7 +707,7 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
         }
 
         const resolvedOffset = initialScroll.contentOffset ?? resolveInitialScrollOffset(ctx, initialScroll);
-        return usesBootstrapInitialScroll && initialScroll.kind !== "offset" && Platform.OS === "web"
+        return usesBootstrapInitialScroll && initialScroll.kind !== "offset" && Platform.isWeb
             ? undefined
             : resolvedOffset;
     });
@@ -950,7 +950,7 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
     });
 
     useEffect(() => {
-        if (Platform.OS !== "web" || usesBootstrapInitialScroll) {
+        if (!Platform.isWeb || usesBootstrapInitialScroll) {
             return;
         }
 
@@ -1060,7 +1060,7 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
                 contentContainerStyle={contentContainerStyle}
                 contentInset={contentInset}
                 flowColumns={
-                    IsNative &&
+                    !Platform.isWeb &&
                     IsNewArchitecture &&
                     !horizontal &&
                     numColumnsProp > 1 &&

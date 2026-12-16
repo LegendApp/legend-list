@@ -165,7 +165,7 @@ function getPublicStartSeekBufferedEnd(ctx: StateContext, targetOffset: number, 
         return;
     }
 
-    const totalSize = getContentSize(ctx, Platform.OS === "web" || !isHorizontalRTL(state));
+    const totalSize = getContentSize(ctx, Platform.isWeb || !isHorizontalRTL(state));
     const scroll = getRenderScrollOffset(ctx, itemOffset, totalSize);
     const drawDistance = getEffectiveDrawDistance(ctx);
     const bufferMultiplier = getRenderBufferMultiplier(state, scroll, drawDistance);

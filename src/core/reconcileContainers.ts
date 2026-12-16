@@ -1,5 +1,5 @@
 import { POSITION_OUT_OF_VIEW } from "@/constants";
-import { IsNative, IsNewArchitecture } from "@/constants-platform";
+import { IsNewArchitecture } from "@/constants-platform";
 import { getContainerSlot, type PreparedItems } from "@/core/containerItemMetadata";
 import { getLayoutOffsetForStore } from "@/core/layoutAccessors";
 import { scheduleContainerLayout } from "@/core/scheduleContainerLayout";
@@ -107,7 +107,7 @@ export function reconcileContainers(ctx: StateContext, range: ContainerRange) {
                 else stickyContainerPool.delete(i);
             }
         }
-        if (IsNative && containerItemKeys.size && (stickyHeadersChanged || stickyHeaderIndicesSet.size)) {
+        if (!Platform.isWeb && containerItemKeys.size && (stickyHeadersChanged || stickyHeaderIndicesSet.size)) {
             set$(ctx, "stickySettle", (peek$(ctx, "stickySettle") ?? 0) + 1, deferred);
         }
     }
@@ -254,14 +254,14 @@ export function reconcileContainers(ctx: StateContext, range: ContainerRange) {
         listener(value);
     }
 
-    if (changedContainerIds && (IsNewArchitecture || Platform.OS === "web")) {
+    if (changedContainerIds && (IsNewArchitecture || Platform.isWeb)) {
         scheduleContainerLayout(ctx, changedContainerIds);
-    } else if (Platform.OS === "web" && didChangeIndex) {
+    } else if (Platform.isWeb && didChangeIndex) {
         // Retained rows changed order; wake the coordinator to sort DOM order without remeasuring.
         set$(ctx, "containerLayoutEpoch", (peek$(ctx, "containerLayoutEpoch") ?? 0) + 1);
     }
 
-    if (Platform.OS === "web" && didChangePositions) {
+    if (Platform.isWeb && didChangePositions) {
         set$(ctx, "lastPositionUpdate", Date.now());
     }
 }

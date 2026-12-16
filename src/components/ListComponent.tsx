@@ -8,7 +8,7 @@ import { getAutoOtherAxisStyle } from "@/components/listComponentStyles";
 import { ScrollAdjust } from "@/components/ScrollAdjust";
 import { SnapWrapper } from "@/components/SnapWrapper";
 import { ENABLE_DEVMODE } from "@/constants";
-import { IsNative, IsNewArchitecture } from "@/constants-platform";
+import { IsNewArchitecture } from "@/constants-platform";
 import { interruptUserScroll } from "@/core/cancelScroll";
 import { reissueClampedNativeEndScroll } from "@/core/checkFinishedScroll";
 import { doMaintainScrollAtEnd } from "@/core/doMaintainScrollAtEnd";
@@ -210,7 +210,7 @@ export const ListComponent = /* @__PURE__ */ typedMemo(function ListComponent<It
     const { onContentSizeChange } = rest;
     const onContentSizeChangeInternal = useCallback(
         (width: number, height: number) => {
-            if (IsNative) reissueClampedNativeEndScroll(ctx, ctx.state.props.horizontal ? width : height);
+            if (!Platform.isWeb) reissueClampedNativeEndScroll(ctx, ctx.state.props.horizontal ? width : height);
             onContentSizeChange?.(width, height);
         },
         [ctx, onContentSizeChange],
@@ -241,7 +241,7 @@ export const ListComponent = /* @__PURE__ */ typedMemo(function ListComponent<It
     );
     const renderRows = canRender && !ListEmptyComponent;
     const extentFooter =
-        IsNewArchitecture && Platform.OS !== "web" && !horizontal && inputs.contentExtentComponentInternal
+        IsNewArchitecture && !Platform.isWeb && !horizontal && inputs.contentExtentComponentInternal
             ? footer
             : undefined;
     const rowGap = extentFooter && (contentContainerStyle.rowGap ?? contentContainerStyle.gap);
@@ -250,7 +250,7 @@ export const ListComponent = /* @__PURE__ */ typedMemo(function ListComponent<It
         <SnapOrScroll
             {...rest}
             {...(renderScrollComponent && { renderScrollComponent })}
-            {...(Platform.OS === "web"
+            {...(Platform.isWeb
                 ? ScrollComponent === ListComponentScrollView
                     ? { listProps: inputs, onInternalScrollEnd, scrollElement, useWindowScroll }
                     : {}
@@ -264,7 +264,7 @@ export const ListComponent = /* @__PURE__ */ typedMemo(function ListComponent<It
                 horizontal ? { height: "100%" } : {},
                 contentContainerStyle,
                 anchoredEndSpaceStyle,
-                Platform.OS === "web" ? { boxSizing: "border-box" } : undefined,
+                Platform.isWeb ? { boxSizing: "border-box" } : undefined,
             ]}
             contentOffset={
                 initialContentOffset !== undefined
@@ -276,7 +276,7 @@ export const ListComponent = /* @__PURE__ */ typedMemo(function ListComponent<It
             horizontal={horizontal}
             maintainVisibleContentPosition={
                 maintainVisibleContentPosition.size || maintainVisibleContentPosition.data
-                    ? Platform.OS !== "web" && autoscrollToTopThreshold !== undefined
+                    ? !Platform.isWeb && autoscrollToTopThreshold !== undefined
                         ? { autoscrollToTopThreshold, minIndexForVisible: 0 }
                         : { minIndexForVisible: 0 }
                     : undefined
@@ -287,7 +287,7 @@ export const ListComponent = /* @__PURE__ */ typedMemo(function ListComponent<It
             ScrollComponent={snapToIndices ? ScrollComponent : (undefined as any)}
             style={autoOtherAxisStyle ? [autoOtherAxisStyle, style] : style}
         >
-            {Platform.OS !== "web" && <ScrollAdjust />}
+            {!Platform.isWeb && <ScrollAdjust />}
             {ListHeaderComponent && (
                 <LayoutView onLayoutChange={onLayoutHeader} style={ListHeaderComponentStyle}>
                     {getComponent(ListHeaderComponent)}
@@ -296,7 +296,7 @@ export const ListComponent = /* @__PURE__ */ typedMemo(function ListComponent<It
             {ListEmptyComponent && getComponent(ListEmptyComponent)}
             {shouldRenderAlignItemsAtEndSpacer && <AlignItemsAtEndSpacer horizontal={horizontal} />}
 
-            {(Platform.OS === "web" ? !ListEmptyComponent : renderRows || extentFooter) && (
+            {(Platform.isWeb ? !ListEmptyComponent : renderRows || extentFooter) && (
                 <Containers
                     contentRowGap={typeof rowGap === "number" ? Math.max(0, rowGap) : undefined}
                     flowColumns={flowColumns}
@@ -311,7 +311,7 @@ export const ListComponent = /* @__PURE__ */ typedMemo(function ListComponent<It
                 />
             )}
             {!extentFooter && footer}
-            {Platform.OS === "web" && <ScrollAdjust />}
+            {Platform.isWeb && <ScrollAdjust />}
             {ENABLE_DEVMODE && <DevNumbers />}
         </SnapOrScroll>
     );

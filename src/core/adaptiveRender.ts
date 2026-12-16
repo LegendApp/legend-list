@@ -47,7 +47,7 @@ export function updateAdaptiveRender(ctx: StateContext, scrollVelocity: number, 
         return;
     }
     const currentMode = peek$(ctx, "adaptiveRender");
-    const isWeb = Platform.OS === "web";
+    const isWeb = Platform.isWeb;
     const enterVelocity =
         adaptiveRender.enterVelocity ??
         (isWeb ? DEFAULT_WEB_ADAPTIVE_RENDER_ENTER_VELOCITY : DEFAULT_ADAPTIVE_RENDER_ENTER_VELOCITY);

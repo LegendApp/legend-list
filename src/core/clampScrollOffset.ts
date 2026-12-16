@@ -38,8 +38,7 @@ export function clampScrollOffset(ctx: StateContext, offset: number, scrollTarge
     ) {
         const baseMaxOffset = getScrollRangeEnd(ctx, contentSize);
         // Web initial placement must finish at the reachable content extent.
-        const viewOffset =
-            Platform.OS === "web" && scrollTarget?.isInitialScroll ? undefined : scrollTarget?.viewOffset;
+        const viewOffset = Platform.isWeb && scrollTarget?.isInitialScroll ? undefined : scrollTarget?.viewOffset;
         const extraEndOffset = typeof viewOffset === "number" && viewOffset < 0 ? -viewOffset : 0;
         // Absolute offsets retain native zero even when short inset content rests below it.
         const isRawOffset =

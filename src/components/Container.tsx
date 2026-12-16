@@ -57,7 +57,7 @@ export function getContainerPositionStyle({
         ? {
               bottom: contentContainerAlignItems === "flex-end" && numColumns === 1 ? 0 : undefined,
               boxSizing: paddingStyles ? "border-box" : undefined,
-              direction: isHorizontalRTLList && Platform.OS === "web" ? "ltr" : undefined,
+              direction: isHorizontalRTLList && Platform.isWeb ? "ltr" : undefined,
               flexDirection: hasItemSeparator ? "row" : undefined,
               height: otherAxisSize,
               left: 0,

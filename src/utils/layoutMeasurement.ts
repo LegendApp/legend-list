@@ -7,7 +7,7 @@ import { roundSize, warnDevOnce } from "@/utils/helpers";
 const FLOATING_POINT_SLACK = 0.01;
 
 export function getMeasuredItemSize(size: number, known: number | undefined) {
-    if (Platform.OS === "web") return Math.round(size);
+    if (Platform.isWeb) return Math.round(size);
     if (known !== undefined && Math.abs(size - known) <= 1 / PixelRatio.get() + FLOATING_POINT_SLACK) return known;
     // Rounding Android's measured pixels to eighths of a point can add
     // another pixel between adjacent rows at fractional densities.

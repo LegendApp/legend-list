@@ -54,9 +54,7 @@ export function schedulePreservedEndAnchorCorrection(ctx: StateContext) {
     const correct = () => {
         if (state.initialScrollAnchor !== anchor || !canCorrectAnchor(ctx, anchor)) return;
         const observed =
-            Platform.OS !== "web" &&
-            typeof state.lastNativeScroll === "number" &&
-            Number.isFinite(state.lastNativeScroll)
+            !Platform.isWeb && typeof state.lastNativeScroll === "number" && Number.isFinite(state.lastNativeScroll)
                 ? state.lastNativeScroll
                 : getObservedScrollOffset(ctx, state.scrollPending);
         const offset = resolveInitialScrollOffset(ctx, anchor);
@@ -67,7 +65,7 @@ export function schedulePreservedEndAnchorCorrection(ctx: StateContext) {
         }
         const scroller = state.refScroller.current;
         if (!scroller) return;
-        const maxOffset = Platform.OS === "web" ? scroller.getMaxScrollOffset?.() : undefined;
+        const maxOffset = Platform.isWeb ? scroller.getMaxScrollOffset?.() : undefined;
         if (
             (maxOffset === undefined || offset <= maxOffset + 1) &&
             (anchor.lastRequestTime === undefined || (state.lastNativeScrollTime ?? 0) > anchor.lastRequestTime)
@@ -84,7 +82,7 @@ export function schedulePreservedEndAnchorCorrection(ctx: StateContext) {
     };
     // A DOM extent that has committed can land before paint. Retry on a frame
     // when the new extent cannot yet accommodate the target.
-    if (Platform.OS === "web" && state.refScroller.current?.getMaxScrollOffset) {
+    if (Platform.isWeb && state.refScroller.current?.getMaxScrollOffset) {
         state.scheduledWork.microtask(correct, "initialScrollAlignment");
     } else {
         state.scheduledWork.frame(correct, "initialScrollAlignment");
@@ -107,7 +105,7 @@ export function clearFinishedBootstrapInitialScrollTargetIfMovedAway(
         const from = anchor.lastRequestOffset ?? target;
         const to = resolveInitialScrollOffset(ctx, anchor);
         // A native resize can clamp and then consume the same in-flight correction.
-        const overshoot = Platform.OS !== "web" && anchor.lastRequestOffset !== undefined ? Math.max(0, from - to) : 0;
+        const overshoot = !Platform.isWeb && anchor.lastRequestOffset !== undefined ? Math.max(0, from - to) : 0;
         if (observed >= Math.min(from, to) - overshoot - 1 && observed <= Math.max(from, to) + 1) return;
     }
     if (Math.abs(observed - target) <= 1) return;

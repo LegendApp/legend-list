@@ -26,7 +26,7 @@ function shouldAdjustForHeaderSizeChange(ctx: StateContext, previousHeaderSize: 
     const previousHeaderEnd = (leadingPadding || 0) + previousHeaderSize;
 
     return (
-        Platform.OS === "web" &&
+        Platform.isWeb &&
         props.maintainVisibleContentPosition.size &&
         didContainersLayout &&
         didFinishInitialScroll &&
@@ -84,7 +84,7 @@ export function setContentInsetOverride(ctx: StateContext, inset: Partial<Insets
     state.contentInsetOverride = nextInset;
 
     if (didChange) {
-        if (Platform.OS !== "web" && state.props.anchoredEndSpaceOwner === "list") {
+        if (!Platform.isWeb && state.props.anchoredEndSpaceOwner === "list") {
             maybeUpdateAnchoredEndSpace(ctx);
         }
         updateContentMetricsState(ctx);

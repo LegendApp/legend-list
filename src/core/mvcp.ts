@@ -1,4 +1,4 @@
-import { IsNative, IsNewArchitecture } from "@/constants-platform";
+import { IsNewArchitecture } from "@/constants-platform";
 import { getViewPositionOffset } from "@/core/calculateOffsetWithOffsetPosition";
 import { getContentInsetTop, getScrollRangeEnd } from "@/core/clampScrollOffset";
 import { getDataItem, getDataLength } from "@/core/IndexedData";
@@ -63,7 +63,7 @@ function updateAnchorLock(
     // Updates the web MVCP anchor lock after computing the latest anchor position delta.
     // This keeps consecutive passes pinned to the same anchor while measurements settle,
     // then releases the lock after stable frames to return to normal behavior.
-    if (Platform.OS === "web") {
+    if (Platform.isWeb) {
         const { anchorId, anchorPosition, dataChanged, now, positionDiff } = params;
         const enableMVCPAnchorLock = !!dataChanged || !!state.mvcpAnchorLock;
         const mvcpData = state.props.maintainVisibleContentPosition.data;
@@ -102,7 +102,7 @@ function shouldQueueNativeMVCPAdjust(
 ) {
     if (
         !dataChanged ||
-        Platform.OS === "web" ||
+        Platform.isWeb ||
         !state.props.maintainVisibleContentPosition.data ||
         scrollTarget !== undefined ||
         positionDiff >= -MVCP_POSITION_EPSILON
@@ -255,7 +255,7 @@ export function prepareMVCP(
             shouldRestorePosition,
         },
     } = props;
-    const isWeb = Platform.OS === "web";
+    const isWeb = Platform.isWeb;
     const prefersTrailingAnchor = props.alignItemsAtEnd && props.maintainScrollAtEnd;
     const anchorsRetainedPrepend = !isWeb && prefersTrailingAnchor && !state.scrollingTo && prependedCount > 0;
     const anchorCandidateIds = prefersTrailingAnchor && !anchorsRetainedPrepend ? [...idsInView].reverse() : idsInView;
@@ -522,7 +522,7 @@ export function prepareMVCP(
                 // An animated seek tracks the measured target. Android would shift the
                 // rows again until it lands. On iOS only apply a reachable adjustment.
                 if (
-                    IsNative &&
+                    !Platform.isWeb &&
                     scrollingTo?.animated &&
                     adjustmentSource === "item-size" &&
                     (Platform.OS === "android" || state.scroll + positionDiff < -getContentInsetTop(ctx))

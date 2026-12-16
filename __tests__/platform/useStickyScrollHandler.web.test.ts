@@ -3,9 +3,10 @@ import { createMockContext } from "../__mocks__/createMockContext";
 
 it("keeps the web scroll callback and ref intact when sticky headers are enabled", async () => {
     // Load the DOM entry points independently of the suite's Metro aliases.
-    const { IsNative, IsNewArchitecture } = await import("../../src/constants-platform?web");
+    const { Platform } = await import("../../src/platform/Platform?web");
+    const { IsNewArchitecture } = await import("../../src/constants-platform?web");
     const { useStickyScrollHandler } = await import("../../src/platform/useStickyScrollHandler?web");
-    expect(IsNative).toBe(false);
+    expect(Platform.isWeb).toBe(true);
     expect(IsNewArchitecture).toBe(true);
     const onScroll = mock(() => {});
     const ref = { current: null };

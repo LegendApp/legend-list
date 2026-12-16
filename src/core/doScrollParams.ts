@@ -42,7 +42,7 @@ export function scheduleAndroidScroll(ctx: StateContext) {
 export function getNativeScrollPoint(ctx: StateContext, offset: number, horizontal = ctx.state.props.horizontal) {
     const { state } = ctx;
     const committedMax =
-        horizontal && Platform.OS === "web" && state.maintainingScrollAtEnd ? getCommittedWebEndOffset(ctx) : undefined;
+        horizontal && Platform.isWeb && state.maintainingScrollAtEnd ? getCommittedWebEndOffset(ctx) : undefined;
     return horizontal
         ? {
               x: toNativeHorizontalOffset(

@@ -25,7 +25,7 @@ export function getScrollCorrectionMode(ctx: StateContext, dataChanged?: boolean
     if (!follow || !canFollowEnd(state) || !peek$(ctx, "isFollowingEnd")) return "anchor";
     // A web animation still owns streaming growth between frames, even outside the threshold.
     if (follow.animated) {
-        if (Platform.OS !== "web") return "anchor";
+        if (!Platform.isWeb) return "anchor";
         if (state.pendingMaintainScrollAtEnd) return "animated";
     } else if (
         state.isDragging ||

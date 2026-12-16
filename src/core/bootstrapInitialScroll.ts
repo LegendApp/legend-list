@@ -110,7 +110,7 @@ export function startBootstrapInitialScrollOnMount(ctx: StateContext) {
             resolvedOffset: offset,
         });
     } else {
-        armBootstrap(ctx, offset, Platform.OS === "web" ? 0 : offset, true);
+        armBootstrap(ctx, offset, Platform.isWeb ? 0 : offset, true);
     }
 }
 
@@ -238,7 +238,7 @@ export function evaluateBootstrapInitialScroll(ctx: StateContext) {
         if (previous?.length === visible.length && visible.every((index, i) => previous[i] === index)) {
             // Android can drop the mount contentOffset while content is materializing.
             const landed =
-                Platform.OS !== "web" &&
+                !Platform.isWeb &&
                 Platform.OS !== "android" &&
                 Math.abs(bootstrap.seedContentOffset - resolvedOffset) <= 1 &&
                 Math.abs(getObservedScrollOffset(ctx, state.scrollPending) - resolvedOffset) <= 1;
@@ -260,7 +260,7 @@ function settleBootstrap(ctx: StateContext, resolvedOffset: number, dispatch: bo
             forceScroll: true,
             resolvedOffset,
             target,
-            waitForCompletionFrame: Platform.OS === "web",
+            waitForCompletionFrame: Platform.isWeb,
         });
     } else {
         finishInitialScroll(ctx, {

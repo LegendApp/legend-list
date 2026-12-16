@@ -1,5 +1,5 @@
-import { IsNative } from "@/constants-platform";
 import { isAtTargetPixel } from "@/core/clampScrollOffset";
+import { Platform } from "@/platform/Platform";
 import { type StateContext, set$ } from "@/state/state";
 
 type InternalState = StateContext["state"];
@@ -12,7 +12,7 @@ export function replaceScrollTarget(state: InternalState, next?: InternalState["
     scheduledWork.cancel("checkFinishedScrollRetryFrame");
     scheduledWork.cancel("checkFinishedScrollFallback");
     scheduledWork.cancel("platformScrollCompletion");
-    if (IsNative) {
+    if (!Platform.isWeb) {
         scheduledWork.cancel("androidScroll");
         scrollingTo?.sourceViewport?.jump?.restore();
         if (scrollingTo?.androidMotion) {
@@ -41,7 +41,7 @@ export function replaceScrollTarget(state: InternalState, next?: InternalState["
         }
     }
     if (next) {
-        if (IsNative) next.sourceViewport = scrollingTo?.sourceViewport;
+        if (!Platform.isWeb) next.sourceViewport = scrollingTo?.sourceViewport;
     } else state.scrollTargetPinnedRange = undefined;
     state.scrollingTo = next;
 }

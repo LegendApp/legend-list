@@ -28,7 +28,7 @@ export function getContentInsetEnd(ctx: StateContext, contentInsetEndAdjustmentO
     // List-owned space is padding in addition to UIKit's inset. Web's spacer and
     // scroll-view-owned insets already include that space. Native RTL retains
     // its overlapping inset convention for scroll-coordinate conversion.
-    return Platform.OS !== "web" && props.anchoredEndSpaceOwner === "list" && !isHorizontalRTL(state)
+    return !Platform.isWeb && props.anchoredEndSpaceOwner === "list" && !isHorizontalRTL(state)
         ? endInset + anchoredEndInset
         : Math.max(endInset, anchoredEndInset);
 }
