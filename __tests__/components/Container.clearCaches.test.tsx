@@ -355,13 +355,14 @@ describe("Container clearCaches measurement", () => {
             );
         });
 
-        expect(ctxReady?.containerLayoutTriggers.size).toBe(1);
+        expect(ctxReady?.viewRefs.size).toBe(1);
+        expect(ctxReady?.viewRefs.get(0)?.triggerLayout).toBeFunction();
 
         await act(async () => {
             renderer!.unmount();
         });
 
-        expect(ctxReady?.containerLayoutTriggers.size).toBe(0);
+        expect(ctxReady?.viewRefs.size).toBe(0);
     });
 
     it("updates a non-pending layout-effect measurement while batching pending containers", async () => {

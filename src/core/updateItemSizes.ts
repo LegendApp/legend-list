@@ -165,24 +165,24 @@ export function ownsContainer(ctx: StateContext, containerId: number, itemKey: s
     );
 }
 
+function hasCurrentIndex(state: StateContext["state"], itemKey: string) {
+    const index = state.indexByKey.get(itemKey);
+    if (index === undefined || index >= getDataLength(state)) return false;
+    const cached = state.idCache[index];
+    if (cached !== undefined && cached !== itemKey) return false;
+    return (cached !== undefined && !state.didDataChange) || getDataKey(state, index) === itemKey;
+}
+
 export function isContainerItemCurrent(ctx: StateContext, containerId: number, itemKey: string, generation?: number) {
     if (!ownsContainer(ctx, containerId, itemKey, generation)) return false;
     const state = ctx.state;
-    const index = state.indexByKey.get(itemKey);
-    if (
-        index !== undefined &&
-        index < getDataLength(state) &&
-        (state.idCache[index] ?? getDataKey(state, index)) === itemKey &&
-        (!state.didDataChange || getDataKey(state, index) === itemKey)
-    )
-        return true;
-
-    // The parent refreshes the index map after child layout effects. Remeasure the
-    // committed slot afterward, including when recycling has changed its assignment.
-    state.scheduledWork.microtask(
-        () => ctx.containerLayoutTriggers.get(containerId)?.(),
-        `containerMeasurementRetry${containerId}`,
-    );
+    if (hasCurrentIndex(state, itemKey)) return true;
+    // The parent refreshes indices after child effects. Only wake an assignment
+    // that can now be measured, otherwise the retry would schedule itself.
+    state.scheduledWork.microtask(() => {
+        const key = peek$(ctx, slotSignal.key(containerId));
+        if (key !== undefined && hasCurrentIndex(state, key)) ctx.viewRefs.get(containerId)?.triggerLayout();
+    }, `containerMeasurementRetry${containerId}`);
     return false;
 }
 

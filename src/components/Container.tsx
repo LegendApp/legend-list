@@ -1,12 +1,12 @@
 import * as React from "react";
-import { useMemo, useRef } from "react";
+import { useMemo } from "react";
 
 import { PositionView, PositionViewSticky } from "@/components/PositionView";
 import { Separator } from "@/components/Separator";
 import { useContainerMeasurement } from "@/hooks/useContainerMeasurement";
 import { Platform } from "@/platform/Platform";
-import type { DimensionValue, LooseView, StyleProp, ViewStyle } from "@/platform/scrollview-types";
-import { ContextContainer, type ContextContainerType } from "@/state/ContextContainer";
+import type { DimensionValue, StyleProp, ViewStyle } from "@/platform/scrollview-types";
+import { ContextContainer } from "@/state/ContextContainer";
 import * as slotSignal from "@/state/slotSignals";
 import { ContainerStyleContext, useArr$, useStateContext } from "@/state/state";
 import type { ColumnWrapperStyle, StickyHeaderConfig } from "@/types.base";
@@ -112,13 +112,11 @@ export const Container = /* @__PURE__ */ typedMemo(function Container<ItemT>({
     // A new header must pin in the same commit that enables it.
     const isSticky = containerStyle?.stickyHeaderIndicesSet.has(itemIndex);
 
-    const ref = useRef<LooseView>(null);
-    const { onLayout, triggerLayout } = useContainerMeasurement({
+    const { onLayout, ref } = useContainerMeasurement({
         containerId: id,
         ctx,
         horizontal,
         itemKey,
-        ref,
     });
 
     const resolvedColumn = column > 0 ? column : 1;
@@ -183,8 +181,6 @@ export const Container = /* @__PURE__ */ typedMemo(function Container<ItemT>({
     const renderedItemInfo = renderCache.value;
     const { renderedItem } = renderedItemInfo || {};
 
-    const contextValue = useMemo<ContextContainerType>(() => ({ containerId: id, triggerLayout }), [id, triggerLayout]);
-
     const PositionComponent = isSticky ? PositionViewSticky : (positionComponentInternal ?? PositionView);
 
     return (
@@ -198,7 +194,7 @@ export const Container = /* @__PURE__ */ typedMemo(function Container<ItemT>({
             stickyHeaderConfig={stickyHeaderConfig}
             style={style as any}
         >
-            <ContextContainer.Provider value={contextValue}>
+            <ContextContainer.Provider value={ref}>
                 {renderedItem}
                 {renderedItemInfo && ItemSeparatorComponent && (
                     <Separator ItemSeparatorComponent={ItemSeparatorComponent} leadingItem={renderedItemInfo.item} />

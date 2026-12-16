@@ -102,7 +102,6 @@ export interface ViewabilityState {
 export interface StateContext {
     animatedScrollY: AnimatedValue;
     columnWrapperStyle: ColumnWrapperStyle | undefined;
-    containerLayoutTriggers: Map<number, () => void>;
     contextNum: number; // For debug checking that it's the right context
     listeners: Map<ListenerType, Set<(value: any) => void>>;
     mapViewabilityCallbacks: Map<string, Set<ViewabilityCallback>>;
@@ -125,7 +124,7 @@ export interface StateContext {
     onStickyScroll?: (offset: number) => void;
     syncStickyOffset?: (offset: number) => void;
     values: Map<ListenerType, any>;
-    viewRefs: Map<number, React.RefObject<LooseView | null>>;
+    viewRefs: Map<number, React.RefObject<LooseView | null> & { triggerLayout: () => void }>;
 }
 
 const ContextState = /* @__PURE__ */ React.createContext<StateContext | null>(null);
@@ -150,7 +149,6 @@ export function StateProvider({ children }: { children: React.ReactNode }) {
     const [value] = React.useState<StateContext>(() => ({
         animatedScrollY: createAnimatedValue(0),
         columnWrapperStyle: undefined,
-        containerLayoutTriggers: new Map<number, () => void>(),
         contextNum: contextNum++,
         listeners: new Map(),
         mapViewabilityAmountCallbacks: new Map(),
@@ -177,7 +175,7 @@ export function StateProvider({ children }: { children: React.ReactNode }) {
             ["totalSize", 0],
             ["scrollAdjustPending", 0],
         ]),
-        viewRefs: new Map<number, React.RefObject<LooseView | null>>(),
+        viewRefs: new Map(),
     }));
     return <ContextState.Provider value={value}>{children}</ContextState.Provider>;
 }

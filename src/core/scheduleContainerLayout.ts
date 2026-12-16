@@ -72,7 +72,7 @@ export function triggerMountedContainerLayouts(ctx: StateContext) {
     if (IsNewArchitecture) {
         scheduleContainerLayout(ctx);
     } else {
-        for (const triggerLayout of ctx.containerLayoutTriggers.values()) {
+        for (const { triggerLayout } of ctx.viewRefs.values()) {
             triggerLayout();
         }
     }
