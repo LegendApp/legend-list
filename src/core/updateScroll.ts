@@ -1,11 +1,9 @@
 import { EDGE_POSITION_EPSILON } from "@/constants";
 import { updateAdaptiveRender } from "@/core/adaptiveRender";
 import { interruptMaintainScrollAtEnd } from "@/core/finishMaintainScrollAtEnd";
-import { getItemSpaceOffset } from "@/core/getStartOffsetAdjustment";
 import { getDataKey } from "@/core/IndexedData";
-import { getLayoutOffset, getLayoutOffsetForStore } from "@/core/layoutAccessors";
+import { getLayoutOffset } from "@/core/layoutAccessors";
 import { resolvePendingNativeMVCPAdjust } from "@/core/mvcp";
-import { getRenderScrollOffset } from "@/core/renderScrollRange";
 import { flushSync } from "@/platform/flushSync";
 import { Platform } from "@/platform/Platform";
 import { getContentSize } from "@/state/getContentSize";
@@ -17,37 +15,6 @@ import { scheduleFullDrawDistancePrewarm } from "@/utils/getEffectiveDrawDistanc
 import { getScrollVelocity } from "@/utils/getScrollVelocity";
 import { hasActiveInitialScroll } from "@/utils/hasActiveInitialScroll";
 import { isInMVCPActiveMode } from "@/utils/isInMVCPActiveMode";
-import { isHorizontalRTL } from "@/utils/rtl";
-
-function needsStickyRecalculation(ctx: StateContext) {
-    const { state } = ctx;
-    const { stickyHeaderIndicesArr, stickyHeaderIndicesSet } = state.props;
-    if (stickyHeaderIndicesArr.length === 0 && !state.stickyScrollRange) return false;
-
-    const layout = state.layout;
-    if (!layout || state.initialScroll?.bootstrap || (!state.queuedInitialLayout && hasActiveInitialScroll(state))) {
-        return false;
-    }
-
-    const activeIndex = peek$(ctx, "activeStickyIndex");
-    if (stickyHeaderIndicesArr.length === 0) return activeIndex >= 0;
-
-    const range = state.stickyScrollRange;
-    if (
-        range?.indices !== stickyHeaderIndicesSet ||
-        range.layoutLength !== layout.length ||
-        range.currentIndex !== activeIndex
-    ) {
-        return true;
-    }
-    const current = getLayoutOffsetForStore(layout, range.currentIndex);
-    const next = getLayoutOffsetForStore(layout, range.nextIndex);
-    if (current === undefined && next === undefined) return false;
-
-    const totalSize = getContentSize(ctx, Platform.isWeb || !isHorizontalRTL(state));
-    const scroll = getRenderScrollOffset(ctx, getItemSpaceOffset(ctx, state.scroll), totalSize);
-    return (current !== undefined && scroll < current) || (next !== undefined && scroll >= next);
-}
 
 // Settling alone does not own browser motion. List writes update state.scroll;
 // an external jump reverses below that offset, the previous observation, and
@@ -204,20 +171,18 @@ export function updateScroll(
     const scrollLength = state.scrollLength;
     const isLargeUserScrollJump =
         scrollLength > 0 && scrollingTo === undefined && scrollDelta > scrollLength && !state.pendingNativeMVCPAdjust;
-    const lastCalculated = state.scrollLastCalculate;
-    // During MVCP stabilization we cannot rely on the normal scroll delta threshold.
-    const useAggressiveItemRecalculation = isInMVCPActiveMode(state);
-
-    const shouldUpdateRange =
-        useAggressiveItemRecalculation ||
+    // A single pixel can change the rendered rows, sticky header or visible fraction.
+    // The range cache owns the boundary checks, including sticky geometry on a repeated offset.
+    const shouldUpdate =
+        isInMVCPActiveMode(state) ||
+        state.scroll !== state.scrollLastCalculate ||
+        !!state.stickyScrollRange ||
+        state.props.stickyHeaderIndicesArr.length > 0 ||
         didResolvePendingNativeMVCPAdjust ||
         didCancelMaintainScrollAtEnd ||
         allowedEdge !== undefined ||
         options?.nativeGeometryChanged ||
-        forceUpdate ||
-        lastCalculated === undefined ||
-        Math.abs(state.scroll - lastCalculated) > 2;
-    const shouldUpdate = shouldUpdateRange || needsStickyRecalculation(ctx);
+        forceUpdate;
     // Velocity feeds only the range recalculation and adaptive render; skip it on events that use neither.
     const scrollVelocity = shouldUpdate || state.props.adaptiveRender ? getScrollVelocity(state) : 0;
     updateAdaptiveRender(ctx, scrollVelocity, { forceLight: isLargeUserScrollJump });
@@ -300,7 +265,7 @@ export function updateScroll(
 
         state.dataChangeNeedsScrollUpdate = false;
     } else {
-        // Small scroll deltas can cross the end tolerance without recalculating items.
+        // The content extent can change at the same offset.
         checkThresholds(ctx, allowedEdge);
     }
 }

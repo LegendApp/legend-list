@@ -388,6 +388,10 @@ describe("updateItemSizes", () => {
 
     it("does not publish intermediate totals when measurement changes cancel out", () => {
         mockCtx.values.set("totalSize", 300);
+        mockState.props.snapToIndices = [0, 1, 2];
+        syncLayoutStoreStructure(mockCtx);
+        const offsets: number[][] = [];
+        listen$(mockCtx, "snapToOffsets", (value) => offsets.push(value));
         for (let index = 0; index < 3; index++) {
             mockState.sizes.set(`item_${index}`, 100);
         }
@@ -399,6 +403,7 @@ describe("updateItemSizes", () => {
                 { itemKey: "item_0", size: { height: 150, width: 400 } },
                 { itemKey: "item_1", size: { height: 50, width: 400 } },
             ]);
+            expect(offsets).toEqual([[0, 150, 200]]);
             expect(totals).toEqual([]);
             expect(mockState.totalSize).toBe(300);
             expect(mockState.sizesKnown.get("item_0")).toBe(150);

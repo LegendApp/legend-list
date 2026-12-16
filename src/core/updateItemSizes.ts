@@ -24,6 +24,7 @@ import {
     recordItemSize,
     resolveFixedItemSize,
 } from "@/utils/layoutMeasurement";
+import { updateSnapToOffsets } from "@/utils/updateSnapToOffsets";
 
 export function runOrScheduleMVCPRecalculate(ctx: StateContext, isFollowingEnd?: boolean) {
     // Runs the MVCP recalculation pass after item-size changes.
@@ -221,6 +222,8 @@ export function updateItemSizesBatch(ctx: StateContext, measurements: ItemSizeMe
             result.needsRecalculate = true;
         }
     } finally {
+        // Offsets can change even when the batch leaves the total unchanged.
+        if (state.props.snapToIndices && state.layout) updateSnapToOffsets(ctx);
         // Keep the internal total current while measuring, but publish only the batch result.
         // Publish before scroll recalculation, including when an item callback interrupts the batch.
         // An unchanged total can include old-architecture pending shrink or temporary padding;

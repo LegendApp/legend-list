@@ -352,11 +352,10 @@ export interface InternalState {
     startReachedSnapshot: ThresholdSnapshot | undefined;
     stickyContainerPool: Set<number>;
     stickyScrollRange?: {
+        position: number;
         currentIndex: number;
         indices: Set<number>;
         sorted: boolean;
-        layoutLength: number;
-        nextIndex?: number;
     };
     timeoutSetPaddingTop?: any;
     totalSize: number;

@@ -439,7 +439,7 @@ export function syncLayoutStoreState(ctx: StateContext, notifyTotalSize = true) 
     const store = ctx.state.layout;
     if (!store) return false;
     setTotalSize(ctx, store.getTotalSize(), notifyTotalSize);
-    if (ctx.state.props.snapToIndices) updateSnapToOffsets(ctx);
+    if (notifyTotalSize && ctx.state.props.snapToIndices) updateSnapToOffsets(ctx);
     if (ctx.positionListeners.size) {
         for (const key of ctx.positionListeners.keys()) {
             const index = ctx.state.indexByKey.get(key);

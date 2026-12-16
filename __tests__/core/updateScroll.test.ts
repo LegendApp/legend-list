@@ -1,3 +1,4 @@
+import { calculateItemsInView } from "@/core/calculateItemsInView";
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import "../setup"; // Import global test setup
 
@@ -17,7 +18,7 @@ import { installFakeClock } from "../helpers/webScrollHarness";
 
 describe("updateScroll end state after content growth", () => {
     for (const os of ["ios", "android", "web"] as const) {
-        it(`refreshes isAtEnd for settling offsets below the item recalculation threshold on ${os}`, () => {
+        it(`refreshes isAtEnd for fractional settling offsets on ${os}`, () => {
             const originalPlatform = Platform.OS;
             Platform.OS = os;
             const calculateItems = mock(() => {});
@@ -57,7 +58,7 @@ describe("updateScroll end state after content growth", () => {
                     expect(handle.getState().distanceFromEnd).toBe(gap);
                     expect(handle.getState().isAtEnd).toBe(true);
                 }
-                expect(calculateItems).not.toHaveBeenCalled();
+                expect(calculateItems).toHaveBeenCalledTimes(2);
                 sendScroll(765.625 - 1.25);
                 expect(handle.getState().isAtEnd).toBe(false);
                 expect(onAtEnd.mock.calls).toEqual([[true], [false]]);
@@ -410,7 +411,7 @@ describe("updateScroll mvcp active mode", () => {
             quietPasses: 0,
         };
 
-        updateScroll(mockCtx, 101);
+        updateScroll(mockCtx, 100);
 
         expect(mockCtx.state.mvcpAnchorLock).toBeUndefined();
         expect(triggerCalculateItemsInViewSpy).not.toHaveBeenCalled();
@@ -1014,7 +1015,7 @@ describe("updateScroll per-event work", () => {
         const cancelSpy = spyOn(ctx.state.scheduledWork, "cancel");
         const velocitySpy = spyOn(getScrollVelocityModule, "getScrollVelocity");
         try {
-            for (const offset of [100.5, 101, 101.5, 102]) {
+            for (const offset of [100, 100]) {
                 updateScroll(ctx, offset, false, { fromNativeScrollEvent: true });
             }
             expect(cancelSpy).not.toHaveBeenCalledWith("adaptiveRender");
@@ -1025,4 +1026,48 @@ describe("updateScroll per-event work", () => {
             velocitySpy.mockRestore();
         }
     });
+});
+
+it("publishes one-pixel row and viewability crossings without a draw buffer", () => {
+    const first = mock();
+    const changed = mock();
+    const ctx = createMockContext(
+        { numContainers: 12, readyToRender: true },
+        {
+            didContainersLayout: true,
+            didFinishInitialScroll: true,
+            isFirst: false,
+            props: {
+                data: Array.from({ length: 50 }, (_, i) => i),
+                drawDistance: 0,
+                estimatedItemSize: 40,
+                getFixedItemSize: () => 40,
+                onFirstVisibleItemChanged: first,
+            },
+            scroll: 39,
+            scrollLastCalculate: 39,
+            scrollLength: 80,
+            viewabilityConfigCallbackPairs: [
+                { onViewableItemsChanged: changed, viewabilityConfig: { id: "", itemVisiblePercentThreshold: 100 } },
+            ],
+        },
+    );
+    ctx.state.triggerCalculateItemsInView = (params) => calculateItemsInView(ctx, params);
+    try {
+        calculateItemsInView(ctx, { forceFullItemPositions: true, refreshFixedSizes: true, scrollVelocity: 0 });
+        expect(ctx.state.startNoBuffer).toBe(0);
+        expect(ctx.state.endNoBuffer).toBe(2);
+        for (const offset of [40, 41, 40, 39]) {
+            updateScroll(ctx, offset, undefined, { fromNativeScrollEvent: true });
+            const index = offset < 40 ? 0 : 1;
+            expect(ctx.state.startNoBuffer).toBe(index);
+            expect(ctx.state.endNoBuffer).toBe(index + 2);
+            expect(first.mock.calls.at(-1)?.[0].index).toBe(index);
+            expect(changed.mock.calls.at(-1)?.[0].viewableItems.map((item: { index: number }) => item.index)).toEqual(
+                offset === 39 ? [1] : offset === 40 ? [1, 2] : [2],
+            );
+        }
+    } finally {
+        ctx.state.scheduledWork.dispose();
+    }
 });

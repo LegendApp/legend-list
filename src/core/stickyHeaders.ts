@@ -43,24 +43,25 @@ export function findCurrentStickyIndex(
     indices: number[],
     scroll: number,
     sorted: boolean,
-    range?: { nextIndex?: number },
+    previous?: number,
 ) {
     if (!layout) return -1;
     if (sorted) {
-        const position = lastAtOrBefore(indices, scroll, layout);
-        const next = indices[position + 1];
-        if (range && layout.hasIndex(next)) range.nextIndex = next;
-        return position;
+        // Recheck live offsets. Measuring a row above the header can move either boundary.
+        if (
+            previous !== undefined &&
+            (previous === -1 || (getLayoutOffsetForStore(layout, indices[previous]) ?? Infinity) <= scroll) &&
+            (getLayoutOffsetForStore(layout, indices[previous + 1]) ?? Infinity) > scroll
+        )
+            return previous;
+        return lastAtOrBefore(indices, scroll, layout);
     }
 
     // Unsorted headers retain the caller's priority order.
     for (let i = indices.length - 1; i >= 0; i--) {
         const index = indices[i];
         const top = getLayoutOffsetForStore(layout, index);
-        if (top !== undefined) {
-            if (scroll >= top) return i;
-            if (range && (range.nextIndex === undefined || index < range.nextIndex)) range.nextIndex = index;
-        }
+        if (top !== undefined && scroll >= top) return i;
     }
     return -1;
 }

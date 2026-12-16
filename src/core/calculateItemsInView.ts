@@ -407,20 +407,25 @@ export function calculateItemsInView(
                       (index, i) =>
                           Number.isInteger(index) && index >= 0 && (i === 0 || index > stickyHeaderIndicesArr[i - 1]),
                   ));
-        const currentSticky = (range?: { nextIndex?: number }) =>
+        const currentSticky = () =>
             stickyHeaderIndicesArr.length
-                ? findCurrentStickyIndex(layout, stickyHeaderIndicesArr, scroll, sorted, range)
+                ? findCurrentStickyIndex(
+                      layout,
+                      stickyHeaderIndicesArr,
+                      scroll,
+                      sorted,
+                      state.stickyScrollRange?.position,
+                  )
                 : -1;
-        const publishSticky = (position: number, range: { nextIndex?: number }) => {
+        const publishSticky = (position: number) => {
             const index = stickyHeaderIndicesArr[position] ?? -1;
             state.stickyScrollRange =
                 layout && stickyHeaderIndicesArr.length
                     ? {
                           currentIndex: index,
                           indices: stickyHeaderIndicesSet,
-                          layoutLength: layout.length,
+                          position,
                           sorted,
-                          ...range,
                       }
                     : undefined;
             // Mount both headers before the jump. Announce only the issued command.
@@ -797,8 +802,7 @@ export function calculateItemsInView(
             if (pinned === alwaysRenderIndicesSet) pinned = new Set(pinned);
             for (let i = Math.max(0, start); i <= last; i++) pinned.add(i);
         };
-        let stickyRange = {};
-        let currentStickyIdx = currentSticky(stickyRange);
+        let currentStickyIdx = currentSticky();
         while (layoutStoreMaterializedRange) {
             const target = state.scrollingTo;
             let destinationStickyIdx = -1;
@@ -831,8 +835,7 @@ export function calculateItemsInView(
             layoutStoreMaterializedRange = prepareWindow(scrollTopBuffered, scrollBottomBuffered);
             settleViewport();
             pinned = alwaysRenderIndicesSet;
-            stickyRange = {};
-            currentStickyIdx = currentSticky(stickyRange);
+            currentStickyIdx = currentSticky();
         }
         if (!layoutStoreMaterializedRange && state.scrollTargetPinnedRange) {
             pinRows(state.scrollTargetPinnedRange.start, state.scrollTargetPinnedRange.end);
@@ -847,7 +850,7 @@ export function calculateItemsInView(
                 stickyHeaderIndicesArr[findCurrentStickyIndex(layout, stickyHeaderIndicesArr, top, sorted)] ?? -1;
             if (origin.stickyIndex >= 0) pinRows(origin.stickyIndex);
         }
-        const activeStickyIndex = publishSticky(currentStickyIdx, stickyRange);
+        const activeStickyIndex = publishSticky(currentStickyIdx);
         // A source reset or structural edit from a listener schedules its own layout.
         if (state.pendingDataSourceChange) return;
         const firstVisibleIndex = readVisibleRange(ctx, layout, scroll, scrollBottom, {
