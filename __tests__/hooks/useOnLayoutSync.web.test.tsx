@@ -62,21 +62,23 @@ describe("useOnLayoutSync web measurement baseline", () => {
     it("measures replaced footer content before the next observer delivery", async () => {
         globalThis.HTMLElement = MockHTMLElement as unknown as typeof HTMLElement;
         const { useOnLayoutSync } = await importWebUseOnLayoutSync();
+        mock.module("@/hooks/useOnLayoutSync", () => ({ useOnLayoutSync }));
+        const { LayoutView } = await import("../../src/platform/LayoutView.tsx?web-footer");
         let height = 30;
         const element = new MockHTMLElement(() => createRect(320, height)) as unknown as HTMLElement;
         const heights: number[] = [];
-        function Probe({ footer }: { footer: string }) {
-            const ref = React.useRef(element);
-            useOnLayoutSync({ measureOnChange: footer, onLayoutChange: (rect) => heights.push(rect.height), ref });
-            return null;
-        }
+        const footer = (label: string) => (
+            <LayoutView onLayoutChange={(rect) => heights.push(rect.height)} style={{}}>
+                {label}
+            </LayoutView>
+        );
         let renderer: TestRenderer.ReactTestRenderer;
         act(() => {
-            renderer = TestRenderer.create(<Probe footer="child" />);
+            renderer = TestRenderer.create(footer("child"), { createNodeMock: () => element });
         });
         const observer = resizeObserverCallback;
         height = 300;
-        act(() => renderer!.update(<Probe footer="parent" />));
+        act(() => renderer!.update(footer("parent")));
         expect(heights).toEqual([30, 300]);
         expect(resizeObserverCallback).toBe(observer);
         act(() => resizeObserverCallback!(createEntry(element, height, height)));

@@ -68,10 +68,10 @@ function getMaterializeRange(state: InternalState, fallbackStart: number, fallba
     return { end, start };
 }
 
-// A single expanded row can make the mean taller than the viewport. Applying
+// A single expanded row can push the mean many screens beyond the viewport. Applying
 // that mean to every gap can force a new render for each short row measured.
 function canLearnEstimate(state: InternalState, average: number) {
-    return !state.scrollLength || average <= state.scrollLength;
+    return !state.scrollLength || average <= 2 * state.scrollLength;
 }
 
 function flushLayoutStoreEstimate(
