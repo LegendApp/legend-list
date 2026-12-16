@@ -50,6 +50,7 @@ export class Controls<T> {
         this.detached = false;
         return () => {
             this.detached = true;
+            this.view.remember();
             this.events.dispose();
         };
     };

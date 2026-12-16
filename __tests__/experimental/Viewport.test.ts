@@ -732,3 +732,78 @@ test("tail edits preserve sparse fixed and measured heights without revisiting e
     expect(v.geometry.known(1)).toBe(40);
     expect(v.geometry.known(2)).toBe(76);
 });
+
+describe("row estimates across list remounts", () => {
+    function savedList() {
+        const data = Array.from({ length: 40 }, (_, id) => ({ id }));
+        const options = {
+            cross: 320,
+            data,
+            dataVersion: 1,
+            drawDistance: 0,
+            estimatedItemSize: 50,
+            keyExtractor: (item: { id: number }) => String(item.id),
+            renderItem: () => null,
+        };
+        const mount = (overrides = {}) => {
+            const v = new Viewport<{ id: number }>();
+            v.update({ height: 200, inputs: { ...options, ...overrides } });
+            return v;
+        };
+        const first = mount();
+        const frame = first.frame;
+        first.update({ frame, measurements: frame.rows.map((r) => [r, 400]) });
+        first.remember();
+        return { data, mount, options };
+    }
+
+    test("uses cached heights for layout and measures mounted rows again", () => {
+        const { data, mount, options } = savedList();
+        for (const placeholder of [[], [{ id: -1 }]]) {
+            const list = mount({ data: placeholder });
+            const before = list.frame;
+            if (before.rows.length) list.update({ frame: before, measurements: [[before.rows[0]!, 75]] });
+            list.update({ height: 200, inputs: { ...options, data: [...data] } });
+            expect(list.geometry.offset(1)).toBe(400);
+            expect(list.geometry.known(0)).toBeUndefined();
+            expect(list.endBuffered).toBeLessThan(3);
+        }
+        const list = mount({ data: [...data] });
+        const { frame } = list;
+        expect(list.geometry.offset(1)).toBe(400);
+        expect(list.geometry.snapshot().sizes.size).toBe(0);
+        list.update({ frame, measurements: [[frame.rows[0]!, 300]] });
+        expect(list.geometry.offset(1)).toBe(300);
+        expect(list.geometry.known(0)).toBe(300);
+        list.remember();
+        const alias = mount({ keyExtractor: (item: { id: number }) => String(item.id) });
+        expect(alias.geometry.offset(1)).toBe(300);
+        alias.reset();
+        expect(mount().geometry.offset(1)).toBe(50);
+    });
+
+    test("refuses stale measurements and clears estimates across rebuilt arrays", () => {
+        const { data, mount } = savedList();
+        for (const props of [
+            { cross: 400 },
+            { dataVersion: 2 },
+            { data: data.map((item) => ({ ...item })) },
+            { horizontal: true },
+            { ItemSeparatorComponent: () => null },
+            { extraData: 1 },
+            { renderItem: () => null },
+            { keyExtractor: () => "different" },
+            { data: data.slice(0, 1) },
+        ]) {
+            expect(mount(props).geometry.size(0)).toBe(50);
+        }
+        expect(mount({ getFixedItemSize: () => 88 }).geometry.size(0)).toBe(88);
+        const swapped = mount();
+        swapped.update({ height: 200, inputs: { ...swapped.inputs, data: data.map((item) => ({ ...item })) } });
+        expect(swapped.geometry.size(0)).toBe(50);
+        const list = mount({ data: [...data] });
+        expect(list.geometry.size(0)).toBe(400);
+        list.reset("full");
+        expect(mount().geometry.size(0)).toBe(50);
+    });
+});

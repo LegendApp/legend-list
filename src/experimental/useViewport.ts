@@ -157,16 +157,28 @@ export function useViewport<T>(
     }: { minSize?: unknown; ios?: boolean; inverted?: boolean; nativeAnchor?: boolean } = {},
 ) {
     const { dataSource, extraData, horizontal, renderItem: render } = props;
-    const [height, setHeight] = React.useState(() =>
-        props.showImmediately ? (props.estimatedListSize?.[horizontal ? "width" : "height"] ?? windowSize?.() ?? 0) : 0,
+    // Commit the measured host and its first rows together.
+    const [box] = React.useState(() => ({
+        collapsed: false,
+        cross: 0,
+        height: props.showImmediately
+            ? (props.estimatedListSize?.[horizontal ? "width" : "height"] ?? windowSize?.() ?? 0)
+            : 0,
+        layout: undefined as (() => void) | undefined,
+    }));
+    const { height, cross } = box;
+    const resize = React.useCallback(
+        (value: number, span = box.cross) => {
+            // Keep tracking content while the keyboard temporarily collapses the host.
+            box.collapsed = value <= 0;
+            const extent = value > 0 ? value : box.height;
+            if (extent === box.height && span === box.cross) return;
+            box.height = extent;
+            box.cross = span;
+            box.layout?.();
+        },
+        [box],
     );
-    // Keep tracking content while the keyboard temporarily collapses the host.
-    const collapsed = React.useRef(false);
-    const resize = React.useCallback((value: number) => {
-        collapsed.current = value <= 0;
-        if (value > 0) setHeight(value);
-    }, []);
-    const [cross, setCross] = React.useState(0);
     const [header, setHeader] = React.useState<number>();
     const [footer, setFooter] = React.useState(0);
     const [separator, setSeparator] = React.useState(0);
@@ -229,11 +241,11 @@ export function useViewport<T>(
     }
     function layout(bounds = offsets(), anchorOffset = 0) {
         return {
-            height,
+            height: box.height,
             inputs: {
                 ...props,
                 anchorOffset,
-                cross,
+                cross: box.cross,
                 data,
                 estimatedItemSize: estimate,
                 estimateFromRows: !props.estimatedItemSize && !props.getFixedItemSize ? true : ("visible" as const),
@@ -292,17 +304,22 @@ export function useViewport<T>(
             controls.events.adaptive("normal", "initial");
     });
     React.useLayoutEffect(() => {
-        if (height > 0)
-            publish(
-                viewport.update({
-                    ...layout(edges, controls.anchorOffset),
-                    suppressFollow:
-                        collapsed.current || (controls.suppressFollow && viewport.inputs?.scrollInset !== scrollInset),
-                }),
-            );
+        box.layout = () => {
+            if (box.height > 0)
+                publish(
+                    viewport.update({
+                        ...layout(edges, controls.anchorOffset),
+                        suppressFollow:
+                            box.collapsed || (controls.suppressFollow && viewport.inputs?.scrollInset !== scrollInset),
+                    }),
+                );
+        };
+        box.layout();
+        return () => {
+            box.layout = undefined;
+        };
     }, [
-        height,
-        cross,
+        box,
         headerSize,
         footerSize,
         insetStart,
@@ -463,7 +480,6 @@ export function useViewport<T>(
         publish,
         renderItem,
         resize,
-        setCross,
         setFooter,
         setHeader,
         setSeparator,

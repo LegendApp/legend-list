@@ -105,7 +105,7 @@ test("does not issue a programmatic scroll during a coast for floating point mea
         act(() => {
             tree = TestRenderer.create(<Probe />);
         });
-        act(() => host.resize(704));
+        act(() => host.resize(704, 320));
         const observed = 294 + 2 / 3;
         act(() => host.observe(observed));
         function measure(height: number) {
@@ -1640,3 +1640,48 @@ test.each(["cancel", "land", "reverse", "queued", "clamp", "ios"])(
         }
     },
 );
+
+test("commits the first measured window once and reuses only estimates on remount", () => {
+    const data = Array.from({ length: 40 }, (_, id) => ({ id }));
+    const props = {
+        data,
+        drawDistance: 0,
+        estimatedItemSize: 50,
+        keyExtractor: (item: { id: number }) => String(item.id),
+        renderItem: () => null,
+    };
+    let host!: ReturnType<typeof useViewport<{ id: number }>>;
+    const committed: number[] = [];
+    const write = () => {};
+    function Probe() {
+        const result = useViewport(props, null, write, true, undefined, 0, 0, undefined, { ios: true });
+        React.useLayoutEffect(() => {
+            host = result;
+            committed.push(result.frame.rows.length);
+        });
+        return null;
+    }
+    let tree!: ReactTestRenderer;
+    const open = () => {
+        act(() => {
+            tree = TestRenderer.create(<Probe />);
+        });
+        act(() => host.resize(200, 320));
+    };
+    try {
+        open();
+        expect(committed).toEqual([0, 4]);
+        const { frame } = host;
+        act(() => host.publish(host.viewport.update({ frame, measurements: [[frame.rows[0]!, 300]] })));
+        act(() => tree.unmount());
+        committed.length = 0;
+        open();
+        expect(committed).toEqual([0, 1]);
+        expect(host.viewport.geometry.known(0)).toBeUndefined();
+        expect(host.viewport.geometry.size(0)).toBe(300);
+        act(() => host.controls.ref.clearCaches({ mode: "full" }));
+        expect(host.viewport.geometry.size(0)).toBe(50);
+    } finally {
+        act(() => tree?.unmount());
+    }
+});

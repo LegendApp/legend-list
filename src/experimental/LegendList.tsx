@@ -119,7 +119,6 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         setHeader,
         setFooter,
         setSeparator,
-        setCross,
         insetStart,
         insetEnd,
         footerSize,
@@ -247,6 +246,8 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         const node = host.current!;
         const target = owner ?? node;
         const measure = () => {
+            const cross = h ? node.clientHeight : node.clientWidth;
+            controls.inferCross = cross - padding < 10;
             resize(
                 useWindowScroll
                     ? h
@@ -255,10 +256,8 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                     : h
                       ? target.clientWidth
                       : target.clientHeight,
+                cross,
             );
-            const cross = h ? node.clientHeight : node.clientWidth;
-            controls.inferCross = cross - padding < 10;
-            setCross(cross);
             props.onLayout?.({ nativeEvent: { layout: node.getBoundingClientRect() } });
         };
         measure();
@@ -300,7 +299,6 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         owner,
         padding,
         resize,
-        setCross,
         props.onLayout,
         props.scrollElement,
         useWindowScroll,

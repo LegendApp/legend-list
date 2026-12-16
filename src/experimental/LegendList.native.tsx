@@ -211,7 +211,6 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         setHeader,
         setFooter,
         setSeparator,
-        setCross,
         insetStart,
         insetEnd,
         footerSize,
@@ -379,11 +378,10 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
     const layout = React.useCallback(
         (width: number, height: number) => {
             const cross = h ? height : width;
-            resize(h ? width : height);
             controls.inferCross = cross - padding < 10;
-            setCross(cross);
+            resize(h ? width : height, cross);
         },
-        [controls, h, padding, resize, setCross],
+        [controls, h, padding, resize],
     );
     React.useLayoutEffect(() => {
         let synchronous = true;

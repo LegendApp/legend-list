@@ -1,6 +1,10 @@
 import { PackedRows } from "@/core/packRows";
 import type { ListInputs } from "./Viewport";
 
+type SavedRow = { item: unknown; index: number; last: boolean; size: number; inputs: unknown[] };
+const saved = new WeakMap<object, Map<string, SavedRow>>();
+const limit = 1000;
+
 // A Fenwick tree stores only deviations from the estimate. Its indexes are one-based rows.
 // Plain lists and uniform grids need no per-item storage until an item is measured.
 export class Geometry<T> {
@@ -79,6 +83,7 @@ export class Geometry<T> {
         if (data && before.data) {
             if (
                 data === before.data ||
+                this.hints?.size ||
                 next.getFixedItemSize ||
                 before.getFixedItemSize ||
                 next.keyExtractor !== before.keyExtractor ||
@@ -154,6 +159,69 @@ export class Geometry<T> {
             if (i >= 0 && !this.resolve(i) && hint) this.guess(i, size);
         }
     }
+    // Only the item and its measured geometry survive a remount. Mounted keys and slot state stay local.
+    private history(create = false) {
+        const p = this.inputs;
+        if (!p?.data || this.columns !== 1 || p.ItemSeparatorComponent || !p.cross) return;
+        const owner = p.keyExtractor ?? p.data;
+        const rows = saved.get(owner) ?? saved.get(p.data) ?? (create ? new Map<string, SavedRow>() : undefined);
+        if (!rows) return;
+        saved.set(p.data, rows);
+        if (create) saved.set(owner, rows);
+        return {
+            data: p.data,
+            inputs: [
+                p.cross,
+                p.horizontal,
+                p.dataKey,
+                p.dataVersion,
+                p.renderItem,
+                p.getItemType,
+                p.extraData,
+                p.overrideItemLayout,
+                this.gap,
+                p.insetStart,
+                p.insetEnd,
+            ],
+            rows,
+        };
+    }
+    remember(measured: Map<string, number>) {
+        const cache = measured.size && this.history(true);
+        if (!cache) return;
+        const { data, rows, inputs } = cache;
+        let skip = measured.size - limit;
+        for (const [key, index] of measured) {
+            if (skip-- > 0) continue;
+            const size = this.known(index);
+            if (size === undefined) continue;
+            rows.delete(key);
+            rows.set(key, { index, inputs, item: data[index], last: index === data.length - 1, size });
+            if (rows.size > limit) rows.delete(rows.keys().next().value!);
+        }
+    }
+    restore() {
+        const cache = this.history();
+        if (!cache) return;
+        const { data, rows, inputs } = cache;
+        for (const [key, row] of rows) {
+            const i = row.index;
+            if (
+                i < this.length &&
+                data[i] === row.item &&
+                this.known(i) === undefined &&
+                row.last === (i === this.length - 1) &&
+                inputs.every((input, k) => Object.is(input, row.inputs[k])) &&
+                this.key(i, data[i]) === key &&
+                !this.resolve(i, data[i])
+            )
+                this.guess(i, row.size);
+        }
+    }
+    forget() {
+        this.history()?.rows.clear();
+    }
+
     private guess(index: number, size: number) {
         this.measure(index, size);
         this.hints ??= new Set();

@@ -21,6 +21,8 @@ export interface ListInputs<T> {
     experimental_hideItemsUntilMeasured?: boolean;
     horizontal?: boolean;
     extraData?: unknown;
+    renderItem?: unknown;
+    ItemSeparatorComponent?: unknown;
     onItemSizeChanged?: (info: { size: number; previous: number; index: number; itemKey: string; itemData: T }) => void;
     itemsAreEqual?: (previous: T, next: T, index: number, data: readonly T[]) => boolean;
     cross?: number;
@@ -205,6 +207,10 @@ export class Viewport<T> {
         this.content = total + pad;
         return Math.max(minimum, this.content) + outside;
     }
+    remember() {
+        this.geometry.remember(this.measured);
+    }
+
     reset(mode: "sizes" | "full" = "sizes") {
         if (!this.inputs) return this.frame;
         const previous = this.geometry;
@@ -215,6 +221,7 @@ export class Viewport<T> {
             target = { end: true };
         else if (index >= 0)
             target = { index, viewOffset: this.leading + previous.offset(index) - this.scroll, viewPosition: 0 };
+        previous.forget();
         this.measured.clear();
         this.paused = undefined;
         this.geometry = new Geometry(
@@ -318,6 +325,7 @@ export class Viewport<T> {
             const refilling = !!this.paused && previous.sampled && next.estimateFromRows === "visible";
             const repacked =
                 (replaced && !(refilling && next.keyExtractor)) ||
+                (before?.cross !== next.cross && !!before?.cross) ||
                 next.horizontal !== before?.horizontal ||
                 next.columnWrapperStyle !== before?.columnWrapperStyle ||
                 next.numColumns !== before?.numColumns ||
@@ -463,6 +471,7 @@ export class Viewport<T> {
                         positions.set(key, i);
                     }
                 }
+                if (!source && !reused && (structural || repacked)) store.restore();
                 store.learn();
                 const anchor = candidates.find((row) => positions.has(row.key));
                 if (anchor) {
