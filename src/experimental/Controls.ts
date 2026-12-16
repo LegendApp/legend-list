@@ -217,7 +217,10 @@ export class Controls<T> {
         const g = v.geometry;
         const { height, scroll, frame, activeStickyIndex, start, end, startBuffered, endBuffered } = v;
         const p = this.props;
-        const physical = this.host?.current?.getCurrentScrollOffset?.();
+        const host = this.host?.current;
+        const external = p.useWindowScroll || ("scrollElement" in p && p.scrollElement);
+        const relative = external ? host?.getRawScrollOffset?.() : undefined;
+        const physical = host?.getRawScrollOffset ? undefined : host?.getCurrentScrollOffset?.();
         const observed = Number.isFinite(physical) ? physical : (this.observed ?? scroll);
         const distanceFromEnd = Math.max(0, frame.total - height - scroll);
         const near = v.intent || v.nearEnd();
@@ -248,7 +251,7 @@ export class Controls<T> {
             ) =>
                 name === "lastPositionUpdate"
                     ? this.watch(
-                          () => (this.host?.current?.nodeType ? v.frame : undefined),
+                          () => (this.host?.current?.getContentNode ? v.frame : undefined),
                           () => (callback as (timestamp: number) => void)(Date.now()),
                       )
                     : this.watch(
@@ -265,7 +268,7 @@ export class Controls<T> {
                 ),
             positionAtIndex: v.positionAtIndex,
             positionByKey: this.position,
-            scroll,
+            scroll: relative ?? scroll,
             scrollLength: height,
             scrollVelocity: this.velocity,
             sizeAtIndex: (index) => g.known(index),
@@ -277,7 +280,6 @@ export class Controls<T> {
         };
     };
     private refresh = () => this.publish(this.view.refresh());
-    private native = (name: string) => this.host?.current?.[name]?.() ?? this.host?.current;
     private report = (inset: Inset, suppressFollow = false) => {
         this.suppressFollow = suppressFollow;
         this.inset = inset;
@@ -296,10 +298,10 @@ export class Controls<T> {
         cancelScroll: this.interrupt,
         clearCaches: (options) => this.publish(this.view.reset(options?.mode)),
         flashScrollIndicators: () => this.host?.current?.flashScrollIndicators?.(),
-        getAnimatableRef: () => this.native("getAnimatableRef"),
-        getNativeScrollRef: () => this.native("getNativeScrollRef"),
-        getScrollableNode: () => this.native("getScrollableNode"),
-        getScrollResponder: () => this.native("getScrollResponder"),
+        getAnimatableRef: () => this.host?.current?.getNativeScrollRef?.() ?? this.host?.current,
+        getNativeScrollRef: () => this.host?.current,
+        getScrollableNode: () => this.host?.current?.getScrollableNode?.(),
+        getScrollResponder: () => this.host?.current?.getScrollResponder?.(),
         getState: this.state,
         recordInteraction: () => {
             this.interacted = true;

@@ -17,16 +17,23 @@ type Props<T> = ListProps<T> &
         onScroll?: import("@/types.web").LegendListProps<T>["onScroll"];
         onLayout?: (event: { nativeEvent: { layout: DOMRect } }) => void;
         scrollEnabled?: boolean;
+        showsHorizontalScrollIndicator?: boolean;
+        showsVerticalScrollIndicator?: boolean;
         testID?: string;
     };
 
 function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
     const { horizontal: h, rtl, ItemSeparatorComponent: Separator, contentContainerStyle: content } = props;
+    const { showsHorizontalScrollIndicator: showX = true, showsVerticalScrollIndicator: showY = true } = props;
+    const crossPad = (h ? content?.paddingBlock : content?.paddingInline) ?? content?.padding;
+    const padding =
+        (Number((h ? content?.paddingTop : content?.paddingLeft) ?? crossPad) || 0) +
+        (Number((h ? content?.paddingBottom : content?.paddingRight) ?? crossPad) || 0);
     const host = React.useRef<HTMLDivElement>(null);
     const header = React.useRef<HTMLDivElement>(null);
     const footer = React.useRef<HTMLDivElement>(null);
     const separator = React.useRef<HTMLDivElement>(null);
-    const sign = h && rtl ? -1 : 1;
+    const [sign, setSign] = React.useState(1);
     const axis = h ? "width" : "height";
     const start = h ? (rtl ? "right" : "left") : "top";
     const pad = h ? content?.paddingInline : content?.paddingBlock;
@@ -42,6 +49,9 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         ) || 0;
     const useWindowScroll = props.scrollElement === undefined && props.useWindowScroll;
     const owner = useWindowScroll && typeof document !== "undefined" ? document.scrollingElement : props.scrollElement;
+    React.useLayoutEffect(() => {
+        setSign(h && rtl && getComputedStyle(owner ?? host.current!).direction === "rtl" ? -1 : 1);
+    }, [owner, h, rtl, props.dir, props.style?.direction]);
     const field = h ? "scrollLeft" : "scrollTop";
     const local = React.useCallback(() => {
         const node = host.current!;
@@ -59,6 +69,43 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         },
         [field, owner, local, sign],
     );
+    const scrollRef = React.useMemo(() => {
+        const node = () => (owner ?? host.current) as HTMLElement | null;
+        const target = () => (useWindowScroll ? window : node());
+        const contentNode = () => host.current?.firstElementChild as HTMLElement | null;
+        const max = () => {
+            const el = owner ? contentNode() : host.current;
+            const length = useWindowScroll
+                ? h
+                    ? window.innerWidth
+                    : window.innerHeight
+                : node()?.[h ? "clientWidth" : "clientHeight"];
+            return Math.max(0, (el?.[h ? "scrollWidth" : "scrollHeight"] ?? 0) - (length ?? 0));
+        };
+        const clamp = (value: number) => sign * Math.max(0, Math.min(max(), value * sign));
+        const raw = () => (host.current ? sign * local() : 0);
+        const move = (offset: number, animated = true) => {
+            const dest = clamp(offset) + (owner ? owner[field] - raw() : 0);
+            target()?.scrollTo({ behavior: animated ? "smooth" : "instant", [h ? "left" : "top"]: dest });
+        };
+        const current: import("@/components/ListComponentScrollView").ScrollViewMethods = {
+            getBoundingClientRect: () => host.current?.getBoundingClientRect(),
+            getContentNode: contentNode,
+            getCurrentScrollOffset: () => (owner ? clamp(raw()) : raw()),
+            getMaxScrollOffset: max,
+            getRawScrollOffset: raw,
+            getScrollableNode: node,
+            getScrollEventTarget: target,
+            getScrollResponder: node,
+            isScrollInRange: () => !owner || Math.abs(raw() - clamp(raw())) <= 1,
+            isWindowScroll: () => !!useWindowScroll,
+            scrollBy: (x, y) => target()?.scrollBy(x, y),
+            scrollTo: ({ x = 0, y = 0, animated }) => move(h ? x : y, animated),
+            scrollToEnd: (options) => move(max(), options?.animated),
+            scrollToOffset: ({ offset, animated }) => move(offset, animated),
+        };
+        return { current };
+    }, [owner, useWindowScroll, local, h, sign, field]);
     const {
         cell,
         frame,
@@ -75,7 +122,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         insetStart,
         insetEnd,
         footerSize,
-    } = useViewport(props, ref, write, false, host, before, after, () =>
+    } = useViewport(props, ref, write, false, scrollRef, before, after, () =>
         typeof window === "undefined" ? 0 : h ? window.innerWidth : window.innerHeight,
     );
     React.useLayoutEffect(() => {
@@ -165,21 +212,20 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         if (owner && (value >= v.frame.total || value <= -v.height)) return;
         const offset = owner ? Math.max(0, Math.min(value, v.frame.total - v.height)) : value;
         // A scroll event for the last write can arrive while a newer anchor awaits commit.
-        if (offset !== v.scroll && offset !== hostOffset.current) observe(offset);
-        const node = owner ?? host.current!;
-        props.onScroll?.({
+        if (offset !== v.scroll && Math.abs(offset - hostOffset.current) >= 0.5) observe(offset);
+        if (!props.onScroll) return;
+        const node = host.current!;
+        const layer = node.firstElementChild!;
+        props.onScroll({
             nativeEvent: {
                 contentInset: { bottom: 0, left: 0, right: 0, top: 0 },
-                contentOffset: { x: h ? value : 0, y: h ? 0 : value },
-                contentSize: {
-                    height: h ? node.clientHeight : v.frame.total,
-                    width: h ? v.frame.total : node.clientWidth,
-                },
-                layoutMeasurement: { height: node.clientHeight, width: node.clientWidth },
+                contentOffset: { x: h ? value * sign : 0, y: h ? 0 : value },
+                contentSize: { height: layer.scrollHeight, width: layer.scrollWidth },
+                layoutMeasurement: { height: h ? node.clientHeight : v.height, width: h ? v.height : node.clientWidth },
                 zoomScale: 1,
             },
         });
-    }, [local, owner, props.onScroll, h, observe, v, hostOffset]);
+    }, [local, owner, props.onScroll, h, sign, observe, v, hostOffset]);
     React.useLayoutEffect(() => {
         if (props.scrollElement === null) return;
         const node = host.current!;
@@ -195,7 +241,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                       : target.clientHeight,
             );
             const cross = h ? node.clientHeight : node.clientWidth;
-            controls.inferCross = cross < 10;
+            controls.inferCross = cross - padding < 10;
             setCross(cross);
             props.onLayout?.({ nativeEvent: { layout: node.getBoundingClientRect() } });
         };
@@ -208,7 +254,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
             observer.disconnect();
             if (useWindowScroll) window.removeEventListener("resize", measure);
         };
-    }, [h, controls, owner, resize, setCross, props.onLayout, props.scrollElement, useWindowScroll]);
+    }, [h, controls, owner, padding, resize, setCross, props.onLayout, props.scrollElement, useWindowScroll]);
     React.useLayoutEffect(() => {
         if (!owner) return;
         const target = useWindowScroll ? window : owner;
@@ -266,7 +312,19 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
             }
         return () => observer.disconnect();
     }, [frame, v, axis, controls, h, publish, setHeader, setFooter, setSeparator]);
+    const hidden = !owner && !(h ? showX : showY);
+    const indicator = hidden ? `legend-list-scrollbar-${h ? "x" : "y"}-hidden` : "";
+    React.useInsertionEffect(() => {
+        if (!indicator || document.getElementById(indicator)) return;
+        const style = document.createElement("style");
+        style.id = indicator;
+        style.textContent = `.${indicator}::-webkit-scrollbar:${h ? "horizontal" : "vertical"}{display:none}`;
+        document.head.appendChild(style);
+    }, [indicator, h]);
     const attributes = hostProps(props);
+    delete attributes.showsHorizontalScrollIndicator;
+    delete attributes.showsVerticalScrollIndicator;
+    delete attributes.scrollEventThrottle;
     delete attributes.testID;
     delete attributes.scrollEnabled;
     const position = (offset: number): React.CSSProperties => ({
@@ -279,28 +337,33 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
     const gap = props.columnWrapperStyle?.columnGap ?? props.columnWrapperStyle?.gap ?? 0;
     const style: React.CSSProperties = {
         ...(h && { height: "100%" }),
+        direction: rtl === undefined ? undefined : rtl ? "rtl" : "ltr",
         ...content,
         boxSizing: "border-box",
         [axis]: frame.total,
-        ...(controls.intrinsic && { [h ? "minHeight" : "minWidth"]: controls.intrinsic }),
+        ...(controls.intrinsic && { [h ? "minHeight" : "minWidth"]: controls.intrinsic + padding }),
         position: "relative",
         ...(h ? { paddingInline: 0 } : { paddingBlock: 0 }),
     };
     return (
         <div
             {...attributes}
+            className={indicator ? [props.className, indicator].filter(Boolean).join(" ") : props.className}
             data-testid={props["data-testid"] ?? props.testID}
-            dir={rtl === undefined ? undefined : rtl ? "rtl" : "ltr"}
             onScroll={owner ? undefined : scroll}
             ref={host}
             style={{
+                ...(!owner && { [h ? "overflowY" : "overflowX"]: (h ? showY : showX) ? "auto" : "hidden" }),
                 ...props.style,
                 overflowAnchor: "none",
                 [h ? "overflowX" : "overflowY"]: owner ? "visible" : props.scrollEnabled === false ? "hidden" : "auto",
                 scrollSnapType: props.snapToIndices ? (h ? "x mandatory" : "y mandatory") : undefined,
             }}
         >
-            <div className={props.contentContainerClassName} style={style}>
+            <div
+                className={["legend-list-content-container", props.contentContainerClassName].filter(Boolean).join(" ")}
+                style={style}
+            >
                 {frame.rows.map((row, i) => {
                     const left = Number.parseFloat(row.left) / 100;
                     const width = Number.parseFloat(row.width) / 100;

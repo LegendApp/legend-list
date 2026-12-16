@@ -232,3 +232,60 @@ test("waits for authoritative tail sizes, limits just the anchor and shrinks pro
     c.commit();
     expect(ready).toEqual([125, 75]);
 });
+
+test("learns from a complete visible sample, excluding hidden, fixed and buffered rows", () => {
+    const geometry = new Geometry({
+        ...inputs,
+        estimateFromRows: "visible",
+        getFixedItemSize: (_, index) => (index === 0 ? 200 : undefined),
+    });
+    geometry.resolve(0);
+    geometry.measure(1, 0);
+    geometry.measure(2, 60);
+    geometry.measure(5, 300);
+    expect(geometry.learn(0, 4, 200)).toBe(false);
+    geometry.measure(3, 75);
+    geometry.measure(4, 60);
+    expect(geometry.learn(0, 4, 200)).toBe(true);
+    expect(geometry.estimate).toBe(65);
+    expect(geometry.offset(7)).toBe(760);
+    geometry.measure(3, 90);
+    expect(geometry.learn(0, 4, 200)).toBe(false);
+    expect(geometry.estimate).toBe(65);
+});
+
+test("adjusts unknown sizes without moving the current item", () => {
+    const view = new Viewport<number>();
+    view.update({ height: 200, inputs: { ...inputs, estimateFromRows: "visible" } });
+    const frame = view.update({ observed: 1010 });
+    view.update({ frame, measurements: frame.rows.map((row) => [row, row.index === 21 ? 75 : 50]) });
+    expect(view.geometry.estimate).toBe(55);
+    expect(view.scroll - view.positionAtIndex(20)).toBe(10);
+    expect(view.start).toBe(20);
+});
+
+test("rejects a sample dominated by a row taller than two screens", () => {
+    const geometry = new Geometry({ ...inputs, estimateFromRows: "visible" });
+    geometry.measure(0, 50);
+    geometry.measure(1, 900);
+    expect(geometry.learn(0, 1, 200)).toBe(false);
+    expect(geometry.estimate).toBe(50);
+});
+
+test("preserves a learned estimate across repeated callback changes and late measurements", () => {
+    const view = new Viewport<number>();
+    const props = { ...inputs, estimateFromRows: "visible" as const };
+    const frame = view.update({ height: 200, inputs: props });
+    view.update({ frame, measurements: frame.rows.map((row) => [row, row.index === 1 ? 75 : 50]) });
+    for (let i = 0; i < 3; i++) {
+        const next = view.update({ height: 200, inputs: { ...props, keyExtractor: (item) => String(item) } });
+        view.update({ frame: next, measurements: next.rows.map((row) => [row, 100]) });
+        expect(view.geometry.estimate).toBe(55);
+    }
+});
+
+test("measured totals lose all rounding error from earlier estimates", () => {
+    const geometry = new Geometry({ ...inputs, estimatedItemSize: 301 / 7 + 0.1, estimateFromRows: "visible" });
+    data.forEach((_, i) => geometry.measure(i, 50));
+    expect(geometry.total).toBe(5000);
+});

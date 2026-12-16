@@ -14,6 +14,7 @@ export class Geometry<T> {
     private readonly counts?: Map<number, number>;
     private sum = 0;
     private positive = 0;
+    sampled = false;
     readonly length: number;
     total: number;
 
@@ -128,11 +129,11 @@ export class Geometry<T> {
         this.sizes.set(index, size);
         const change = this.height(row) - before;
         if (!change && !this.counts) return false;
-        this.total += change;
         if (this.counts) {
             this.positive += Number(size > 0) - Number((known ?? 0) > 0);
             this.sum += size - (known ?? 0);
-        }
+            this.total = this.estimatedTotal(this.estimate);
+        } else this.total += change;
         for (let i = row + 1; i <= this.count; i += (i & -i) >>> 0) {
             if (this.counts && known === undefined) this.counts.set(i, (this.counts.get(i) ?? 0) + 1);
             const sum = (this.deltas.get(i) ?? 0) + (this.counts ? size - (known ?? 0) : change);
@@ -144,11 +145,32 @@ export class Geometry<T> {
         return true;
     }
 
-    learn() {
+    private estimatedTotal(estimate: number) {
+        return this.sum + (this.length - this.sizes.size) * estimate + (this.length - 1) * this.gap;
+    }
+
+    learn(start = -1, end = -1, height = Infinity) {
         if (!this.positive) return false;
-        const next = this.sum / this.positive;
-        if (Math.abs(next - this.estimate) < 0.01) return false;
-        this.total += (next - this.estimate) * (this.length - this.sizes.size);
+        let next = this.sum / this.positive;
+        if (this.inputs?.estimateFromRows === "visible") {
+            if (this.sampled || start < 0 || end <= start) return false;
+            let count = 0,
+                sum = 0;
+            for (let index = start; index <= end; index++) {
+                const size = this.sizes.get(index);
+                if (size === undefined) return false;
+                if (size > 0 && !this.resolved.get(index)) {
+                    count++;
+                    sum += size;
+                }
+            }
+            if (count < 2) return false;
+            this.sampled = true;
+            next = sum / count;
+            if (Math.abs(next - this.estimate) <= 1) return false;
+        }
+        if (next > height * 2 || Math.abs(next - this.estimate) < 0.01) return false;
+        this.total = this.estimatedTotal(next);
         this.estimate = next;
         this.revision++;
         return true;

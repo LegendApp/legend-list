@@ -489,6 +489,54 @@ async function runPolicies(browser, reference) {
                 root.render(<LegendList key="reuse" ref={ref} data={data} keyExtractor={keyExtractor} getFixedItemSize={fixed} estimatedItemSize={50}
                     style={{width:320,height:200}} drawDistance={100} recycleItems renderItem={({item})=><Editable item={item}/>}/>);
             };
+            window.styleCase=(horizontal,hide,padded)=>{
+                root.render(<LegendList ref={ref} key={[horizontal,hide,padded].join()} horizontal={horizontal}
+                    data={data} keyExtractor={keyExtractor} estimatedItemSize={50}
+                    className="parent" contentContainerClassName="inside" contentContainerStyle={padded?{paddingBottom:32}:undefined}
+                    showsHorizontalScrollIndicator={!hide} showsVerticalScrollIndicator={!hide}
+                    style={{width:250,height:padded?undefined:200}} renderItem={({item})=><div style={{width:50,height:item===1?75:50}}>{item}</div>}/>);
+            };
+            window.styleResult=()=>{
+                const node=document.querySelector(".parent"),child=node.querySelector(".inside"),css=getComputedStyle(node);
+                const rules=Array.from(document.styleSheets).flatMap(s=>Array.from(s.cssRules));
+                const hidden=axis=>rules.some(r=>r.selectorText?.endsWith("::-webkit-scrollbar:"+axis) &&
+                    r.style.display==="none" && node.matches(r.selectorText.split("::")[0]));
+                return [node.clientWidth,node.clientHeight,child.clientHeight,css.overflowX,css.overflowY,hidden("vertical"),hidden("horizontal"),
+                    child.classList.contains("legend-list-content-container"),ref.current.getState().contentLength,ref.current.getState().endBuffered];
+            };
+            window.refCase=(mode)=>{
+                const rtl=mode.startsWith("rtl"), horizontal=mode==='horizontal'||rtl;
+                document.documentElement.dir=mode==="rtl-page"?"rtl":"ltr";
+                const child=React.createRef();
+                let latest;
+                const capture=({nativeEvent:e})=>{latest=[e.contentOffset.x,e.contentOffset.y,e.layoutMeasurement.width,e.layoutMeasurement.height,e.contentSize.width,e.contentSize.height]};
+                const scrollElement=mode==='external'?document.getElementById('external'):undefined;
+                const outside=mode==='window'||!!scrollElement;
+                const height=horizontal?100:outside?undefined:200;
+                const list=<LegendList key={mode} data={data} keyExtractor={keyExtractor} ref={ref} refScrollView={child} onScroll={capture}
+                    estimatedItemSize={50} getFixedItemSize={fixed} horizontal={horizontal} rtl={rtl}
+                    scrollElement={scrollElement} useWindowScroll={mode==='window'}
+                    style={{width:250,height}} renderItem={({item})=><div style={{height:50,width:50}}>{item}</div>}/>;
+                root.render(outside?<><div style={{height:120}}/>{list}<div style={{height:300}}/></>:list);
+                window.refRead=()=>{
+                    const api=child.current;
+                    const node=ref.current.getScrollableNode();
+                    const get=name=>api?.[name]?.();
+                    return [api===ref.current.getNativeScrollRef(),api===ref.current.getAnimatableRef(),get("getScrollableNode")===node,
+                        get("getScrollResponder")===node, get("getScrollEventTarget")===(mode==='window'?window:node),
+                        get("isWindowScroll"),get("isScrollInRange"),!!get("getContentNode"),get("getMaxScrollOffset"),get("getRawScrollOffset"),get("getCurrentScrollOffset"),
+                        ref.current.getState().scroll,latest];
+                };
+                window.refAction=(action)=>{
+                    const api=child.current;
+                    if(!api?.scrollToOffset)return;
+                    const value=rtl?-350:350;
+                    if(action===0)api.scrollToOffset({animated:false,offset:value});
+                    if(action===1)api.scrollBy(horizontal?100:0,horizontal?0:100);
+                    if(action===2)api.scrollTo({animated:false,x:value,y:value});
+                    if(action===3)api.scrollToEnd({animated:false});
+                };
+            };
             window.crossTest=(height,grown)=>root.render(<LegendList horizontal key={"cross-"+height} ref={ref}
                 data={data} keyExtractor={keyExtractor} estimatedItemSize={50} style={{width:250,height}}
                 extraData={grown} renderItem={({item})=><div style={{width:50,height:item===1?(grown?115:75):50}}>{item}</div>}/>);
@@ -679,6 +727,41 @@ async function runPolicies(browser, reference) {
                 }
             }
         }
+        for (const horizontal of [false, true]) {
+            for (const hidden of [true, false]) {
+                for (const padded of horizontal ? [false, true] : [false]) {
+                    await page.evaluate((args) => window.styleCase(...args), [horizontal, hidden, padded]);
+                    await settle();
+                    await page.waitForTimeout(400);
+                    checks.push([
+                        "container styles",
+                        horizontal,
+                        hidden,
+                        padded,
+                        await page.evaluate(() => window.styleResult()),
+                    ]);
+                }
+            }
+        }
+        for (const mode of ["vertical", "horizontal", "rtl", "rtl-page", "window", "external"]) {
+            await page.setContent(
+                "<!doctype html><style>body{margin:0}</style>" +
+                    (mode === "external"
+                        ? '<div id="external" style="height:200px;overflow:auto"><main></main></div>'
+                        : "<main></main>"),
+            );
+            await page.addScriptTag({ content: outputFiles[0].text });
+            await page.evaluate((mode) => window.refCase(mode), mode);
+            await settle();
+            checks.push(["scroll ref", mode, await page.evaluate(() => window.refRead())]);
+            for (let i = 0; i < 4; i++) {
+                await page.evaluate((i) => window.refAction(i), i);
+                await settle();
+                checks.push(["scroll ref", mode, i, await page.evaluate(() => window.refRead())]);
+            }
+        }
+        await page.setContent("<!doctype html><style>body{margin:0}</style><main></main>");
+        await page.addScriptTag({ content: outputFiles[0].text });
         await page.evaluate(() => window.gridSignals());
         await settle();
         await page.evaluate(() => window.changeTail());

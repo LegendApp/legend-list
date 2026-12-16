@@ -17,7 +17,7 @@ export interface ListInputs<T> {
     drawDistance?: number;
     synchronous?: boolean | "macos";
     estimatedItemSize?: number;
-    estimateFromRows?: boolean;
+    estimateFromRows?: boolean | "visible";
     experimental_hideItemsUntilMeasured?: boolean;
     horizontal?: boolean;
     extraData?: unknown;
@@ -108,6 +108,8 @@ export class Viewport<T> {
     height = 0;
     private dragGeneration?: number;
     private forward?: boolean;
+    // A mounted host supplies a directional overscan budget and widens it after paint.
+    drawLimit?: number;
     private pending?: { source: number; destination: number; landing?: number };
     allocated = 0;
     generation = 0;
@@ -309,7 +311,13 @@ export class Viewport<T> {
                     this.pending = undefined;
                     if (replaced) this.forward = undefined;
                 }
-                const store = new Geometry(next);
+                const retainSample =
+                    !replaced &&
+                    previous.sampled &&
+                    before?.estimatedItemSize === next.estimatedItemSize &&
+                    next.estimateFromRows === "visible";
+                const store = new Geometry(retainSample ? { ...next, estimatedItemSize: previous.estimate } : next);
+                store.sampled = retainSample;
                 const anchorIndex = previous.at(offset - priorLeading + (next.anchorOffset ?? 0));
                 const keep = next.maintainVisibleContentPosition;
                 const restore = !replaced && (this.held || keep === true || (typeof keep === "object" && keep.data));
@@ -395,6 +403,9 @@ export class Viewport<T> {
                 (this.held && previous.index(this.held.key)) ??
                 previous.at(offset - this.leading + (this.inputs.anchorOffset ?? 0));
             const oldTop = previous.offset(anchor);
+            const sample = !previous.sampled && this.inputs.estimateFromRows === "visible";
+            const start = sample ? this.start : -1;
+            const end = sample ? this.end : -1;
             let changed = false;
             for (const [row, size] of change.measurements) {
                 if (row.fixed || !Number.isFinite(size) || size < 0) continue;
@@ -417,7 +428,7 @@ export class Viewport<T> {
                 this.measured.set(row.key, row.index);
                 if (previous.measure(row.index, size)) changed = true;
             }
-            if (!previous.learn() && !changed) return this.frame;
+            if (!previous.learn(start, end, this.height) && !changed) return this.frame;
             const keep = this.inputs.maintainVisibleContentPosition;
             if (
                 anchor < previous.length &&
@@ -542,14 +553,16 @@ export class Viewport<T> {
         const compact =
             this.inputs.synchronous === "macos" &&
             (this.dragGeneration === this.generation || (pin && Math.abs(pin.destination - pin.source) > this.height));
-        const buffer = compact ? 0 : (this.inputs.drawDistance ?? 250);
+        const requested = this.inputs.drawDistance ?? 250;
+        const buffer = compact ? 0 : Math.min(this.drawLimit ?? requested, requested);
         let top = offset - buffer;
         let bottom = offset + this.height + buffer;
-        if (this.inputs.synchronous && buffer > 0) {
+        if (this.drawLimit !== undefined && buffer > 0) {
             const bias = (this.forward ?? offset < Math.max(50, buffer)) ? buffer / 2 : -buffer / 2;
             top += bias;
             bottom += bias;
-            if (top < 0) bottom = Math.max(bottom, this.height + 2 * buffer + this.geometry.estimate);
+            if (top < 0 && this.drawLimit === Infinity && requested > 50)
+                bottom = Math.max(bottom, this.height + 2 * buffer + (this.inputs.estimatedItemSize ?? 0));
         }
         top = Math.max(0, top);
         return { bottom, top };

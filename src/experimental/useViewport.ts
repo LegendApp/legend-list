@@ -141,7 +141,7 @@ export function useViewport<T>(
                 cross,
                 data,
                 estimatedItemSize: estimate,
-                estimateFromRows: !props.estimatedItemSize && !props.getFixedItemSize,
+                estimateFromRows: !props.estimatedItemSize && !props.getFixedItemSize ? true : ("visible" as const),
                 footer: footerSize,
                 header: headerSize,
                 ...edges,
@@ -151,11 +151,25 @@ export function useViewport<T>(
     }
     const [viewport] = React.useState(() => {
         const view = new Viewport<T>();
+        const initial = props.initialScrollIndex;
+        view.drawLimit = synchronous || (typeof initial === "object" && initial?.viewPosition) ? Infinity : 50;
         if (height > 0) view.update(layout());
         return view;
     });
     const [frame, publish] = React.useState(viewport.frame);
     const [controls] = React.useState(() => new Controls(viewport, publish));
+    React.useEffect(() => {
+        if (!height || viewport.drawLimit === Infinity) return;
+        const widen = () => {
+            const distance = viewport.inputs.drawDistance ?? 250;
+            const next = viewport.drawLimit! + Math.max(1, viewport.height / 2);
+            viewport.drawLimit = next < distance ? next : Infinity;
+            if (distance > 50) publish(viewport.update({ height: viewport.height, inputs: viewport.inputs }));
+            if (viewport.drawLimit !== Infinity) timer = setTimeout(widen, 16);
+        };
+        let timer = setTimeout(widen, 100);
+        return () => clearTimeout(timer);
+    }, [viewport, height > 0]);
     const { insetStart, insetEnd, scrollInset } = offsets(controls.inset);
     React.useLayoutEffect(() => {
         controls.props = props;

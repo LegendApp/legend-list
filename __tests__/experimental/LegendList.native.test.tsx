@@ -670,3 +670,82 @@ test.each([0, 32])("sizes a horizontal list from its children with %i points of 
         act(() => tree?.unmount());
     }
 });
+
+test("exposes the custom scroll component and its animation target separately", () => {
+    const ref = React.createRef<Handle>();
+    const surface = React.createRef<any>();
+    const animatable = {};
+    const node = {};
+    const handle = {
+        getNativeScrollRef: () => animatable,
+        getScrollableNode: () => node,
+        getScrollResponder: () => null,
+        scrollTo: () => {},
+    };
+    const Host = React.forwardRef((_props, forwarded) => {
+        React.useImperativeHandle(forwarded, () => handle);
+        return null;
+    });
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    data={[1]}
+                    ref={ref}
+                    refScrollView={surface}
+                    renderItem={() => null}
+                    renderScrollComponent={(props) => <Host {...props} />}
+                />,
+            );
+        });
+        expect(surface.current).toBe(handle);
+        expect(ref.current!.getNativeScrollRef()).toBe(handle);
+        expect(ref.current!.getAnimatableRef()).toBe(animatable);
+        expect(ref.current!.getScrollableNode()).toBe(node);
+        expect(ref.current!.getScrollResponder()).toBeNull();
+    } finally {
+        act(() => tree?.unmount());
+    }
+    expect(surface.current).toBeNull();
+});
+
+test("widens the initial render window in steps without changing the visible range", () => {
+    const clock = installFakeClock();
+    const ref = React.createRef<Handle>();
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    data={Array.from({ length: 100 }, (_, i) => i)}
+                    estimatedItemSize={50}
+                    getFixedItemSize={() => 50}
+                    ref={ref}
+                    renderItem={() => null}
+                />,
+            );
+        });
+        act(() =>
+            tree.root.findByType(ScrollView).props.onLayout({ nativeEvent: { layout: { height: 200, width: 320 } } }),
+        );
+        const check = (endBuffered: number) =>
+            expect(ref.current!.getState()).toMatchObject({
+                end: 4,
+                endBuffered,
+                scroll: 0,
+                start: 0,
+                startBuffered: 0,
+            });
+        check(5);
+        act(() => clock.advance(99));
+        check(5);
+        act(() => clock.advance(1));
+        check(8);
+        act(() => clock.advance(16));
+        check(15);
+    } finally {
+        act(() => tree?.unmount());
+        clock.restore();
+    }
+});
