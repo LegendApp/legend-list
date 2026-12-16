@@ -7,7 +7,6 @@ import { Animated } from "react-native";
 import { MutationDataSource } from "../../example/screens/fixtures/MutationDataSource";
 import * as platformScroll from "../../src/core/doScrollTo";
 import { doScrollTo as doNativeScrollTo } from "../../src/core/doScrollTo.native";
-import { getActiveLayoutStore } from "../../src/core/layoutStoreLifecycle";
 import { Platform } from "../../src/platform/Platform";
 import { peek$, useStateContext } from "../../src/state/state";
 import type { LegendListRef } from "../../src/types.base";
@@ -82,7 +81,7 @@ it.each(["public", "native", "native inset", "prepend"])("uses learned sizes for
             void listRef.current!.scrollToOffset({ animated: false, offset });
         });
     };
-    const store = () => getActiveLayoutStore(ctx)!;
+    const store = () => ctx.state.layout!;
     const state = () => listRef.current!.getState();
     const expectGeometry = (visibleKeys: string[], stickyKey: string, anchorKey: string, anchorY: number) => {
         expect(ctx.state.idsInView).toEqual(visibleKeys);

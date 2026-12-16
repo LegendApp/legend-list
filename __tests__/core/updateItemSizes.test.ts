@@ -85,7 +85,7 @@ describe("updateItemSizes", () => {
             updateItemSizes(mockCtx, { itemKey: "item_0", size: { height: 100, width: 400 } });
             onItemSizeChanged.mockClear();
             updateItemSizes(mockCtx, { itemKey: "item_0", size: { height, width: 400 } });
-            expect(mockState.layoutStoreRuntime!.store.getSize(0)).toBe(0);
+            expect(mockState.layout!.getSize(0)).toBe(0);
             expect(onItemSizeChanged).toHaveBeenCalledWith(expect.objectContaining({ previous: 100, size: 0 }));
         }
     });
@@ -153,7 +153,7 @@ describe("updateItemSizes", () => {
             },
         );
         const store = syncLayoutStoreStructure(ctx)!;
-        ctx.state.layoutStoreRuntime!.didFlushInitialEstimate = true;
+        ctx.state.layout!.didFlushInitialEstimate = true;
         for (let index = 0; index < 3; index++) setLayoutStoreMeasuredSize(ctx, index, 50);
         expect(ctx.state.scheduledWork.has("layoutStoreEstimateFlush")).toBe(false);
         updateItemSizesBatch(ctx, [{ containerId: 3, itemKey: "k3", size: { height: 100, width: 400 } }]);
@@ -252,7 +252,7 @@ describe("updateItemSizes", () => {
             });
 
             expect(requestAdjustSpy).toHaveBeenCalledWith(mockCtx, 50, "item-size");
-            expect(mockState.layoutStoreRuntime?.store.getOffset(2)).toBe(250);
+            expect(mockState.layout?.getOffset(2)).toBe(250);
             expect(calculateSpy).toHaveBeenCalledWith(mockCtx, { doMVCP: true, mvcpAdjustmentSource: "item-size" });
         } finally {
             calculateSpy.mockRestore();
@@ -320,7 +320,7 @@ describe("updateItemSizes", () => {
             mockState.startNoBuffer = 0;
             mockState.endNoBuffer = 1;
             const store = syncLayoutStoreStructure(mockCtx)!;
-            mockState.layoutStoreRuntime!.didFlushInitialEstimate = scenario !== "initial estimate";
+            mockState.layout!.didFlushInitialEstimate = scenario !== "initial estimate";
             mockState.totalSize = 300;
             mockCtx.values.set("totalSize", 300);
             const totals: number[] = [];
@@ -805,7 +805,7 @@ describe("updateItemSizes", () => {
                 ]);
                 await Promise.resolve();
                 expect(domSize).toBe(1680);
-                expect(mockState.layoutStoreRuntime?.store.getOffset(2)).toBe(1120);
+                expect(mockState.layout?.getOffset(2)).toBe(1120);
                 if (maintenance === "animated") {
                     // The preserved target must yield before the smooth follow starts.
                     expect(scrollTo).not.toHaveBeenCalled();

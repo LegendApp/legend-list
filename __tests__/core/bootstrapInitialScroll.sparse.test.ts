@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { evaluateBootstrapInitialScroll } from "../../src/core/bootstrapInitialScroll";
-import { LayoutStoreRuntime } from "../../src/core/LayoutStoreRuntime";
+import { createListLayout } from "../../src/core/LayoutStore";
 import { PrefixLayoutStore } from "../../src/core/PrefixLayoutStore";
 import { RowLayoutStore } from "../../src/core/RowLayoutStore";
 import { createMockContext } from "../__mocks__/createMockContext";
@@ -25,7 +25,7 @@ function createContext(store: PrefixLayoutStore | RowLayoutStore, index: number,
             totalSize: store.getTotalSize(),
         },
     );
-    ctx.state.layoutStoreRuntime = new LayoutStoreRuntime(store, 50);
+    ctx.state.layout = createListLayout(store, 50);
     return ctx;
 }
 
@@ -81,7 +81,7 @@ describe("sparse bootstrap viewport", () => {
         const ctx = createContext(new PrefixLayoutStore(100, 50), 10);
         ctx.state.props.getFixedItemSize = () => 10;
         expect(visible(ctx)).toEqual(Array.from({ length: 10 }, (_, i) => i + 10));
-        const store = ctx.state.layoutStoreRuntime!.store;
+        const store = ctx.state.layout!;
         expect(store.getOffset(20) - store.getOffset(10)).toBe(100);
     });
 });

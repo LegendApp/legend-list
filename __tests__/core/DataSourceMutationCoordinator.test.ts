@@ -7,7 +7,7 @@ import {
     transformDataSourceIndex,
 } from "../../src/core/DataSourceMutationCoordinator";
 import { DataSourceAdapter } from "../../src/core/IndexedData";
-import { LayoutStoreRuntime } from "../../src/core/LayoutStoreRuntime";
+import { createListLayout } from "../../src/core/LayoutStore";
 import { PrefixLayoutStore } from "../../src/core/PrefixLayoutStore";
 import { RowLayoutStore } from "../../src/core/RowLayoutStore";
 import type { DataSourceMutationBatch, LegendListDataSource } from "../../src/types.base";
@@ -108,7 +108,7 @@ describe("DataSourceMutationCoordinator", () => {
                     ["c", 2],
                     ["e", 4],
                 ]),
-                layoutStoreRuntime: new LayoutStoreRuntime(store, 10),
+                layout: createListLayout(store, 10),
                 props: { dataSource: source },
                 scrollingTo: { index: 4, offset: 40 },
                 scrollTargetPinnedRange: { end: 4, start: 4 },
@@ -491,7 +491,7 @@ it("applies large update-only batches with overlapping preserve and invalidate r
             containerItemKeys: new Map([["k20", 0]]),
             idCache: items.map((item) => item.id),
             indexByKey: new Map(items.map((item, index) => [item.id, index])),
-            layoutStoreRuntime: new LayoutStoreRuntime(store, 10),
+            layout: createListLayout(store, 10),
             props: { dataSource: source },
             sizesKnown: new Map([
                 ["k20", 50],
@@ -533,7 +533,7 @@ describe("mutation boundaries and event reconciliation", () => {
                 {
                     idCache: [...keys],
                     indexByKey: new Map(keys.map((key, index) => [key, index])),
-                    layoutStoreRuntime: new LayoutStoreRuntime(store, 10),
+                    layout: createListLayout(store, 10),
                     props: { dataSource: source },
                 },
             );
@@ -677,27 +677,17 @@ describe("mutation boundaries and event reconciliation", () => {
         expect(ctx.state.indexByKey.size).toBe(0);
     });
 
-    it("transforms cached spans and preserves the earliest repack boundary across mutations", () => {
+    it("transforms spans and preserves the earliest repack boundary across mutations", () => {
         let keys = ["a", "b", "c", "d"];
         const source = createSource(keys);
         const store = new RowLayoutStore({ estimatedSize: 10, length: 4, numColumns: 3, spans: [1, 2, 1, 3] });
-        const runtime = new LayoutStoreRuntime(store, 10);
-        const input = {
-            data: source,
-            dataKey: undefined,
-            dataVersion: undefined,
-            extraData: undefined,
-            numColumns: 3,
-            overrideItemLayout: () => {},
-        };
-        runtime.setCachedRowSpans(input, [1, 2, 1, 3]);
         const ctx = createMockContext(
             {},
             {
                 idCache: [...keys],
                 indexByKey: new Map(keys.map((key, index) => [key, index])),
-                layoutStoreRuntime: runtime,
-                props: { dataSource: source, numColumns: 3, overrideItemLayout: input.overrideItemLayout },
+                layout: createListLayout(store, 10),
+                props: { dataSource: source, numColumns: 3, overrideItemLayout: () => {} },
             },
         );
         expect(
@@ -713,7 +703,7 @@ describe("mutation boundaries and event reconciliation", () => {
                 createBatch(4, 4, [{ count: 1, from: 3, to: 0, type: "move" }]),
             ]),
         ).toBeUndefined();
-        expect(runtime.getCachedRowSpans(input)).toEqual([3, 1, 2, 1]);
+        expect(Array.from({ length: store.length }, (_, i) => store.getSpan(i))).toEqual([3, 1, 2, 1]);
         expect(ctx.state.dataSourceSpanInvalidationIndex).toBe(0);
         expect(store.getSpan(0)).toBe(3);
         const insertedSource = createSource(["d", "a", "x", "b", "c"]);
@@ -722,7 +712,7 @@ describe("mutation boundaries and event reconciliation", () => {
                 createBatch(4, 5, [{ deleteCount: 0, index: 2, insertCount: 1, type: "splice" }]),
             ]),
         ).toBeUndefined();
-        expect(runtime.getCachedRowSpans(input)).toEqual([3, 1, undefined, 2, 1]);
+        expect(Array.from({ length: store.length }, (_, i) => store.getSpan(i))).toEqual([3, 1, 1, 2, 1]);
         expect(ctx.state.dataSourceSpanInvalidationIndex).toBe(0);
     });
 
@@ -748,7 +738,7 @@ it("reuses the original anchor snapshot until reconciliation releases it", () =>
                 ["a", 0],
                 ["b", 1],
             ]),
-            layoutStoreRuntime: new LayoutStoreRuntime(store, 10),
+            layout: createListLayout(store, 10),
             props: { dataSource: source },
         },
     );

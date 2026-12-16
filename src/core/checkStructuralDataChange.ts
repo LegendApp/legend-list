@@ -33,7 +33,7 @@ export function checkStructuralDataChange(
     }
     state.pendingDataComparison = undefined;
     // Fixed seeks can also resolve sizes without creating keys.
-    const store = state.layoutStoreRuntime?.store;
+    const store = state.layout;
     return !!(
         state.props.getFixedItemSize &&
         store &&

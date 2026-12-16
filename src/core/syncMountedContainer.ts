@@ -46,7 +46,7 @@ export function syncMountedContainer(
     let didRefreshData = false;
 
     if (updateLayout) {
-        const layout: LayoutStore | undefined = options?.layout ?? state.layoutStoreRuntime?.store;
+        const layout: LayoutStore | undefined = options?.layout ?? state.layout;
         if (!layout?.hasIndex(itemIndex)) {
             set$(ctx, slotSignal.position(containerIndex), POSITION_OUT_OF_VIEW, deferred);
             return { didChangePosition: false, didRefreshData: false };

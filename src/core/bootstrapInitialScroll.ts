@@ -37,7 +37,7 @@ function getBootstrapRevealVisibleIndices(ctx: StateContext, offset: number) {
     if (didChange) syncLayoutStoreState(ctx);
     const indices: number[] = [];
     if (range) {
-        ctx.state.layoutStoreRuntime!.store.forEachLayout(range.start, range.end, (index, top, size) => {
+        ctx.state.layout!.forEachLayout(range.start, range.end, (index, top, size) => {
             if (top < viewportEnd && top + size > viewportStart) indices.push(index);
         });
     }

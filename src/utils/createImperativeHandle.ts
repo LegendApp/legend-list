@@ -220,7 +220,7 @@ export function createImperativeHandle(
     const refScroller = state.refScroller;
     const clearCaches = (options?: Parameters<LegendListRef["clearCaches"]>[0]) => {
         const mode = options?.mode ?? "sizes";
-        const retainedEstimate = mode === "sizes" ? state.layoutStoreRuntime?.store.getEstimatedSize() : undefined;
+        const retainedEstimate = mode === "sizes" ? state.layout?.getEstimatedSize() : undefined;
 
         if (
             mode === "sizes" &&

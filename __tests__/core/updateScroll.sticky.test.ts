@@ -57,7 +57,7 @@ it("selects and pins both sides of the recorded 3260 → 3261 sticky crossing", 
     try {
         expect(getLayoutOffset(ctx, 48)).toBe(boundary);
         expect(peek$(ctx, "activeStickyIndex")).toBe(43);
-        const offsetReads = spyOn(ctx.state.layoutStoreRuntime!.store, "getOffset");
+        const offsetReads = spyOn(ctx.state.layout!, "getOffset");
         try {
             send(3260.25);
             send(3260);
@@ -90,7 +90,7 @@ it("selects and pins both sides of the recorded 3260 → 3261 sticky crossing", 
 it("rechecks the live layout boundary after a measurement changes a fixed estimate", () => {
     const { ctx, calculate, send } = setupStickyScroll(3260);
     try {
-        ctx.state.layoutStoreRuntime!.store.setMeasuredSize(47, boundary - 47 * 60 + 1);
+        ctx.state.layout!.setMeasuredSize(47, boundary - 47 * 60 + 1);
         send(3261);
         expect(calculate).not.toHaveBeenCalled();
         expect(peek$(ctx, "activeStickyIndex")).toBe(43);

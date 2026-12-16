@@ -109,7 +109,7 @@ it.each(["ios", "android"] as const)(
             h.state.sizesKnown.set("item_56", 56);
             h.state.sizes.set("item_56", 56);
             rebuildTestLayout(h.ctx);
-            const store = h.state.layoutStoreRuntime!.store;
+            const store = h.state.layout!;
             expect(store.getSize(56)).toBe(56);
             h.browser.moveTo(1931);
             void h.ref.scrollToIndex({ animated: true, index: 57, viewPosition: 0.5 });

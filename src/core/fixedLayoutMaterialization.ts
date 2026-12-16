@@ -2,7 +2,7 @@ import { EDGE_POSITION_EPSILON } from "@/constants";
 import { getContentInsetTop } from "@/core/clampScrollOffset";
 import { createContainerAllocation, type PreparedItems } from "@/core/containerItemMetadata";
 import { getDataItem, getDataLength } from "@/core/IndexedData";
-import type { ActiveLayoutStore } from "@/core/LayoutStoreRuntime";
+import type { ActiveLayoutStore } from "@/core/LayoutStore";
 import { getObservedScrollOffset } from "@/core/observedScroll";
 import { PrefixLayoutStore } from "@/core/PrefixLayoutStore";
 import {
@@ -67,7 +67,7 @@ function materializeLayoutStoreItem(
 // A smaller learned estimate at publication would expose more unresolved rows before the anchor.
 export function materializePrependedPredecessor(ctx: StateContext, index: number) {
     const { state } = ctx;
-    const store = state.layoutStoreRuntime?.store;
+    const store = state.layout;
     const didChange =
         store instanceof PrefixLayoutStore &&
         store.findFirstUnknownIndex(index) === index &&
@@ -82,7 +82,7 @@ export function materializeFixedLayoutStoreRange(
     prepared?: PreparedItems,
 ) {
     const state = ctx.state;
-    const store = state.layoutStoreRuntime?.store;
+    const store = state.layout;
     let didChange = false;
 
     if (store && state.props.getFixedItemSize) {
@@ -107,7 +107,7 @@ export function materializeFixedLayoutStoreRange(
 // Array index navigation resolves the prefix; source navigation remains target-only.
 export function materializeFixedLayoutStorePrefix(ctx: StateContext, index: number | undefined) {
     if (ctx.state.props.dataSource) return materializeFixedLayoutStoreIndex(ctx, index);
-    const store = ctx.state.layoutStoreRuntime?.store;
+    const store = ctx.state.layout;
     let didChange = false;
     if (ctx.state.props.getFixedItemSize && store?.hasIndex(index)) {
         for (
@@ -135,7 +135,7 @@ export function materializeFixedLayoutStoreRangeAtOffsets(
     endOffset: number,
     prepared?: PreparedItems,
 ) {
-    const store = ctx.state.layoutStoreRuntime?.store;
+    const store = ctx.state.layout;
     let range = store?.findIndexRangeAtOffsets(startOffset, endOffset);
     let didChange = false;
 
@@ -186,7 +186,7 @@ export function materializeStartSeekPrefix(
     range: number | { targetOffset: number; itemOffset: number },
 ) {
     const { state } = ctx;
-    const store = state.layoutStoreRuntime?.store;
+    const store = state.layout;
     if (
         !state.props.dataSource ||
         !state.props.getItemType ||
@@ -218,7 +218,7 @@ export const FIXED_SIZE_SAMPLE_COUNT = 20;
 // sampled sizes so later passes do not ask for them again; callers publish the store.
 export function sampleFixedItemSizes(ctx: StateContext) {
     const state = ctx.state;
-    const store = !state.props.dataSource ? state.layoutStoreRuntime?.store : undefined;
+    const store = !state.props.dataSource ? state.layout : undefined;
     const isFirstSample = store?.getMeasuredCount() === 0;
     let totalSize = 0;
     let areAllFixed = true;

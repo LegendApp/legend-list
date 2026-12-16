@@ -4,7 +4,6 @@ import { doMaintainScrollAtEnd } from "@/core/doMaintainScrollAtEnd";
 import { findIndexForKey, getDataItem, getDataKey, getDataLength } from "@/core/IndexedData";
 import { schedulePreservedEndAnchorCorrection } from "@/core/initialScrollAnchor";
 import {
-    getActiveLayoutStore,
     maybeFlushInitialLayoutStoreEstimate,
     schedulePeriodicLayoutStoreEstimateFlush,
     setLayoutStoreMeasuredSize,
@@ -329,7 +328,7 @@ function writeItemSize(
         averageSizes,
         props: { horizontal, getItemType },
     } = state;
-    const layoutStore = getActiveLayoutStore(ctx);
+    const layoutStore = ctx.state.layout;
     if (layoutStore && !layoutStore.hasIndex(index)) return 0;
     const fixedItemSize = resolved?.fixedItemSize;
     let itemType = resolved?.itemType;

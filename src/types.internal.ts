@@ -2,7 +2,7 @@ import type { Key } from "react";
 import * as React from "react";
 
 import type { IndexedData } from "@/core/IndexedData";
-import type { LayoutStoreRuntime } from "@/core/LayoutStoreRuntime";
+import type { ListLayout } from "@/core/LayoutStore";
 import type { ScheduledWork } from "@/core/ScheduledWork";
 import type { ScrollAdjustHandler } from "@/core/ScrollAdjustHandler";
 import type { StateContext } from "@/state/state";
@@ -315,7 +315,7 @@ export interface InternalState {
     pendingStartEdgeSeek?: { observedOffset?: number };
     pendingTotalSize?: number;
     scrollRequest?: ScrollRequest;
-    layoutStoreRuntime?: LayoutStoreRuntime;
+    layout?: ListLayout;
     containerSyncAdjust?: number;
     previousData?: readonly unknown[];
     queuedCalculateItemsInView: number | undefined;

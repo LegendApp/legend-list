@@ -117,11 +117,11 @@ describe("bootstrap initial scroll across the initial estimate flush", () => {
             syncLayoutStoreStructure(ctx);
             syncLayoutStoreState(ctx);
             updateItemSizesBatch(ctx, keys.slice(98).map(measure));
-            expect(ctx.state.layoutStoreRuntime!.didFlushInitialEstimate).toBe(true);
+            expect(ctx.state.layout!.didFlushInitialEstimate).toBe(true);
             expect(ctx.state.sizesKnown.get("k2")).toBeUndefined();
             expect(reconcileLayoutStoreDataChange(ctx)).toBe(true);
             expect(ctx.state.indexByKey.get("k2")).toBe(10);
-            expect(ctx.state.layoutStoreRuntime!.store.getSize(10)).toBe(75);
+            expect(ctx.state.layout!.getSize(10)).toBe(75);
         } finally {
             ctx.state.scheduledWork.dispose();
         }

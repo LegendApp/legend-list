@@ -147,7 +147,7 @@ describe("item size update functions", () => {
             updateOneItemSize(mockCtx, "item_2", { height: 50, width: 400 });
 
             expect(store.getEstimatedSize()).toBe(100);
-            expect(mockState.layoutStoreRuntime?.didFlushInitialEstimate).toBe(false);
+            expect(mockState.layout?.didFlushInitialEstimate).toBe(false);
 
             mockState.scrollingTo = undefined;
             expect(maybeFlushInitialLayoutStoreEstimate(mockCtx)).toBe(true);

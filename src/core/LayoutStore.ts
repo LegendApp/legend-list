@@ -1,3 +1,51 @@
+import type { PrefixLayoutStore } from "@/core/PrefixLayoutStore";
+import type { RowLayoutStore } from "@/core/RowLayoutStore";
+
+export type ActiveLayoutStore = PrefixLayoutStore | RowLayoutStore;
+
+export interface RowSpanCacheInput {
+    data: unknown;
+    dataKey: unknown;
+    dataVersion: unknown;
+    extraData: unknown;
+    numColumns: number;
+    overrideItemLayout: unknown;
+}
+
+// Only the list's active store needs publication and estimation state. The
+// row-height tree inside a grid stays a standalone sequence.
+export type ListLayout = ActiveLayoutStore & {
+    containerVersion?: number;
+    didFlushInitialEstimate: boolean;
+    pendingEstimateMeasurements: number;
+    positionListenerOffsets?: Map<string, number>;
+    propEstimatedSize: number;
+    spanInputs?: RowSpanCacheInput;
+    snap?: {
+        indices: number[];
+        version: number;
+        contentSize?: number;
+        scrollLength: number;
+        rtlMode?: string;
+    };
+};
+
+export function createListLayout(store: ActiveLayoutStore, propEstimatedSize = store.getEstimatedSize()): ListLayout {
+    return Object.assign(store, { didFlushInitialEstimate: false, pendingEstimateMeasurements: 0, propEstimatedSize });
+}
+
+export function sameSpanInputs(prev: RowSpanCacheInput | undefined, next: RowSpanCacheInput) {
+    return (
+        !!prev &&
+        prev.data === next.data &&
+        Object.is(prev.dataKey, next.dataKey) &&
+        Object.is(prev.dataVersion, next.dataVersion) &&
+        Object.is(prev.extraData, next.extraData) &&
+        prev.numColumns === next.numColumns &&
+        prev.overrideItemLayout === next.overrideItemLayout
+    );
+}
+
 export interface LayoutIndexRange {
     end: number;
     start: number;

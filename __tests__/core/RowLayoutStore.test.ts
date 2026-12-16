@@ -594,6 +594,14 @@ describe("RowLayoutStore", () => {
         }
     });
 
+    it("keeps moved and inserted spans aligned without modifying the supplied array", () => {
+        const spans = Object.freeze([1, 2, 3, 4, 1, 2, 3, 4]);
+        const store = new RowLayoutStore({ estimatedSize: 10, length: 8, numColumns: 4, spans });
+        store.move(2, 5, 2);
+        store.splice(1, 2, 3);
+        expect(Array.from({ length: store.length }, (_, i) => store.getSpan(i))).toEqual([1, 1, 1, 1, 2, 3, 3, 4, 4]);
+    });
+
     it("handles large variable-span mutations under V8", async () => {
         // Bun accepts argument spreads large enough to overflow V8's call stack.
         const build = await Bun.build({

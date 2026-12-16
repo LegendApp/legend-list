@@ -182,7 +182,7 @@ describe("scrollToIndex", () => {
             syncLayoutStoreStructure(ctx);
             scrollToIndex(ctx, { animated: false, index: 50, viewPosition: 0 });
             expect(mockScrollCalls.at(-1).y).toBe(14_240);
-            expect(ctx.state.layoutStoreRuntime!.store.getOffset(50)).toBe(14_084);
+            expect(ctx.state.layout!.getOffset(50)).toBe(14_084);
             expect(Math.max(...fixedSizeIndexes)).toBeLessThan(60);
             expect(ctx.state.idCache[0]).toBeUndefined();
             ctx.state.scheduledWork.dispose();
@@ -366,7 +366,7 @@ describe("scrollToIndex", () => {
             expect(fixedSizeIndexes).toContain(0);
             expect(fixedSizeIndexes.every((index) => index < 900_200)).toBe(true);
             expect(fixedSizeIndexes.length).toBeLessThan(900_200);
-            expect(ctx.state.layoutStoreRuntime?.store.getMeasuredCount()).toBeLessThan(900_200);
+            expect(ctx.state.layout?.getMeasuredCount()).toBeLessThan(900_200);
             expect(ctx.state.idCache[899_999]).toBeUndefined();
             expect(Object.keys(ctx.state.idCache)).toHaveLength(1);
             ctx.state.scheduledWork.dispose();
@@ -413,7 +413,7 @@ describe("scrollToIndex", () => {
                 expect(getFixedItemSize.mock.calls.length).toBeLessThanOrEqual(2);
                 expect(getItemType.mock.calls.length).toBe(getFixedItemSize.mock.calls.length);
                 if (!loaded) expect(getFixedItemSize).not.toHaveBeenCalled();
-                expect(ctx.state.layoutStoreRuntime!.store.getMeasuredCount()).toBe(loaded ? 1 : 0);
+                expect(ctx.state.layout!.getMeasuredCount()).toBe(loaded ? 1 : 0);
                 expect(Object.keys(ctx.state.idCache)).toHaveLength(1);
                 ctx.state.scheduledWork.dispose();
             });

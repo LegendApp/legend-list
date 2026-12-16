@@ -1,6 +1,6 @@
 import { expect, it, spyOn } from "bun:test";
 import { applyDataSourceMutationBatches } from "../../src/core/DataSourceMutationCoordinator";
-import { LayoutStoreRuntime } from "../../src/core/LayoutStoreRuntime";
+import { createListLayout } from "../../src/core/LayoutStore";
 import { PrefixLayoutStore } from "../../src/core/PrefixLayoutStore";
 import "../setup";
 
@@ -255,7 +255,7 @@ it("restarts timing after a source deletes and reinserts a key before the next c
             subscribe: () => () => {},
         };
         ctx.state.props.dataSource = source;
-        ctx.state.layoutStoreRuntime = new LayoutStoreRuntime(new PrefixLayoutStore(3, 100));
+        ctx.state.layout = createListLayout(new PrefixLayoutStore(3, 100));
         update(0);
         advance(90);
         items = [];
@@ -459,7 +459,7 @@ for (const viewportCorrectionTime of [20, 200]) {
         const rowSize = 160;
         const fourthRowWasRead = viewportCorrectionTime > 120;
         const store = new PrefixLayoutStore(96, 108);
-        ctx.state.layoutStoreRuntime = new LayoutStoreRuntime(store, 108);
+        ctx.state.layout = createListLayout(store, 108);
         const calls: OnViewableItemsChangedInfo[] = [];
         ctx.state.viewabilityConfigCallbackPairs = setupViewability({
             onViewableItemsChanged: (info) => {

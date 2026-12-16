@@ -174,7 +174,7 @@ for (const mode of ["reset", "revision-gap", "changed-key"] as const) {
                     });
                     await act(async () => listProps.onLayout({ nativeEvent: { layout } }));
                     await measure();
-                    expect(ctx.state.layoutStoreRuntime.store.getSize(0)).toBe(80);
+                    expect(ctx.state.layout.getSize(0)).toBe(80);
                     // A second recovery must behave like the first, not leave the observer reset-only.
                     for (let round = 0; round < 2; round++) {
                         getContainerLayoutEffectScope(ctx);
@@ -197,7 +197,7 @@ for (const mode of ["reset", "revision-gap", "changed-key"] as const) {
                         const scope = getContainerLayoutEffectScope(ctx);
                         expect(scope).toBeNull();
                         await measure(scope);
-                        const store = ctx.state.layoutStoreRuntime.store;
+                        const store = ctx.state.layout;
                         expect(store.getSize(0)).toBe(80);
                         expect(store.getSize(1)).toBe(60);
                         expect(store.getSize(2)).toBe(0);
@@ -271,7 +271,7 @@ for (const hideItemsUntilMeasured of [false, true]) {
         expect(before.scroll).toBe(15000);
         const previousOffset = before.positionAtIndex(150);
         expect(previousOffset).toBe(15000);
-        const store = ctx.state.layoutStoreRuntime!.store;
+        const store = ctx.state.layout!;
         expect(store.getMeasuredCount()).toBe(200);
         const anchorContainerId = ctx.state.containerItemKeys.get("150")!;
         if (hideItemsUntilMeasured) expect(peek$(ctx, `containerLayoutReady${anchorContainerId}`)).toBe(true);
@@ -317,7 +317,7 @@ test("replaces content at the same index and corrects subsequent offsets on layo
             data.map((item, index) => ({ itemKey: String(index), size: { height: item.height, width: 320 } })),
         );
     });
-    const store = ctx.state.layoutStoreRuntime!.store;
+    const store = ctx.state.layout!;
     expect(store.getOffset(4)).toBe(160);
     const replacement = data.map((item, index) => (index === 3 ? { height: 160 } : item));
     await act(async () => screen.rerender(<LegendList {...props} data={replacement} />));
@@ -415,7 +415,7 @@ for (const numColumns of [1, 2]) {
                     await act(async () =>
                         listProps.onLayout({ nativeEvent: { layout: { height: 300, width: 320, x: 0, y: 0 } } }),
                     );
-                    const store = ctx.state.layoutStoreRuntime!.store;
+                    const store = ctx.state.layout!;
                     materializeLayoutStoreRange(ctx, 0, 2);
                     if (input === "measurement")
                         await act(async () => ref.current!.setItemSize("0", { height: invalidSize, width: 320 }));

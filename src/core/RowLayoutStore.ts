@@ -9,18 +9,18 @@ import {
     transformMoveIndex,
 } from "@/core/LayoutStore";
 import { PrefixLayoutStore } from "@/core/PrefixLayoutStore";
-import { moveSpans, spliceSpans } from "@/core/rowSpanMutations";
 
 interface KnownItemSize {
     measured: boolean;
     size: number;
 }
 
+type SpanInput = ArrayLike<number | undefined>;
 type SpanArray = Uint8Array | Uint16Array | Float64Array;
 
 interface SpanTopology {
     columns: SpanArray;
-    input: ArrayLike<number | undefined>;
+    input: SpanInput;
     itemRowIndexes: Uint32Array;
     rowStartIndexes: number[];
     spans: SpanArray;
@@ -30,7 +30,7 @@ export interface RowLayoutStoreOptions {
     estimatedSize: number;
     length: number;
     numColumns: number;
-    spans?: ArrayLike<number | undefined>;
+    spans?: SpanInput;
 }
 
 export class RowLayoutStore implements MutableLayoutStore {
@@ -51,6 +51,10 @@ export class RowLayoutStore implements MutableLayoutStore {
         this.numColumns = normalizeNumColumns(options.numColumns);
         this.spanTopology = this.packSpans(options.spans);
         this.rowLayout = new PrefixLayoutStore(this.getRowCount(), this.estimatedSize);
+    }
+
+    get spans(): SpanInput | undefined {
+        return this.spanTopology?.spans;
     }
 
     get length() {
@@ -223,21 +227,19 @@ export class RowLayoutStore implements MutableLayoutStore {
                 knownSizes.set(transformMoveIndex(index, from, to, count), entry);
             }
             this.knownSizes = knownSizes;
-            const spans = this.getMutableSpans();
+            const spans = this.spanTopology?.spans;
             if (spans) {
-                moveSpans(spans, from, to, count);
-                this.spanTopology = this.packSpans(spans);
+                const moved = spans.slice(from, from + count);
+                if (to < from) spans.copyWithin(to + count, to, from);
+                else spans.copyWithin(from, from + count, to + count);
+                spans.set(moved, to);
+                this.packSpans(spans, 0);
             }
             this.rebuildRowsAndTotals();
         }
     }
 
-    resize(
-        length: number,
-        spans?: ArrayLike<number | undefined>,
-        numColumns = this.numColumns,
-        topologyInvalidationIndex?: number,
-    ) {
+    resize(length: number, spans?: SpanInput, numColumns = this.numColumns, topologyInvalidationIndex?: number) {
         normalizeLength(length);
         normalizeNumColumns(numColumns);
         const before = this.length;
@@ -288,12 +290,16 @@ export class RowLayoutStore implements MutableLayoutStore {
                 }
             }
             this.knownSizes = knownSizes;
-            const spans = this.getMutableSpans();
-            if (spans) {
-                spliceSpans(spans, index, deleteCount, insertCount, 1);
-            }
+            const spans = this.spanTopology?.spans;
             this.lengthValue += insertCount - deleteCount;
-            this.spanTopology = this.packSpans(spans);
+            if (spans) {
+                const Span = spanArrayType(this.numColumns);
+                const next = new Span(this.length);
+                next.set(spans.subarray(0, index));
+                next.fill(1, index, index + insertCount);
+                next.set(spans.subarray(deletedEnd), index + insertCount);
+                this.spanTopology = this.packSpans(next, undefined, next);
+            }
             this.rebuildRowsAndTotals();
         }
     }
@@ -356,24 +362,40 @@ export class RowLayoutStore implements MutableLayoutStore {
         return this.spanTopology?.rowStartIndexes[rowIndex] ?? rowIndex * this.numColumns;
     }
 
-    private getMutableSpans() {
-        return this.spanTopology && Array.from(this.spanTopology.spans);
+    // Apply a staged override result only after every user callback has returned.
+    applySpans(length: number, numColumns: number, start: number, values: SpanInput) {
+        const current = this.spanTopology?.spans;
+        if (current && length === this.length && numColumns === this.numColumns) {
+            let changed = -1;
+            for (let i = start; i < length; i++) {
+                const span = normalizeSpan(values[i - start], numColumns);
+                if (span !== current[i]) {
+                    if (changed < 0) changed = i;
+                    current[i] = span;
+                }
+            }
+            if (changed >= 0) this.resize(length, current, numColumns, changed);
+        } else {
+            this.resize(length, values, numColumns);
+            // Release the temporary array. Only the packed spans survive an edit.
+            this.spanTopology!.input = this.spanTopology!.spans;
+        }
     }
 
-    private packSpans(input?: ArrayLike<number | undefined>, row?: number) {
+    private packSpans(input?: SpanInput, row?: number, buffer?: SpanArray) {
         if (!input) return;
         const { length, numColumns } = this;
         let topology = this.spanTopology;
         if (topology && row !== undefined) {
             topology.input = input;
         } else {
-            const ArrayType = numColumns < 256 ? Uint8Array : numColumns < 65536 ? Uint16Array : Float64Array;
+            const ArrayType = spanArrayType(numColumns);
             topology = {
                 columns: new ArrayType(length),
                 input,
                 itemRowIndexes: new Uint32Array(length),
                 rowStartIndexes: [],
-                spans: new ArrayType(length),
+                spans: buffer ?? new ArrayType(length),
             };
         }
         const { columns, itemRowIndexes, rowStartIndexes, spans } = topology;
@@ -458,6 +480,10 @@ export class RowLayoutStore implements MutableLayoutStore {
         if (changed) this.offsetVersion++;
         return changed;
     }
+}
+
+function spanArrayType(numColumns: number) {
+    return numColumns < 256 ? Uint8Array : numColumns < 65536 ? Uint16Array : Float64Array;
 }
 
 function normalizeNumColumns(numColumns: number) {

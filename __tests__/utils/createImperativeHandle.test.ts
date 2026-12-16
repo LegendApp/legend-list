@@ -1540,7 +1540,7 @@ describe("createImperativeHandle visible anchors", () => {
         try {
             const handle = createImperativeHandle(ctx);
             expect(handle.anchorVisibleContent({ key: "missing" })).toBeUndefined();
-            ctx.state.layoutStoreRuntime = undefined;
+            ctx.state.layout = undefined;
             expect(handle.anchorVisibleContent({ key: "1" })).toBeUndefined();
             expect(handle.anchorVisibleContent()).toBeUndefined();
             expect(ctx.state.visibleContentAnchor).toBe(existing);

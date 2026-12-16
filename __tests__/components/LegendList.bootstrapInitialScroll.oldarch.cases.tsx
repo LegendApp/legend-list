@@ -139,7 +139,7 @@ function seedMeasuredLayout(state: any, count: number, size: number | number[]) 
         );
         state.sizes.set(id, resolvedSize);
         state.sizesKnown.set(id, resolvedSize);
-        state.layoutStoreRuntime?.store.setMeasuredSize(i, resolvedSize);
+        state.layout?.setMeasuredSize(i, resolvedSize);
     }
 }
 
@@ -147,9 +147,9 @@ function seedEstimatedLayout(state: any, count: number, size: number | number[])
     state.scrollLength = 200;
     state.sizes.clear();
     state.sizesKnown.clear();
-    state.layoutStoreRuntime?.store.clearKnownSizes();
+    state.layout?.clearKnownSizes();
     if (!Array.isArray(size)) {
-        state.layoutStoreRuntime?.store.setEstimatedSize(size);
+        state.layout?.setEstimatedSize(size);
     }
     for (let i = 0; i < count; i++) {
         const id = state.props.keyExtractor?.(state.props.data[i], i) ?? `item_${i}`;

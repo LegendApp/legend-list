@@ -40,7 +40,7 @@ function isCheckable(ctx: ListCtx) {
         !!values.get("readyToRender") &&
         state.scrollLength > 0 &&
         getDataLength(state) > 0 &&
-        !!state.layoutStoreRuntime?.store
+        !!state.layout
     );
 }
 
@@ -82,7 +82,7 @@ export function getRenderedContainers(ctx: ListCtx) {
         const key = values.get(`containerItemKey${id}`);
         const position = values.get(`containerPosition${id}`);
         const index = key === undefined ? undefined : state.indexByKey.get(key);
-        const size = index === undefined ? undefined : state.layoutStoreRuntime?.store.getSize(index);
+        const size = index === undefined ? undefined : state.layout?.getSize(index);
         if (index === undefined || size === undefined || position === undefined || position === POSITION_OUT_OF_VIEW) {
             continue;
         }
@@ -132,7 +132,7 @@ export function checkLayoutInvariants(ctx: ListCtx, options: CheckLayoutOptions 
     const { state, values } = ctx;
     const tolerance = options.tolerance ?? DEFAULT_TOLERANCE;
     const violations: LayoutViolation[] = [];
-    const store = state.layoutStoreRuntime.store;
+    const store = state.layout;
     const numColumns = values.get("numColumns") ?? 1;
     const rendered = getRenderedContainers(ctx);
 
