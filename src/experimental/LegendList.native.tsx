@@ -563,9 +563,18 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
             if (!h && !props.contentInset && !controls.inset)
                 viewport.nativeInset = event.nativeEvent.contentInset?.top;
             const raw = event.nativeEvent.contentOffset[h ? "x" : "y"];
-            sticky?.scroll(raw);
             if (h && rtl && raw < 0) controls.negativeRTL = true;
             const value = controls.nativeOffset(raw, event.nativeEvent.contentSize?.width);
+            const jump = viewport.jump;
+            // Android can deliver the last steps of a canceled animation after the new landing.
+            if (
+                jump?.paced !== undefined &&
+                Math.abs(value - viewport.scroll) > 1 &&
+                value >= Math.min(jump.origin, jump.paced) - 1 &&
+                value <= Math.max(jump.origin, jump.paced) + 1
+            )
+                return onScroll?.(event);
+            sticky?.scroll(raw);
             if (controls.enabled && Number.isFinite(value)) controls.observed = value;
             const settling = motion.scroll(value, event);
             // A previous write can reach JS between the next jump and its React commit.
@@ -573,7 +582,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
             const tolerance =
                 controls.motionStart !== undefined
                     ? epsilon
-                    : awaitingWrite.current && !controls.active
+                    : awaitingWrite.current && !controls.active && jump?.paced === undefined
                       ? epsilon / 2
                       : 0.001;
             awaitingWrite.current = false;

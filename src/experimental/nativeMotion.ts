@@ -231,7 +231,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             if ("index" in target || ("end" in target && !android)) {
                 controls.animation = requestAnimationFrame(() => {
                     controls.animation = requestAnimationFrame(check);
-                    issue(destination());
+                    issue("end" in target ? Math.min(goal, destination()) : destination());
                 });
             } else {
                 controls.animation = requestAnimationFrame(check);

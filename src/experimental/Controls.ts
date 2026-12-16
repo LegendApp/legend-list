@@ -119,7 +119,7 @@ export class Controls<T> {
             this.cancel();
             return false;
         }
-        return true;
+        return jump?.paced === undefined;
     }
     motionStart?: number;
     finishMotion?: () => void;
@@ -217,10 +217,10 @@ export class Controls<T> {
         this.cancel();
         if (release && !this.detached) this.onPhysicalScroll?.(this.view.scroll);
     };
-    private abandonJump() {
+    private abandonJump(issued?: number) {
         const jump = this.view.jump;
         this.cancel();
-        if (jump) this.onPhysicalScroll?.(this.observed ?? jump.origin);
+        if (jump) this.onPhysicalScroll?.(issued ?? this.observed ?? jump.origin);
     }
     private interrupt = () => {
         this.abandonJump();
@@ -251,14 +251,17 @@ export class Controls<T> {
         if (this.detached) return Promise.resolve();
         const view = this.view;
         const interrupted = view.jump;
-        if (animated && interrupted && !interrupted.sent.length) this.abandonJump();
+        const paced = view.motionOffset !== undefined ? this.lastOffset : undefined;
+        if (animated && interrupted && interrupted.sent.at(-1) !== view.scroll)
+            this.abandonJump(interrupted.sent.at(-1));
         else this.cancel();
         view.deferred = undefined;
         view.intent = undefined;
         view.held = undefined;
         return new Promise<void>((done) => {
             this.pending = done;
-            if (view.height && (animated || !interrupted) && this.drive?.(target, animated)) return;
+            if (view.height && (animated || (!interrupted && paced === undefined)) && this.drive?.(target, animated))
+                return;
             if (
                 !animated &&
                 view.height &&
@@ -266,7 +269,7 @@ export class Controls<T> {
                 this.host?.current?.scrollTo &&
                 !view.inputs.synchronous
             ) {
-                view.jump = interrupted ?? { origin: this.observed ?? view.scroll, sent: [] };
+                view.jump = interrupted ?? { origin: this.observed ?? view.scroll, paced, sent: [] };
             }
             const start = performance.now(),
                 from = view.scroll;

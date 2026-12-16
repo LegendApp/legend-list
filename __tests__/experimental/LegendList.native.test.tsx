@@ -217,6 +217,8 @@ function motionList(
     overrides: Pick<
         React.ComponentProps<typeof LegendList>,
         | "onScroll"
+        | "numColumns"
+        | "stickyHeaderIndices"
         | "onFirstVisibleItemChanged"
         | "onMomentumScrollBegin"
         | "onEndReached"
@@ -762,6 +764,136 @@ test("keeps keyboard-owned space out of the native layer and leaves opening moti
         act(() => tree?.unmount());
     }
 });
+
+test("issues a covered grid offset before an animated replacement in the same batch", () => {
+    const saved = Platform.OS;
+    Object.assign(Platform, { OS: "ios" });
+    const clock = installFakeClock();
+    const list = motionList({ numColumns: 2 }, false);
+    try {
+        list.extent(500);
+        act(() => clock.advance(64));
+        const ref = list.ref.current!;
+        act(() => {
+            void ref.scrollToOffset({ animated: false, offset: 20 });
+            void ref.scrollToOffset({ animated: true, offset: 120 });
+        });
+        expect(list.writes).toEqual([20, 120]);
+        list.scroll(120, 500);
+        act(() => clock.advance(80));
+        expect(ref.getState().scroll).toBe(120);
+    } finally {
+        list.unmount();
+        clock.restore();
+        Object.assign(Platform, { OS: saved });
+    }
+});
+
+test.each([true, false])("retargets a queued iOS end only if native misses the growing tail (landed %p)", (landed) => {
+    const saved = Platform.OS;
+    Object.assign(Platform, { OS: "ios" });
+    const clock = installFakeClock();
+    const list = motionList({ numColumns: 2 }, false);
+    try {
+        list.extent(500);
+        list.scroll(0, 500);
+        act(() => {
+            void list.ref.current!.scrollToEnd({ animated: true, viewOffset: 5 });
+        });
+        expect(list.writes).toEqual([]);
+        list.scroll(10, 500);
+        list.grow(2);
+        list.extent(550);
+        act(() => clock.tick());
+        expect(list.writes).toEqual([195]);
+        list.scroll(landed ? 245 : 195, 550);
+        act(() => clock.advance(64));
+        expect(list.writes).toEqual(landed ? [195] : [195, 245]);
+    } finally {
+        list.unmount();
+        clock.restore();
+        Object.assign(Platform, { OS: saved });
+    }
+});
+
+test.each([
+    { before: true, follow: undefined },
+    { before: false, follow: undefined },
+    { before: false, follow: 330 },
+    { before: false, follow: 500.75 },
+])("keeps a replacement jump when a paced Android write arrives late (%p)", ({ before, follow }) => {
+    const saved = Platform.OS;
+    Object.assign(Platform, { OS: "android" });
+    const clock = installFakeClock();
+    const seen: number[] = [];
+    const list = motionList(
+        {
+            onScroll: (e) => seen.push(e.nativeEvent.contentOffset.y),
+            stickyHeaderIndices: [0, 10],
+        },
+        false,
+    );
+    try {
+        const ref = list.ref.current!;
+        act(() => {
+            void ref.scrollToOffset({ animated: true, offset: 600 });
+        });
+        for (let i = 0; i < 8 && list.writes.length < 2; i++) act(() => clock.tick());
+        const [first, second] = list.writes;
+        expect(second).toBeGreaterThan(first);
+        list.scroll(first);
+        act(() => {
+            void ref.scrollToOffset({ animated: false, offset: 500 });
+        });
+        const late = second + 0.02;
+        const landed = follow === undefined ? [500.19] : [500.19, follow];
+        const receipts = before ? [late, ...landed] : [...landed, late];
+        for (const y of receipts) list.scroll(y);
+        expect(seen).toEqual([first, ...receipts]);
+        expect(ref.getState().scroll).toBe(landed.at(-1)!);
+        act(() => clock.advance(240));
+        expect(list.writes).toEqual([first, second, 500]);
+        expect(ref.getState().scroll).toBe(landed.at(-1)!);
+        list.run("onScrollBeginDrag");
+        list.scroll(late);
+        expect(ref.getState().scroll).toBe(late);
+    } finally {
+        list.unmount();
+        clock.restore();
+        Object.assign(Platform, { OS: saved });
+    }
+});
+
+test.each([true, false])(
+    "starts a new animation at the last issued Android jump with an unsent replacement %p",
+    (pending) => {
+        const saved = Platform.OS;
+        Object.assign(Platform, { OS: "android" });
+        const clock = installFakeClock();
+        const list = motionList({ stickyHeaderIndices: [0, 10, 15] }, false);
+        try {
+            const jump = (offset: number, animated = false) => {
+                void list.ref.current!.scrollToOffset({ animated, offset });
+            };
+            act(() => jump(500));
+            act(() => {
+                if (pending) jump(100);
+                jump(600, true);
+            });
+            list.scroll(500);
+            for (let i = 0; i < 30; i++) act(() => clock.tick());
+            expect(list.writes[0]).toBe(500);
+            const frames = list.writes.slice(1);
+            expect(frames.length).toBeGreaterThan(1);
+            expect(frames.every((y, i) => y > (frames[i - 1] ?? 500) && y <= 600)).toBe(true);
+            expect(frames.at(-1)).toBe(600);
+        } finally {
+            list.unmount();
+            clock.restore();
+            Object.assign(Platform, { OS: saved });
+        }
+    },
+);
 
 test("reports Android programmatic momentum only after motion, with a fresh UI offset on interruption", async () => {
     const system = Platform.OS;

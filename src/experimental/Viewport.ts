@@ -103,7 +103,7 @@ export class Viewport<T> {
     request?: Target;
     // Latest native receipt while a paced trip also renders ahead of the scroll view.
     motionOffset?: number;
-    jump?: { origin: number; sent: number[]; waitingForSize?: boolean };
+    jump?: { origin: number; paced?: number; sent: number[]; waitingForSize?: boolean };
     fling?: Target;
     endWrite?: boolean;
     initialOffset?: number;
@@ -751,10 +751,9 @@ export class Viewport<T> {
             !this.inputs.native ||
             !rows.length ||
             Math.abs(offset - this.scroll) >= distance ||
-            this.drawLimit !== Infinity ||
+            (observed && (this.drawLimit !== Infinity || (this.inputs.numColumns ?? 1) > 1)) ||
             this.inputs.stickyHeaderIndices?.length ||
             this.inputs.alwaysRender ||
-            (this.inputs.numColumns ?? 1) > 1 ||
             this.pending ||
             this.landing ||
             this.motionOffset !== undefined ||
@@ -768,9 +767,10 @@ export class Viewport<T> {
         const first = rows[0],
             last = rows[rows.length - 1];
         const top = offset - this.leading;
+        const margin = Math.min(distance, this.drawLimit ?? Infinity) / 2;
         if (
-            top < first.top + (offset < this.scroll ? distance / 2 : 0) ||
-            top + this.height + (offset > this.scroll ? distance / 2 : 0) > last.top + this.geometry.size(last.index)
+            top < first.top + (offset < this.scroll ? margin : 0) ||
+            top + this.height + (offset > this.scroll ? margin : 0) > last.top + this.geometry.size(last.index)
         )
             return false;
         // A delayed measurement above the reused window still needs native compensation.
