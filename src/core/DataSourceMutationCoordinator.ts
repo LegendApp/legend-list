@@ -1,19 +1,12 @@
 import { getContainerSlot, updateContainerItemMetadata } from "@/core/containerItemMetadata";
-import { transformMoveIndex } from "@/core/LayoutStore";
+import { transformIndex } from "@/core/LayoutStore";
 import { getLayoutOffset } from "@/core/layoutAccessors";
+import { RowLayoutStore } from "@/core/RowLayoutStore";
 import { refreshContainerData } from "@/core/syncMountedContainer";
 import { updateViewabilityAfterMutation } from "@/core/viewability";
 import * as slotSignal from "@/state/slotSignals";
 import { notifyPosition$, peek$, type StateContext, set$ } from "@/state/state";
 import type { DataSourceMutationBatch, DataSourceOperation, LegendListDataSource } from "@/types.base";
-
-function transformIndex(index: number, op: DataSourceOperation, dropDeleted: boolean) {
-    if (op.type === "move") return transformMoveIndex(index, op.from, op.to, op.count);
-    if (op.type !== "splice" || index < op.index) return index;
-    if (index >= op.index + op.deleteCount) return index + op.insertCount - op.deleteCount;
-    // A target can land in a replacement slot. The old key cannot.
-    return dropDeleted ? -1 : Math.min(index, op.index + Math.max(0, op.insertCount - 1));
-}
 
 export function transformDataSourceIndex(index: number, operations: readonly DataSourceOperation[]) {
     for (const operation of operations) index = transformIndex(index, operation, false);
@@ -187,21 +180,16 @@ export function applyDataSourceMutationBatches(
             for (const batch of batches) state.pendingDataSourceChange.batches.push(batch);
         } else state.pendingDataSourceChange = { anchors: snapshotAnchorPositions(ctx), batches: batches.slice() };
         const store = state.layout;
-        const hasSpans = state.props.overrideItemLayout && state.props.numColumns > 1;
-        for (const operation of operations) {
-            let index: number;
-            if (operation.type === "splice") {
-                index = operation.index;
-                store?.splice(index, operation.deleteCount, operation.insertCount);
-            } else if (operation.type === "move") {
-                index = Math.min(operation.from, operation.to);
-                store?.move(operation.from, operation.to, operation.count);
-            } else if (operation.type === "update" && operation.layout === "invalidate") {
-                index = operation.index;
-                store?.invalidateRange(index, operation.count);
-            } else continue;
-            if (hasSpans) {
-                state.dataSourceSpanInvalidationIndex = Math.min(state.dataSourceSpanInvalidationIndex ?? index, index);
+        if (!store || store instanceof RowLayoutStore) {
+            const first = store ? store.applyMutations(operations) : 0;
+            if (state.props.numColumns > 1 && state.props.overrideItemLayout && first !== undefined) {
+                state.dataSourceSpanInvalidationIndex = Math.min(state.dataSourceSpanInvalidationIndex ?? first, first);
+            }
+        } else {
+            for (const op of operations) {
+                if (op.type === "splice") store.splice(op.index, op.deleteCount, op.insertCount);
+                else if (op.type === "move") store.move(op.from, op.to, op.count);
+                else if (op.type === "update" && op.layout === "invalidate") store.invalidateRange(op.index, op.count);
             }
         }
     }
