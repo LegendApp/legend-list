@@ -187,32 +187,7 @@ export const ListComponent = /* @__PURE__ */ typedMemo(function ListComponent<It
         }
     }, [ListHeaderComponent, ListFooterComponent, ctx, updateFooterSize]);
 
-    const onScrollToTopInternal = useCallback(
-        (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-            interruptUserScroll(ctx);
-            const accessibility = ctx.state.accessibilityScrollEvent;
-            // UIKit completion can trail the final subpixel frames beyond the burst idle gap.
-            const alreadyReported =
-                isScreenReaderEnabled() &&
-                accessibility?.time !== undefined &&
-                !accessibility.blocked &&
-                accessibility.direction === -1 &&
-                accessibility.scroll <= 1;
-            if (accessibility) accessibility.time = undefined;
-            if (!alreadyReported) ctx.state.props.onUserScroll?.();
-            onScrollToTop?.(event);
-        },
-        [ctx, onScrollToTop],
-    );
-
-    const { onContentSizeChange } = rest;
-    const onContentSizeChangeInternal = useCallback(
-        (width: number, height: number) => {
-            if (!Platform.isWeb) reissueClampedNativeEndScroll(ctx, ctx.state.props.horizontal ? width : height);
-            onContentSizeChange?.(width, height);
-        },
-        [ctx, onContentSizeChange],
-    );
+    const nativeCallbacks = useNativeScrollCallbacks(ctx, onScrollToTop, rest.onContentSizeChange);
 
     const onLayoutHeader = useCallback(
         (rect: LayoutRectangle) => {
@@ -250,10 +225,9 @@ export const ListComponent = /* @__PURE__ */ typedMemo(function ListComponent<It
                     ? { listProps: inputs, onInternalScrollEnd, scrollElement, useWindowScroll }
                     : {}
                 : {
-                      onContentSizeChange: onContentSizeChangeInternal,
+                      ...nativeCallbacks,
                       onScrollBeginDrag: onInternalScrollBeginDrag,
                       onScrollEndDrag: onInternalScrollEndDrag,
-                      onScrollToTop: onScrollToTopInternal,
                   })}
             contentContainerStyle={[
                 horizontal ? { height: "100%" } : {},
@@ -310,3 +284,40 @@ export const ListComponent = /* @__PURE__ */ typedMemo(function ListComponent<It
         </SnapOrScroll>
     );
 });
+
+// The platform is fixed for the lifetime of a mounted list.
+const useNativeScrollCallbacks = Platform.isWeb
+    ? () => undefined
+    : function useScrollCallbacks(
+          ctx: ReturnType<typeof useStateContext>,
+          onScrollToTop: LooseScrollViewProps["onScrollToTop"],
+          onContentSizeChange: LooseScrollViewProps["onContentSizeChange"],
+      ) {
+          const onScrollToTopInternal = useCallback(
+              (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+                  interruptUserScroll(ctx);
+                  const accessibility = ctx.state.accessibilityScrollEvent;
+                  // UIKit completion can trail the final subpixel frames beyond the burst idle gap.
+                  const alreadyReported =
+                      isScreenReaderEnabled() &&
+                      accessibility?.time !== undefined &&
+                      !accessibility.blocked &&
+                      accessibility.direction === -1 &&
+                      accessibility.scroll <= 1;
+                  if (accessibility) accessibility.time = undefined;
+                  if (!alreadyReported) ctx.state.props.onUserScroll?.();
+                  onScrollToTop?.(event);
+              },
+              [ctx, onScrollToTop],
+          );
+
+          const onContentSizeChangeInternal = useCallback(
+              (width: number, height: number) => {
+                  reissueClampedNativeEndScroll(ctx, ctx.state.props.horizontal ? width : height);
+                  onContentSizeChange?.(width, height);
+              },
+              [ctx, onContentSizeChange],
+          );
+
+          return { onContentSizeChange: onContentSizeChangeInternal, onScrollToTop: onScrollToTopInternal };
+      };

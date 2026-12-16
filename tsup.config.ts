@@ -1,4 +1,26 @@
+import { readFile } from "node:fs/promises";
 import { defineConfig, type Options } from "tsup";
+
+// esbuild's define cannot replace properties of an imported binding. Specialize
+// only our platform facade, leaving React Native's runtime OS untouched.
+function specializePlatform(web: boolean): Options["esbuildPlugins"] {
+    return [
+        {
+            name: "legend-platform",
+            setup(build) {
+                build.onLoad({ filter: /\.tsx?$/ }, async ({ path }) => {
+                    const source = await readFile(path, "utf8");
+                    if (!source.includes('from "@/platform/Platform"')) return;
+                    const contents = source.replace(/\bPlatform\.isWeb\b/g, String(web));
+                    return {
+                        contents: web ? contents.replace(/\bPlatform\.OS\b/g, '"web"') : contents,
+                        loader: path.endsWith(".tsx") ? "tsx" : "ts",
+                    };
+                });
+            },
+        },
+    ];
+}
 
 const external = [
     "react",
@@ -48,6 +70,7 @@ export default defineConfig([
         define: { __DEV__: "false" },
         dts: false,
         entry: webEntryPoints,
+        esbuildPlugins: specializePlatform(true),
         external,
         format: ["cjs", "esm"],
         silent: true,
@@ -62,6 +85,7 @@ export default defineConfig([
         esbuildOptions(options) {
             options.resolveExtensions = [".native.tsx", ".native.ts", ".tsx", ".ts", ".json"];
         },
+        esbuildPlugins: specializePlatform(false),
         external,
         format: ["cjs", "esm"],
         silent: true,
