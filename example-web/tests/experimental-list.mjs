@@ -271,6 +271,139 @@ async function run(browser, entry) {
     return results;
 }
 
+// Exercise the complete host separately from the small vertical prototype.
+async function runFull(browser, entry) {
+    const { outputFiles } = await esbuild.build({
+        ...production,
+        alias: {
+            react: resolve("example/node_modules/react"),
+            "react-dom": resolve("example/node_modules/react-dom"),
+        },
+        stdin: {
+            resolveDir: process.cwd(),
+            loader: "tsx",
+            contents: `
+            import * as React from "react";
+            import {createRoot} from "react-dom/client";
+            import {LegendList,useIsLastItem,useRecyclingState} from ${JSON.stringify(entry)};
+            const root = createRoot(document.querySelector("main"));
+            const ref = React.createRef();
+            const data = Array.from({length:256},(_,id)=>({id}));
+            const keyExtractor = item => "k"+item.id;
+            const events = { visible: [], sticky: -1, first: -1 };
+            const onViewableItemsChanged = ({viewableItems}) => events.visible=viewableItems.map(token=>token.index).sort((a,b)=>a-b);
+            function Cell({item,horizontal}) {
+                const [original] = useRecyclingState(item.id);
+                const last = useIsLastItem();
+                return <div data-cell={item.id} data-last={last} data-original={original}
+                    style={{height:horizontal?100:48,width:horizontal?48:240}}>{item.id}</div>;
+            }
+            window.mount = mode => {
+                const horizontal = mode === "horizontal" || mode === "rtl";
+                document.documentElement.dir=mode==="rtl"?"rtl":"ltr";
+                const common = {key:mode,ref,style:{height:240,width:336},estimatedItemSize:48,drawDistance:96};
+                if (mode==="children") {
+                    root.render(<LegendList {...common}>{data.map(({id})=><div key={id} data-cell={id} style={{height:48}}>{id}</div>)}</LegendList>);
+                    return;
+                }
+                root.render(<LegendList {...common} data={mode==="empty" ? [] : data} keyExtractor={keyExtractor}
+                    ListEmptyComponent={<span data-empty="">Empty</span>}
+                    horizontal={horizontal} rtl={mode==="rtl"} recycleItems getItemType={item=>item.id%2?"a":"b"}
+                    alwaysRender={{bottom:1,indices:[88]}}
+                    stickyHeaderIndices={mode==="sticky"?[0,20,40,60,100,200]:undefined}
+                    ListHeaderComponent={mode==="sticky"?<div data-header="" style={{height:24}}/>:undefined}
+                    ListFooterComponent={mode==="sticky"?<div data-footer="" style={{height:36}}/>:undefined}
+                    ItemSeparatorComponent={mode==="sticky"?()=> <div data-separator="" style={{height:4}}/>:undefined}
+                    onViewableItemsChanged={onViewableItemsChanged}
+                    onStickyHeaderChange={({index})=>events.sticky=index}
+                    onFirstVisibleItemChanged={({index})=>events.first=index}
+                    renderItem={({item})=><Cell item={item} horizontal={horizontal}/>}/>);
+            };
+            window.navigate = (method,args) => ref.current[method](
+                "item" in args ? {...args,item:data[args.item]} : args);
+            window.snapshot = () => {
+                const state = ref.current.getState();
+                const rows = Array.from(document.querySelectorAll("[data-cell]"),cell=>{
+                    const rect = cell.getBoundingClientRect();
+                    return [+cell.dataset.cell,rect.x,rect.y,cell.dataset.original,cell.dataset.last];
+                }).filter(([,x,y])=>x>-48&&x<336&&y>-48&&y<240).sort((a,b)=>a[0]-b[0]);
+                return { scroll:state.scroll, length:state.contentLength, start:state.start,end:state.end,
+                    sticky:state.activeStickyIndex, position:state.positionAtIndex(50), rows,
+                    visible:events.visible, header:events.sticky, first:events.first };
+            };
+            window.api = ()=>[Object.keys(ref.current).sort(),Object.keys(ref.current.getState()).sort()];
+            `,
+        },
+    });
+    const page = await browser.newPage();
+    page.setDefaultTimeout(5000);
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    try {
+        await page.setContent(
+            "<style>body{margin:0}main{position:absolute;left:0;top:0;width:336px;height:240px}</style><main></main>",
+        );
+        await page.addScriptTag({ content: outputFiles[0].text });
+        const checks = [];
+        for (const mode of ["sticky", "horizontal", "rtl", "children", "empty"]) {
+            await page.evaluate((mode) => window.mount(mode), mode);
+            if (mode === "empty") {
+                await page.waitForSelector("[data-empty]");
+                assert.equal(await page.locator("[data-cell]").count(), 0);
+                checks.push(await page.evaluate(() => window.api()));
+                continue;
+            }
+            await page.waitForSelector('[data-cell="0"]', { state: "attached" });
+            if (mode !== "children") {
+                await page.waitForSelector('[data-cell="255"][data-last="true"]', { state: "attached" });
+                await page.waitForSelector('[data-cell="88"]', { state: "attached" });
+            }
+            if (mode === "sticky") {
+                for (const selector of ["[data-header]", "[data-footer]", "[data-separator]"])
+                    await page.waitForSelector(selector, { state: "attached" });
+            }
+            const commands =
+                mode === "children"
+                    ? [["scrollToIndex", { index: 30 }]]
+                    : [
+                          ["scrollToKey", { key: "k50", viewPosition: 0.5 }],
+                          ["scrollToItem", { item: 80, viewOffset: 12 }],
+                          ["scrollIndexIntoView", { index: 84 }],
+                          ["scrollItemIntoView", { item: 6 }],
+                          ["scrollToEnd", {}],
+                          ["scrollToOffset", { offset: 144 }],
+                          ["scrollToIndex", { index: 12, animated: true }],
+                      ];
+            for (const [method, args] of commands) {
+                await page.evaluate(
+                    ([name, opts]) =>
+                        Promise.race([
+                            window.navigate(name, { animated: false, ...opts }),
+                            new Promise((_, reject) =>
+                                setTimeout(() => reject(new Error(name + " did not settle")), 4000),
+                            ),
+                        ]),
+                    [method, args],
+                );
+                await page.evaluate(
+                    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+                );
+                const frame = await page.evaluate(() => window.snapshot());
+                assert.ok(frame.rows.length, mode + " " + method + " rendered no rows");
+                if (mode === "sticky" && method === "scrollToKey") {
+                    assert.ok(frame.visible.includes(50));
+                    assert.equal(frame.sticky, 40);
+                }
+                checks.push([mode, method, frame]);
+            }
+        }
+        assert.deepEqual(errors, []);
+        return checks;
+    } finally {
+        await page.close();
+    }
+}
+
 const browser = await chromium.launch({ channel: "chrome" });
 const dir = mkdtempSync(join(tmpdir(), "legend-list-reference-"));
 try {
@@ -279,13 +412,19 @@ try {
     const reference = await run(browser, join(dir, "src/react.ts"));
     const candidate = resolve("src/experimental/LegendList.tsx");
     assert.deepEqual(await run(browser, candidate), reference);
-    console.log(browser.version(), reference.length, "matched checkpoints");
+    const full = resolve("src/react.ts");
+    assert.deepEqual(await run(browser, full), reference);
+    const complete = await runFull(browser, join(dir, "src/react.ts"));
+    assert.deepEqual(await runFull(browser, full), complete);
+    console.log(browser.version(), reference.length, "shared and", complete.length, "full API checkpoints matched");
     for (const native of [false, true]) {
         const platform = native ? "native" : "web";
         const source = native ? "react-native.ts" : "react.ts";
         const experiment = native ? resolve("src/experimental/LegendList.native.tsx") : candidate;
         for (const [label, entry] of [
             ["reference", join(dir, "src", source)],
+            ["full", resolve("src", source)],
+            ["full-with-source", resolve("src", source)],
             ["experimental", experiment],
             ["with-source", experiment],
         ]) {
@@ -296,13 +435,14 @@ try {
                 packages: "external",
                 resolveExtensions: native ? [".native.tsx", ".native.ts", ".tsx", ".ts", ".js", ".json"] : undefined,
                 stdin: {
-                    contents: `export { LegendList } from ${JSON.stringify(entry)};` +
-                        (label === "with-source" ? 'export { useDataSource } from "./src/data-source";' : ""),
+                    contents:
+                        `export { LegendList } from ${JSON.stringify(entry)};` +
+                        (label.endsWith("with-source") ? 'export { useDataSource } from "./src/data-source";' : ""),
                     resolveDir: process.cwd(),
                 },
             });
             if (label !== "reference") {
-                assert.equal("src/data-source.ts" in metafile.inputs, label === "with-source");
+                assert.equal("src/data-source.ts" in metafile.inputs, label.endsWith("with-source"));
             }
             const bytes = outputFiles[0].contents;
             console.log(
