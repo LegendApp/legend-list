@@ -34,7 +34,7 @@ interface ContainerRange {
 function releaseDistantHeaders(ctx: StateContext, range: ContainerRange, remove: (slot: number) => void) {
     const { currentStickyIdx, drawDistance, pinned, protectedContainerKeys, scroll } = range;
     const { state } = ctx;
-    const layout = state.layoutStoreRuntime?.store;
+    const layout = state.layout;
     const stickyArray = state.props.stickyHeaderIndicesArr;
     for (const containerIndex of state.stickyContainerPool) {
         const itemKey = peek$(ctx, slotSignal.key(containerIndex));
@@ -78,7 +78,7 @@ export function reconcileContainers(ctx: StateContext, range: ContainerRange) {
         startBuffered,
         endBuffered,
     } = state;
-    const layout = state.layoutStoreRuntime?.store;
+    const layout = state.layout;
     let changedContainerIds: Set<number> | undefined;
     const markChanged = (slot: number) => {
         changedContainerIds ??= new Set();
@@ -196,16 +196,15 @@ export function reconcileContainers(ctx: StateContext, range: ContainerRange) {
     let didChangeIndex = false;
     // The store advances its version when offsets or grid topology change.
     // Mirrored positions also depend on the physical width and individual item sizes.
-    const runtime = state.layoutStoreRuntime;
-    const canReuse = runtime && !isHorizontalRTL(state);
+    const canReuse = layout && !isHorizontalRTL(state);
     const syncOnlyChanged =
         canReuse &&
-        runtime.containerVersion === runtime.store.offsetVersion &&
+        layout.containerVersion === layout.offsetVersion &&
         state.containerSyncAdjust === scrollAdjustPending &&
         !didDataChange &&
         !state.didDataChange &&
         !range.forceFullItemPositions;
-    if (runtime) runtime.containerVersion = runtime.store.offsetVersion;
+    if (layout) layout.containerVersion = layout.offsetVersion;
     state.containerSyncAdjust = canReuse ? scrollAdjustPending : undefined;
 
     const syncSlot = (i: number) => {

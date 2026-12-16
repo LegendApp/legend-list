@@ -1,5 +1,5 @@
 import { getDataLength } from "@/core/IndexedData";
-import { LayoutStoreRuntime } from "@/core/LayoutStoreRuntime";
+import { createListLayout } from "@/core/LayoutStore";
 import {
     materializeLayoutStoreRange,
     rebuildLayoutStoreExact,
@@ -244,11 +244,11 @@ function resolveLayoutIndex(state: InternalState, key: unknown): number | undefi
 }
 
 function getOrCreateTestLayoutStore(state: InternalState) {
-    let store = state.layoutStoreRuntime?.store as TestLayoutStore | undefined;
+    let store = state.layout as TestLayoutStore | undefined;
     const estimatedSize = state.props.estimatedItemSize ?? 100;
     if (!(store instanceof TestLayoutStore)) {
         store = new TestLayoutStore(state, getDataLength(state), estimatedSize);
-        state.layoutStoreRuntime = new LayoutStoreRuntime(store as any, estimatedSize);
+        state.layout = createListLayout(store as any, estimatedSize);
     }
     store.setEstimatedSize(estimatedSize);
     store.resize(Math.max(store.length, getDataLength(state)));
@@ -260,7 +260,7 @@ export function getLayoutValue(state: InternalState, field: LayoutField, key: un
     if (index === undefined) {
         return undefined;
     }
-    const store = state.layoutStoreRuntime?.store;
+    const store = state.layout;
     if (!(store instanceof TestLayoutStore)) {
         return field === "positions" && store?.hasIndex(index) ? store.getOffset(index) : undefined;
     }
@@ -316,7 +316,7 @@ export function clearLayoutValues(state: InternalState, field: LayoutField) {
 }
 
 export function countLayoutValues(state: InternalState, field: LayoutField): number {
-    const store = state.layoutStoreRuntime?.store;
+    const store = state.layout;
     if (!(store instanceof TestLayoutStore)) {
         return 0;
     }
@@ -330,7 +330,7 @@ export function countLayoutValues(state: InternalState, field: LayoutField): num
 }
 
 export function getLayoutOffsets(state: InternalState) {
-    const store = state.layoutStoreRuntime?.store;
+    const store = state.layout;
     return store ? Array.from({ length: store.length }, (_, index) => store.getOffset(index)) : [];
 }
 

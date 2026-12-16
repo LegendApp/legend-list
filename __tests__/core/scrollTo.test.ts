@@ -383,10 +383,10 @@ describe("scrollTo", () => {
         ]);
         mockCtx.state.props.keyExtractor = (item) => item;
         syncLayoutStoreStructure(mockCtx);
-        mockCtx.state.layoutStoreRuntime!.store.setMeasuredSize(0, 300);
-        mockCtx.state.layoutStoreRuntime!.store.setMeasuredSize(1, 50);
-        mockCtx.state.layoutStoreRuntime!.store.setMeasuredSize(2, 300);
-        mockCtx.state.layoutStoreRuntime!.store.setMeasuredSize(3, 50);
+        mockCtx.state.layout!.setMeasuredSize(0, 300);
+        mockCtx.state.layout!.setMeasuredSize(1, 50);
+        mockCtx.state.layout!.setMeasuredSize(2, 300);
+        mockCtx.state.layout!.setMeasuredSize(3, 50);
         mockCtx.state.scrollLength = 200;
         scrollTo(mockCtx, { animated: true, offset: 100 });
         expect(mockCtx.state.scrollTargetPinnedRange).toEqual({ end: 3, start: 0 });

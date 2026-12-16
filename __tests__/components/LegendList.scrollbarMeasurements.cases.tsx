@@ -97,7 +97,7 @@ for (const sourceMode of [false, true]) {
                     // Land at a row boundary so its predecessor is in the buffer
                     // even during the unexpanded, visible-first range pass.
                     const destinationIndex = 30_000 + scenario++ * 100;
-                    await scroll(ctx.state.layoutStoreRuntime!.store.getOffset(destinationIndex));
+                    await scroll(ctx.state.layout!.getOffset(destinationIndex));
                     await act(async () => {
                         await new Promise((resolve) => requestAnimationFrame(resolve));
                     });
@@ -106,7 +106,7 @@ for (const sourceMode of [false, true]) {
                     const before = ctx.state.scroll;
                     await measure(anchor - 1, height);
                     expect(ctx.state.scroll).not.toBe(before);
-                    const offset = ctx.state.layoutStoreRuntime!.store.getOffset(destination);
+                    const offset = ctx.state.layout!.getOffset(destination);
                     await scroll(offset);
                     assertViewport(offset);
                     expect(ctx.state.startNoBuffer).toBe(destination);

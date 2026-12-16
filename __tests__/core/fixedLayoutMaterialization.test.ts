@@ -1,6 +1,6 @@
 import { expect, it } from "bun:test";
 import { materializeStartSeekPrefix } from "../../src/core/fixedLayoutMaterialization";
-import { LayoutStoreRuntime } from "../../src/core/LayoutStoreRuntime";
+import { createListLayout } from "../../src/core/LayoutStore";
 import { PrefixLayoutStore } from "../../src/core/PrefixLayoutStore";
 import { createMockContext } from "../__mocks__/createMockContext";
 
@@ -22,7 +22,7 @@ it.each([
             {
                 averageSizes: { short: { avg: 42, num: 1 } },
                 lastNativeScroll: 500,
-                layoutStoreRuntime: new LayoutStoreRuntime(store, estimatedItemSize + scrollAxisGap),
+                layout: createListLayout(store, estimatedItemSize + scrollAxisGap),
                 props: {
                     dataSource: {
                         getItem: (index) => {

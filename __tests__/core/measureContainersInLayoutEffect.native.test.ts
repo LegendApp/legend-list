@@ -505,7 +505,7 @@ describe("measureContainersInLayoutEffect", () => {
         inLayoutEffect = false;
         oldMeasurement!(0, 0, 400, 120);
         expect(ctx.state.sizesKnown.get("item_0")).toBe(220);
-        expect(ctx.state.layoutStoreRuntime!.store.getSize(0)).toBe(220);
+        expect(ctx.state.layout!.getSize(0)).toBe(220);
         expect(ctx.values.get("containerLayoutReady0")).toBe(true);
         expect(calculateSpy).toHaveBeenCalledTimes(1);
         calculateSpy.mockRestore();

@@ -108,7 +108,7 @@ function seedPreviousLayout(ctx: StateContext, data: TestItem[], itemSize: numbe
 
 function seedPreviousPrefixLayout(ctx: StateContext, data: TestItem[], sizesByKey: Record<string, number>) {
     const state = ctx.state;
-    const store = state.layoutStoreRuntime?.store;
+    const store = state.layout;
     state.idCache.length = 0;
     state.indexByKey.clear();
     store?.clearKnownSizes();
@@ -191,7 +191,7 @@ describe("dataChanged prefix reconciliation", () => {
             });
 
             expect(runDataChange(ctx)).toBe(200);
-            expect(ctx.state.layoutStoreRuntime?.store.getMeasuredCount()).toBe(0);
+            expect(ctx.state.layout?.getMeasuredCount()).toBe(0);
         });
 
         it("uses fixed sizes for rows materialized by the viewport", () => {
@@ -201,7 +201,7 @@ describe("dataChanged prefix reconciliation", () => {
             });
 
             expect(runDataChange(ctx)).toBe(90);
-            expect(ctx.state.layoutStoreRuntime?.store.getEstimatedSize()).toBe(50);
+            expect(ctx.state.layout?.getEstimatedSize()).toBe(50);
             expect(ctx.state.sizesKnown.get("a")).toBeUndefined();
             expect(ctx.state.sizesKnown.get("c")).toBeUndefined();
         });
@@ -258,7 +258,7 @@ describe("dataChanged prefix reconciliation", () => {
             });
 
             expect(runDataChange(ctx)).toBe(90);
-            expect(ctx.state.layoutStoreRuntime?.store.getEstimatedSize()).toBe(25);
+            expect(ctx.state.layout?.getEstimatedSize()).toBe(25);
         });
 
         it("uses the updated estimate for unknown rows without double-counting known rows", () => {
@@ -283,7 +283,7 @@ describe("dataChanged prefix reconciliation", () => {
                 (index < 40 && index % 2 === 0) || index === 45 ? { fixed: 200, id: `${index}` } : { id: `${index}` },
             );
             const ctx = createDataChangeContext(data, { estimatedItemSize: 100, fixedSizes: true });
-            const store = ctx.state.layoutStoreRuntime!.store;
+            const store = ctx.state.layout!;
             for (let index = 40; index < 50; index++) {
                 ctx.state.idCache[index] = `${index}`;
                 ctx.state.indexByKey.set(`${index}`, index);
@@ -410,7 +410,7 @@ describe("dataChanged prefix reconciliation", () => {
                     const adjust = spyOn(requestAdjustModule, "requestAdjust");
                     try {
                         calculateItemsInView(ctx, { dataChanged: true, doMVCP: true });
-                        const store = ctx.state.layoutStoreRuntime!.store;
+                        const store = ctx.state.layout!;
                         expect(ctx.state.indexByKey.get("item-50")).toBe(51);
                         expect(store.getSize(51)).toBe(160);
                         expect(store.getMeasuredCount()).toBe(3);
@@ -477,7 +477,7 @@ describe("dataChanged prefix reconciliation", () => {
 
                 expect(requestAdjustSpy).toHaveBeenCalledWith(ctx, 25, "data");
                 expect(ctx.state.indexByKey.get("b")).toBe(2);
-                expect(ctx.state.layoutStoreRuntime?.store.getOffset(2)).toBe(65);
+                expect(ctx.state.layout?.getOffset(2)).toBe(65);
                 expect(countLayoutValues(ctx.state, "positions")).toBe(0);
             } finally {
                 requestAdjustSpy.mockRestore();
@@ -511,7 +511,7 @@ describe("dataChanged prefix reconciliation", () => {
                 expect(requestAdjustSpy).toHaveBeenCalledWith(ctx, -70, "data");
                 expect(ctx.state.indexByKey.get("b")).toBeUndefined();
                 expect(ctx.state.indexByKey.get("c")).toBe(1);
-                expect(ctx.state.layoutStoreRuntime?.store.getOffset(1)).toBe(40);
+                expect(ctx.state.layout?.getOffset(1)).toBe(40);
                 expect(countLayoutValues(ctx.state, "positions")).toBe(0);
             } finally {
                 requestAdjustSpy.mockRestore();
@@ -564,7 +564,7 @@ describe("dataChanged prefix reconciliation", () => {
             expect(ctx.state.totalSize).toBe(123);
             expect(ctx.state.sizesKnown.get("a")).toBe(123);
             expect(ctx.state.sizes.get("a")).toBe(111);
-            expect(ctx.state.layoutStoreRuntime?.store.getSize(0)).toBe(123);
+            expect(ctx.state.layout?.getSize(0)).toBe(123);
         });
     });
 
@@ -584,7 +584,7 @@ describe("dataChanged prefix reconciliation", () => {
 
             runDataChange(ctx);
 
-            const store = ctx.state.layoutStoreRuntime!.store;
+            const store = ctx.state.layout!;
             expect(store.getTotalSize()).toBe(225);
             expect(store.getSize(0)).toBe(25);
             expect(store.getMeasuredCount()).toBe(1);
@@ -607,7 +607,7 @@ describe("dataChanged prefix reconciliation", () => {
             const getKey = spyOn(ctx.state.indexedData, "getKey");
             try {
                 expect(reconcileLayoutStoreDataChange(ctx)).toBe(true);
-                const store = ctx.state.layoutStoreRuntime!.store;
+                const store = ctx.state.layout!;
                 expect(store.length).toBe(500);
                 expect(store.getSize(3)).toBe(45);
                 expect(store.getMeasuredCount()).toBe(1);
@@ -631,8 +631,8 @@ describe("dataChanged prefix reconciliation", () => {
                 ctx.state.sizesKnown.set("0", 25);
                 runDataChange(ctx);
                 updateItemSizes(ctx, { itemKey: "0", size: { height: 25, width: 320 } });
-                expect(ctx.state.layoutStoreRuntime!.store.getSize(0)).toBe(25);
-                expect(ctx.state.layoutStoreRuntime!.store.getMeasuredCount()).toBe(1);
+                expect(ctx.state.layout!.getSize(0)).toBe(25);
+                expect(ctx.state.layout!.getMeasuredCount()).toBe(1);
                 expect(ctx.state.sizesKnown.get("0")).toBe(25);
             } finally {
                 Platform.OS = previousOS;
@@ -647,7 +647,7 @@ describe("dataChanged prefix reconciliation", () => {
 
             runDataChange(ctx);
 
-            const store = ctx.state.layoutStoreRuntime?.store;
+            const store = ctx.state.layout;
             expect(store).toBeInstanceOf(RowLayoutStore);
             expect(store?.getTotalSize()).toBe(100);
             expect(countLayoutValues(ctx.state, "positions")).toBe(0);
@@ -667,7 +667,7 @@ describe("dataChanged prefix reconciliation", () => {
 
             runDataChange(ctx);
 
-            const store = ctx.state.layoutStoreRuntime?.store;
+            const store = ctx.state.layout;
             expect(store).toBeInstanceOf(RowLayoutStore);
             expect(store?.getTotalSize()).toBe(120);
             expect(countLayoutValues(ctx.state, "positions")).toBe(0);
@@ -767,9 +767,9 @@ describe("dataChanged prefix reconciliation", () => {
             try {
                 runDataChange(ctx);
 
-                expect(ctx.state.layoutStoreRuntime?.store).toBeDefined();
-                expect(ctx.state.layoutStoreRuntime?.store.getMeasuredCount()).toBe(0);
-                expect(ctx.state.layoutStoreRuntime?.store.getTotalSize()).toBe(150);
+                expect(ctx.state.layout).toBeDefined();
+                expect(ctx.state.layout?.getMeasuredCount()).toBe(0);
+                expect(ctx.state.layout?.getTotalSize()).toBe(150);
                 expect(ctx.state.sizesKnown.size).toBe(0);
                 expect(countLayoutValues(ctx.state, "positions")).toBe(0);
             } finally {
@@ -874,7 +874,7 @@ describe("dataChanged prefix reconciliation", () => {
             const ctx = createDataChangeContext(nextData, {
                 estimatedItemSize: 50,
             });
-            const store = ctx.state.layoutStoreRuntime?.store;
+            const store = ctx.state.layout;
 
             ctx.state.idCache.length = 0;
             ctx.state.indexByKey.clear();
@@ -938,8 +938,8 @@ describe("dataChanged prefix reconciliation", () => {
                     ["d", 3],
                 ]),
             );
-            expect(ctx.state.layoutStoreRuntime?.store.getTotalSize()).toBe(270);
-            expect(ctx.state.layoutStoreRuntime?.store.getMeasuredCount()).toBe(1);
+            expect(ctx.state.layout?.getTotalSize()).toBe(270);
+            expect(ctx.state.layout?.getMeasuredCount()).toBe(1);
             expect(ctx.state.sizesKnown.get("a")).toBeUndefined();
             expect(ctx.state.sizesKnown.get("b")).toBe(80);
             expect(ctx.state.sizesKnown.get("c")).toBeUndefined();
@@ -963,7 +963,7 @@ describe("dataChanged prefix reconciliation", () => {
                 }),
                 { fixedSizes: true },
             );
-            const store = ctx.state.layoutStoreRuntime!.store;
+            const store = ctx.state.layout!;
             ctx.state.previousData = previous;
             store.setMeasuredSize(80_000, 70);
             expect(reconcileLayoutStoreDataChange(ctx)).toBe(true);
@@ -979,7 +979,7 @@ describe("dataChanged prefix reconciliation", () => {
                 ctx.state.previousData = previous;
                 ctx.state.idCache[8] = "8";
                 ctx.state.indexByKey.set("8", 8);
-                const store = ctx.state.layoutStoreRuntime!.store;
+                const store = ctx.state.layout!;
                 for (let i = 0; i < 8; i++) store.setMeasuredSize(i, previous[i].fixed);
                 const before = store.getOffset(6);
                 expect(reconcileLayoutStoreDataChange(ctx)).toBe(true);
@@ -997,7 +997,7 @@ describe("dataChanged prefix reconciliation", () => {
             state.dataChangeKeyExtractorChanged = true;
             state.idCache[0] = "0";
             state.idCache[11] = "11";
-            const store = state.layoutStoreRuntime!.store;
+            const store = state.layout!;
             store.setMeasuredSize(4, 80);
             expect(reconcileLayoutStoreDataChange(ctx)).toBe(true);
             expect(store.getSize(4)).toBe(80);
@@ -1014,7 +1014,7 @@ describe("dataChanged prefix reconciliation", () => {
                 state.previousData = before;
                 state.startNoBuffer = 1900;
                 state.idCache[1900] = "1900";
-                const store = state.layoutStoreRuntime!.store;
+                const store = state.layout!;
                 for (let i = 0; i <= 1900; i++) store.setMeasuredSize(i, before[i].fixed);
                 const top = store.getOffset(1900);
                 const resolve = mock((item: TestItem) => item.fixed);
@@ -1040,7 +1040,7 @@ describe("dataChanged prefix reconciliation", () => {
                 state.indexByKey.set("10", 10);
                 state.sizesKnown.set("10", 50);
                 state.sizes.set("10", 50);
-                const store = state.layoutStoreRuntime!.store;
+                const store = state.layout!;
                 for (const i of [5, 10, 11, 60, 80]) store.setMeasuredSize(i, 50);
                 const previousOffset = store.getOffset(80);
                 const resolve = mock((item: TestItem) => item.fixed);
@@ -1065,7 +1065,7 @@ describe("dataChanged prefix reconciliation", () => {
             state.startNoBuffer = 80;
             state.idCache[80] = "80";
             state.indexByKey.set("80", 80);
-            const store = state.layoutStoreRuntime!.store;
+            const store = state.layout!;
             for (const i of [2, 25, 80]) store.setMeasuredSize(i, 50);
             const previousOffset = store.getOffset(80);
             const resolve = mock((item: TestItem) => item.fixed);
@@ -1090,8 +1090,8 @@ describe("dataChanged prefix reconciliation", () => {
             expect(state.sizesKnown.has("a")).toBe(false);
             expect(state.sizes.has("a")).toBe(false);
             expect(state.sizesKnown.get("b")).toBe(60);
-            expect(state.layoutStoreRuntime!.store.getSize(0)).toBe(60);
-            expect(state.layoutStoreRuntime!.store.getSize(1)).toBe(40);
+            expect(state.layout!.getSize(0)).toBe(60);
+            expect(state.layout!.getSize(1)).toBe(40);
         });
 
         it("invalidates only changed fixed inputs between unresolved gaps", () => {
@@ -1101,7 +1101,7 @@ describe("dataChanged prefix reconciliation", () => {
             const ctx = createDataChangeContext(changed, { estimatedItemSize: 20, fixedSizes: true });
             ctx.state.previousData = previous;
             ctx.state.idCache[20] = "20";
-            const store = ctx.state.layoutStoreRuntime!.store;
+            const store = ctx.state.layout!;
             for (const i of [1, 8, 17, 23]) store.setMeasuredSize(i, previous[i].fixed);
             expect(reconcileLayoutStoreDataChange(ctx)).toBe(true);
             expect(store.getSize(1)).toBe(31);
@@ -1114,7 +1114,7 @@ describe("dataChanged prefix reconciliation", () => {
             const rows = [{ id: "a" }, { fixed: 25, id: "b" }, { id: "c" }];
             const ctx = createDataChangeContext(rows, { fixedSizes: true });
             ctx.state.idCache[0] = "a";
-            ctx.state.layoutStoreRuntime!.store.setMeasuredSize(1, 25);
+            ctx.state.layout!.setMeasuredSize(1, 25);
             expect(checkStructuralDataChange(ctx.state, [rows[0], rows[1], { id: "x" }], rows)).toBe(false);
             expect(checkStructuralDataChange(ctx.state, [rows[0], { fixed: 70, id: "y" }, rows[2]], rows)).toBe(true);
         });
@@ -1123,7 +1123,7 @@ describe("dataChanged prefix reconciliation", () => {
             const rows = [{ fixed: 70, id: "a" }];
             const ctx = createDataChangeContext(rows, { fixedSizes: true });
             ctx.state.previousData = rows;
-            const store = ctx.state.layoutStoreRuntime!.store;
+            const store = ctx.state.layout!;
             store.setMeasuredSize(0, 10);
             expect(reconcileLayoutStoreDataChange(ctx)).toBe(true);
             expect(store.findFirstUnmeasuredIndex()).toBe(0);
@@ -1132,7 +1132,7 @@ describe("dataChanged prefix reconciliation", () => {
         it("discards unkeyed fixed sizes for changed items even during an append", () => {
             const ctx = createDataChangeContext([{ fixed: 80, id: "a" }, { id: "b" }], { fixedSizes: true });
             ctx.state.previousData = [{ fixed: 10, id: "a" }];
-            const store = ctx.state.layoutStoreRuntime!.store;
+            const store = ctx.state.layout!;
             store.setMeasuredSize(0, 10);
             expect(reconcileLayoutStoreDataChange(ctx)).toBe(true);
             expect(store.findFirstUnmeasuredIndex()).toBe(0);
@@ -1152,8 +1152,8 @@ describe("dataChanged prefix reconciliation", () => {
             const didReconcile = reconcileLayoutStoreDataChange(ctx);
 
             expect(didReconcile).toBe(true);
-            expect(ctx.state.layoutStoreRuntime?.store.getEstimatedSize()).toBe(30);
-            expect(ctx.state.layoutStoreRuntime?.store.getTotalSize()).toBe(120);
+            expect(ctx.state.layout?.getEstimatedSize()).toBe(30);
+            expect(ctx.state.layout?.getTotalSize()).toBe(120);
         });
 
         it("only extracts changed keys to locate a moved measurement during a compound edit", () => {
@@ -1173,8 +1173,8 @@ describe("dataChanged prefix reconciliation", () => {
                 expect(ctx.state.indexByKey.get("9999")).toBe(90);
                 expect(ctx.state.indexByKey.get("50")).toBe(50);
                 expect(ctx.state.indexByKey.has("70")).toBe(false);
-                expect(ctx.state.layoutStoreRuntime!.store.getSize(90)).toBe(80);
-                expect(ctx.state.layoutStoreRuntime!.store.getSize(50)).toBe(60);
+                expect(ctx.state.layout!.getSize(90)).toBe(80);
+                expect(ctx.state.layout!.getSize(50)).toBe(60);
                 expect(getKey.mock.calls.length).toBeLessThan(10);
             } finally {
                 getKey.mockRestore();
@@ -1193,14 +1193,14 @@ describe("dataChanged prefix reconciliation", () => {
         it("keeps a settled measured layout on a tail append", () => {
             const previous = [{ id: "a" }, { id: "b" }];
             const ctx = createDataChangeContext([...previous, { id: "c" }], { estimatedItemSize: 40 });
-            const runtime = ctx.state.layoutStoreRuntime!;
+            const layout = ctx.state.layout!;
             ctx.state.previousData = previous;
-            runtime.didFlushInitialEstimate = true;
+            layout.didFlushInitialEstimate = true;
             seedPreviousPrefixLayout(ctx, previous, { a: 65, b: 75 });
-            const replace = spyOn(runtime.store, "replaceKnownSizeEntries");
+            const replace = spyOn(layout, "replaceKnownSizeEntries");
             try {
                 expect(reconcileLayoutStoreDataChange(ctx)).toBe(true);
-                expect(runtime.store.getOffset(2)).toBe(140);
+                expect(layout.getOffset(2)).toBe(140);
                 expect(replace).not.toHaveBeenCalled();
             } finally {
                 replace.mockRestore();
@@ -1231,8 +1231,8 @@ describe("dataChanged prefix reconciliation", () => {
                     ["c", 1],
                 ]),
             );
-            expect(ctx.state.layoutStoreRuntime?.store.getMeasuredCount()).toBe(2);
-            expect(ctx.state.layoutStoreRuntime?.store.getTotalSize()).toBe(160);
+            expect(ctx.state.layout?.getMeasuredCount()).toBe(2);
+            expect(ctx.state.layout?.getTotalSize()).toBe(160);
         });
 
         it("returns false for duplicate keys so callers can reset prefix preservation", () => {
@@ -1262,7 +1262,7 @@ describe("dataChanged prefix reconciliation", () => {
             expect(didReconcile).toBe(true);
             expect(sizes.getCount).toBe(0);
             expect(sizesKnown.getCount).toBe(0);
-            expect(ctx.state.layoutStoreRuntime?.store.getTotalSize()).toBe(120);
+            expect(ctx.state.layout?.getTotalSize()).toBe(120);
         });
 
         it("reconciles million-item data from sparse materialized identities", () => {
@@ -1286,7 +1286,7 @@ describe("dataChanged prefix reconciliation", () => {
             expect(keyExtractorCalls).toBe(1);
             expect(ctx.state.indexByKey.get("item-999999")).toBe(999_999);
             expect(ctx.state.indexByKey.size).toBe(1);
-            expect(ctx.state.layoutStoreRuntime?.store.getTotalSize()).toBe(10_000_010);
+            expect(ctx.state.layout?.getTotalSize()).toBe(10_000_010);
         });
     });
 });

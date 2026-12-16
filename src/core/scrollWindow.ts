@@ -10,7 +10,7 @@ import {
 import { getCurrentTargetOffset } from "@/core/getCurrentTargetOffset";
 import { getStartOffsetAdjustment } from "@/core/getStartOffsetAdjustment";
 import { getDataLength } from "@/core/IndexedData";
-import type { ActiveLayoutStore } from "@/core/LayoutStoreRuntime";
+import type { ActiveLayoutStore } from "@/core/LayoutStore";
 import { syncLayoutStoreState } from "@/core/layoutStoreLifecycle";
 import { peek$, type StateContext } from "@/state/state";
 import type { ScrollIndexWithOffset, ScrollIndexWithOffsetAndContentOffset } from "@/types.base";
@@ -19,7 +19,7 @@ import { clampScrollIndex } from "@/utils/clampScrollIndex";
 import { getEffectiveDrawDistance } from "@/utils/getEffectiveDrawDistance";
 
 export function prepareEndScroll(ctx: StateContext, request?: InternalScrollTarget) {
-    const store = ctx.state.layoutStoreRuntime?.store;
+    const store = ctx.state.layout;
     if (store?.length && ctx.state.props.getFixedItemSize) {
         const target = store.length - 1;
         materializeFixedLayoutStoreIndex(ctx, target);
@@ -40,7 +40,7 @@ export function resolveInitialScrollOffset(
     }
 
     const { dataSource, getFixedItemSize } = ctx.state.props;
-    const store = ctx.state.layoutStoreRuntime?.store;
+    const store = ctx.state.layout;
     const length = store?.length ?? 0;
     const target = clampScrollIndex(initialScroll.kind === "end" ? length : (initialScroll.index ?? 0), length);
     if (getFixedItemSize && store && target >= 0) {

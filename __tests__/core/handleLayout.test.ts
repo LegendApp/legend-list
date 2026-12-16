@@ -84,7 +84,7 @@ describe("handleLayout", () => {
     it("uses the initial positions and allocates the first range only once", () => {
         mockState.props.data = Array.from({ length: 200 }, (_, id) => ({ id }));
         rebuildLayoutStoreExact(mockCtx);
-        const store = mockState.layoutStoreRuntime!.store;
+        const store = mockState.layout!;
         const positions = [0, 1, 199].map((index) => getLayoutOffset(mockCtx, index));
         const calculate = spyOn(calculateItemsModule, "calculateItemsInView");
         const clearKeys = spyOn(mockState.indexByKey, "clear");
@@ -93,7 +93,7 @@ describe("handleLayout", () => {
             expect(calculate).toHaveBeenCalledTimes(1);
             expect([0, 1, 199].map((index) => getLayoutOffset(mockCtx, index))).toEqual(positions);
             expect(clearKeys).not.toHaveBeenCalled();
-            expect(mockState.layoutStoreRuntime!.store).toBe(store);
+            expect(mockState.layout!).toBe(store);
             expect(mockCtx.values.get("numContainers")).toBeGreaterThan(0);
         } finally {
             calculate.mockRestore();

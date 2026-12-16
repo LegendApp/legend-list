@@ -264,7 +264,7 @@ describe.each(["web", "ios", "android"] as const)("end anchoring across a late v
 
             state.props.data = state.props.data.slice(0, -2);
             state.idCache.length = state.props.data.length;
-            state.layoutStoreRuntime!.store.resize(state.props.data.length);
+            state.layout!.resize(state.props.data.length);
             state.totalSize = 600;
             values.set("totalSize", 600);
             state.scroll = state.lastNativeScroll = 200;

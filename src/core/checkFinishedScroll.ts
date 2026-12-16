@@ -61,7 +61,7 @@ function getLanding(ctx: StateContext, target: InternalScrollTarget) {
     const webInitial = Platform.isWeb && target.isInitialScroll;
     const scroll = webInitial ? getObservedScrollOffset(ctx, state.scrollPending) : state.scrollPending;
     const offset = getCurrentTargetOffset(ctx, target);
-    const indexed = isIndexScrollTarget(ctx, target) && state.layoutStoreRuntime?.store.hasIndex(target.index);
+    const indexed = isIndexScrollTarget(ctx, target) && state.layout?.hasIndex(target.index);
     const adjusted = offset + state.scrollAdjustHandler.getAdjust();
     const allowAdjust = !webInitial && !indexed && (!target.animated || Platform.OS === "ios");
     // An optimistic end can be ahead of the native scroll event.

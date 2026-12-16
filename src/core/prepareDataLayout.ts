@@ -91,7 +91,7 @@ export function prepareDataLayout(ctx: StateContext) {
     // A source reset or ambiguous key mapping invalidates geometry and native measurement suppression together.
     clearItemSizeHistory(state);
     resetLayoutCachesForDataChange(state);
-    state.layoutStoreRuntime?.store.setEstimatedSize(getLayoutStorePropEstimatedSize(ctx));
+    state.layout?.setEstimatedSize(getLayoutStorePropEstimatedSize(ctx));
     triggerMountedContainerLayouts(ctx);
     return false;
 }

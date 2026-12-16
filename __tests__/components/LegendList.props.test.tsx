@@ -201,7 +201,7 @@ describe("LegendList props behavior", () => {
                 lastListProps.onLayout({ nativeEvent: { layout: { height: 400, width: 320, x: 0, y: 0 } } }),
             );
             const assertRows = (expected: typeof array) => {
-                expect(ctx.state.layoutStoreRuntime!.store.length).toBe(expected.length);
+                expect(ctx.state.layout!.length).toBe(expected.length);
                 for (const [key, container] of ctx.state.containerItemKeys) {
                     const index = expected.findIndex((item) => item.id === key);
                     expect(index).toBeGreaterThanOrEqual(0);
@@ -279,8 +279,8 @@ describe("LegendList props behavior", () => {
             await act(async () => rendered.rerender(list(source)));
             expect(ctx.state.committedDataLength).toBe(1);
             expect(ctx.state.containerItemKeys.has(source.getKey(0))).toBe(true);
-            expect(ctx.state.layoutStoreRuntime?.store.hasIndex(0)).toBe(true);
-            expect(ctx.state.layoutStoreRuntime?.store.hasIndex(1)).toBe(false);
+            expect(ctx.state.layout?.hasIndex(0)).toBe(true);
+            expect(ctx.state.layout?.hasIndex(1)).toBe(false);
         } finally {
             rendered.unmount();
         }
@@ -338,7 +338,7 @@ describe("LegendList props behavior", () => {
                         rendered.rerender(renderList(columns));
                     });
                     await flushAsync();
-                    const store = ctx.state.layoutStoreRuntime!.store;
+                    const store = ctx.state.layout!;
                     let offset = 0;
                     let column = 0;
                     let rowSize = 0;
@@ -413,7 +413,7 @@ describe("LegendList props behavior", () => {
                         Array.from({ length: 24 }, (_, i) => row(`new${i}`)),
                     );
                 });
-                const store = ctx.state.layoutStoreRuntime!.store;
+                const store = ctx.state.layout!;
                 const nested = delivery !== "batched";
                 expect(store.length).toBe(nested ? 25 : 24);
                 expect(store.getTotalSize()).toBe(nested ? 360 : 320);
@@ -474,7 +474,7 @@ describe("LegendList props behavior", () => {
                 await flushAsync();
                 expect(ctx.state.indexByKey.has("a")).toBe(false);
                 expect(ctx.state.indexByKey.get("replacement")).toBe(0);
-                expect(ctx.state.layoutStoreRuntime?.store.length).toBe(3);
+                expect(ctx.state.layout?.length).toBe(3);
                 expect(ctx.state.pendingDataSourceChange).toBeUndefined();
                 // Recovery must rebase the observer too: a later valid mutation
                 // should apply normally, not repeatedly fall back to resetting.
@@ -490,7 +490,7 @@ describe("LegendList props behavior", () => {
                     });
                 });
                 await flushAsync();
-                expect(ctx.state.layoutStoreRuntime?.store.length).toBe(4);
+                expect(ctx.state.layout?.length).toBe(4);
                 expect(peek$(ctx, "lastItemKeys")).toEqual(["d"]);
                 expect(ctx.state.pendingDataSourceChange).toBeUndefined();
             } finally {
@@ -593,13 +593,13 @@ describe("LegendList props behavior", () => {
                 await act(async () => lastListProps.onLayout(layoutEvent));
                 const calls = overrideItemLayout.mock.calls.length;
                 expect(calls).toBeGreaterThanOrEqual(data.length);
-                const store = ctx.state.layoutStoreRuntime!.store;
+                const store = ctx.state.layout!;
                 await act(async () => {
                     rendered.rerender(renderList("after"));
                     ctx.state.triggerCalculateItemsInView!({ forceFullItemPositions: true });
                 });
                 expect(overrideItemLayout.mock.calls.length).toBe(calls);
-                expect(ctx.state.layoutStoreRuntime!.store).toBe(store);
+                expect(ctx.state.layout!).toBe(store);
                 expect(store.getOffset(4)).toBe(100);
             } finally {
                 rendered.unmount();
@@ -1042,7 +1042,7 @@ describe("LegendList props behavior", () => {
 
         const state = await getStateFromRender();
         expect(getDataLength(state)).toBe(1_000_000);
-        expect(state.layoutStoreRuntime?.store.length).toBe(1_000_000);
+        expect(state.layout?.length).toBe(1_000_000);
         expect(getItemCalls).toBeLessThan(20);
         expect(getKeyCalls).toBeLessThan(20);
     });
@@ -1092,7 +1092,7 @@ describe("LegendList props behavior", () => {
         });
         await flushAsync();
 
-        expect(state.layoutStoreRuntime?.store.length).toBe(4);
+        expect(state.layout?.length).toBe(4);
         expect(state.pendingDataSourceChange).toBeUndefined();
 
         rendered.rerender(<LegendList dataSource={second.source} recycleItems={false} renderItem={renderItem} />);
@@ -1135,7 +1135,7 @@ describe("LegendList props behavior", () => {
         state.indexByKey.set("c", 2);
         state.sizes.set("c", 77);
         state.sizesKnown.set("c", 77);
-        state.layoutStoreRuntime?.store.replaceKnownSizeEntries([{ index: 2, size: 77, type: "measured" }]);
+        state.layout?.replaceKnownSizeEntries([{ index: 2, size: 77, type: "measured" }]);
         const keyCallsBeforeMutation = getKey.mock.calls.length;
 
         act(() => {
@@ -1152,7 +1152,7 @@ describe("LegendList props behavior", () => {
         await flushAsync();
 
         expect(state.indexByKey.get("c")).toBe(3);
-        expect(state.layoutStoreRuntime?.store.getSize(3)).toBe(77);
+        expect(state.layout?.getSize(3)).toBe(77);
         expect(getKey.mock.calls.length - keyCallsBeforeMutation).toBeLessThan(10);
     });
 
@@ -1177,7 +1177,7 @@ describe("LegendList props behavior", () => {
         const rendered = render(renderList("before"));
         const ctx = await getContextFromRender();
         const state = ctx.state;
-        const store = state.layoutStoreRuntime!.store;
+        const store = state.layout!;
 
         // The learned estimate can lag newer measurements until the next idle flush.
         for (let index = 0; index < 20; index++) {
@@ -1687,7 +1687,7 @@ describe("LegendList props behavior", () => {
 
         expect(state.sizes.size).toBe(0);
         expect(state.sizesKnown.size).toBe(0);
-        expect(state.layoutStoreRuntime?.store).toBeDefined();
+        expect(state.layout).toBeDefined();
 
         rendered.unmount();
     });
@@ -1804,7 +1804,7 @@ describe("LegendList props behavior", () => {
                 act(() => lastListProps.onLayout(layoutEvent));
                 await flushAsync();
                 const ctx = await getContextFromRender();
-                const store = ctx.state.layoutStoreRuntime!.store;
+                const store = ctx.state.layout!;
                 act(() => scrollToIndex(ctx, { animated: false, index: 400 }));
                 const offset = store.getOffset(400);
                 expect(ctx.state.idCache[300]).toBeUndefined();
@@ -1851,7 +1851,7 @@ describe("LegendList props behavior", () => {
         rendered.rerender(renderList(80));
         await flushAsync();
 
-        expect(ctx.state.layoutStoreRuntime?.store.getTotalSize()).toBe(240);
+        expect(ctx.state.layout?.getTotalSize()).toBe(240);
         expect(ctx.state.totalSize).toBe(240);
         expect(ctx.values.get("totalSize")).toBe(240);
         expect(ctx.values.get("snapToOffsets")).toEqual([0, 160]);
@@ -1876,21 +1876,21 @@ describe("LegendList props behavior", () => {
         const rendered = render(renderList(initialData));
         const ctx = await getContextFromRender();
 
-        expect(ctx.state.layoutStoreRuntime?.store).toBeDefined();
+        expect(ctx.state.layout).toBeDefined();
 
         rendered.rerender(renderList(nextData));
         await flushAsync();
 
-        expect(ctx.state.layoutStoreRuntime?.store).toBeDefined();
-        expect(ctx.state.layoutStoreRuntime?.store.length).toBe(nextData.length);
-        expect(ctx.state.layoutStoreRuntime?.store.getMeasuredCount()).toBe(0);
-        expect(ctx.state.layoutStoreRuntime?.store.getMeasuredCount()).toBe(0);
+        expect(ctx.state.layout).toBeDefined();
+        expect(ctx.state.layout?.length).toBe(nextData.length);
+        expect(ctx.state.layout?.getMeasuredCount()).toBe(0);
+        expect(ctx.state.layout?.getMeasuredCount()).toBe(0);
 
         rendered.rerender(renderList(nextData, 80));
         await flushAsync();
 
-        expect(ctx.state.layoutStoreRuntime?.store).toBeDefined();
-        expect(ctx.state.layoutStoreRuntime?.store.getEstimatedSize()).toBe(80);
+        expect(ctx.state.layout).toBeDefined();
+        expect(ctx.state.layout?.getEstimatedSize()).toBe(80);
 
         rendered.unmount();
     });
@@ -2040,7 +2040,7 @@ describe("LegendList props behavior", () => {
             );
             expect(ctx.state.props.numColumns).toBe(1);
             expect(ctx.values.get("numColumns")).toBe(1);
-            expect(ctx.state.layoutStoreRuntime?.store).toBeDefined();
+            expect(ctx.state.layout).toBeDefined();
 
             rendered.unmount();
         } finally {
@@ -2097,7 +2097,7 @@ describe("LegendList props behavior", () => {
             expect(overlappingKeyErrors).toHaveLength(0);
             expect(state.idCache).toEqual([]);
             expect(state.indexByKey.size).toBe(0);
-            expect(state.layoutStoreRuntime?.store).toBeDefined();
+            expect(state.layout).toBeDefined();
             rendered.unmount();
         } finally {
             console.error = originalError;

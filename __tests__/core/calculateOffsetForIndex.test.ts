@@ -72,13 +72,13 @@ describe("calculateOffsetForIndex", () => {
                 fixedSizeCalls++;
                 return index === 0 ? 300 : 60;
             };
-            mockState.layoutStoreRuntime = undefined;
+            mockState.layout = undefined;
             mockState.idCache.length = 0;
             syncLayoutStoreStructure(mockCtx);
 
             expect(calculateOffsetForIndex(mockCtx, 900_000)).toBe(90_000_000);
             expect(fixedSizeCalls).toBe(0);
-            expect(mockState.layoutStoreRuntime?.store.getMeasuredCount()).toBe(0);
+            expect(mockState.layout?.getMeasuredCount()).toBe(0);
         });
     });
 

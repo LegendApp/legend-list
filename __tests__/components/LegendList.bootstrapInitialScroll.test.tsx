@@ -819,7 +819,7 @@ describe("LegendList bootstrap initial scroll", () => {
         const ctx = await getContextFromRender();
         const seed = (data: typeof firstData, size: number) => {
             const { state } = ctx;
-            const store = state.layoutStoreRuntime!.store;
+            const store = state.layout!;
             data.forEach(({ id }, index) => {
                 state.idCache[index] = id;
                 state.indexByKey.set(id, index);

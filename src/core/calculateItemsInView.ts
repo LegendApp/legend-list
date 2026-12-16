@@ -17,7 +17,6 @@ import { handleInitialScrollLayoutReady } from "@/core/initialScrollLifecycle";
 import type { LayoutIndexRange, LayoutStore } from "@/core/LayoutStore";
 import { getLayoutOffsetForStore } from "@/core/layoutAccessors";
 import {
-    getActiveLayoutStore,
     materializeLayoutStoreRange,
     rebuildLayoutStoreExact,
     syncActiveRowLayoutStoreSpans,
@@ -351,7 +350,7 @@ export function calculateItemsInView(
         const deferGeometry = !didDataChange && forceFullItemPositions && params.doMVCP;
         // A plain scroll reuses committed geometry. Span callbacks and source edits can
         // invalidate row topology independently of the item count.
-        let layout = getActiveLayoutStore(ctx);
+        let layout = ctx.state.layout;
         const sync =
             !didDataChange &&
             !deferGeometry &&
@@ -634,7 +633,7 @@ export function calculateItemsInView(
             // A source continues to resolve sizes only as its indices are requested.
             if (legacyData) materializeFixedLayoutStoreRange(ctx, 0, dataLength - 1);
         }
-        layout = getActiveLayoutStore(ctx);
+        layout = ctx.state.layout;
         if (
             didReconcile &&
             state.didFinishInitialScroll &&

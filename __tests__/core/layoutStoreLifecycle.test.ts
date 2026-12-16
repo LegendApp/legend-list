@@ -6,7 +6,6 @@ import {
     materializeFixedLayoutStoreRangeAtOffsets,
 } from "../../src/core/fixedLayoutMaterialization";
 import {
-    getActiveLayoutStore,
     materializeLayoutStoreRange,
     maybeFlushInitialLayoutStoreEstimate,
     rebuildLayoutStoreExact,
@@ -70,7 +69,7 @@ describe("layout store lifecycle", () => {
         const store = syncLayoutStoreStructure(ctx);
 
         expect(store).toBeDefined();
-        expect(getActiveLayoutStore(ctx)).toBe(store);
+        expect(ctx.state.layout).toBe(store);
         expect(store?.length).toBe(3);
         expect(store?.getTotalSize()).toBe(300);
     });
@@ -152,6 +151,39 @@ describe("layout store lifecycle", () => {
         expect(overrideItemLayout).toHaveBeenCalledTimes(15);
     });
 
+    it("refreshes the prefix when extraData changes during a tail edit", () => {
+        const ctx = createLayoutStoreContext(12);
+        ctx.state.props.numColumns = 4;
+        ctx.state.props.overrideItemLayout = (layout, _item, index, _columns, extra) => {
+            layout.span = index === 0 && extra ? 4 : 1;
+        };
+        const store = syncLayoutStoreStructure(ctx) as RowLayoutStore;
+        syncActiveRowLayoutStoreSpans(ctx);
+        expect(store.getOffset(1)).toBe(0);
+        ctx.values.set("extraData", true);
+        ctx.state.dataSourceSpanInvalidationIndex = 11;
+        syncActiveRowLayoutStoreSpans(ctx);
+        expect(store.getSpan(0)).toBe(4);
+        expect(store.getOffset(1)).toBe(100);
+    });
+
+    it("keeps the row layout when refreshed spans normalize to the same values", () => {
+        const ctx = createLayoutStoreContext(12);
+        ctx.state.props.numColumns = 4;
+        ctx.state.props.overrideItemLayout = (layout) => {
+            layout.span = 4;
+        };
+        const store = syncLayoutStoreStructure(ctx) as RowLayoutStore;
+        syncActiveRowLayoutStoreSpans(ctx);
+        const version = store.offsetVersion;
+        ctx.state.props.overrideItemLayout = (layout) => {
+            layout.span = 7;
+        };
+        expect(syncActiveRowLayoutStoreSpans(ctx)).toBe(true);
+        expect(store.offsetVersion).toBe(version);
+        expect(store.getOffset(1)).toBe(100);
+    });
+
     it("evaluates every span when an invalidation arrives before the first span cache", () => {
         const ctx = createLayoutStoreContext(5);
         const overrideItemLayout = mock((layout, _item, index) => {
@@ -215,7 +247,7 @@ describe("layout store lifecycle", () => {
         const store = syncLayoutStoreStructure(ctx);
 
         expect(store).toBe(initialStore);
-        expect(ctx.state.layoutStoreRuntime?.store).toBe(initialStore);
+        expect(ctx.state.layout).toBe(initialStore);
     });
 
     it("seeds newly created stores from known measurements", () => {
@@ -600,7 +632,7 @@ describe("layout store lifecycle", () => {
         const store = syncLayoutStoreStructure(ctx);
 
         expect(store).toBeDefined();
-        expect(getActiveLayoutStore(ctx)).toBe(store);
+        expect(ctx.state.layout).toBe(store);
     });
 
     it("notifies position listeners while materializing a prefix range", () => {
@@ -620,7 +652,7 @@ describe("layout store lifecycle", () => {
 
         expect(positionUpdates).toEqual([100]);
         expect(ctx.state.indexByKey.get("item-1")).toBe(1);
-        expect(ctx.state.layoutStoreRuntime?.store.getSize(1)).toBe(100);
+        expect(ctx.state.layout?.getSize(1)).toBe(100);
         expect(ctx.state.sizes.get("item-1")).toBeUndefined();
         expect(countLayoutValues(ctx.state, "positions")).toBe(0);
     });
@@ -691,21 +723,21 @@ describe("layout store lifecycle", () => {
                     ctx.state.sizesKnown.set(`item-${index}`, size);
                     store.setMeasuredSize(index, size);
                 }
-                const runtime = ctx.state.layoutStoreRuntime!;
-                runtime.pendingEstimateMeasurements = 5;
+                const layout = ctx.state.layout!;
+                layout.pendingEstimateMeasurements = 5;
                 const readSize = spyOn(ctx.state.sizesKnown, "get");
                 try {
                     expect(maybeFlushInitialLayoutStoreEstimate(ctx)).toBe(false);
                     expect(readSize).not.toHaveBeenCalled();
-                    expect(runtime.didFlushInitialEstimate).toBe(false);
-                    expect(runtime.pendingEstimateMeasurements).toBe(5);
+                    expect(layout.didFlushInitialEstimate).toBe(false);
+                    expect(layout.pendingEstimateMeasurements).toBe(5);
                     expect(store.getEstimatedSize()).toBe(100);
 
                     ctx.state.scrollingTo = undefined;
                     expect(maybeFlushInitialLayoutStoreEstimate(ctx)).toBe(true);
                     expect(readSize).toHaveBeenCalledTimes(2);
-                    expect(runtime.didFlushInitialEstimate).toBe(true);
-                    expect(runtime.pendingEstimateMeasurements).toBe(0);
+                    expect(layout.didFlushInitialEstimate).toBe(true);
+                    expect(layout.pendingEstimateMeasurements).toBe(0);
                     expect(store.getEstimatedSize()).toBe(70);
                     expect(store.getTotalSize()).toBe(numColumns === 1 ? 280 : 150);
                 } finally {
@@ -801,7 +833,7 @@ describe("layout store lifecycle", () => {
             expect(Object.keys(ctx.state.idCache)).toEqual(["5", "6"]);
             expect(store.getOffset(5)).toBe(250);
             expect(requestedAdjustments).toEqual([-50]);
-            expect(ctx.state.layoutStoreRuntime?.pendingEstimateMeasurements).toBe(0);
+            expect(ctx.state.layout?.pendingEstimateMeasurements).toBe(0);
         } finally {
             timers.restore();
         }
@@ -852,7 +884,7 @@ describe("layout store lifecycle", () => {
             timers.callbacks[1]();
 
             expect(store.getEstimatedSize()).toBe(50);
-            expect(ctx.state.layoutStoreRuntime?.pendingEstimateMeasurements).toBe(0);
+            expect(ctx.state.layout?.pendingEstimateMeasurements).toBe(0);
         } finally {
             timers.restore();
         }
@@ -878,7 +910,7 @@ describe("layout store lifecycle", () => {
                     expect(schedulePeriodicLayoutStoreEstimateFlush(ctx)).toBe(true);
                     timers.callbacks.at(-1)!();
                     expect(store.getEstimatedSize()).toBe(200);
-                    expect(ctx.state.layoutStoreRuntime!.pendingEstimateMeasurements).toBe(0);
+                    expect(ctx.state.layout!.pendingEstimateMeasurements).toBe(0);
                     ctx.state.scheduledWork.dispose();
                 }
             }
@@ -933,7 +965,7 @@ describe("layout store lifecycle", () => {
         const store = syncLayoutStoreStructure(ctx);
 
         expect(store).toBe(initialStore);
-        expect(getActiveLayoutStore(ctx)).toBe(initialStore);
+        expect(ctx.state.layout).toBe(initialStore);
         expect(store).not.toBeInstanceOf(RowLayoutStore);
     });
 });

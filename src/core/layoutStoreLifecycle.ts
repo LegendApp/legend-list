@@ -2,8 +2,13 @@ import { addTotalSize } from "@/core/addTotalSize";
 import { clearChangedFixedSizes } from "@/core/containerItemMetadata";
 import { materializeFixedLayoutStoreRange } from "@/core/fixedLayoutMaterialization";
 import { getDataLength } from "@/core/IndexedData";
-import type { LayoutStoreSizeEntry } from "@/core/LayoutStore";
-import { LayoutStoreRuntime, type RowSpanCacheInput } from "@/core/LayoutStoreRuntime";
+import {
+    createListLayout,
+    type LayoutStoreSizeEntry,
+    type ListLayout,
+    type RowSpanCacheInput,
+    sameSpanInputs,
+} from "@/core/LayoutStore";
 import { PrefixLayoutStore } from "@/core/PrefixLayoutStore";
 import { RowLayoutStore } from "@/core/RowLayoutStore";
 import { getEndCorrection, getScrollCorrectionMode } from "@/core/scrollCorrection";
@@ -24,12 +29,8 @@ const PERIODIC_ESTIMATE_FLUSH_MAX_VELOCITY = 0.25;
 const PERIODIC_ESTIMATE_FLUSH_MIN_NEW_MEASUREMENTS = 4;
 
 export function clearLayoutStoreKnownSizes(ctx: StateContext) {
-    ctx.state.layoutStoreRuntime?.store.clearKnownSizes();
-    resetLayoutStoreRuntimeState(ctx.state);
-}
-
-export function getActiveLayoutStore(ctx: StateContext) {
-    return ctx.state.layoutStoreRuntime?.store;
+    ctx.state.layout?.clearKnownSizes();
+    resetLayoutTracking(ctx.state);
 }
 
 // Detach the sparse array so rebuilding the key map cannot overwrite the positions being read.
@@ -37,13 +38,13 @@ export function resetLayoutIdentities(state: InternalState) {
     const previous = state.idCache;
     state.idCache = [];
     state.indexByKey.clear();
-    resetLayoutStoreRuntimeState(state);
+    resetLayoutTracking(state);
     return previous;
 }
 
 export function materializeLayoutStoreRange(ctx: StateContext, startIndex: number, endIndex: number) {
     const state = ctx.state;
-    const store = getActiveLayoutStore(ctx);
+    const store = state.layout;
     if (!store) return;
     const start = Math.max(0, Math.trunc(startIndex));
     const end = Math.min(store.length - 1, Math.trunc(endIndex));
@@ -72,7 +73,7 @@ function flushLayoutStoreEstimate(
     options?: { notifyTotalSize?: boolean; requireAnchorCorrection?: boolean; adjustAnchor?: boolean },
 ) {
     const state = ctx.state;
-    const store = getActiveLayoutStore(ctx);
+    const store = state.layout;
     let didFlush = false;
 
     if (
@@ -111,15 +112,14 @@ export function maybeFlushInitialLayoutStoreEstimate(
     options?: { notifyTotalSize?: boolean; adjustAnchor?: boolean },
 ) {
     const state = ctx.state;
-    const runtime = ctx.state.layoutStoreRuntime;
-    const store = runtime?.store;
+    const store = state.layout;
     let didFlush = false;
     const startNoBuffer = state.startNoBuffer;
     const endNoBuffer = state.endNoBuffer;
 
     if (
         store &&
-        !runtime.didFlushInitialEstimate &&
+        !store.didFlushInitialEstimate &&
         !state.scrollingTo &&
         typeof startNoBuffer === "number" &&
         typeof endNoBuffer === "number" &&
@@ -145,8 +145,8 @@ export function maybeFlushInitialLayoutStoreEstimate(
 
         if (areAllVisibleSizesKnown && measuredCount >= INITIAL_ESTIMATE_FLUSH_MIN_MEASUREMENTS) {
             const nextEstimate = totalMeasuredSize / measuredCount;
-            runtime.didFlushInitialEstimate = true;
-            runtime.pendingEstimateMeasurements = 0;
+            store.didFlushInitialEstimate = true;
+            store.pendingEstimateMeasurements = 0;
             didFlush = flushLayoutStoreEstimate(ctx, nextEstimate, startNoBuffer, options);
         }
     }
@@ -154,8 +154,8 @@ export function maybeFlushInitialLayoutStoreEstimate(
     return didFlush;
 }
 
-function hasEnoughNewMeasurementsForPeriodicFlush(runtime: LayoutStoreRuntime) {
-    return runtime.pendingEstimateMeasurements >= PERIODIC_ESTIMATE_FLUSH_MIN_NEW_MEASUREMENTS;
+function hasEnoughNewMeasurementsForPeriodicFlush(store: ListLayout) {
+    return store.pendingEstimateMeasurements >= PERIODIC_ESTIMATE_FLUSH_MIN_NEW_MEASUREMENTS;
 }
 
 function shouldDeferPeriodicEstimateFlush(state: InternalState) {
@@ -190,18 +190,17 @@ function getEstimateFlushAnchorIndex(state: InternalState) {
 
 function flushPeriodicLayoutStoreEstimate(ctx: StateContext) {
     const state = ctx.state;
-    const runtime = ctx.state.layoutStoreRuntime;
+    const store = state.layout;
     let didFlush = false;
 
-    if (runtime && hasEnoughNewMeasurementsForPeriodicFlush(runtime)) {
+    if (store && hasEnoughNewMeasurementsForPeriodicFlush(store)) {
         if (shouldDeferPeriodicEstimateFlush(state)) {
             schedulePeriodicLayoutStoreEstimateFlush(ctx);
         } else {
-            const store = runtime.store;
             // Hidden zero-size items retain exact geometry but do not predict the size of unknown items.
             const measuredAverage = store.getPositiveMeasuredAverageSize();
             const anchorIndex = getEstimateFlushAnchorIndex(state);
-            runtime.pendingEstimateMeasurements = 0;
+            store.pendingEstimateMeasurements = 0;
 
             if (measuredAverage !== undefined && anchorIndex !== undefined) {
                 didFlush = flushLayoutStoreEstimate(ctx, measuredAverage, anchorIndex, {
@@ -216,13 +215,13 @@ function flushPeriodicLayoutStoreEstimate(ctx: StateContext) {
 
 export function schedulePeriodicLayoutStoreEstimateFlush(ctx: StateContext) {
     const state = ctx.state;
-    const runtime = ctx.state.layoutStoreRuntime;
+    const store = state.layout;
     let didSchedule = false;
 
     if (
-        runtime &&
+        store &&
         !state.scheduledWork.has("layoutStoreEstimateFlush") &&
-        hasEnoughNewMeasurementsForPeriodicFlush(runtime)
+        hasEnoughNewMeasurementsForPeriodicFlush(store)
     ) {
         state.scheduledWork.timeout(
             () => flushPeriodicLayoutStoreEstimate(ctx),
@@ -235,9 +234,14 @@ export function schedulePeriodicLayoutStoreEstimateFlush(ctx: StateContext) {
     return didSchedule;
 }
 
-export function resetLayoutStoreRuntimeState(state: InternalState) {
+function resetLayoutTracking(state: InternalState) {
     state.scheduledWork.cancel("layoutStoreEstimateFlush");
-    state.layoutStoreRuntime?.resetTransientState();
+    const store = state.layout;
+    if (store) {
+        store.didFlushInitialEstimate = false;
+        store.pendingEstimateMeasurements = 0;
+        store.positionListenerOffsets = undefined;
+    }
 }
 
 export function setLayoutStoreMeasuredSize(
@@ -246,17 +250,16 @@ export function setLayoutStoreMeasuredSize(
     size: number,
     notifyTotalSize = true,
 ) {
-    const runtime = ctx.state.layoutStoreRuntime;
-    const store = runtime?.store;
+    const store = ctx.state.layout;
     let didSet = false;
-    if (runtime && store?.hasIndex(index)) {
+    if (store?.hasIndex(index)) {
         const previousCount = store.getMeasuredCount();
         const previousSize = store.getSize(index);
         const didChange = store.setMeasuredSize(index, size);
         // Count new or changed measurements, not the net retained count: invalidation
         // and deletion can remove measurements while fresh geometry keeps arriving.
         if (previousSize !== size || store.getMeasuredCount() !== previousCount) {
-            runtime.pendingEstimateMeasurements++;
+            store.pendingEstimateMeasurements++;
         }
         if (didChange) {
             // Before every row is measured, the next scroll can be the first chance to sync positions.
@@ -273,11 +276,11 @@ export function setLayoutStoreMeasuredSize(
 
 export function reconcileLayoutStoreDataChange(ctx: StateContext) {
     const state = ctx.state;
-    const runtime = state.layoutStoreRuntime;
-    if (!runtime) return false;
+    const store = state.layout;
+    if (!store) return false;
 
     const { previousData, indexedData, idCache, props } = state;
-    const { store, didFlushInitialEstimate } = runtime;
+    const { didFlushInitialEstimate } = store;
     const data = indexedData.array;
     const slots = Object.keys(idCache);
     const previous = !state.didColumnsChange && previousData !== data ? previousData : undefined;
@@ -320,38 +323,38 @@ export function reconcileLayoutStoreDataChange(ctx: StateContext) {
 
 export function syncActiveRowLayoutStoreSpans(ctx: StateContext) {
     const state = ctx.state;
-    const runtime = ctx.state.layoutStoreRuntime;
-    const store = runtime?.store;
+    const store = state.layout;
     const { numColumns, overrideItemLayout } = state.props;
 
-    if (runtime && store instanceof RowLayoutStore && overrideItemLayout && numColumns > 1) {
+    if (store instanceof RowLayoutStore && overrideItemLayout && numColumns > 1) {
         const data = state.indexedData;
         const extraData = peek$(ctx, "extraData");
         const cacheInput = getRowSpanCacheInput(state, extraData);
-        const cachedSpans = runtime.getCachedRowSpans(cacheInput);
+        const dataLength = data.getLength();
+        const cachedSpans = store.spans?.length === dataLength && sameSpanInputs(store.spanInputs, cacheInput);
         const spanInvalidationIndex = state.dataSourceSpanInvalidationIndex;
         if (!cachedSpans || spanInvalidationIndex !== undefined) {
-            const dataLength = data.getLength();
             const layoutConfig = { span: 1 };
-            const spans = cachedSpans ?? new Array<number | undefined>(dataLength);
+
             const startIndex = cachedSpans ? Math.max(0, Math.min(spanInvalidationIndex ?? 0, dataLength)) : 0;
 
+            const spans = new Array<number | undefined>(dataLength - startIndex);
             for (let index = startIndex; index < dataLength; index++) {
                 layoutConfig.span = 1;
                 const item = data.getItem(index);
                 if (item !== undefined) {
                     overrideItemLayout(layoutConfig, item, index, numColumns, extraData);
                 }
-                spans[index] = layoutConfig.span;
+                spans[index - startIndex] = layoutConfig.span;
             }
 
-            store.resize(dataLength, spans, numColumns, spanInvalidationIndex);
-            runtime.setCachedRowSpans(cacheInput, spans);
+            store.applySpans(dataLength, numColumns, startIndex, spans);
+            store.spanInputs = cacheInput;
             state.dataSourceSpanInvalidationIndex = undefined;
             return true;
         }
-    } else {
-        runtime?.clearRowSpanCache();
+    } else if (store) {
+        store.spanInputs = undefined;
     }
 
     return false;
@@ -359,14 +362,14 @@ export function syncActiveRowLayoutStoreSpans(ctx: StateContext) {
 
 // A hint can change the unmeasured viewport until the list has learned its own estimate.
 export function commitEstimateChange(ctx: StateContext) {
-    const runtime = ctx.state.layoutStoreRuntime;
+    const store = ctx.state.layout;
     if (
-        runtime &&
-        (runtime.didFlushInitialEstimate ||
-            (runtime.store.getMeasuredCount() >= INITIAL_ESTIMATE_FLUSH_MIN_MEASUREMENTS &&
-                runtime.store.getPositiveMeasuredAverageSize()))
+        store &&
+        (store.didFlushInitialEstimate ||
+            (store.getMeasuredCount() >= INITIAL_ESTIMATE_FLUSH_MIN_MEASUREMENTS &&
+                store.getPositiveMeasuredAverageSize()))
     ) {
-        runtime.propEstimatedSize = getLayoutStorePropEstimatedSize(ctx);
+        store.propEstimatedSize = getLayoutStorePropEstimatedSize(ctx);
     } else if (ctx.state.scrollLength && peek$(ctx, "numContainers")) {
         return true;
     } else {
@@ -381,33 +384,38 @@ export function syncLayoutStoreStructure(ctx: StateContext) {
     const estimatedSize = getLayoutStorePropEstimatedSize(ctx);
     const dataLength = getDataLength(state);
     const rows = state.props.numColumns > 1;
-    let runtime = state.layoutStoreRuntime;
-    if (runtime && runtime.store instanceof RowLayoutStore === rows) {
-        if (runtime.store instanceof RowLayoutStore) {
+    let store = state.layout;
+    if (store && store instanceof RowLayoutStore === rows) {
+        if (store instanceof RowLayoutStore) {
             if (!state.dataSourceChange?.batches || state.didColumnsChange) {
-                runtime.store.resize(dataLength, getReusableRowSpans(ctx, runtime), state.props.numColumns);
+                const reuse =
+                    store.length === dataLength &&
+                    state.props.overrideItemLayout &&
+                    sameSpanInputs(store.spanInputs, getRowSpanCacheInput(state, peek$(ctx, "extraData")));
+                if (!reuse) store.spanInputs = undefined;
+                store.resize(dataLength, reuse ? store.spans : undefined, state.props.numColumns);
             }
         } else {
-            runtime.store.resize(dataLength);
+            store.resize(dataLength);
         }
-        if (estimatedSize !== runtime.propEstimatedSize) {
-            runtime.store.setEstimatedSize(estimatedSize);
+        if (estimatedSize !== store.propEstimatedSize) {
+            store.setEstimatedSize(estimatedSize);
         }
     } else {
-        const store = rows
+        const geometry = rows
             ? new RowLayoutStore({
                   estimatedSize,
                   length: dataLength,
                   numColumns: state.props.numColumns,
               })
             : new PrefixLayoutStore(dataLength, estimatedSize);
-        runtime = new LayoutStoreRuntime(store, estimatedSize);
-        state.layoutStoreRuntime = runtime;
+        store = createListLayout(geometry, estimatedSize);
+        state.layout = store;
         if (state.sizesKnown.size || state.sizes.size) seedLayoutStore(ctx);
     }
-    runtime.propEstimatedSize = estimatedSize;
+    store.propEstimatedSize = estimatedSize;
 
-    return state.layoutStoreRuntime?.store;
+    return state.layout;
 }
 
 function getRowSpanCacheInput(state: InternalState, extraData: unknown): RowSpanCacheInput {
@@ -422,30 +430,16 @@ function getRowSpanCacheInput(state: InternalState, extraData: unknown): RowSpan
     };
 }
 
-function getReusableRowSpans(ctx: StateContext, runtime: LayoutStoreRuntime) {
-    const state = ctx.state;
-    const { numColumns, overrideItemLayout } = state.props;
-    let spans: Array<number | undefined> | undefined;
-
-    if (overrideItemLayout && numColumns > 1) {
-        spans = runtime.getCachedRowSpans(getRowSpanCacheInput(state, peek$(ctx, "extraData")));
-    } else {
-        runtime.clearRowSpanCache();
-    }
-
-    return spans;
-}
-
 export function rebuildLayoutStoreExact(ctx: StateContext) {
     const state = ctx.state;
-    const previousStore = state.layoutStoreRuntime?.store;
+    const previousStore = state.layout;
     const store = syncLayoutStoreStructure(ctx);
     if (store && store === previousStore) seedLayoutStore(ctx);
-    return state.layoutStoreRuntime?.store;
+    return state.layout;
 }
 
 export function syncLayoutStoreState(ctx: StateContext, notifyTotalSize = true) {
-    const store = getActiveLayoutStore(ctx);
+    const store = ctx.state.layout;
     if (!store) return false;
     addTotalSize(ctx, null, store.getTotalSize(), notifyTotalSize);
     if (ctx.state.props.snapToIndices) updateSnapToOffsets(ctx);
@@ -481,8 +475,8 @@ function locateRetainedKeys(state: InternalState, ids: string[], slots: string[]
 
 function seedLayoutStore(ctx: StateContext, slots?: string[], patch = false) {
     const { state } = ctx;
-    const runtime = state.layoutStoreRuntime!;
-    const didFlush = runtime.didFlushInitialEstimate;
+    const store = state.layout!;
+    const didFlush = store.didFlushInitialEstimate;
     const previousIds = slots && resetLayoutIdentities(state);
     const { previousData, props, sizes, sizesKnown, indexByKey, idCache, pendingDataComparison } = state;
     slots ??= sizesKnown.size || sizes.size ? Object.keys(idCache) : [];
@@ -540,8 +534,8 @@ function seedLayoutStore(ctx: StateContext, slots?: string[], patch = false) {
         const size = measured ?? (sizes.size ? sizes.get(key) : undefined);
         if (size === undefined) continue;
         if (patch) {
-            if (measured !== undefined) runtime.store.setMeasuredSize(target, size);
-            else runtime.store.setCachedSize(target, size);
+            if (measured !== undefined) store.setMeasuredSize(target, size);
+            else store.setCachedSize(target, size);
             continue;
         }
         entries.push({ index: target, size, type: measured === undefined ? "cached" : "measured" });
@@ -552,10 +546,9 @@ function seedLayoutStore(ctx: StateContext, slots?: string[], patch = false) {
     }
     // Retained rows already contributed to a settled estimate.
     if (patch) {
-        runtime.didFlushInitialEstimate = didFlush;
+        store.didFlushInitialEstimate = didFlush;
         return true;
     }
-    const { store } = runtime;
     const fixed = previousIds && previous && !state.didColumnsChange && props.getFixedItemSize;
     const settled = didFlush && (entries.length > 0 || !!fixed);
     let estimate = settled
@@ -568,7 +561,7 @@ function seedLayoutStore(ctx: StateContext, slots?: string[], patch = false) {
     // If a broad edit replaces a measured prefix, use its actual row average
     // instead of estimating the entire prefix from the newly mounted window.
     const start = state.startNoBuffer;
-    if (previousIds) runtime.didFlushInitialEstimate = settled;
+    if (previousIds) store.didFlushInitialEstimate = settled;
     if (
         fixed &&
         start != null &&
@@ -580,7 +573,7 @@ function seedLayoutStore(ctx: StateContext, slots?: string[], patch = false) {
         const size = store.getOffset(start);
         if (rows && size > 0) {
             estimate = size / rows;
-            runtime.didFlushInitialEstimate = true;
+            store.didFlushInitialEstimate = true;
         }
     }
     store.replaceKnownSizeEntries(entries, estimate);

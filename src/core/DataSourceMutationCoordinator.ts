@@ -186,7 +186,7 @@ export function applyDataSourceMutationBatches(
         if (state.pendingDataSourceChange?.batches) {
             for (const batch of batches) state.pendingDataSourceChange.batches.push(batch);
         } else state.pendingDataSourceChange = { anchors: snapshotAnchorPositions(ctx), batches: batches.slice() };
-        const store = state.layoutStoreRuntime?.store;
+        const store = state.layout;
         const hasSpans = state.props.overrideItemLayout && state.props.numColumns > 1;
         for (const operation of operations) {
             let index: number;
@@ -204,7 +204,6 @@ export function applyDataSourceMutationBatches(
                 state.dataSourceSpanInvalidationIndex = Math.min(state.dataSourceSpanInvalidationIndex ?? index, index);
             }
         }
-        if (hasSpans) state.layoutStoreRuntime?.transformCachedRowSpans(operations);
     }
     if (!direct) {
         state.idCache.length = 0;

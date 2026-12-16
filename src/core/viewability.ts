@@ -111,7 +111,7 @@ function readRows(ctx: StateContext, start: number, end: number, keys?: string[]
     const data = state.indexedData;
     const scroll = state.scroll - getStartOffsetAdjustment(ctx);
     const rows: VisibleRow[] = [];
-    state.layoutStoreRuntime?.store.forEachLayout(
+    state.layout?.forEachLayout(
         Math.max(0, start),
         Math.min(end, data.getLength() - 1),
         (index, offset, size) => {

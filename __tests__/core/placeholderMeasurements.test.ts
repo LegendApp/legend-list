@@ -2,7 +2,7 @@ import { expect, it, mock } from "bun:test";
 import "../setup";
 
 import { doInitialAllocateContainers } from "../../src/core/doInitialAllocateContainers";
-import { LayoutStoreRuntime } from "../../src/core/LayoutStoreRuntime";
+import { createListLayout } from "../../src/core/LayoutStore";
 import { PrefixLayoutStore } from "../../src/core/PrefixLayoutStore";
 import { updateItemSizesBatch } from "../../src/core/updateItemSizes";
 import { checkAllSizesKnown } from "../../src/utils/checkAllSizesKnown";
@@ -37,7 +37,7 @@ it("measures unloaded placeholders without calling loaded-item callbacks", () =>
                 ["k0", 0],
                 ["k1", 1],
             ]),
-            layoutStoreRuntime: new LayoutStoreRuntime(new PrefixLayoutStore(2, 20), 20),
+            layout: createListLayout(new PrefixLayoutStore(2, 20), 20),
             props: { dataSource: source, getFixedItemSize, getItemType, onItemSizeChanged },
             startBuffered: 0,
         },
@@ -47,7 +47,7 @@ it("measures unloaded placeholders without calling loaded-item callbacks", () =>
         [0, 1].map((i) => ({ containerId: i, itemKey: `k${i}`, size: { height: 30, width: 320 } })),
     );
     expect(ctx.state.sizesKnown.size).toBe(2);
-    expect(ctx.state.layoutStoreRuntime!.store.getTotalSize()).toBe(60);
+    expect(ctx.state.layout!.getTotalSize()).toBe(60);
     expect(checkAllSizesKnown(ctx.state, 0, 1)).toBe(true);
     expect(getFixedItemSize).not.toHaveBeenCalled();
     expect(getItemType).not.toHaveBeenCalled();

@@ -450,7 +450,7 @@ describe("calculateItemsInView", () => {
                 mockState.scrollLength = 640;
                 mockState.scroll = offset;
                 calculateItemsInView(mockCtx, { scrollVelocity: 0 });
-                const updatePositions = spyOn(mockState.layoutStoreRuntime!.store, "findIndexRangeAtOffsets");
+                const updatePositions = spyOn(mockState.layout!, "findIndexRangeAtOffsets");
                 try {
                     mockState.scroll += 20;
                     calculateItemsInView(mockCtx, { scrollVelocity: 0 });
@@ -1407,7 +1407,7 @@ describe("calculateItemsInView", () => {
 
         it("reuses visible rows until a leading, trailing or anchor edge changes in either direction", () => {
             setupFixedSizeItems(16, 100);
-            mockState.layoutStoreRuntime = undefined;
+            mockState.layout = undefined;
             syncLayoutStoreStructure(mockCtx);
             mockState.scrollLength = 175;
             mockState.didContainersLayout = true;
@@ -1415,7 +1415,7 @@ describe("calculateItemsInView", () => {
             mockState.scroll = 301;
             calculateItemsInView(mockCtx);
             mockState.scrollForNextCalculateItemsInView = { bottom: 1200, top: -100 };
-            const scan = spyOn(mockState.layoutStoreRuntime!.store, "forEachLayout");
+            const scan = spyOn(mockState.layout!, "forEachLayout");
             const scroll = (offset: number) => {
                 mockState.scroll = offset;
                 calculateItemsInView(mockCtx, { scrollVelocity: 0 });
@@ -1441,7 +1441,7 @@ describe("calculateItemsInView", () => {
             mockState.props.numColumns = 2;
             mockCtx.values.set("numColumns", 2);
             setupFixedSizeItems(20, 100);
-            mockState.layoutStoreRuntime = undefined;
+            mockState.layout = undefined;
             syncLayoutStoreStructure(mockCtx);
             mockState.props.getFixedItemSize = undefined;
             mockState.scrollLength = 200;
@@ -2344,8 +2344,8 @@ describe("calculateItemsInView", () => {
                 calculateItemsInView(mockCtx, { dataChanged: true });
 
                 expect(countLayoutValues(mockState, "positions")).toBe(0);
-                expect(mockState.layoutStoreRuntime?.store.getOffset(0)).toBe(0);
-                expect(mockState.layoutStoreRuntime?.store.getOffset(3)).toBe(300);
+                expect(mockState.layout?.getOffset(0)).toBe(0);
+                expect(mockState.layout?.getOffset(3)).toBe(300);
                 expect(mockState.containerItemKeys.has("item_20")).toBe(false);
                 expect(mockState.totalSize).toBe(1000000);
             } finally {
@@ -2509,7 +2509,7 @@ describe("calculateItemsInView", () => {
                 calculateItemsInView(mockCtx, { dataChanged: true });
 
                 expect(countLayoutValues(mockState, "positions")).toBe(0);
-                expect(mockState.layoutStoreRuntime?.store.getOffset(3)).toBe(300);
+                expect(mockState.layout?.getOffset(3)).toBe(300);
                 expect(mockState.containerItemKeys.has("item_20")).toBe(false);
                 expect(positionUpdates).toEqual([300]);
             } finally {
@@ -2594,8 +2594,8 @@ describe("calculateItemsInView", () => {
             finishScrollTo(mockCtx);
 
             expect(countLayoutValues(mockState, "positions")).toBe(initialPositions);
-            expect(mockState.layoutStoreRuntime?.store.length).toBe(itemCount);
-            expect(mockState.layoutStoreRuntime?.store.getOffset(49)).toBe(5880);
+            expect(mockState.layout?.length).toBe(itemCount);
+            expect(mockState.layout?.getOffset(49)).toBe(5880);
         });
 
         it("does not take the cached-range early return while bootstrap scroll is active", () => {
@@ -3251,20 +3251,19 @@ describe("calculateItemsInView", () => {
             mockState.props.getFixedItemSize = undefined;
             mockState.sizes.set("item_10", 1000);
             mockState.sizesKnown.set("item_10", 1000);
-            mockState.layoutStoreRuntime = undefined;
+            mockState.layout = undefined;
             syncLayoutStoreStructure(mockCtx);
-            mockState.layoutStoreRuntime!.store.setMeasuredSize(10, 1000);
+            mockState.layout!.setMeasuredSize(10, 1000);
 
             calculateItemsInView(mockCtx, { scrollVelocity: 2 });
 
-            expect(mockState.layoutStoreRuntime!.store.getOffset(10)).toBe(500);
-            expect(mockState.layoutStoreRuntime!.store.getOffset(11)).toBe(1500);
-            expect(mockState.layoutStoreRuntime!.store.getOffset(99)).toBe(5900);
+            expect(mockState.layout!.getOffset(10)).toBe(500);
+            expect(mockState.layout!.getOffset(11)).toBe(1500);
+            expect(mockState.layout!.getOffset(99)).toBe(5900);
             for (let index = 1; index < mockState.props.data.length; index++) {
                 const previousKey = mockState.idCache[index - 1];
-                const previousEnd =
-                    mockState.layoutStoreRuntime!.store.getOffset(index - 1) + mockState.sizes.get(previousKey)!;
-                expect(mockState.layoutStoreRuntime!.store.getOffset(index)).toBe(previousEnd);
+                const previousEnd = mockState.layout!.getOffset(index - 1) + mockState.sizes.get(previousKey)!;
+                expect(mockState.layout!.getOffset(index)).toBe(previousEnd);
             }
         });
     });

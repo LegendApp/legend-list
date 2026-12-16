@@ -24,7 +24,7 @@ for (const knownCount of [1000, 10000, 100000]) {
         idCache: [],
         idsInView: [],
         indexByKey: new Map(),
-        layoutStoreRuntime: { store: new PrefixLayoutStore(length, 20) },
+        layout: new PrefixLayoutStore(length, 20),
         props: { numColumns: 1 },
         sizes: new Map(),
         sizesKnown: new Map(),

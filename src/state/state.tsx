@@ -276,21 +276,19 @@ export function subscribeToKey<K, T>(map: Map<K, Set<T>>, key: K, cb: T, onEmpty
 }
 
 export function listenPosition$(ctx: StateContext, key: string, cb: (value: number) => void) {
-    return subscribeToKey(ctx.positionListeners, key, cb, () =>
-        ctx.state.layoutStoreRuntime?.positionListenerOffsets?.delete(key),
-    );
+    return subscribeToKey(ctx.positionListeners, key, cb, () => ctx.state.layout?.positionListenerOffsets?.delete(key));
 }
 
 export function notifyPosition$(ctx: StateContext, key: string, offset: number | undefined) {
     const listeners = ctx.positionListeners.get(key);
     if (!listeners) return;
-    const runtime = ctx.state.layoutStoreRuntime;
-    if (runtime) {
+    const layout = ctx.state.layout;
+    if (layout) {
         if (offset === undefined) {
-            runtime.positionListenerOffsets?.delete(key);
+            layout.positionListenerOffsets?.delete(key);
         } else {
-            runtime.positionListenerOffsets ??= new Map();
-            const offsets = runtime.positionListenerOffsets;
+            layout.positionListenerOffsets ??= new Map();
+            const offsets = layout.positionListenerOffsets;
             if (offsets.get(key) === offset) return;
             offsets.set(key, offset);
         }

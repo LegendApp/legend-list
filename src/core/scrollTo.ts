@@ -12,7 +12,7 @@ import {
 import { getCurrentTargetOffset } from "@/core/getCurrentTargetOffset";
 import { getItemSpaceOffset } from "@/core/getStartOffsetAdjustment";
 import { getDataLength } from "@/core/IndexedData";
-import { getActiveLayoutStore, syncLayoutStoreState } from "@/core/layoutStoreLifecycle";
+import { syncLayoutStoreState } from "@/core/layoutStoreLifecycle";
 import { cancelNativeScrollToStart } from "@/core/nativeScrollToStart";
 import { prepareEndScroll } from "@/core/scrollWindow";
 import { updateScroll } from "@/core/updateScroll";
@@ -24,7 +24,7 @@ import { getItemSizeAtIndex } from "@/utils/getItemSize";
 type InternalScrollTarget = NonNullable<StateContext["state"]["scrollingTo"]>;
 
 export function findVisibleItemIndex(ctx: StateContext, viewportStart: number, viewportEnd: number) {
-    const store = getActiveLayoutStore(ctx);
+    const store = ctx.state.layout;
     const range = store?.findIndexRangeAtOffsets(viewportStart, viewportEnd);
     if (!range || !store) return undefined;
     for (let index = range.start; index <= range.end; index++) {

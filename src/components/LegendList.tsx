@@ -670,7 +670,7 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
             } else if (previous.estimatedItemSize !== estimatedItemSize) {
                 refreshGeometry = commitEstimateChange(ctx);
             }
-        } else if (isFirstLocal || !state.scrollLength || !state.layoutStoreRuntime) {
+        } else if (isFirstLocal || !state.scrollLength || !state.layout) {
             syncLayoutStoreStructure(ctx);
         }
         if (previous.adaptiveRender && !experimental_adaptiveRender) resetAdaptiveRender(ctx);
@@ -860,11 +860,11 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
                 resetViewabilityTimers(ctx);
                 state.pendingDataSourceChange = { batches: null };
                 state.dataSourceSpanInvalidationIndex = 0;
-                state.layoutStoreRuntime?.clearRowSpanCache();
+                if (state.layout) state.layout.spanInputs = undefined;
                 if (reset !== "the data source requested a reset") devChecks?.resetDataSource(!!invalid, reset);
             } else {
                 if (!state.pendingDataSourceChange) return;
-                if (!state.layoutStoreRuntime) syncLayoutStoreStructure(ctx);
+                if (!state.layout) syncLayoutStoreStructure(ctx);
                 if (state.dataSourceSpanInvalidationIndex === undefined) syncLayoutStoreState(ctx);
             }
             scheduleCommit();

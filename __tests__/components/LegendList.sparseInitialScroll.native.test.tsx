@@ -321,7 +321,7 @@ for (const change of ["extraData", "getFixedItemSize", "getItemType"]) {
             act(() => scrollProps.onLayout({ nativeEvent: { layout: { height: 500, width: 320, x: 0, y: 0 } } }));
             act(() => clock.advance(16));
             expect(ctx.state.scrollLength).toBe(500);
-            expect(ctx.state.layoutStoreRuntime!.store.getSize(60)).toBe(300);
+            expect(ctx.state.layout!.getSize(60)).toBe(300);
         } finally {
             act(() => mounted?.unmount());
             clock.restore();

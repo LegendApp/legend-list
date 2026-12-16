@@ -24,7 +24,7 @@ function needsStickyRecalculation(ctx: StateContext) {
     const { stickyHeaderIndicesArr, stickyHeaderIndicesSet } = state.props;
     if (stickyHeaderIndicesArr.length === 0 && !state.stickyScrollRange) return false;
 
-    const layout = state.layoutStoreRuntime?.store;
+    const layout = state.layout;
     if (!layout || state.initialScroll?.bootstrap || (!state.queuedInitialLayout && hasActiveInitialScroll(state))) {
         return false;
     }

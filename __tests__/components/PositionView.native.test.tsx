@@ -60,7 +60,7 @@ function StickyHarness({
 
     const resolvedIndex = itemIndex ?? index;
     setLayoutValue(ctx.state, "positions", resolvedIndex, position);
-    ctx.state.layoutStoreRuntime!.store.setMeasuredSize(resolvedIndex, currentSize);
+    ctx.state.layout!.setMeasuredSize(resolvedIndex, currentSize);
     setLayoutValue(
         ctx.state,
         "positions",

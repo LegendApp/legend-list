@@ -47,7 +47,7 @@ describe("calculateItemsInView far scroll jumps", () => {
     }
 
     function jump(index: number, offset = index * 23) {
-        const store = ctx.state.layoutStoreRuntime!.store;
+        const store = ctx.state.layout!;
         const reads = spyOn(store, "getOffset");
         const previous = ctx.state.scroll;
         ctx.state.scroll = offset;

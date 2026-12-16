@@ -644,7 +644,7 @@ describe("viewability system", () => {
             );
 
             onViewableItemsChangedCalls.length = 0;
-            const store = mockState.layoutStoreRuntime!.store;
+            const store = mockState.layout!;
             const getOffset = store.getOffset.bind(store);
             const offsetSpy = spyOn(store, "getOffset").mockImplementation((index) =>
                 index === 2 ? undefined : getOffset(index),

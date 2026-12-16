@@ -3,7 +3,7 @@ import "../setup";
 
 import { applyDataSourceMutationBatches } from "../../src/core/DataSourceMutationCoordinator";
 import { DataSourceAdapter } from "../../src/core/IndexedData";
-import { LayoutStoreRuntime } from "../../src/core/LayoutStoreRuntime";
+import { createListLayout } from "../../src/core/LayoutStore";
 import { PrefixLayoutStore } from "../../src/core/PrefixLayoutStore";
 import { RowLayoutStore } from "../../src/core/RowLayoutStore";
 import type { DataSourceOperation, LegendListDataSource } from "../../src/types.base";
@@ -44,7 +44,7 @@ for (const numColumns of [1, 3]) {
                 {
                     idCache: [],
                     indexByKey: new Map(),
-                    layoutStoreRuntime: new LayoutStoreRuntime(store, 25),
+                    layout: createListLayout(store, 25),
                     props: { dataSource: source, numColumns },
                 },
             );

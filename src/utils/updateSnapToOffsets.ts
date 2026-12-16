@@ -6,12 +6,12 @@ import { getNativeHorizontalRTLScrollType, isHorizontalRTL, toNativeHorizontalOf
 export function updateSnapToOffsets(ctx: StateContext) {
     const state = ctx.state;
     const indices = state.props.snapToIndices!;
-    const runtime = state.layoutStoreRuntime;
+    const store = state.layout;
     const { scrollLength } = state;
     const rtlMode = isHorizontalRTL(state) ? getNativeHorizontalRTLScrollType(state) : undefined;
     const contentSize = rtlMode ? getContentSize(ctx, false) : undefined;
-    if (runtime) {
-        const { snap, store } = runtime;
+    if (store) {
+        const { snap } = store;
         if (
             snap &&
             snap.indices === indices &&
@@ -21,7 +21,7 @@ export function updateSnapToOffsets(ctx: StateContext) {
             snap.rtlMode === rtlMode
         )
             return;
-        runtime.snap = { contentSize, indices, rtlMode, scrollLength, version: store.offsetVersion };
+        store.snap = { contentSize, indices, rtlMode, scrollLength, version: store.offsetVersion };
     }
     const snapToOffsets: number[] = Array<number>(indices.length);
 

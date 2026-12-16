@@ -46,7 +46,7 @@ it("holds the only previous row still on screen after a partly overlapping seek"
         list.measureRows(() => 100);
         for (let frame = 0; frame < 8; frame++) list.tick();
         const state = list.state();
-        const store = state.layoutStoreRuntime!.store;
+        const store = state.layout!;
         store.setMeasuredSize(51, 100);
         syncLayoutStoreState(list.context());
         list.emitScroll(5000);

@@ -171,7 +171,7 @@ describe("prefix layout hard boundary", () => {
 
             expect(result.didChangePosition).toBe(true);
             expect(peek$(ctx, "containerPosition0")).toBe(250);
-            expect(ctx.state.layoutStoreRuntime?.store.getOffset(4)).toBe(200);
+            expect(ctx.state.layout?.getOffset(4)).toBe(200);
             expectPrefixPositionsEmpty(ctx);
         } finally {
             doScrollToSpy.mockRestore();
@@ -198,7 +198,7 @@ describe("prefix layout hard boundary", () => {
             adjust?.();
 
             expect(requestAdjustSpy).toHaveBeenCalledWith(ctx, 50, undefined);
-            expect(state.layoutStoreRuntime?.store.getOffset(5)).toBe(550);
+            expect(state.layout?.getOffset(5)).toBe(550);
             expect(state.totalSize).toBe(2050);
             expectPrefixPositionsEmpty(ctx);
         } finally {
