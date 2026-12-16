@@ -20,7 +20,7 @@ import { Position, type PositionComponent } from "./Position.native";
 
 export { internal } from "./Position.native";
 
-import { component, type Handle, hostProps, type ListProps, useViewport } from "./useViewport";
+import { component, type Handle, hostProps, type ListProps, useScrollCallback, useViewport } from "./useViewport";
 import type { Row } from "./Viewport";
 
 type Props<T> = ListProps<T> &
@@ -160,11 +160,6 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
     const before = Number((h ? (rtl ? content?.paddingRight : content?.paddingLeft) : content?.paddingTop) ?? pad) || 0;
     const after =
         Number((h ? (rtl ? content?.paddingLeft : content?.paddingRight) : content?.paddingBottom) ?? pad) || 0;
-    const [initial] = React.useState(() => {
-        const value = props.initialScrollOffset;
-        if (value === undefined || props.initialScrollAtEnd || props.initialScrollIndex != null) return;
-        return h ? { x: value, y: 0 } : { x: 0, y: value };
-    });
     const awaitingWrite = React.useRef(false);
     const write = React.useCallback(
         (offset: number, owner: Controls<T>) => {
@@ -204,6 +199,13 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         () => Dimensions.get("window")[axis],
         { inverted: !!(h && rtl), ios: Platform.OS === "ios", minSize: h ? content?.minWidth : content?.minHeight },
     );
+    const [initial] = React.useState(() => {
+        const raw =
+            props.initialScrollIndex == null && !props.initialScrollAtEnd ? props.initialScrollOffset : undefined;
+        const value = raw ?? (viewport.height && viewport.scroll ? controls.nativeOffset(viewport.scroll) : undefined);
+        if (value !== undefined) return h ? { x: value, y: 0 } : { x: 0, y: value };
+    });
+    const onScroll = useScrollCallback(props.onScroll, props.scrollEventThrottle);
     const motion = React.useMemo(() => nativeMotion(controls, !!h), [controls, h]);
     React.useLayoutEffect(motion.mount, [motion]);
     const generation = frame.generation;
@@ -448,7 +450,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                 (controls.active || Math.abs(value - hostOffset.current) > tolerance)
             )
                 observe(value);
-            props.onScroll?.(event);
+            onScroll?.(event);
         },
         onScrollBeginDrag: (event) => {
             motion.drag();
@@ -474,7 +476,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                 />
             ) : undefined),
         removeClippedSubviews: false,
-        scrollEventThrottle: props.scrollEventThrottle ?? 16,
+        scrollEventThrottle: 0,
         snapToOffsets:
             props.snapToIndices?.map((index) => viewport.leading + viewport.positionAtIndex(index)) ??
             props.snapToOffsets,

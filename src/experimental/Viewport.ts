@@ -24,6 +24,7 @@ export interface ListInputs<T> {
     onItemSizeChanged?: (info: { size: number; previous: number; index: number; itemKey: string; itemData: T }) => void;
     itemsAreEqual?: (previous: T, next: T, index: number, data: readonly T[]) => boolean;
     cross?: number;
+    native?: boolean;
     anchorOffset?: number;
     rtl?: boolean;
     columnWrapperStyle?: ColumnWrapperStyle;
@@ -636,6 +637,8 @@ export class Viewport<T> {
                 bottom = Math.max(bottom, this.height + 2 * buffer + (this.inputs.estimatedItemSize ?? 0));
         }
         top = Math.max(0, top);
+        // Known native rows at the viewport boundary can be committed without extra measurements.
+        if (this.inputs.native && this.inputs.getFixedItemSize && !this.inputs.synchronous && !buffer) bottom += 0.001;
         return { bottom, top };
     }
 

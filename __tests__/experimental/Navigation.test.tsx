@@ -178,3 +178,115 @@ test("mounts the tail first without moving a list that already fits", () => {
         }
     }
 });
+
+function startup() {
+    const ref = React.createRef<LegendListRef>();
+    let surface!: ScrollViewProps;
+    const calls: string[] = [];
+    const writes: number[] = [];
+    let tree: ReactTestRenderer | undefined;
+    const data = Array.from({ length: 30 }, (_, i) => i);
+    const Host = React.forwardRef((props: ScrollViewProps, forwarded) => {
+        surface = props;
+        React.useImperativeHandle(forwarded, () => ({ scrollTo: ({ y }: { y: number }) => writes.push(y) }));
+        return <>{props.children}</>;
+    });
+    return {
+        calls,
+        layout: () => act(() => surface.onLayout!({ nativeEvent: { layout: { height: 150, width: 250 } } } as never)),
+        ref,
+        render({
+            empty = false,
+            index: initial,
+            interval = 0,
+        }: {
+            empty?: boolean;
+            index?: number;
+            interval?: number;
+        } = {}) {
+            const list = (
+                <LegendList
+                    data={empty ? [] : data}
+                    drawDistance={0}
+                    estimatedListSize={{ height: 150, width: 250 }}
+                    getFixedItemSize={() => 50}
+                    initialScrollIndex={initial}
+                    keyExtractor={String}
+                    onFirstVisibleItemChanged={({ index }) => calls.push(`first${index}`)}
+                    onLoad={() => calls.push("load")}
+                    onReady={() => calls.push("ready")}
+                    onScroll={(event) => calls.push(`offset${event.nativeEvent.contentOffset.y}`)}
+                    onStickyHeaderChange={({ index }) => calls.push(`sticky${index}`)}
+                    onViewableItemsChanged={({ viewableItems }) => {
+                        if (viewableItems.length) calls.push("visible");
+                    }}
+                    ref={ref}
+                    renderItem={() => null}
+                    renderScrollComponent={(props) => <Host {...props} />}
+                    scrollEventThrottle={interval}
+                    showImmediately
+                    stickyHeaderIndices={[0, 4]}
+                />
+            );
+            act(() => {
+                if (tree) tree.update(list);
+                else tree = TestRenderer.create(list);
+            });
+            return surface.contentOffset?.y;
+        },
+        scroll: (y: number) => act(() => surface.onScroll!({ nativeEvent: { contentOffset: { x: 0, y } } } as never)),
+        unmount: () => act(() => tree?.unmount()),
+        writes,
+    };
+}
+
+test("seeds native contentOffset before layout without a second scroll or a bootstrap sticky event", () => {
+    const host = startup();
+    try {
+        expect(host.render({ index: 8 })).toBe(400);
+        expect(host.ref.current!.getState().start).toBe(8);
+        expect(host.calls).toEqual([]);
+        host.layout();
+        expect(host.writes).toEqual([]);
+        expect(host.calls).toEqual(["first8", "load", "ready", "visible"]);
+        host.scroll(100);
+        expect(host.calls).toContain("sticky0");
+    } finally {
+        host.unmount();
+    }
+});
+test.each([true, false])("orders callbacks after both layout and data arrive (layout first %s)", (measured) => {
+    const host = startup();
+    try {
+        host.render({ empty: true });
+        if (measured) host.layout();
+        expect(host.calls).toEqual([]);
+        host.render();
+        if (!measured) {
+            expect(host.calls).toEqual([]);
+            host.layout();
+        }
+        expect(host.calls).toEqual(["first0", "load", "ready", "visible", "sticky0"]);
+    } finally {
+        host.unmount();
+    }
+});
+test("throttling only affects consumer callbacks and cancels a stale trailing event when disabled", () => {
+    const clock = installFakeClock();
+    const host = startup();
+    try {
+        host.render({ interval: 64 });
+        host.layout();
+        host.scroll(50);
+        host.scroll(100);
+        expect(host.ref.current!.getState().scroll).toBe(100);
+        expect(host.calls.filter((x) => x.startsWith("offset"))).toEqual(["offset50"]);
+        host.render();
+        host.scroll(150);
+        act(() => clock.advance(80));
+        expect(host.calls.filter((x) => x.startsWith("offset"))).toEqual(["offset50", "offset150"]);
+    } finally {
+        host.unmount();
+        clock.restore();
+    }
+});

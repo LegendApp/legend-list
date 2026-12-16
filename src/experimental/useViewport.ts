@@ -79,6 +79,37 @@ export const Cell = React.memo(function RenderItem<T>(props: CellProps<T>) {
     return React.createElement(Context.Provider, { value: props }, result.content);
 }) as <T>(props: CellProps<T>) => React.ReactElement;
 
+// Layout always sees every native event. Only the consumer's callback is throttled.
+export function useScrollCallback<E>(send: ((event: E) => void) | undefined, interval = 0) {
+    const enabled = !!send && interval > 0;
+    const [state] = React.useState(() => ({
+        last: -Infinity,
+        timer: undefined as ReturnType<typeof setTimeout> | undefined,
+    }));
+    React.useLayoutEffect(
+        () => () => {
+            clearTimeout(state.timer);
+            state.last = -Infinity;
+        },
+        [state, enabled, interval],
+    );
+    return React.useMemo(() => {
+        if (!enabled) return send;
+        return (event: E) => {
+            const deliver = () => {
+                state.last = Date.now();
+                send(event);
+            };
+            const wait = state.last + interval - Date.now();
+            clearTimeout(state.timer);
+            if (wait > 0) {
+                (event as { persist?: () => void }).persist?.();
+                state.timer = setTimeout(deliver, wait);
+            } else deliver();
+        };
+    }, [state, enabled, interval, send]);
+}
+
 // Keep collection data, layout policy and integration internals off both host views.
 const listKeys = new Set(
     `
@@ -134,7 +165,7 @@ export function useViewport<T>(
     const [header, setHeader] = React.useState<number>();
     const [footer, setFooter] = React.useState(0);
     const [separator, setSeparator] = React.useState(0);
-    const hostOffset = React.useRef(0);
+
     const data = React.useMemo(
         () => props.data ?? (dataSource ? undefined : (React.Children.toArray(props.children) as T[])),
         [props.data, dataSource, props.children],
@@ -203,6 +234,7 @@ export function useViewport<T>(
                 estimateFromRows: !props.estimatedItemSize && !props.getFixedItemSize ? true : ("visible" as const),
                 footer: footerSize,
                 header: headerSize,
+                native: ios !== undefined,
                 ...bounds,
                 synchronous,
             },
@@ -215,6 +247,7 @@ export function useViewport<T>(
         if (height > 0) view.update(layout());
         return view;
     });
+    const hostOffset = React.useRef(ios !== undefined && props.showImmediately ? viewport.scroll : 0);
     const [frame, publish] = React.useState(viewport.frame);
     const [controls] = React.useState(() => new Controls(viewport, publish));
     React.useEffect(() => {

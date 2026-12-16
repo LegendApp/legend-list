@@ -1,10 +1,4 @@
-import type {
-    AdaptiveRender,
-    LegendListState,
-    ViewAmountToken,
-    ViewabilityConfigCallbackPair,
-    ViewToken,
-} from "@/types.base";
+import type { AdaptiveRender, ViewAmountToken, ViewabilityConfigCallbackPair, ViewToken } from "@/types.base";
 import type { Controls } from "./Controls";
 
 type Observer = { key: string; id?: string; notify: (value: ViewAmountToken) => void };
@@ -98,7 +92,7 @@ export class Events<T> {
     }
 
     private started = performance.now();
-    private last?: LegendListState;
+    private last?: { dataKey?: React.Key; sticky: number };
     private firstVisible?: { index: number; key: string };
     private source?: Controls<T>["props"]["dataSource"];
     private metrics?: { headerSize: number; footerSize: number };
@@ -149,12 +143,11 @@ export class Events<T> {
         const { view: v, props: p } = c;
         const g = v.geometry;
         const prev = this.last;
-        const state = c.state();
-        this.last = state;
+        // Estimated bounds can mount cells before the host reports a real layout.
+        if (v.inputs.native && ((p.showImmediately && !v.inputs.cross) || (!g.length && !prev))) return;
         const { start, activeStickyIndex: is } = v;
-        const first = !prev || prev.dataKey !== state.dataKey;
-        if (!prev) p.onLoad?.({ elapsedTimeInMs: performance.now() - this.started });
-        if (first) p.onReady?.();
+        const first = !prev || prev.dataKey !== p.dataKey;
+        this.last = { dataKey: p.dataKey, sticky: is };
         if (p.onFirstVisibleItemChanged && start >= 0) {
             const skip = startOffset(p.viewabilityConfig?.startOffset);
             const line = v.scroll + skip - v.leading;
@@ -169,8 +162,8 @@ export class Events<T> {
                 }
             }
         }
-        if (is >= 0 && (first || prev.activeStickyIndex !== is))
-            p.onStickyHeaderChange?.({ index: is, item: g.item(is) });
+        if (!prev) p.onLoad?.({ elapsedTimeInMs: performance.now() - this.started });
+        if (first) p.onReady?.();
         if (first) this.start = this.end = undefined;
         this.edges();
         const { header: headerSize = 0, footer: footerSize = 0 } = v.inputs;
@@ -213,6 +206,8 @@ export class Events<T> {
         if (first || this.source !== p.dataSource) this.groups.clear();
         this.source = p.dataSource;
         this.visibility();
+        if (is >= 0 && (first || prev.sticky !== is) && !(first && v.inputs.native && v.landing?.initial))
+            p.onStickyHeaderChange?.({ index: is, item: g.item(is) });
     }
     relativeOffset?: () => number;
     visibility = () => {

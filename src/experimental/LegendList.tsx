@@ -1,6 +1,6 @@
 import * as React from "react";
 
-import { component, type Handle, hostProps, type ListProps, useViewport } from "./useViewport";
+import { component, type Handle, hostProps, type ListProps, useScrollCallback, useViewport } from "./useViewport";
 import type { Row } from "./Viewport";
 
 type Props<T> = ListProps<T> &
@@ -15,6 +15,7 @@ type Props<T> = ListProps<T> &
         style?: React.CSSProperties;
         contentContainerStyle?: React.CSSProperties;
         onScroll?: import("@/types.web").LegendListProps<T>["onScroll"];
+        scrollEventThrottle?: number;
         onLayout?: (event: { nativeEvent: { layout: DOMRect } }) => void;
         scrollEnabled?: boolean;
         showsHorizontalScrollIndicator?: boolean;
@@ -214,6 +215,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
             for (const name of events) target.removeEventListener(name, handle);
         };
     }, [props.scrollEnabled, useWindowScroll, owner, local, h, sign, v, controls]);
+    const onScroll = useScrollCallback(props.onScroll, props.scrollEventThrottle);
     const scroll = React.useCallback(() => {
         if (!v.height) return;
         const value = local();
@@ -222,10 +224,10 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         // A scroll event for the last write can arrive while a newer anchor awaits commit.
         if (offset !== v.scroll && Math.abs(offset - hostOffset.current) >= 0.5) observe(offset);
         else if (owner) controls.events.visibility();
-        if (!props.onScroll) return;
+        if (!onScroll) return;
         const node = host.current!;
         const layer = node.firstElementChild!;
-        props.onScroll({
+        onScroll({
             nativeEvent: {
                 contentInset: { bottom: 0, left: 0, right: 0, top: 0 },
                 contentOffset: { x: h ? value * sign : 0, y: h ? 0 : value },
@@ -234,7 +236,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                 zoomScale: 1,
             },
         });
-    }, [local, owner, props.onScroll, h, sign, observe, v, hostOffset, controls]);
+    }, [local, owner, onScroll, h, sign, observe, v, hostOffset, controls]);
     const [sizes] = React.useState(() => ({
         cells: new Map<Element, Row<T> | null>(),
         frame,
