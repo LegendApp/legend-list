@@ -13,7 +13,7 @@ node example-web/tests/experimental-list.mjs
 node example-web/tests/experimental-fixtures.mjs
 ```
 
-The [comparison](../example-web/tests/experimental-list.mjs) extracts the baseline from Git. Both sides run every scenario. The [bundle check](../example-web/tests/experimental-bundle.mjs) inspects esbuild's input graph and emitted bytes. It requires the experimental platform adapter, React hook, controls, viewport and geometry. It rejects imports from the public runtime, including external package imports. The shared grid packer is allowed. Tests that request the optional collection can also use its module and index transform. Both sides use the same collection fixture because the baseline predates the separate export.
+The [comparison](../example-web/tests/experimental-list.mjs) extracts the baseline from Git. Both sides run every scenario. The [bundle check](../example-web/tests/experimental-bundle.mjs) inspects esbuild's input graph and emitted bytes. It requires the experimental platform adapter, React hook, controls, viewport and geometry. It rejects imports from the public runtime, including external package imports. The [bundle regression test](../__tests__/experimental/Bundle.test.js) builds both platforms with and without the collection as part of the regular suite. It also tries the public list alone, a mixture of both lists, an external public import and an incomplete candidate. All four must be rejected. The shared grid packer is allowed. Tests that request the optional collection can also use its module and index transform. Both sides use the same collection fixture because the baseline predates the separate export.
 
 ## Size by implementation step
 

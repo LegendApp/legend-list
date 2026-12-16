@@ -1,7 +1,7 @@
 // Run from the repository root. Keep this check independent of the browser harness.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { resolve } from "node:path";
+import { relative, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 
 const require = createRequire(import.meta.url);
@@ -10,7 +10,7 @@ const esbuild = createRequire(require.resolve("tsup"))("esbuild");
 export const candidate = (native = false) =>
     resolve("src/experimental/LegendList" + (native ? ".native" : "") + ".tsx");
 
-export function checkGraph(metafile, native, collection) {
+export function checkGraph(metafile, native, collection, standalone = false) {
     const shared = new Set(["src/core/packRows.ts"]);
     if (collection) {
         shared.add("src/data-source.ts");
@@ -18,10 +18,14 @@ export function checkGraph(metafile, native, collection) {
     }
     for (const [path, input] of Object.entries(metafile.inputs)) {
         for (const dependency of input.imports) {
-            if (dependency.external) assert.doesNotMatch(dependency.path, /^@legendapp\/list(?:\/|$)/);
+            if (!dependency.external) continue;
+            assert.doesNotMatch(dependency.path, /^@legendapp\/list(?:\/|$)/);
+            if (standalone) assert.match(dependency.path, /^react(?:-native|\/jsx-runtime)?$/);
         }
-        if (path.startsWith("src/") && !path.startsWith("src/experimental/")) {
-            assert.ok(shared.has(path), "Independent list imported " + path);
+        const file = relative(process.cwd(), resolve(path)).replaceAll("\\", "/");
+        if (file === "<stdin>" || file.startsWith("src/experimental/")) continue;
+        if (standalone || file.startsWith("src/") || file.startsWith("dist/")) {
+            assert.ok(shared.has(file), "Independent list imported " + path);
         }
     }
     const inputs = Object.values(metafile.outputs)[0].inputs;
@@ -30,6 +34,7 @@ export function checkGraph(metafile, native, collection) {
         "src/experimental/Viewport.ts",
         "src/experimental/Geometry.ts",
         "src/experimental/Controls.ts",
+        "src/experimental/Events.ts",
         "src/experimental/useViewport.ts",
     ]) {
         assert.ok(
@@ -67,7 +72,7 @@ async function bundle(native, collection, entry, independent) {
                 (collection ? 'export {useDataSource} from "./src/data-source";' : ""),
         },
     });
-    if (independent) checkGraph(metafile, native, collection);
+    if (independent) checkGraph(metafile, native, collection, true);
     assert.equal("src/data-source.ts" in metafile.inputs, collection);
     const bytes = outputFiles[0].contents;
     return [bytes.length, gzipSync(bytes, { level: 9 }).length];
