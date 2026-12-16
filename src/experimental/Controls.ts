@@ -207,7 +207,7 @@ export class Controls<T> {
     }: Parameters<Ref["scrollIndexIntoView"]>[0]) {
         const v = this.view;
         if (index < 0 || index >= v.geometry.length) return Promise.resolve();
-        v.geometry.resolveThrough(index);
+        v.geometry.resolveTarget(index);
         const start = v.leading + v.positionAtIndex(index) + itemOffset - (viewportMargin?.start ?? 0);
         const end =
             start +

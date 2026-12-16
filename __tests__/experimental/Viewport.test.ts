@@ -400,3 +400,78 @@ test("retains a measured array prefix across immutable append and same-key edits
     expect(viewport.geometry.known(999)).toBe(70);
     expect(viewport.positionAtIndex(495)).toBe(495 * 50);
 });
+
+test("samples a distant initial shift and includes unseen fixed heights in subsequent array navigation", () => {
+    let calls = 0;
+    const v = new Viewport<number>();
+    const data = Array.from({ length: 100000 }, (_, i) => i);
+    v.update({
+        height: 500,
+        inputs: {
+            ...inputs,
+            data,
+            drawDistance: 0,
+            estimateFromRows: "visible",
+            getFixedItemSize: (id) => {
+                calls++;
+                return id === 50100 ? 400 : 100;
+            },
+            initialScrollIndex: { index: 10000, viewOffset: 500000 },
+        },
+    });
+    expect(v.scroll).toBe(500000);
+    expect(v.frame.total).toBe(10000000);
+    expect(v.start).toBe(5000);
+    expect(calls).toBeLessThan(100);
+    v.update({ target: { index: 90000 } });
+    expect(v.start).toBe(90000);
+    expect(v.scroll).toBe(9000300);
+    const afterSeek = calls;
+    v.update({ target: { index: 70000 } });
+    expect(v.scroll).toBe(7000300);
+    expect(calls).toBe(afterSeek);
+});
+
+test("a zero estimate can locate a sized tail after a run of collapsed rows", () => {
+    const v = new Viewport<number>();
+    const data = Array.from({ length: 2000 }, (_, i) => i);
+    v.update({
+        height: 500,
+        inputs: {
+            ...inputs,
+            data,
+            estimatedItemSize: 0,
+            estimateFromRows: "visible",
+            getFixedItemSize: (i) => (i === 1900 ? 400 : i === 1999 ? 100 : i === 0 ? undefined : 0),
+            initialScrollAtEnd: true,
+        },
+    });
+    expect(v.frame.total).toBe(500);
+    expect(v.positionAtIndex(1999)).toBe(400);
+    expect(v.frame.rows.filter((row) => v.geometry.size(row.index)).map((row) => row.index)).toEqual([1900, 1999]);
+});
+
+test("retains measured offsets through a transient empty array and invalidates them on dataKey changes", () => {
+    const v = new Viewport<number>();
+    let reads = 0;
+    const props = {
+        ...inputs,
+        keyExtractor: (item: number) => {
+            reads++;
+            return String(item);
+        },
+        maintainVisibleContentPosition: false,
+    };
+    const frame = v.update({ height: 200, inputs: props });
+    v.update({ frame, measurements: [[frame.rows[0], 80]] });
+    v.update({ height: 200, inputs: { ...props, data: [] } });
+    reads = 0;
+    const data = Array.from({ length: 100000 }, (_, i) => i);
+    v.update({ height: 200, inputs: { ...props, data, initialScrollIndex: 10 } });
+    expect(v.positionAtIndex(1)).toBe(80);
+    expect(v.scroll).toBe(530);
+    expect(reads).toBeLessThan(100);
+    v.update({ height: 200, inputs: { ...props, data: [] } });
+    v.update({ height: 200, inputs: { ...props, data, dataKey: "fresh" } });
+    expect(v.positionAtIndex(1)).toBe(50);
+});

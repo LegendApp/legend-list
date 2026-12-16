@@ -111,6 +111,7 @@ export class Viewport<T> {
     landing?: { target: Target; expires: number; initial?: boolean };
     geometry = new Geometry<T>();
     private measured = new Map<string, number>();
+    private paused?: Map<number, number>;
     height = 0;
     private dragGeneration?: number;
     private forward?: boolean;
@@ -198,6 +199,7 @@ export class Viewport<T> {
         else if (index >= 0)
             target = { index, viewOffset: this.leading + previous.offset(index) - this.scroll, viewPosition: 0 };
         this.measured.clear();
+        this.paused = undefined;
         this.geometry = new Geometry(
             mode === "full" ? this.inputs : { ...this.inputs, estimatedItemSize: previous.estimate },
         );
@@ -352,10 +354,12 @@ export class Viewport<T> {
                     : [];
                 const positions = new Map<string, number>();
                 const retained = reused ? this.measured : new Map<string, number>();
+                const paused = this.paused;
+                this.paused = undefined;
                 function retain(key: string, prior: number, index: number) {
                     if (!repacked && (!next.getFixedItemSize || !store.resolve(index))) {
                         retained.set(key, index);
-                        store.measure(index, previous.size(prior));
+                        store.measure(index, paused?.get(prior) ?? previous.size(prior));
                     }
                 }
                 if (source) {
@@ -378,6 +382,11 @@ export class Viewport<T> {
                             break;
                         }
                     }
+                } else if (!store.length && !repacked && this.measured.size) {
+                    // Preserve measurements through a transient empty page without retaining the old items.
+                    this.paused = paused ?? new Map();
+                    if (!paused)
+                        for (const index of this.measured.values()) this.paused.set(index, previous.size(index));
                 } else if ((!repacked && !reused && this.measured.size) || candidates.length) {
                     // Verify the two common positions first. A mixed edit or deletion may still need a scan.
                     const shift = store.length - previous.length;
@@ -422,7 +431,7 @@ export class Viewport<T> {
                     else offset = store.offset(index) + priorLeading + this.held.offset;
                 }
                 this.geometry = store;
-                this.measured = retained;
+                if (!this.paused) this.measured = retained;
                 if (
                     anchor &&
                     typeof keep === "object" &&
@@ -590,7 +599,7 @@ export class Viewport<T> {
         const store = this.geometry;
         if (target && "index" in target && store.length) {
             const index = Math.max(0, Math.min(Math.trunc(target.index), store.length - 1));
-            store.resolveThrough(index);
+            store.resolveTarget(index, this.landing?.initial);
             const space = this.height - store.size(index);
             const alignment =
                 space < 0 && target.viewPositionFallback
