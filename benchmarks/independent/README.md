@@ -61,6 +61,38 @@ METRIC=commit node benchmarks/independent/compare.mjs /tmp/mac.log /tmp/android.
 JSON_OUTPUT=1 node benchmarks/independent/compare.mjs /tmp/mac.log /tmp/android.log /tmp/list-browser.json
 ```
 
+## Seeded layout checks
+
+The [shared runner](./layout.ts) replays the same generated updates, height changes, keyboard transitions and navigation steps on web and native. Each step compares the reported scroll position to the physical offset and checks visible row identity, order, height and coverage. A failure records the seed, the operation prefix and a second measurement 25 frames later.
+
+```sh
+node example-web/tests/experimental-layout.mjs
+LL_FUZZ_SEED=13 node example-web/tests/experimental-layout.mjs --reference
+LL_FUZZ_FIRST_SEED=25 LL_FUZZ_SEEDS=60 LL_FUZZ_STEPS=24 node example-web/tests/experimental-layout.mjs
+node benchmarks/independent/native.mjs /path/to/fixture --layout
+```
+
+The browser also accepts `--package` after `bun run build:experimental` and `LL_FUZZ_REPLAY` containing the JSON array from a failure. The native command replaces the timing fixture for a separate functional build. Register the exported component with the same Fabric host.
+
+```js
+import { AppRegistry } from "react-native";
+import { synchronousScroll } from "@legendapp/list-synchronous-scroll";
+import { LegendList } from "./perf-rewrite";
+import { nativeLayout } from "./perf-fixture";
+
+const App = nativeLayout({
+    List: LegendList,
+    adapter: synchronousScroll,
+    first: 1,
+    count: 24,
+    steps: 24,
+    report: message => console.log("ListPerf " + message),
+});
+AppRegistry.registerComponent("main", () => App);
+```
+
+Use `./perf-base` to replay the reference build and omit `adapter` to run the stock scroll view. The keyboard operations change the host height or apply external padding and report the inset. Drag operations issue a short series of physical offsets through the host. These checks cover layout under those changes. Actual keyboard gestures and touchscreen input need separate tests.
+
 ## Interpreting the measurements
 
 The default metric is process CPU in milliseconds, except on iOS where the default is event time. Elapsed time includes deliberate settling and pacing. Event time sums the individual observations in a stage. On native these are the first tick that sees eight rows, requests through the receiving scroll event, or prepend through two ticks. On Chrome they are first visible coverage, scroll intervals, seek promise latency or mutation through two frames.

@@ -7,13 +7,16 @@ import { base, esbuild, production, reference, sha, verify } from "./build.mjs";
 
 const destination = process.argv[2];
 assert.ok(destination, "Pass the output directory in a test app");
+const layout = process.argv.includes("--layout");
 const { directory, dispose } = reference();
 try {
     console.log("Reference", base);
     for (const [name, entry, symbol] of [
         ["base", join(directory, "src/react-native.ts"), "LegendList"],
         ["rewrite", candidate(true), "LegendList"],
-        ["fixture", resolve("benchmarks/independent/native.tsx"), "nativeBenchmark"],
+        layout
+            ? ["fixture", resolve("benchmarks/independent/nativeLayout.tsx"), "nativeLayout"]
+            : ["fixture", resolve("benchmarks/independent/native.tsx"), "nativeBenchmark"],
     ]) {
         const { outputFiles, metafile } = await esbuild.build({
             ...production,
