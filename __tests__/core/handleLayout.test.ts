@@ -171,17 +171,6 @@ describe("handleLayout", () => {
             expect(mockState.lastLayout).toEqual(mockLayout);
         });
 
-        it("should update last batching action timestamp", () => {
-            const beforeTime = Date.now();
-
-            handleLayout(mockCtx, mockLayout, setCanRender);
-
-            const afterTime = Date.now();
-
-            expect(mockState.lastBatchingAction).toBeGreaterThanOrEqual(beforeTime);
-            expect(mockState.lastBatchingAction).toBeLessThanOrEqual(afterTime);
-        });
-
         it("should clear scrollForNextCalculateItemsInView", () => {
             mockState.scrollForNextCalculateItemsInView = { bottom: 200, top: 100 };
 

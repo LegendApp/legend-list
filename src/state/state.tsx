@@ -44,8 +44,6 @@ export type ListenerTypeValueMap = {
     alignItemsAtEndPadding: number;
     anchoredEndSpaceSize: number;
     containerLayoutEpoch: number;
-    debugComputedScroll: number;
-    debugRawScroll: number;
     extraData: any;
     footerSize: number;
     headerSize: number;
@@ -102,7 +100,6 @@ export interface ViewabilityState {
 export interface StateContext {
     animatedScrollY: AnimatedValue;
     columnWrapperStyle: ColumnWrapperStyle | undefined;
-    contextNum: number; // For debug checking that it's the right context
     listeners: Map<ListenerType, Set<(value: any) => void>>;
     mapViewabilityCallbacks: Map<string, Set<ViewabilityCallback>>;
     mapViewabilityAmountCallbacks: Map<number, Set<ViewabilityAmountCallback>>;
@@ -143,13 +140,10 @@ export const ContainerStyleContext = /* @__PURE__ */ React.createContext<Contain
 const SIGNAL_NAMES_SEPARATOR = "\0";
 type NonEmptySignalNames = readonly [ListenerType, ...ListenerType[]];
 
-let contextNum = 0;
-
-function createStateContext(): StateContext {
-    return {
+export function StateProvider({ children }: { children: React.ReactNode }) {
+    const [value] = React.useState<StateContext>(() => ({
         animatedScrollY: createAnimatedValue(0),
         columnWrapperStyle: undefined,
-        contextNum: contextNum++,
         listeners: new Map(),
         mapViewabilityAmountCallbacks: new Map(),
         mapViewabilityAmountValues: new Map<number, ViewAmountToken>(),

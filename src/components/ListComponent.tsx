@@ -2,12 +2,10 @@ import * as React from "react";
 import { useCallback, useLayoutEffect } from "react";
 
 import { Containers } from "@/components/Containers";
-import { DevNumbers } from "@/components/DevNumbers";
 import { ListComponentScrollView } from "@/components/ListComponentScrollView";
 import { getAutoOtherAxisStyle } from "@/components/listComponentStyles";
 import { ScrollAdjust } from "@/components/ScrollAdjust";
 import { SnapWrapper } from "@/components/SnapWrapper";
-import { ENABLE_DEVMODE } from "@/constants";
 import { IsNewArchitecture } from "@/constants-platform";
 import { interruptUserScroll } from "@/core/cancelScroll";
 import { reissueClampedNativeEndScroll } from "@/core/checkFinishedScroll";
@@ -312,7 +310,6 @@ export const ListComponent = /* @__PURE__ */ typedMemo(function ListComponent<It
             )}
             {!extentFooter && footer}
             {Platform.isWeb && <ScrollAdjust />}
-            {ENABLE_DEVMODE && <DevNumbers />}
         </SnapOrScroll>
     );
 });

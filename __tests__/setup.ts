@@ -47,7 +47,6 @@ const nativeModuleOverrides: Array<[string, string]> = [
     ["@/core/measureContainersInLayoutEffect", "../src/core/measureContainersInLayoutEffect.native.ts"],
     ["@/components/Containers", "../src/components/Containers.native.tsx"],
     ["@/components/ListComponentScrollView", "../src/components/ListComponentScrollView.native.tsx"],
-    ["@/components/DevNumbers", "../src/components/DevNumbers.native.tsx"],
     ["@/components/PositionView", "../src/components/PositionView.native.tsx"],
     ["@/components/ScrollAdjust", "../src/components/ScrollAdjust.native.tsx"],
     ["@/platform/Animated", "../src/platform/Animated.native.tsx"],

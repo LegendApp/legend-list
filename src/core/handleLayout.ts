@@ -59,7 +59,6 @@ export function handleLayout(
         state.scrollLength = scrollLength;
         state.otherAxisSize = otherAxisSize;
         updateContentMetricsState(ctx);
-        state.lastBatchingAction = Date.now();
         state.scrollForNextCalculateItemsInView = undefined;
 
         const didAllocate = scrollLength > 0 && doInitialAllocateContainers(ctx);

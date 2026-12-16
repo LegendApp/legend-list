@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import "../setup"; // Import global test setup
 
-import { updateTotalSize } from "../../src/core/updateTotalSize";
+import { syncLayoutStoreState } from "../../src/core/layoutStoreLifecycle";
 import type { StateContext } from "../../src/state/state";
 import type { InternalState } from "../../src/types.internal";
 import { createMockContext } from "../__mocks__/createMockContext";
 import { setLayoutValue, setLayoutValues } from "../helpers/layoutStore";
 
-describe("updateTotalSize", () => {
+describe("syncLayoutStoreState", () => {
     let mockCtx: StateContext;
     let mockState: InternalState;
 
@@ -29,26 +29,10 @@ describe("updateTotalSize", () => {
         it("should set totalSize to 0 when data is empty", () => {
             mockState.props.data = [];
 
-            updateTotalSize(mockCtx);
+            syncLayoutStoreState(mockCtx);
 
             expect(mockState.totalSize).toBe(0);
             expect(mockCtx.values.get("totalSize")).toBe(0);
-        });
-
-        it("should handle null data array", () => {
-            mockState.props.data = null as any;
-
-            expect(() => {
-                updateTotalSize(mockCtx);
-            }).toThrow();
-        });
-
-        it("should handle undefined data array", () => {
-            mockState.props.data = undefined as any;
-
-            expect(() => {
-                updateTotalSize(mockCtx);
-            }).toThrow();
         });
     });
 
@@ -63,7 +47,7 @@ describe("updateTotalSize", () => {
             setLayoutValue(mockState, "positions", itemId, 0);
             mockState.sizes.set(itemId, 50);
 
-            updateTotalSize(mockCtx);
+            syncLayoutStoreState(mockCtx);
 
             expect(mockState.totalSize).toBe(50); // position 0 + size 50
             expect(mockCtx.values.get("totalSize")).toBe(50);
@@ -78,7 +62,7 @@ describe("updateTotalSize", () => {
             setLayoutValue(mockState, "positions", itemId, 0);
             mockState.sizes.set(itemId, 0);
 
-            updateTotalSize(mockCtx);
+            syncLayoutStoreState(mockCtx);
 
             expect(mockState.totalSize).toBe(0);
             expect(mockCtx.values.get("totalSize")).toBe(0);
@@ -93,7 +77,7 @@ describe("updateTotalSize", () => {
             setLayoutValue(mockState, "positions", itemId, 100);
             mockState.sizes.set(itemId, 50);
 
-            updateTotalSize(mockCtx);
+            syncLayoutStoreState(mockCtx);
 
             expect(mockState.totalSize).toBe(150); // position 100 + size 50
         });
@@ -112,7 +96,7 @@ describe("updateTotalSize", () => {
                 mockState.sizes.set(itemId, 50);
             }
 
-            updateTotalSize(mockCtx);
+            syncLayoutStoreState(mockCtx);
 
             // Last item at position 200 with size 50 = total 250
             expect(mockState.totalSize).toBe(250);
@@ -134,7 +118,7 @@ describe("updateTotalSize", () => {
                 setLayoutValue(mockState, "columns", itemId, (i % 2) + 1);
             }
 
-            updateTotalSize(mockCtx);
+            syncLayoutStoreState(mockCtx);
 
             // Last row starts at 120 and has max size 200
             expect(mockState.totalSize).toBe(320);
@@ -156,7 +140,7 @@ describe("updateTotalSize", () => {
                 position += sizes[i];
             }
 
-            updateTotalSize(mockCtx);
+            syncLayoutStoreState(mockCtx);
 
             // Last item at position 175 with size 150 = total 325
             expect(mockState.totalSize).toBe(325);
@@ -174,7 +158,7 @@ describe("updateTotalSize", () => {
             mockState.sizes.set(lastId, 50);
 
             const start = Date.now();
-            updateTotalSize(mockCtx);
+            syncLayoutStoreState(mockCtx);
             const duration = Date.now() - start;
 
             expect(duration).toBeLessThan(10); // Should be very fast
@@ -189,7 +173,7 @@ describe("updateTotalSize", () => {
 
             // Don't set up idCache - getId will return undefined
 
-            updateTotalSize(mockCtx);
+            syncLayoutStoreState(mockCtx);
 
             // Should not crash, totalSize should remain unchanged
             expect(mockState.totalSize).toBe(0);
@@ -204,7 +188,7 @@ describe("updateTotalSize", () => {
             // Don't set position - will be undefined
             mockState.sizes.set(itemId, 50);
 
-            updateTotalSize(mockCtx);
+            syncLayoutStoreState(mockCtx);
 
             // Should not update totalSize when position is missing
             expect(mockState.totalSize).toBe(0);
@@ -221,7 +205,7 @@ describe("updateTotalSize", () => {
             setLayoutValue(mockState, "positions", itemId, 100);
             // Don't set size - getItemSize will try to calculate it
 
-            updateTotalSize(mockCtx);
+            syncLayoutStoreState(mockCtx);
 
             expect(mockState.totalSize).toBe(150); // position 100 + estimated size 50
         });
@@ -237,7 +221,7 @@ describe("updateTotalSize", () => {
             setLayoutValue(mockState, "positions", itemId, -50);
             mockState.sizes.set(itemId, 100);
 
-            updateTotalSize(mockCtx);
+            syncLayoutStoreState(mockCtx);
 
             expect(mockState.totalSize).toBe(50); // -50 + 100 = 50
         });
@@ -251,7 +235,7 @@ describe("updateTotalSize", () => {
             setLayoutValue(mockState, "positions", itemId, 100);
             mockState.sizes.set(itemId, -50);
 
-            updateTotalSize(mockCtx);
+            syncLayoutStoreState(mockCtx);
 
             expect(mockState.totalSize).toBe(50); // 100 + (-50) = 50
         });
@@ -265,7 +249,7 @@ describe("updateTotalSize", () => {
             setLayoutValue(mockState, "positions", itemId, 100.5);
             mockState.sizes.set(itemId, 49.7);
 
-            updateTotalSize(mockCtx);
+            syncLayoutStoreState(mockCtx);
 
             expect(mockState.totalSize).toBe(150.2);
         });
@@ -279,7 +263,7 @@ describe("updateTotalSize", () => {
             setLayoutValue(mockState, "positions", itemId, Number.MAX_SAFE_INTEGER - 1000);
             mockState.sizes.set(itemId, 500);
 
-            updateTotalSize(mockCtx);
+            syncLayoutStoreState(mockCtx);
 
             expect(mockState.totalSize).toBe(Number.MAX_SAFE_INTEGER - 500);
         });
@@ -294,7 +278,7 @@ describe("updateTotalSize", () => {
             mockState.sizes.set(itemId, 50);
 
             expect(() => {
-                updateTotalSize(mockCtx);
+                syncLayoutStoreState(mockCtx);
             }).not.toThrow();
         });
 
@@ -317,7 +301,7 @@ describe("updateTotalSize", () => {
             mockState.sizes.set(itemId, 50);
 
             expect(() => {
-                updateTotalSize(corruptedCtx);
+                syncLayoutStoreState(corruptedCtx);
             }).toThrow(); // Just check that it throws, don't check specific message
         });
     });
@@ -335,7 +319,7 @@ describe("updateTotalSize", () => {
 
             const start = Date.now();
             for (let i = 0; i < 100; i++) {
-                updateTotalSize(mockCtx);
+                syncLayoutStoreState(mockCtx);
             }
             const duration = Date.now() - start;
 
@@ -354,7 +338,7 @@ describe("updateTotalSize", () => {
             const results: number[] = [];
             for (let i = 0; i < 100; i++) {
                 mockState.sizes.set(itemId, i * 10);
-                updateTotalSize(mockCtx);
+                syncLayoutStoreState(mockCtx);
                 results.push(mockState.totalSize);
             }
 
@@ -378,7 +362,7 @@ describe("updateTotalSize", () => {
 
             // Update multiple times and verify consistency
             for (let i = 0; i < 10; i++) {
-                updateTotalSize(mockCtx);
+                syncLayoutStoreState(mockCtx);
                 expect(mockState.totalSize).toBe(mockCtx.values.get("totalSize"));
                 expect(mockState.totalSize).toBe(300); // Should remain consistent
             }

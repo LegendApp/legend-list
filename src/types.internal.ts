@@ -264,7 +264,6 @@ export interface InternalState {
     isFirst?: boolean;
     isStartReached: boolean | null;
     isUnmounted?: boolean;
-    lastBatchingAction: number;
     lastLayout: LayoutRectangle | undefined;
     lastFirstVisibleItemCallback?: { index: number; key: string };
     androidContentSize?: number;
@@ -300,7 +299,6 @@ export interface InternalState {
     };
     contentInsetOverride?: Partial<Insets> | null;
     nativeContentInset?: Insets;
-    nativeMarginTop: number;
     needsOtherAxisSize?: boolean;
     otherAxisSize?: number;
     pendingNativeMVCPAdjust?: {
@@ -318,7 +316,6 @@ export interface InternalState {
     layout?: ListLayout;
     containerSyncAdjust?: number;
     previousData?: readonly unknown[];
-    queuedCalculateItemsInView: number | undefined;
 
     queuedInitialLayout?: boolean | undefined;
     reprocessCurrentScroll?: () => void;

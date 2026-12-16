@@ -105,7 +105,6 @@ export function createMockContext(
     const ctx: StateContext = {
         animatedScrollY,
         columnWrapperStyle: undefined,
-        contextNum: 0,
         listeners,
         mapViewabilityAmountCallbacks: new Map() as StateContext["mapViewabilityAmountCallbacks"],
         mapViewabilityAmountValues: new Map() as StateContext["mapViewabilityAmountValues"],

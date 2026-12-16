@@ -1,4 +1,4 @@
-import { ENABLE_DEBUG_VIEW, MAX_ANIMATED_SCROLL_VIEWPORTS } from "@/constants";
+import { MAX_ANIMATED_SCROLL_VIEWPORTS } from "@/constants";
 import { evaluateBootstrapInitialScroll } from "@/core/bootstrapInitialScroll";
 import { getScrollRangeEnd } from "@/core/clampScrollOffset";
 import type { PreparedItems } from "@/core/containerItemMetadata";
@@ -396,11 +396,6 @@ export function calculateItemsInView(
             scroll = getRenderScrollOffset(ctx, itemOffset, totalSize, topPad);
         };
         updateScroll(scrollState);
-
-        if (ENABLE_DEBUG_VIEW) {
-            set$(ctx, "debugRawScroll", scrollState);
-            set$(ctx, "debugComputedScroll", scroll);
-        }
 
         const previousStickyIndex = peek$(ctx, "activeStickyIndex");
         const stickyHeadersChanged = haveStickyHeadersChanged(state);

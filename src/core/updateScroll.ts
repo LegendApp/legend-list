@@ -92,7 +92,6 @@ export function updateScroll(
         state.hasScrolled = true;
     }
     const currentTime = Date.now();
-    state.lastBatchingAction = currentTime;
 
     const adjust = scrollAdjustHandler.getAdjust();
     const adjustChanged =

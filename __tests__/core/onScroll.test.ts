@@ -252,7 +252,6 @@ describe("onScroll", () => {
             onScroll(mockCtx, mockScrollEvent);
 
             expect(mockState.scrollTime).toBeGreaterThan(0);
-            expect(mockState.lastBatchingAction).toBe(mockState.scrollTime);
         });
 
         it("keeps the initial scroll watchdog active for zero-offset events that do not move toward the target", () => {

@@ -7,13 +7,14 @@ const external = [
     "react-native-keyboard-controller",
     "react-native-reanimated",
     "@legendapp/list",
+    "@legendapp/list/react",
+    "@legendapp/list/react-native",
     "@legendapp/list/animated",
     "@legendapp/list/reanimated",
 ];
 
 const webEntryPoints: Record<string, string> = {
     react: "src/react.ts",
-    "react-native.web": "src/react.ts",
 };
 
 const nativeEntryPoints = {
@@ -50,6 +51,7 @@ export default defineConfig([
         format: ["cjs", "esm"],
         silent: true,
         splitting: false,
+        target: "es2020",
         treeshake: true,
     },
     {
@@ -63,6 +65,7 @@ export default defineConfig([
         format: ["cjs", "esm"],
         silent: true,
         splitting: false,
+        target: "es2020",
         treeshake: true,
     },
     ...dtsConfigs,

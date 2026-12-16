@@ -9,10 +9,8 @@ import {
     useRef,
 } from "react";
 
-import { DebugView } from "@/components/DebugView";
 import { ListComponent } from "@/components/ListComponent";
 import { devChecks } from "@/components/useDevChecks";
-import { ENABLE_DEBUG_VIEW } from "@/constants";
 import { IsNewArchitecture } from "@/constants-platform";
 import { resetAdaptiveRender } from "@/core/adaptiveRender";
 import {
@@ -456,16 +454,13 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
             isEndReached: null,
             isFirst: true,
             isStartReached: null,
-            lastBatchingAction: Date.now(),
             lastLayout: undefined,
             lastScrollDelta: 0,
             loadStartTime: Date.now(),
             nativeContentInset: undefined,
-            nativeMarginTop: 0,
             pendingDataComparison: undefined,
             pendingNativeMVCPAdjust: undefined,
             props: {} as any,
-            queuedCalculateItemsInView: 0,
             refScroller: refScroller as unknown as React.RefObject<LegendListScrollerRef | null>,
             scheduledWork: new ScheduledWork(),
             scroll: 0,
@@ -657,7 +652,6 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
         ctx.columnWrapperStyle = columnStyle;
         sizeCacheOwnerRef.current = sizeCacheOwner;
         set$(ctx, "extraData", extraData);
-        if (dataChanged || state.didColumnsChange) state.lastBatchingAction = Date.now();
 
         if (!isFirstLocal && !dataChanged && !state.didColumnsChange && !refreshGeometry && !refreshFixedSizes) {
             if (previous.hasReliableKeyExtractor !== nextProps.hasReliableKeyExtractor) {
@@ -1117,7 +1111,6 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
                 style={style}
                 useWindowScroll={useWindowScrollResolved}
             />
-            {ENABLE_DEBUG_VIEW && <DebugView />}
         </ContainerStyleContext.Provider>
     );
 });

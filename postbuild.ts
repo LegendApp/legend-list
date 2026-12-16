@@ -128,6 +128,11 @@ async function copy(...files: string[]) {
     );
 }
 
+// Metro without package exports resolves the platform suffix before react-native.js.
+await Bun.write("dist/react-native.web.js", 'module.exports = require("./react.js");\n');
+await Bun.write("dist/react-native.web.mjs", 'export * from "./react.mjs";\n');
+await Bun.write("dist/react-native.web.d.ts", 'export * from "./react";\n');
+
 await copy("LICENSE", "CHANGELOG.md", "README.md");
 
 await assertNoMatch(
