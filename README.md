@@ -116,22 +116,28 @@ export default LegendListExample
 
 ### Mutation-aware data sources
 
-For very large, sparse, or editor-style collections, pass a stable `dataSource` instead of rebuilding an array. The source provides indexed reads and emits the exact splice, move, or update it already knows:
+Use `data={items}` for immutable snapshots. For frequent edits, import `useDataSource` from the optional collection entry point. The same collection works with web, native, Reanimated and keyboard-aware lists.
 
 ```tsx
-<LegendList
-    dataSource={documentLines}
-    estimatedItemSize={24}
-    recycleItems
-    renderItem={({ item, index }) =>
-        item ? <Line line={item} /> : <UnloadedLine index={index} />
-    }
-/>
+import { useDataSource } from "@legendapp/list/data-source";
+
+function Document({ initialLines }: { initialLines: LineData[] }) {
+    const lines = useDataSource(initialLines, { keyExtractor: line => line.id });
+
+    return (
+        <LegendList
+            dataSource={lines}
+            estimatedItemSize={24}
+            recycleItems
+            renderItem={({ item }) => item && <Line line={item} />}
+        />
+    );
+}
 ```
 
-See [v4 sparse layout migration](docs/v4-migration.md) for the deliberate changes to distant offsets, estimates, and state queries.
+Call `lines.prepend(olderLines)`, `lines.append(newLine)` or `lines.update(index, editedLine)` from an event handler. The collection sends the changed ranges to the list. Array-only applications can leave out the collection module.
 
-This path keeps ordinary mount, distant jumps, and precise edits proportional to visible, buffered, changed, or previously materialized state rather than total logical length. See the [data-source guide](docs/data-source.md) for the interface, mutation ordering rules, sparse-item behavior, migration examples, and performance boundaries.
+See the [data-source guide](docs/data-source.md) for batching, key lookup and performance considerations, and [v4 sparse layout migration](docs/v4-migration.md) for changes to distant offsets, estimates and state queries.
 
 ---
 

@@ -1,12 +1,27 @@
-# Experimental viewport
+# Viewport rewrite
 
-The reference is `005fa3f192b7684fc5e377013b9134bccd7ddabc`, the synchronous implementation rebased onto sparse layout. The production list entry points still use that implementation. The experiment lives under [src/experimental](../src/experimental) and shares index transforms with the existing runtime. The optional [data source](data-source.md) works with both. The geometry and rendering loop are independent.
+The comparison baseline is `005fa3f192b7684fc5e377013b9134bccd7ddabc`, the synchronous implementation rebased onto sparse layout. There are two implementations in this checkout.
 
-## One update, one set of rows
+## Public entry points
+
+All list entry points, including the integrations, use the same rewritten core. Existing platform components still handle events, rendering, imperative commands and the feature-specific policies for anchoring, sticky headers, viewability and synchronous scrolling. No prop selects an older layout engine.
+
+- [PrefixLayoutStore](../src/core/PrefixLayoutStore.ts) stores gaps and blocks of up to 128 known sizes in an implicit treap. A gap carries a row count, so a change in the default estimate takes constant time. Blocks distinguish cached sizes from measurements even at zero. Subtree summaries support offset and index lookup, range edits and measured averages.
+- [RowLayoutStore](../src/core/RowLayoutStore.ts) uses the same sequence for row heights. Uniform grids compute their rows directly. [PackedRows](../src/core/packRows.ts) indexes custom spans and supports repacking a suffix after a span change.
+- [Viewport](../src/core/Viewport.ts) computes the draw budget once per pass, covers the observed and projected windows, and computes the mounted range, visible range and anchor in an ordered traversal. [calculateItemsInView](../src/core/calculateItemsInView.ts) coordinates layout changes and feature callbacks.
+- [Container allocation](../src/utils/findAvailableContainers.ts) groups requests by type and sticky status, reserves matching slots before cross-type reuse and keeps protected and focused rows mounted.
+
+Pass an array with `data` or import [useDataSource](data-source.md) from `@legendapp/list/data-source` for mutation methods. The list still includes the code to apply edits to mounted rows, layout, scroll targets and anchors. The collection and mutation methods are only bundled when imported.
+
+## Vertical prototype
+
+The original independent [prototype](../src/experimental) remains a size and behavior comparison for a subset of features. It shares span packing and index transforms with the public runtime. It has its own geometry and rendering loop.
+
+### One update, one set of rows
 
 [Viewport](../src/experimental/Viewport.ts) accepts committed inputs, a batch of measurements, an observed offset, an explicit target or a controller preparation. It chooses a clamped offset and assigns recycled slots to the union of the required ranges. A controller can prepare rows at a distant destination while the original viewport stays mounted. If its landing arrives before the scroll event, both ranges remain until the observed offset catches up. A structural change invalidates old controller commands. Measurements belong to the frame that produced them.
 
-The [web adapter](../src/experimental/LegendList.tsx) measures cells with ResizeObserver. The [React Native adapter](../src/experimental/LegendList.native.tsx) batches View measurements and hosts the optional synchronous controller beside its ScrollView so the native tag lookup can resolve the scroll view. Single-column preparations expire after 500 ms without a refresh. Grids use ordinary scroll events.
+The [web adapter](../src/experimental/LegendList.tsx) measures cells with ResizeObserver. The [React Native adapter](../src/experimental/LegendList.native.tsx) batches View measurements and hosts the optional synchronous controller inside its ScrollView. Single-column preparations expire after 500 ms without a refresh. Grids use ordinary scroll events.
 
 [Geometry](../src/experimental/Geometry.ts) represents each row as an estimate plus a correction. A sparse Fenwick tree aggregates corrections so a seek or measurement takes logarithmic work in the row count for a single column. A grid uses the tallest cell in each row. Uniform grids derive row numbers arithmetically. Custom spans require packing the dataset. Offsets do not require reading the preceding items. Explicit array index navigation with a fixed-size callback resolves the prefix to calculate an exact offset. Indexed sources resolve the destination and window only.
 
@@ -19,13 +34,34 @@ Both hosts render vertical arrays, LegendList collections with optional placehol
 Run from the package root with dependencies installed in the root and example. The browser test uses Chrome and Playwright. Set `PLAYWRIGHT_MODULE` to a Playwright ESM entry if it is installed elsewhere.
 
 ```sh
-bun test __tests__/experimental
+bun test
+bun run build
 node example-web/tests/experimental-list.mjs
+node example-web/tests/bundle-properties.mjs
 ```
 
-The [browser comparison](../example-web/tests/experimental-list.mjs) extracts the pinned source from Git, runs the same 10,000-row scenario on both versions and checks visible row identity, pixel alignment, offset, content length, recycling and a mounted-row bound. It also compares the minified and gzipped LegendList export for both platforms, with external packages excluded. With the same esbuild settings the web export measured 4,065 bytes gzipped versus 68,923 for the reference. The native JavaScript export measured 4,394 versus 65,422 bytes. Including the optional hook yielded 4,976 bytes on web and 5,301 on native. The test checks that the collection module is absent from both list-only bundles. The native controller is separate. The experimental export has a smaller API, so these numbers cannot predict the size at full parity. The comparison includes the existing FixedSizeItems and ExtraData fixtures with minimal CSS, along with updating an initially missing item, moving the anchor and applying a batch of edits through the collection. The engine tests compare 1,500 measurement changes with the reference prefix and grid stores, model fractional measurements and edits, and bound source reads for a million-row jump and mutation sequence.
+The [browser comparison](../example-web/tests/experimental-list.mjs) extracts the pinned source from Git. It runs 25 shared checkpoints on the reference, prototype and public implementation, including a 10,000-row list, the FixedSizeItems and ExtraData fixtures, a placeholder replacement, a moved anchor and batched edits. It checks row identity, pixel alignment, offset, extent, recycling and a bound on mounted rows. The reference and public hosts also run 23 checks for horizontal and RTL lists, children, sticky headers, empty state, separators, pinned rows, hooks, viewability and imperative navigation including animation.
 
-## Native checks
+The script bundles the named `LegendList` export with identical esbuild settings and external dependencies, then measures minified JavaScript and gzip level 9. It checks the input graph for the absence of the collection when only the list is imported. These measurements exclude platform dependencies and the optional native controller. The prototype omits features and cannot predict the full bundle size.
+
+The Chrome 158 comparison matched all 48 checkpoints. Measured gzip sizes in bytes follow.
+
+| JavaScript entry | Reference | Public list | Public list with collection | Vertical prototype |
+| --- | ---: | ---: | ---: | ---: |
+| Web | 68,923 | 68,359 | 69,154 | 4,211 |
+| React Native | 65,422 | 64,844 | 65,647 | 4,524 |
+
+The full exports saved less than 1% against the pinned source. The comparison includes intervening branch changes. It measures the combined result and does not isolate the effect of each change.
+
+## Public native checks
+
+A Release Hermes app with the Fabric controller enabled starts at index 1,500 in a 2,000-row collection of measured 50-point rows. Fabric can report measurements before the scroll view ref attaches. In that case the public host retries the initial write on the next frame if the request is still current.
+
+On iOS 27.2 the initial offset was 75,000. Prepending two rows, moving the anchor ten places forward and batching a removal and append yielded offsets of 75,100, 75,600 and 75,500. Updating the label with preserved layout kept that offset. Key navigation, scrolling a row into view, an animated jump and returning to the anchor reached 5,000, 1,500, 2,000 and 75,500. The updated label was visible at the top on return.
+
+Android 15 ran the same nine steps with the React Native 0.88.1 adapter. The fixture allowed a one-point tolerance for native rounding of offsets and content length. The largest observed offset difference was 0.77 points after moving the anchor. The return offset was 75,500.19 with the updated anchor first on screen. These checks cover the navigation and edit sequence on both platforms. They do not measure frame pacing or exercise every native integration.
+
+## Earlier native checks on the vertical prototype
 
 An iOS 27.2 simulator comparison used a Release Hermes fixture with React Native 0.88.1 and the same Fabric controller for both lists. The fixture starts with 2,000 keyed rows of height 50, a draw distance of 100 and recycling enabled. The reference and experiment reached offsets 75,000 and 400 for indices 1,500 and 8. Prepending two rows and growing the preceding row by 60 kept row 8 at the top at offsets 500 and 560. Both followed an append at the end. With three columns and the first cell spanning two, both placed index 1,500 at offset 25,000.
 
@@ -41,6 +77,6 @@ The simulator build used executable SHA-256 `8590569c9fe99378476859e6106b1761ce1
 
 A separate iOS 27.2 Release Hermes smoke test used the built data-source module and the experimental native list with the Fabric controller active. A 2,000-row collection started at item 1,500 with 50-point rows. Prepending two rows changed the offset from 75,000 to 75,100. Moving the anchored row ten places forward raised it to 75,600. A single batch removed the two prepended rows and appended one item, leaving the offset at 75,500 and the content length at 100,050. Updating the anchor label with `"preserve"` left it visible at the top at that same offset. This run checked behavior only.
 
-## Scope
+## Prototype limitations
 
-Animated requests, horizontal and RTL layouts, sticky headers, viewability and the remaining public API are outside this experiment. Android and macOS have not been exercised.
+Animated requests, horizontal and RTL layouts, sticky headers, viewability and the remaining public API are outside the vertical prototype. The public implementation covers these features. The prototype was exercised on iOS and web.
