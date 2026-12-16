@@ -7,6 +7,7 @@ import { updateViewabilityAfterMutation } from "@/core/viewability";
 import * as slotSignal from "@/state/slotSignals";
 import { notifyPosition$, peek$, type StateContext, set$ } from "@/state/state";
 import type { DataSourceMutationBatch, DataSourceOperation, LegendListDataSource } from "@/types.base";
+import { forgetItemSize } from "@/utils/layoutMeasurement";
 
 export function transformDataSourceIndex(index: number, operations: readonly DataSourceOperation[]) {
     for (const operation of operations) index = transformIndex(index, operation, false);
@@ -200,16 +201,12 @@ export function applyDataSourceMutationBatches(
     }
 
     for (const key of removedKeys) {
-        state.sizes.delete(key);
-        state.sizesKnown.delete(key);
+        forgetItemSize(state, key);
         state.containerItemKeys.delete(key);
         state.userScrollAnchorReset?.keys.delete(key);
         notifyPosition$(ctx, key, undefined);
     }
-    for (const key of invalidatedKeys) {
-        state.sizes.delete(key);
-        state.sizesKnown.delete(key);
-    }
+    for (const key of invalidatedKeys) forgetItemSize(state, key);
 
     for (const key of (updatesOnly ? updated : state.containerItemKeys).keys()) {
         const containerId = state.containerItemKeys.get(key);

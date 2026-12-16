@@ -2,24 +2,13 @@ import { IsNewArchitecture } from "@/constants-platform";
 import { updateContentMetricsState } from "@/core/updateContentMetricsState";
 import { type StateContext, set$ } from "@/state/state";
 
-export function addTotalSize(ctx: StateContext, key: string | null, add: number, notifyTotalSize = true) {
+export function setTotalSize(ctx: StateContext, totalSize: number, notifyTotalSize = true) {
     const state = ctx.state;
-
     const prevTotalSize = state.totalSize;
-
-    let totalSize = state.totalSize;
-
-    if (key === null) {
-        totalSize = add;
-
-        // If a setPaddingTop timeout is queued to revert the totalSize
-        // it would set size incorrectly, so cancel it
-        if (state.timeoutSetPaddingTop) {
-            clearTimeout(state.timeoutSetPaddingTop);
-            state.timeoutSetPaddingTop = undefined;
-        }
-    } else {
-        totalSize += add;
+    // Publishing the layout total supersedes any temporary padding compensation.
+    if (state.timeoutSetPaddingTop) {
+        clearTimeout(state.timeoutSetPaddingTop);
+        state.timeoutSetPaddingTop = undefined;
     }
 
     if (prevTotalSize !== totalSize) {

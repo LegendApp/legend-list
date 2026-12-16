@@ -343,6 +343,7 @@ export interface InternalState {
     scrollProcessingEnabled: boolean;
     scrollTime: number;
     scheduledWork: ScheduledWork;
+    // Estimates retained across remounts or resets. Live measurements belong to sizesKnown.
     sizes: Map<string, number>;
     sizesKnown: Map<string, number>;
     fixedItemSizeKeys?: Set<string>;

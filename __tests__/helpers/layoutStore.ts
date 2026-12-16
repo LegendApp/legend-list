@@ -157,7 +157,8 @@ class TestLayoutStore {
     }
 
     setMeasuredSize(index: number, size: number) {
-        const previous = this.getSize(index);
+        // The keyed measurement already holds the new value. Shift from the old geometry.
+        const previous = this.sizes[index] ?? this.getInferredSize(index);
         this.sizes[index] = size;
         for (let following = index + 1; following < this.offsets.length; following++) {
             const offset = this.offsets[following];

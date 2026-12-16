@@ -246,7 +246,7 @@ it("keeps the full content size when the previous end target disappears before d
     reconcileActiveScrollTarget(h.ctx);
     expect(h.state.scrollingTo?.index).toBe(98);
     applyMVCP!();
-    // A missing captured key must never be treated as addTotalSize's null reset key.
+    // A missing captured key must never reset the layout total.
     expect(h.state.totalSize).toBe(9900);
     expect(h.ctx.values.get("totalSize")).toBe(9900);
     expect(published.every((size) => size === 9900)).toBe(true);

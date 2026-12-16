@@ -1,6 +1,6 @@
 import { findIndexForKey } from "@/core/IndexedData";
 import type { ContainerItemMetadata, InternalState } from "@/types.internal";
-import { resolveFixedItemSize } from "@/utils/layoutMeasurement";
+import { forgetItemSize, resolveFixedItemSize } from "@/utils/layoutMeasurement";
 
 export interface ContainerAllocation extends ContainerItemMetadata {
     containerIndex: number;
@@ -71,8 +71,14 @@ export function resolveContainerItemMetadata(
     return metadata;
 }
 
-export function clearItemSizeHistory(state: InternalState) {
-    state.sizes.clear();
+export function clearItemSizeHistory(state: InternalState, mode: "sizes" | "full" = "full") {
+    if (mode === "full") {
+        state.sizes.clear();
+        state.fixedItemSizeKeys?.clear();
+    } else if (state.layout) {
+        // Retain geometry as estimates until mounted rows measure again.
+        for (const [key, size] of state.sizesKnown) state.sizes.set(key, size);
+    }
     state.sizesKnown.clear();
     state.averageSizes = {};
     invalidateFixedItemSizes(state);
@@ -86,9 +92,7 @@ export function clearChangedFixedSizes(state: InternalState, previous?: readonly
     for (const key of keys) {
         const i = state.indexByKey.get(key);
         if (previous && i !== undefined && i < data.length && previous[i] === data[i]) continue;
-        state.sizesKnown.delete(key);
-        state.sizes.delete(key);
-        keys.delete(key);
+        forgetItemSize(state, key);
     }
 }
 
@@ -99,7 +103,7 @@ export function invalidateFixedItemSizes(state: InternalState) {
         for (const key of state.sizesKnown.keys()) {
             const index = findIndexForKey(state, key);
             if (index === undefined) continue;
-            if (resolveFixedItemSize(state, index, data.getItem(index)) !== undefined) state.sizesKnown.delete(key);
+            if (resolveFixedItemSize(state, index, data.getItem(index)) !== undefined) forgetItemSize(state, key);
         }
     }
     for (const slot of state.containerSlots) {

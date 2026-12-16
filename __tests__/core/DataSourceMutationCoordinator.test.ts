@@ -171,6 +171,7 @@ describe("DataSourceMutationCoordinator", () => {
                     ["b", 0],
                     ["c", 1],
                 ]),
+                fixedItemSizeKeys: new Set(["b", "c", "d"]),
                 idCache: Object.assign([], { 1: "b", 2: "c", 3: "d" }),
                 indexByKey: new Map([
                     ["b", 1],
@@ -209,6 +210,8 @@ describe("DataSourceMutationCoordinator", () => {
         expect(ctx.state.sizesKnown.has("b")).toBe(false);
         expect(ctx.state.sizesKnown.has("c")).toBe(false);
         expect(ctx.state.sizesKnown.get("d")).toBe(40);
+        expect(ctx.state.fixedItemSizeKeys).toEqual(new Set(["d"]));
+        expect(ctx.state.sizes).toEqual(new Map([["d", 40]]));
         expect(ctx.state.containerItemKeys.has("b")).toBe(false);
         expect(ctx.values.get("containerDataVersion1")).toBe(1);
         expect(removedPosition).toHaveBeenCalledWith(undefined);
