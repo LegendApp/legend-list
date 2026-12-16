@@ -1,0 +1,35 @@
+// Emit platform-neutral ES modules next to an existing Fabric host's entry file.
+import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { candidate } from "../../example-web/tests/experimental-bundle.mjs";
+import { base, esbuild, production, reference, sha, verify } from "./build.mjs";
+
+const destination = process.argv[2];
+assert.ok(destination, "Pass the output directory in a test app");
+const { directory, dispose } = reference();
+try {
+    console.log("Reference", base);
+    for (const [name, entry, symbol] of [
+        ["base", join(directory, "src/react-native.ts"), "LegendList"],
+        ["rewrite", candidate(true), "LegendList"],
+        ["fixture", resolve("benchmarks/independent/native.tsx"), "nativeBenchmark"],
+    ]) {
+        const { outputFiles, metafile } = await esbuild.build({
+            ...production,
+            packages: "external",
+            format: "esm",
+            stdin: { resolveDir: process.cwd(), contents: `export {${symbol}} from ${JSON.stringify(entry)}` },
+            resolveExtensions: [".native.tsx", ".native.ts", ".tsx", ".ts", ".js", ".json"],
+        });
+        const [file] = outputFiles;
+        if (name !== "fixture") verify(metafile, directory, true, name);
+        for (const dep of Object.values(metafile.outputs)[0].imports)
+            if (dep.external) assert.match(dep.path, /^react(?:-native|\/jsx-runtime)?$/);
+        const path = join(destination, `perf-${name}.js`);
+        writeFileSync(path, file.contents);
+        console.log(sha(file.contents), path);
+    }
+} finally {
+    dispose();
+}

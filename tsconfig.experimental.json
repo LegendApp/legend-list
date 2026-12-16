@@ -10,5 +10,5 @@
             "@legendapp/list/*": ["./src/integrations/*"]
         }
     },
-    "include": ["__tests__/types/public*.types.tsx","__tests__/experimental/collection.types.tsx"]
+    "include": ["__tests__/types/public*.types.tsx", "__tests__/experimental/collection.types.tsx", "benchmarks/independent/*.tsx"]
 }

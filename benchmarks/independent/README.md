@@ -1,0 +1,67 @@
+# Measuring the independent viewport
+
+Run from the package root with its dependencies, the example dependencies and the Git object for `005fa3f192b7684fc5e377013b9134bccd7ddabc`. The scripts extract the reference into a temporary directory and check each production module graph before running it. Both arms use the same fixture and optional collection implementation. The collection is constructed outside the timed stages.
+
+Use an idle host, the same display refresh rate and an exclusive benchmark slot for each timed run. Preserve the raw files and bundle hashes. Round zero warms both implementations. Each subsequent round runs both arms in alternating order. The reporter pairs samples by round, mode and stage and rejects incomplete runs.
+
+## Chrome
+
+Use an installed Chrome with Playwright. Set `PLAYWRIGHT_MODULE` to the path of the Playwright entry file if it is outside the project's dependency tree.
+
+```sh
+PAIRS=20 node benchmarks/independent/browser.mjs /tmp/list-browser.json
+node benchmarks/independent/compare.mjs /tmp/list-browser.json
+METRIC=script node benchmarks/independent/compare.mjs /tmp/list-browser.json
+```
+
+Each arm gets a fresh page with 100,000 rows. The modes are fixed heights, measured heights, two columns and a collection. Stages cover initial render, 60 scroll frames, six distant jumps and 12 each of prepend, append and replacement. Each replacement changes one visible and one distant row. The fixture checks the first row's identity and position, coverage at the bottom, the anchor and changed content. A scroll miss means the expected row or bottom coverage was absent at the frame check. Frame timing is recorded separately.
+
+Chrome reports aggregated renderer process CPU and main thread task, script, layout and style durations. The JSON summary includes p95 and maximum scroll frame time and the count above 25 ms. The 25 ms count is useful at 60 Hz. Use the raw intervals for other refresh rates.
+
+## Native
+
+Use a dedicated Fabric app with the synchronous scroll adapter installed. Generate three modules in the host's entry directory and retain the printed hashes. The generator overwrites `perf-base.js`, `perf-rewrite.js` and `perf-fixture.js` in that directory.
+
+```sh
+node benchmarks/independent/native.mjs /path/to/fixture
+```
+
+Register the benchmark using the host's component name. For example, this Android app provides a synchronous process CPU counter through its test module.
+
+```js
+import { AppRegistry, NativeModules } from "react-native";
+import { synchronousScroll } from "@legendapp/list-synchronous-scroll";
+import { LegendList as base } from "./perf-base";
+import { LegendList as rewrite } from "./perf-rewrite";
+import { nativeBenchmark } from "./perf-fixture";
+
+const App = nativeBenchmark({
+    adapter: synchronousScroll,
+    base,
+    rewrite,
+    pairs: 20,
+    modes: ["fixed", "dynamic", "collection"],
+    itemSize: 48,
+    cpu: () => NativeModules.ViewportProbe.cpuMillis(),
+    report: (line) => console.log("ListPerf " + line),
+});
+AppRegistry.registerComponent("main", () => App);
+```
+
+Use a Release build with Hermes. Keep the reporting channel enabled. Android's synchronous `cpuMillis()` returns `android.os.Process.getElapsedCpuTime()`. On Apple platforms sum user and system process time from `getrusage(RUSAGE_SELF)` in milliseconds. Omit `cpu` on hosts without a counter and compare event times there. The macOS test host uses 50 point rows and supplies an async `visibleRow(testID)` returning the native scroll offset and the row's top relative to the viewport. It reads the scroll view's document visible rectangle and converts the rendered row's bounds into document coordinates. Mobile uses `measureInWindow` on the row and its containing view.
+
+Before timing, both lists exercise startup, animation, mixed heights, clipped anchors, late measurement, readiness and trimming. The timed lists have 10,000 rows. They mount, seek to four distant targets, issue 20 consecutive two-row moves, issue another 20 moves spaced by at least three frame ticks and prepend eight pairs. The fixture checks rendered row positions against the native viewport and reported scroll. A boundary count records an adjacent starting index within one physical pixel of the expected edge. The macOS pacing tick is a 16 ms timer.
+
+Save the complete reporting stream through the final `PASS` line. The reporter also accepts raw device snapshots that retain all sample labels.
+
+```sh
+node benchmarks/independent/compare.mjs /tmp/mac.log /tmp/android.log
+METRIC=event node benchmarks/independent/compare.mjs /tmp/mac.log /tmp/android.log
+JSON_OUTPUT=1 node benchmarks/independent/compare.mjs /tmp/mac.log /tmp/android.log /tmp/list-browser.json
+```
+
+## Interpreting the measurements
+
+The default metric is process CPU in milliseconds, except on iOS where the default is event time. Elapsed time includes deliberate settling and pacing. Event time sums the individual observations in a stage. On native these are first mounted rows, requests through the receiving scroll event, or prepend through two ticks. On Chrome they are first visible coverage, scroll intervals, seek promise latency or mutation through two frames.
+
+Each row reports the two medians, then the median of paired differences and its two-sided sign interval with at least 95% coverage. Positive differences mean the rewrite took longer. A missing interval means too few pairs. Intervals apply to individual rows. Inspect any slowdown alongside frame intervals, misses and CPU use, then repeat affected cases before drawing conclusions. Simulator and desktop results describe these workloads on these hosts.
