@@ -205,7 +205,7 @@ export interface CollectionChange extends DataSourceMutationBatch {
     /** @internal */
     content?: ReadonlySet<number>;
     /** @internal */
-    relocate?: (index: number, measurement: boolean) => number;
+    relocate?: (index: number, purpose: "anchor" | "size" | "render") => number;
 }
 
 interface DataSourceChange {

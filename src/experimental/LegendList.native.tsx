@@ -51,6 +51,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
     const Controller = !h && (props.numColumns ?? 1) === 1 ? props.synchronous?.getController() : undefined;
     const {
         frame,
+        hostOffset,
         observe,
         publish,
         cell,
@@ -320,9 +321,12 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
             const value = event.nativeEvent.contentOffset[h ? "x" : "y"];
             if (controls.enabled && Number.isFinite(value)) controls.observed = value;
             motion.scroll(value, event);
+            // A previous write can reach JS between the next jump and its React commit.
+            const epsilon = controls.moving ? 1 / PixelRatio.get() + 0.01 : 0.001;
             if (
                 Number.isFinite(value) &&
-                Math.abs(value - viewport.scroll) > (controls.moving ? 1 / PixelRatio.get() + 0.01 : 0.001)
+                Math.abs(value - viewport.scroll) > epsilon &&
+                (controls.active || Math.abs(value - hostOffset.current) > epsilon)
             )
                 observe(value);
             props.onScroll?.(event);

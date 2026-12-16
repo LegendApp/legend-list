@@ -910,3 +910,128 @@ test("ignores layout and recycling edits outside a row", () => {
         act(() => tree?.unmount());
     }
 });
+
+for (const collection of [false, true]) {
+    for (const readsIndex of [false, true]) {
+        test(`only rerenders moved ${collection ? "collection" : "array"} rows when index is ${readsIndex ? "read" : "ignored"}`, () => {
+            const source = createDataSource([1, 2, 3], { keyExtractor: String });
+            const rendered: number[] = [];
+            const later = new Map<number, () => number>();
+            function render(info: { item: number | undefined; index: number }) {
+                later.set(info.item!, () => info.index);
+                rendered.push(readsIndex ? info.index : info.item!);
+                return null;
+            }
+            const app = (data: number[]) => {
+                const props = { drawDistance: 0, estimatedItemSize: 50, recycleItems: true, renderItem: render };
+                return collection ? (
+                    <LegendList dataSource={source} {...props} />
+                ) : (
+                    <LegendList data={data} keyExtractor={String} {...props} />
+                );
+            };
+            let tree!: ReactTestRenderer;
+            try {
+                act(() => {
+                    tree = TestRenderer.create(app([1, 2, 3]));
+                });
+                act(() =>
+                    tree.root.findByType(ScrollView).props.onLayout({ nativeEvent: { layout: { height: 200 } } }),
+                );
+                expect(rendered).toHaveLength(3);
+                rendered.length = 0;
+                act(() => {
+                    if (collection)
+                        source.batch(() => {
+                            source.move(0, 2);
+                            source.move(0, 1);
+                        });
+                    else tree.update(app([3, 2, 1]));
+                });
+                expect(rendered.sort()).toEqual(readsIndex ? [0, 2] : []);
+                expect([1, 2, 3].map((i) => later.get(i)!())).toEqual([2, 1, 0]);
+            } finally {
+                act(() => tree?.unmount());
+            }
+        });
+    }
+}
+
+test("refreshes rendered data readers, dataVersion and explicit item updates", () => {
+    const data = [{ id: 1, label: "old" }];
+    const seen: string[] = [];
+    const keyExtractor = (row: (typeof data)[number]) => String(row.id);
+    const render = (info: { data: readonly (typeof data)[number][]; item: (typeof data)[number] }) => {
+        if (info.item.id === 1) seen.push(info.item.label + info.data.length);
+        return null;
+    };
+    const app = (items: typeof data, version: number) => (
+        <LegendList
+            data={items}
+            dataVersion={version}
+            estimatedItemSize={50}
+            keyExtractor={keyExtractor}
+            renderItem={render}
+        />
+    );
+    const source = createDataSource(data, { keyExtractor });
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(app(data, 0));
+        });
+        act(() => tree.root.findByType(ScrollView).props.onLayout({ nativeEvent: { layout: { height: 200 } } }));
+        const next = [...data, { id: 2, label: "tail" }];
+        act(() => tree.update(app(next, 0)));
+        data[0].label = "new";
+        act(() => tree.update(app(next, 1)));
+        expect(seen).toEqual(["old1", "old2", "new2"]);
+        act(() =>
+            tree.update(
+                <LegendList
+                    dataSource={source}
+                    renderItem={({ item }) => {
+                        seen.push(item!.label);
+                        return null;
+                    }}
+                />,
+            ),
+        );
+        seen.length = 0;
+        data[0].label = "updated";
+        act(() => source.update(0, data[0]));
+        expect(seen).toEqual(["updated"]);
+        data[0].label = "mixed";
+        act(() =>
+            source.batch(() => {
+                source.update(0, data[0], "preserve");
+                source.append({ id: 3, label: "new row" });
+            }),
+        );
+        expect(seen).toEqual(["updated", "mixed", "new row"]);
+    } finally {
+        act(() => tree?.unmount());
+    }
+});
+
+test("an acknowledgement for the previous native write cannot redirect a pending jump", () => {
+    const list = motionList({}, false);
+    const jump = (index: number) => {
+        void list.ref.current!.scrollToIndex({ animated: false, index });
+    };
+    try {
+        act(() => jump(12));
+        act(() => {
+            jump(2);
+            list.scroll(600);
+        });
+        expect(list.writes).toEqual([600, 100]);
+        expect(list.ref.current!.getState().start).toBe(2);
+        list.scroll(100);
+        list.run("onScrollBeginDrag");
+        list.scroll(600);
+        expect(list.ref.current!.getState().start).toBe(12);
+    } finally {
+        list.unmount();
+    }
+});

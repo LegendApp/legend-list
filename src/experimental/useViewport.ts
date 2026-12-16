@@ -39,13 +39,42 @@ type CellProps<T> = Pick<Row<T>, "item" | "index" | "type"> & {
     last: boolean;
     width: number;
     height: number;
-    generation: number;
+    data?: readonly T[];
+    dataKey?: React.Key;
+    dataVersion?: React.Key;
     version?: number;
-    renderItem: (info: Pick<Row<T>, "item" | "index" | "type">) => React.ReactNode;
+    renderItem: (row: RowRead<T>, item: T | undefined, type?: string) => React.ReactNode;
 };
+type RowRead<T> = { index: number; data?: readonly T[]; indexRead?: boolean; dataRead?: boolean };
+
 export const Cell = React.memo(function RenderItem<T>(props: CellProps<T>) {
-    const { item, index, type, renderItem } = props;
-    return React.createElement(Context.Provider, { value: props }, renderItem({ index, item, type }));
+    const { item, index, type, renderItem, data } = props;
+    const committed = React.useRef<{ props: CellProps<T>; read: RowRead<T>; content: React.ReactNode } | null>(null);
+    let result = committed.current;
+    const prior = result?.props;
+    if (
+        !result ||
+        !prior ||
+        prior.renderItem !== renderItem ||
+        prior.identity !== props.identity ||
+        !Object.is(prior.item, item) ||
+        prior.type !== type ||
+        prior.version !== props.version ||
+        prior.dataKey !== props.dataKey ||
+        prior.dataVersion !== props.dataVersion ||
+        (result.read.indexRead && result.read.index !== index) ||
+        (result.read.dataRead && result.read.data !== data)
+    ) {
+        const read = { data, index };
+        result = { content: renderItem(read, item, type), props, read };
+    }
+    // Event handlers can read a moved row later. Don't expose a speculative render.
+    React.useLayoutEffect(() => {
+        result.read.index = index;
+        result.read.data = data;
+        committed.current = { ...result, props };
+    });
+    return React.createElement(Context.Provider, { value: props }, result.content);
 }) as <T>(props: CellProps<T>) => React.ReactElement;
 
 // Keep collection data, layout policy and integration internals off both host views.
@@ -88,7 +117,7 @@ export function useViewport<T>(
     paddingEnd = 0,
     windowSize?: () => number,
 ) {
-    const { dataSource, extraData, horizontal } = props;
+    const { dataSource, extraData, horizontal, renderItem: render } = props;
     const [height, setHeight] = React.useState(() =>
         props.showImmediately ? (props.estimatedListSize?.[horizontal ? "width" : "height"] ?? windowSize?.() ?? 0) : 0,
     );
@@ -107,17 +136,39 @@ export function useViewport<T>(
         () => props.data ?? (dataSource ? undefined : (React.Children.toArray(props.children) as T[])),
         [props.data, dataSource, props.children],
     );
-    const renderItem = React.useMemo(() => {
-        if (props.dataSource) {
-            const render = props.renderItem;
-            return (row: Pick<Row<T>, "item" | "index" | "type">) =>
-                render({ ...row, dataSource: props.dataSource, extraData, type: row.type });
-        }
-        const render = props.renderItem;
-        if (!render) return ({ item }: Pick<Row<T>, "item">) => item as React.ReactNode;
-        return ({ item, index, type }: Pick<Row<T>, "item" | "index" | "type">) =>
-            render({ data: data!, extraData, index, item: item!, type });
-    }, [props.renderItem, data, dataSource, extraData]);
+    const renderItem = React.useCallback(
+        (read: RowRead<T>, item: T | undefined, type?: string) => {
+            const index = () => {
+                read.indexRead = true;
+                return read.index;
+            };
+            if (dataSource) {
+                return render({
+                    dataSource,
+                    extraData,
+                    get index() {
+                        return index();
+                    },
+                    item,
+                    type,
+                });
+            }
+            if (!render) return item as React.ReactNode;
+            return render({
+                get data() {
+                    read.dataRead = true;
+                    return read.data!;
+                },
+                extraData,
+                get index() {
+                    return index();
+                },
+                item: item!,
+                type,
+            });
+        },
+        [render, dataSource, extraData],
+    );
     const headerSize = props.ListHeaderComponent ? (header ?? props.estimatedHeaderSize ?? 0) : 0;
     const footerSize = props.ListFooterComponent ? footer : 0;
     const estimate = (props.estimatedItemSize ?? 100) + (props.ItemSeparatorComponent ? separator : 0);
@@ -264,7 +315,9 @@ export function useViewport<T>(
     function cell(row: Row<T>) {
         return React.createElement(Cell<T>, {
             controls,
-            generation: frame.generation,
+            data: viewport.inputs.data,
+            dataKey: viewport.inputs.dataKey,
+            dataVersion: viewport.inputs.dataVersion,
             height: horizontal ? cross : height,
             identity: row.key,
             index: row.index,

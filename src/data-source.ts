@@ -75,9 +75,16 @@ class Collection<T> implements LegendListDataSource<T> {
             revision: this.revision,
         };
         if (!batch.content && operations[0].type !== "reset") {
-            batch.relocate = (index, measurement) => {
+            batch.relocate = (index, purpose) => {
                 for (const op of operations) {
-                    index = transformIndex(index, op, measurement);
+                    if (
+                        purpose === "render" &&
+                        op.type === "update" &&
+                        index >= op.index &&
+                        index < op.index + op.count
+                    )
+                        return -1;
+                    index = transformIndex(index, op, purpose !== "anchor");
                     if (index < 0) break;
                 }
                 return index;

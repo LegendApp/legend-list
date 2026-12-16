@@ -264,3 +264,65 @@ test("mutations relocate source measurements and the anchor without loading a di
     expect(reads).toBeLessThan(60);
     detach();
 });
+
+test("checks the old and shifted indices before searching for relocated measurements and anchors", () => {
+    const viewport = new Viewport<number>();
+    let calls = 0;
+    const data = Array.from({ length: 100_000 }, (_, i) => i);
+    const update = (next: number[]) =>
+        viewport.update({
+            height: 200,
+            inputs: {
+                ...inputs,
+                data: next,
+                keyExtractor: (value) => {
+                    calls++;
+                    return String(value);
+                },
+            },
+        });
+    update(data);
+    const frame = viewport.update({ target: { index: 40_000 } });
+    viewport.update({ frame, measurements: frame.rows.map((row) => [row, row.index === 40000 ? 70 : 50]) });
+    calls = 0;
+    update([-2, -1, ...data]);
+    expect(viewport.start).toBe(40002);
+    expect(viewport.geometry.known(40002)).toBe(70);
+    expect(calls).toBeLessThan(35);
+    calls = 0;
+    update(data);
+    expect(viewport.start).toBe(40000);
+    expect(viewport.geometry.known(40000)).toBe(70);
+    expect(calls).toBeLessThan(35);
+    const reordered = data.slice();
+    [reordered[123], reordered[40000]] = [40000, 123];
+    update(reordered);
+    expect(viewport.start).toBe(123);
+    expect(viewport.geometry.known(123)).toBe(70);
+});
+
+test("preserves a distant fixed anchor without remeasuring the prefix after edits", () => {
+    const viewport = new Viewport<number>();
+    const data = Array.from({ length: 100000 }, (_, i) => i);
+    let calls = 0;
+    const opts = {
+        ...inputs,
+        data,
+        drawDistance: 250,
+        getFixedItemSize: (id: number) => {
+            calls++;
+            return id % 2 ? 55 : 40;
+        },
+    };
+    viewport.update({ height: 300, inputs: opts });
+    viewport.update({ observed: 3000013 });
+    const index = viewport.start;
+    const top = viewport.positionAtIndex(index) - viewport.scroll;
+    calls = 0;
+    viewport.update({ height: 300, inputs: { ...opts, data: [-1, ...data] } });
+    expect(viewport.start).toBe(index + 1);
+    expect(viewport.positionAtIndex(index + 1) - viewport.scroll).toBe(top);
+    expect(calls).toBeLessThan(35);
+    viewport.update({ target: { index: 65000, viewPosition: 0 } });
+    expect(viewport.scroll).toBe(32500 * 95);
+});

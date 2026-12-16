@@ -252,6 +252,7 @@ export class Viewport<T> {
         }
         const priorLeading = this.leading;
         let offset = this.scroll;
+        let restored: number | undefined;
         let target = this.initialTarget;
         this.initialTarget = undefined;
 
@@ -343,36 +344,59 @@ export class Viewport<T> {
                     const relocate = change.edit?.relocate;
                     if (!reset && !repacked) {
                         for (const [key, prior] of this.measured) {
-                            const index = relocate ? relocate(prior, true) : prior;
+                            const index = relocate ? relocate(prior, "size") : prior;
                             if (index >= 0) retain(key, prior, index);
                         }
                     }
                     for (const row of candidates) {
-                        const index = reset ? source.getIndex(row.key) : (relocate?.(row.index, false) ?? row.index);
+                        const index = reset ? source.getIndex(row.key) : (relocate?.(row.index, "anchor") ?? row.index);
                         if (
                             index !== undefined &&
                             index >= 0 &&
                             index < store.length &&
-                            source.getKey(index) === row.key
+                            store.key(index, undefined, true) === row.key
                         ) {
                             positions.set(row.key, index);
                             break;
                         }
                     }
                 } else if ((!repacked && this.measured.size) || candidates.length) {
-                    const wanted = new Set(candidates.map((row) => row.key));
-                    for (let i = 0; i < store.length; i++) {
+                    // Verify the two common positions first. A mixed edit or deletion may still need a scan.
+                    const shift = store.length - previous.length;
+                    const missing = new Set<string>();
+                    const locate = (key: string, prior: number) => {
+                        const matches = (i: number) =>
+                            i >= 0 && i < store.length && store.key(i, store.item(i), true) === key;
+                        if (matches(prior)) return prior;
+                        if (shift && matches(prior + shift)) return prior + shift;
+                        missing.add(key);
+                    };
+                    if (!repacked) {
+                        for (const [key, prior] of this.measured) {
+                            const index = locate(key, prior);
+                            if (index !== undefined) retain(key, prior, index);
+                        }
+                    }
+                    for (const row of candidates) {
+                        const index = locate(row.key, row.index);
+                        if (index !== undefined) {
+                            positions.set(row.key, index);
+                            break;
+                        }
+                    }
+                    for (let i = 0; missing.size && i < store.length; i++) {
                         const key = store.key(i, store.item(i));
+                        if (!missing.delete(key)) continue;
                         const prior = this.measured.get(key);
                         if (prior !== undefined) retain(key, prior, i);
-                        if (wanted.has(key)) positions.set(key, i);
+                        positions.set(key, i);
                     }
                 }
                 store.learn();
                 const anchor = candidates.find((row) => positions.has(row.key));
                 if (anchor) {
                     const index = positions.get(anchor.key)!;
-                    store.resolveThrough(index);
+                    restored = index;
                     offset += store.offset(index) - previous.offset(anchor.index);
                 } else if (this.held) {
                     const index = store.index(this.held.key);
@@ -510,6 +534,7 @@ export class Viewport<T> {
             this.animate = { end: true };
             follow = false;
         }
+        let edit = "inputs" in change ? change.edit : undefined;
         // A fixed-size callback can move the end while discovering rows in this window.
         for (;;) {
             const extent = store.revision ? this.extent : total;
@@ -518,11 +543,15 @@ export class Viewport<T> {
             else if (follow) offset = end;
             this.scroll = Math.max(0, Math.min(offset, end));
             const revision = store.revision;
-            const frame = this.publish(extent, end);
+            const anchor = restored !== undefined && !target && !follow ? store.offset(restored) : undefined;
+            const frame = this.publish(extent, end, edit);
+            edit = undefined;
             if (revision === store.revision) {
                 if (target || follow) this.intent = mode && end - this.scroll <= 1 ? true : undefined;
                 return frame;
             }
+            // Fixed rows discovered above the anchor change its new position during this pass.
+            if (anchor !== undefined) offset += store.offset(restored!) - anchor;
         }
     }
 
@@ -568,7 +597,7 @@ export class Viewport<T> {
         return { bottom, top };
     }
 
-    private publish(total: number, end: number) {
+    private publish(total: number, end: number, edit?: CollectionChange) {
         const { numColumns = 1, alwaysRender: pin, stickyHeaderIndices: sticky = [], stickyHeaderConfig } = this.inputs;
         const store = this.geometry;
         const rows: Row<T>[] = [];
@@ -598,6 +627,10 @@ export class Viewport<T> {
                 slot,
                 top: y,
                 type,
+                version:
+                    edit && prior && (!edit.relocate || edit.relocate(prior.index, "render") === -1)
+                        ? edit.revision
+                        : prior?.version,
                 width: `${(span * 100) / numColumns}%`,
             });
         };

@@ -55,11 +55,10 @@ export class Geometry<T> {
     private readonly keys = new Map<number, string>();
     key(index: number, item?: T, remember = false) {
         const inputs = this.inputs!;
-        if (inputs.dataSource) return inputs.dataSource.getKey(index);
-        if (!inputs.keyExtractor) return String(index);
+        if (!inputs.dataSource && !inputs.keyExtractor) return String(index);
         const known = this.keys.get(index);
         if (known !== undefined) return known;
-        const key = inputs.keyExtractor(item!, index);
+        const key = inputs.dataSource ? inputs.dataSource.getKey(index) : inputs.keyExtractor!(item!, index);
         // Keep mounted keys through measurement without caching an entire lookup scan.
         if (remember) this.keys.set(index, key);
         return key;
