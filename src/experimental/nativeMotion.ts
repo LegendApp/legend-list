@@ -129,7 +129,8 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             controls.animation = requestAnimationFrame(resume);
             return true;
         }
-        if (!animated || !controls.host?.current?.scrollTo) return false;
+        if (!animated) return "offset" in target && !!controls.scrollWithin?.(target.offset);
+        if (!controls.host?.current?.scrollTo) return false;
         clearWrite();
         if (android && "end" in target && extent < v.frame.total - 1) {
             const start = Date.now();

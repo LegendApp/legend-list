@@ -1,4 +1,4 @@
-import type { DataSource } from "@/data-source";
+import type { DataSource } from "@legendapp/list/data-source";
 import type {
     AlwaysRenderConfig,
     AnchoredEndSpaceConfig,
@@ -363,7 +363,7 @@ export class Viewport<T> {
                           this.held
                               ? row.key === this.held.key
                               : row.index >= anchorIndex &&
-                                previous.offset(row.index) + priorLeading < offset + this.height &&
+                                previous.offset(row.index) + priorLeading <= offset + this.height &&
                                 (typeof keep !== "object" ||
                                     keep.shouldRestorePosition?.(row.item!, row.index, before.data ?? []) !== false),
                       )
@@ -377,6 +377,13 @@ export class Viewport<T> {
                         change.edit?.operations.every((op) => op.type === "splice" && op.index <= anchorIndex)
                     );
                 if (pinBottom) candidates.reverse();
+                else if (!next.anchorOffset && candidates.length > 1) {
+                    // Allow a leading edge up to ten pixels above the viewport.
+                    const first = candidates.findIndex(
+                        (row) => previous.offset(row.index) + priorLeading >= offset - 10,
+                    );
+                    if (first > 0) candidates.splice(0, first);
+                }
                 const positions = new Map<string, number>();
                 const retained = reused ? this.measured : new Map<string, number>();
                 const paused = this.paused;
@@ -450,7 +457,8 @@ export class Viewport<T> {
                 if (anchor) {
                     const index = positions.get(anchor.key)!;
                     restored = index;
-                    if (source && pinBottom) this.overlap = index;
+                    if ((source && pinBottom) || (!this.held && !next.anchorOffset && anchor.index > anchorIndex))
+                        this.overlap = index;
                     if (source && index > anchor.index && this.measured.size) store.fill(index - 1);
                     offset += store.offset(index) - previous.offset(anchor.index);
                 } else if (this.held) {
@@ -534,6 +542,8 @@ export class Viewport<T> {
             this.pending = undefined;
             if (this.landing?.initial) this.landing = undefined;
             target = change.target;
+            if ("offset" in target && this.inputs.native && target.offset !== offset)
+                this.forward = target.offset > offset;
         } else if ("observed" in change) {
             if (this.landing?.initial && Math.abs(change.observed - offset) > 1) this.landing = undefined;
             offset = change.observed;
@@ -543,6 +553,7 @@ export class Viewport<T> {
                 else if (offset < this.scroll && this.intent) this.intent = undefined;
             }
             const pin = this.pending;
+            if (this.scrollWithin(offset, true)) return this.frame;
             if (!pin && !this.inputs.stickyHeaderIndices?.length && !this.inputs.alwaysRender) {
                 const rows = this.frame.rows;
                 const last = rows[rows.length - 1];
@@ -562,15 +573,15 @@ export class Viewport<T> {
             // Resolving new fixed sizes above an overlapping window moves every surviving row.
             if (
                 !pin &&
-                offset < this.scroll &&
+                offset < this.scroll + this.height &&
                 this.inputs.getFixedItemSize &&
                 this.startBuffered >= 0 &&
                 previous.offset(this.startBuffered) + this.leading < offset + this.height
             ) {
-                restored = this.overlap = Math.min(
-                    this.start,
-                    previous.at(offset + this.height - this.leading - 0.001),
-                );
+                restored = this.overlap =
+                    offset >= this.scroll
+                        ? previous.at(offset - this.leading)
+                        : Math.min(this.start, previous.at(offset + this.height - this.leading - 0.001));
             }
             if (pin?.landing !== undefined && reached(offset, pin.source, pin.landing)) this.pending = undefined;
         } else if ("dragging" in change) {
@@ -682,6 +693,45 @@ export class Viewport<T> {
     refresh() {
         this.frame = { ...this.frame };
         return this.frame;
+    }
+
+    // Keep at least half a draw distance ahead before moving the native window.
+    scrollWithin(offset: number, observed = false) {
+        const { rows, total } = this.frame;
+        const distance = this.inputs.drawDistance ?? 250;
+        if (
+            !this.inputs.native ||
+            !rows.length ||
+            Math.abs(offset - this.scroll) >= distance ||
+            this.drawLimit !== Infinity ||
+            this.inputs.stickyHeaderIndices?.length ||
+            this.inputs.alwaysRender ||
+            (this.inputs.numColumns ?? 1) > 1 ||
+            this.pending ||
+            this.landing ||
+            this.motionOffset !== undefined ||
+            this.fling ||
+            this.initialOffset !== undefined ||
+            offset < 0 ||
+            offset + this.height > total ||
+            offset === this.scroll
+        )
+            return false;
+        const first = rows[0],
+            last = rows[rows.length - 1];
+        const top = offset - this.leading;
+        if (
+            top < first.top + (offset < this.scroll ? distance / 2 : 0) ||
+            top + this.height + (offset > this.scroll ? distance / 2 : 0) > last.top + this.geometry.size(last.index)
+        )
+            return false;
+        // A delayed measurement above the reused window still needs native compensation.
+        this.overlap = this.geometry.at(top + (this.inputs.anchorOffset ?? 0));
+        this.forward = offset > this.scroll;
+        this.scroll = offset;
+        if (!observed)
+            this.intent = this.inputs.maintainScrollAtEnd && total - offset - this.height <= 1 ? true : undefined;
+        return true;
     }
 
     private bounds(offset: number) {

@@ -80,6 +80,7 @@ export class Controls<T> {
     lastOffset = 0;
     afterCommit?: () => void;
     cancelWrite?: () => void;
+    scrollWithin?: (offset: number) => boolean;
     nativeWrite?: (offset: number) => void;
     events = new Events(this);
     constructor(

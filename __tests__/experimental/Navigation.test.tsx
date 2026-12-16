@@ -439,3 +439,75 @@ test.each([true, false])("keeps adaptive rows light until initial layout is read
         clock.restore();
     }
 });
+
+test("uses mounted native rows for small steps and refills ahead without losing callbacks or landing events", async () => {
+    const clock = installFakeClock();
+    const ref = React.createRef<LegendListRef>();
+    const first: number[] = [];
+    const writes: number[] = [];
+    const rendered: number[] = [];
+    const visible: number[][] = [];
+    let host!: ScrollViewProps;
+    let tree!: ReactTestRenderer;
+    const Host = React.forwardRef((props: ScrollViewProps, forwarded) => {
+        host = props;
+        React.useImperativeHandle(forwarded, () => ({ scrollTo: ({ y }: { y: number }) => writes.push(y) }));
+        return <>{props.children}</>;
+    });
+    const scroll = (y: number) => act(() => host.onScroll!({ nativeEvent: { contentOffset: { x: 0, y } } } as never));
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    data={Array.from({ length: 200 }, (_, i) => i)}
+                    drawDistance={250}
+                    estimatedItemSize={50}
+                    getFixedItemSize={() => 50}
+                    keyExtractor={String}
+                    onFirstVisibleItemChanged={({ index }) => first.push(index)}
+                    onViewableItemsChanged={({ viewableItems }) =>
+                        visible.push(viewableItems.map((item) => item.index!))
+                    }
+                    ref={ref}
+                    renderItem={({ index }) => {
+                        rendered.push(index);
+                        return null;
+                    }}
+                    renderScrollComponent={(props) => <Host {...props} />}
+                />,
+            );
+        });
+        act(() => host.onLayout!({ nativeEvent: { layout: { height: 400, width: 250 } } } as never));
+        act(() => clock.advance(250));
+        const handle = ref.current!;
+        const before = rendered.length;
+        let landed = false;
+        act(() => {
+            void handle.scrollToOffset({ animated: false, offset: 100 }).then(() => {
+                landed = true;
+            });
+        });
+        expect(writes).toEqual([100]);
+        expect(handle.getState().scroll).toBe(100);
+        expect(rendered).toHaveLength(before);
+        expect(first.at(-1)).toBe(2);
+        expect(visible.at(-1)?.[0]).toBe(2);
+        await Promise.resolve();
+        expect(landed).toBe(false);
+        scroll(100);
+        act(() => clock.advance(32));
+        await Promise.resolve();
+        expect(landed).toBe(true);
+        for (let offset = 200; offset <= 1200; offset += 100) {
+            scroll(offset);
+            expect(handle.getState().scroll).toBe(offset);
+            expect(first.at(-1)).toBe(offset / 50);
+            expect(handle.getState().endBuffered).toBeGreaterThanOrEqual((offset + 400 + 125) / 50 - 1);
+        }
+        expect(rendered.length).toBeGreaterThan(before);
+        expect(writes).toEqual([100]);
+    } finally {
+        act(() => tree?.unmount());
+        clock.restore();
+    }
+});

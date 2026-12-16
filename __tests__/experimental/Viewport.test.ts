@@ -646,3 +646,51 @@ test("a collection prepend preserves fixed deviations without rereading the unif
     expect(reads).toBeLessThan(15);
     detach();
 });
+
+test("preserves the last surviving row as forward scrolling and prewarm discover a larger predecessor", () => {
+    const v = new Viewport<number>();
+    v.drawLimit = 0;
+    v.update({
+        height: 400,
+        inputs: {
+            ...inputs,
+            data: Array.from({ length: 200 }, (_, i) => i),
+            drawDistance: 1200,
+            estimatedItemSize: 100,
+            getFixedItemSize: (item) => (item === 49 ? 200 : 100),
+            native: true,
+            nativeAnchor: true,
+        },
+    });
+    v.update({ observed: 5000 });
+    expect(v.geometry.known(49)).toBeUndefined();
+    expect(v.positionAtIndex(53)).toBe(5300);
+    v.drawLimit = Infinity;
+    v.update({ observed: 5350 });
+    expect(v.geometry.known(49)).toBe(200);
+    expect(v.positionAtIndex(53) - v.scroll).toBe(-50);
+    expect(v.shift).toBe(100);
+});
+
+test.each(["observed", "imperative"])(
+    "keeps the screen anchor when an overscan row measures after a buffered %s scroll",
+    (kind) => {
+        const v = new Viewport<number>();
+        v.drawLimit = Infinity;
+        v.update({
+            height: 250,
+            inputs: { ...inputs, drawDistance: 300, native: true, nativeAnchor: true },
+        });
+        v.update({ observed: 1500 });
+        const { frame } = v;
+        const prior = frame.rows.find((row) => row.index === 29)!;
+        const visible = frame.rows.find((row) => row.index === 31)!;
+        if (kind === "observed") expect(v.update({ observed: 1550 })).toBe(frame);
+        else expect(v.scrollWithin(1550)).toBe(true);
+        expect(visible.top - v.scroll).toBe(0);
+        const next = v.update({ frame, measurements: [[prior, 80]] });
+        const after = next.rows.find((row) => row.key === visible.key)!;
+        expect(after.top - v.scroll).toBe(0);
+        expect(v.shift).toBe(30);
+    },
+);

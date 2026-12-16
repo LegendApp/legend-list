@@ -1,6 +1,6 @@
 import * as React from "react";
 
-import type { DataSource } from "@/data-source";
+import type { DataSource } from "@legendapp/list/data-source";
 import type { LegendListPropsBase, LegendListRef } from "@/types.base";
 import { Controls } from "./Controls";
 import { Context } from "./hooks";
@@ -372,6 +372,14 @@ export function useViewport<T>(
             write(request, controls);
             hostOffset.current = viewport.scroll;
         }
+        if (viewport.inputs.native)
+            controls.scrollWithin = (offset) => {
+                if (viewport.frame !== frame || !viewport.scrollWithin(offset)) return false;
+                write(offset, controls);
+                hostOffset.current = offset;
+                controls.commit();
+                return true;
+            };
         previousWidth.current = frame.total - height;
         controls.commit();
     }, [frame, viewport, write, controls, height]);
