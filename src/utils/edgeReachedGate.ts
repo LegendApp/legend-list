@@ -2,7 +2,7 @@ import { EDGE_POSITION_EPSILON } from "@/constants";
 import { getContentInsetTop } from "@/core/clampScrollOffset";
 import { getContentSize } from "@/state/getContentSize";
 import type { StateContext } from "@/state/state";
-import { isOutsideThresholdHysteresis } from "@/utils/checkThreshold";
+import { isOutsideThresholdHysteresis, thresholdSnapshotKey } from "@/utils/checkThreshold";
 
 export type ReachedEdge = "end" | "start";
 
@@ -60,7 +60,7 @@ export function beginReachedEdgeUserScroll(ctx: StateContext, scrollDelta: numbe
         return undefined;
     }
 
-    const snapshotKey = allowedEdge === "start" ? "startReachedSnapshot" : "endReachedSnapshot";
+    const snapshotKey = thresholdSnapshotKey(allowedEdge);
     const snapshot = state[snapshotKey];
     if (
         snapshot?.didRearmForData &&

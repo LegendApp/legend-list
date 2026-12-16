@@ -53,7 +53,7 @@ function createPrecomputeContext(options?: {
     );
 
     if (options?.viewabilityCalls) {
-        ctx.state.viewabilityConfigCallbackPairs = [
+        ctx.state.viewabilityPairs = [
             {
                 onViewableItemsChanged: (info: { viewableItems: ViewToken<TestItem>[] }) => {
                     options.viewabilityCalls!.push(info);

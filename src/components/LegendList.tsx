@@ -474,7 +474,7 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
             startReachedSnapshot: undefined,
             stickyContainerPool: new Set(),
             totalSize: 0,
-            viewabilityConfigCallbackPairs: undefined,
+            viewabilityPairs: undefined,
         };
 
         const internalState = ctx.state;
@@ -901,13 +901,13 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
     }, [ctx, !!onMetricsChange]);
 
     useEffect(() => {
-        const previous = state.viewabilityConfigCallbackPairs;
+        const previous = state.viewabilityPairs;
         const wasActive = hasViewabilityConsumers(ctx);
         const pairs = setupViewability(
             { onViewableItemsChanged, viewabilityConfig, viewabilityConfigCallbackPairs },
             ctx,
         );
-        state.viewabilityConfigCallbackPairs = pairs;
+        state.viewabilityPairs = pairs;
         const active = hasViewabilityConsumers(ctx);
         if (wasActive && !active) clearViewability(ctx);
         const changed =
@@ -933,7 +933,7 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
     useEffect(() => {
         return () => {
             // Reconnect idle subscriptions after Strict Mode tears down pending timers.
-            state.viewabilityConfigCallbackPairs = undefined;
+            state.viewabilityPairs = undefined;
         };
     }, [state]);
 

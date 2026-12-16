@@ -1,6 +1,7 @@
 {
     "extends": "./tsconfig.json",
     "include": [
+        "scripts/privateProperties.ts",
         "src/**/*.ts",
         "src/**/*.tsx"
     ],

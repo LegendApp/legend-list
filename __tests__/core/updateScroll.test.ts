@@ -1049,7 +1049,7 @@ it("publishes one-pixel row and viewability crossings without a draw buffer", ()
             scroll: 39,
             scrollLastCalculate: 39,
             scrollLength: 80,
-            viewabilityConfigCallbackPairs: [
+            viewabilityPairs: [
                 { onViewableItemsChanged: changed, viewabilityConfig: { id: "", itemVisiblePercentThreshold: 100 } },
             ],
         },

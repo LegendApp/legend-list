@@ -372,7 +372,7 @@ export interface InternalState {
     userScrollAnchorReset?: {
         keys: Set<string>;
     };
-    viewabilityConfigCallbackPairs: ViewabilityConfigCallbackPairs<any> | undefined;
+    viewabilityPairs: ViewabilityConfigCallbackPairs<any> | undefined;
     props: {
         alignItemsAtEnd: boolean;
         alignItemsAtEndPaddingEnabled: boolean;

@@ -31,7 +31,7 @@ function probe(configs: ViewabilityConfig[] = [{ id: "dwell", minimumViewTime: 2
     };
     const refresh = (offset = 0, start = 0, end = ctx.state.props.data.length - 1) => {
         Object.assign(ctx.state, { endNoBuffer: end, scroll: offset, scrollLength: 200, startNoBuffer: start });
-        ctx.state.viewabilityConfigCallbackPairs = pairs;
+        ctx.state.viewabilityPairs = pairs;
         updateViewableItems(ctx, pairs, 200, start, end);
     };
     data(["a", "b", "c", "d", "e", "f"]);
@@ -217,10 +217,7 @@ describe("minimumViewTime lifecycle boundaries", () => {
             ...list.pairs[0],
             viewabilityConfig: { ...list.pairs[0].viewabilityConfig, itemVisiblePercentThreshold: 50 },
         };
-        list.ctx.state.viewabilityConfigCallbackPairs = setupViewability(
-            { viewabilityConfigCallbackPairs: list.pairs },
-            list.ctx,
-        );
+        list.ctx.state.viewabilityPairs = setupViewability({ viewabilityConfigCallbackPairs: list.pairs }, list.ctx);
         list.refresh(60);
         jest.advanceTimersByTime(50);
         expect(entered(list.calls[0])).toEqual(["b", "c"]);
@@ -228,10 +225,7 @@ describe("minimumViewTime lifecycle boundaries", () => {
             ...list.pairs[0],
             viewabilityConfig: { ...list.pairs[0].viewabilityConfig, itemVisiblePercentThreshold: 25 },
         };
-        list.ctx.state.viewabilityConfigCallbackPairs = setupViewability(
-            { viewabilityConfigCallbackPairs: list.pairs },
-            list.ctx,
-        );
+        list.ctx.state.viewabilityPairs = setupViewability({ viewabilityConfigCallbackPairs: list.pairs }, list.ctx);
         list.refresh(60);
         jest.advanceTimersByTime(249);
         expect(entered(list.calls[0])).toEqual(["b", "c"]);

@@ -87,7 +87,7 @@ export function createMockState({
         stickyContainerPool: new Set(),
         totalSize: 1000,
         triggerCalculateItemsInView: () => {},
-        viewabilityConfigCallbackPairs: undefined,
+        viewabilityPairs: undefined,
         ...overrides,
         props: {
             adaptiveRender: undefined,

@@ -15,6 +15,11 @@ export function isOutsideThresholdHysteresis(distance: number, atThreshold: bool
     );
 }
 
+// Mark string keys so esbuild renames dynamic and direct snapshot accesses together.
+export function thresholdSnapshotKey(edge: ReachedEdge) {
+    return edge === "start" ? /* @__KEY__ */ "startReachedSnapshot" : /* @__KEY__ */ "endReachedSnapshot";
+}
+
 export function checkThreshold(
     ctx: StateContext,
     edge: ReachedEdge,
@@ -27,7 +32,7 @@ export function checkThreshold(
     const { state } = ctx;
     const { props, scroll } = state;
     const start = edge === "start";
-    const snapshotKey = start ? "startReachedSnapshot" : "endReachedSnapshot";
+    const snapshotKey = thresholdSnapshotKey(edge);
     const reachedKey = start ? "isStartReached" : "isEndReached";
     const snapshot = state[snapshotKey];
     const short = endContentSize !== undefined && endContentSize < state.scrollLength;

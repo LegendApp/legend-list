@@ -69,7 +69,7 @@ export function getViewabilityStartOffset(config: ViewabilityConfig | undefined)
     return Number.isFinite(startOffset) && startOffset > 0 ? startOffset : 0;
 }
 
-export function hasViewabilityConsumers(ctx: StateContext, pairs = ctx.state?.viewabilityConfigCallbackPairs): boolean {
+export function hasViewabilityConsumers(ctx: StateContext, pairs = ctx.state?.viewabilityPairs): boolean {
     return (
         !!ctx.mapViewabilityCallbacks?.size ||
         !!ctx.mapViewabilityAmountCallbacks?.size ||
@@ -294,7 +294,7 @@ function publishViewability(
                     () => {
                         if (current.minimumViewTime !== timing) return;
                         timing.deadline = undefined;
-                        const pairs = state.viewabilityConfigCallbackPairs;
+                        const pairs = state.viewabilityPairs;
                         const latest = pairs ? pairs.find((p) => p.viewabilityConfig.id === configId) : pair;
                         if (latest && hasViewabilityConsumers(ctx, pairs ?? [latest])) {
                             publishViewability(
@@ -390,7 +390,7 @@ export function updateViewabilityAfterMutation(
             }
         }
         if (removed.length) {
-            const pair = state.viewabilityConfigCallbackPairs?.find((p) => p.viewabilityConfig.id === configId);
+            const pair = state.viewabilityPairs?.find((p) => p.viewabilityConfig.id === configId);
             reportViewabilityChanges(current, removed, pair?.onViewableItemsChanged);
         }
         if (contentUpdates) continue;

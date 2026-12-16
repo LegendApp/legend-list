@@ -1,5 +1,6 @@
-// Focused release regressions also run through the default suite and public type checks.
+// Run after building the package.
 const checks = [
+    ["bun", "test", "./__tests__/components/LegendList.package.cases.tsx"],
     ["bun", "test", "./__tests__/components/LegendList.viewabilityInteraction.cases.tsx"],
     ["bun", "test", "./__tests__/components/LegendList.measurementOwnership.cases.tsx"],
     ["bun", "test", "./__tests__/components/LegendList.scrollbarMeasurements.cases.tsx"],

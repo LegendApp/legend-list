@@ -450,7 +450,7 @@ describe("initialScrollLifecycle", () => {
 
         expect(retargetActiveInitialScrollAtEnd(ctx)).toBe(true);
         rafCallbacks.shift()?.(0);
-        ctx.state.scheduledWork.cancel(WorkKey.ignoreScrollFromMVCP);
+        ctx.state.scheduledWork.cancel(WorkKey.clearMVCPScrollIgnore);
         expect(advanceCurrentInitialScrollSessionSpy).not.toHaveBeenCalledWith(
             ctx,
             expect.objectContaining({ forceScroll: true }),

@@ -42,7 +42,7 @@ function createList(keys: string[], configs: ViewabilityConfig[], viewport = 300
             viewabilityConfig,
         };
     });
-    ctx.state.viewabilityConfigCallbackPairs = pairs;
+    ctx.state.viewabilityPairs = pairs;
     const scrollTo = (scroll: number) => {
         ctx.state.scroll = scroll;
         const last = ctx.state.props.data.length - 1;
@@ -427,7 +427,7 @@ describe("viewability minimumViewTime", () => {
         scrollTo(0);
         jest.advanceTimersByTime(200);
         const latest: OnViewableItemsChangedInfo[] = [];
-        ctx.state.viewabilityConfigCallbackPairs = setupViewability(
+        ctx.state.viewabilityPairs = setupViewability(
             { onViewableItemsChanged: (info) => latest.push(info), viewabilityConfig },
             ctx,
         );
@@ -446,7 +446,7 @@ describe("viewability minimumViewTime", () => {
             { onViewableItemsChanged: (info) => latest.push(info), viewabilityConfig: config("new") },
             ctx,
         );
-        ctx.state.viewabilityConfigCallbackPairs = replacement;
+        ctx.state.viewabilityPairs = replacement;
         updateViewableItems(ctx, replacement, ctx.state.scrollLength, ctx.state.startNoBuffer, ctx.state.endNoBuffer);
         jest.advanceTimersByTime(249);
         expect(calls.old).toEqual([]);

@@ -88,7 +88,7 @@ function scheduleViewabilityConfigWarning(ctx: StateContext, configId?: string) 
     let cancelled = false;
     Promise.resolve().then(() => {
         if (cancelled || !ctx.state) return;
-        const pairs = ctx.state.viewabilityConfigCallbackPairs;
+        const pairs = ctx.state.viewabilityPairs;
         const name = configId === undefined ? "useViewabilityAmount" : "useViewability";
         if (!pairs?.length) {
             warnDevOnce(

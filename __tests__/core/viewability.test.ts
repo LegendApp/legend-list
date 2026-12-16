@@ -1079,7 +1079,7 @@ for (const useDataSource of [false, true]) {
             onViewableItemsChanged: (info) => calls.push(info),
             viewabilityConfig: { minimumViewTime: 100 },
         });
-        ctx.state.viewabilityConfigCallbackPairs = pairs;
+        ctx.state.viewabilityPairs = pairs;
         let now = 0;
         const clock = spyOn(performance, "now").mockImplementation(() => now);
         const callbacks: Array<() => void> = [];

@@ -88,9 +88,9 @@ function ViewabilityStateProvider({
     pairs: ViewabilityConfigCallbackPairs<any> | undefined;
 }) {
     const ctx = useStateContext();
-    ctx.state ??= { viewabilityConfigCallbackPairs: undefined } as any;
+    ctx.state ??= { viewabilityPairs: undefined } as any;
     useEffect(() => {
-        ctx.state.viewabilityConfigCallbackPairs = pairs;
+        ctx.state.viewabilityPairs = pairs;
     }, [ctx, pairs]);
     return children;
 }
@@ -503,7 +503,7 @@ describe("ContextContainer hooks", () => {
                 ctx.state = {
                     scrollForNextCalculateItemsInView: { bottom: 100, top: 0 },
                     triggerCalculateItemsInView: () => calculations++,
-                    viewabilityConfigCallbackPairs: [],
+                    viewabilityPairs: [],
                 } as any;
                 useViewability(() => {});
                 return <Text>Test</Text>;

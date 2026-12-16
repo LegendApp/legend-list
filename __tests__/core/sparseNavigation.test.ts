@@ -1481,7 +1481,7 @@ it("reports the same visible identities and events across cached and full passes
             stickyHeaderIndicesSet: new Set([0, 4, 15]),
             viewabilityConfig: { startOffset: 30 },
         });
-        ctx.state.viewabilityConfigCallbackPairs = [
+        ctx.state.viewabilityPairs = [
             {
                 onViewableItemsChanged: ({ viewableItems }) =>
                     events.push(`visible ${viewableItems.map((item) => item.key).join()}`),

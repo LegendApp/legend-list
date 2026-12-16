@@ -1399,7 +1399,7 @@ describe("bootstrapInitialScroll", () => {
         expect(rafCallbacks.length).toBe(1);
 
         rafCallbacks.shift()?.(0);
-        ctx.state.scheduledWork.cancel(WorkKey.ignoreScrollFromMVCP);
+        ctx.state.scheduledWork.cancel(WorkKey.clearMVCPScrollIgnore);
 
         expect(ctx.state.scroll).toBe(450);
         expect(ctx.state.initialScroll ?? ctx.state.initialScrollAnchor).toMatchObject({

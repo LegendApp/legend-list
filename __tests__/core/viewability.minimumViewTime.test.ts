@@ -53,7 +53,7 @@ function createScenario() {
         config: ViewabilityConfig = {},
         callback = (info: OnViewableItemsChangedInfo) => calls.push(info),
     ) => {
-        ctx.state.viewabilityConfigCallbackPairs = setupViewability({
+        ctx.state.viewabilityPairs = setupViewability({
             onViewableItemsChanged: callback,
             viewabilityConfig: { id: "", itemVisiblePercentThreshold: 50, minimumViewTime: 100, ...config },
         });
@@ -61,7 +61,7 @@ function createScenario() {
     configure();
     const update = (scroll = ctx.state.scroll) => {
         ctx.state.scroll = scroll;
-        updateViewableItems(ctx, ctx.state.viewabilityConfigCallbackPairs!, 100, 0, 2);
+        updateViewableItems(ctx, ctx.state.viewabilityPairs!, 100, 0, 2);
     };
     const advance = (target: number) => {
         while (true) {
@@ -102,7 +102,7 @@ it("reports the source item that exited until a new data generation replaces it"
         configure({ minimumViewTime: 0 });
         const show = (i: number) => {
             ctx.state.scroll = i * 100;
-            updateViewableItems(ctx, ctx.state.viewabilityConfigCallbackPairs!, 100, i, i);
+            updateViewableItems(ctx, ctx.state.viewabilityPairs!, 100, i, i);
         };
         show(0);
         const first = calls[0].viewableItems[0].item;
@@ -229,10 +229,10 @@ it("cancels pending visibility when interaction gating is enabled", () =>
 it("drops removed callbacks and cancels timers on disposal", () =>
     scenario(({ advance, calls, ctx, update, pending }) => {
         update(0);
-        ctx.state.viewabilityConfigCallbackPairs = setupViewability({});
+        ctx.state.viewabilityPairs = setupViewability({});
         advance(100);
         expect(calls).toEqual([]);
-        ctx.state.viewabilityConfigCallbackPairs = setupViewability({
+        ctx.state.viewabilityPairs = setupViewability({
             onViewableItemsChanged: (info) => calls.push(info),
             viewabilityConfig: { minimumViewTime: 200 },
         });
@@ -291,7 +291,7 @@ it("keeps independent deadlines when visibility configurations overlap", () =>
     scenario(({ advance, ctx, update, pending }) => {
         const fast: OnViewableItemsChangedInfo[] = [];
         const slow: OnViewableItemsChangedInfo[] = [];
-        ctx.state.viewabilityConfigCallbackPairs = setupViewability({
+        ctx.state.viewabilityPairs = setupViewability({
             viewabilityConfigCallbackPairs: [
                 {
                     onViewableItemsChanged: (info) => fast.push(info),
@@ -354,12 +354,12 @@ it("does not cancel another configuration when a callback pair is removed", () =
             onViewableItemsChanged: (info: OnViewableItemsChangedInfo) => retained.push(info),
             viewabilityConfig: { id: "retained", minimumViewTime: 200 },
         };
-        ctx.state.viewabilityConfigCallbackPairs = setupViewability({
+        ctx.state.viewabilityPairs = setupViewability({
             viewabilityConfigCallbackPairs: [first, second],
         });
         update(0);
         advance(50);
-        ctx.state.viewabilityConfigCallbackPairs = setupViewability({ viewabilityConfigCallbackPairs: [second] });
+        ctx.state.viewabilityPairs = setupViewability({ viewabilityConfigCallbackPairs: [second] });
         update();
         advance(100);
         expect(removed).toEqual([]);
@@ -461,7 +461,7 @@ for (const viewportCorrectionTime of [20, 200]) {
         const store = new PrefixLayoutStore(96, 108);
         ctx.state.layout = createListLayout(store, 108);
         const calls: OnViewableItemsChangedInfo[] = [];
-        ctx.state.viewabilityConfigCallbackPairs = setupViewability({
+        ctx.state.viewabilityPairs = setupViewability({
             onViewableItemsChanged: (info) => {
                 calls.push(info);
                 const visible = new Set(info.viewableItems.map((token) => token.key));
@@ -480,7 +480,7 @@ for (const viewportCorrectionTime of [20, 200]) {
             for (let index = start; index <= end; index++) {
                 ctx.state.indexByKey.set(ctx.state.props.data![index].id, index);
             }
-            updateViewableItems(ctx, ctx.state.viewabilityConfigCallbackPairs!, ctx.state.scrollLength, start, end);
+            updateViewableItems(ctx, ctx.state.viewabilityPairs!, ctx.state.scrollLength, start, end);
         };
         const unread = () => ctx.state.props.data!.filter((item) => item.isUnread).length;
         try {

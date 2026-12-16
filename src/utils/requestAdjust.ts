@@ -99,7 +99,7 @@ export function requestAdjust(ctx: StateContext, positionDiff: number, reason?: 
                         }
                     },
                     delay,
-                    WorkKey.ignoreScrollFromMVCP,
+                    WorkKey.clearMVCPScrollIgnore,
                 );
             }
         } else {

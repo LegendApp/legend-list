@@ -78,7 +78,7 @@ describe("prefix layout hard boundary", () => {
         state.props.snapToIndices = [0, 4, 10];
         state.props.stickyHeaderIndicesArr = [0, 4, 10];
         state.sizes.set("item_0", 50);
-        state.viewabilityConfigCallbackPairs = [
+        state.viewabilityPairs = [
             {
                 onViewableItemsChanged: (info) => viewabilityCalls.push(info),
                 viewabilityConfig: { id: "default", itemVisiblePercentThreshold: 1 },

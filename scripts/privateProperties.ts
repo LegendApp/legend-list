@@ -1,0 +1,126 @@
+import type { WorkKey } from "../src/core/ScheduledWork";
+import type { Signal } from "../src/state/Signal";
+import type { LegendListRef, LegendListState } from "../src/types.base";
+import type { InternalState } from "../src/types.internal";
+import type { LegendListProps as NativeProps } from "../src/types.react-native";
+import type { LegendListProps as WebProps } from "../src/types.web";
+
+// String enums compile to quoted keys. A mangled read would miss the enum entry.
+type Keys<T> = T extends unknown ? keyof T : never;
+type Reserved =
+    | keyof LegendListState
+    | keyof LegendListRef
+    | Keys<NativeProps>
+    | Keys<WebProps>
+    | keyof typeof WorkKey
+    | keyof typeof Signal
+    // The external layout-invariant hook calls getDataLength and getContentSize on live state.
+    | "indexedData"
+    | "nativeContentInset"
+    | "contentInsetOverride";
+
+// Property mangling matches names across the entire bundle. Only opt in fields
+// owned by the list. Keep public props, getState() keys and dev hook fields stable.
+const privateFields = [
+    "accessibilityScrollEvent",
+    "anchoredEndSpacePendingReady",
+    "anchoredEndSpaceReadyAnchorIndex",
+    "anchoredEndSpaceReadyAnchorKey",
+    "androidContentSize",
+    "averageSizes",
+    "committedDataLength",
+    "containerItemKeys",
+    "containerSlots",
+    "containerSyncAdjust",
+    "dataChangeEpoch",
+    "dataChangeKeyExtractorChanged",
+    "dataChangeNeedsScrollUpdate",
+    "dataSourceChange",
+    "dataSourceSpanInvalidationIndex",
+    "deferredPublicOnScrollEvent",
+    "didColumnsChange",
+    "didContainersLayout",
+    "didDataChange",
+    "didFinishInitialScroll",
+    "didFullDrawDistancePrewarm",
+    "didLoad",
+    "didMeasureHeader",
+    "drawDistanceLimit",
+    "edgeReachedGate",
+    "edgeReachedGateScroll",
+    "endFollowInterrupted",
+    "endNoBuffer",
+    "endReachedSnapshot",
+    "firstFullyOnScreenIndex",
+    "fixedItemSizeKeys",
+    "freshDataTransitionEpoch",
+    "handledFreshDataTransitionEpoch",
+    "hasEstimatedInitialLayout",
+    "hasHadNonEmptyData",
+    "hasScrolled",
+    "hasViewabilityInteraction",
+    "horizontalRTLScrollType",
+    "idCache",
+    "idsInView",
+    "ignoreScrollFromMVCP",
+    "ignoreScrollFromMVCPIgnored",
+    "initialMountAdjusts",
+    "initialScrollAnchor",
+    "isDragging",
+    "isFirst",
+    "isMomentumScrolling",
+    "lastFirstVisibleItemCallback",
+    "lastLayout",
+    "lastNativeScroll",
+    "lastNativeScrollTime",
+    "lastScrollAdjustForHistory",
+    "lastScrollDelta",
+    "layoutAdjustmentEpoch",
+    "layoutDataChangeEpoch",
+    "loadStartTime",
+    "maintainingScrollAtEnd",
+    "measuringContainersInLayout",
+    "mvcpAnchorLock",
+    "nativeScrollGeometry",
+    "needsOtherAxisSize",
+    "pendingDataComparison",
+    "pendingDataSourceChange",
+    "pendingEndMeasurements",
+    "pendingMaintainScrollAtEnd",
+    "pendingNativeMVCPAdjust",
+    "pendingStartEdgeSeek",
+    "previousData",
+    "queuedInitialLayout",
+    "refScroller",
+    "renderRangeProjectionSettleAt",
+    "reprocessCurrentScroll",
+    "scheduledWork",
+    "scrollAdjustHandler",
+    "scrollBufferDirection",
+    "scrollForNextCalculateItemsInView",
+    "scrollHistory",
+    "scrollInputRange",
+    "scrollLastCalculate",
+    "scrollPending",
+    "scrollProcessingEnabled",
+    "scrollRequest",
+    "scrollTargetPinnedRange",
+    "scrollTime",
+    "sizesKnown",
+    "startNoBuffer",
+    "startReachedSnapshot",
+    "stickyContainerPool",
+    "stickyScrollRange",
+    "timeoutSetPaddingTop",
+    "triggerCalculateItemsInView",
+    "userScrollAnchorReset",
+    "userScrollContentSize",
+    "viewabilityInsetEnd",
+    "viewabilityPairs",
+    "visibleContentAnchor",
+] as const satisfies readonly Exclude<keyof InternalState, Reserved>[];
+
+export const mangleProps = new RegExp(`^(${privateFields.join("|")})$`);
+
+// Reanimated reads this field across separately built entry points.
+export const mangleCache = { layoutAdjustmentEpoch: "_la" };

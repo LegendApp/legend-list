@@ -588,9 +588,7 @@ describe("mutation boundaries and event reconciliation", () => {
                 } as any,
                 lastFirstVisibleItemCallback: { index: 1, key: "b" },
                 props: { dataSource: source },
-                viewabilityConfigCallbackPairs: [
-                    { onViewableItemsChanged: onChanged, viewabilityConfig: { id: "rows" } },
-                ],
+                viewabilityPairs: [{ onViewableItemsChanged: onChanged, viewabilityConfig: { id: "rows" } }],
             },
         );
         ctx.mapViewabilityConfigStates.set("rows", {

@@ -474,7 +474,7 @@ describe("calculateItemsInView", () => {
             mockState.props.hasExternalScroll = true;
             mockState.scrollLength = 640;
             const onViewableItemsChanged = mock();
-            mockState.viewabilityConfigCallbackPairs = [
+            mockState.viewabilityPairs = [
                 {
                     onViewableItemsChanged,
                     viewabilityConfig: { id: "external", itemVisiblePercentThreshold: 1 },
@@ -1518,7 +1518,7 @@ describe("calculateItemsInView", () => {
                     bottom: 700,
                     top: 0,
                 };
-                mockState.viewabilityConfigCallbackPairs = [
+                mockState.viewabilityPairs = [
                     {
                         onViewableItemsChanged: (info) => viewabilityCalls.push(info),
                         viewabilityConfig: { id: "default", viewAreaCoveragePercentThreshold: 0 },
@@ -1608,7 +1608,7 @@ describe("calculateItemsInView", () => {
                 bottom: 700,
                 top: 0,
             };
-            mockState.viewabilityConfigCallbackPairs = [
+            mockState.viewabilityPairs = [
                 {
                     onViewableItemsChanged: mock(() => {}),
                     viewabilityConfig: { id: "default", viewAreaCoveragePercentThreshold: 0 },
@@ -1652,7 +1652,7 @@ describe("calculateItemsInView", () => {
 
             calculateItemsInView(mockCtx);
 
-            expect(mockState.viewabilityConfigCallbackPairs[0].onViewableItemsChanged).not.toHaveBeenCalled();
+            expect(mockState.viewabilityPairs[0].onViewableItemsChanged).not.toHaveBeenCalled();
             expect(amountCalls).toHaveLength(1);
             expect(amountCalls[0]).toMatchObject({
                 index: 2,
@@ -1675,7 +1675,7 @@ describe("calculateItemsInView", () => {
                 bottom: 1000,
                 top: -100,
             };
-            mockState.viewabilityConfigCallbackPairs = [
+            mockState.viewabilityPairs = [
                 {
                     onViewableItemsChanged: mock(() => {}),
                     viewabilityConfig: { id: "default", viewAreaCoveragePercentThreshold: 0 },
@@ -1729,7 +1729,7 @@ describe("calculateItemsInView", () => {
                 bottom: 2000,
                 top: 0,
             };
-            mockState.viewabilityConfigCallbackPairs = [
+            mockState.viewabilityPairs = [
                 {
                     onViewableItemsChanged: mock(() => {}),
                     viewabilityConfig: { id: "default", viewAreaCoveragePercentThreshold: 0 },
@@ -1741,7 +1741,7 @@ describe("calculateItemsInView", () => {
             expect(mockState.startNoBuffer).toBeNull();
             expect(mockState.endNoBuffer).toBeNull();
             expect(mockState.idsInView).toEqual([]);
-            expect(mockState.viewabilityConfigCallbackPairs[0].onViewableItemsChanged).not.toHaveBeenCalled();
+            expect(mockState.viewabilityPairs[0].onViewableItemsChanged).not.toHaveBeenCalled();
         });
 
         it("should calculate when outside precomputed range", () => {
@@ -1983,7 +1983,7 @@ describe("calculateItemsInView", () => {
                 mockState.scrollLength = 600;
                 mockState.idsInView = previousItems.slice(0, 11).map((item) => item.id);
                 mockState.scrollAdjustHandler.requestAdjust = mock(() => {});
-                mockState.viewabilityConfigCallbackPairs = [
+                mockState.viewabilityPairs = [
                     {
                         onViewableItemsChanged: (info) => viewabilityCalls.push(info),
                         viewabilityConfig: { id: "default", viewAreaCoveragePercentThreshold: 0 },
@@ -2056,7 +2056,7 @@ describe("calculateItemsInView", () => {
             mockState.scroll = -4;
             mockState.scrollLength = 600;
             mockState.scrollAdjustHandler.requestAdjust = mock(() => {});
-            mockState.viewabilityConfigCallbackPairs = [
+            mockState.viewabilityPairs = [
                 {
                     onViewableItemsChanged: (info) => viewabilityCalls.push(info),
                     viewabilityConfig: { id: "default", viewAreaCoveragePercentThreshold: 0 },
@@ -2656,7 +2656,7 @@ describe("calculateItemsInView", () => {
                 },
                 kind: "index",
             } as any;
-            mockState.viewabilityConfigCallbackPairs = [{ onViewableItemsChanged: () => {}, viewabilityConfig: {} }];
+            mockState.viewabilityPairs = [{ onViewableItemsChanged: () => {}, viewabilityConfig: {} }];
 
             for (let i = 0; i < 10; i++) {
                 const id = `item_${i}`;

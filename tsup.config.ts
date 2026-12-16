@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { defineConfig, type Options } from "tsup";
+import { mangleCache, mangleProps } from "./scripts/privateProperties";
 
 // esbuild's define cannot replace properties of an imported binding. Specialize
 // only our platform facade, leaving React Native's runtime OS untouched.
@@ -70,6 +71,10 @@ export default defineConfig([
         define: { __DEV__: "false" },
         dts: false,
         entry: webEntryPoints,
+        esbuildOptions(options) {
+            options.mangleProps = mangleProps;
+            options.mangleCache = { ...mangleCache };
+        },
         esbuildPlugins: specializePlatform(true),
         external,
         format: ["cjs", "esm"],
@@ -83,6 +88,8 @@ export default defineConfig([
         dts: false,
         entry: nativeEntryPoints,
         esbuildOptions(options) {
+            options.mangleProps = mangleProps;
+            options.mangleCache = { ...mangleCache };
             options.resolveExtensions = [".native.tsx", ".native.ts", ".tsx", ".ts", ".json"];
         },
         esbuildPlugins: specializePlatform(false),

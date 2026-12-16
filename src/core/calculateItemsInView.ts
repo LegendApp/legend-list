@@ -449,7 +449,7 @@ export function calculateItemsInView(
             }
 
             // Even an empty viewport must end any pending minimum-view-time credit.
-            const pairs = state.viewabilityConfigCallbackPairs;
+            const pairs = state.viewabilityPairs;
             if (pairs && hasViewabilityConsumers(ctx)) {
                 updateViewableItems(
                     ctx,

@@ -359,12 +359,12 @@ export function createImperativeHandle(
             state.viewabilityInsetEnd = next;
             // The controller scrolls on the UI thread; retain ownership through trailing frames.
             if (isScreenReaderEnabled()) armAppScrollRearm(ctx);
-            if (state.viewabilityConfigCallbackPairs && state.startNoBuffer != null && state.endNoBuffer != null) {
+            if (state.viewabilityPairs && state.startNoBuffer != null && state.endNoBuffer != null) {
                 // A keyboard can cover stationary content without a scroll event.
                 // Refresh viewability only; occlusion must not initiate scrolling.
                 updateViewableItems(
                     ctx,
-                    state.viewabilityConfigCallbackPairs,
+                    state.viewabilityPairs,
                     state.scrollLength,
                     state.startNoBuffer,
                     state.endNoBuffer,

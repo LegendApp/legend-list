@@ -11,7 +11,7 @@ export enum WorkKey {
     dataChangeLayout = "i",
     endFollowRearm = "j",
     fullDrawDistancePrewarm = "k",
-    ignoreScrollFromMVCP = "l",
+    clearMVCPScrollIgnore = "l",
     imperativeScrollReady = "m",
     itemSizeFollow = "n",
     layoutStoreEstimateFlush = "o",
