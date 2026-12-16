@@ -88,7 +88,7 @@ function useRowObserver(callback: ViewabilityAmountCallback, id?: string) {
     React.useLayoutEffect(() => {
         latest.current = callback;
     });
-    React.useLayoutEffect(() => {
+    React.useEffect(() => {
         if (!row) return;
         const events = row.controls.events;
         const observer = {
@@ -96,10 +96,7 @@ function useRowObserver(callback: ViewabilityAmountCallback, id?: string) {
             key: row.identity,
             notify: (token: Parameters<typeof callback>[0]) => latest.current(token),
         };
-        events.observers.add(observer);
-        return () => {
-            events.observers.delete(observer);
-        };
+        return events.subscribe(observer);
     }, [row?.controls, row?.identity, id]);
 }
 export function useViewability<T = any>(callback: ViewabilityCallback<T>, configId = "") {

@@ -226,6 +226,7 @@ export function useViewport<T>(
         (observed: number) => {
             if (viewport.generation === 0 || !controls.enabled) return;
             const before = viewport.frame;
+            if (!controls.moving && observed !== viewport.scroll) controls.interacted = true;
             const next = viewport.update({ observed });
             hostOffset.current = viewport.scroll;
             if (next === before) controls.commit();

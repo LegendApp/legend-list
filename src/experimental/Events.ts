@@ -18,7 +18,26 @@ export class Events<T> {
     private readyIndex?: number;
     private space?: number;
     private groups = new Map<string, Group>();
-    observers = new Set<Observer>();
+    private observers = new Set<Observer>();
+    private amounts?: Map<string, ViewAmountToken>;
+    subscribe(observer: Observer) {
+        this.observers.add(observer);
+        const { id, key, notify } = observer;
+        if (!this.amounts) this.visibility();
+        else {
+            const current = id === undefined ? this.amounts.get(key) : this.groups.get(id)?.visible.get(key);
+            if (current) notify(current);
+        }
+        return () => {
+            this.observers.delete(observer);
+            const { onViewableItemsChanged, viewabilityConfigCallbackPairs } = this.controls.props;
+            if (!this.observers.size && !onViewableItemsChanged && !viewabilityConfigCallbackPairs) {
+                clearTimeout(this.timer);
+                this.amounts = undefined;
+                this.groups.clear();
+            }
+        };
+    }
     private timer?: ReturnType<typeof setTimeout>;
     private idle?: ReturnType<typeof setTimeout>;
     constructor(readonly controls: Controls<T>) {}
@@ -102,6 +121,7 @@ export class Events<T> {
         const { view: v, props: p } = c;
         if (!p.onViewableItemsChanged && !p.viewabilityConfigCallbackPairs && !this.observers.size) {
             this.groups.clear();
+            this.amounts = undefined;
             return;
         }
         const previous = this.groups;
@@ -127,6 +147,7 @@ export class Events<T> {
                 sizeVisible,
             });
         }
+        this.amounts = amounts;
         const process = ({ viewabilityConfig: cfg, onViewableItemsChanged }: ViewabilityConfigCallbackPair<T>) => {
             const id = cfg.id ?? "";
             const prior = previous.get(id);

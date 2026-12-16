@@ -12,7 +12,7 @@ import {
 } from "react-native";
 
 import type { SynchronousScrollAdapter } from "@/types.base";
-import { nativeMotion } from "./nativeMotion";
+import { type MotionProps, nativeMotion } from "./nativeMotion";
 import { Position, type PositionComponent } from "./Position.native";
 
 export { internal } from "./Position.native";
@@ -21,6 +21,7 @@ import { component, type Handle, hostProps, type ListProps, useViewport } from "
 import type { Row } from "./Viewport";
 
 type Props<T> = ListProps<T> &
+    MotionProps &
     Omit<ScrollViewProps, keyof ListProps<T> | "children"> & {
         synchronous?: SynchronousScrollAdapter;
         positionComponentInternal?: PositionComponent;
@@ -272,7 +273,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         },
         onScroll: (event) => {
             const value = event.nativeEvent.contentOffset[h ? "x" : "y"];
-            motion.scroll(value, event.nativeEvent);
+            motion.scroll(value, event);
             if (Math.abs(value - viewport.scroll) > 1 / PixelRatio.get() + 0.01) observe(value);
             props.onScroll?.(event);
         },

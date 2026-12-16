@@ -28,6 +28,8 @@ export class Controls<T> {
     }
     private pending?: () => void;
     private animation?: number;
+    motionStart?: number;
+    finishMotion?: () => void;
     private quiet?: ReturnType<typeof setTimeout>;
     watchers = new Set<() => void>();
     private lastTime = 0;
@@ -75,6 +77,8 @@ export class Controls<T> {
         this.view.animate = undefined;
         this.pending?.();
         this.pending = undefined;
+        this.motionStart = undefined;
+        this.finishMotion?.();
     };
     private interrupt = () => {
         this.cancel();
@@ -85,7 +89,10 @@ export class Controls<T> {
     gesture = (release = true) => {
         if (release) this.interrupt();
         else this.cancel();
-        this.interacted = true;
+        if (!this.interacted) {
+            this.interacted = true;
+            this.events.visibility();
+        }
         this.view.held = undefined;
         this.props.onUserScroll?.();
     };
@@ -115,9 +122,10 @@ export class Controls<T> {
                 this.animation = undefined;
                 this.publish(view.update({ target }));
             };
-            if (animated && view.height && typeof requestAnimationFrame === "function")
+            if (animated && view.height && typeof requestAnimationFrame === "function") {
+                this.motionStart = from;
                 this.animation = requestAnimationFrame(step);
-            else finish();
+            } else finish();
         });
     }
     private itemIndex(item: T) {

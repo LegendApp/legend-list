@@ -1,11 +1,28 @@
-import { AccessibilityInfo, type NativeScrollEvent } from "react-native";
+import {
+    AccessibilityInfo,
+    type NativeScrollEvent,
+    type NativeSyntheticEvent,
+    Platform,
+    type ScrollViewProps,
+} from "react-native";
 
 import type { Controls } from "./Controls";
+
+type ScrollEvent = NativeSyntheticEvent<NativeScrollEvent>;
+export type MotionProps = Pick<ScrollViewProps, "onMomentumScrollBegin" | "onMomentumScrollEnd"> & {
+    onProgrammaticMomentumInternal?: (
+        name: "onMomentumScrollBegin" | "onMomentumScrollEnd",
+        event: NativeScrollEvent,
+        readOffset?: boolean,
+    ) => NativeScrollEvent | undefined;
+};
 
 export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
     const v = controls.view;
     const axis = horizontal ? "width" : "height";
     let reader = false;
+    let receipt: ScrollEvent | undefined;
+    const callbacks = () => controls.props as MotionProps;
     let sample: { y: number; length: number; size: number; epoch: number } | undefined;
     let last = -Infinity;
     let direction = 0;
@@ -49,6 +66,25 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         },
         mount() {
             let requested = true;
+            let mounted = true;
+            // Frame-by-frame Android scrollTo calls have no native fling to report.
+            if (Platform.OS === "android")
+                controls.finishMotion = () => {
+                    const event = receipt;
+                    receipt = undefined;
+                    if (!event) return;
+                    const pending = Math.abs(event.nativeEvent.contentOffset[horizontal ? "x" : "y"] - v.scroll) > 0.5;
+                    queueMicrotask(() => {
+                        if (!mounted) return;
+                        const { onProgrammaticMomentumInternal: worklet, onMomentumScrollEnd: end } = callbacks();
+                        const nativeEvent = worklet?.("onMomentumScrollEnd", event.nativeEvent, pending && !!end);
+                        end?.(
+                            nativeEvent
+                                ? Object.assign(Object.create(Object.getPrototypeOf(event)), event, { nativeEvent })
+                                : event,
+                        );
+                    });
+                };
             const subscription = AccessibilityInfo.addEventListener("screenReaderChanged", (enabled) => {
                 requested = false;
                 reader = enabled;
@@ -60,6 +96,9 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             });
             return () => {
                 requested = false;
+                mounted = false;
+                controls.finishMotion = undefined;
+                receipt = undefined;
                 subscription.remove();
                 reset();
             };
@@ -68,7 +107,25 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             if (v.deferred) wait(100);
         },
         reset,
-        scroll(y: number, e: NativeScrollEvent) {
+        scroll(y: number, event: ScrollEvent) {
+            const e = event.nativeEvent;
+            const from = controls.motionStart;
+            if (from !== undefined && controls.finishMotion && (receipt || Math.abs(y - from) > 0.5)) {
+                const {
+                    onProgrammaticMomentumInternal: worklet,
+                    onMomentumScrollBegin: begin,
+                    onMomentumScrollEnd: end,
+                } = callbacks();
+                if (worklet || begin || end) {
+                    event.persist?.();
+                    const first = !receipt;
+                    receipt = event;
+                    if (first) {
+                        worklet?.("onMomentumScrollBegin", e);
+                        begin?.(event);
+                    }
+                }
+            }
             if (delay) wait(delay);
             if (!reader || controls.active || controls.moving || (v.landing && performance.now() < v.landing.expires)) {
                 sample = undefined;

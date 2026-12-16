@@ -457,7 +457,7 @@ async function runPolicies(browser, reference) {
             contents: `
             import * as React from "react";
             import {createRoot} from "react-dom/client";
-            import {LegendList} from "@legendapp/list/react";
+            import {LegendList,useViewability,useViewabilityAmount} from "@legendapp/list/react";
             import External from "./example-web/src/fixtures/ExternalScrollExample";
             const root=createRoot(document.querySelector("main"));
             const ref=React.createRef();
@@ -465,6 +465,52 @@ async function runPolicies(browser, reference) {
             const fixed=()=>50;
             const renderItem=({item})=><div data-id={item} style={{height:50}}>{item}</div>;
             const data=Array.from({length:100},(_,i)=>i);
+            function Late({id}) {
+                useViewability(t=>window.notes[id].visible.push(t.isViewable));
+                useViewabilityAmount(t=>window.notes[id].amount.push(t.percentVisible));
+                return null;
+            }
+            function Row(){
+                const [attached,set]=React.useState(false);
+                React.useLayoutEffect(()=>{window.toggle=set},[]);
+                return attached?<><Late id={0}/><Late id={1}/></>:null;
+            }
+            window.subscribeTest=(waitForInteraction)=>{
+                window.steps=[];
+                window.notes=[{visible:[],amount:[]},{visible:[],amount:[]}];
+                root.render(<LegendList key={"watch"+waitForInteraction} ref={ref} data={data} keyExtractor={keyExtractor} getFixedItemSize={fixed} estimatedItemSize={50}
+                    style={{width:320,height:200}} drawDistance={150}
+                    onViewableItemsChanged={({viewableItems})=>window.steps.push(viewableItems.map(v=>v.index))}
+                    viewabilityConfig={{itemVisiblePercentThreshold:50,waitForInteraction}}
+                    renderItem={({item})=><div style={{height:50}}>{item}{item===0&&<Row/>}</div>}/>);
+            };
+            window.slide=offset=>ref.current.getScrollableNode().scrollTop=offset;
+            window.homeTest=()=>{
+                const rows=Array.from({length:450},(_,i)=>i);
+                root.render(<LegendList key="home" ref={ref} data={rows} keyExtractor={String}
+                    alignItemsAtEnd contentContainerStyle={{paddingTop:16}} drawDistance={1000}
+                    estimatedItemSize={61} initialScrollAtEnd maintainScrollAtEnd={{animated:false}}
+                    maintainVisibleContentPosition style={{width:600,height:799}} tabIndex={0}
+                    renderItem={({index})=><div data-id={index} style={{height:[101,185,118,65][index%4]}}>{index}</div>}/>);
+            };
+            window.prepareHome=()=>{
+                const node=ref.current.getScrollableNode();
+                node.focus();
+                const resize=(index,height)=>{
+                    const row=node.querySelector('[data-id="'+index+'"]');
+                    if(row)row.style.height=height+"px";
+                };
+                let arrived=false;
+                node.addEventListener("scroll",()=>{
+                    if(node.scrollTop || arrived)return;
+                    arrived=true;
+                    requestAnimationFrame(()=>{resize(0,121);resize(1,209)});
+                });
+                node.addEventListener("keydown",()=>{
+                    setTimeout(()=>resize(125,211),90);
+                    setTimeout(()=>resize(0,131),162);
+                },{once:true});
+            };
             function FirstCommit(){
                 React.useLayoutEffect(()=>{window.firstRows=[...document.querySelectorAll("[data-id]")].map(row=>Number(row.dataset.id))},[]);
                 return null;
@@ -514,6 +560,33 @@ async function runPolicies(browser, reference) {
             await page.evaluate((args) => window.mount(...args), args);
             await settle();
         };
+        await page.evaluate(() => window.subscribeTest(false));
+        await settle();
+        await page.evaluate(() => window.toggle(true));
+        await settle();
+        const visibility = () =>
+            page.evaluate(() => window.notes.map(({ visible, amount }) => [visible.at(-1), amount.at(-1)]));
+        const late = await visibility();
+        assert.deepEqual(
+            late,
+            [
+                [true, 100],
+                [true, 100],
+            ],
+            "two late row subscriptions",
+        );
+        checks.push(["late hooks", late]);
+        await page.evaluate(() => window.slide(35));
+        await settle();
+        checks.push(["partial row", await visibility()]);
+        await page.evaluate(() => window.subscribeTest(true));
+        await settle();
+        assert.deepEqual(await page.evaluate(() => window.steps), []);
+        await page.evaluate(() => window.slide(100));
+        await settle();
+        const scrolled = await page.evaluate(() => window.steps.at(-1));
+        assert.deepEqual(scrolled, [2, 3, 4, 5], "scroll releases interaction gate");
+        checks.push(["first interaction", scrolled]);
         await mount("chat", { maintainVisibleContentPosition: true });
         await page.evaluate(() => window.jump("scrollToOffset", { offset: 12 }));
         await capture("partial");
@@ -618,6 +691,22 @@ async function runPolicies(browser, reference) {
             await mount(mode, enabled, items);
             await record("resumed");
         }
+        await page.evaluate(() => window.homeTest());
+        await page.waitForFunction(() => window.read().offset > 1000);
+        await settle();
+        await page.evaluate(() => window.jump("scrollToOffset", { offset: 14994 }));
+        await settle();
+        await page.evaluate(() => window.prepareHome());
+        await page.keyboard.press("Home");
+        await page.waitForFunction(() => window.read().offset === 0);
+        await page.waitForTimeout(400);
+        const home = await page.evaluate(() => {
+            const first = document.querySelector('[data-id="0"]');
+            const second = document.querySelector('[data-id="1"]');
+            return [window.read().offset, first?.getBoundingClientRect().top, second?.getBoundingClientRect().height];
+        });
+        assert.deepEqual(home, [0, 16, 209]);
+        checks.push(["Home through delayed measurements", home]);
         await mount("dataset", { dataKey: "a", initialScrollIndex: 30 });
         await capture("initial");
         await mount("dataset", { dataKey: "b", initialScrollIndex: 12 });

@@ -1,5 +1,5 @@
 import * as React from "react";
-import { AccessibilityInfo, ScrollView, View } from "react-native";
+import { AccessibilityInfo, Platform, ScrollView, View } from "react-native";
 
 import { createDataSource, type DataSource, useDataSource } from "@/data-source";
 import { LegendList } from "@/experimental/LegendList.native";
@@ -213,7 +213,17 @@ test("preserving layout only renders cells targeted by the edit", () => {
     }
 });
 
-function motionList() {
+function motionList(
+    overrides: Pick<
+        React.ComponentProps<typeof LegendList>,
+        | "onMomentumScrollBegin"
+        | "onMomentumScrollEnd"
+        | "onProgrammaticMomentumInternal"
+        | "viewabilityConfig"
+        | "onViewableItemsChanged"
+    > = {},
+    startAtEnd = true,
+) {
     const ref = React.createRef<Handle>();
     let surface!: any;
     const writes: number[] = [];
@@ -236,6 +246,7 @@ function motionList() {
             ref={ref}
             renderItem={() => null}
             renderScrollComponent={(props) => <Host {...props} />}
+            {...overrides}
         />
     );
     act(() => {
@@ -252,7 +263,7 @@ function motionList() {
                 },
             }),
         );
-    scroll(700);
+    if (startAtEnd) scroll(700);
     writes.length = 0;
     return {
         gestures: () => gestures,
@@ -401,3 +412,73 @@ test("keeps keyboard-owned space out of the native layer and leaves opening moti
         act(() => tree?.unmount());
     }
 });
+
+test("reports Android programmatic momentum only after motion, with a fresh UI offset on interruption", async () => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: "android" });
+    const clock = installFakeClock();
+    const events: string[] = [];
+    let first = 0;
+    const list = motionList({
+        onMomentumScrollBegin: (e) => {
+            first = e.nativeEvent.contentOffset.y;
+            events.push("begin");
+        },
+        onMomentumScrollEnd: (e) => events.push("end " + e.nativeEvent.contentOffset.y),
+        onProgrammaticMomentumInternal: (name, event, read) => {
+            events.push(name);
+            if (read) return { ...event, contentOffset: { x: 0, y: 517 } };
+        },
+    });
+    try {
+        let done!: Promise<void>;
+        act(() => {
+            done = list.ref.current!.scrollToOffset({ animated: true, offset: 250 });
+        });
+        list.scroll(700);
+        expect(events).toEqual([]);
+        list.scroll(654);
+        list.scroll(615);
+        expect(first).toBe(654);
+        expect(events).toEqual(["onMomentumScrollBegin", "begin"]);
+        act(() => clock.tick());
+        act(() => list.ref.current!.cancelScroll());
+        await done;
+        await Promise.resolve();
+        expect(events).toEqual(["onMomentumScrollBegin", "begin", "onMomentumScrollEnd", "end 517"]);
+        expect(list.gestures()).toBe(0);
+        act(() => {
+            void list.ref.current!.scrollToOffset({ animated: false, offset: 0 });
+        });
+        list.scroll(0);
+        expect(events).toHaveLength(4);
+    } finally {
+        list.unmount();
+        clock.restore();
+        Object.assign(Platform, { OS: system });
+    }
+});
+
+for (const action of ["drag", "record", "scroll"])
+    test(`opens waitForInteraction from ${action} once`, () => {
+        const seen: number[][] = [];
+        const list = motionList(
+            {
+                onViewableItemsChanged: ({ viewableItems }) => seen.push(viewableItems.map((v) => v.index)),
+                viewabilityConfig: { itemVisiblePercentThreshold: 50, waitForInteraction: true },
+            },
+            false,
+        );
+        try {
+            expect(seen).toEqual([]);
+            if (action === "drag") list.run("onScrollBeginDrag");
+            else if (action === "record") act(() => list.ref.current!.recordInteraction?.());
+            else list.scroll(100);
+            const first = action === "scroll" ? 2 : 0;
+            expect(seen).toEqual([Array.from({ length: 6 }, (_, i) => first + i)]);
+            act(() => list.ref.current!.recordInteraction?.());
+            expect(seen).toHaveLength(1);
+        } finally {
+            list.unmount();
+        }
+    });
