@@ -43,6 +43,15 @@ inline bool hasRowCoverage(NSRect viewport, std::vector<Row> &rows, bool scrolle
 struct PendingMount {
     NSUInteger revision = 0;
     bool pending = false;
+    bool extended = false;
+
+    enum class Timeout { Retry, WaitForPaint, Cancel };
+
+    Timeout scrollbarTimeout() {
+        if (extended) return Timeout::Cancel;
+        extended = true;
+        return pending ? Timeout::WaitForPaint : Timeout::Retry;
+    }
 
     NSUInteger begin() {
         pending = true;

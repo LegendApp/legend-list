@@ -23,7 +23,9 @@ using namespace facebook::react;
 
 namespace {
 using legendlist::coverageTolerance;
-constexpr NSTimeInterval prepareTimeout = .25;
+constexpr NSTimeInterval wheelTimeout = .25;
+// Match the lifetime of the rows pinned by SynchronousScroll.tsx.
+constexpr NSTimeInterval scrollbarRetryInterval = .5;
 constexpr NSTimeInterval wheelProposalWindow = .10;
 
 using legendlist::Row;
@@ -301,6 +303,23 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
         return;
     }
 
+    if (timedOut && _source.scroller) {
+        // Only the latest mount completion can release a scrollbar jump. Preserve
+        // its timer identity across the retry so a late paint can still land.
+        using Timeout = legendlist::PendingMount::Timeout;
+        switch (_mount.scrollbarTimeout()) {
+            case Timeout::Retry:
+                [self emitPrepare:YES landed:NO];
+                break;
+            case Timeout::WaitForPaint:
+                break;
+            case Timeout::Cancel:
+                [self finishPreparation:NO];
+                break;
+        }
+        return;
+    }
+
     if (timedOut) {
         NSTimer *timer = _timer;
         _applyingOffset = YES;
@@ -368,12 +387,14 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
     _targetBounds = target;
     _targetViewport = targetViewport;
 
-    // Fabric mount notifications drive readiness. Only use the timer if no mount covers the destination.
     [_timer invalidate];
     _mount = {};
     __weak LegendListSynchronousScroll *weakSelf = self;
-    _timer = [NSTimer timerWithTimeInterval:prepareTimeout repeats:NO block:^(NSTimer *timer) {
-        [weakSelf advancePreparation:YES];
+    NSTimeInterval interval = _source.scroller ? scrollbarRetryInterval : wheelTimeout;
+    _timer = [NSTimer timerWithTimeInterval:interval repeats:_source.scroller block:^(NSTimer *timer) {
+        LegendListSynchronousScroll *controller = weakSelf;
+        if (controller && controller->_timer == timer) [controller advancePreparation:YES];
+        else [timer invalidate];
     }];
     [NSRunLoop.mainRunLoop addTimer:_timer forMode:NSRunLoopCommonModes];
     [self emitPrepare:YES landed:NO];

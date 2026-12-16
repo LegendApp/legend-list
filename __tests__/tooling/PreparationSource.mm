@@ -11,6 +11,17 @@ int main() {
     assert(!mount.pending);
     assert(!mount.complete(first));
     assert(!mount.complete(latest));
+
+    using Timeout = legendlist::PendingMount::Timeout;
+    assert(mount.scrollbarTimeout() == Timeout::Retry);
+    assert(mount.complete(mount.begin()));
+    assert(mount.scrollbarTimeout() == Timeout::Cancel);
+    mount = {};
+    const auto delayed = mount.begin();
+    assert(mount.scrollbarTimeout() == Timeout::WaitForPaint);
+    assert(mount.complete(delayed));
+    assert(mount.scrollbarTimeout() == Timeout::Cancel);
+
     // The next drag arrived with the top 24 points of a 716-point viewport unmounted.
     const NSRect viewport = NSMakeRect(0, 50836, 1146, 716);
     std::vector<legendlist::Row> rows{{50860, 50929, 644}, {50929, 51552, 645}};
