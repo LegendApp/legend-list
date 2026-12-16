@@ -317,7 +317,10 @@ export class Viewport<T> {
                     previous.sampled &&
                     before?.estimatedItemSize === next.estimatedItemSize &&
                     next.estimateFromRows === "visible";
-                const store = new Geometry(retainSample ? { ...next, estimatedItemSize: previous.estimate } : next);
+                const reused = !repacked && !this.held && previous.reuse(next, this.measured);
+                const store = reused
+                    ? previous
+                    : new Geometry(retainSample ? { ...next, estimatedItemSize: previous.estimate } : next);
                 store.sampled = retainSample;
                 const anchorIndex = previous.at(offset - priorLeading + (next.anchorOffset ?? 0));
                 const keep = next.maintainVisibleContentPosition;
@@ -333,7 +336,7 @@ export class Viewport<T> {
                       )
                     : [];
                 const positions = new Map<string, number>();
-                const retained = new Map<string, number>();
+                const retained = reused ? this.measured : new Map<string, number>();
                 function retain(key: string, prior: number, index: number) {
                     if (!repacked && (!next.getFixedItemSize || !store.resolve(index))) {
                         retained.set(key, index);
@@ -360,7 +363,7 @@ export class Viewport<T> {
                             break;
                         }
                     }
-                } else if ((!repacked && this.measured.size) || candidates.length) {
+                } else if ((!repacked && !reused && this.measured.size) || candidates.length) {
                     // Verify the two common positions first. A mixed edit or deletion may still need a scan.
                     const shift = store.length - previous.length;
                     const missing = new Set<string>();
@@ -371,7 +374,7 @@ export class Viewport<T> {
                         if (shift && matches(prior + shift)) return prior + shift;
                         missing.add(key);
                     };
-                    if (!repacked) {
+                    if (!repacked && !reused) {
                         for (const [key, prior] of this.measured) {
                             const index = locate(key, prior);
                             if (index !== undefined) retain(key, prior, index);

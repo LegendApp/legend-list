@@ -355,3 +355,48 @@ test("realigns sparse targets after resolving different fixed sizes in the landi
     }
     expect(calls).toBeLessThan(190);
 });
+
+test("retains a measured array prefix across immutable append and same-key edits without re-reading every key", () => {
+    const viewport = new Viewport<{ id: number }>();
+    let calls = 0;
+    const keyExtractor = (row: { id: number }) => {
+        calls++;
+        return String(row.id);
+    };
+    let data = Array.from({ length: 1022 }, (_, id) => ({ id }));
+    function update() {
+        return viewport.update({
+            height: 250,
+            inputs: {
+                data,
+                drawDistance: 100,
+                estimatedItemSize: 50,
+                keyExtractor,
+                maintainVisibleContentPosition: true,
+            },
+        });
+    }
+    update();
+    for (let i = 0; i < 500; i += 5) {
+        const frame = viewport.update({ target: { index: i } });
+        viewport.update({ frame, measurements: frame.rows.map((r) => [r, r.index === 10 ? 70 : 50]) });
+    }
+    for (let id = 1022; id < 1027; id++) {
+        calls = 0;
+        data = [...data, { id }];
+        const frame = update();
+        if (id !== 1024) expect(calls).toBeLessThan(30);
+        expect(frame.total).toBe(data.length * 50 + 20);
+        expect(viewport.positionAtIndex(data.length - 1)).toBe((data.length - 1) * 50 + 20);
+    }
+    calls = 0;
+    data = data.slice();
+    data[495] = { id: 495 };
+    expect(update().rows.find((r) => r.index === 495)?.item).toBe(data[495]);
+    expect(calls).toBeLessThan(30);
+    data = data.slice();
+    [data[10], data[999]] = [data[999]!, data[10]!];
+    update();
+    expect(viewport.geometry.known(999)).toBe(70);
+    expect(viewport.positionAtIndex(495)).toBe(495 * 50);
+});

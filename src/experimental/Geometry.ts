@@ -8,14 +8,15 @@ export class Geometry<T> {
     private readonly sizes = new Map<number, number>();
     private readonly packing?: PackedRows;
     private readonly gap: number;
-    private readonly count: number;
+    private count: number;
+    private readonly capacity: number;
     private readonly columns: number;
     estimate: number;
     private readonly counts?: Map<number, number>;
     private sum = 0;
     private positive = 0;
     sampled = false;
-    readonly length: number;
+    length: number;
     total: number;
 
     private resolved = new Map<number, boolean>();
@@ -44,7 +45,43 @@ export class Geometry<T> {
             });
         }
         this.count = this.packing?.first.length ?? Math.ceil(length / columns);
+        this.capacity = 2 ** Math.ceil(Math.log2(Math.max(1, this.count)));
         this.total = this.count * this.estimate + Math.max(0, this.count - 1) * this.gap;
+    }
+
+    // The tree contains all ancestors up to capacity, including those needed by a later append.
+    reuse(next: ListInputs<T>, measured: Map<string, number>) {
+        const before = this.inputs;
+        const data = next.data;
+        if (
+            !before?.data ||
+            !data ||
+            data === before.data ||
+            !this.length ||
+            this.columns !== 1 ||
+            next.getFixedItemSize ||
+            before.getFixedItemSize ||
+            data.length < this.length ||
+            data.length > this.capacity ||
+            next.keyExtractor !== before.keyExtractor ||
+            next.dataVersion !== before.dataVersion ||
+            next.estimatedItemSize !== before.estimatedItemSize ||
+            next.estimateFromRows !== before.estimateFromRows
+        )
+            return false;
+        for (const [key, index] of measured) {
+            if (
+                before.data[index] !== data[index] &&
+                next.keyExtractor &&
+                next.keyExtractor(data[index], index) !== key
+            )
+                return false;
+        }
+        this.keys.clear();
+        this.total += (data.length - this.length) * (this.estimate + this.gap);
+        this.count = this.length = data.length;
+        this.inputs = next;
+        return true;
     }
 
     item(index: number) {
@@ -143,7 +180,7 @@ export class Geometry<T> {
             this.sum += size - (known ?? 0);
             this.total = this.estimatedTotal(this.estimate);
         } else this.total += change;
-        for (let i = row + 1; i <= this.count; i += (i & -i) >>> 0) {
+        for (let i = row + 1; i <= this.capacity && i < 0x100000000; i += (i & -i) >>> 0) {
             if (this.counts && known === undefined) this.counts.set(i, (this.counts.get(i) ?? 0) + 1);
             const sum = (this.deltas.get(i) ?? 0) + (this.counts ? size - (known ?? 0) : change);
             if (sum) this.deltas.set(i, sum);
