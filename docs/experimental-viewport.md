@@ -26,7 +26,8 @@ These are gzip bytes for the named list export. Measurements use minified ES2020
 | Visibility, lifecycle and adaptive rendering events | 9,066 | 9,355 |
 | Both platform adapters, row hooks and initial browser parity | 10,157 | 10,499 |
 | External scroll owners, anchor fallback, unmeasured sizes and native rounding | 11,276 | 11,118 |
-| Same build with useDataSource | 12,189 | 12,030 |
+| Native wrapper support and column spacing | 11,293 | 11,516 |
+| Same build with useDataSource | 12,206 | 12,426 |
 
 ## Architecture
 
@@ -40,6 +41,8 @@ These are gzip bytes for the named list export. Measurements use minified ES2020
 Chrome 158 matched 60 checkpoints against the pinned reference. The first 25 include FixedSizeItems, ExtraData, sparse updates, grids and aligned seeks. Another 23 cover horizontal and RTL lists, sticky headers, children, empty state, separators, pins, recycling, visibility and imperative navigation. The final 12 exercise chat marker replacement, dataset reset, viewport margins, alignment, anchored space, padding, window scrolling and two lists sharing one scroll owner. Shared-owner alignment is checked within half a CSS pixel on each build because the browser rounds scroll offsets.
 
 Release Hermes fixtures on iOS 27.2 and Android 15 checked the candidate with the Fabric controller active. A 2,000-row collection opened at index 1,500. Both platforms reported the expected offsets for initial placement, prepend, move, batched edits, a layout-preserving content update, key lookup, scrolling an item into view, an animated jump and the return to the updated anchor. Both ended at offset 75,500 with content length 100,050.
+
+The same apps also mounted the existing Animated and SectionList wrappers over the candidate. The animated list landed on item 15 at offset 750. Scrolling to the second section’s eleventh item landed on row 30. An isolated [integration test](../__tests__/experimental/Integrations.cases.tsx) checks all five wrappers, including Reanimated and both keyboard variants with mocked native peers. It asserts that each wrapper mounted the experimental list before checking the resulting scroll window.
 
 These comparisons cover a subset of the full library. In particular, they do not verify every integration, momentum and keyboard interaction, sparse mutation pattern or performance characteristic. The package build and tests of its existing runtime do not count as evidence for those behaviors.
 

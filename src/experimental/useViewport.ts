@@ -167,6 +167,7 @@ export function useViewport<T>(
     React.useLayoutEffect(() => {
         if (viewport.frame !== frame || !viewport.height) return;
         if (controls.moving || Math.abs(viewport.scroll - hostOffset.current) >= 0.001) {
+            if (!controls.moving) controls.adjustments++;
             hostOffset.current = viewport.scroll;
             write(viewport.scroll);
         }

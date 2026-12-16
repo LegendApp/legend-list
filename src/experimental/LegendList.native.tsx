@@ -11,12 +11,18 @@ import {
 } from "react-native";
 
 import type { SynchronousScrollAdapter } from "@/types.base";
+import { Position, type PositionComponent } from "./Position.native";
+
+export { internal } from "./Position.native";
+
 import { component, type Handle, type ListProps, useViewport } from "./useViewport";
 import type { Row } from "./Viewport";
 
 type Props<T> = ListProps<T> &
     Omit<ScrollViewProps, keyof ListProps<T> | "children"> & {
         synchronous?: SynchronousScrollAdapter;
+        positionComponentInternal?: PositionComponent;
+        animatedPropsInternal?: unknown;
     };
 
 function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
@@ -117,6 +123,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
             ? { flexDirection: "row", height: "100%", position: "absolute", start: offset, top: 0 }
             : { position: "absolute", top: offset, width: "100%" };
     const scrollProps: ScrollViewProps & React.RefAttributes<ScrollView> = {
+        ...(props.animatedPropsInternal ? { animatedProps: props.animatedPropsInternal } : {}),
         bounces: props.bounces,
         children: (
             <>
@@ -124,46 +131,81 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                     nativeID={Controller ? "legend-list-sync-row-layer" : undefined}
                     style={{ [axis]: frame.total, direction: rtl ? "rtl" : "ltr" }}
                 >
-                    {frame.rows.map((row, i) => (
-                        <View
-                            collapsable={false}
-                            key={props.recycleItems ? row.slot : row.key}
-                            nativeID={Controller ? `legend-list-sync-row:${row.index}` : undefined}
-                            onLayout={row.fixed ? undefined : scheduleMeasure}
-                            ref={(node) => {
-                                if (node) {
-                                    cells.current.set(row.slot, node);
-                                    viewport.elements.set(row.index, node);
-                                } else {
-                                    cells.current.delete(row.slot);
-                                    viewport.elements.delete(row.index);
-                                }
-                            }}
-                            style={{
-                                ...position(viewport.leading + row.top),
-                                ...(!h && { start: row.left, width: row.width }),
-                                opacity:
-                                    props.experimental_hideItemsUntilMeasured &&
-                                    !row.fixed &&
-                                    viewport.geometry.known(row.index) === undefined
-                                        ? 0
-                                        : undefined,
-                                zIndex: row.sticky ? 1 : undefined,
-                            }}
-                        >
-                            {row.sticky && component(props.stickyHeaderConfig?.backdropComponent)}
-                            {cell(row)}
-                            {Separator && !viewport.last(row.index) && (
-                                <View
-                                    onLayout={
-                                        i === 0 ? (event) => setSeparator(event.nativeEvent.layout[axis]) : undefined
-                                    }
-                                >
-                                    <Separator leadingItem={row.item!} />
-                                </View>
-                            )}
-                        </View>
-                    ))}
+                    {frame.rows.map((row, i) => {
+                        const key = props.recycleItems ? row.slot : row.key;
+                        const refView = (node: View | null) => {
+                            if (node) {
+                                cells.current.set(row.slot, node);
+                                viewport.elements.set(row.index, node);
+                            } else {
+                                cells.current.delete(row.slot);
+                                viewport.elements.delete(row.index);
+                            }
+                        };
+                        const ready =
+                            !props.experimental_hideItemsUntilMeasured ||
+                            row.fixed ||
+                            viewport.geometry.known(row.index) !== undefined;
+                        const top = viewport.leading + row.top;
+                        const gap = props.columnWrapperStyle?.columnGap ?? props.columnWrapperStyle?.gap ?? 0;
+                        const multi = (props.numColumns ?? 1) > 1;
+                        const column = viewport.geometry.column(row.index);
+                        const width = viewport.geometry.span(row.index);
+                        const available = viewport.inputs.cross ?? 0;
+                        const unit = (available + gap) / (props.numColumns ?? 1);
+                        const style: ViewStyle = {
+                            ...position(top),
+                            ...(!h &&
+                                (multi && gap && available
+                                    ? { start: column * unit, width: width * unit - gap }
+                                    : { start: row.left, width: row.width })),
+                            opacity: ready ? undefined : 0,
+                            zIndex: row.sticky ? 1 : undefined,
+                        };
+                        const children = (
+                            <>
+                                {row.sticky && component(props.stickyHeaderConfig?.backdropComponent)}
+                                {cell(row)}
+                                {Separator && !viewport.last(row.index) && (
+                                    <View
+                                        onLayout={
+                                            i === 0
+                                                ? (event) => setSeparator(event.nativeEvent.layout[axis])
+                                                : undefined
+                                        }
+                                    >
+                                        <Separator leadingItem={row.item!} />
+                                    </View>
+                                )}
+                            </>
+                        );
+                        const attributes = {
+                            children,
+                            collapsable: false,
+                            nativeID: Controller ? `legend-list-sync-row:${row.index}` : undefined,
+                            onLayout: row.fixed ? undefined : scheduleMeasure,
+                            style,
+                        };
+                        const custom = props.positionComponentInternal;
+                        if (custom)
+                            return (
+                                <Position
+                                    {...attributes}
+                                    active={controls.active}
+                                    component={custom}
+                                    epoch={controls.adjustments}
+                                    horizontal={!!h}
+                                    id={row.slot}
+                                    identity={row.key}
+                                    key={key}
+                                    moving={controls.moving}
+                                    position={top}
+                                    ready={ready}
+                                    refView={refView}
+                                />
+                            );
+                        return <View key={key} {...attributes} ref={refView} />;
+                    })}
                     {props.ListHeaderComponent && (
                         <View
                             onLayout={(e) => setHeader(e.nativeEvent.layout[axis])}
@@ -208,8 +250,14 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
             setCross(event.nativeEvent.layout[h ? "height" : "width"]);
             props.onLayout?.(event);
         },
-        onMomentumScrollBegin: props.onMomentumScrollBegin,
-        onMomentumScrollEnd: props.onMomentumScrollEnd,
+        onMomentumScrollBegin: (event) => {
+            controls.active = true;
+            props.onMomentumScrollBegin?.(event);
+        },
+        onMomentumScrollEnd: (event) => {
+            controls.active = false;
+            props.onMomentumScrollEnd?.(event);
+        },
         onScroll: (event) => {
             const value = event.nativeEvent.contentOffset[h ? "x" : "y"];
             if (Math.abs(value - viewport.scroll) > 1 / PixelRatio.get() + 0.01) observe(value);
@@ -218,11 +266,15 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         },
         onScrollBeginDrag: (event) => {
             controls.cancel();
+            controls.active = true;
             controls.interacted = true;
             viewport.held = undefined;
             props.onScrollBeginDrag?.(event);
         },
-        onScrollEndDrag: props.onScrollEndDrag,
+        onScrollEndDrag: (event) => {
+            controls.active = false;
+            props.onScrollEndDrag?.(event);
+        },
         pagingEnabled: props.pagingEnabled,
         ref: host,
         refreshControl:

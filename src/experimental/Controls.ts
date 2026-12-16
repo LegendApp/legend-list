@@ -15,6 +15,8 @@ export class Controls<T> {
     velocity = 0;
     interacted = false;
     enabled = true;
+    active = false;
+    adjustments = 0;
     sync = () => this.measure?.();
     measure?: () => void;
     inset: Inset;

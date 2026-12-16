@@ -248,13 +248,29 @@ async function run(browser, reference) {
         ],
     ]) {
         if (edit) await page.evaluate(edit);
-        await page.waitForFunction(
-            ([id, index]) => {
-                const row = document.querySelector('[data-source="' + id + '"]');
-                return row?.textContent === String(index) && row.getBoundingClientRect().top === 0;
-            },
-            [id, index],
-        );
+        await page
+            .waitForFunction(
+                ([id, index]) => {
+                    const row = document.querySelector('[data-source="' + id + '"]');
+                    return row?.textContent === String(index) && row.getBoundingClientRect().top === 0;
+                },
+                [id, index],
+            )
+            .catch(async (error) => {
+                const observed = await page.evaluate((id) => {
+                    const node = document.querySelector('[data-source="' + id + '"]');
+                    const state = window.list.ref.current.getState();
+                    return {
+                        label: node?.textContent,
+                        top: node?.getBoundingClientRect().top,
+                        scroll: state.scroll,
+                        start: state.start,
+                        length: state.contentLength,
+                    };
+                }, id);
+                console.error(entry, { id, index, observed, errors });
+                throw error;
+            });
         results.push([id, index, await page.evaluate(() => window.list.ref.current.getState().scroll)]);
     }
     await page.evaluate(() => window.list.showcase(true));
