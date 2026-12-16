@@ -85,6 +85,8 @@ function check(expected: number) {
     }
 }
 async function measure(stage: string) {
+    // Begin both mounts at a frame boundary. Bundle evaluation ends at different phases of the display cycle.
+    if (stage === "mount") await next();
     counters = counts();
     const start = performance.now();
     if (stage === "mount") {
