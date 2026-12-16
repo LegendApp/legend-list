@@ -11,6 +11,7 @@ type Common<T> = Omit<
     "data" | "renderItem" | "children" | "dataSource" | "synchronous" | "onScroll"
 > & {
     horizontal?: boolean;
+    anchoredEndSpaceOwnerInternal?: "list" | "scroll";
     contentInset?: Partial<import("@/types.base").Insets>;
 };
 type Info<T> = { index: number; extraData: unknown; type: string | undefined; item: T };
@@ -61,7 +62,7 @@ const listKeys = new Set(
     onRefresh onUserScroll onStartReached onStartReachedThreshold onStickyHeaderChange
     onViewableItemsChanged overrideItemLayout progressViewOffset recycleItems showImmediately refScrollView
     refreshing renderScrollComponent snapToIndices viewabilityConfig viewabilityConfigCallbackPairs
-    stickyHeaderIndices stickyHeaderConfig useWindowScroll positionComponentInternal animatedPropsInternal
+    stickyHeaderIndices stickyHeaderConfig useWindowScroll
     contentInset contentContainerStyle contentContainerClassName scrollElement horizontal onLayout onScroll
 `
         .trim()
@@ -69,7 +70,7 @@ const listKeys = new Set(
 );
 export function hostProps<P extends object>(props: P) {
     const result: Record<string, unknown> = {};
-    for (const key in props) if (!listKeys.has(key)) result[key] = props[key];
+    for (const key in props) if (!listKeys.has(key) && !key.endsWith("Internal")) result[key] = props[key];
     return result;
 }
 
@@ -114,11 +115,15 @@ export function useViewport<T>(
     const headerSize = props.ListHeaderComponent ? (header ?? props.estimatedHeaderSize ?? 0) : 0;
     const footerSize = props.ListFooterComponent ? footer : 0;
     const estimate = (props.estimatedItemSize ?? 100) + (props.ItemSeparatorComponent ? separator : 0);
-    function offsets(inset = props.contentInset) {
+    function offsets(report?: Partial<import("@/types.base").Insets> | null) {
+        const end = horizontal ? "right" : "bottom";
+        const start = horizontal ? "left" : "top";
+        const inset = (report?.[end] ?? props.contentInset?.[end] ?? 0) + (props.contentInsetEndAdjustment ?? 0);
+        const owned = props.anchoredEndSpaceOwnerInternal === "scroll";
         return {
-            insetEnd:
-                paddingEnd + (inset?.[horizontal ? "right" : "bottom"] ?? 0) + (props.contentInsetEndAdjustment ?? 0),
-            insetStart: paddingStart + (inset?.[horizontal ? "left" : "top"] ?? 0),
+            insetEnd: paddingEnd + (owned ? 0 : inset),
+            insetStart: paddingStart + (report?.[start] ?? props.contentInset?.[start] ?? 0),
+            scrollInset: owned ? inset : 0,
         };
     }
     function layout(edges = offsets(), anchorOffset = 0) {
@@ -145,13 +150,19 @@ export function useViewport<T>(
     });
     const [frame, publish] = React.useState(viewport.frame);
     const [controls] = React.useState(() => new Controls(viewport, publish));
-    const { insetStart, insetEnd } = offsets(controls.inset ?? props.contentInset);
+    const { insetStart, insetEnd, scrollInset } = offsets(controls.inset);
     React.useLayoutEffect(() => {
         controls.props = props;
         controls.host = host;
     });
     React.useLayoutEffect(() => {
-        if (height > 0) publish(viewport.update(layout({ insetEnd, insetStart }, controls.anchorOffset)));
+        if (height > 0)
+            publish(
+                viewport.update({
+                    ...layout({ insetEnd, insetStart, scrollInset }, controls.anchorOffset),
+                    suppressFollow: controls.suppressFollow && viewport.inputs?.scrollInset !== scrollInset,
+                }),
+            );
     }, [
         height,
         cross,
@@ -160,6 +171,7 @@ export function useViewport<T>(
         insetStart,
         insetEnd,
         estimate,
+        scrollInset,
         controls.anchorOffset,
         horizontal,
         props.rtl,

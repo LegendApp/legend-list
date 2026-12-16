@@ -200,3 +200,35 @@ test("sizes keeps the visible key and learned estimate while full drops them", (
     expect(view.held).toBeUndefined();
     expect(view.scroll).toBe(65);
 });
+
+test("waits for authoritative tail sizes, limits just the anchor and shrinks provisional space", () => {
+    const changes: number[] = [];
+    const ready: number[] = [];
+    const props = {
+        ...inputs,
+        anchoredEndSpace: {
+            anchorIndex: 98,
+            anchorMaxSize: 20,
+            anchorOffset: 5,
+            onReady: ({ size }: { size: number }) => ready.push(size),
+            onSizeChanged: (size: number) => changes.push(size),
+        },
+    };
+    const c = mount(props);
+    expect(changes).toEqual([]);
+    expect(ready).toEqual([]);
+    c.ref.setItemSize("99", { height: 50, width: 300 });
+    expect(ready).toEqual([]);
+    c.ref.setItemSize("98", { height: 90, width: 300 });
+    expect(changes).toEqual([125]);
+    expect(ready).toEqual([125]);
+    const next = { ...props, data: [...data, 100] };
+    c.props = next;
+    c.publish(c.view.update({ height: 200, inputs: next }));
+    c.ref.setItemSize("99", { height: 100, width: 300 });
+    expect(changes).toEqual([125, 75]);
+    expect(ready).toEqual([125]);
+    c.ref.setItemSize("100", { height: 0, width: 300 });
+    c.commit();
+    expect(ready).toEqual([125, 75]);
+});

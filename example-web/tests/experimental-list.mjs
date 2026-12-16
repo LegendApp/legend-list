@@ -476,6 +476,10 @@ async function runPolicies(browser, reference) {
                     renderItem={renderItem} keyExtractor={keyExtractor} drawDistance={100} onUserScroll={()=>window.gestures++}
                     style={mode==="window"?{}:{width:320,height:200}} useWindowScroll={mode==="window"} {...options}/><FirstCommit key={mode+"-first"}/></>);
             };
+            window.followState=()=>{
+                const s=ref.current.getState();
+                return [s.scroll,s.isFollowingEnd,s.isWithinMaintainScrollAtEndThreshold];
+            };
             window.gestures=0;
             window.jump=(method,options)=>ref.current[method]({animated:false,...options});
             window.read=()=>{
@@ -561,6 +565,59 @@ async function runPolicies(browser, reference) {
         await settle();
         assert.equal(await page.evaluate(() => window.gestures), 1);
         checks.push(["gestures after command", await page.evaluate(() => window.gestures)]);
+        const ownership = await surface.evaluate((node) => {
+            const box = document.createElement("div");
+            box.style.cssText = "position:absolute;top:0;height:60px;overflow:auto;width:120px";
+            box.innerHTML = '<div style="height:400px"><input/></div>';
+            node.appendChild(box);
+            const counts = [];
+            const wheel = (deltaY) => {
+                box.firstChild.dispatchEvent(new WheelEvent("wheel", { deltaY, bubbles: true }));
+                counts.push(window.gestures);
+            };
+            const key = (target, key) => {
+                target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+                counts.push(window.gestures);
+            };
+            box.scrollTop = 60;
+            wheel(-40);
+            key(box.firstChild, "ArrowUp");
+            box.scrollTop = 0;
+            box.style.overscrollBehavior = "contain";
+            wheel(-30);
+            box.style.overscrollBehavior = "auto";
+            wheel(-22);
+            wheel(-15);
+            key(box.querySelector("input"), "Home");
+            key(box.firstChild, "ArrowUp");
+            box.remove();
+            return counts;
+        });
+        assert.deepEqual(ownership, [1, 1, 1, 2, 2, 2, 3], "nested scrolling");
+        checks.push(["nested wheel, keyboard and chaining", ownership]);
+        for (const action of ["resume", "cancel", "navigate", "gesture"]) {
+            const mode = "pause-" + action;
+            const items = Array.from({ length: 110 }, (_, i) => i);
+            const enabled = { maintainScrollAtEnd: true };
+            const paused = { ...enabled, maintainScrollAtEnd: false };
+            await mount(mode, enabled);
+            await page.evaluate(() => window.jump("scrollToEnd"));
+            const record = async (label) => {
+                await settle();
+                const state = await page.evaluate(() => window.followState());
+                checks.push([mode, label, state]);
+            };
+            await record("initial");
+            await mount(mode, paused);
+            await mount(mode, paused, items);
+            await record("paused");
+            if (action === "navigate") await page.evaluate(() => window.jump("scrollToOffset", { offset: 1300 }));
+            if (action === "cancel") await page.evaluate(() => window.jump("cancelScroll"));
+            if (action === "gesture") await page.mouse.wheel(0, -50);
+            await record("action");
+            await mount(mode, enabled, items);
+            await record("resumed");
+        }
         await mount("dataset", { dataKey: "a", initialScrollIndex: 30 });
         await capture("initial");
         await mount("dataset", { dataKey: "b", initialScrollIndex: 12 });
@@ -579,6 +636,9 @@ async function runPolicies(browser, reference) {
         await mount("space", { anchoredEndSpace: { anchorIndex: 98 } });
         await page.evaluate(() => window.jump("scrollToEnd", {}));
         await capture("anchored space");
+        await mount("capped", { anchoredEndSpace: { anchorIndex: 98, anchorMaxSize: 15, anchorOffset: 10 } });
+        await page.evaluate(() => window.jump("scrollToEnd", {}));
+        await capture("capped anchor");
         await mount("padding", { contentContainerStyle: { paddingTop: 21, paddingBottom: 14 } });
         await page.evaluate(() => window.jump("scrollToIndex", { index: 44, viewOffset: 13 }));
         await capture("padding");
@@ -621,13 +681,114 @@ async function runPolicies(browser, reference) {
     }
 }
 
+async function runRegressionPages(browser, reference) {
+    const checks = [];
+    for (const name of ["pinned-data-commit", "sparse-layout"]) {
+        const { outputFiles, metafile } = await esbuild.build({
+            ...production,
+            format: "esm",
+            target: "es2022",
+            metafile: true,
+            jsx: "automatic",
+            alias: {
+                "@legendapp/list/react": reference ?? candidate(),
+                react: resolve("example/node_modules/react"),
+                "react-dom": resolve("example/node_modules/react-dom"),
+            },
+            entryPoints: [`example-web/qa/${name}.tsx`],
+        });
+        if (!reference) checkGraph(metafile, false, false);
+        const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
+        const errors = [];
+        page.on("pageerror", (error) => errors.push(error.message));
+        try {
+            await page.route("**/*", (route) =>
+                route.fulfill({
+                    contentType: "text/html",
+                    body: '<!DOCTYPE html><div id="root"></div><pre id="results"></pre><div id="test-host"></div>',
+                }),
+            );
+            // The sparse page also has historical custom-source cases outside the collection API.
+            await page.goto("https://fixture.invalid/?arraysOnly");
+            await page.addScriptTag({ type: "module", content: outputFiles[0].text });
+            await page.waitForSelector("#results[data-status]", { timeout: 65000 });
+            const { results } = JSON.parse(await page.locator("#results").textContent());
+            assert.deepEqual(errors, []);
+            assert.equal(results.length, name === "sparse-layout" ? 16 : 5);
+            assert.deepEqual(
+                results.filter((row) => !row.passed),
+                [],
+                name + " failures",
+            );
+            checks.push(...results.map((row) => row.name));
+        } finally {
+            await page.close();
+        }
+    }
+    return checks;
+}
+
+async function runEndChanges(browser, reference) {
+    const { outputFiles, metafile } = await esbuild.build({
+        ...production,
+        metafile: true,
+        jsx: "automatic",
+        alias: {
+            "@legendapp/list/react": reference ?? candidate(),
+            react: resolve("example/node_modules/react"),
+            "react-dom": resolve("example/node_modules/react-dom"),
+        },
+        entryPoints: ["example-web/src/fixtures/dataChangeEndEntry.tsx"],
+    });
+    if (!reference) checkGraph(metafile, false, false);
+    const results = [];
+    for (const gated of [false, true]) {
+        const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
+        const errors = [];
+        page.on("pageerror", (error) => errors.push(error.message));
+        page.setDefaultTimeout(5000);
+        try {
+            await page.route("**/*", (route) =>
+                route.fulfill({
+                    contentType: "text/html",
+                    body: '<!DOCTYPE html><body style="margin:0"><div id="root"></div></body>',
+                }),
+            );
+            for (const action of ["append", "replace", "swap", "grow", "ack"]) {
+                await page.goto("https://fixture.invalid/" + (gated ? "?gated" : ""));
+                await page.addScriptTag({ content: outputFiles[0].text });
+                await page.waitForFunction(() => window.dataChangeEnd.list?.getState().isAtEnd);
+                const state = await page.evaluate(async (action) => {
+                    const fixture = window.dataChangeEnd;
+                    const wait = async () => {
+                        for (let i = 0; i < 12; i++) await new Promise(requestAnimationFrame);
+                    };
+                    await wait();
+                    fixture.mutate(action);
+                    await wait();
+                    const list = fixture.list;
+                    const node = list.getScrollableNode();
+                    return [list.getState().isAtEnd, node.scrollHeight - node.scrollTop - node.clientHeight];
+                }, action);
+                assert.equal(state[0], true, JSON.stringify({ gated, action, state }));
+                assert.ok(Math.abs(state[1]) <= 1, JSON.stringify({ gated, action, state }));
+                results.push([gated, action, state[0]]);
+            }
+            assert.deepEqual(errors, []);
+        } finally {
+            await page.close();
+        }
+    }
+    return results;
+}
+
 const browser = await chromium.launch({ channel: "chrome" });
 const dir = mkdtempSync(join(tmpdir(), "legend-list-reference-"));
 try {
     const archive = execFileSync("git", ["archive", base, "src", "tsconfig.json"], { maxBuffer: 5000000 });
     execFileSync("tar", ["-xf", "-", "-C", dir], { input: archive });
     const pinned = join(dir, "src/react.ts");
-    for (const scenario of [run, runFull, runPolicies]) {
+    for (const scenario of [run, runFull, runPolicies, runEndChanges, runRegressionPages]) {
         const reference = await scenario(browser, pinned);
         const actual = await scenario(browser);
         assert.deepEqual(actual, reference);

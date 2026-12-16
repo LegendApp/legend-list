@@ -1,5 +1,5 @@
 import * as React from "react";
-import { ScrollView, View } from "react-native";
+import { AccessibilityInfo, ScrollView, View } from "react-native";
 
 import { createDataSource, type DataSource, useDataSource } from "@/data-source";
 import { LegendList } from "@/experimental/LegendList.native";
@@ -208,6 +208,195 @@ test("preserving layout only renders cells targeted by the edit", () => {
             }),
         );
         expect(rendered).toEqual(["same object", "new object"]);
+    } finally {
+        act(() => tree?.unmount());
+    }
+});
+
+function motionList() {
+    const ref = React.createRef<Handle>();
+    let surface!: any;
+    const writes: number[] = [];
+    let tree!: ReactTestRenderer;
+    let gestures = 0;
+    const Host = React.forwardRef((props, forwarded) => {
+        surface = props;
+        React.useImperativeHandle(forwarded, () => ({ scrollTo: ({ y }: { y: number }) => writes.push(y) }));
+        return null;
+    });
+    const app = (n: number) => (
+        <LegendList
+            data={Array.from({ length: n }, (_, i) => i)}
+            estimatedItemSize={50}
+            getFixedItemSize={() => 50}
+            keyExtractor={String}
+            maintainScrollAtEnd
+            maintainScrollAtEndThreshold={0.25}
+            onUserScroll={() => gestures++}
+            ref={ref}
+            renderItem={() => null}
+            renderScrollComponent={(props) => <Host {...props} />}
+        />
+    );
+    act(() => {
+        tree = TestRenderer.create(app(20));
+    });
+    act(() => surface.onLayout({ nativeEvent: { layout: { height: 300, width: 300 } } }));
+    const scroll = (y: number, length = 1000) =>
+        act(() =>
+            surface.onScroll({
+                nativeEvent: {
+                    contentOffset: { y },
+                    contentSize: { height: length },
+                    layoutMeasurement: { height: 300 },
+                },
+            }),
+        );
+    scroll(700);
+    writes.length = 0;
+    return {
+        gestures: () => gestures,
+        grow: (count: number) => act(() => tree.update(app(20 + count))),
+        ref,
+        run: (name: string) => act(() => surface[name]({})),
+        scroll,
+        unmount: () => act(() => tree.unmount()),
+        writes,
+    };
+}
+
+for (const exit of ["release", "momentum", "dropped", "away", "command", "unmount"]) {
+    test(`resolves growth during native motion on ${exit}`, () => {
+        const clock = installFakeClock();
+        const list = motionList();
+        try {
+            list.run("onScrollBeginDrag");
+            list.scroll(690);
+            list.run("onScrollEndDrag");
+            list.grow(2);
+            act(() => clock.advance(99));
+            expect(list.writes).toEqual([]);
+            if (exit === "unmount") {
+                list.unmount();
+                act(() => clock.advance(1000));
+                expect(list.writes).toEqual([]);
+                return;
+            }
+            if (exit === "command") {
+                act(() => {
+                    void list.ref.current!.scrollToOffset({ animated: false, offset: 100 });
+                });
+            } else if (exit !== "release") {
+                list.run("onMomentumScrollBegin");
+                act(() => clock.advance(200));
+                list.scroll(exit === "away" ? 300 : 680, 1100);
+                list.grow(3);
+                expect(list.writes).toEqual([]);
+                if (exit !== "dropped") list.run("onMomentumScrollEnd");
+            }
+            act(() => clock.advance(1000));
+            expect(list.writes).toEqual(
+                exit === "command" ? [100] : exit === "away" ? [] : [exit === "release" ? 800 : 850],
+            );
+            expect(list.gestures()).toBe(1);
+        } finally {
+            if (exit !== "unmount") list.unmount();
+            clock.restore();
+        }
+    });
+}
+
+test("reports only independent accessibility motion bursts across reader toggles and drag transitions", async () => {
+    const original = AccessibilityInfo.addEventListener;
+    let toggle!: (enabled: boolean) => void;
+    let removed = false;
+    AccessibilityInfo.addEventListener = ((_name: string, cb: typeof toggle) => {
+        toggle = cb;
+        return {
+            remove() {
+                removed = true;
+            },
+        };
+    }) as typeof original;
+    const clock = installFakeClock();
+    const list = motionList();
+    try {
+        list.scroll(610);
+        list.scroll(600);
+        expect(list.gestures()).toBe(0);
+        toggle(true);
+        await Promise.resolve();
+        list.scroll(590);
+        list.scroll(580, 1010);
+        expect(list.gestures()).toBe(0);
+        list.scroll(550, 1010);
+        list.scroll(540, 1010);
+        expect(list.gestures()).toBe(1);
+        list.scroll(560, 1010);
+        expect(list.gestures()).toBe(2);
+        list.run("onScrollBeginDrag");
+        list.scroll(450);
+        list.run("onScrollEndDrag");
+        list.scroll(420);
+        list.scroll(400);
+        expect(list.gestures()).toBe(3);
+        act(() => clock.advance(151));
+        list.scroll(380);
+        list.scroll(330);
+        expect(list.gestures()).toBe(4);
+        toggle(false);
+        list.scroll(450);
+        expect(list.gestures()).toBe(4);
+    } finally {
+        list.unmount();
+        clock.restore();
+        AccessibilityInfo.addEventListener = original;
+    }
+    expect(removed).toBe(true);
+});
+
+test("keeps keyboard-owned space out of the native layer and leaves opening motion to the controller", () => {
+    let tree!: ReactTestRenderer;
+    const ref = React.createRef<Handle>();
+    const Extent = ({ children }: React.PropsWithChildren<{ committedSize: number }>) => <>{children}</>;
+    const sizes: number[] = [];
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    anchoredEndSpace={{ anchorIndex: 18, onSizeChanged: (size) => sizes.push(size) }}
+                    anchoredEndSpaceOwnerInternal="scroll"
+                    contentExtentComponentInternal={Extent}
+                    data={Array.from({ length: 20 }, (_, i) => i)}
+                    estimatedItemSize={50}
+                    getFixedItemSize={() => 50}
+                    initialScrollAtEnd
+                    keyExtractor={String}
+                    maintainScrollAtEnd
+                    ref={ref}
+                    renderItem={() => null}
+                />,
+            );
+        });
+        const host = tree.root.findByType(ScrollView);
+        act(() => host.props.onLayout({ nativeEvent: { layout: { height: 300, width: 300 } } }));
+        const sample = () => {
+            const s = ref.current!.getState();
+            return [tree.root.findByType(Extent).props.committedSize, s.contentLength, s.scroll];
+        };
+        expect(host.props.anchoredEndSpaceOwnerInternal).toBeUndefined();
+        expect(host.props.contentExtentComponentInternal).toBeUndefined();
+        expect(sample()).toEqual([1000, 1200, 900]);
+        const internal = ref.current as Handle & {
+            reportContentInsetForScrollInternal: (value: { bottom: number }) => void;
+        };
+        act(() => internal.reportContentInsetForScrollInternal({ bottom: 350 }));
+        expect(sample()).toEqual([1000, 1350, 900]);
+        act(() => host.props.onScroll({ nativeEvent: { contentOffset: { y: 1050 } } }));
+        expect(sample()).toEqual([1000, 1350, 1050]);
+        act(() => ref.current!.reportContentInset({ bottom: 200 }));
+        expect(sample()).toEqual([1000, 1200, 900]);
+        expect(sizes).toEqual([200]);
     } finally {
         act(() => tree?.unmount());
     }

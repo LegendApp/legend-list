@@ -15,6 +15,7 @@ export class Events<T> {
     private last?: LegendListState;
     private metrics?: { headerSize: number; footerSize: number };
     private anchor?: string;
+    private readyIndex?: number;
     private space?: number;
     private groups = new Map<string, Group>();
     observers = new Set<Observer>();
@@ -64,12 +65,19 @@ export class Events<T> {
         if (anchor) {
             const i = anchor.anchorIndex;
             const key = i >= 0 && i < g.length ? g.key(i, g.item(i)) : undefined;
-            if (v.space !== this.space) anchor.onSizeChanged?.(v.space);
-            if (first || this.anchor !== key || this.space === undefined)
-                anchor.onReady?.({ anchorIndex: key === undefined ? undefined : i, anchorKey: key, size: v.space });
+            const changed = v.space !== this.space;
+            if (changed && (v.spaceReady || (this.space !== undefined && key !== undefined))) {
+                anchor.onSizeChanged?.(v.space);
+                this.space = v.space;
+            }
+            if (v.spaceReady && (changed || first || this.readyIndex !== i || this.anchor !== key))
+                anchor.onReady?.({ anchorIndex: i, anchorKey: key, size: v.space });
+            this.readyIndex = v.spaceReady ? i : undefined;
             this.anchor = key;
-            this.space = v.space;
-        } else this.space = undefined;
+        } else {
+            this.space = undefined;
+            this.readyIndex = undefined;
+        }
         const adaptive = p.experimental_adaptiveRender;
         if (adaptive) {
             const speed = Math.abs(c.velocity);

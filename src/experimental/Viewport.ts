@@ -38,6 +38,7 @@ export interface ListInputs<T> {
     footer?: number;
     insetStart?: number;
     insetEnd?: number;
+    scrollInset?: number;
     getFixedItemSize?: (item: T, index: number, type: string) => number | undefined;
     getItemType?: (item: T, index: number) => string | undefined;
     initialScrollAtEnd?: boolean;
@@ -80,7 +81,7 @@ export interface Frame<T> {
 }
 
 type Update<T> =
-    | { inputs: ListInputs<T>; height: number; edit?: CollectionChange }
+    | { inputs: ListInputs<T>; height: number; suppressFollow?: boolean; edit?: CollectionChange }
     | { frame: Frame<T>; measurements: [Pick<Row<T>, "key" | "fixed" | "index">, number][] }
     | { target: Target }
     | { observed: number }
@@ -90,6 +91,15 @@ export class Viewport<T> {
     inputs!: ListInputs<T>;
     private revision?: number;
     private initialTarget?: Target;
+    deferred?: { growth: number };
+    // Undefined permits threshold-based following. False records an explicit interruption.
+    intent?: boolean;
+    nearEnd(growth = 0) {
+        return (
+            this.frame.total - this.height - this.scroll - growth <=
+            Math.max(1, this.height * (this.inputs?.maintainScrollAtEndThreshold ?? 0.1))
+        );
+    }
     animate?: Target;
     landing?: { target: Target; expires: number; initial?: boolean };
     geometry = new Geometry<T>();
@@ -111,6 +121,31 @@ export class Viewport<T> {
     held?: { key: string; offset: number };
     leading = 0;
     space = 0;
+    spaceReady = false;
+    private resolveSpace() {
+        const { anchoredEndSpace: config, insetEnd = 0, footer = 0 } = this.inputs;
+        const g = this.geometry;
+        if (!config || config.anchorIndex < 0) {
+            this.space = 0;
+            this.spaceReady = true;
+            return;
+        }
+        const index = config.anchorIndex;
+        this.spaceReady = index < g.length;
+        if (!this.spaceReady) return;
+        let remaining = this.height - footer - insetEnd - (config.anchorOffset ?? 0);
+        for (let i = index; i < g.length; i++) {
+            if (g.known(i) === undefined) g.resolve(i);
+            const size = g.known(i);
+            if (size === undefined) this.spaceReady = false;
+            else remaining -= i === index ? Math.min(size, Math.max(0, config.anchorMaxSize ?? Infinity)) : size;
+        }
+        // Unknown rows may consume more space. Wait for measurements before growing the gap.
+        this.space = Math.max(0, this.spaceReady ? remaining : Math.min(this.space, remaining));
+    }
+    get trailing() {
+        return Math.max(this.space, this.inputs?.scrollInset ?? 0);
+    }
     get start() {
         const index = this.geometry.at(this.scroll - this.leading);
         return index < this.geometry.length && this.positionAtIndex(index) <= this.scroll + this.height - this.leading
@@ -125,33 +160,11 @@ export class Viewport<T> {
         );
     }
     get extent() {
-        const {
-            header = 0,
-            footer = 0,
-            insetStart = 0,
-            insetEnd = 0,
-            anchoredEndSpace: space,
-            alignItemsAtEnd,
-        } = this.inputs ?? {};
-        const total = this.geometry.total + header + footer + insetStart + insetEnd;
-        this.space =
-            space && space.anchorIndex >= 0 && space.anchorIndex < this.geometry.length
-                ? Math.max(
-                      0,
-                      Math.min(
-                          space.anchorMaxSize ?? Infinity,
-                          this.height +
-                              this.positionAtIndex(space.anchorIndex) +
-                              header +
-                              insetStart -
-                              (space.anchorOffset ?? 0) -
-                              total,
-                      ),
-                  )
-                : 0;
-        const pad = alignItemsAtEnd ? Math.max(0, this.height - total - this.space) : 0;
+        const { header = 0, footer = 0, insetStart = 0, insetEnd = 0, alignItemsAtEnd } = this.inputs ?? {};
+        const total = this.geometry.total + header + footer + insetStart + insetEnd + this.trailing;
+        const pad = alignItemsAtEnd ? Math.max(0, this.height - total) : 0;
         this.leading = header + insetStart + pad;
-        return total + this.space + pad;
+        return total + pad;
     }
     reset(mode: "sizes" | "full" = "sizes") {
         if (!this.inputs) return this.frame;
@@ -199,10 +212,13 @@ export class Viewport<T> {
         }
         const previous = this.geometry;
         const oldEnd = Math.max(0, this.frame.total - this.height);
-        const mode = this.inputs?.maintainScrollAtEnd;
+        const mode = ("inputs" in change ? change.inputs : this.inputs)?.maintainScrollAtEnd;
         const on = typeof mode === "object" && mode.on;
         let following =
-            !!mode && oldEnd - this.scroll <= this.height * (this.inputs.maintainScrollAtEndThreshold ?? 0.1);
+            !("suppressFollow" in change && change.suppressFollow) &&
+            !!this.inputs &&
+            !!mode &&
+            (this.intent ?? this.nearEnd(this.deferred?.growth));
         if (following && on) {
             if ("inputs" in change) {
                 const next = change.inputs;
@@ -245,6 +261,8 @@ export class Viewport<T> {
             )
                 this.landing = undefined;
             if (replaced) {
+                this.intent = undefined;
+                this.deferred = undefined;
                 following = false;
                 this.animate = undefined;
                 this.landing = undefined;
@@ -371,7 +389,12 @@ export class Viewport<T> {
             for (const [row, size] of change.measurements) {
                 if (row.fixed || !Number.isFinite(size) || size < 0) continue;
                 const known = previous.known(row.index);
-                if (known === undefined && this.inputs.experimental_hideItemsUntilMeasured) changed = true;
+                if (
+                    known === undefined &&
+                    (this.inputs.experimental_hideItemsUntilMeasured ||
+                        (this.inputs.anchoredEndSpace && row.index >= this.inputs.anchoredEndSpace.anchorIndex))
+                )
+                    changed = true;
                 if (known !== size && this.inputs.onItemSizeChanged) {
                     this.inputs.onItemSizeChanged({
                         index: row.index,
@@ -399,6 +422,10 @@ export class Viewport<T> {
         } else if ("observed" in change) {
             if (this.landing?.initial && Math.abs(change.observed - offset) > 1) this.landing = undefined;
             offset = change.observed;
+            if (!this.deferred) {
+                if (offset > this.scroll && oldEnd - offset <= 1) this.intent = mode ? true : undefined;
+                else if (offset < this.scroll && this.intent) this.intent = undefined;
+            }
             const pin = this.pending;
             if (!pin && !this.inputs.stickyHeaderIndices?.length && !this.inputs.alwaysRender) {
                 const rows = this.frame.rows;
@@ -432,6 +459,7 @@ export class Viewport<T> {
         }
 
         const store = this.geometry;
+        if ("inputs" in change || "measurements" in change) this.resolveSpace();
         const total = this.extent;
         if ("inputs" in change && priorLeading && previous.length && this.scroll >= priorLeading && !target)
             offset += this.leading - priorLeading;
@@ -442,6 +470,15 @@ export class Viewport<T> {
         if (target) offset = this.destination(target);
         let follow =
             !target && !this.animate && following && !this.pending && ("inputs" in change || "measurements" in change);
+        if (this.deferred && ("inputs" in change || "measurements" in change)) {
+            // Only defer growth that the visible anchor has not already absorbed.
+            if (follow)
+                this.deferred.growth = Math.max(
+                    0,
+                    this.deferred.growth + total - this.height - oldEnd - (offset - this.scroll),
+                );
+            follow = false;
+        }
         if (follow && typeof mode === "object" && mode.animated && total - this.height > offset) {
             this.animate = { end: true };
             follow = false;
@@ -455,7 +492,10 @@ export class Viewport<T> {
             this.scroll = Math.max(0, Math.min(offset, end));
             const revision = store.revision;
             const frame = this.publish(extent, end);
-            if (revision === store.revision) return frame;
+            if (revision === store.revision) {
+                if (target || follow) this.intent = mode && end - this.scroll <= 1 ? true : undefined;
+                return frame;
+            }
         }
     }
 

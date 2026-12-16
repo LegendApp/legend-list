@@ -20,6 +20,7 @@ export class Controls<T> {
     sync = () => this.measure?.();
     measure?: () => void;
     inset: Inset;
+    suppressFollow = false;
     occluded = 0;
     anchorOffset = 0;
     get moving() {
@@ -75,8 +76,15 @@ export class Controls<T> {
         this.pending?.();
         this.pending = undefined;
     };
-    gesture = () => {
+    private interrupt = () => {
         this.cancel();
+        this.view.deferred = undefined;
+        this.view.intent = false;
+        for (const watch of this.watchers) watch();
+    };
+    gesture = (release = true) => {
+        if (release) this.interrupt();
+        else this.cancel();
         this.interacted = true;
         this.view.held = undefined;
         this.props.onUserScroll?.();
@@ -84,6 +92,8 @@ export class Controls<T> {
     private move(target: Target, animated = true) {
         this.cancel();
         const view = this.view;
+        view.deferred = undefined;
+        view.intent = undefined;
         view.held = undefined;
         return new Promise<void>((done) => {
             this.pending = done;
@@ -178,7 +188,7 @@ export class Controls<T> {
         const { height, scroll, frame, activeStickyIndex, start, end, startBuffered, endBuffered } = v;
         const p = this.props;
         const distanceFromEnd = Math.max(0, frame.total - height - scroll);
-        const near = distanceFromEnd <= height * (p.maintainScrollAtEndThreshold ?? 0.1);
+        const near = v.intent || v.nearEnd();
         const isNearEnd = distanceFromEnd <= height * (p.onEndReachedThreshold ?? 0.5);
         const isNearStart = scroll <= height * (p.onStartReachedThreshold ?? 0.5);
         return {
@@ -195,7 +205,7 @@ export class Controls<T> {
             isAtEnd: distanceFromEnd <= 1,
             isAtStart: scroll <= 1,
             isEndReached: isNearEnd,
-            isFollowingEnd: !!p.maintainScrollAtEnd && near,
+            isFollowingEnd: !!v.intent,
             isNearEnd,
             isNearStart,
             isStartReached: isNearStart,
@@ -226,7 +236,8 @@ export class Controls<T> {
     };
     private refresh = () => this.publish(this.view.refresh());
     private native = (name: string) => this.host?.current?.[name]?.() ?? this.host?.current;
-    private report = (inset: Inset) => {
+    private report = (inset: Inset, suppressFollow = false) => {
+        this.suppressFollow = suppressFollow;
         this.inset = inset;
         this.refresh();
     };
@@ -240,7 +251,7 @@ export class Controls<T> {
             if (hold && !(this.props.maintainScrollAtEnd && this.state().isAtEnd)) v.held = anchor;
             return anchor;
         },
-        cancelScroll: this.cancel,
+        cancelScroll: this.interrupt,
         clearCaches: (options) => this.publish(this.view.reset(options?.mode)),
         flashScrollIndicators: () => this.host?.current?.flashScrollIndicators?.(),
         getAnimatableRef: () => this.native("getAnimatableRef"),
@@ -253,7 +264,7 @@ export class Controls<T> {
             this.refresh();
         },
         reportContentInset: this.report,
-        reportContentInsetForScrollInternal: this.report,
+        reportContentInsetForScrollInternal: (inset) => this.report(inset, true),
         reportViewabilityInsetEndInternal: (end) => {
             this.occluded = end;
             this.refresh();

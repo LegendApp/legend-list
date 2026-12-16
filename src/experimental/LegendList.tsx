@@ -85,6 +85,19 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         let last = -Infinity,
             previous = 0,
             touching = false;
+        function owns(event: Event, delta = 0) {
+            for (const el of event.composedPath()) {
+                if (el === node) return true;
+                if (!(el instanceof HTMLElement)) continue;
+                const style = getComputedStyle(el);
+                if (!/auto|scroll|overlay/.test(h ? style.overflowX : style.overflowY)) continue;
+                if ((h ? style.overscrollBehaviorX : style.overscrollBehaviorY) !== "auto") return false;
+                const range = h ? el.scrollWidth - el.clientWidth : el.scrollHeight - el.clientHeight;
+                const pos = el[field] + (h && style.direction === "rtl" ? range : 0);
+                if (range > 1 && (!delta || (delta * sign < 0 ? pos > 1 : pos < range - 1))) return false;
+            }
+            return false;
+        }
         const handle = (event: Event) => {
             if (event.defaultPrevented || !v.height) return;
             const offset = local(),
@@ -96,6 +109,10 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                 delta = h ? event.deltaX * sign || (event.shiftKey ? event.deltaY : 0) : event.deltaY;
                 const fresh =
                     event.timeStamp - last > 150 || delta * previous < 0 || Math.abs(delta) > Math.abs(previous) * 2;
+                if (fresh && !owns(event, delta)) {
+                    last = -Infinity;
+                    return;
+                }
                 last = event.timeStamp;
                 previous = delta;
                 if (!fresh) return;
@@ -115,8 +132,9 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                 if (key === " ") delta = event.shiftKey ? -1 : 1;
                 if (key === (h ? "ArrowLeft" : "ArrowUp")) delta = -sign;
                 if (key === (h ? "ArrowRight" : "ArrowDown")) delta = sign;
+                if (!owns(event, delta)) return;
             } else if (event.type === "touchstart") {
-                touching = true;
+                touching = owns(event);
                 return;
             } else if (event.type === "touchmove") {
                 if (!touching) return;
@@ -127,12 +145,13 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                 const box = node.getBoundingClientRect();
                 if (
                     e.button === 0 &&
+                    e.target === node &&
                     (h ? e.clientY - box.top >= node.clientHeight : e.clientX - box.left >= node.clientWidth)
                 )
                     controls.gesture();
                 return;
             }
-            if (delta && (controls.moving || (delta < 0 ? offset > 1 : offset < end - 1))) controls.gesture();
+            if (delta && (controls.moving || (delta < 0 ? offset > 1 : offset < end - 1))) controls.gesture(delta < 0);
         };
         const events = ["wheel", "keydown", "touchstart", "touchmove", "pointerdown"];
         for (const name of events) target.addEventListener(name, handle, { passive: true });

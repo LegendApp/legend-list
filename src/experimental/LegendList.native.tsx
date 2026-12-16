@@ -12,6 +12,7 @@ import {
 } from "react-native";
 
 import type { SynchronousScrollAdapter } from "@/types.base";
+import { nativeMotion } from "./nativeMotion";
 import { Position, type PositionComponent } from "./Position.native";
 
 export { internal } from "./Position.native";
@@ -24,6 +25,7 @@ type Props<T> = ListProps<T> &
         synchronous?: SynchronousScrollAdapter;
         positionComponentInternal?: PositionComponent;
         animatedPropsInternal?: unknown;
+        contentExtentComponentInternal?: React.ComponentType<React.PropsWithChildren<{ committedSize: number }>>;
     };
 
 function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
@@ -56,6 +58,8 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         insetEnd,
         footerSize,
     } = useViewport(props, ref, write, !!Controller, host, before, after, () => Dimensions.get("window")[axis]);
+    const motion = React.useMemo(() => nativeMotion(controls, !!h), [controls, h]);
+    React.useLayoutEffect(motion.mount, [motion]);
     const generation = frame.generation;
 
     const preparation = React.useMemo(() => {
@@ -123,108 +127,120 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         h
             ? { flexDirection: "row", height: "100%", position: "absolute", start: offset, top: 0 }
             : { position: "absolute", top: offset, width: "100%" };
+    const Extent = !h && props.contentExtentComponentInternal;
+    const committedSize = Math.max(
+        0,
+        frame.total - (props.anchoredEndSpaceOwnerInternal === "scroll" ? viewport.trailing : 0),
+    );
+    const layer = (
+        <View
+            nativeID={Controller ? "legend-list-sync-row-layer" : undefined}
+            style={{ [axis]: committedSize, direction: rtl ? "rtl" : "ltr" }}
+        >
+            {frame.rows.map((row, i) => {
+                const key = props.recycleItems ? row.slot : row.key;
+                const refView = (node: View | null) => {
+                    if (node) {
+                        cells.current.set(row.slot, node);
+                        viewport.elements.set(row.index, node);
+                    } else {
+                        cells.current.delete(row.slot);
+                        viewport.elements.delete(row.index);
+                    }
+                };
+                const ready =
+                    !props.experimental_hideItemsUntilMeasured ||
+                    row.fixed ||
+                    viewport.geometry.known(row.index) !== undefined;
+                const top = viewport.leading + row.top;
+                const gap = props.columnWrapperStyle?.columnGap ?? props.columnWrapperStyle?.gap ?? 0;
+                const multi = (props.numColumns ?? 1) > 1;
+                const column = viewport.geometry.column(row.index);
+                const width = viewport.geometry.span(row.index);
+                const available = viewport.inputs.cross ?? 0;
+                const unit = (available + gap) / (props.numColumns ?? 1);
+                const style: ViewStyle = {
+                    ...position(top),
+                    ...(!h &&
+                        (multi && gap && available
+                            ? { start: column * unit, width: width * unit - gap }
+                            : { start: row.left, width: row.width })),
+                    opacity: ready ? undefined : 0,
+                    zIndex: row.sticky ? 1 : undefined,
+                };
+                const children = (
+                    <>
+                        {row.sticky && component(props.stickyHeaderConfig?.backdropComponent)}
+                        {cell(row)}
+                        {Separator && !viewport.last(row.index) && (
+                            <View
+                                onLayout={i === 0 ? (event) => setSeparator(event.nativeEvent.layout[axis]) : undefined}
+                            >
+                                <Separator leadingItem={row.item!} />
+                            </View>
+                        )}
+                    </>
+                );
+                const attributes = {
+                    children,
+                    collapsable: false,
+                    nativeID: Controller ? `legend-list-sync-row:${row.index}` : undefined,
+                    onLayout: row.fixed ? undefined : scheduleMeasure,
+                    style,
+                };
+                const custom = props.positionComponentInternal;
+                if (custom)
+                    return (
+                        <Position
+                            {...attributes}
+                            active={controls.active}
+                            component={custom}
+                            epoch={controls.adjustments}
+                            horizontal={!!h}
+                            id={row.slot}
+                            identity={row.key}
+                            key={key}
+                            moving={controls.moving}
+                            position={top}
+                            ready={ready}
+                            refView={refView}
+                        />
+                    );
+                return <View key={key} {...attributes} ref={refView} />;
+            })}
+            {props.ListHeaderComponent && (
+                <View
+                    onLayout={(e) => setHeader(e.nativeEvent.layout[axis])}
+                    style={[position(insetStart), props.ListHeaderComponentStyle]}
+                >
+                    {component(props.ListHeaderComponent)}
+                </View>
+            )}
+            {!viewport.geometry.length && component(props.ListEmptyComponent)}
+            {props.ListFooterComponent && (
+                <View
+                    onLayout={(e) => setFooter(e.nativeEvent.layout[axis])}
+                    style={[
+                        position(
+                            committedSize -
+                                (props.anchoredEndSpaceOwnerInternal === "scroll" ? 0 : viewport.trailing) -
+                                insetEnd -
+                                footerSize,
+                        ),
+                        props.ListFooterComponentStyle,
+                    ]}
+                >
+                    {component(props.ListFooterComponent)}
+                </View>
+            )}
+        </View>
+    );
     const scrollProps: ScrollViewProps & React.RefAttributes<ScrollView> = {
         ...hostProps(props),
         ...(props.animatedPropsInternal ? { animatedProps: props.animatedPropsInternal } : {}),
         children: (
             <>
-                <View
-                    nativeID={Controller ? "legend-list-sync-row-layer" : undefined}
-                    style={{ [axis]: frame.total, direction: rtl ? "rtl" : "ltr" }}
-                >
-                    {frame.rows.map((row, i) => {
-                        const key = props.recycleItems ? row.slot : row.key;
-                        const refView = (node: View | null) => {
-                            if (node) {
-                                cells.current.set(row.slot, node);
-                                viewport.elements.set(row.index, node);
-                            } else {
-                                cells.current.delete(row.slot);
-                                viewport.elements.delete(row.index);
-                            }
-                        };
-                        const ready =
-                            !props.experimental_hideItemsUntilMeasured ||
-                            row.fixed ||
-                            viewport.geometry.known(row.index) !== undefined;
-                        const top = viewport.leading + row.top;
-                        const gap = props.columnWrapperStyle?.columnGap ?? props.columnWrapperStyle?.gap ?? 0;
-                        const multi = (props.numColumns ?? 1) > 1;
-                        const column = viewport.geometry.column(row.index);
-                        const width = viewport.geometry.span(row.index);
-                        const available = viewport.inputs.cross ?? 0;
-                        const unit = (available + gap) / (props.numColumns ?? 1);
-                        const style: ViewStyle = {
-                            ...position(top),
-                            ...(!h &&
-                                (multi && gap && available
-                                    ? { start: column * unit, width: width * unit - gap }
-                                    : { start: row.left, width: row.width })),
-                            opacity: ready ? undefined : 0,
-                            zIndex: row.sticky ? 1 : undefined,
-                        };
-                        const children = (
-                            <>
-                                {row.sticky && component(props.stickyHeaderConfig?.backdropComponent)}
-                                {cell(row)}
-                                {Separator && !viewport.last(row.index) && (
-                                    <View
-                                        onLayout={
-                                            i === 0
-                                                ? (event) => setSeparator(event.nativeEvent.layout[axis])
-                                                : undefined
-                                        }
-                                    >
-                                        <Separator leadingItem={row.item!} />
-                                    </View>
-                                )}
-                            </>
-                        );
-                        const attributes = {
-                            children,
-                            collapsable: false,
-                            nativeID: Controller ? `legend-list-sync-row:${row.index}` : undefined,
-                            onLayout: row.fixed ? undefined : scheduleMeasure,
-                            style,
-                        };
-                        const custom = props.positionComponentInternal;
-                        if (custom)
-                            return (
-                                <Position
-                                    {...attributes}
-                                    active={controls.active}
-                                    component={custom}
-                                    epoch={controls.adjustments}
-                                    horizontal={!!h}
-                                    id={row.slot}
-                                    identity={row.key}
-                                    key={key}
-                                    moving={controls.moving}
-                                    position={top}
-                                    ready={ready}
-                                    refView={refView}
-                                />
-                            );
-                        return <View key={key} {...attributes} ref={refView} />;
-                    })}
-                    {props.ListHeaderComponent && (
-                        <View
-                            onLayout={(e) => setHeader(e.nativeEvent.layout[axis])}
-                            style={[position(insetStart), props.ListHeaderComponentStyle]}
-                        >
-                            {component(props.ListHeaderComponent)}
-                        </View>
-                    )}
-                    {!viewport.geometry.length && component(props.ListEmptyComponent)}
-                    {props.ListFooterComponent && (
-                        <View
-                            onLayout={(e) => setFooter(e.nativeEvent.layout[axis])}
-                            style={[position(frame.total - insetEnd - footerSize), props.ListFooterComponentStyle]}
-                        >
-                            {component(props.ListFooterComponent)}
-                        </View>
-                    )}
-                </View>
+                {Extent ? <Extent committedSize={committedSize}>{layer}</Extent> : layer}
                 {Controller && generation > 0 && (
                     <Controller generation={generation} onPrepare={preparation.onPrepare} scrollViewRef={host} />
                 )}
@@ -247,28 +263,29 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
             props.onLayout?.(event);
         },
         onMomentumScrollBegin: (event) => {
-            controls.active = true;
+            motion.momentum();
             props.onMomentumScrollBegin?.(event);
         },
         onMomentumScrollEnd: (event) => {
-            controls.active = false;
+            motion.settle();
             props.onMomentumScrollEnd?.(event);
         },
         onScroll: (event) => {
             const value = event.nativeEvent.contentOffset[h ? "x" : "y"];
+            motion.scroll(value, event.nativeEvent);
             if (Math.abs(value - viewport.scroll) > 1 / PixelRatio.get() + 0.01) observe(value);
             props.onScroll?.(event);
         },
         onScrollBeginDrag: (event) => {
-            controls.active = true;
-            controls.gesture();
+            motion.drag();
             props.onScrollBeginDrag?.(event);
         },
         onScrollEndDrag: (event) => {
-            controls.active = false;
+            motion.release();
             props.onScrollEndDrag?.(event);
         },
         onScrollToTop: (event) => {
+            motion.reset();
             controls.gesture();
             props.onScrollToTop?.(event);
         },

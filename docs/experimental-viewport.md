@@ -37,7 +37,8 @@ These are gzip bytes for the named list export. Measurements use minified ES2020
 | Platform scroll view props | 12,613 | 12,234 |
 | Ignore stale web scroll events during collection moves | 12,621 | 12,241 |
 | Measurement and full cache resets | 12,706 | 12,330 |
-| Same build with useDataSource | 13,593 | 13,220 |
+| Nested input, native motion, end following and anchored space | 13,408 | 13,403 |
+| Same build with useDataSource | 14,311 | 14,301 |
 | Pinned reference, for comparison | 68,923 | 65,422 |
 
 ## Architecture
@@ -49,7 +50,7 @@ These are gzip bytes for the named list export. Measurements use minified ES2020
 
 ## Verification scope
 
-Chrome 158 matched 65 checkpoints against the pinned reference. The first 25 include FixedSizeItems, ExtraData, sparse updates, grids and aligned seeks. Another 23 cover horizontal and RTL lists, sticky headers, children, empty state, separators, pins, recycling, visibility and imperative navigation. The final 17 exercise animated prepend and append, user gestures, the first commit with and without showImmediately, chat marker replacement, dataset reset, viewport margins, alignment, anchored space, padding, window scrolling and two lists sharing one scroll owner. Shared-owner alignment is checked within half a CSS pixel on each build because the browser rounds scroll offsets.
+Chrome 158 matched 114 checkpoints against the pinned reference. The first 25 include FixedSizeItems, ExtraData, sparse updates, grids and aligned seeks. Another 23 cover horizontal and RTL lists, sticky headers, children, empty state, separators, pins, recycling, visibility and imperative navigation. Another 35 cover pausing and resuming end following, cancellation, nested input, a capped anchor, animated prepend and append, user gestures, the first commit with and without showImmediately, chat marker replacement, dataset reset, viewport margins, alignment, anchored space, padding, window scrolling and two lists sharing one scroll owner. Ten chat cases check gated and ungated changes at the end. Five pinned data cases check transient end exits and footer changes. Sixteen array cases on the sparse layout page cover both axes with and without Strict Mode. Shared-owner alignment is checked within half a CSS pixel on each build because the browser rounds scroll offsets.
 
 The [example runner](../example-web/tests/experimental-fixtures.mjs) mounts all 32 web examples with the candidate. Each mount checks the rendered window, viewport, content extent and first visible element. Six examples also have interaction checks for chat history and end following, delayed initial alignment, row expansion, ancestor scaling, viewability dwell and animated scroll promises. The slow-row test checks row 300 at resolution and 600 ms later in vertical, horizontal and horizontal RTL lists. The runner provides the three numeric defaults used by the adaptive rendering example to avoid importing its production runtime dependency.
 
@@ -57,7 +58,7 @@ Release Hermes fixtures on iOS 27.2 and Android 15 checked the candidate with th
 
 The same apps also mounted the existing Animated and SectionList wrappers over the candidate. The animated list landed on item 15 at offset 750. Scrolling to the second section’s eleventh item landed on row 30. An isolated [integration test](../__tests__/experimental/Integrations.cases.tsx) checks all five wrappers, including Reanimated and both keyboard variants with mocked native peers. It asserts that each wrapper mounted the experimental list before checking the resulting scroll window.
 
-The rewrite remains experimental. Accessibility scroll inference and nested input ownership still need coverage. Animated placement waits for 160 ms without further commits after the animation, bounded by one second. Rows changing after this window can still shift a target.
+The rewrite remains experimental. Native event tests cover drag release with and without momentum, dropped momentum-end, cancellation, screen-reader toggles and keyboard-owned insets. Timed pans moved the visible window in both directions in both Release fixtures. Neither fixture includes a live screen reader, Reanimated or Keyboard Controller. The separate iOS development client for the latter two peers terminated in UIKit before loading JavaScript. Animated placement waits for 160 ms without further commits after the animation, bounded by one second. Rows changing after this window can still shift a target.
 
 These comparisons cover a subset of the full library. In particular, they do not verify every integration, momentum and keyboard interaction, sparse mutation pattern or performance characteristic. The package build and tests of its existing runtime do not count as evidence for those behaviors.
 
