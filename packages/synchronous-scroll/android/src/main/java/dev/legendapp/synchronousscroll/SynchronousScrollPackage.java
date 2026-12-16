@@ -4,7 +4,6 @@ import com.facebook.react.ReactPackage;
 import com.facebook.react.ViewManagerOnDemandReactPackage;
 import com.facebook.react.bridge.NativeModule;
 import com.facebook.react.bridge.ReactApplicationContext;
-import com.facebook.react.internal.featureflags.ReactNativeFeatureFlags;
 import com.facebook.react.uimanager.ViewManager;
 import com.facebook.react.views.scroll.FpsListener;
 import com.facebook.react.views.scroll.ReactScrollViewManager;
@@ -31,8 +30,7 @@ public final class SynchronousScrollPackage implements ReactPackage, ViewManager
     }
 
     private boolean canInstallManager() {
-        return enabled && !ReactNativeFeatureFlags.useNestedScrollViewAndroid()
-                && !ReactNativeFeatureFlags.enableViewRecyclingForScrollView();
+        return enabled && ScrollSupport.supported();
     }
 
     @Override

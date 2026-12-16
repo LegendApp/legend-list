@@ -6,7 +6,15 @@ react {
     codegenJavaPackageName = 'dev.legendapp.synchronousscroll'
 }
 
+// RN 0.82 added scroll recycling. RN 0.85 added nested scrolling and scroll-end listeners.
+def rnPackage = react.reactNativeDir.file("package.json").get().asFile
+def rnVersion = new groovy.json.JsonSlurper().parse(rnPackage).version.tokenize('.')
+def minor = rnVersion[0] == '0' && rnVersion[1] != '0' ? rnVersion[1].toInteger() : 1000
+def compat = minor >= 85 ? 'rn85' : minor >= 82 ? 'rn82' : 'rn81'
+
 android {
+    sourceSets.main.java.srcDir("src/${compat}/java")
+
     namespace 'dev.legendapp.synchronousscroll'
     compileSdk rootProject.ext.has('compileSdkVersion') ? rootProject.ext.compileSdkVersion : 35
 

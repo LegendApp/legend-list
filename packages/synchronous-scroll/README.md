@@ -42,32 +42,10 @@ can verify viewport coverage.
 
 ### Android registration
 
-This setup was verified with React Native 0.88.1, Fabric, and the standard
-vertical scroll manager. Add this dependency override to the app’s
-`react-native.config.js` to link the Android library and its Fabric descriptor.
-
-```js
-const path = require("node:path");
-const packageName = "@legendapp/list-synchronous-scroll";
-const android = path.resolve(path.dirname(require.resolve(packageName)), "../android");
-
-module.exports = {
-    dependencies: {
-        [packageName]: {
-            platforms: {
-                android: {
-                    sourceDir: android,
-                    packageImportPath: "import dev.legendapp.synchronousscroll.SynchronousScrollPackage;",
-                    packageInstance: "new SynchronousScrollPackage(false)",
-                    libraryName: "LegendListSynchronousScrollSpec",
-                    componentDescriptors: ["LegendListSynchronousScrollComponentDescriptor"],
-                    cmakeListsPath: path.join(android, "build/generated/source/codegen/jni/CMakeLists.txt"),
-                },
-            },
-        },
-    },
-};
-```
+The Android library and Fabric descriptor autolink with a disabled package.
+Remove any previous dependency override for this library from the app’s
+`react-native.config.js`. The enabled package must precede React Native’s
+standard vertical scroll manager.
 
 In the app’s `MainApplication.kt`, import
 `dev.legendapp.synchronousscroll.SynchronousScrollPackage` and put an enabled

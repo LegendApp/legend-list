@@ -5,12 +5,11 @@ import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.ViewGroup;
 import com.facebook.react.bridge.ReactContext;
-import com.facebook.react.bridge.ScrollEndedListener;
 import com.facebook.react.views.scroll.FpsListener;
 import com.facebook.react.views.scroll.ReactScrollView;
 import java.util.List;
 
-public final class SynchronousScrollView extends ReactScrollView implements ScrollEndedListener {
+public final class SynchronousScrollView extends ReactScrollView implements ScrollSupport {
     private static final int PREPARE_TIMEOUT_MS = 250;
 
     SynchronousScrollController controller;
@@ -35,12 +34,12 @@ public final class SynchronousScrollView extends ReactScrollView implements Scro
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        ((ReactContext) getContext()).getScrollEndedListeners().addListener(this);
+        attachScrollListener((ReactContext) getContext());
     }
 
     @Override
     protected void onDetachedFromWindow() {
-        ((ReactContext) getContext()).getScrollEndedListeners().removeListener(this);
+        detachScrollListener((ReactContext) getContext());
         if (pending != null && pending.motion() == Motion.FLING) abortAnimation();
         super.onDetachedFromWindow();
     }

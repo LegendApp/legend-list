@@ -1,7 +1,7 @@
 module.exports = {
     dependency: {
         platforms: {
-            android: null,
+            android: { packageInstance: "new SynchronousScrollPackage(false)" },
         },
     },
 };
