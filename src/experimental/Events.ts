@@ -26,6 +26,24 @@ export class Events<T> {
         this.prepared = true;
     };
     scroll(delta: number) {
+        const c = this.controls;
+        const config = c.props.experimental_adaptiveRender;
+        if (config && this.last) {
+            const time = performance.now();
+            const speed = Math.abs(delta) / Math.max(1, time - this.lastMotion);
+            this.lastMotion = time;
+            const limit =
+                c.mode === "light"
+                    ? (config.exitVelocity ?? (c.view.inputs.native ? 1 : 3))
+                    : (config.enterVelocity ?? (c.view.inputs.native ? 3 : 6));
+            if (speed > limit) {
+                this.adaptive("light", "scroll");
+                clearTimeout(this.idle);
+                const delay = config.exitDelay ?? 250;
+                if (delay > 0) this.idle = setTimeout(() => this.adaptive("normal", "scroll"), delay);
+                else this.adaptive("normal", "scroll");
+            }
+        }
         if (!this.prepared || !delta) return;
         this.prepared = false;
         const edge = delta < 0 ? "start" : "end";
@@ -92,6 +110,7 @@ export class Events<T> {
     }
 
     private started = performance.now();
+    private lastMotion = this.started;
     private last?: { dataKey?: React.Key; sticky: number };
     private firstVisible?: { index: number; key: string };
     private source?: Controls<T>["props"]["dataSource"];
@@ -130,12 +149,13 @@ export class Events<T> {
         this.start = this.end = undefined;
         this.controls.cancel();
     };
-    private adaptive(next: AdaptiveRender, reason: "initial" | "ready" | "scroll") {
+    adaptive(next: AdaptiveRender, reason: "initial" | "ready" | "scroll") {
         const c = this.controls;
-        if (next !== c.mode || reason === "initial") {
+        if (next !== c.mode) {
+            clearTimeout(this.idle);
             c.mode = next;
-            c.props.experimental_adaptiveRender?.onChange?.(next, reason);
             for (const update of c.watchers) update();
+            c.props.experimental_adaptiveRender?.onChange?.(next, reason);
         }
     }
     commit() {
@@ -144,7 +164,13 @@ export class Events<T> {
         const g = v.geometry;
         const prev = this.last;
         // Estimated bounds can mount cells before the host reports a real layout.
-        if (v.inputs.native && ((p.showImmediately && !v.inputs.cross) || (!g.length && !prev))) return;
+        if ((!g.length && !prev) || (v.inputs.native && p.showImmediately && !v.inputs.cross)) return;
+        if (v.inputs.native && !prev && (p.onLoad || p.onReady || p.experimental_adaptiveRender)) {
+            v.awaitingRows = v.frame.rows.some(
+                (row) => !row.fixed && row.index >= v.start && row.index <= v.end && g.known(row.index) === undefined,
+            );
+            if (v.awaitingRows) return;
+        }
         const { start, activeStickyIndex: is } = v;
         const first = !prev || prev.dataKey !== p.dataKey;
         this.last = { dataKey: p.dataKey, sticky: is };
@@ -161,6 +187,11 @@ export class Events<T> {
                     p.onFirstVisibleItemChanged({ index, item, key });
                 }
             }
+        }
+        if (first && p.experimental_adaptiveRender) {
+            this.lastMotion = performance.now();
+            c.mode = p.experimental_adaptiveRender.initialMode ?? "normal";
+            this.adaptive("normal", "ready");
         }
         if (!prev) p.onLoad?.({ elapsedTimeInMs: performance.now() - this.started });
         if (first) p.onReady?.();
@@ -187,21 +218,6 @@ export class Events<T> {
         } else {
             this.space = undefined;
             this.readyIndex = undefined;
-        }
-        const adaptive = p.experimental_adaptiveRender;
-        if (adaptive) {
-            const speed = Math.abs(c.velocity);
-            const web = typeof document !== "undefined";
-            clearTimeout(this.idle);
-            if (first) {
-                this.adaptive(adaptive.initialMode ?? "normal", "initial");
-                this.adaptive("normal", "ready");
-            } else if (speed > (adaptive.enterVelocity ?? (web ? 6 : 3))) this.adaptive("light", "scroll");
-            if (c.mode === "light")
-                this.idle = setTimeout(
-                    () => this.adaptive("normal", "scroll"),
-                    speed < (adaptive.exitVelocity ?? (web ? 3 : 1)) ? 0 : (adaptive.exitDelay ?? 250),
-                );
         }
         if (first || this.source !== p.dataSource) this.groups.clear();
         this.source = p.dataSource;

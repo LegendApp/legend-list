@@ -263,7 +263,12 @@ export function useViewport<T>(
     const [frame, publish] = React.useState<Frame<T>>(() =>
         height ? viewport.frame : { generation: 0, rows: [], total: 0 },
     );
-    const [controls] = React.useState(() => new Controls(viewport, publish));
+    const [controls] = React.useState(() => {
+        const owner = new Controls(viewport, publish);
+        if (ios !== undefined && (props.showImmediately || !props.getFixedItemSize))
+            owner.mode = props.experimental_adaptiveRender?.initialMode ?? "normal";
+        return owner;
+    });
     React.useEffect(() => {
         if (!height || viewport.drawLimit === Infinity) return;
         const widen = () => {
@@ -283,6 +288,8 @@ export function useViewport<T>(
         access.current = data;
         controls.props = props;
         controls.host = host;
+        if (!props.experimental_adaptiveRender && controls.mode !== "normal")
+            controls.events.adaptive("normal", "initial");
     });
     React.useLayoutEffect(() => {
         if (height > 0)

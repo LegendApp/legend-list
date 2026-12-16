@@ -1,7 +1,7 @@
 import * as React from "react";
 import { Platform, type ScrollViewProps, View } from "react-native";
 
-import { LegendList } from "@/experimental/LegendList.native";
+import { LegendList, useAdaptiveRender, useAdaptiveRenderChange } from "@/experimental/LegendList.native";
 import type { LegendListRef } from "@/types.base";
 import { expect, test } from "bun:test";
 import { act } from "../helpers/testingLibrary";
@@ -363,3 +363,79 @@ test.each(["unchanged", "corrected", "interrupted"])(
         }
     },
 );
+
+test.each([true, false])("keeps adaptive rows light until initial layout is ready (fixed %s)", (fixed) => {
+    const clock = installFakeClock();
+    const calls: string[] = [];
+    const modes: string[] = [];
+    const ref = React.createRef<LegendListRef>();
+    let surface!: ScrollViewProps;
+    let tree: ReactTestRenderer | undefined;
+    const Host = React.forwardRef((props: ScrollViewProps, forwarded) => {
+        surface = props;
+        React.useImperativeHandle(forwarded, () => ({ scrollTo() {} }));
+        return <>{props.children}</>;
+    });
+    function Probe() {
+        modes.push(useAdaptiveRender());
+        useAdaptiveRenderChange((mode) => calls.push(`row ${mode}`));
+        return null;
+    }
+    const data = Array.from({ length: 30 }, (_, i) => String(i));
+    const run = (enabled = true) => {
+        const node = (
+            <LegendList
+                data={data}
+                drawDistance={0}
+                estimatedItemSize={50}
+                estimatedListSize={{ height: 150, width: 250 }}
+                experimental_adaptiveRender={
+                    enabled
+                        ? {
+                              enterVelocity: 0,
+                              exitDelay: 500,
+                              initialMode: "light",
+                              onChange: (mode, reason) => calls.push(`${reason} ${mode}`),
+                          }
+                        : undefined
+                }
+                getFixedItemSize={fixed ? () => 50 : undefined}
+                keyExtractor={String}
+                onLoad={() => calls.push("load")}
+                onReady={() => calls.push("ready")}
+                ref={ref}
+                renderItem={({ index }) => (index === 0 ? <Probe /> : null)}
+                renderScrollComponent={(props) => <Host {...props} />}
+                showImmediately
+            />
+        );
+        act(() => {
+            if (tree) tree.update(node);
+            else tree = TestRenderer.create(node);
+        });
+    };
+    try {
+        run();
+        expect(modes[0]).toBe("light");
+        expect(calls).toEqual([]);
+        act(() => surface.onLayout!({ nativeEvent: { layout: { height: 150, width: 250 } } } as never));
+        if (!fixed) {
+            expect(calls).toEqual([]);
+            act(() => {
+                for (let i = 0; i < 3; i++) ref.current!.setItemSize(String(i), { height: 50, width: 250 });
+            });
+        }
+        expect(calls).toEqual(["row normal", "ready normal", "load", "ready"]);
+        expect(modes.at(-1)).toBe("normal");
+        act(() => surface.onScroll!({ nativeEvent: { contentOffset: { x: 0, y: 15 } } } as never));
+        expect(calls.slice(-2)).toEqual(["row light", "scroll light"]);
+        run(false);
+        expect(modes.at(-1)).toBe("normal");
+        const before = calls.length;
+        act(() => clock.advance(1000));
+        expect(calls).toHaveLength(before);
+    } finally {
+        act(() => tree?.unmount());
+        clock.restore();
+    }
+});

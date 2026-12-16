@@ -1237,6 +1237,89 @@ async function runRegressionPages(browser, reference) {
     return checks;
 }
 
+async function runLifecycle(browser, reference) {
+    const { outputFiles, metafile } = await esbuild.build({
+        ...production,
+        metafile: true,
+        jsx: "automatic",
+        alias: {
+            "@legendapp/list/react": reference ?? candidate(),
+            react: resolve("example/node_modules/react"),
+            "react-dom": resolve("example/node_modules/react-dom"),
+        },
+        stdin: {
+            resolveDir: process.cwd(),
+            loader: "tsx",
+            contents: `
+            import * as React from "react";
+            import {createRoot} from "react-dom/client";
+            import {LegendList,useAdaptiveRender,useAdaptiveRenderChange} from "@legendapp/list/react";
+            const root=createRoot(document.querySelector("main"));
+            const ref=React.createRef();
+            const data=Array.from({length:100},(_,i)=>i);
+            const log=window.events=[];
+            const fixed=()=>50;
+            function Item({item}){
+                const mode = useAdaptiveRender();
+                useAdaptiveRenderChange(next=>{if(item===0)log.push("item:"+next)});
+                if(item===0 && !window.first)window.first=mode;
+                return <div data-mode={mode} style={{height:50}}>{item}</div>;
+            }
+            const row=({item})=><Item item={item}/>;
+            const adaptive={initialMode:"light",enterVelocity:0.001,exitVelocity:0,exitDelay:10000,onChange:(m,r)=>log.push(r+":"+m)};
+            window.draw=(key,items="some",props={},enabled=false,version="a")=>root.render(<LegendList
+                key={key} ref={ref} style={{height:200,width:300}} estimatedItemSize={50} getFixedItemSize={fixed}
+                data={items==="none"?[]:data} dataKey={version} keyExtractor={String} renderItem={row}
+                experimental_adaptiveRender={enabled?adaptive:undefined}
+                onReady={()=>log.push("ready")} onLoad={()=>log.push("load")} {...props}/>);
+            window.sample=()=>[log.splice(0),window.first??null,document.querySelector("[data-mode]")?.dataset.mode??null];
+            window.jump=()=>ref.current.getScrollableNode().scrollTop=500;
+        `,
+        },
+    });
+    if (!reference) checkGraph(metafile, false, false);
+    const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    try {
+        await page.setContent("<!DOCTYPE html><main></main>");
+        await page.addScriptTag({ content: outputFiles[0].text });
+        const values = await page.evaluate(async () => {
+            const rows = [];
+            async function sample(label) {
+                for (let i = 0; i < 10; i++) await new Promise(requestAnimationFrame);
+                rows.push([label, ...window.sample()]);
+            }
+            for (const [key, props] of Object.entries({
+                empty: {},
+                offset: { initialScrollOffset: 0 },
+                index: { initialScrollIndex: 0 },
+                end: { initialScrollAtEnd: true },
+            })) {
+                window.first = undefined;
+                window.draw(key, "none", props);
+                await sample(key);
+                window.draw(key, "some", props);
+                await sample(key + " filled");
+            }
+            window.first = undefined;
+            window.draw("mode", "some", {}, true);
+            await sample("initial adaptive");
+            window.jump();
+            await sample("fast scroll");
+            window.draw("mode", "some", {}, false);
+            await sample("disable adaptive");
+            window.draw("mode", "some", {}, false, "b");
+            await sample("replace dataKey");
+            return rows;
+        });
+        assert.deepEqual(errors, []);
+        return values;
+    } finally {
+        await page.close();
+    }
+}
+
 async function runEndChanges(browser, reference) {
     const { outputFiles, metafile } = await esbuild.build({
         ...production,
@@ -1297,7 +1380,7 @@ try {
     const archive = execFileSync("git", ["archive", base, "src", "tsconfig.json"], { maxBuffer: 5000000 });
     execFileSync("tar", ["-xf", "-", "-C", dir], { input: archive });
     const pinned = join(dir, "src/react.ts");
-    for (const scenario of [run, runFull, runPolicies, runEndChanges, runRegressionPages]) {
+    for (const scenario of [run, runFull, runPolicies, runEndChanges, runRegressionPages, runLifecycle]) {
         const reference = await scenario(browser, pinned);
         const actual = await scenario(browser);
         assert.deepEqual(actual, reference);

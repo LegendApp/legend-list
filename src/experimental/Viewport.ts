@@ -184,6 +184,7 @@ export class Viewport<T> {
         );
     }
     content = 0;
+    awaitingRows = false;
     nativeInset?: number;
     get minOffset() {
         const inset = this.inputs?.insetTop || this.nativeInset;
@@ -501,7 +502,8 @@ export class Viewport<T> {
                 const known = previous.known(row.index);
                 if (
                     known === undefined &&
-                    (this.inputs.experimental_hideItemsUntilMeasured ||
+                    (this.awaitingRows ||
+                        this.inputs.experimental_hideItemsUntilMeasured ||
                         (this.inputs.anchoredEndSpace && row.index >= this.inputs.anchoredEndSpace.anchorIndex))
                 )
                     changed = true;
