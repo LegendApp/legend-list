@@ -69,37 +69,36 @@ export class Geometry<T> {
         }
     }
 
-    // The tree contains all ancestors up to capacity, including those needed by a later append.
-    reuse(next: ListInputs<T>, measured: Map<string, number>) {
+    // The tree already contains the ancestors needed by later rows up to capacity.
+    reuse(next: ListInputs<T>, measured: Map<string, number>, appendOnly = false) {
         const before = this.inputs;
         const data = next.data;
-        if (
-            !before?.data ||
-            !data ||
-            data === before.data ||
-            !this.length ||
-            this.columns !== 1 ||
-            next.getFixedItemSize ||
-            before.getFixedItemSize ||
-            data.length < this.length ||
-            data.length > this.capacity ||
-            next.keyExtractor !== before.keyExtractor ||
-            next.dataVersion !== before.dataVersion ||
-            next.estimatedItemSize !== before.estimatedItemSize ||
-            next.estimateFromRows !== before.estimateFromRows
-        )
+        const length = data?.length ?? next.dataSource?.getLength() ?? 0;
+        if (!before || !this.length || this.columns !== 1 || length < this.length || length > this.capacity)
             return false;
-        for (const [key, index] of measured) {
+        if (data && before.data) {
             if (
-                before.data[index] !== data[index] &&
-                next.keyExtractor &&
-                next.keyExtractor(data[index], index) !== key
+                data === before.data ||
+                next.getFixedItemSize ||
+                before.getFixedItemSize ||
+                next.keyExtractor !== before.keyExtractor ||
+                next.dataVersion !== before.dataVersion ||
+                next.estimatedItemSize !== before.estimatedItemSize ||
+                next.estimateFromRows !== before.estimateFromRows
             )
                 return false;
-        }
-        this.keys.clear();
-        this.total += (data.length - this.length) * (this.estimate + this.gap);
-        this.count = this.length = data.length;
+            for (const [key, index] of measured) {
+                if (
+                    before.data[index] !== data[index] &&
+                    next.keyExtractor &&
+                    next.keyExtractor(data[index], index) !== key
+                )
+                    return false;
+            }
+            this.keys.clear();
+        } else if (!appendOnly || next !== before) return false;
+        this.total += (length - this.length) * (this.estimate + this.gap);
+        this.count = this.length = length;
         this.inputs = next;
         return true;
     }

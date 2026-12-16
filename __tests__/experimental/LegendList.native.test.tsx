@@ -1437,3 +1437,82 @@ test.each([false, true])(
         }
     },
 );
+
+test.each(["cancel", "land", "reverse", "queued", "clamp", "ios"])(
+    "coordinates tail growth with synchronous preparation (%s)",
+    (scenario) => {
+        const system = Platform.OS;
+        Object.assign(Platform, { OS: scenario === "ios" ? "ios" : "macos" });
+        const clock = installFakeClock();
+        let controller!: SynchronousScrollControllerProps;
+        function Controller(props: SynchronousScrollControllerProps) {
+            controller = props;
+            return null;
+        }
+        const writes: number[] = [];
+        const Surface = React.forwardRef((props: React.ComponentProps<typeof ScrollView>, forwarded) => {
+            React.useImperativeHandle(forwarded, () => ({
+                scrollTo: ({ y }: { y: number }) => writes.push(y),
+            }));
+            return <View>{props.children}</View>;
+        });
+        const ref = React.createRef<Handle>();
+        let tree!: ReactTestRenderer;
+        try {
+            act(() => {
+                tree = TestRenderer.create(
+                    <LegendList
+                        data={Array.from({ length: 100 }, (_, i) => i)}
+                        estimatedItemSize={50}
+                        getFixedItemSize={(i) => (i < 99 ? 50 : undefined)}
+                        maintainScrollAtEnd
+                        ref={ref}
+                        renderItem={() => null}
+                        renderScrollComponent={(props) => <Surface {...props} />}
+                        synchronous={{ getController: () => Controller }}
+                    />,
+                );
+            });
+            const surface = () => tree.root.findByType(Surface).props;
+            act(() => surface().onLayout({ nativeEvent: { layout: { height: 200, width: 300 } } }));
+            act(() => clock.advance(300));
+            const scroll = (y: number) =>
+                act(() =>
+                    surface().onScroll({
+                        nativeEvent: {
+                            contentOffset: { x: 0, y },
+                            contentSize: { height: ref.current!.getState().contentLength, width: 300 },
+                        },
+                    }),
+                );
+            const size = (height: number) => act(() => ref.current!.setItemSize("99", { height, width: 300 }));
+            scroll(4800);
+            writes.length = 0;
+            if (scenario === "queued") size(70);
+            act(() => controller.onPrepare(2000, 4800));
+            if (scenario === "clamp") {
+                size(30);
+                scroll(4780);
+            }
+            if (scenario !== "queued") size(70);
+            act(() => clock.advance(32));
+            if (scenario === "ios") {
+                expect(writes).toEqual([4820]);
+                return;
+            }
+            expect(writes).toEqual([]);
+            if (scenario === "reverse") act(() => controller.onPrepare(4820, 4780));
+            const landing = scenario === "land" || scenario === "queued";
+            act(() => controller.onPrepare(null, landing ? 2000 : undefined));
+            act(() => clock.advance(80));
+            if (landing) scroll(2000);
+            act(() => clock.advance(550));
+            expect(writes).toEqual(landing ? [] : [4820]);
+            expect(ref.current!.getState().scroll).toBe(landing ? 2000 : 4820);
+        } finally {
+            act(() => tree?.unmount());
+            clock.restore();
+            Object.assign(Platform, { OS: system });
+        }
+    },
+);

@@ -126,6 +126,11 @@ export class Viewport<T> {
     // A mounted host supplies a directional overscan budget and widens it after paint.
     drawLimit?: number;
     private pending?: { source: number; destination: number; landing?: number };
+    queuedEnd = false;
+    get endHeld() {
+        const p = this.pending;
+        return this.inputs?.synchronous === "macos" && p && p.landing === undefined && p.destination < p.source - 1;
+    }
     allocated = 0;
     get startsAtEnd() {
         const initial = this.inputs?.initialScrollIndex;
@@ -281,6 +286,7 @@ export class Viewport<T> {
         }
         if (this.endWrite && "measurements" in change) following = true;
         if (this.fling) following = false;
+        if (!mode || "target" in change) this.queuedEnd = false;
         const priorLeading = this.leading;
         const incoming = "observed" in change ? change.observed : this.scroll;
         let offset = this.scroll;
@@ -299,6 +305,7 @@ export class Viewport<T> {
             )
                 this.landing = undefined;
             if (replaced) {
+                this.queuedEnd = false;
                 this.intent = undefined;
                 this.deferred = undefined;
                 following = false;
@@ -350,7 +357,10 @@ export class Viewport<T> {
                     previous.sampled &&
                     before?.estimatedItemSize === next.estimatedItemSize &&
                     next.estimateFromRows === "visible";
-                const reused = !repacked && !this.held && previous.reuse(next, this.measured);
+                const appendOnly = change.edit?.operations.every(
+                    (op) => op.type === "splice" && op.index >= previous.length,
+                );
+                const reused = !repacked && !this.held && previous.reuse(next, this.measured, appendOnly);
                 const store = reused
                     ? previous
                     : new Geometry(retainSample ? { ...next, estimatedItemSize: previous.estimate } : next);
@@ -396,7 +406,7 @@ export class Viewport<T> {
                 }
                 if (source) {
                     const relocate = change.edit?.relocate;
-                    if (!reset && !repacked) {
+                    if (!reset && !repacked && !reused) {
                         if (relocate) store.carry(previous, relocate);
                         for (const [key, prior] of this.measured) {
                             const index = relocate ? relocate(prior, "size") : prior;
@@ -547,6 +557,7 @@ export class Viewport<T> {
         } else if ("observed" in change) {
             if (this.landing?.initial && Math.abs(change.observed - offset) > 1) this.landing = undefined;
             offset = change.observed;
+            if (!this.endHeld && offset < this.scroll - 1) this.queuedEnd = false;
             if (offset !== this.scroll) this.forward = offset > this.scroll;
             if (!this.deferred) {
                 if (offset > this.scroll && oldEnd - offset <= 1) this.intent = mode ? true : undefined;
@@ -593,6 +604,16 @@ export class Viewport<T> {
             if (change.generation !== this.generation || (change.prepare === null && !this.pending)) return this.frame;
             const { prepare, currentOffset } = change;
             const pin = this.pending;
+            if (
+                prepare === null &&
+                this.endHeld &&
+                pin &&
+                currentOffset !== undefined &&
+                currentOffset < pin.source - 1
+            ) {
+                this.queuedEnd = false;
+                this.intent = false;
+            }
             if (prepare !== null) {
                 this.pending = { destination: prepare, source: currentOffset ?? offset };
             } else if (pin && currentOffset !== undefined && !reached(offset, pin.source, currentOffset)) {
@@ -624,7 +645,11 @@ export class Viewport<T> {
         )
             store.fill(0, this.bounds(offset - this.leading).bottom);
         let follow =
-            !target && !this.animate && following && !this.pending && ("inputs" in change || "measurements" in change);
+            !target &&
+            !this.animate &&
+            following &&
+            (!this.pending || !!this.inputs.synchronous) &&
+            ("inputs" in change || "measurements" in change);
         if (this.deferred && ("inputs" in change || "measurements" in change)) {
             // Only defer growth that the visible anchor has not already absorbed.
             if (follow)
@@ -632,6 +657,11 @@ export class Viewport<T> {
                     0,
                     this.deferred.growth + total - this.height - oldEnd - (offset - this.scroll),
                 );
+            follow = false;
+        }
+        // A macOS scrollbar jump can claim the next scroll after the tail has grown.
+        if (follow && this.inputs.synchronous === "macos" && total - this.height > offset) {
+            this.queuedEnd = true;
             follow = false;
         }
         if (follow && typeof mode === "object" && mode.animated && total - this.height > offset) {

@@ -694,3 +694,41 @@ test.each(["observed", "imperative"])(
         expect(v.shift).toBe(30);
     },
 );
+
+test("tail edits preserve sparse fixed and measured heights without revisiting earlier windows", () => {
+    const source = createDataSource(
+        Array.from({ length: 10000 }, (_, i) => i),
+        { keyExtractor: String },
+    );
+    const v = new Viewport<number>();
+    let calls = 0;
+    const props = {
+        dataSource: source,
+        drawDistance: 200,
+        estimatedItemSize: 50,
+        getFixedItemSize: (n: number) => {
+            calls++;
+            return n === 2 ? undefined : n % 2 ? 60 : 40;
+        },
+        maintainVisibleContentPosition: true,
+    };
+    source.subscribe((edit) => v.mutate(source, edit));
+    const first = v.update({ height: 300, inputs: props });
+    v.update({ frame: first, measurements: [[first.rows[2], 76]] });
+    for (let i = 1; i < 40; i++) v.update({ observed: i * 8500 });
+    const before = v.frame.total;
+    const start = v.start;
+    calls = 0;
+    for (let i = 0; i < 12; i++) source.append(10000 + i);
+    expect(calls).toBe(0);
+    expect(v.frame.total).toBe(before + 600);
+    expect(v.start).toBe(start);
+    expect(v.geometry.known(2)).toBe(76);
+    source.batch(() => {
+        source.append(10012);
+        source.splice(1, 1, 12926);
+    });
+    v.update({ target: { offset: 0 } });
+    expect(v.geometry.known(1)).toBe(40);
+    expect(v.geometry.known(2)).toBe(76);
+});

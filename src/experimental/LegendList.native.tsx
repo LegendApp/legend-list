@@ -181,7 +181,8 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
     // During an upward fling let Fabric account for newly measured rows in the same layout pass.
     const nativeAnchor =
         !h && Platform.OS !== "macos" && !!props.getFixedItemSize && props.maintainVisibleContentPosition !== false;
-    const Controller = !h && (props.numColumns ?? 1) === 1 ? props.synchronous?.getController() : undefined;
+    const adapter = !h && (props.numColumns ?? 1) === 1 && Platform.OS !== "web" ? props.synchronous : undefined;
+    const Controller = React.useMemo(() => adapter?.getController(), [adapter]);
     const {
         frame,
         hostOffset,
@@ -261,8 +262,24 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                 if (active) publish(viewport.update({ dragging, generation }));
             },
         };
-    }, [generation, viewport, publish]);
+    }, [generation, viewport, publish, Controller]);
     React.useLayoutEffect(() => (Controller ? preparation.attach() : undefined), [Controller, preparation]);
+
+    React.useLayoutEffect(() => {
+        if (frame !== viewport.frame || !viewport.queuedEnd || viewport.endHeld) return;
+        const ticket = requestAnimationFrame(() => {
+            if (!viewport.queuedEnd || viewport.endHeld) return;
+            viewport.queuedEnd = false;
+            const mode = viewport.inputs.maintainScrollAtEnd;
+            if (mode && !controls.moving) {
+                const end = viewport.destination({ end: true });
+                if (viewport.scroll === end) write(end, controls);
+                else if (typeof mode === "object" && mode.animated) void controls.ref.scrollToEnd({ animated: true });
+                else publish(viewport.update({ target: { end: true } }));
+            }
+        });
+        return () => cancelAnimationFrame(ticket);
+    }, [controls, frame, publish, viewport, write]);
 
     const attached = React.useRef(new Set<number>());
     const epsilon = 1 / PixelRatio.get() + 0.01;

@@ -362,6 +362,8 @@ export function useViewport<T>(
         viewport.initialOffset = undefined;
         hostOffset.current += viewport.shift - applied.current;
         applied.current = viewport.shift;
+        if (viewport.endHeld && hostOffset.current > frame.total - height)
+            hostOffset.current = Math.max(viewport.minOffset, frame.total - height);
         // Another list can move a shared web scroll owner without changing our clamped offset.
         if (
             (viewport.inputs.inverted && previousWidth.current !== frame.total - height) ||
