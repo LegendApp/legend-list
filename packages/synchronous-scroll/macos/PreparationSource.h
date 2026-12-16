@@ -40,6 +40,22 @@ inline bool hasRowCoverage(NSRect viewport, std::vector<Row> &rows, bool scrolle
     return false;
 }
 
+struct PendingMount {
+    NSUInteger revision = 0;
+    bool pending = false;
+
+    NSUInteger begin() {
+        pending = true;
+        return ++revision;
+    }
+
+    bool complete(NSUInteger mounted) {
+        if (!pending || mounted != revision) return false;
+        pending = false;
+        return true;
+    }
+};
+
 struct PreparationSource {
     NSRect bounds;
     NSRect viewport;

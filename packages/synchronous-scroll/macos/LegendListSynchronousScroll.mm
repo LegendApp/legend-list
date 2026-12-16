@@ -121,6 +121,7 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
     NSRect _targetBounds;
     NSRect _targetViewport;
     NSTimer *_timer;
+    legendlist::PendingMount _mount;
 }
 
 + (ComponentDescriptorProvider)componentDescriptorProvider {
@@ -245,12 +246,14 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
     [self resolveScroll];
     if (!_timer) return;
 
-    // Mounted rows can still be blank until Core Animation commits their layers.
-    // A newer destination or a recycled controller invalidates this completion.
+    // Several Fabric mounts can share one request. An older completion can see
+    // the latest row geometry before those layers have committed.
     NSTimer *request = _timer;
+    NSUInteger revision = _source.scroller ? _mount.begin() : 0;
     [CATransaction begin];
     [CATransaction setCompletionBlock:^{
-        if (self->_timer == request) [self advancePreparation:NO];
+        if (self->_timer != request) return;
+        if (!self->_source.scroller || self->_mount.complete(revision)) [self advancePreparation:NO];
     }];
     [CATransaction commit];
 }
@@ -339,12 +342,26 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
     CGFloat bottom = NSMaxY(document.bounds);
     if (_timer && !_source.update(source, sourceViewport, bottom, [self scrollAnchorY])) [self finishPreparation:NO];
     if (!NSEqualRects(target, [clip constrainBoundsRect:target]) ||
-        !NSEqualRects(sourceViewport, [document convertRect:source fromView:clip]) ||
-        coversViewport(document, targetViewport) || !coversViewport(document, sourceViewport, _handlingScrollerAction)) {
+        !NSEqualRects(sourceViewport, [document convertRect:source fromView:clip])) {
         [self finishPreparation:NO];
         return NO;
     }
 
+    if (coversViewport(document, targetViewport)) {
+        // Mouse-up can refine the target while its rows are still waiting to paint.
+        if (_timer && _handlingScrollerAction && _source.scroller && _mount.pending) {
+            _targetBounds = target;
+            _targetViewport = targetViewport;
+            return YES;
+        }
+        [self finishPreparation:NO];
+        return NO;
+    }
+
+    if (!coversViewport(document, sourceViewport, _handlingScrollerAction)) {
+        [self finishPreparation:NO];
+        return NO;
+    }
     if (_timer && NSEqualRects(_targetBounds, target) && NSEqualRects(_targetViewport, targetViewport)) return YES;
 
     if (!_timer) _source = {source, sourceViewport, bottom, _handlingScrollerAction == YES, [self scrollAnchorY]};
@@ -353,6 +370,7 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
 
     // Fabric mount notifications drive readiness. Only use the timer if no mount covers the destination.
     [_timer invalidate];
+    _mount = {};
     __weak LegendListSynchronousScroll *weakSelf = self;
     _timer = [NSTimer timerWithTimeInterval:prepareTimeout repeats:NO block:^(NSTimer *timer) {
         [weakSelf advancePreparation:YES];

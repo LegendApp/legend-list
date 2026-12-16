@@ -2,6 +2,15 @@
 #include <cassert>
 
 int main() {
+    legendlist::PendingMount mount;
+    const auto first = mount.begin();
+    const auto latest = mount.begin();
+    assert(!mount.complete(first));
+    assert(mount.pending);
+    assert(mount.complete(latest));
+    assert(!mount.pending);
+    assert(!mount.complete(first));
+    assert(!mount.complete(latest));
     // The next drag arrived with the top 24 points of a 716-point viewport unmounted.
     const NSRect viewport = NSMakeRect(0, 50836, 1146, 716);
     std::vector<legendlist::Row> rows{{50860, 50929, 644}, {50929, 51552, 645}};
