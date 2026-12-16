@@ -412,7 +412,10 @@ export function useViewport<T>(
         [viewport, controls],
     );
     React.useImperativeHandle(listRef, () => controls.ref, [controls]);
-    React.useLayoutEffect(controls.attach, [controls]);
+    React.useLayoutEffect(() => {
+        controls.onPhysicalScroll = observe;
+        return controls.attach();
+    }, [controls, observe]);
 
     // Keep array replacement off the cell props until a renderer actually reads the array.
     const cellData = access.tracked ? viewport.inputs?.data : undefined;

@@ -157,7 +157,10 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         }
         const goal = destination();
         const screens = Math.abs(goal - from) / v.height;
-        if (!android || (screens <= 6 && !callbacks().onProgrammaticMomentumInternal)) {
+        if (
+            !android ||
+            (screens <= 6 && !callbacks().onProgrammaticMomentumInternal && !v.inputs.stickyHeaderIndices?.length)
+        ) {
             let commanded = goal;
             let arrival = controls.observed ?? from;
             let since = Date.now();

@@ -56,23 +56,46 @@ export class Controls<T> {
     private pending?: () => void;
     animation?: number;
     drive?: (target: Target, animated: boolean) => boolean;
+    onPhysicalScroll?: (offset: number) => void;
     private awaitingOffset?: number;
     // A native scroll command can be acknowledged a frame or more after React committed its destination.
     expectOffset(offset: number) {
         if (!this.pending || this.animation !== undefined || this.view.landing) return;
+        const sent = this.view.jump?.sent;
+        if (sent) {
+            if (sent.length >= 32) sent.shift();
+            sent.push(offset);
+        }
         if (offset === this.observed) {
-            this.animation = requestAnimationFrame(this.cancel);
+            this.animation = requestAnimationFrame(this.finishJump);
             return;
         }
         this.awaitingOffset = offset;
         clearTimeout(this.quiet);
-        this.quiet = setTimeout(this.cancel, 500);
+        this.quiet = setTimeout(this.finishJump, 500);
     }
-    acknowledge(offset: number, epsilon: number) {
-        if (this.awaitingOffset === undefined) return false;
-        if (Math.abs(offset - this.awaitingOffset) <= epsilon && this.animation === undefined) {
+    acknowledge(offset: number, epsilon: number, extent?: number) {
+        const jump = this.view.jump;
+        if (
+            jump &&
+            extent !== undefined &&
+            extent < this.view.frame.total - epsilon &&
+            Math.abs(extent - this.view.height - offset) <= epsilon
+        ) {
+            this.cancel();
+            return false;
+        }
+        // Native can report earlier writes even after acknowledging the last one in a batch.
+        const previous = jump?.sent.some(
+            (y, i, all) => (this.view.request || i < all.length - 1) && Math.abs(offset - y) <= epsilon,
+        );
+        if (this.awaitingOffset === undefined) return !!previous;
+        if (Math.abs(offset - this.awaitingOffset) <= epsilon) {
             this.awaitingOffset = undefined;
-            this.animation = requestAnimationFrame(this.cancel);
+            this.animation = requestAnimationFrame(this.finishJump);
+        } else if (jump && !previous && Math.abs(jump.origin - offset) > epsilon) {
+            this.cancel();
+            return false;
         }
         return true;
     }
@@ -150,6 +173,7 @@ export class Controls<T> {
         this.animation = undefined;
         this.awaitingOffset = undefined;
         clearTimeout(this.quiet);
+        this.view.jump = undefined;
         this.view.request = this.view.landing = undefined;
         this.view.animate = undefined;
         this.pending?.();
@@ -158,15 +182,25 @@ export class Controls<T> {
         this.view.fling = this.afterCommit = undefined;
         this.finishMotion?.();
     };
-    private interrupt = () => {
+    private finishJump = () => {
+        const release = this.view.jump;
         this.cancel();
+        if (release && !this.detached) this.onPhysicalScroll?.(this.view.scroll);
+    };
+    private abandonJump() {
+        const jump = this.view.jump;
+        this.cancel();
+        if (jump) this.onPhysicalScroll?.(this.observed ?? jump.origin);
+    }
+    private interrupt = () => {
+        this.abandonJump();
         this.view.deferred = undefined;
         this.view.intent = false;
         for (const watch of this.watchers) watch();
     };
     gesture = (release = true) => {
         if (release) this.interrupt();
-        else this.cancel();
+        else this.abandonJump();
         if (!this.interacted) {
             this.interacted = true;
             this.events.visibility();
@@ -185,14 +219,25 @@ export class Controls<T> {
     }
     private move(target: Target, animated = true) {
         if (this.detached) return Promise.resolve();
-        this.cancel();
         const view = this.view;
+        const interrupted = view.jump;
+        if (animated && interrupted && !interrupted.sent.length) this.abandonJump();
+        else this.cancel();
         view.deferred = undefined;
         view.intent = undefined;
         view.held = undefined;
         return new Promise<void>((done) => {
             this.pending = done;
-            if (view.height && this.drive?.(target, animated)) return;
+            if (view.height && (animated || !interrupted) && this.drive?.(target, animated)) return;
+            if (
+                !animated &&
+                view.height &&
+                this.nativeWrite &&
+                this.host?.current?.scrollTo &&
+                !view.inputs.synchronous
+            ) {
+                view.jump = interrupted ?? { origin: this.observed ?? view.scroll, sent: [] };
+            }
             const start = performance.now(),
                 from = view.scroll;
             const step = () => {
@@ -289,7 +334,7 @@ export class Controls<T> {
         const isNearEnd = distanceFromEnd <= height * (p.onEndReachedThreshold ?? 0.5);
         const isNearStart = scroll <= height * (p.onStartReachedThreshold ?? 0.5);
         return {
-            activeStickyIndex,
+            activeStickyIndex: v.jump ? (this.events.last?.sticky ?? activeStickyIndex) : activeStickyIndex,
             contentLength: frame.total,
             data: p.data ?? [],
             dataKey: p.dataKey,

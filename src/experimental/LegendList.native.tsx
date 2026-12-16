@@ -576,7 +576,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
             if (
                 Number.isFinite(value) &&
                 !settling &&
-                !controls.acknowledge(value, epsilon) &&
+                !controls.acknowledge(value, epsilon, event.nativeEvent.contentSize?.[h ? "width" : "height"]) &&
                 viewport.motionOffset === undefined &&
                 Math.abs(value - viewport.scroll) > tolerance &&
                 (controls.active || Math.abs(value - hostOffset.current) > tolerance)

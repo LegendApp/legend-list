@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Animated, Platform, type ScrollViewProps, View } from "react-native";
+import { Animated, Platform, type ScrollViewProps, Text, View } from "react-native";
 
 import { LegendList, useAdaptiveRender, useAdaptiveRenderChange } from "@/experimental/LegendList.native";
 import type { LegendListRef } from "@/types.base";
@@ -641,3 +641,131 @@ test.each([false, true])(
         }
     },
 );
+
+function stickyJumps() {
+    const clock = installFakeClock();
+    const ref = React.createRef<LegendListRef>();
+    const headers: number[] = [];
+    const writes: number[] = [];
+    const events: number[] = [];
+    let surface!: ScrollViewProps;
+    const Host = React.forwardRef((props: ScrollViewProps, forwarded) => {
+        surface = props;
+        React.useImperativeHandle(forwarded, () => ({
+            getScrollableNode: () => 1,
+            scrollTo: ({ y }: { y: number }) => writes.push(y),
+        }));
+        return <View>{props.children}</View>;
+    });
+    let tree!: ReactTestRenderer;
+    act(() => {
+        tree = TestRenderer.create(
+            <LegendList
+                data={Array.from({ length: 200 }, (_, i) => i)}
+                estimatedItemSize={100}
+                getFixedItemSize={(item) => (item === 50 ? 500 : item === 80 ? 40 : 100)}
+                keyExtractor={String}
+                onScroll={(event) => events.push(event.nativeEvent.contentOffset.y)}
+                onStickyHeaderChange={(header) => headers.push(header.index)}
+                recycleItems
+                ref={ref}
+                renderItem={({ item }) => <Text>{String(item)}</Text>}
+                renderScrollComponent={(props) => <Host {...props} />}
+                stickyHeaderIndices={[0, 50, 80, 150]}
+            />,
+        );
+    });
+    act(() => surface.onLayout!({ nativeEvent: { layout: { height: 300, width: 300 } } } as never));
+    act(() => clock.advance(200));
+    const jump = (offset: number) => ref.current!.scrollToOffset({ animated: false, offset });
+    const move = (offset: number) =>
+        act(() => {
+            void jump(offset);
+        });
+    return {
+        close: () => {
+            act(() => tree.unmount());
+            clock.restore();
+        },
+        events,
+        frames: () => act(() => clock.advance(32)),
+        headers,
+        jump,
+        mounted: () => tree.root.findAllByType(Text).map((node) => Number(node.props.children)),
+        move,
+        ref,
+        scroll: (y: number, height = 20340) =>
+            act(() =>
+                surface.onScroll!({
+                    nativeEvent: { contentOffset: { y }, contentSize: { height }, layoutMeasurement: { height: 300 } },
+                } as never),
+            ),
+        state: () => ref.current!.getState(),
+        writes,
+    };
+}
+
+test("keeps the physical window and the two newest destinations during rapid jumps", () => {
+    const list = stickyJumps();
+    try {
+        list.move(10000);
+        list.move(16000);
+        list.scroll(10000);
+        expect(list.headers).toEqual([0, 80, 150]);
+        expect(list.state().activeStickyIndex).toBe(150);
+        const mounted = list.mounted();
+        for (const row of [0, 1, 2, 80, 96, 97, 98, 99, 150, 156, 157, 158, 159]) expect(mounted).toContain(row);
+        expect(mounted.length).toBeLessThan(26);
+        list.scroll(16000);
+        list.frames();
+        expect(list.mounted()).not.toContain(0);
+        expect(list.writes).toEqual([10000, 16000]);
+    } finally {
+        list.close();
+    }
+});
+
+test("publishes the winning sticky header only once React commits a batch", () => {
+    const list = stickyJumps();
+    try {
+        act(() => {
+            void list.jump(10000);
+            list.ref.current!.cancelScroll();
+        });
+        expect(list.headers).toEqual([0]);
+        act(() => {
+            void list.jump(10000);
+            void list.jump(16000);
+            expect(list.state().activeStickyIndex).toBe(0);
+        });
+        expect(list.headers).toEqual([0, 150]);
+        expect(list.writes).toEqual([16000]);
+    } finally {
+        list.close();
+    }
+});
+
+test.each(["cancel", "clamp", "move"])("accepts the physical position during a pending chain on %s", (action) => {
+    const list = stickyJumps();
+    try {
+        for (const offset of [10000, 16000, 6000, 16000, 6000]) list.move(offset);
+        list.scroll(10000);
+        list.scroll(6000);
+        list.scroll(16000);
+        expect(list.state().scroll).toBe(6000);
+        expect(list.events).toEqual([10000, 6000, 16000]);
+        list.frames();
+        list.move(10000);
+        list.move(16000);
+        if (action === "clamp") list.scroll(10000, 10300);
+        else if (action === "move") list.scroll(3000);
+        else {
+            list.scroll(10000);
+            expect(list.state().scroll).toBe(16000);
+            act(() => list.ref.current!.cancelScroll());
+        }
+        expect(list.state().scroll).toBe(action === "move" ? 3000 : 10000);
+    } finally {
+        list.close();
+    }
+});

@@ -111,7 +111,7 @@ export class Events<T> {
 
     private started = performance.now();
     private lastMotion = this.started;
-    private last?: { dataKey?: React.Key; sticky: number };
+    last?: { dataKey?: React.Key; sticky: number };
     private firstVisible?: { index: number; key: string };
     private source?: Controls<T>["props"]["dataSource"];
     private metrics?: { headerSize: number; footerSize: number };

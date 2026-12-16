@@ -101,6 +101,7 @@ export class Viewport<T> {
     request?: Target;
     // Latest native receipt while a paced trip also renders ahead of the scroll view.
     motionOffset?: number;
+    jump?: { origin: number; sent: number[] };
     fling?: Target;
     endWrite?: boolean;
     initialOffset?: number;
@@ -633,6 +634,10 @@ export class Viewport<T> {
             if (performance.now() < this.landing.expires) target ??= this.landing.target;
             else this.landing = undefined;
         }
+        if (target && "end" in target && this.inputs.getFixedItemSize && !this.inputs.dataSource) {
+            // A taller row just above the final viewport can shift the end beyond the mounted content.
+            for (let i = Math.max(store.length - 20, 0); i < store.length; i++) store.resolve(i);
+        }
         if (target) offset = this.destination(target);
         if (
             this.inputs.dataSource &&
@@ -828,14 +833,27 @@ export class Viewport<T> {
                 width: `${(span * 100) / numColumns}%`,
             });
         };
-        const windows = this.pending
-            ? [this.scroll, this.pending.source, this.pending.destination].sort((a, b) => a - b)
-            : this.motionOffset === undefined
-              ? [this.scroll]
-              : [this.motionOffset, this.scroll].sort((a, b) => a - b);
+        if (this.jump && this.inputs.getFixedItemSize && !this.inputs.dataSource) {
+            for (const i of sticky) {
+                if (!Number.isInteger(i) || i < 0 || i >= store.length) continue;
+                if (store.offset(i) > this.scroll + this.height) break;
+                store.resolve(i);
+            }
+        }
+        const windows = [this.scroll];
+        if (this.pending) windows.push(this.pending.source, this.pending.destination);
+        else if (this.motionOffset !== undefined) windows.push(this.motionOffset);
+        else if (this.jump) {
+            const last = this.jump.sent.at(-1);
+            windows.push(this.jump.origin);
+            if (last !== undefined && last !== this.jump.origin && last !== this.scroll) windows.push(last);
+        }
+        if (windows.length > 1) windows.sort((a, b) => a - b);
         let through = -1;
         for (const start of windows) {
-            const { top, bottom } = this.bounds(Math.max(0, Math.min(start, end)) - this.leading);
+            const projected = this.jump && start !== this.scroll;
+            const at = Math.max(0, Math.min(start, end)) - this.leading;
+            const { top, bottom } = projected ? { bottom: at + this.height, top: at } : this.bounds(at);
             const first = store.at(top);
             if (start === this.scroll) {
                 this.startBuffered = first < store.length ? first : -1;
@@ -853,27 +871,34 @@ export class Viewport<T> {
                 );
             through = rows.at(-1)?.index ?? through;
         }
-        const line = this.scroll - this.leading + (stickyHeaderConfig?.offset ?? 0);
-        let current = -1,
-            nextTop = Infinity;
-        for (const i of sticky) {
-            if (i < 0 || i >= store.length) continue;
-            const y = store.offset(i);
-            if (y <= line) current = i;
-            else {
-                nextTop = y;
-                break;
-            }
-        }
-        this.activeStickyIndex = current;
-        if (pin || current >= 0) {
+        this.activeStickyIndex = -1;
+        if (pin || sticky.length) {
             const mounted = new Set(rows.map((row) => row.index));
             const include = (i: number | undefined) => {
                 if (i === undefined || !Number.isInteger(i) || i < 0 || i >= store.length || mounted.has(i)) return;
                 mounted.add(i);
                 append(i, store.offset(i), store.column(i), store.span(i));
             };
-            include(current);
+            const stickyOffset = (stickyHeaderConfig?.offset ?? 0) - this.leading;
+            const line = this.scroll + stickyOffset;
+            let nextTop = Infinity;
+            // Native can still display either earlier window until it confirms a replacement jump.
+            for (const y of windows) {
+                if (!this.jump && y !== this.scroll) continue;
+                let current = -1;
+                for (const i of sticky) {
+                    if (!Number.isInteger(i) || i < 0 || i >= store.length) continue;
+                    const top = store.offset(i);
+                    if (top > y + stickyOffset) {
+                        if (y === this.scroll) nextTop = top;
+                        break;
+                    }
+                    current = i;
+                }
+                include(current);
+                if (y === this.scroll) this.activeStickyIndex = current;
+            }
+            const current = this.activeStickyIndex;
             for (let i = 0; i < Math.min(pin?.top ?? 0, store.length); i++) include(i);
             for (let i = 0; i < Math.min(pin?.bottom ?? 0, store.length); i++) include(store.length - 1 - i);
             pin?.indices?.forEach(include);
