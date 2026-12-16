@@ -3,41 +3,65 @@ import "../setup";
 
 import { prepareMVCP } from "@/core/mvcp";
 import { Platform } from "@/platform/Platform";
+import { peek$ } from "@/state/state";
 import { normalizeMaintainVisibleContentPosition } from "@/utils/normalizeMaintainVisibleContentPosition";
 import * as requestAdjustModule from "@/utils/requestAdjust";
 import { createMockContext } from "../__mocks__/createMockContext";
 
 const originalPlatform = Platform.OS;
 
-describe("Android item-resize end clamping", () => {
+describe("Native item-resize end clamping", () => {
     afterEach(() => {
         Platform.OS = originalPlatform;
     });
 
     it.each([
-        { adjustment: 0, offset: 700, target: 650 },
-        { adjustment: -20, offset: 680, target: 630 },
-        { adjustment: -50, offset: 600, target: 550 },
-    ])("preserves the reader anchor from offset $offset after a shrink", ({ adjustment, offset, target }) => {
-        Platform.OS = "android";
-        const ctx = createResizeContext(offset);
-        const requestAdjust = spyOn(requestAdjustModule, "requestAdjust");
+        { adjustment: 0, offset: 700, platform: "android", target: 650 },
+        { adjustment: -20, offset: 680, platform: "android", target: 630 },
+        { adjustment: -50, offset: 600, platform: "android", target: 550 },
+        { adjustment: 0, offset: 700, platform: "ios", target: 650 },
+        { adjustment: -20, offset: 680, platform: "ios", target: 630 },
+        { adjustment: -50, offset: 600, platform: "ios", target: 550 },
+    ] as const)(
+        "preserves the reader anchor from offset $offset after a shrink on $platform",
+        ({ adjustment, offset, platform, target }) => {
+            Platform.OS = platform;
+            const ctx = createResizeContext(offset);
+            const requestAdjust = spyOn(requestAdjustModule, "requestAdjust");
+            try {
+                const adjust = prepareMVCP(ctx, false, "item-size");
+                ctx.state.positions[2]! -= 50;
+                ctx.state.totalSize -= 50;
+                adjust?.();
+
+                expect(ctx.state.scroll).toBe(target);
+                expect(ctx.state.pendingNativeMVCPAdjust).toBeUndefined();
+                if (offset > 650) expect(ctx.state.scrollPending).toBe(650);
+                if (adjustment === 0) {
+                    expect(requestAdjust).not.toHaveBeenCalled();
+                } else {
+                    expect(requestAdjust).toHaveBeenCalledWith(ctx, adjustment, "item-size");
+                }
+            } finally {
+                requestAdjust.mockRestore();
+                ctx.state.scheduledWork.dispose();
+            }
+        },
+    );
+
+    it("moves item-layout-animated containers with the native shrink clamp", () => {
+        Platform.OS = "ios";
+        const ctx = createResizeContext(700);
+        ctx.state.props.hasItemLayoutAnimationInternal = true;
         try {
             const adjust = prepareMVCP(ctx, false, "item-size");
             ctx.state.positions[2]! -= 50;
             ctx.state.totalSize -= 50;
             adjust?.();
 
-            expect(ctx.state.scroll).toBe(target);
-            expect(ctx.state.pendingNativeMVCPAdjust).toBeUndefined();
-            if (offset > 650) expect(ctx.state.scrollPending).toBe(650);
-            if (adjustment === 0) {
-                expect(requestAdjust).not.toHaveBeenCalled();
-            } else {
-                expect(requestAdjust).toHaveBeenCalledWith(ctx, adjustment, "item-size");
-            }
+            expect(ctx.state.scroll).toBe(650);
+            expect(peek$(ctx, "containersOffset")).toBe(-50);
         } finally {
-            requestAdjust.mockRestore();
             ctx.state.scheduledWork.dispose();
         }
     });
@@ -78,26 +102,24 @@ describe("Android item-resize end clamping", () => {
         }
     });
 
-    for (const platform of ["ios", "web"] as const) {
-        it(`retains the existing item-size adjustment on ${platform}`, () => {
-            Platform.OS = platform;
-            const ctx = createResizeContext(700);
-            const requestAdjust = spyOn(requestAdjustModule, "requestAdjust");
-            try {
-                const adjust = prepareMVCP(ctx, false, "item-size");
-                ctx.state.positions[2]! -= 50;
-                ctx.state.totalSize -= 50;
-                adjust?.();
+    it("retains the existing item-size adjustment on web", () => {
+        Platform.OS = "web";
+        const ctx = createResizeContext(700);
+        const requestAdjust = spyOn(requestAdjustModule, "requestAdjust");
+        try {
+            const adjust = prepareMVCP(ctx, false, "item-size");
+            ctx.state.positions[2]! -= 50;
+            ctx.state.totalSize -= 50;
+            adjust?.();
 
-                expect(requestAdjust).toHaveBeenCalledWith(ctx, -50, "item-size");
-                expect(ctx.state.scroll).toBe(650);
-                expect(ctx.state.scrollPending).toBe(700);
-            } finally {
-                requestAdjust.mockRestore();
-                ctx.state.scheduledWork.dispose();
-            }
-        });
-    }
+            expect(requestAdjust).toHaveBeenCalledWith(ctx, -50, "item-size");
+            expect(ctx.state.scroll).toBe(650);
+            expect(ctx.state.scrollPending).toBe(700);
+        } finally {
+            requestAdjust.mockRestore();
+            ctx.state.scheduledWork.dispose();
+        }
+    });
 });
 
 function createResizeContext(scroll: number) {

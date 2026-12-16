@@ -29,6 +29,7 @@ export type ListenerType =
     | "alignItemsAtEndPadding"
     | "anchoredEndSpaceSize"
     | "containerLayoutEpoch"
+    | "containersOffset"
     | "debugComputedScroll"
     | "debugRawScroll"
     | "extraData"
@@ -95,6 +96,7 @@ export type ListenerTypeValueMap = {
     alignItemsAtEndPadding: number;
     anchoredEndSpaceSize: number;
     containerLayoutEpoch: number;
+    containersOffset: number;
     animatedScrollY: any;
     debugComputedScroll: number;
     debugRawScroll: number;
@@ -217,6 +219,7 @@ function createStateContext(): StateContext {
         values: new Map<ListenerType, any>([
             ["alignItemsAtEndPadding", 0],
             ["containerLayoutEpoch", 0],
+            ["containersOffset", 0],
             ["stylePaddingTop", 0],
             ["headerSize", 0],
             ["numContainers", 0],

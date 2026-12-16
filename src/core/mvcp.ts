@@ -1,6 +1,7 @@
 import { IsNewArchitecture } from "@/constants-platform";
 import { getViewPositionOffset } from "@/core/calculateOffsetWithOffsetPosition";
 import { getContentInsetTop, getScrollRangeEnd } from "@/core/clampScrollOffset";
+import { moveContainersWithScroll } from "@/core/moveContainersWithScroll";
 import { hasNativeScrollToStart } from "@/core/nativeScrollToStart";
 import { getObservedScrollOffset } from "@/core/observedScroll";
 import { shouldMaintainScrollAtEndOnDataChange } from "@/core/shouldMaintainScrollAtEndOnDataChange";
@@ -497,17 +498,23 @@ export function prepareMVCP(
                 const endOffset = getScrollRangeEnd(ctx);
                 if (state.scroll > endOffset) {
                     // The platform clamps shrinking content to its new end; keep JS there without a command.
+                    moveContainersWithScroll(ctx, endOffset - state.scroll);
                     state.scroll = endOffset;
                     state.scrollPending = endOffset;
                 }
                 positionDiff = endOffset - state.scroll;
             }
 
-            if (Platform.OS === "android" && !dataChanged && scrollTarget === undefined) {
+            if (Platform.OS !== "web" && !dataChanged && scrollTarget === undefined) {
                 const maxScroll = getScrollRangeEnd(ctx);
-                if (state.scroll > maxScroll + MVCP_POSITION_EPSILON) {
-                    // Android clamps shrinking content before native MVCP applies the anchor delta.
+                if (
+                    state.scroll > maxScroll + MVCP_POSITION_EPSILON &&
+                    (Platform.OS === "android" || maxScroll > -getContentInsetTop(ctx))
+                ) {
+                    // Native scroll views clamp shrinking content to its new end when the size commits, before
+                    // native MVCP applies the anchor delta. Only the rest of the delta is left to adjust.
                     const targetScroll = Math.max(0, Math.min(state.scroll + positionDiff, maxScroll));
+                    moveContainersWithScroll(ctx, maxScroll - state.scroll);
                     state.scroll = maxScroll;
                     state.scrollPending = maxScroll;
                     positionDiff = targetScroll - maxScroll;

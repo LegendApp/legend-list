@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, mock } from "bun:test";
 import "../setup";
 
 import * as React from "react";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 
 import { getStickyPushLimit } from "../../src/components/stickyPositionUtils";
 import { POSITION_OUT_OF_VIEW } from "../../src/constants";
@@ -392,7 +392,7 @@ describe("AnimatedLegendList itemLayoutAnimation integration", () => {
         },
     );
 
-    it("skips layout transitions while scrolling and for one render after a scroll adjustment", async () => {
+    it("skips layout transitions while scrolling", async () => {
         const { AnimatedLegendList } = await import("../../src/integrations/reanimated?item-layout-scroll-active");
         const transition = { duration: 280, type: "linear" } as any;
 
@@ -424,16 +424,6 @@ describe("AnimatedLegendList itemLayoutAnimation integration", () => {
         });
         expect(reanimatedViewRenders.at(-1)?.layout).toBe(transition);
 
-        context.state.layoutAdjustmentEpoch = (context.state.layoutAdjustmentEpoch ?? 0) + 1;
-        act(() => {
-            set$(context, "containerPosition9", 20);
-        });
-        expect(reanimatedViewRenders.at(-1)?.layout).toBeUndefined();
-        act(() => {
-            set$(context, "containerPosition9", 30);
-        });
-        expect(reanimatedViewRenders.at(-1)?.layout).toBe(transition);
-
         context.state.scrollingTo = { animated: true, offset: 100 } as any;
         act(() => {
             set$(context, "containerPosition9", 40);
@@ -444,6 +434,86 @@ describe("AnimatedLegendList itemLayoutAnimation integration", () => {
             set$(context, "containerPosition9", 50);
         });
         expect(reanimatedViewRenders.at(-1)?.layout).toBe(transition);
+    });
+
+    it("keeps layout transitions through a native scroll adjustment and positions rows within the moved containers", async () => {
+        const { AnimatedLegendList } = await import("../../src/integrations/reanimated?item-layout-native-adjust");
+        const transition = { duration: 280, type: "linear" } as any;
+        const lastStyle = () => Object.assign({}, ...[reanimatedViewRenders.at(-1)?.style].flat().filter(Boolean));
+
+        let context!: ReturnType<typeof useStateContext>;
+        const CaptureContext = () => {
+            context = useStateContext();
+            return null;
+        };
+
+        act(() => {
+            TestRenderer.create(
+                renderPositionList(AnimatedLegendList, {
+                    children: <CaptureContext />,
+                    containerId: 9,
+                    itemKey: "a",
+                    itemLayoutAnimation: transition,
+                    position: 10,
+                }),
+            );
+        });
+
+        // A scroll correction of 44 moves the containers with it, so a row it holds in place keeps its frame.
+        context.state.layoutAdjustmentEpoch = (context.state.layoutAdjustmentEpoch ?? 0) + 1;
+        act(() => {
+            set$(context, "containersOffset", 44);
+            set$(context, "containerPosition9", 54);
+        });
+        expect(reanimatedViewRenders.at(-1)?.layout).toBe(transition);
+        expect(lastStyle().top).toBe(10);
+
+        // A row the correction moves on screen gets a new frame and runs the transition.
+        act(() => {
+            set$(context, "containerPosition9", 20);
+        });
+        expect(reanimatedViewRenders.at(-1)?.layout).toBe(transition);
+        expect(lastStyle().top).toBe(-24);
+    });
+
+    it("skips layout transitions for one render after a scroll adjustment on web", async () => {
+        const originalOS = Platform.OS;
+        Platform.OS = "web" as typeof Platform.OS;
+        try {
+            const { AnimatedLegendList } = await import("../../src/integrations/reanimated?item-layout-web-adjust");
+            const transition = { duration: 280, type: "linear" } as any;
+
+            let context!: ReturnType<typeof useStateContext>;
+            const CaptureContext = () => {
+                context = useStateContext();
+                return null;
+            };
+
+            act(() => {
+                TestRenderer.create(
+                    renderPositionList(AnimatedLegendList, {
+                        children: <CaptureContext />,
+                        containerId: 9,
+                        itemKey: "a",
+                        itemLayoutAnimation: transition,
+                        position: 10,
+                    }),
+                );
+            });
+            expect(reanimatedViewRenders.at(-1)?.layout).toBe(transition);
+
+            context.state.layoutAdjustmentEpoch = (context.state.layoutAdjustmentEpoch ?? 0) + 1;
+            act(() => {
+                set$(context, "containerPosition9", 20);
+            });
+            expect(reanimatedViewRenders.at(-1)?.layout).toBeUndefined();
+            act(() => {
+                set$(context, "containerPosition9", 30);
+            });
+            expect(reanimatedViewRenders.at(-1)?.layout).toBe(transition);
+        } finally {
+            Platform.OS = originalOS;
+        }
     });
 
     it("uses the reanimated scroll bridge on old architecture so animated contentContainerStyle reaches Reanimated.ScrollView", async () => {
