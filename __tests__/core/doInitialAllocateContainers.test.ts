@@ -337,9 +337,6 @@ describe("doInitialAllocateContainers", () => {
             mockState.initialScroll = { index: 10, viewOffset: 100 };
             doInitialAllocateContainers(mockCtx);
             expect(mockCtx.values.get("numContainers")).toBeGreaterThan(0);
-
-            // Note: calculateItemsInView behavior depends on IsNewArchitecture
-            // which we cannot easily mock, so we just verify allocation succeeds
         });
 
         it("should handle initialScroll = 0 as falsy", () => {
@@ -481,9 +478,6 @@ describe("doInitialAllocateContainers", () => {
             doInitialAllocateContainers(mockCtx);
 
             expect(mockCtx.values.get("numContainers")).toBeGreaterThan(0);
-
-            // RAF behavior depends on IsNewArchitecture
-            // We verify that the function completes without errors
         });
 
         it("should properly initialize containers", () => {

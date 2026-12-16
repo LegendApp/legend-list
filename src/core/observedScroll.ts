@@ -1,3 +1,4 @@
+import type { ScrollAdjustHandler } from "@/core/ScrollAdjustHandler";
 import { Platform } from "@/platform/Platform";
 import type { StateContext } from "@/state/state";
 import type { LegendListScrollerRef } from "@/types.internal";
@@ -19,4 +20,14 @@ export function getObservedScrollOffset(ctx: StateContext, fallbackOffset = ctx.
         if (Number.isFinite(observed)) return observed;
     }
     return state.lastNativeScroll ?? fallbackOffset;
+}
+
+export function getWebAdjustRemainder(handler: ScrollAdjustHandler, observed: number) {
+    return handler.webAdjustment?.observed === observed ? handler.webAdjustment.expected - observed : 0;
+}
+
+export function recordWebAdjust(handler: ScrollAdjustHandler, expected: number, observed: number) {
+    // A browser clamp consumes rejected distance; only subpixel rounding
+    // remains credit for the next relative correction.
+    handler.webAdjustment = { expected: Math.abs(expected - observed) < 1 ? expected : observed, observed };
 }

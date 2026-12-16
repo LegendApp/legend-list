@@ -797,18 +797,7 @@ export const ListComponentScrollView = /* @__PURE__ */ forwardRef(function ListC
             : hiddenScrollIndicatorClassName
         : scrollViewClassNameProp;
 
-    if (devChecks) {
-        if (
-            /(?:^|\s)(?:[a-z0-9_-]+:)*gap(?:-[xy])?-(?:\[[^\]]+\]|[^\s]+)/.test(
-                `${contentContainerClassName ?? ""} ${scrollViewClassNameProp ?? ""}`,
-            )
-        ) {
-            devChecks?.warnDevOnce(
-                "className-gap",
-                "className/contentContainerClassName gap classes are not supported in LegendList because it needs to use exact values internally. Use contentContainerStyle={{ gap: ... }} or columnWrapperStyle instead.",
-            );
-        }
-    }
+    devChecks?.gapClasses(contentContainerClassName, scrollViewClassNameProp);
 
     return (
         <div

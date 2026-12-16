@@ -1,5 +1,5 @@
 import { hasNativeScrollToStart } from "@/core/nativeScrollToStart";
-import { getObservedScrollOffset } from "@/core/observedScroll";
+import { getObservedScrollOffset, getWebAdjustRemainder } from "@/core/observedScroll";
 import { WorkKey } from "@/core/ScheduledWork";
 import { Platform } from "@/platform/Platform";
 import { peek$, type StateContext } from "@/state/state";
@@ -38,7 +38,7 @@ export function requestAdjust(ctx: StateContext, positionDiff: number, reason?: 
     let modelCorrection = positionDiff;
     if (Math.abs(positionDiff) > 0.1 && Platform.isWeb) {
         const observed = getObservedScrollOffset(ctx);
-        const remainder = state.scrollAdjustHandler.getWebAdjustRemainder?.(observed) ?? 0;
+        const remainder = getWebAdjustRemainder(state.scrollAdjustHandler, observed);
         const max = state.refScroller.current?.getMaxScrollOffset?.();
         // A geometry clamp can consume the correction before JS observes it.
         if (max !== undefined && observed !== state.scroll && observed === Math.max(0, Math.min(state.scroll, max))) {

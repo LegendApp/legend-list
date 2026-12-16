@@ -155,21 +155,8 @@ export function findAvailableContainers(
 
     if (devChecks && !isSparePoolPending(state)) {
         const numContainersPooled = peek$(ctx, "numContainersPooled") ?? Number.POSITIVE_INFINITY;
-        if (
-            nextNewContainerIndex > numContainersPooled &&
-            !needNewContainers.every((index) => state.fixedItemSizeKeys?.has(state.idCache[index]))
-        ) {
-            console.warn(
-                "[legend-list] No unused container available, so creating one on demand. This can be a minor performance issue and is likely caused by the estimatedItemSize being too large. Consider decreasing estimatedItemSize.",
-                {
-                    debugInfo: {
-                        numContainers,
-                        numContainersPooled,
-                        numNeeded,
-                        stillNeeded: nextNewContainerIndex - numContainers,
-                    },
-                },
-            );
+        if (nextNewContainerIndex > numContainersPooled) {
+            devChecks?.poolExhausted(numContainers, numContainersPooled, numNeeded, nextNewContainerIndex);
         }
     }
 

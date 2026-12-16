@@ -17,10 +17,7 @@ export function getMeasuredItemSize(size: number, known: number | undefined) {
 
 export function normalizeLayoutSize(size: number, fallback = 0) {
     if (!Number.isFinite(size) || size < 0) {
-        devChecks?.warnDevOnce(
-            "invalid-layout-size",
-            `Item sizes must be finite non-negative numbers. Received ${size}; using ${fallback} instead.`,
-        );
+        devChecks?.invalidLayoutSize(size, fallback);
         return fallback;
     }
     return size;

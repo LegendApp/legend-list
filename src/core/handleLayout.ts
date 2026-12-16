@@ -98,13 +98,8 @@ export function handleLayout(
             state.needsOtherAxisSize = otherAxisSize - crossAxisPadding < 10;
         }
 
-        if (devChecks && measuredLength === 0) {
-            devChecks?.warnDevOnce(
-                "height0",
-                `List ${
-                    state.props.horizontal ? "width" : "height"
-                } is 0. You may need to set a style or \`flex: \` for the list, because children are absolutely positioned.`,
-            );
+        if (measuredLength === 0) {
+            devChecks?.zeroLength(state.props.horizontal);
         }
     }
     setCanRender(true);

@@ -114,11 +114,32 @@ declare const __DEV__: boolean;
 export const devChecks =
     IS_DEV && (hasProcessEnv ? process.env.NODE_ENV !== "production" : typeof __DEV__ !== "undefined" && __DEV__)
         ? {
+              bootstrapAborted() {
+                  console.warn("LegendList bootstrap initial scroll aborted after exceeding convergence bounds.");
+              },
               changedKeyExtractor() {
                   warnDevOnce(
                       "keyExtractor-identity-changed",
                       "keyExtractor changed identity without a data change. Pass a stable keyExtractor because item identity is only recomputed during data changes.",
                   );
+              },
+              duplicateConfig() {
+                  warnDevOnce(
+                      "viewability-duplicate-config-id",
+                      "Each viewability config must have a unique id when using multiple configs.",
+                  );
+              },
+              gapClasses(contentContainerClassName?: string, scrollViewClassNameProp?: string) {
+                  if (
+                      /(?:^|\s)(?:[a-z0-9_-]+:)*gap(?:-[xy])?-(?:\[[^\]]+\]|[^\s]+)/.test(
+                          `${contentContainerClassName ?? ""} ${scrollViewClassNameProp ?? ""}`,
+                      )
+                  ) {
+                      warnDevOnce(
+                          "className-gap",
+                          "className/contentContainerClassName gap classes are not supported in LegendList because it needs to use exact values internally. Use contentContainerStyle={{ gap: ... }} or columnWrapperStyle instead.",
+                      );
+                  }
               },
               invalidColumns(numColumns: number) {
                   warnDevOnce(
@@ -126,10 +147,34 @@ export const devChecks =
                       `numColumns must be a positive integer. Received ${numColumns}; using 1 instead.`,
                   );
               },
+              invalidLayoutSize(size: number, fallback: number) {
+                  warnDevOnce(
+                      "invalid-layout-size",
+                      `Item sizes must be finite non-negative numbers. Received ${size}; using ${fallback} instead.`,
+                  );
+              },
               missingKeyExtractor() {
                   warnDevOnce(
                       "keyExtractor",
                       "Without a keyExtractor, measured sizes stay with their index. Appends keep layout, but inserts, removals, and reorders move content to rows with the wrong size. Pass a keyExtractor that returns a stable unique id.",
+                  );
+              },
+              poolExhausted(
+                  numContainers: number,
+                  numContainersPooled: number,
+                  numNeeded: number,
+                  nextNewContainerIndex: number,
+              ) {
+                  console.warn(
+                      "[legend-list] No unused container available, so creating one on demand. This can be a minor performance issue and is likely caused by the estimatedItemSize being too large. Consider decreasing estimatedItemSize.",
+                      {
+                          debugInfo: {
+                              numContainers,
+                              numContainersPooled,
+                              numNeeded,
+                              stillNeeded: nextNewContainerIndex - numContainers,
+                          },
+                      },
                   );
               },
               resetDataSource(invalid: boolean, reset: string) {
@@ -140,6 +185,13 @@ export const devChecks =
               },
               scheduleViewabilityConfigWarning,
               useDevChecks,
-              warnDevOnce,
+              zeroLength(horizontal?: boolean) {
+                  warnDevOnce(
+                      "height0",
+                      `List ${
+                          horizontal ? "width" : "height"
+                      } is 0. You may need to set a style or \`flex: \` for the list, because children are absolutely positioned.`,
+                  );
+              },
           }
         : undefined;

@@ -16,24 +16,13 @@ export class ScrollAdjustHandler {
     private pendingAdjust = 0;
     private supersededAdjust = 0;
     private ctx: StateContext;
-    private webAdjustKind?: "relative" | "prepend";
-    private webAdjustment?: { expected: number; observed: number };
+    webAdjustSignal?: number;
+    webAdjustment?: { expected: number; observed: number };
 
     constructor(ctx: StateContext) {
         this.ctx = ctx;
     }
-    getWebAdjustKind(signal: number) {
-        return signal === this.appliedAdjust ? this.webAdjustKind : undefined;
-    }
-    getWebAdjustRemainder(observed: number) {
-        return this.webAdjustment?.observed === observed ? this.webAdjustment.expected - observed : 0;
-    }
-    recordWebAdjust(expected: number, observed: number) {
-        // A browser clamp consumes rejected distance; only subpixel rounding
-        // remains credit for the next relative correction.
-        this.webAdjustment = { expected: Math.abs(expected - observed) < 1 ? expected : observed, observed };
-    }
-    requestAdjust(add: number, prepend = false) {
+    requestAdjust(add: number) {
         const scrollingTo = this.ctx.state.scrollingTo;
         const shouldDeferAdjust =
             doesPlatformAdjustBreakScroll() &&
@@ -95,7 +84,7 @@ export class ScrollAdjustHandler {
 
                     state.scrollForNextCalculateItemsInView = undefined;
 
-                    this.webAdjustKind = undefined;
+                    if (Platform.isWeb) this.webAdjustSignal = undefined;
                     set$(this.ctx, "scrollAdjust", this.appliedAdjust);
                 }
 

@@ -1,5 +1,6 @@
 import * as React from "react";
 
+import { getWebAdjustRemainder, recordWebAdjust } from "@/core/observedScroll";
 import { useValueListener$ } from "@/hooks/useValueListener$";
 import { Signal } from "@/state/Signal";
 import { peek$, type StateContext, useStateContext } from "@/state/state";
@@ -77,9 +78,8 @@ export function ScrollAdjust() {
                 // An offscreen list must not pull a shared scroll owner back to itself.
                 const isOutsideList = scroller?.isScrollInRange?.() === false;
                 const userOffsetDelta = (scrollAdjustUserOffset || 0) - lastScrollAdjustUserOffsetRef.current;
-                const adjustKind = ctx.state.scrollAdjustHandler.getWebAdjustKind?.(scrollAdjust || 0);
-                const isRelative = adjustKind !== undefined;
-                const remainder = isRelative ? ctx.state.scrollAdjustHandler.getWebAdjustRemainder(currentScroll) : 0;
+                const isRelative = ctx.state.scrollAdjustHandler.webAdjustSignal === (scrollAdjust || 0);
+                const remainder = isRelative ? getWebAdjustRemainder(ctx.state.scrollAdjustHandler, currentScroll) : 0;
                 const intendedScroll =
                     userOffsetDelta !== 0 || isRelative
                         ? currentScroll + signalScrollDelta + remainder
@@ -99,7 +99,7 @@ export function ScrollAdjust() {
                     const after =
                         (isExternal ? scroller?.getCurrentScrollOffset?.() : undefined) ??
                         (horizontal ? el.scrollLeft : el.scrollTop);
-                    ctx.state.scrollAdjustHandler.recordWebAdjust?.(intendedScroll, after);
+                    recordWebAdjust(ctx.state.scrollAdjustHandler, intendedScroll, after);
                 };
 
                 contentNodeRef.current = contentNode;
@@ -147,7 +147,7 @@ export function ScrollAdjust() {
                 } else if (isRelative && !isOutsideList) {
                     // A new correction can exactly consume old rounding credit
                     // without a DOM write. Do not carry that credit again.
-                    ctx.state.scrollAdjustHandler.recordWebAdjust(intendedScroll, currentScroll);
+                    recordWebAdjust(ctx.state.scrollAdjustHandler, intendedScroll, currentScroll);
                 }
             }
 

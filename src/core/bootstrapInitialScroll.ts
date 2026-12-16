@@ -28,8 +28,6 @@ import { getId } from "@/utils/getId";
 
 const DEFAULT_BOOTSTRAP_REVEAL_MAX_FRAMES = 8;
 const DEFAULT_BOOTSTRAP_REVEAL_MAX_PASSES = 24;
-const BOOTSTRAP_REVEAL_ABORT_WARNING =
-    "LegendList bootstrap initial scroll aborted after exceeding convergence bounds.";
 
 // Inspect the target viewport separately from the mounted buffer: measurements
 // can move the resolved target beyond the rows currently mounted.
@@ -53,7 +51,7 @@ function abortBootstrapRevealIfNeeded(ctx: StateContext, bootstrap: BootstrapIni
         bootstrap.passCount < DEFAULT_BOOTSTRAP_REVEAL_MAX_PASSES
     )
         return false;
-    if (devChecks) console.warn(BOOTSTRAP_REVEAL_ABORT_WARNING);
+    devChecks?.bootstrapAborted();
     settleBootstrap(ctx, bootstrap.scroll, !!ctx.state.refScroller.current);
     return true;
 }

@@ -35,10 +35,7 @@ export function setupViewability(
 
     const configIds = new Set(pairs.map(({ viewabilityConfig: config }) => config.id!));
     if (missingPairIds > 1 || configIds.size !== pairs.length) {
-        devChecks?.warnDevOnce(
-            "viewability-duplicate-config-id",
-            "Each viewability config must have a unique id when using multiple configs.",
-        );
+        devChecks?.duplicateConfig();
     }
     if (ctx) {
         for (const id of ctx.mapViewabilityConfigStates.keys()) {

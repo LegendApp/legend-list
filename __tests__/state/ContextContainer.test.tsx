@@ -1432,7 +1432,6 @@ describe("ContextContainer hooks", () => {
 
     describe("useSyncLayout", () => {
         it("should return triggerLayout function when used inside context (new architecture)", async () => {
-            // IsNewArchitecture is set to true in setup.ts via global.nativeFabricUIManager
             let triggerLayoutCalled = false;
             const signals = createContainerSignals({
                 triggerLayout: () => {
@@ -1465,7 +1464,6 @@ describe("ContextContainer hooks", () => {
         });
 
         it("should return noop when used outside context (new architecture)", async () => {
-            // IsNewArchitecture is set to true in setup.ts
             let capturedSyncLayout: any;
 
             const TestComponent = () => {
