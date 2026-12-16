@@ -5,7 +5,7 @@ import { createDataSource, type DataSource, useDataSource } from "@/data-source"
 import { LegendList, useRecyclingState, useSyncLayout } from "@/experimental/LegendList.native";
 import { type Handle, useViewport } from "@/experimental/useViewport";
 import type { SynchronousScrollControllerProps } from "@/types.base";
-import { expect, test } from "bun:test";
+import { expect, jest, test } from "bun:test";
 import { act } from "../helpers/testingLibrary";
 import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
 import { installFakeClock } from "../helpers/webScrollHarness";
@@ -1064,5 +1064,124 @@ test("preserves logical anchor positions when a native write is rounded to the n
         expect(list.ref.current!.getState().scroll).toBe(400 + half * 3);
     } finally {
         list.unmount();
+    }
+});
+
+test("uses synchronous host bounds for initial dwell and ignores a late measurement after layout", () => {
+    jest.useFakeTimers();
+    const list = React.createRef<Handle>();
+    const reported: number[][] = [];
+    let tree!: ReactTestRenderer;
+    let surface: any;
+    let finish!: (x: number, y: number, width: number, height: number) => void;
+    const Host = React.forwardRef((props, ref) => {
+        surface = props;
+        React.useImperativeHandle(ref, () => ({
+            measure(callback: typeof finish) {
+                finish = callback;
+                callback(0, 0, 300, 200);
+            },
+        }));
+        return null;
+    });
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <React.StrictMode>
+                    <LegendList
+                        data={[0, 1, 2, 3]}
+                        estimatedItemSize={100}
+                        getFixedItemSize={() => 100}
+                        keyExtractor={String}
+                        onViewableItemsChanged={({ viewableItems }) =>
+                            reported.push(viewableItems.map((entry) => entry.index))
+                        }
+                        ref={list}
+                        renderItem={() => null}
+                        renderScrollComponent={(props) => <Host {...props} />}
+                        viewabilityConfig={{ itemVisiblePercentThreshold: 50, minimumViewTime: 250 }}
+                    />
+                </React.StrictMode>,
+            );
+        });
+        expect(list.current!.getState().scrollLength).toBe(200);
+        act(() => jest.advanceTimersByTime(240));
+        expect(reported).toEqual([]);
+        act(() => jest.advanceTimersByTime(20));
+        expect(reported).toEqual([[0, 1]]);
+        act(() => surface.onLayout({ nativeEvent: { layout: { height: 300, width: 300 } } }));
+        act(() => finish(0, 0, 300, 200));
+        expect(list.current!.getState().scrollLength).toBe(300);
+    } finally {
+        act(() => tree?.unmount());
+        jest.useRealTimers();
+    }
+});
+
+test("a deferred data read sees the newest committed array without rerendering the row", () => {
+    let tree!: ReactTestRenderer;
+    let later!: () => readonly number[];
+    let renders = 0;
+    const render = (info: { item: number; data: readonly number[] }) => {
+        if (info.item === 1) {
+            renders++;
+            later = () => info.data;
+        }
+        return null;
+    };
+    const app = (items: number[]) => (
+        <LegendList data={items} estimatedItemSize={50} keyExtractor={String} renderItem={render} />
+    );
+    try {
+        act(() => {
+            tree = TestRenderer.create(app([1, 2, 3]));
+        });
+        act(() => tree.root.findByType(ScrollView).props.onLayout({ nativeEvent: { layout: { height: 100 } } }));
+        const appended = [1, 2, 3, 4];
+        act(() => tree.update(app(appended)));
+        expect(renders).toBe(1);
+        expect(later()).toBe(appended);
+        const moved = [2, 1, 3, 4];
+        act(() => tree.update(app(moved)));
+        expect(later()).toBe(moved);
+    } finally {
+        act(() => tree?.unmount());
+    }
+});
+
+test("instant native navigation waits for its own landing and resolves after the layout frame", async () => {
+    const clock = installFakeClock();
+    const list = motionList({}, false);
+    const events: string[] = [];
+    const move = (offset: number, label: string) => {
+        act(() => {
+            void list.ref.current!.scrollToOffset({ animated: false, offset }).then(() => events.push(label));
+        });
+    };
+    try {
+        move(150, "first");
+        await Promise.resolve();
+        expect(events).toEqual([]);
+        move(350, "second");
+        await Promise.resolve();
+        expect(events).toEqual(["first"]);
+        list.scroll(150);
+        act(() => clock.tick());
+        await Promise.resolve();
+        expect(list.ref.current!.getState().scroll).toBe(350);
+        expect(events).toEqual(["first"]);
+        list.scroll(350);
+        await Promise.resolve();
+        expect(events).toEqual(["first"]);
+        act(() => clock.tick());
+        await Promise.resolve();
+        expect(events).toEqual(["first", "second"]);
+        move(500, "dropped");
+        act(() => clock.advance(600));
+        await Promise.resolve();
+        expect(events).toEqual(["first", "second", "dropped"]);
+    } finally {
+        list.unmount();
+        clock.restore();
     }
 });

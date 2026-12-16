@@ -14,6 +14,7 @@ import {
 } from "react-native";
 
 import type { SynchronousScrollAdapter } from "@/types.base";
+import type { Controls } from "./Controls";
 import { type MotionProps, nativeMotion } from "./nativeMotion";
 import { Position, type PositionComponent } from "./Position.native";
 
@@ -158,9 +159,15 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         (Number((h ? content?.paddingBottom : content?.paddingRight) ?? crossPad) || 0);
     const before = Number((h ? content?.paddingLeft : content?.paddingTop) ?? pad) || 0;
     const after = Number((h ? content?.paddingRight : content?.paddingBottom) ?? pad) || 0;
+    const [initial] = React.useState(() => {
+        const value = props.initialScrollOffset;
+        if (value === undefined || props.initialScrollAtEnd || props.initialScrollIndex != null) return;
+        return h ? { x: value, y: 0 } : { x: 0, y: value };
+    });
     const awaitingWrite = React.useRef(false);
     const write = React.useCallback(
-        (offset: number) => {
+        (offset: number, owner: Controls<T>) => {
+            if (host.current) owner.expectOffset(offset);
             awaitingWrite.current = true;
             host.current?.scrollTo(h ? { animated: false, x: offset } : { animated: false, y: offset });
         },
@@ -274,7 +281,25 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
             controls.measure = undefined;
         };
     }, [controls, scheduleMeasure]);
-    const cross = h ? "height" : "width";
+    const layout = React.useCallback(
+        (width: number, height: number) => {
+            const cross = h ? height : width;
+            resize(h ? width : height);
+            controls.inferCross = cross - padding < 10;
+            setCross(cross);
+        },
+        [controls, h, padding, resize, setCross],
+    );
+    React.useLayoutEffect(() => {
+        let synchronous = true;
+        const node = host.current?.getNativeScrollRef?.() ?? (host.current as Partial<Pick<View, "measure">> | null);
+        node?.measure?.((_x, _y, width, height) => {
+            if (!synchronous || !(width > 0 && height > 0)) return;
+            if (Platform.OS === "macos" && (h ? width : height) > Dimensions.get("window")[axis] + 1) return;
+            layout(width, height);
+        });
+        synchronous = false;
+    }, [axis, h, layout]);
     const inferCross = controls.inferCross;
     // Keep recycled native views in their original slots as the visible range moves.
     const rows = props.recycleItems ? frame.rows.slice().sort((a, b) => a.slot - b.slot) : frame.rows;
@@ -381,14 +406,14 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                 : { paddingBottom: 0, paddingTop: 0, paddingVertical: 0 },
         ],
         contentInsetAdjustmentBehavior: "never",
+        ...(initial && { contentOffset: initial }),
         horizontal: h,
         nativeID: Controller
             ? (props.synchronous?.getScrollViewNativeID?.(props.nativeID) ?? props.nativeID)
             : props.nativeID,
         onLayout: (event) => {
-            resize(event.nativeEvent.layout[axis]);
-            controls.inferCross = event.nativeEvent.layout[cross] - padding < 10;
-            setCross(event.nativeEvent.layout[cross]);
+            const { width, height } = event.nativeEvent.layout;
+            layout(width, height);
             props.onLayout?.(event);
         },
         onMomentumScrollBegin: (event) => {
@@ -405,14 +430,16 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
             motion.scroll(value, event);
             // A previous write can reach JS between the next jump and its React commit.
             // Do not add a rounded half-pixel to the logical anchor on every prepend.
-            const tolerance = controls.moving
-                ? epsilon
-                : awaitingWrite.current && !controls.active
-                  ? epsilon / 2
-                  : 0.001;
+            const tolerance =
+                controls.motionStart !== undefined
+                    ? epsilon
+                    : awaitingWrite.current && !controls.active
+                      ? epsilon / 2
+                      : 0.001;
             awaitingWrite.current = false;
             if (
                 Number.isFinite(value) &&
+                !controls.acknowledge(value, epsilon) &&
                 Math.abs(value - viewport.scroll) > tolerance &&
                 (controls.active || Math.abs(value - hostOffset.current) > tolerance)
             )

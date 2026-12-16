@@ -36,6 +36,22 @@ export class Controls<T> {
     }
     private pending?: () => void;
     private animation?: number;
+    private awaitingOffset?: number;
+    // A native scroll command can be acknowledged a frame or more after React committed its destination.
+    expectOffset(offset: number) {
+        if (!this.pending || this.animation !== undefined || this.view.landing) return;
+        this.awaitingOffset = offset;
+        clearTimeout(this.quiet);
+        this.quiet = setTimeout(this.cancel, 500);
+    }
+    acknowledge(offset: number, epsilon: number) {
+        if (this.awaitingOffset === undefined) return false;
+        if (Math.abs(offset - this.awaitingOffset) <= epsilon && this.animation === undefined) {
+            this.awaitingOffset = undefined;
+            this.animation = requestAnimationFrame(this.cancel);
+        }
+        return true;
+    }
     motionStart?: number;
     finishMotion?: () => void;
     private quiet?: ReturnType<typeof setTimeout>;
@@ -80,16 +96,22 @@ export class Controls<T> {
         if (this.pending && this.view.landing) {
             clearTimeout(this.quiet);
             this.quiet = setTimeout(this.cancel, Math.max(0, Math.min(160, this.view.landing.expires - now)));
-        } else if (this.pending && this.animation === undefined) this.cancel();
+        } else if (this.pending && this.animation === undefined && this.awaitingOffset === undefined) this.cancel();
         const auto = this.view.animate;
         this.view.animate = undefined;
-        if (auto && !this.pending) void this.move(auto);
+        if (auto && !this.pending) {
+            const native = this.host?.current;
+            if ("end" in auto && native?.scrollTo && !native.getRawScrollOffset) {
+                native.scrollTo({ animated: true, [this.props.horizontal ? "x" : "y"]: this.view.destination(auto) });
+            } else void this.move(auto);
+        }
         this.events.commit();
         for (const watch of this.watchers) watch();
     }
     cancel = () => {
         if (this.animation !== undefined) cancelAnimationFrame(this.animation);
         this.animation = undefined;
+        this.awaitingOffset = undefined;
         clearTimeout(this.quiet);
         this.view.landing = undefined;
         this.view.animate = undefined;
@@ -267,7 +289,7 @@ export class Controls<T> {
                 ),
             positionAtIndex: v.positionAtIndex,
             positionByKey: this.position,
-            scroll: relative ?? scroll,
+            scroll: relative ?? (Number.isFinite(physical) ? physical : scroll),
             scrollLength: height,
             scrollVelocity: this.velocity,
             sizeAtIndex: (index) => g.known(index),

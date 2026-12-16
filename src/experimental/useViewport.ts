@@ -45,10 +45,11 @@ type CellProps<T> = Pick<Row<T>, "item" | "index" | "type"> & {
     version?: number;
     renderItem: (row: RowRead<T>, item: T | undefined, type?: string) => React.ReactNode;
 };
-type RowRead<T> = { index: number; data?: readonly T[]; indexRead?: boolean; dataRead?: boolean };
+type RowRead<T> = { index: number; data?: readonly T[]; indexRead?: boolean; dataRead?: boolean; live?: boolean };
 
 export const Cell = React.memo(function RenderItem<T>(props: CellProps<T>) {
-    const { item, index, type, renderItem, data } = props;
+    const { item, index, type, renderItem } = props;
+    const data = props.data ?? props.controls.view.inputs?.data;
     const committed = React.useRef<{ props: CellProps<T>; read: RowRead<T>; content: React.ReactNode } | null>(null);
     let result = committed.current;
     const prior = result?.props;
@@ -71,7 +72,8 @@ export const Cell = React.memo(function RenderItem<T>(props: CellProps<T>) {
     // Event handlers can read a moved row later. Don't expose a speculative render.
     React.useLayoutEffect(() => {
         result.read.index = index;
-        result.read.data = data;
+        result.read.live = true;
+        result.read.data = result.read.dataRead ? data : undefined;
         committed.current = { ...result, props };
     });
     return React.createElement(Context.Provider, { value: props }, result.content);
@@ -110,7 +112,7 @@ export function component(value: ListProps<unknown>["ListHeaderComponent"]) {
 export function useViewport<T>(
     props: ListProps<T>,
     listRef: React.ForwardedRef<Handle>,
-    write: (offset: number) => void,
+    write: (offset: number, controls: Controls<T>) => void,
     synchronous: boolean | "macos" = false,
     host?: React.RefObject<unknown>,
     paddingStart = 0,
@@ -136,6 +138,7 @@ export function useViewport<T>(
         () => props.data ?? (dataSource ? undefined : (React.Children.toArray(props.children) as T[])),
         [props.data, dataSource, props.children],
     );
+    const [access] = React.useState(() => ({ current: data, tracked: false }));
     const renderItem = React.useCallback(
         (read: RowRead<T>, item: T | undefined, type?: string) => {
             const index = () => {
@@ -156,8 +159,8 @@ export function useViewport<T>(
             if (!render) return item as React.ReactNode;
             return render({
                 get data() {
-                    read.dataRead = true;
-                    return read.data!;
+                    read.dataRead = access.tracked = true;
+                    return (read.live ? access.current : read.data)!;
                 },
                 extraData,
                 get index() {
@@ -167,7 +170,7 @@ export function useViewport<T>(
                 type,
             });
         },
-        [render, dataSource, extraData],
+        [render, dataSource, extraData, access],
     );
     const headerSize = props.ListHeaderComponent ? (header ?? props.estimatedHeaderSize ?? 0) : 0;
     const footerSize = props.ListFooterComponent ? footer : 0;
@@ -223,6 +226,7 @@ export function useViewport<T>(
     }, [viewport, height > 0]);
     const { insetStart, insetEnd, scrollInset } = offsets(controls.inset);
     React.useLayoutEffect(() => {
+        access.current = data;
         controls.props = props;
         controls.host = host;
     });
@@ -286,10 +290,16 @@ export function useViewport<T>(
 
     React.useLayoutEffect(() => {
         if (viewport.frame !== frame || !viewport.height) return;
-        if (controls.moving || Math.abs(viewport.scroll - hostOffset.current) >= 0.001) {
+        const request = viewport.initialOffset ?? viewport.scroll;
+        viewport.initialOffset = undefined;
+        // Another list can move a shared web scroll owner without changing our clamped offset.
+        if (
+            (controls.moving && controls.host?.current?.getRawScrollOffset) ||
+            Math.abs(request - hostOffset.current) >= 0.001
+        ) {
             if (!controls.moving) controls.adjustments++;
+            write(request, controls);
             hostOffset.current = viewport.scroll;
-            write(viewport.scroll);
         }
         controls.commit();
     }, [frame, viewport, write, controls]);
@@ -312,7 +322,8 @@ export function useViewport<T>(
     React.useImperativeHandle(listRef, () => controls.ref, [controls]);
     React.useLayoutEffect(() => controls.events.dispose, [controls]);
 
-    const cellData = viewport.inputs?.data;
+    // Keep array replacement off the cell props until a renderer actually reads the array.
+    const cellData = access.tracked ? viewport.inputs?.data : undefined;
     const dataKey = viewport.inputs?.dataKey;
     const dataVersion = viewport.inputs?.dataVersion;
     const last = (viewport.geometry?.length ?? 0) - (props.numColumns ?? 1);
