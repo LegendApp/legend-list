@@ -2,6 +2,32 @@
 #include <cassert>
 
 int main() {
+    legendlist::ScrollerRelease release;
+    const NSPoint pointer = NSMakePoint(20, 60);
+    auto drag = [&] { assert(!release.action(NSEventTypeLeftMouseDragged, pointer, 0.25)); };
+    auto mouseUp = [&] { return release.action(NSEventTypeLeftMouseUp, pointer, 0.25); };
+    drag();
+    assert(!mouseUp());
+    release.landed = true; // The pending jump finished after mouse-up.
+    assert(!mouseUp());
+    drag();
+    release.landed = true;
+    assert(mouseUp());
+    drag();
+    release.landed = true;
+    assert(release.action(NSEventTypeLeftMouseUp, NSMakePoint(20, 60 + 1e-13), 0.25));
+    assert(!mouseUp());
+    drag();
+    release.landed = true;
+    assert(!release.action(NSEventTypeLeftMouseUp, NSMakePoint(20, 61), 0.25));
+    drag();
+    release.landed = true;
+    assert(!release.action(NSEventTypeLeftMouseUp, pointer, 0.26));
+    drag();
+    release.landed = true;
+    drag();
+    assert(!mouseUp());
+
     legendlist::PendingMount mount;
     const auto first = mount.begin();
     const auto latest = mount.begin();

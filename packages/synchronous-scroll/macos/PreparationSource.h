@@ -9,6 +9,25 @@
 namespace legendlist {
 constexpr CGFloat coverageTolerance = 1;
 
+// AppKit repeats the knob fraction on mouse-up, even if measuring rows
+// has changed the document height since the last drag landed.
+struct ScrollerRelease {
+    double fraction = 0;
+    NSPoint pointer = {};
+    bool tracking = false;
+    bool landed = false;
+
+    bool action(NSEventType type, NSPoint location, double value) {
+        const bool duplicate = type == NSEventTypeLeftMouseUp && landed && tracking &&
+            std::abs(location.y - pointer.y) < 1e-6 && std::abs(value - fraction) < 1e-12;
+        tracking = type == NSEventTypeLeftMouseDragged;
+        landed = false;
+        pointer = location;
+        fraction = value;
+        return duplicate;
+    }
+};
+
 struct Row {
     CGFloat start;
     CGFloat end;

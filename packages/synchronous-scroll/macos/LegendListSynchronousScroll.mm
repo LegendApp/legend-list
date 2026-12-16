@@ -117,6 +117,8 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
     double _generation;
     BOOL _mounting;
     BOOL _handlingScrollerAction;
+    BOOL _duplicateRelease;
+    legendlist::ScrollerRelease _release;
     BOOL _applyingOffset;
     NSEvent *_wheelEvent;
     legendlist::PreparationSource _source;
@@ -153,6 +155,7 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
     if (!_timer) return;
     [_timer invalidate];
     _timer = nil;
+    if (_source.scroller) _release.landed = landed;
     [self emitPrepare:NO landed:landed];
 }
 
@@ -168,6 +171,7 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
         scroller.target = _scroll;
         scroller.action = _scrollerAction;
     }
+    _release = {};
     _scroller = nil;
     _scrollerAction = nullptr;
 }
@@ -274,12 +278,16 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
     SEL action = _scrollerAction;
     if (sender != _scroller || !target || !action) return;
 
+    NSEvent *event = NSApp.currentEvent;
+    BOOL wasDuplicate = _duplicateRelease;
+    _duplicateRelease = _release.action(event.type, event.locationInWindow, sender.doubleValue);
     BOOL wasHandling = _handlingScrollerAction;
     _handlingScrollerAction = YES;
     @try {
         [NSApp sendAction:action to:target from:sender];
     } @finally {
         _handlingScrollerAction = wasHandling;
+        _duplicateRelease = wasDuplicate;
     }
 }
 
@@ -354,6 +362,8 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
         [self finishPreparation:NO];
         return NO;
     }
+    // Let AppKit finish tracking, but preserve the anchored viewport.
+    if (_duplicateRelease && !_timer) return YES;
     NSView *document = _owner.containerView;
     NSRect target = NSMakeRect(point.x, point.y, NSWidth(source), NSHeight(source));
     NSRect sourceViewport = _scroll.documentVisibleRect;
