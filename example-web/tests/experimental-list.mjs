@@ -11,7 +11,20 @@ const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright")
 const require = createRequire(import.meta.url);
 const esbuild = createRequire(require.resolve("tsup"))("esbuild");
 const base = "005fa3f192b7684fc5e377013b9134bccd7ddabc";
+const built = process.argv.includes("--package") ? resolve("scripts/experimental/dist/react.mjs") : undefined;
 const production = {
+    plugins: built
+        ? [
+              {
+                  name: "packaged-collection",
+                  setup(build) {
+                      build.onResolve({ filter: /\/src\/data-source$/ }, () => ({
+                          path: resolve("scripts/experimental/dist/data-source.mjs"),
+                      }));
+                  },
+              },
+          ]
+        : [],
     bundle: true,
     minify: true,
     write: false,
@@ -1254,6 +1267,8 @@ async function runLifecycle(browser, reference) {
             import * as React from "react";
             import {createRoot} from "react-dom/client";
             import {LegendList,useAdaptiveRender,useAdaptiveRenderChange} from "@legendapp/list/react";
+            import {createDataSource} from "./src/data-source";
+            window.source=data=>createDataSource(data,{keyExtractor:String});
             const root=createRoot(document.querySelector("main"));
             const ref=React.createRef();
             const data=Array.from({length:100},(_,i)=>i);
@@ -1273,11 +1288,12 @@ async function runLifecycle(browser, reference) {
                 experimental_adaptiveRender={enabled?adaptive:undefined}
                 onReady={()=>log.push("ready")} onLoad={()=>log.push("load")} {...props}/>);
             window.sample=()=>[log.splice(0),window.first??null,document.querySelector("[data-mode]")?.dataset.mode??null];
-            window.jump=()=>ref.current.getScrollableNode().scrollTop=500;
+            window.node=()=>ref.current.getScrollableNode();
+            window.offset=()=>ref.current.getState().scroll;
         `,
         },
     });
-    if (!reference) checkGraph(metafile, false, false);
+    if (!reference) checkGraph(metafile, false, true);
     const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
@@ -1305,12 +1321,108 @@ async function runLifecycle(browser, reference) {
             window.first = undefined;
             window.draw("mode", "some", {}, true);
             await sample("initial adaptive");
-            window.jump();
+            window.node().scrollTop = 500;
             await sample("fast scroll");
             window.draw("mode", "some", {}, false);
             await sample("disable adaptive");
             window.draw("mode", "some", {}, false, "b");
             await sample("replace dataKey");
+
+            const items = Array.from({ length: 30 }, (_, i) => i);
+            const settle = async () => {
+                for (let i = 0; i < 6; i++) await new Promise(requestAnimationFrame);
+            };
+            for (const [id, removed] of Object.entries({
+                preceding: [10],
+                partial: [11],
+                full: [12],
+                second: [13],
+                middle: [12, 13],
+                last: [11, 12, 13],
+                visible: [11, 12, 13, 14],
+                fullAndLast: [12, 13, 14],
+            })) {
+                for (const position of [550, 575]) {
+                    const key = id + position;
+                    const mount = (data) =>
+                        window.draw(key, "some", {
+                            data,
+                            maintainVisibleContentPosition: true,
+                            recycleItems: true,
+                            style: { width: 250, height: 150 },
+                        });
+                    mount(items);
+                    await settle();
+                    window.node().scrollTop = 1100;
+                    await settle();
+                    window.node().scrollTop = position;
+                    await settle();
+                    mount([-2, -1, ...items.filter((item) => !removed.includes(item))]);
+                    await settle();
+                    const top = window.node().getBoundingClientRect().top;
+                    const onscreen = Array.from(document.querySelectorAll("[data-mode]"), (element) => [
+                        Number(element.textContent),
+                        element.getBoundingClientRect().top - top,
+                    ])
+                        .filter(([, y]) => y > -50 && y < 150)
+                        .sort((a, b) => a[1] - b[1]);
+                    rows.push([key, window.offset(), window.node().scrollTop, onscreen]);
+                }
+            }
+            for (const kind of ["array", "replace", "batch"]) {
+                for (const move of [true, false]) {
+                    const key = kind + String(move);
+                    const source = kind === "array" ? undefined : window.source(items);
+                    const mount = (data) =>
+                        window.draw(key, "some", {
+                            data: source ? undefined : data,
+                            dataSource: source,
+                            maintainVisibleContentPosition: true,
+                            style: { height: 150, width: 250 },
+                        });
+                    mount(items);
+                    await settle();
+                    window.node().scrollTop = 575;
+                    await settle();
+                    const after = items.slice();
+                    if (move) after.splice(5, 0, ...after.splice(11, 1));
+                    else after.splice(12, 1);
+                    if (kind === "batch")
+                        source.batch(() => {
+                            if (move) source.move(11, 5);
+                            else source.remove(12, 1);
+                        });
+                    else if (source) source.replace(after);
+                    else mount(after);
+                    await settle();
+                    rows.push([key, window.offset(), window.node().scrollTop]);
+                }
+            }
+            for (const offset of [500, 505, 510, 511, 525]) {
+                const source = window.source(items);
+                const marks = [];
+                window.draw("batch" + offset, "some", {
+                    data: undefined,
+                    dataSource: source,
+                    maintainVisibleContentPosition: true,
+                    initialScrollOffset: offset,
+                });
+                await settle();
+                marks.push(window.offset());
+                source.replace(items.map((i) => i - 2));
+                await settle();
+                marks.push(window.offset());
+                source.prepend([-4, -3]);
+                await settle();
+                marks.push(window.offset());
+                source.batch(() => {
+                    source.remove(0, 2);
+                    source.move(12, 5);
+                    source.update(5, 10, "preserve");
+                });
+                await settle();
+                rows.push(["subsequent" + offset, marks, window.offset(), window.node().scrollTop]);
+            }
             return rows;
         });
         assert.deepEqual(errors, []);
@@ -1382,7 +1494,7 @@ try {
     const pinned = join(dir, "src/react.ts");
     for (const scenario of [run, runFull, runPolicies, runEndChanges, runRegressionPages, runLifecycle]) {
         const reference = await scenario(browser, pinned);
-        const actual = await scenario(browser);
+        const actual = await scenario(browser, built);
         assert.deepEqual(actual, reference);
         console.log(browser.version(), scenario.name, reference.length, "independent checkpoints matched");
     }

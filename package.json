@@ -78,6 +78,7 @@
         "bench:sparse-layout": "bun run benchmarks/sparse-sequence-layout.ts",
         "prebuild": "bun run lint && bun run prebuild.ts",
         "build": "tsup",
+        "build:experimental": "bun run prebuild.ts && tsup --config scripts/experimental/tsup.config.ts && bun run postbuild.ts --experimental && tsc --project scripts/experimental",
         "postbuild": "bun run postbuild.ts",
         "prep-changelog": "bun run prep-changelog.ts",
         "publish": "bun run scripts/publish.ts latest",

@@ -1,6 +1,6 @@
 import { useDataSource } from "@legendapp/list/data-source";
-import { LegendList as Web } from "@/experimental/react";
-import { type LegendListDataSource, LegendList as Native } from "@/experimental/react-native";
+import { LegendList as Web } from "@legendapp/list/react";
+import { type LegendListDataSource, LegendList as Native } from "@legendapp/list/react-native";
 import type { LegendListDataSource as Readable } from "@/types.base";
 
 type Row = { id: string };
