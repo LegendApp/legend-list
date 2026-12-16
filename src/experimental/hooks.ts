@@ -25,9 +25,15 @@ export function useListScrollSize() {
     const { width = 0, height = 0 } = React.useContext(Context) ?? {};
     return { height, width };
 }
-const noop = () => {};
+function useMeasureRow(row: React.ContextType<typeof Context>) {
+    const controls = row?.controls;
+    const key = row?.identity;
+    return React.useCallback(() => {
+        if (key !== undefined) controls?.measure?.(key);
+    }, [controls, key]);
+}
 export function useSyncLayout() {
-    return React.useContext(Context)?.controls.sync ?? noop;
+    return useMeasureRow(React.useContext(Context));
 }
 export function useRecyclingState<T>(initial: T | ((info: LegendListRecyclingState<T>) => T)) {
     const row = React.useContext(Context);
@@ -46,10 +52,11 @@ export function useRecyclingState<T>(initial: T | ((info: LegendListRecyclingSta
     }, [owner]);
     const [edit, set] = React.useState<{ owner: typeof owner; value: T }>();
     if (edit && edit.owner !== owner) set(undefined);
-    const sync = row?.controls.sync;
+    const sync = useMeasureRow(row);
+    const assigned = !!row;
     const update = React.useCallback(
         (action: React.SetStateAction<T>) => {
-            if (!sync || live.current !== owner) return;
+            if (!assigned || live.current !== owner) return;
             set((prev) => {
                 if (live.current !== owner) return prev;
                 const current = prev?.owner === owner ? prev.value : owner.initial;
@@ -58,7 +65,7 @@ export function useRecyclingState<T>(initial: T | ((info: LegendListRecyclingSta
             });
             sync();
         },
-        [owner, sync],
+        [assigned, owner, sync],
     );
     return [edit?.owner === owner ? edit.value : owner.initial, update] as const;
 }

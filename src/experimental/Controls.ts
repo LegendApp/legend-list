@@ -26,8 +26,7 @@ export class Controls<T> {
     enabled = true;
     active = false;
     adjustments = 0;
-    sync = () => this.measure?.();
-    measure?: () => void;
+    measure?: (key: string) => void;
     inset: Inset;
     suppressFollow = false;
     occluded = 0;

@@ -2,7 +2,7 @@ import * as React from "react";
 import { AccessibilityInfo, Platform, ScrollView, View } from "react-native";
 
 import { createDataSource, type DataSource, useDataSource } from "@/data-source";
-import { LegendList } from "@/experimental/LegendList.native";
+import { LegendList, useRecyclingState, useSyncLayout } from "@/experimental/LegendList.native";
 import { type Handle, useViewport } from "@/experimental/useViewport";
 import type { SynchronousScrollControllerProps } from "@/types.base";
 import { expect, test } from "bun:test";
@@ -844,6 +844,68 @@ test("keeps fractional native scroll samples and only refetches a padded empty r
         act(() => tree.update(app([])));
         act(() => tree.update(app([])));
         expect(ends).toEqual([0.25, -466]);
+    } finally {
+        act(() => tree?.unmount());
+    }
+});
+
+test("coalesces explicit layout requests for the assigned native rows", async () => {
+    const sync: Array<() => void> = [];
+    const measured: number[] = [];
+    function Item({ index }: { index: number }) {
+        sync[index] = useSyncLayout();
+        return null;
+    }
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    data={[0, 1, 2, 3]}
+                    estimatedItemSize={50}
+                    keyExtractor={String}
+                    renderItem={({ index }) => <Item index={index} />}
+                    synchronous={{ getController: () => () => null }}
+                />,
+            );
+        });
+        act(() =>
+            tree.root.findByType(ScrollView).props.onLayout({ nativeEvent: { layout: { height: 250, width: 320 } } }),
+        );
+        // The native View mock discards refs. Attach a measurement spy to each actual slot.
+        for (const { props } of tree.root.findAllByType(View)) {
+            if (!props.nativeID?.startsWith("legend-list-sync-row:")) continue;
+            const index = Number(props.nativeID.split(":")[1]);
+            props.ref({ measure: () => measured.push(index) });
+        }
+        await act(async () => {
+            sync[1]();
+            sync[1]();
+            sync[3]();
+            await Promise.resolve();
+        });
+        expect(measured).toEqual([1, 3]);
+    } finally {
+        act(() => tree?.unmount());
+    }
+});
+
+test("ignores layout and recycling edits outside a row", () => {
+    let value = 0;
+    let edit!: (n: number) => void;
+    function Unassigned() {
+        [value, edit] = useRecyclingState(17);
+        const measure = useSyncLayout();
+        React.useLayoutEffect(() => measure(), [measure]);
+        return null;
+    }
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(<Unassigned />);
+        });
+        act(() => edit(23));
+        expect(value).toBe(17);
     } finally {
         act(() => tree?.unmount());
     }

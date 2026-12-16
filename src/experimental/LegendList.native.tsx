@@ -107,33 +107,42 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
     React.useLayoutEffect(() => (Controller ? preparation.attach() : undefined), [Controller, preparation]);
 
     const cells = React.useRef(new Map<number, View>());
-    const measure = React.useCallback(() => {
-        if (frame !== viewport.frame) return;
-        const measurements: [Row<T>, number][] = [];
-        let collecting = true;
-        for (const row of frame.rows) {
-            if (row.fixed) continue;
-            cells.current.get(row.slot)?.measure((_x, _y, width, measuredHeight) => {
-                const raw = h ? width : measuredHeight;
-                const known = viewport.geometry.size(row.index);
-                const height = Math.abs(raw - known) <= 1 / PixelRatio.get() + 0.01 ? known : raw;
-                if (collecting) measurements.push([row, height]);
-                else publish(viewport.update({ frame, measurements: [[row, height]] }));
-            });
-        }
-        collecting = false;
-        if (measurements.length) publish(viewport.update({ frame, measurements }));
-    }, [frame, publish, viewport, h]);
+    const measure = React.useCallback(
+        (requested?: Set<string>) => {
+            if (frame !== viewport.frame) return;
+            const measurements: [Row<T>, number][] = [];
+            let collecting = true;
+            for (const row of frame.rows) {
+                if (row.fixed || (requested && !requested.has(row.key))) continue;
+                cells.current.get(row.slot)?.measure((_x, _y, width, measuredHeight) => {
+                    const raw = h ? width : measuredHeight;
+                    const known = viewport.geometry.size(row.index);
+                    const height = Math.abs(raw - known) <= 1 / PixelRatio.get() + 0.01 ? known : raw;
+                    if (collecting) measurements.push([row, height]);
+                    else publish(viewport.update({ frame, measurements: [[row, height]] }));
+                });
+            }
+            collecting = false;
+            if (measurements.length) publish(viewport.update({ frame, measurements }));
+        },
+        [frame, publish, viewport, h],
+    );
     React.useLayoutEffect(measure, [measure]);
     const scheduleMeasure = React.useMemo(() => {
-        let scheduled = false;
-        return () => {
-            if (scheduled) return;
-            scheduled = true;
-            queueMicrotask(() => {
-                scheduled = false;
-                measure();
-            });
+        let pending: Set<string> | null | undefined;
+        return (key?: unknown) => {
+            const scheduled = pending !== undefined;
+            if (typeof key !== "string") pending = null;
+            else if (pending !== null) {
+                pending ??= new Set();
+                pending.add(key);
+            }
+            if (!scheduled)
+                queueMicrotask(() => {
+                    const requested = pending;
+                    pending = undefined;
+                    measure(requested ?? undefined);
+                });
         };
     }, [measure]);
 

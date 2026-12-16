@@ -283,6 +283,33 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
     }, [owner, scroll, v, useWindowScroll, controls, local]);
 
     React.useLayoutEffect(() => {
+        let pending: number | undefined;
+        const requested = new Set<string>();
+        controls.measure = (key) => {
+            requested.add(key);
+            if (pending !== undefined) return;
+            pending = requestAnimationFrame(() => {
+                pending = undefined;
+                const current = v.frame;
+                const measurements: [Row<T>, number][] = [];
+                for (const row of current.rows) {
+                    if (!requested.has(row.key) || row.fixed) continue;
+                    const node = v.elements.get(row.index) as Element | undefined;
+                    if (!node?.getClientRects().length) continue;
+                    // Computed dimensions stay in layout pixels under transformed ancestors.
+                    measurements.push([row, Number.parseFloat(getComputedStyle(node)[axis])]);
+                }
+                requested.clear();
+                if (measurements.length) publish(v.update({ frame: current, measurements }));
+            });
+        };
+        return () => {
+            if (pending !== undefined) cancelAnimationFrame(pending);
+            controls.measure = undefined;
+        };
+    }, [axis, controls, publish, v]);
+
+    React.useLayoutEffect(() => {
         const cells = new Map<Element, Row<T>>();
         const observer = new ResizeObserver((entries) => {
             const measurements: [Row<T>, number][] = [];

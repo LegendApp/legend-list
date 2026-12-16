@@ -457,7 +457,7 @@ async function runPolicies(browser, reference) {
             contents: `
             import * as React from "react";
             import {createRoot} from "react-dom/client";
-            import {LegendList,useViewability,useViewabilityAmount,useRecyclingEffect,useRecyclingState,useIsLastItem} from "@legendapp/list/react";
+            import {LegendList,useViewability,useViewabilityAmount,useRecyclingEffect,useRecyclingState,useIsLastItem,useSyncLayout} from "@legendapp/list/react";
             import External from "./example-web/src/fixtures/ExternalScrollExample";
             const root=createRoot(document.querySelector("main"));
             const ref=React.createRef();
@@ -546,6 +546,22 @@ async function runPolicies(browser, reference) {
                 </div>);
             };
             window.dwellEnd=()=>root.unmount();
+            function ManualRow({index}) {
+                const sync=useSyncLayout();
+                React.useLayoutEffect(()=>{if(index===1)window.syncRow=sync;},[sync,index]);
+                return <div data-manual={index} style={{height:50,width:50}}>{index}</div>
+            }
+            window.syncCase=horizontal=>{
+                root.render(<LegendList key={"manual"+horizontal} horizontal={horizontal} ref={ref} data={[0,1,2,3]} keyExtractor={String} estimatedItemSize={50}
+                    style={{width:250,height:250}} renderItem={({index})=><ManualRow index={index}/>}/>);
+            };
+            window.forceSize=horizontal=>{
+                const axis=horizontal?"width":"height";
+                document.querySelector("[data-manual='1']").style[axis]="80px";
+                document.querySelector("[data-manual='2']").style[axis]="110px";
+                window.syncRow();
+            };
+            window.manualRead=()=>[ref.current.getState().sizeAtIndex(1),ref.current.getState().positionAtIndex(2),ref.current.getState().sizeAtIndex(2)];
             window.styleCase=(horizontal,hide,padded)=>{
                 root.render(<LegendList ref={ref} key={[horizontal,hide,padded].join()} horizontal={horizontal}
                     data={data} keyExtractor={keyExtractor} estimatedItemSize={50}
@@ -1129,6 +1145,32 @@ async function runPolicies(browser, reference) {
             await page.waitForTimeout(500);
             await record("last");
             if (mode !== "unmount") await page.evaluate(() => window.dwellEnd());
+        }
+        await page.setContent("<!doctype html><style>body{margin:0}</style><main></main>");
+        // Hold automatic resize delivery to isolate explicit layout requests.
+        await page.evaluate(() => {
+            window.ResizeObserver = class extends ResizeObserver {
+                constructor(callback) {
+                    super((...args) => {
+                        if (!window.paused) callback(...args);
+                    });
+                }
+            };
+        });
+        await page.addScriptTag({ content: outputFiles[0].text });
+        for (const horizontal of [false, true]) {
+            await page.evaluate((h) => {
+                window.paused = false;
+                window.syncCase(h);
+            }, horizontal);
+            await settle();
+            checks.push(["before", horizontal, await page.evaluate(() => window.manualRead())]);
+            await page.evaluate((h) => {
+                window.paused = true;
+                window.forceSize(h);
+            }, horizontal);
+            await settle();
+            checks.push(["after", horizontal, await page.evaluate(() => window.manualRead())]);
         }
         assert.deepEqual(errors, []);
         return checks;
