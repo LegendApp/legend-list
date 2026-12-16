@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import "../setup";
 
-import { moveContainersWithScroll } from "@/core/moveContainersWithScroll";
+import { moveContainersWithScroll, setAlignItemsAtEndPadding } from "@/core/moveContainersWithScroll";
 import { ScrollAdjustHandler } from "@/core/ScrollAdjustHandler";
 import { Platform } from "@/platform/Platform";
 import { peek$ } from "@/state/state";
@@ -53,5 +53,24 @@ describe("moveContainersWithScroll", () => {
 
         expect(peek$(ctx, "scrollAdjust")).toBe(44);
         expect(peek$(ctx, "containersOffset")).toBe(44);
+    });
+
+    it("moves the containers against an alignItemsAtEnd spacer change, so rows glide instead of jumping", () => {
+        const ctx = createContext(true);
+
+        setAlignItemsAtEndPadding(ctx, 300);
+        setAlignItemsAtEndPadding(ctx, 317);
+
+        expect(peek$(ctx, "alignItemsAtEndPadding")).toBe(317);
+        expect(peek$(ctx, "containersOffset")).toBe(-317);
+    });
+
+    it("sets the spacer alone without item layout animations", () => {
+        const ctx = createContext(false);
+
+        setAlignItemsAtEndPadding(ctx, 120);
+
+        expect(peek$(ctx, "alignItemsAtEndPadding")).toBe(120);
+        expect(peek$(ctx, "containersOffset")).toBeUndefined();
     });
 });

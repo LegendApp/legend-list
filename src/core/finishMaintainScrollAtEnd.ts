@@ -1,6 +1,7 @@
 import { USER_MOMENTUM_STALL_TIMEOUT_MS } from "@/constants";
 import { cancelImperativeScroll, syncScrollActive } from "@/core/cancelImperativeScroll";
 import { clampScrollOffset } from "@/core/clampScrollOffset";
+import { setAlignItemsAtEndPadding } from "@/core/moveContainersWithScroll";
 import { getAlignItemsAtEndPadding } from "@/core/updateContentMetricsState";
 import { Platform } from "@/platform/Platform";
 import { peek$, type StateContext, set$ } from "@/state/state";
@@ -59,7 +60,7 @@ export function finishMaintainScrollAtEnd(ctx: StateContext) {
         if (!state.containerItemKeys.has(key)) state.pendingEndMeasurements!.delete(key);
     }
     if (currentPadding !== nextPadding) {
-        set$(ctx, "alignItemsAtEndPadding", nextPadding);
+        setAlignItemsAtEndPadding(ctx, nextPadding);
         state.scrollForNextCalculateItemsInView = undefined;
         state.triggerCalculateItemsInView?.({ forceFullItemPositions: true });
         const nextScroll = clampScrollOffset(ctx, state.scroll + nextPadding - currentPadding);

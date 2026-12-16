@@ -66,6 +66,27 @@ describe("Native item-resize end clamping", () => {
         }
     });
 
+    it("keeps the anchor below zero under a top inset on ios", () => {
+        Platform.OS = "ios";
+        const ctx = createResizeContext(650);
+        ctx.state.props.contentInset = { bottom: 0, left: 0, right: 0, top: 80 };
+        const requestAdjust = spyOn(requestAdjustModule, "requestAdjust");
+        try {
+            const adjust = prepareMVCP(ctx, false, "item-size");
+            ctx.state.positions[1] = 50;
+            ctx.state.positions[2] = 100;
+            ctx.state.totalSize = 300;
+            adjust?.();
+
+            // The anchor moved up 700 from 650: 50 above the top, which the 80 pt inset allows.
+            expect(ctx.state.scroll).toBe(-50);
+            expect(requestAdjust).toHaveBeenCalledWith(ctx, -50, "item-size");
+        } finally {
+            requestAdjust.mockRestore();
+            ctx.state.scheduledWork.dispose();
+        }
+    });
+
     it("keeps a fully collapsed list at zero without another anchor adjustment", () => {
         Platform.OS = "android";
         const ctx = createResizeContext(700);

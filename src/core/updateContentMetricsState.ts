@@ -1,6 +1,7 @@
 import { getContentInsetTop } from "@/core/clampScrollOffset";
+import { setAlignItemsAtEndPadding } from "@/core/moveContainersWithScroll";
 import { getContentInsetEnd } from "@/state/getContentInsetEnd";
-import { peek$, type StateContext, set$ } from "@/state/state";
+import { peek$, type StateContext } from "@/state/state";
 
 function getRawContentLength(ctx: StateContext) {
     const { state, values } = ctx;
@@ -44,11 +45,11 @@ export function updateContentMetricsState(ctx: StateContext) {
             // Keep the current padding only when a synchronous maintain pass claims it as animation runway.
             state.scheduledWork.microtask(() => {
                 if (!state.maintainingScrollAtEnd && !state.pendingMaintainScrollAtEnd) {
-                    set$(ctx, "alignItemsAtEndPadding", getAlignItemsAtEndPadding(ctx));
+                    setAlignItemsAtEndPadding(ctx, getAlignItemsAtEndPadding(ctx));
                 }
             }, "alignItemsAtEndPaddingFallback");
         } else if (!isMaintainExpected) {
-            set$(ctx, "alignItemsAtEndPadding", nextPadding);
+            setAlignItemsAtEndPadding(ctx, nextPadding);
         }
     }
 }
