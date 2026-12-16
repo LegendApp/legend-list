@@ -3,13 +3,14 @@ import { cancelScroll } from "@/core/cancelScroll";
 import { checkFinishedScrollFallback, getCurrentTargetOffset } from "@/core/checkFinishedScroll";
 import { type DoScrollToParams, getNativeScrollPoint } from "@/core/doScrollParams";
 import { finishScrollTo } from "@/core/finishScrollTo";
+import { getIssuedOffset } from "@/core/getCurrentTargetOffset";
 import { getDataLength } from "@/core/IndexedData";
+import { readScrollOffset } from "@/core/observedScroll";
 import { isWebScrollAwayFromEnd } from "@/core/updateScroll";
 import type { StateContext } from "@/state/state";
 import type { InternalScrollTarget, LegendListScrollerRef } from "@/types.internal";
 import { clampScrollIndex } from "@/utils/clampScrollIndex";
 import { getItemSizeAtIndex } from "@/utils/getItemSize";
-import { peekLogicalHorizontalOffset } from "@/utils/rtl";
 
 const SCROLL_END_IDLE_MS = 80;
 const SCROLL_END_MAX_MS = 1500;
@@ -37,12 +38,10 @@ export function doScrollTo(ctx: StateContext, params: DoScrollToParams) {
     if (!animated) state.scroll = offset;
     if (!target) return;
 
-    const readOffset = () => {
-        const observed = scroller.getCurrentScrollOffset?.() ?? Number.NaN;
-        return horizontal ? peekLogicalHorizontalOffset(state, observed, scroller.getMaxScrollOffset?.()) : observed;
-    };
+    const readOffset = () => readScrollOffset(state, scroller, horizontal);
+    const reachable = (value: number) => Math.max(0, Math.min(value, scroller.getMaxScrollOffset?.() ?? Infinity));
     // An already aligned animation emits no events. Verify it like an instant write.
-    const issued = animated ? Math.max(0, Math.min(offset, scroller.getMaxScrollOffset?.() ?? offset)) : offset;
+    const issued = animated ? reachable(offset) : offset;
     const afterWrite = readOffset();
     const smooth = animated && !(Math.abs(afterWrite - issued) <= EDGE_POSITION_EPSILON);
 
@@ -67,7 +66,7 @@ export function doScrollTo(ctx: StateContext, params: DoScrollToParams) {
         } else {
             // Indexed geometry already includes adjustments deferred until the animation ends.
             const adjust = target.index === undefined ? 0 : state.scrollAdjustHandler.getUnsupersededPendingAdjust();
-            const landing = Math.max(0, Math.min(resolved - adjust, scroller.getMaxScrollOffset?.() ?? Infinity));
+            const landing = reachable(resolved - adjust);
             const distance = Math.abs(current - landing);
             // An early scrollend can arrive before either the issued or the measured target.
             if (scrollEnd && distance > EDGE_POSITION_EPSILON && Math.abs(current - issued) > EDGE_POSITION_EPSILON)
@@ -102,7 +101,7 @@ function retryLanding(
         afterInstantWrite !== undefined &&
         !madeProgress &&
         Math.abs(afterInstantWrite - landingOffset) > EDGE_POSITION_EPSILON &&
-        Math.abs(landingOffset - (scrollingTo.targetOffset ?? scrollingTo.offset)) <= EDGE_POSITION_EPSILON
+        Math.abs(landingOffset - getIssuedOffset(scrollingTo)) <= EDGE_POSITION_EPSILON
     ) {
         if (ctx.state.scrollRequest?.waiting) finishScrollTo(ctx);
         else cancelScroll(ctx, false);

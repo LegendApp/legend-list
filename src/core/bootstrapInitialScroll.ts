@@ -1,6 +1,7 @@
 import { isEndOfContentTarget } from "@/core/endOfContentTarget";
 import { finishInitialScroll } from "@/core/finishInitialScroll";
 import { materializeFixedLayoutStoreRangeAtOffsets } from "@/core/fixedLayoutMaterialization";
+import { getIssuedOffset } from "@/core/getCurrentTargetOffset";
 import { getStartOffsetAdjustment } from "@/core/getStartOffsetAdjustment";
 import { getDataLength } from "@/core/IndexedData";
 import {
@@ -201,10 +202,7 @@ export function handleBootstrapInitialScrollLayoutChange(ctx: StateContext) {
         const offset = resolveInitialScrollOffset(ctx, initial);
         if (initial.bootstrap) {
             armBootstrap(ctx, offset);
-        } else if (
-            state.scrollingTo?.isInitialScroll &&
-            Math.abs(offset - (state.scrollingTo.targetOffset ?? state.scrollingTo.offset)) > 1
-        ) {
+        } else if (state.scrollingTo?.isInitialScroll && Math.abs(offset - getIssuedOffset(state.scrollingTo)) > 1) {
             initial.contentOffset = offset;
             dispatchInitialScroll(ctx, { forceScroll: true, resolvedOffset: offset, target: initial });
         }

@@ -1,13 +1,12 @@
 import { calculateOffsetForIndex } from "@/core/calculateOffsetForIndex";
-import { calculateOffsetWithOffsetPosition } from "@/core/calculateOffsetWithOffsetPosition";
-import { clampScrollOffset, getScrollRangeEnd } from "@/core/clampScrollOffset";
+import { getScrollRangeEnd } from "@/core/clampScrollOffset";
 import { isEndOfContentTarget } from "@/core/endOfContentTarget";
 import {
     FIXED_SIZE_SAMPLE_COUNT,
     materializeFixedLayoutStoreIndex,
     sampleFixedItemSizes,
 } from "@/core/fixedLayoutMaterialization";
-import { getCurrentTargetOffset } from "@/core/getCurrentTargetOffset";
+import { alignScrollTarget, getCurrentTargetOffset } from "@/core/getCurrentTargetOffset";
 import { getStartOffsetAdjustment } from "@/core/getStartOffsetAdjustment";
 import { getDataLength } from "@/core/IndexedData";
 import type { ActiveLayoutStore } from "@/core/LayoutStore";
@@ -129,11 +128,10 @@ function getInitialScrollTargetOffset(
     initialScroll: ScrollIndexWithOffset & { kind?: "offset" | "index" | "end" },
 ) {
     if (initialScroll.kind === "end") return getScrollRangeEnd(ctx);
-    const baseOffset = initialScroll.index !== undefined ? calculateOffsetForIndex(ctx, initialScroll.index) : 0;
+    const baseOffset = calculateOffsetForIndex(ctx, initialScroll.index);
     const target = {
         ...initialScroll,
         clampToContentContainerMinSize: isEndOfContentTarget(initialScroll, getDataLength(ctx.state)),
     };
-    const resolvedOffset = calculateOffsetWithOffsetPosition(ctx, baseOffset, target);
-    return clampScrollOffset(ctx, resolvedOffset, target);
+    return alignScrollTarget(ctx, target, baseOffset);
 }

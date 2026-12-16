@@ -1,6 +1,7 @@
 import { EDGE_POSITION_EPSILON } from "@/constants";
 import { updateAdaptiveRender } from "@/core/adaptiveRender";
 import { interruptMaintainScrollAtEnd } from "@/core/finishMaintainScrollAtEnd";
+import { getIssuedOffset } from "@/core/getCurrentTargetOffset";
 import { getDataKey } from "@/core/IndexedData";
 import { getLayoutOffset } from "@/core/layoutAccessors";
 import { resolvePendingNativeMVCPAdjust } from "@/core/mvcp";
@@ -33,7 +34,7 @@ export function isWebScrollAwayFromEnd(
         !state.pendingNativeMVCPAdjust &&
         (!scrollingTo ||
             ((scrollingTo.isInitialScroll || scrollingTo.isScrollToEnd) &&
-                newScroll < (scrollingTo.targetOffset ?? scrollingTo.offset) - 1)) &&
+                newScroll < getIssuedOffset(scrollingTo) - 1)) &&
         ((!hasActiveInitialScroll(state) && !scrollingTo) || newScroll < (previousNativeScroll ?? newScroll) - 1)
     );
 }

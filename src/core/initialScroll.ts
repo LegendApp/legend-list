@@ -1,5 +1,6 @@
 import { isEndOfContentTarget } from "@/core/endOfContentTarget";
 import { clearInitialScrollAnchor, finishInitialScroll } from "@/core/finishInitialScroll";
+import { getIssuedOffset } from "@/core/getCurrentTargetOffset";
 import { getDataLength } from "@/core/IndexedData";
 import { getObservedScrollOffset } from "@/core/observedScroll";
 import { scrollTo } from "@/core/scrollTo";
@@ -78,15 +79,14 @@ export function advanceCurrentInitialScrollSession(ctx: StateContext, options?: 
         return false;
 
     const resolvedOffset = resolveInitialScrollOffset(ctx, initialScroll);
-    const activeOffset = scrollingTo ? (scrollingTo.targetOffset ?? scrollingTo.offset) : undefined;
     const didOffsetChange =
         initialScroll.contentOffset === undefined || Math.abs(initialScroll.contentOffset - resolvedOffset) > 1;
     if (
         !isOffset &&
         (!options?.forceScroll || !Platform.isWeb) &&
         !didOffsetChange &&
-        isInitialScrollInProgress &&
-        Math.abs(activeOffset! - resolvedOffset) <= 1
+        scrollingTo?.isInitialScroll &&
+        Math.abs(getIssuedOffset(scrollingTo) - resolvedOffset) <= 1
     )
         return false;
     if (

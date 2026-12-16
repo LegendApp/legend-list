@@ -3,7 +3,12 @@ import { cancelScroll } from "@/core/cancelScroll";
 import { clampScrollOffset, isAtTargetPixel } from "@/core/clampScrollOffset";
 import { getNativeScrollPoint, scheduleAndroidScroll } from "@/core/doScrollParams";
 import { finishScrollTo } from "@/core/finishScrollTo";
-import { getCurrentTargetOffset, isEndAlignedLastItemTarget, isIndexScrollTarget } from "@/core/getCurrentTargetOffset";
+import {
+    getCurrentTargetOffset,
+    getIssuedOffset,
+    isEndAlignedLastItemTarget,
+    isIndexScrollTarget,
+} from "@/core/getCurrentTargetOffset";
 import { getDataLength } from "@/core/IndexedData";
 import { getObservedScrollOffset } from "@/core/observedScroll";
 import { Platform } from "@/platform/Platform";
@@ -62,6 +67,7 @@ function getLanding(ctx: StateContext, target: InternalScrollTarget) {
     const scroll = webInitial ? getObservedScrollOffset(ctx, state.scrollPending) : state.scrollPending;
     const offset = getCurrentTargetOffset(ctx, target);
     const indexed = isIndexScrollTarget(ctx, target) && state.layout?.hasIndex(target.index);
+    const issued = getIssuedOffset(target);
     const adjusted = offset + state.scrollAdjustHandler.getAdjust();
     const allowAdjust = !webInitial && !indexed && (!target.animated || Platform.OS === "ios");
     // An optimistic end can be ahead of the native scroll event.
@@ -79,7 +85,8 @@ function getLanding(ctx: StateContext, target: InternalScrollTarget) {
             (Math.abs(scroll - offset) < 1 || (allowAdjust && Math.abs(scroll - adjusted) < 1)) &&
             Math.abs(scroll - clampScrollOffset(ctx, scroll, target)) < 1,
         indexed,
-        moved: Math.abs(offset - (target.targetOffset ?? target.offset)) > 1,
+        issued,
+        moved: Math.abs(offset - issued) > 1,
         offset,
     };
 }
@@ -95,7 +102,7 @@ export function checkFinishedScroll(ctx: StateContext, options?: { onlyIfAligned
         Platform.isWeb &&
         target.animated &&
         !target.isInitialScroll &&
-        Math.abs(ctx.state.scrollPending - (target.targetOffset ?? target.offset)) >= 2
+        Math.abs(ctx.state.scrollPending - getIssuedOffset(target)) >= 2
     )
         return;
     // Measurements and adjustments in this frame can still move the destination.
@@ -106,13 +113,13 @@ function checkFinishedScrollFrame(ctx: StateContext, settled = false) {
     const { state } = ctx;
     const { scrollingTo: target, scheduledWork, scrollPending } = state;
     if (!target || (!Platform.isWeb && target.sourceViewport)) return;
-    const { aligned, indexed, moved, offset } = getLanding(ctx, target);
+    const { aligned, indexed, issued, moved, offset } = getLanding(ctx, target);
     const animated = target.animated && !target.isInitialScroll;
     if (
         !Platform.isWeb &&
         moved &&
         target.androidMotion &&
-        Math.abs(scrollPending - target.targetOffset!) < 1 &&
+        Math.abs(scrollPending - issued) < 1 &&
         !scheduledWork.has("platformScrollCompletion")
     ) {
         // The final paced step itself can measure another row. Correct without a new fling.
@@ -120,12 +127,7 @@ function checkFinishedScrollFrame(ctx: StateContext, settled = false) {
         return;
     }
     if (animated && moved) {
-        if (
-            !Platform.isWeb &&
-            target.isScrollToEnd &&
-            (target.viewOffset ?? 0) > 0 &&
-            offset < (target.targetOffset ?? target.offset)
-        ) {
+        if (!Platform.isWeb && target.isScrollToEnd && (target.viewOffset ?? 0) > 0 && offset < issued) {
             // Redirect a shrinking end before native stops at the old offset.
             if (!target.androidMotion && !aligned) {
                 scheduledWork.cancel("checkFinishedScrollFallback");
@@ -169,7 +171,7 @@ function canFinishInitial(ctx: StateContext, target: InternalScrollTarget) {
     const { state } = ctx;
     if (state.scrollPending <= 1 && getDataLength(state) > 0 && getContentSize(ctx) <= state.scrollLength) return true;
     const initial = state.initialScroll;
-    const offset = target.targetOffset ?? target.offset;
+    const offset = getIssuedOffset(target);
     return (
         !target.animated &&
         state.didContainersLayout &&

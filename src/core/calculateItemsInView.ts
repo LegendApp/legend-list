@@ -10,7 +10,7 @@ import {
     materializePrependedPredecessor,
     materializeStartSeekPrefix,
 } from "@/core/fixedLayoutMaterialization";
-import { getCurrentTargetOffset } from "@/core/getCurrentTargetOffset";
+import { getCurrentTargetOffset, getIssuedOffset } from "@/core/getCurrentTargetOffset";
 import { getItemSpaceOffset, getStartOffsetAdjustment } from "@/core/getStartOffsetAdjustment";
 import { getDataItem, getDataLength } from "@/core/IndexedData";
 import { handleInitialScrollLayoutReady } from "@/core/initialScrollLifecycle";
@@ -480,7 +480,7 @@ export function calculateItemsInView(
         if (scrollingTo?.animated && !Platform.isWeb) {
             // Native moves before JS sees the next event. Keep one observed step ahead
             // across layout passes, capped so a skipped event cannot allocate the whole trip.
-            const remaining = (scrollingTo.targetOffset ?? scrollingTo.offset) - scrollState;
+            const remaining = getIssuedOffset(scrollingTo) - scrollState;
             const distance = Math.abs(remaining);
             const step = state.lastScrollDelta;
             const limit = scrollLength * MAX_ANIMATED_SCROLL_VIEWPORTS;

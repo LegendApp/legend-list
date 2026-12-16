@@ -4,9 +4,22 @@ import { getDataLength } from "@/core/IndexedData";
 import { getLayoutOffset } from "@/core/layoutAccessors";
 import { Platform } from "@/platform/Platform";
 import type { StateContext } from "@/state/state";
+import type { InternalScrollTarget as ActiveScrollTarget, ScrollTarget } from "@/types.internal";
 import { clampScrollIndex } from "@/utils/clampScrollIndex";
 
-type ActiveScrollTarget = NonNullable<StateContext["state"]["scrollingTo"]>;
+// Compare progress with the command we issued, even if measurements have moved the row since.
+export function getIssuedOffset(target: ActiveScrollTarget) {
+    return target.targetOffset ?? target.offset;
+}
+
+export function alignScrollTarget(
+    ctx: StateContext,
+    target: Partial<ScrollTarget>,
+    position: number,
+    index = target.index,
+) {
+    return clampScrollOffset(ctx, calculateOffsetWithOffsetPosition(ctx, position, target, index), target);
+}
 
 export function isEndAlignedLastItemTarget(ctx: StateContext, scrollingTo: ActiveScrollTarget) {
     return (
@@ -45,18 +58,15 @@ export function getCurrentTargetOffset(ctx: StateContext, target: ActiveScrollTa
         if (end !== undefined) return requested !== undefined && !isScrollToEnd ? end : Math.max(0, end - viewOffset);
     }
     if (isScrollToEnd) return getEndTargetOffset(ctx, viewOffset);
-    if (requested === undefined) {
-        if (target.kind === "end") return getScrollRangeEnd(ctx);
-        const follows = isIndexScrollTarget(ctx, target);
-        const current = index === undefined ? undefined : clampScrollIndex(index, getDataLength(ctx.state));
-        const position = current === undefined ? undefined : getLayoutOffset(ctx, current);
-        if (position !== undefined && (follows || isEndAlignedLastItemTarget(ctx, target))) {
-            requested = calculateOffsetWithOffsetPosition(ctx, position, target, current);
-        } else if (Platform.isWeb && follows) {
-            requested = calculateOffsetWithOffsetPosition(ctx, target.offset, target);
-        } else {
-            requested = target.targetOffset ?? target.offset - viewOffset;
-        }
+    if (requested !== undefined) return clampScrollOffset(ctx, requested, target);
+    if (target.kind === "end") return getScrollRangeEnd(ctx);
+
+    const follows = isIndexScrollTarget(ctx, target);
+    if (index !== undefined && (follows || isEndAlignedLastItemTarget(ctx, target))) {
+        const current = clampScrollIndex(index, getDataLength(ctx.state));
+        const position = getLayoutOffset(ctx, current);
+        if (position !== undefined) return alignScrollTarget(ctx, target, position, current);
     }
-    return clampScrollOffset(ctx, requested, target);
+    if (Platform.isWeb && follows) return alignScrollTarget(ctx, target, target.offset);
+    return clampScrollOffset(ctx, target.targetOffset ?? target.offset - viewOffset, target);
 }
