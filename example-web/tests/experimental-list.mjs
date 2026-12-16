@@ -1287,6 +1287,45 @@ async function runLifecycle(browser, reference) {
                 data={items==="none"?[]:data} dataKey={version} keyExtractor={String} renderItem={row}
                 experimental_adaptiveRender={enabled?adaptive:undefined}
                 onReady={()=>log.push("ready")} onLoad={()=>log.push("load")} {...props}/>);
+            window.mounts=0;
+            window.stale=[];
+            function Label({item}){
+                React.useLayoutEffect(()=>{window.mounts++},[]);
+                return <div data-label={item.id} style={{height:50}}>{item.label}</div>;
+            }
+            const id=item=>String(item.id);
+            window.replaceLabel=label=>window.draw("refresh","some",{
+                data:[{id:0,label}],keyExtractor:id,recycleItems:false,
+                renderItem:({item})=>{
+                    if(item.label!==label)window.stale.push([item.label,label]);
+                    return <Label item={item}/>;
+                }
+            });
+            window.labels=()=>[...document.querySelectorAll("[data-label]")].map(node=>node.textContent);
+            function Inbox({recycleItems}) {
+                const [items,set]=React.useState(()=>Array.from({length:8},(_,id)=>({id,label:"old "+id})));
+                const seen=React.useCallback(({viewableItems})=>{
+                    const ids=new Set(viewableItems.map(token=>token.item.id));
+                    set(previous=>{
+                        let changed=false;
+                        const next=previous.map(item=>{
+                            if(item.unread && ids.has(item.id)){
+                                changed=true;
+                                return {id:item.id,label:"read "+item.id};
+                            }
+                            return item;
+                        });
+                        return changed?next:previous;
+                    });
+                },[]);
+                window.prepend=()=>set(old=>[-3,-2,-1].map(id=>({id,label:"unread "+id,unread:true})).concat(old));
+                return <LegendList ref={ref} data={items} keyExtractor={id} getFixedItemSize={fixed}
+                    style={{height:100,width:320}} drawDistance={0} estimatedItemSize={50}
+                    maintainVisibleContentPosition onViewableItemsChanged={seen} recycleItems={recycleItems}
+                    renderItem={({item})=><Label item={item}/>}/>;
+            }
+            window.inbox=recycle=>root.render(<Inbox key={String(recycle)} recycleItems={recycle}/>);
+            window.toTop=()=>ref.current.scrollToOffset({animated:false,offset:0});
             window.sample=()=>[log.splice(0),window.first??null,document.querySelector("[data-mode]")?.dataset.mode??null];
             window.node=()=>ref.current.getScrollableNode();
             window.offset=()=>ref.current.getState().scroll;
@@ -1423,9 +1462,27 @@ async function runLifecycle(browser, reference) {
                 await settle();
                 rows.push(["subsequent" + offset, marks, window.offset(), window.node().scrollTop]);
             }
+            for (const label of ["alpha", "beta", "gamma"]) {
+                window.replaceLabel(label);
+                await settle();
+                rows.push(["same key " + label, window.labels(), window.mounts]);
+            }
+            for (const recycle of [false, true]) {
+                window.inbox(recycle);
+                await settle();
+                window.prepend();
+                await settle();
+                const before = window.labels().includes("read -3");
+                await window.toTop();
+                await settle();
+                const labels = window.labels();
+                rows.push(["inbox " + recycle, before, labels.includes("read -3"), labels.includes("read -2"), labels.includes("unread -3")]);
+            }
             return rows;
         });
         assert.deepEqual(errors, []);
+        if (!reference) assert.deepEqual(await page.evaluate(() => window.stale), []);
+        for (const check of values.slice(-2)) assert.deepEqual(check.slice(1), [false, true, true, false], check[0]);
         return values;
     } finally {
         await page.close();

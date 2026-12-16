@@ -154,6 +154,8 @@ export class Controls<T> {
         };
     }
     commit() {
+        // Keep resolving an end request while Android mounts its destination.
+        if (this.view.jump?.waitingForSize) return;
         this.view.request = undefined;
         const now = performance.now();
         const offset = this.view.scroll;

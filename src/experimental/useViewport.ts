@@ -188,7 +188,7 @@ export function useViewport<T>(
         [props.data, dataSource, props.children],
     );
     const [access] = React.useState(() => ({ current: data, tracked: false }));
-    const renderItem = React.useCallback(
+    const renderNext = React.useCallback(
         (read: RowRead<T>, item: T | undefined, type?: string) => {
             const index = () => {
                 read.indexRead = true;
@@ -221,6 +221,7 @@ export function useViewport<T>(
         },
         [render, dataSource, extraData, access],
     );
+    const committedRender = React.useRef(renderNext);
     const headerSize = props.ListHeaderComponent ? (header ?? props.estimatedHeaderSize ?? 0) : 0;
     const footerSize = props.ListFooterComponent ? footer : 0;
     const estimate = (props.estimatedItemSize ?? 100) + (props.ItemSeparatorComponent ? separator : 0);
@@ -261,7 +262,7 @@ export function useViewport<T>(
     const [viewport] = React.useState(() => {
         const view = new Viewport<T>();
         const initial = props.initialScrollIndex;
-        view.drawLimit = synchronous || (typeof initial === "object" && initial?.viewPosition) ? Infinity : 50;
+        view.drawLimit = typeof initial === "object" && initial?.viewPosition ? Infinity : 50;
         // A native host can start at an estimated offset even while its first rows wait for layout.
         const seed =
             height ||
@@ -284,6 +285,7 @@ export function useViewport<T>(
     React.useEffect(() => {
         if (!height || viewport.drawLimit === Infinity) return;
         const widen = () => {
+            if (viewport.drawLimit === Infinity) return;
             const distance = viewport.inputs.drawDistance ?? 250;
             const next = viewport.drawLimit! + Math.max(1, viewport.height / 2);
             viewport.drawLimit = next < distance ? next : Infinity;
@@ -298,6 +300,7 @@ export function useViewport<T>(
     const { insetStart, insetEnd, scrollInset } = edges;
     React.useLayoutEffect(() => {
         access.current = data;
+        committedRender.current = renderNext;
         controls.props = props;
         controls.host = host;
         if (!props.experimental_adaptiveRender && controls.mode !== "normal")
@@ -438,16 +441,24 @@ export function useViewport<T>(
     const cellData = access.tracked ? viewport.inputs?.data : undefined;
     const dataKey = viewport.inputs?.dataKey;
     const dataVersion = viewport.inputs?.dataVersion;
+    // The first render of a replacement still has the previous rows. Pair them with their renderer.
+    const renderItem =
+        data !== viewport.inputs?.data ||
+        dataSource !== viewport.inputs?.dataSource ||
+        props.dataKey !== dataKey ||
+        props.dataVersion !== dataVersion
+            ? committedRender.current
+            : renderNext;
     const last = (viewport.geometry?.length ?? 0) - (props.numColumns ?? 1);
     const cell = React.useCallback(
-        (row: Row<T>) => {
+        (row: Pick<Row<T>, "index" | "item" | "type" | "version">, identity: string) => {
             return React.createElement(Cell<T>, {
                 controls,
                 data: cellData,
                 dataKey,
                 dataVersion,
                 height: horizontal ? cross : height,
-                identity: row.key,
+                identity,
                 index: row.index,
                 item: row.item,
                 last: row.index >= last,
@@ -478,7 +489,6 @@ export function useViewport<T>(
         insetStart,
         observe,
         publish,
-        renderItem,
         resize,
         setFooter,
         setHeader,

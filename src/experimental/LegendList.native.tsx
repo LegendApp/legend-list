@@ -43,7 +43,7 @@ function position(h: boolean | undefined, offset: number): ViewStyle {
         : { position: "absolute", top: offset, width: "100%" };
 }
 
-type NativeProps<T> = Omit<Row<T>, "key"> &
+type NativeProps<T> = Omit<Row<T>, "key" | "left" | "width"> &
     Pick<ReturnType<typeof useViewport<T>>, "cell" | "controls"> & {
         identity: string;
         attached: Set<number>;
@@ -103,24 +103,27 @@ const NativeRow = React.memo(function RenderNativeRow<T>(props: NativeProps<T>) 
         },
         [controls, attached, index, identity],
     );
-    const style: ViewStyle = {
-        ...position(h, top),
-        ...(!h && { start, width: size }),
-        ...(inferCross && { [cross]: undefined }),
-        opacity: ready ? undefined : 0,
-        zIndex: props.sticky ? 1 : undefined,
-    };
-    const children = (
-        <>
-            {backdrop && component(backdrop)}
-            {props.cell({ ...props, key: identity })}
-            {Separator && (
-                <View onLayout={setSeparator ? (event) => setSeparator(event.nativeEvent.layout[axis]) : undefined}>
-                    <Separator leadingItem={props.item!} />
-                </View>
-            )}
-        </>
-    );
+    const style = position(h, top);
+    if (!h) {
+        style.start = start;
+        style.width = size;
+    }
+    if (inferCross) style[cross] = undefined;
+    if (!ready) style.opacity = 0;
+    if (props.sticky) style.zIndex = 1;
+    let children = props.cell(props, identity);
+    if (Separator || backdrop)
+        children = (
+            <>
+                {backdrop && component(backdrop)}
+                {children}
+                {Separator && (
+                    <View onLayout={setSeparator ? (event) => setSeparator(event.nativeEvent.layout[axis]) : undefined}>
+                        <Separator leadingItem={props.item!} />
+                    </View>
+                )}
+            </>
+        );
     const attributes = {
         children,
         collapsable: false,
@@ -405,6 +408,12 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
             (viewport.inputs?.outside ?? 0) -
             (props.anchoredEndSpaceOwnerInternal === "scroll" ? viewport.trailing : 0),
     );
+    const multi = (props.numColumns ?? 1) > 1;
+    const gap = props.columnWrapperStyle?.columnGap ?? props.columnWrapperStyle?.gap ?? 0;
+    const available = viewport.inputs?.cross ?? 0;
+    const unit = (available + gap) / (props.numColumns ?? 1);
+    const custom = props.positionComponentInternal;
+    const pixels = multi && gap && available;
     const layer = (
         <View
             nativeID={Controller ? "legend-list-sync-row-layer" : undefined}
@@ -416,13 +425,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                 direction: rtl ? "rtl" : "ltr",
             }}
         >
-            {rows.map(({ key, ...row }) => {
-                const multi = (props.numColumns ?? 1) > 1;
-                const gap = props.columnWrapperStyle?.columnGap ?? props.columnWrapperStyle?.gap ?? 0;
-                const available = viewport.inputs.cross ?? 0;
-                const unit = (available + gap) / (props.numColumns ?? 1);
-                const custom = props.positionComponentInternal;
-                const pixels = multi && gap && available;
+            {rows.map((row) => {
                 const following = sticky?.next.get(row.index);
                 const driver = following !== undefined ? sticky?.offset : undefined;
                 const natural = driver ? viewport.geometry.offset(row.index) : row.top;
@@ -433,7 +436,6 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                         : viewport.geometry.offset(following) - natural - viewport.geometry.size(row.index);
                 return (
                     <NativeRow
-                        {...row}
                         active={!!custom && controls.active}
                         attached={attached.current}
                         backdrop={row.sticky ? props.stickyHeaderConfig?.backdropComponent : undefined}
@@ -443,10 +445,13 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                         driver={driver}
                         epoch={driver ? sticky!.epoch : custom ? controls.adjustments : 0}
                         epsilon={epsilon}
+                        fixed={row.fixed}
                         h={!!h}
-                        identity={key}
+                        identity={row.key}
+                        index={row.index}
                         inferCross={inferCross && !multi}
-                        key={props.recycleItems ? row.slot : key}
+                        item={row.item}
+                        key={props.recycleItems ? row.slot : row.key}
                         moving={!!custom && controls.moving}
                         pinStart={driver ? top - (props.stickyHeaderConfig?.offset ?? 0) : undefined}
                         ready={
@@ -460,10 +465,14 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                         Separator={Separator && !viewport.last(row.index) ? Separator : undefined}
                         setSeparator={Separator && row.index === frame.rows[0].index ? setSeparator : undefined}
                         size={pixels ? viewport.geometry.span(row.index) * unit - gap : row.width}
+                        slot={row.slot}
                         start={pixels ? viewport.geometry.column(row.index) * unit : row.left}
+                        sticky={row.sticky}
                         synchronous={!!Controller}
                         top={top}
                         travel={travel}
+                        type={row.type}
+                        version={row.version}
                     />
                 );
             })}

@@ -236,10 +236,14 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
             },
         });
     }, [local, owner, onScroll, h, sign, observe, v, hostOffset, controls]);
+    const layout = v.frame === frame ? v.inputs : undefined;
+    const revision = layout?.dataSource?.getRevision();
     const [sizes] = React.useState(() => ({
         cells: new Map<Element, Row<T> | null>(),
         frame,
+        layout,
         observer: undefined as ResizeObserver | undefined,
+        revision,
     }));
     React.useLayoutEffect(() => {
         if (props.scrollElement === null) return;
@@ -262,12 +266,20 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         };
         measure();
         const observer = new ResizeObserver((entries) => {
+            // An animation can advance before every observer delivery. Accept the
+            // mounted rows while the animation is moving the same content.
+            const current = v.frame;
+            const stale =
+                sizes.frame !== current &&
+                (controls.motionStart === undefined ||
+                    sizes.layout !== v.inputs ||
+                    sizes.revision !== v.inputs?.dataSource?.getRevision());
             const measurements: [Row<T>, number][] = [];
             for (const entry of entries) {
                 const row = sizes.cells.get(entry.target);
                 const size = entry.contentRect[axis];
                 if (row) {
-                    if (sizes.frame !== v.frame) {
+                    if (stale) {
                         // Reobserve after commit. This notification belongs to the old DOM.
                         observer.unobserve(entry.target);
                         sizes.cells.delete(entry.target);
@@ -278,7 +290,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                 else if (entry.target === footer.current) setFooter(size);
                 else if (entry.target === separator.current) setSeparator(size);
             }
-            if (measurements.length) publish(v.update({ frame: sizes.frame, measurements }));
+            if (measurements.length) publish(v.update({ frame: current, measurements }));
         });
         sizes.observer = observer;
         observer.observe(node);
@@ -393,6 +405,8 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         for (const node of cells.keys()) if (!previous.has(node)) observer.observe(node);
         sizes.cells = cells;
         sizes.frame = frame;
+        sizes.layout = layout;
+        sizes.revision = revision;
     });
     const hidden = !owner && !(h ? showX : showY);
     const indicator = hidden ? `legend-list-scrollbar-${h ? "x" : "y"}-hidden` : "";
@@ -445,7 +459,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                         }}
                     >
                         {row.sticky && component(props.stickyHeaderConfig?.backdropComponent)}
-                        {cell(row)}
+                        {cell(row, row.key)}
                         {Separator && !v.last(row.index) && (
                             <div ref={i === 0 ? separator : undefined}>
                                 <Separator leadingItem={row.item!} />

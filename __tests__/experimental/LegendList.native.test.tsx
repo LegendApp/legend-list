@@ -217,6 +217,7 @@ function motionList(
     overrides: Pick<
         React.ComponentProps<typeof LegendList>,
         | "onScroll"
+        | "onFirstVisibleItemChanged"
         | "onMomentumScrollBegin"
         | "onEndReached"
         | "onStartReached"
@@ -398,6 +399,54 @@ test("forwards an explicit near-end write once even when native already reported
         clock.restore();
     }
 });
+
+test.each(["superseded", "retargeted", "missing"])(
+    "waits for a usable Android extent before committing an end jump (%s)",
+    async (mode) => {
+        const saved = Platform.OS;
+        Object.assign(Platform, { OS: "android" });
+        const clock = installFakeClock();
+        const first: number[] = [];
+        const list = motionList(
+            { maintainScrollAtEnd: false, onFirstVisibleItemChanged: ({ index }) => first.push(index) },
+            false,
+        );
+        try {
+            list.extent(1000);
+            list.grow(4);
+            first.length = 0;
+            let done = false;
+            act(() => {
+                void list.ref.current!.scrollToEnd({ animated: false, viewOffset: 50 }).then(() => {
+                    done = true;
+                });
+            });
+            if (mode !== "missing") {
+                list.extent(1200);
+                if (mode === "retargeted") list.grow(6);
+                else list.extent(1000);
+            }
+            act(() => clock.advance(64));
+            await Promise.resolve();
+            expect(done).toBe(false);
+            expect(first).toEqual([]);
+            expect(list.writes).toEqual([]);
+            const height = mode === "retargeted" ? 1300 : 1200;
+            if (mode !== "missing") list.extent(height);
+            act(() => clock.advance(mode === "missing" ? 450 : 32));
+            expect(list.writes).toEqual([height - 350]);
+            list.scroll(height - 350, height);
+            act(() => clock.advance(64));
+            await Promise.resolve();
+            expect(first).toEqual([(height - 350) / 50]);
+            expect(done).toBe(true);
+        } finally {
+            list.unmount();
+            clock.restore();
+            Object.assign(Platform, { OS: saved });
+        }
+    },
+);
 
 test.each(["ios", "android"])("follows the end when native content length arrives after the append on %s", (os) => {
     const saved = Platform.OS;
@@ -719,6 +768,80 @@ for (const action of ["drag", "record", "scroll"])
         }
     });
 
+for (const mode of ["array", "collection"]) {
+    test(`fresh scrollbar jumps supersede delayed row corrections in a large ${mode}`, () => {
+        const system = Platform.OS;
+        Object.assign(Platform, { OS: "macos" });
+        const clock = installFakeClock();
+        const data = Array.from({ length: 86016 }, (_, i) => i);
+        const input =
+            mode === "array"
+                ? { data, keyExtractor: String }
+                : { dataSource: createDataSource(data, { keyExtractor: String }) };
+        const ref = React.createRef<Handle>();
+        function Row(_props: { item: number | undefined }) {
+            return null;
+        }
+        let tree!: ReactTestRenderer;
+        const state = () => ref.current!.getState();
+        const event = (y: number) => ({
+            nativeEvent: {
+                contentOffset: { x: 0, y },
+                contentSize: { height: state().contentLength, width: 900 },
+                layoutMeasurement: { height: 668, width: 900 },
+            },
+        });
+        const scroll = (y: number) => act(() => tree.root.findByType(ScrollView).props.onScroll(event(y)));
+        try {
+            act(() => {
+                tree = TestRenderer.create(
+                    <LegendList
+                        {...input}
+                        estimatedItemSize={100}
+                        maintainVisibleContentPosition={{ data: false, size: true }}
+                        recycleItems
+                        ref={ref}
+                        renderItem={({ item }) => <Row item={item} />}
+                    />,
+                );
+            });
+            act(() =>
+                tree.root
+                    .findByType(ScrollView)
+                    .props.onLayout({ nativeEvent: { layout: { height: 668, width: 900 } } }),
+            );
+            act(() => clock.advance(240));
+            let start = 30000;
+            for (const height of [40, 220]) {
+                for (const destination of [72000, 1000, 43000, 84000, 2000]) {
+                    scroll(state().positionAtIndex(start));
+                    act(() => clock.advance(16));
+                    const before = state();
+                    expect(before.startBuffered).toBeLessThan(before.start);
+                    act(() => ref.current!.setItemSize(String(before.start - 1), { height, width: 900 }));
+                    expect(state().scroll).not.toBe(before.scroll);
+                    const offset = state().positionAtIndex(destination);
+                    scroll(offset);
+                    for (const elapsed of [0, 120]) {
+                        act(() => clock.advance(elapsed));
+                        const current = state();
+                        expect(current.scroll).toBe(offset);
+                        expect(current.start).toBe(destination);
+                        expect(current.end).toBeGreaterThanOrEqual(destination);
+                        const rendered = tree.root.findAllByType(Row).map((row) => row.props.item);
+                        for (let i = destination; i <= current.end; i++) expect(rendered).toContain(i);
+                    }
+                    start += 100;
+                }
+            }
+        } finally {
+            act(() => tree?.unmount());
+            clock.restore();
+            Object.assign(Platform, { OS: system });
+        }
+    });
+}
+
 test("limits macOS scrollbar preparation to the two visible windows and restores overscan after release", () => {
     const system = Platform.OS;
     Object.assign(Platform, { OS: "macos" });
@@ -946,7 +1069,8 @@ test("exposes the custom scroll component and its animation target separately", 
     expect(surface.current).toBeNull();
 });
 
-test("widens the initial render window in steps without changing the visible range", () => {
+test.each([false, true])("widens the initial render window in steps (synchronous %s)", (synchronous) => {
+    const Item = () => null;
     const clock = installFakeClock();
     const ref = React.createRef<Handle>();
     let tree!: ReactTestRenderer;
@@ -958,14 +1082,15 @@ test("widens the initial render window in steps without changing the visible ran
                     estimatedItemSize={50}
                     getFixedItemSize={() => 50}
                     ref={ref}
-                    renderItem={() => null}
+                    renderItem={() => <Item />}
+                    synchronous={synchronous ? { getController: () => () => null } : undefined}
                 />,
             );
         });
         act(() =>
             tree.root.findByType(ScrollView).props.onLayout({ nativeEvent: { layout: { height: 200, width: 320 } } }),
         );
-        const check = (endBuffered: number) =>
+        const check = (endBuffered: number) => {
             expect(ref.current!.getState()).toMatchObject({
                 end: 4,
                 endBuffered,
@@ -973,11 +1098,13 @@ test("widens the initial render window in steps without changing the visible ran
                 start: 0,
                 startBuffered: 0,
             });
+            expect(tree.root.findAllByType(Item)).toHaveLength(endBuffered + 1);
+        };
         check(5);
         act(() => clock.advance(99));
         check(5);
         act(() => clock.advance(1));
-        check(8);
+        check(11);
         act(() => clock.advance(16));
         check(15);
     } finally {
@@ -1199,6 +1326,51 @@ for (const collection of [false, true]) {
         });
     }
 }
+
+test("keeps the row mounted across render callbacks and skips semantically equal replacements", () => {
+    type Item = { id: string; label: string };
+    const events: string[] = [];
+    function Row({ label }: Item) {
+        React.useLayoutEffect(() => {
+            events.push("mount");
+            return () => {
+                events.push("unmount");
+            };
+        }, []);
+        return <View testID={label} />;
+    }
+    function render({ item }: { item: Item }) {
+        events.push(item.label);
+        return <Row {...item} />;
+    }
+    const app = (label: string, renderItem = render) => (
+        <LegendList
+            data={[{ id: "a", label }]}
+            getFixedItemSize={() => 100}
+            itemsAreEqual={(a, b) => a.id === b.id && a.label === b.label}
+            keyExtractor={(item) => item.id}
+            renderItem={renderItem}
+        />
+    );
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(app("alpha"));
+        });
+        act(() =>
+            tree.root.findByType(ScrollView).props.onLayout({ nativeEvent: { layout: { height: 200, width: 320 } } }),
+        );
+        expect(events).toEqual(["alpha", "mount"]);
+        act(() => tree.update(app("alpha")));
+        expect(events).toEqual(["alpha", "mount"]);
+        act(() => tree.update(app("beta", (info) => render(info))));
+        expect(events).toEqual(["alpha", "mount", "beta"]);
+        expect(tree.root.findByType(Row).props.label).toBe("beta");
+    } finally {
+        act(() => tree?.unmount());
+    }
+    expect(events.at(-1)).toBe("unmount");
+});
 
 test("refreshes rendered data readers, dataVersion and explicit item updates", () => {
     const data = [{ id: 1, label: "old" }];

@@ -47,6 +47,10 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         v.endWrite = false;
     }
     function send(y: number) {
+        if (v.jump?.waitingForSize) {
+            v.jump.waitingForSize = false;
+            v.request = undefined;
+        }
         controls.expectOffset(y);
         controls.host?.current?.scrollTo({ [horizontal ? "x" : "y"]: controls.nativeOffset(y), animated: false });
     }
@@ -83,10 +87,14 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         startup = requestAnimationFrame(check);
         return clear;
     }
+    function fits(y: number) {
+        return y + v.height <= extent + (v.inputs.outside ?? 0) + 1;
+    }
     function write(y: number) {
+        if (v.jump?.waitingForSize && unmountedOffset === y) return;
         clearWrite();
         if (v.fling) return;
-        const beyond = y + v.height > extent + (v.inputs.outside ?? 0) + 1 && v.motionOffset === undefined;
+        const beyond = !fits(y) && v.motionOffset === undefined;
         if (beyond) {
             unmountedOffset = y;
             v.endWrite = !!v.inputs.maintainScrollAtEnd && v.intent === true;
@@ -95,7 +103,10 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                 clearWrite();
                 if (android && missed === v.scroll) send(missed);
             }, 450);
-            if (android) return;
+            if (android) {
+                if (v.jump) v.jump.waitingForSize = true;
+                return;
+            }
             // iOS applies the first write when the extent arrives in this same frame.
             if (v.endWrite)
                 retry = requestAnimationFrame(() => {
@@ -106,11 +117,12 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
     }
     function mountedSize(size: number) {
         extent = size;
-        if (unmountedOffset !== undefined && size >= unmountedOffset + v.height - 1 && retry === undefined) {
+        if (unmountedOffset !== undefined && fits(unmountedOffset) && retry === undefined) {
             retry = requestAnimationFrame(() => {
                 const y = unmountedOffset;
-                if (y !== undefined) {
-                    unmountedOffset = retry = undefined;
+                retry = undefined;
+                if (y !== undefined && fits(y)) {
+                    unmountedOffset = undefined;
                     if (v.scroll === y) send(y);
                 }
             });
@@ -370,6 +382,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                 if (Math.abs(y - v.scroll) >= 1) return true;
                 reveal();
             }
+            if (v.jump?.waitingForSize) return true;
             if (fling) reported = Date.now();
             if ((unmountedOffset !== undefined || v.endWrite) && Math.abs(y - v.scroll) < 1) clearWrite();
             if (v.motionOffset !== undefined) v.motionOffset = y;

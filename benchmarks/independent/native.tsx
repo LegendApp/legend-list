@@ -56,6 +56,7 @@ export function nativeBenchmark(options: Options) {
     const host = React.createRef<View>();
     const nodes = new Map<number, View>();
     let mountedAt: number | undefined;
+    let mountRenders = 0;
     let firstPosition: number[] | undefined;
     let onStartReached: (() => void) | undefined;
     let stats = counts();
@@ -105,7 +106,10 @@ export function nativeBenchmark(options: Options) {
                     if (node) {
                         if (row.id === 0 && firstPosition?.length === 0 && list.current)
                             firstPosition.push(list.current.getState().positionAtIndex(1));
-                        if (row.id === 7) mountedAt ??= clock();
+                        if (row.id === 7 && mountedAt === undefined) {
+                            mountedAt = clock();
+                            mountRenders = stats.renders;
+                        }
                         nodes.set(row.id, node);
                     } else nodes.delete(row.id);
                 }}
@@ -545,7 +549,16 @@ export function nativeBenchmark(options: Options) {
                                 const work = cpu && startCpu != null ? cpu() - startCpu : undefined;
                                 await check(anchor, index);
                                 const commit = stage === "mount" ? mountedAt! - start : undefined;
-                                results.push({ ms, stage, work, ...stats, commit, frames, promises });
+                                results.push({
+                                    ms,
+                                    stage,
+                                    work,
+                                    ...stats,
+                                    commit,
+                                    frames,
+                                    mountRenders: commit === undefined ? undefined : mountRenders,
+                                    promises,
+                                });
                                 if (round) {
                                     const label = `${mode} ${stage}`;
                                     const pairsForStage = samples.get(label) ?? [];

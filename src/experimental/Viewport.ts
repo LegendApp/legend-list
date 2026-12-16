@@ -103,7 +103,7 @@ export class Viewport<T> {
     request?: Target;
     // Latest native receipt while a paced trip also renders ahead of the scroll view.
     motionOffset?: number;
-    jump?: { origin: number; sent: number[] };
+    jump?: { origin: number; sent: number[]; waitingForSize?: boolean };
     fling?: Target;
     endWrite?: boolean;
     initialOffset?: number;
@@ -567,6 +567,7 @@ export class Viewport<T> {
         } else if ("observed" in change) {
             if (this.landing?.initial && Math.abs(change.observed - offset) > 1) this.landing = undefined;
             offset = change.observed;
+            if (this.inputs.synchronous && offset !== this.scroll) this.drawLimit = Infinity;
             if (!this.endHeld && offset < this.scroll - 1) this.queuedEnd = false;
             if (offset !== this.scroll) this.forward = offset > this.scroll;
             if (!this.deferred) {
@@ -608,6 +609,7 @@ export class Viewport<T> {
         } else if ("dragging" in change) {
             if (change.generation !== this.generation || change.dragging === (this.dragGeneration === this.generation))
                 return this.frame;
+            if (change.dragging) this.drawLimit = Infinity;
             this.dragGeneration = change.dragging ? this.generation : undefined;
             if (this.pending || change.dragging) return this.frame;
         } else {
@@ -625,6 +627,8 @@ export class Viewport<T> {
                 this.intent = false;
             }
             if (prepare !== null) {
+                // A native seek can arrive before the first post-paint buffer expansion.
+                if (this.inputs.synchronous) this.drawLimit = Infinity;
                 this.pending = { destination: prepare, source: currentOffset ?? offset };
             } else if (pin && currentOffset !== undefined && !reached(offset, pin.source, currentOffset)) {
                 // The controller can acknowledge a landing before the host reports its scroll.
@@ -791,8 +795,9 @@ export class Viewport<T> {
             const bias = (this.forward ?? offset < Math.max(50, buffer)) ? buffer / 2 : -buffer / 2;
             top += bias;
             bottom += bias;
-            if (top < 0 && this.drawLimit === Infinity && requested > 50)
-                bottom = Math.max(bottom, this.height + 2 * buffer + (this.inputs.estimatedItemSize ?? 0));
+            // Once the first rows paint, use each step's unused leading buffer at the end.
+            if (top < 0 && this.drawLimit > 50 && requested > 50)
+                bottom = Math.max(bottom, this.height + 2 * buffer + (this.inputs.estimatedItemSize ?? 0) + 0.001);
         }
         if (this.motionOffset !== undefined && offset === this.scroll - this.leading) {
             const slack = this.height * 3;
