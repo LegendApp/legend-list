@@ -1,7 +1,9 @@
+import type { ListLayout } from "../src/core/LayoutStore";
 import type { WorkKey } from "../src/core/ScheduledWork";
 import type { Signal } from "../src/state/Signal";
+import type { StateContext } from "../src/state/state";
 import type { LegendListRef, LegendListState } from "../src/types.base";
-import type { InternalState } from "../src/types.internal";
+import type { InternalScrollTarget, InternalState, ScrollRequest } from "../src/types.internal";
 import type { LegendListProps as NativeProps } from "../src/types.react-native";
 import type { LegendListProps as WebProps } from "../src/types.web";
 
@@ -120,7 +122,76 @@ const privateFields = [
     "visibleContentAnchor",
 ] as const satisfies readonly Exclude<keyof InternalState, Reserved>[];
 
-export const mangleProps = new RegExp(`^(${privateFields.join("|")})$`);
+type InitialScroll = NonNullable<InternalState["initialScroll"]>;
+type ScrollKey =
+    | keyof ScrollRequest
+    | keyof InternalScrollTarget
+    | keyof NonNullable<InternalScrollTarget["sourceViewport"]>
+    | keyof InitialScroll
+    | keyof NonNullable<InitialScroll["completion"]>;
+
+const scrollFields = [
+    "androidMotion",
+    "awaitingCommit",
+    "clampToContentContainerMinSize",
+    "isInitialScroll",
+    "isScrollToEnd",
+    "nativeDispatch",
+    "preserveForBottomPadding",
+    "preserveForFooterLayout",
+    "sourceViewport",
+    "supersededOffsets",
+] as const satisfies readonly Exclude<ScrollKey, Reserved>[];
+
+const contextFields = [
+    "containerVersion",
+    "didFlushInitialEstimate",
+    "hiddenRowContainerIds",
+    "mapViewabilityAmountCallbacks",
+    "mapViewabilityAmountValues",
+    "mapViewabilityCallbacks",
+    "mapViewabilityConfigStates",
+    "offsetVersion",
+    "pendingContainerIds",
+    "pendingEstimateMeasurements",
+    "positionListenerOffsets",
+    "positionListeners",
+    "propEstimatedSize",
+    "spanInputs",
+] as const satisfies readonly Exclude<keyof StateContext | keyof ListLayout, Reserved>[];
+
+// TypeScript omits private class members from keyof. Keep these and the
+// unexported sequence node fields separate, with the same public key check.
+const storeFields = [
+    "appliedAdjust",
+    "assertIndex",
+    "estimatedSize",
+    "forgetSize",
+    "getRowCount",
+    "getRowEndIndex",
+    "getRowStartIndex",
+    "knownSizeTotal",
+    "knownSizes",
+    "lengthValue",
+    "logicalCount",
+    "measuredCount",
+    "measuredSizeTotal",
+    "packSpans",
+    "pendingAdjust",
+    "positiveMeasuredCount",
+    "rebuildRows",
+    "removeSizes",
+    "resizeTail",
+    "rowLayout",
+    "setKnownSize",
+    "spanTopology",
+    "supersededAdjust",
+    "syncRowHeight",
+] as const;
+
+const checkedStoreFields: readonly Exclude<(typeof storeFields)[number], Reserved>[] = storeFields;
+const fields = [...privateFields, ...scrollFields, ...contextFields, ...checkedStoreFields];
+export const mangleProps = new RegExp(`^(${fields.join("|")})$`);
 
 // Reanimated reads this field across separately built entry points.
 export const mangleCache = { layoutAdjustmentEpoch: "_la" };
