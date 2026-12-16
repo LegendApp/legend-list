@@ -112,7 +112,10 @@ declare const __DEV__: boolean;
 
 // Keep the build flags next to the checks so production bundlers can discard their dependencies.
 export const devChecks =
-    IS_DEV && (hasProcessEnv ? process.env.NODE_ENV !== "production" : typeof __DEV__ !== "undefined" && __DEV__)
+    IS_DEV &&
+    (Platform.isWeb || hasProcessEnv
+        ? process.env.NODE_ENV !== "production"
+        : typeof __DEV__ !== "undefined" && __DEV__)
         ? {
               bootstrapAborted() {
                   console.warn("LegendList bootstrap initial scroll aborted after exceeding convergence bounds.");
