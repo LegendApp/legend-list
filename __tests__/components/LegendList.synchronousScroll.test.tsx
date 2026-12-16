@@ -15,6 +15,30 @@ import { act, render } from "../helpers/testingLibrary";
 import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
 import { installFakeClock } from "../helpers/webScrollHarness";
 
+it("keeps the native scroll host as the only child under a gesture detector", () => {
+    const os = Platform.OS;
+    Platform.OS = "ios";
+    const Controller = () => React.createElement("NativeController");
+    const list = render(
+        <LegendList
+            data={[]}
+            recycleItems
+            renderItem={() => null}
+            renderScrollComponent={({ children }) => React.createElement("NativeScrollHost", null, children)}
+            synchronous={{ getController: () => Controller }}
+        />,
+    );
+    try {
+        expect(list.toJSON()).toMatchObject({
+            children: expect.arrayContaining([expect.objectContaining({ type: "NativeController" })]),
+            type: "NativeScrollHost",
+        });
+    } finally {
+        list.unmount();
+        Platform.OS = os;
+    }
+});
+
 it("keeps the active preparation across a suspended replacement until the data commits", () => {
     const os = Platform.OS;
     Platform.OS = "ios";

@@ -96,12 +96,11 @@ bool installScrollHooks(Class scrollClass) {
 }
 
 RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
-    if ([root isKindOfClass:RCTScrollViewComponentView.class] &&
-        ((RCTScrollViewComponentView *)root).reactTag.integerValue == tag) {
-        return (RCTScrollViewComponentView *)root;
-    }
-    for (NSView *child in root.subviews) {
-        if (auto *found = findScrollView(child, tag)) return found;
+    for (NSView *view = root; view; view = view.superview) {
+        if ([view isKindOfClass:RCTScrollViewComponentView.class] &&
+            ((RCTScrollViewComponentView *)view).reactTag.integerValue == tag) {
+            return (RCTScrollViewComponentView *)view;
+        }
     }
     return nil;
 }
@@ -163,7 +162,7 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
 
 - (BOOL)hasAttachedScroll {
     return self.window && _owner.window == self.window && _owner.reactTag.integerValue == _scrollTag &&
-        [_owner isDescendantOf:self.superview] && _owner.scrollView == _scroll && _scroll.contentView == _clip &&
+        [self isDescendantOf:_owner] && _owner.scrollView == _scroll && _scroll.contentView == _clip &&
         _scroll.documentView == _owner.containerView && [scrollControllers() objectForKey:_scroll] == self;
 }
 

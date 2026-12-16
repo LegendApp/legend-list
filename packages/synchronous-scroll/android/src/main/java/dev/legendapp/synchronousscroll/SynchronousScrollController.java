@@ -57,8 +57,10 @@ final class SynchronousScrollController extends View {
     }
 
     private boolean beforeDraw() {
-        View candidate = scrollTag > 0 && getParent() instanceof ViewGroup parent
-                ? parent.findViewById(scrollTag) : null;
+        View candidate = scrollTag > 0 ? this : null;
+        while (candidate != null && candidate.getId() != scrollTag) {
+            candidate = candidate.getParent() instanceof View parent ? parent : null;
+        }
         if (candidate != scroll || (scroll != null && !scroll.isAttachedToWindow())) {
             detachScroll();
             if (candidate instanceof SynchronousScrollView view && view.isAttachedToWindow()

@@ -498,12 +498,13 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
 - (void)resolveScroll {
     UIView *parent = self.superview;
     if (self.window && _owner && _owner.tag == _scrollTag && _owner.window == self.window &&
-        [_owner isDescendantOfView:parent]) return;
+        [self isDescendantOfView:_owner]) return;
 
     [self detachScroll];
     if (!self.window || !_scrollTag) return;
 
-    UIView *candidate = [parent viewWithTag:_scrollTag];
+    UIView *candidate = parent;
+    while (candidate && candidate.tag != _scrollTag) candidate = candidate.superview;
     if (![candidate isKindOfClass:RCTScrollViewComponentView.class]) return;
 
     RCTScrollViewComponentView *owner = (RCTScrollViewComponentView *)candidate;

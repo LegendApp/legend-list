@@ -20,6 +20,11 @@ import { synchronousScroll } from "@legendapp/list-synchronous-scroll";
 />;
 ```
 
+When upgrading from a build with a sibling controller, update both packages
+and rebuild the native app together. The controller now lives inside the scroll
+view so a wrapping GestureDetector has one native child. Custom scroll
+components must forward the list's children and scroll ref.
+
 ### Platform setup
 
 - **iOS and macOS.** Install the app’s CocoaPods dependencies and rebuild with Fabric.

@@ -1107,6 +1107,9 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
                 }
                 renderScrollComponent={renderScrollComponent}
                 scrollAdjustHandler={state.scrollAdjustHandler}
+                scrollController={
+                    !Platform.isWeb && Controller ? <SynchronousScroll Controller={Controller} ctx={ctx} /> : null
+                }
                 scrollElement={scrollElementResolved}
                 scrollEventThrottle={0}
                 snapToIndices={snapToIndices}
@@ -1114,7 +1117,6 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
                 style={style}
                 useWindowScroll={useWindowScrollResolved}
             />
-            {!Platform.isWeb && Controller && <SynchronousScroll Controller={Controller} ctx={ctx} />}
         </ContainerStyleContext.Provider>
     );
 });

@@ -63,6 +63,7 @@ interface ListComponentProps<ItemT>
     style: ViewStyle;
     canRender: boolean;
     flowColumns?: number;
+    scrollController?: React.ReactElement | null;
     scrollAdjustHandler: ScrollAdjustHandler;
     snapToIndices: number[] | undefined;
     stickyHeaderIndices: number[] | undefined;
@@ -132,6 +133,7 @@ export const ListComponent = /* @__PURE__ */ typedMemo(function ListComponent<It
     onInternalScrollEndDrag,
     onInternalScrollEnd,
     scrollAdjustHandler,
+    scrollController,
     snapToIndices,
     stickyHeaderConfig,
     stickyHeaderIndices,
@@ -280,7 +282,8 @@ export const ListComponent = /* @__PURE__ */ typedMemo(function ListComponent<It
                 />
             )}
             {!extentFooter && footer}
-            {Platform.isWeb && <ScrollAdjust />}
+            {/* Native gesture detectors require the scroll view to be the only host child. */}
+            {Platform.isWeb ? <ScrollAdjust /> : scrollController}
         </SnapOrScroll>
     );
 });
