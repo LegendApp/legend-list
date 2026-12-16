@@ -52,9 +52,17 @@ export class Geometry<T> {
         return inputs.dataSource ? inputs.dataSource.getItem(index) : inputs.data![index];
     }
 
-    key(index: number, item?: T) {
+    private readonly keys = new Map<number, string>();
+    key(index: number, item?: T, remember = false) {
         const inputs = this.inputs!;
-        return inputs.dataSource?.getKey(index) ?? inputs.keyExtractor?.(item!, index) ?? String(index);
+        if (inputs.dataSource) return inputs.dataSource.getKey(index);
+        if (!inputs.keyExtractor) return String(index);
+        const known = this.keys.get(index);
+        if (known !== undefined) return known;
+        const key = inputs.keyExtractor(item!, index);
+        // Keep mounted keys through measurement without caching an entire lookup scan.
+        if (remember) this.keys.set(index, key);
+        return key;
     }
 
     snapshot() {
@@ -63,9 +71,11 @@ export class Geometry<T> {
         for (const [index, size] of this.sizes) {
             const item = this.item(index);
             sizes.set(this.key(index, item), size);
-            const type = item === undefined ? "" : (this.inputs?.getItemType?.(item, index) ?? "");
-            averages[type] ??= { average: 0, count: 0 };
-            const value = averages[type];
+            if (!size || this.resolved.get(index)) continue;
+            const type = (item === undefined ? undefined : this.inputs?.getItemType?.(item, index)) ?? "";
+            const name = type === "" ? "default" : type;
+            averages[name] ??= { average: 0, count: 0 };
+            const value = averages[name];
             value.average += (size - value.average) / ++value.count;
         }
         return { averages, sizes };

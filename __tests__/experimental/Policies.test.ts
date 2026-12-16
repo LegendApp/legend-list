@@ -289,3 +289,21 @@ test("measured totals lose all rounding error from earlier estimates", () => {
     data.forEach((_, i) => geometry.measure(i, 50));
     expect(geometry.total).toBe(5000);
 });
+
+test("reuses extracted keys while measuring, then refreshes them when data moves", () => {
+    const keys: number[] = [];
+    const props = {
+        ...inputs,
+        keyExtractor: (n: number) => {
+            keys.push(n);
+            return String(n);
+        },
+    };
+    const view = new Viewport<number>();
+    const frame = view.update({ height: 200, inputs: props });
+    view.update({ frame, measurements: frame.rows.map((row) => [row, 65]) });
+    expect(keys.length).toBeGreaterThan(5);
+    expect(new Set(keys).size).toBe(keys.length);
+    const moved = view.update({ height: 200, inputs: { ...props, data: data.toReversed() } });
+    expect(moved.rows[0].key).toBe("99");
+});

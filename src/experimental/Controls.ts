@@ -239,11 +239,11 @@ export class Controls<T> {
             indexByKey: (key) => g.index(key),
             isAtEnd: distanceFromEnd <= 1,
             isAtStart: scroll <= 1,
-            isEndReached: isNearEnd,
+            isEndReached: !!this.events.end?.reached,
             isFollowingEnd: !!v.intent,
             isNearEnd,
             isNearStart,
-            isStartReached: isNearStart,
+            isStartReached: !!this.events.start?.reached,
             isWithinMaintainScrollAtEndThreshold: near,
             listen: <K extends import("@/state/state").LegendListListenerType>(
                 name: K,

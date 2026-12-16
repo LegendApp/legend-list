@@ -209,10 +209,11 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
     const scroll = React.useCallback(() => {
         if (!v.height) return;
         const value = local();
-        if (owner && (value >= v.frame.total || value <= -v.height)) return;
+        if (owner && (value >= v.frame.total || value <= -v.height)) return controls.events.visibility();
         const offset = owner ? Math.max(0, Math.min(value, v.frame.total - v.height)) : value;
         // A scroll event for the last write can arrive while a newer anchor awaits commit.
         if (offset !== v.scroll && Math.abs(offset - hostOffset.current) >= 0.5) observe(offset);
+        else if (owner) controls.events.visibility();
         if (!props.onScroll) return;
         const node = host.current!;
         const layer = node.firstElementChild!;
@@ -225,7 +226,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                 zoomScale: 1,
             },
         });
-    }, [local, owner, props.onScroll, h, sign, observe, v, hostOffset]);
+    }, [local, owner, props.onScroll, h, sign, observe, v, hostOffset, controls]);
     React.useLayoutEffect(() => {
         if (props.scrollElement === null) return;
         const node = host.current!;
@@ -249,14 +250,18 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         const observer = new ResizeObserver(measure);
         observer.observe(node);
         if (owner) observer.observe(owner);
+        const scroller = useWindowScroll ? window : target;
+        scroller.addEventListener("scrollend", controls.events.prepare);
         if (useWindowScroll) window.addEventListener("resize", measure);
         return () => {
             observer.disconnect();
+            scroller.removeEventListener("scrollend", controls.events.prepare);
             if (useWindowScroll) window.removeEventListener("resize", measure);
         };
     }, [h, controls, owner, padding, resize, setCross, props.onLayout, props.scrollElement, useWindowScroll]);
     React.useLayoutEffect(() => {
         if (!owner) return;
+        controls.events.relativeOffset = local;
         const target = useWindowScroll ? window : owner;
         const update = () => {
             if (v.height && node.getClientRects().length) scroll();
@@ -272,9 +277,10 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         target.addEventListener("scroll", scroll);
         return () => {
             observer.disconnect();
+            controls.events.relativeOffset = undefined;
             target.removeEventListener("scroll", scroll);
         };
-    }, [owner, scroll, v, useWindowScroll]);
+    }, [owner, scroll, v, useWindowScroll, controls, local]);
 
     React.useLayoutEffect(() => {
         const cells = new Map<Element, Row<T>>();

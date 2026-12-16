@@ -56,6 +56,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         drag() {
             reset();
             controls.gesture(false);
+            controls.events.prepare();
             v.intent = undefined;
             controls.active = true;
             v.deferred = { growth: 0 };

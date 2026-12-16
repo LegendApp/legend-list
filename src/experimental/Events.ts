@@ -10,7 +10,89 @@ import type { Controls } from "./Controls";
 type Observer = { key: string; id?: string; notify: (value: ViewAmountToken) => void };
 type Group = { visible: Map<string, ViewAmountToken>; since: Map<string, number> };
 
+type Delivery = {
+    data: unknown;
+    revision?: number;
+    length: number;
+    total: number;
+    pending: boolean;
+    fromData: boolean;
+    reached: boolean;
+};
+
 export class Events<T> {
+    start?: Delivery;
+    end?: Delivery;
+    private prepared = false;
+    prepare = () => {
+        this.prepared = true;
+    };
+    scroll(delta: number) {
+        if (!this.prepared || !delta) return;
+        this.prepared = false;
+        const edge = delta < 0 ? "start" : "end";
+        const last = this[edge];
+        if (last?.fromData) last.fromData = false;
+        else if (!last?.pending) this[edge] = undefined;
+    }
+    private edges() {
+        const { props: p, view: v, moving } = this.controls;
+        const data = p.dataSource ?? p.data;
+        const revision = p.dataSource?.getRevision();
+        const { total } = v.frame;
+        const { length } = v.geometry;
+        for (const side of ["end", "start"] as const) {
+            const start = side === "start";
+            const threshold = v.height * ((start ? p.onStartReachedThreshold : p.onEndReachedThreshold) ?? 0.5);
+            const distance = start ? v.scroll : total - v.height - v.scroll;
+            const previous = this[side];
+            const inside = (!start && total < v.height) || (threshold > 0 && Math.abs(distance) <= threshold);
+            // A final empty page may retain real padding, a header or a footer.
+            const { insetStart, insetEnd, header, footer } = v.inputs;
+            const emptyPage = !start && previous?.length && (insetStart || insetEnd || header || footer);
+            if ((!length && !emptyPage) || !inside) {
+                if (previous) previous.reached = false;
+                if (!length || (Math.abs(distance) >= 1.3 * threshold && !previous?.pending)) this[side] = undefined;
+                continue;
+            }
+            if (moving || !(start ? p.onStartReached : p.onEndReached) || previous?.pending) continue;
+            const fromData =
+                !!previous &&
+                (previous.length !== length ||
+                    (previous.total !== total && (previous.data !== data || previous.revision !== revision)));
+            if (previous && !fromData) continue;
+            // Publish first so synchronous page edits cannot request the same page again.
+            const sent: Delivery = {
+                data,
+                fromData,
+                length,
+                pending: true,
+                reached: true,
+                revision,
+                total,
+            };
+            this[side] = sent;
+            let result: PromiseLike<unknown> | undefined;
+            try {
+                result = (start
+                    ? p.onStartReached!({ distanceFromStart: distance })
+                    : p.onEndReached!({ distanceFromEnd: distance })) as unknown as PromiseLike<unknown> | undefined;
+            } finally {
+                if (typeof result?.then !== "function") sent.pending = false;
+            }
+            if (sent.pending) {
+                const settle = () => {
+                    sent.pending = false;
+                    if (this[side] === sent)
+                        requestAnimationFrame(() => {
+                            if (this[side] === sent) this.edges();
+                        });
+                };
+                result!.then(settle, settle);
+            }
+        }
+    }
+
     private started = performance.now();
     private last?: LegendListState;
     private metrics?: { headerSize: number; footerSize: number };
@@ -44,6 +126,7 @@ export class Events<T> {
     dispose = () => {
         clearTimeout(this.timer);
         clearTimeout(this.idle);
+        this.start = this.end = undefined;
         this.controls.cancel();
     };
     private adaptive(next: AdaptiveRender, reason: "initial" | "ready" | "scroll") {
@@ -61,7 +144,7 @@ export class Events<T> {
         const prev = this.last;
         const state = c.state();
         this.last = state;
-        const { start, activeStickyIndex: is, contentLength, distanceFromEnd } = state;
+        const { start, activeStickyIndex: is } = state;
         const first = !prev || prev.dataKey !== state.dataKey;
         if (!prev) p.onLoad?.({ elapsedTimeInMs: performance.now() - this.started });
         if (first) p.onReady?.();
@@ -71,10 +154,8 @@ export class Events<T> {
         }
         if (is >= 0 && (first || prev.activeStickyIndex !== is))
             p.onStickyHeaderChange?.({ index: is, item: g.item(is) });
-        if (g.length && state.isNearEnd && (first || !prev.isNearEnd || prev.contentLength !== contentLength))
-            p.onEndReached?.({ distanceFromEnd });
-        if (g.length && state.isNearStart && (first || !prev.isNearStart))
-            p.onStartReached?.({ distanceFromStart: v.scroll });
+        if (first) this.start = this.end = undefined;
+        this.edges();
         const { header: headerSize = 0, footer: footerSize = 0 } = v.inputs;
         if (headerSize !== this.metrics?.headerSize || footerSize !== this.metrics?.footerSize) {
             this.metrics = { footerSize, headerSize };
@@ -115,6 +196,7 @@ export class Events<T> {
         if (first) this.groups.clear();
         this.visibility();
     }
+    relativeOffset?: () => number;
     visibility = () => {
         clearTimeout(this.timer);
         const c = this.controls;
@@ -129,10 +211,12 @@ export class Events<T> {
         const now = performance.now();
         let wait = Infinity;
         const amounts = new Map<string, ViewAmountToken>();
+        // An external viewport can move past either end while layout remains clamped.
+        const offset = this.relativeOffset?.() ?? v.scroll;
         const scrollSize = Math.max(0, v.height - c.occluded);
         for (const { index, item, slot, key } of v.frame.rows) {
             const size = v.geometry.size(index);
-            const y = v.leading + v.positionAtIndex(index) - v.scroll;
+            const y = v.leading + v.positionAtIndex(index) - offset;
             const sizeVisible = Math.max(0, Math.min(scrollSize, y + size) - Math.max(0, y));
             amounts.set(key, {
                 containerId: slot,
@@ -156,7 +240,7 @@ export class Events<T> {
             const changed: ViewToken<T>[] = [];
             for (const [key, t] of amounts) {
                 if (cfg.waitForInteraction && !c.interacted) continue;
-                const top = v.leading + v.positionAtIndex(t.index) - v.scroll;
+                const top = v.leading + v.positionAtIndex(t.index) - offset;
                 const pixels = Math.max(0, Math.min(scrollSize, top + t.size) - Math.max(0, top, cfg.startOffset ?? 0));
                 if (
                     top > scrollSize ||

@@ -217,6 +217,9 @@ function motionList(
     overrides: Pick<
         React.ComponentProps<typeof LegendList>,
         | "onMomentumScrollBegin"
+        | "onEndReached"
+        | "onStartReached"
+        | "maintainScrollAtEnd"
         | "onMomentumScrollEnd"
         | "onProgrammaticMomentumInternal"
         | "viewabilityConfig"
@@ -747,5 +750,101 @@ test("widens the initial render window in steps without changing the visible ran
     } finally {
         act(() => tree?.unmount());
         clock.restore();
+    }
+});
+
+test("separates native edge proximity from delivery and retries once per drag", () => {
+    const calls: number[] = [];
+    const list = motionList(
+        {
+            maintainScrollAtEnd: false,
+            onEndReached: ({ distanceFromEnd }) => {
+                calls.push(distanceFromEnd);
+            },
+        },
+        false,
+    );
+    try {
+        expect(list.ref.current!.getState()).toMatchObject({ isNearStart: true, isStartReached: false });
+        list.run("onScrollBeginDrag");
+        list.scroll(580);
+        list.scroll(600);
+        expect(calls).toEqual([120]);
+        expect(list.ref.current!.getState().isEndReached).toBe(true);
+        list.run("onScrollEndDrag");
+        list.run("onScrollBeginDrag");
+        list.scroll(650);
+        list.scroll(700);
+        expect(calls).toEqual([120, 50]);
+        list.scroll(300);
+        expect(list.ref.current!.getState().isEndReached).toBe(false);
+    } finally {
+        list.unmount();
+    }
+});
+
+test("rechecks committed data after a page request settles and ignores late completion after unmount", async () => {
+    const clock = installFakeClock();
+    const calls: number[] = [];
+    let done!: () => void;
+    const list = motionList({
+        maintainScrollAtEnd: false,
+        onEndReached: ({ distanceFromEnd }) => {
+            calls.push(distanceFromEnd);
+            return new Promise<void>((resolve) => {
+                done = resolve;
+            });
+        },
+    });
+    try {
+        list.grow(1);
+        expect(calls).toEqual([0]);
+        done();
+        await Promise.resolve();
+        act(() => clock.advance(32));
+        expect(calls).toEqual([0, 50]);
+        list.grow(2);
+    } finally {
+        list.unmount();
+        clock.restore();
+    }
+    done();
+    await Promise.resolve();
+    expect(calls).toEqual([0, 50]);
+});
+
+test("keeps fractional native scroll samples and only refetches a padded empty result once", () => {
+    const ref = React.createRef<Handle>();
+    let tree!: ReactTestRenderer;
+    const ends: number[] = [];
+    const rows = [0, 1];
+    const app = (data: number[]) => (
+        <LegendList
+            contentContainerStyle={{ paddingTop: 8 }}
+            data={data}
+            estimatedItemSize={233.125}
+            getFixedItemSize={() => 233.125}
+            keyExtractor={String}
+            onEndReached={({ distanceFromEnd }) => {
+                ends.push(distanceFromEnd);
+            }}
+            ref={ref}
+            renderItem={() => null}
+        />
+    );
+    try {
+        act(() => {
+            tree = TestRenderer.create(app(rows));
+        });
+        const host = tree.root.findByType(ScrollView);
+        act(() => host.props.onLayout({ nativeEvent: { layout: { height: 474, width: 320 } } }));
+        for (let i = 1; i <= 4; i++) act(() => host.props.onScroll({ nativeEvent: { contentOffset: { y: i / 16 } } }));
+        expect(ref.current!.getState().scroll).toBe(0.25);
+        expect(ends).toEqual([0.25]);
+        act(() => tree.update(app([])));
+        act(() => tree.update(app([])));
+        expect(ends).toEqual([0.25, -466]);
+    } finally {
+        act(() => tree?.unmount());
     }
 });

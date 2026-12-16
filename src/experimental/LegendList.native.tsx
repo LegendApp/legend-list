@@ -311,7 +311,11 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
             const value = event.nativeEvent.contentOffset[h ? "x" : "y"];
             if (controls.enabled && Number.isFinite(value)) controls.observed = value;
             motion.scroll(value, event);
-            if (Math.abs(value - viewport.scroll) > 1 / PixelRatio.get() + 0.01) observe(value);
+            if (
+                Number.isFinite(value) &&
+                Math.abs(value - viewport.scroll) > (controls.moving ? 1 / PixelRatio.get() + 0.01 : 0.001)
+            )
+                observe(value);
             props.onScroll?.(event);
         },
         onScrollBeginDrag: (event) => {

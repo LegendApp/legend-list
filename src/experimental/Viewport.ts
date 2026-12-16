@@ -575,7 +575,7 @@ export class Viewport<T> {
         const available = new Map(this.frame.rows.map((row) => [row.key, row]));
         const append = (index: number, y: number, column: number, span: number) => {
             let item = store.item(index);
-            const key = store.key(index, item);
+            const key = store.key(index, item, true);
             const type = item === undefined ? undefined : this.inputs.getItemType?.(item, index);
             const prior = available.get(key);
             if (

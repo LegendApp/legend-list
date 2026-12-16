@@ -489,6 +489,63 @@ async function runPolicies(browser, reference) {
                 root.render(<LegendList key="reuse" ref={ref} data={data} keyExtractor={keyExtractor} getFixedItemSize={fixed} estimatedItemSize={50}
                     style={{width:320,height:200}} drawDistance={100} recycleItems renderItem={({item})=><Editable item={item}/>}/>);
             };
+            window.measureCase=(kind)=>{
+                const rows=[0,1,2,3,4,5];
+                root.render(<LegendList key={"sizes"+kind} data={rows} keyExtractor={String} ref={ref}
+                    estimatedItemSize={50} style={{width:250,height:400}}
+                    getFixedItemSize={kind==="fixed"?()=>50:kind==="mixed"?i=>i%2?undefined:50:undefined}
+                    getItemType={kind==="types"?i=>i%2?"odd":"even":undefined}
+                    renderItem={({item})=><div data-metric={item===1?1:undefined} style={{height:kind==="fixed"?50:item===1?75:item===3?0:50}}>{item}</div>}/>);
+            };
+            window.resizeMeasured=()=>{document.querySelector("[data-metric]").style.height="90px";};
+            window.measureRead=()=>{
+                const state=ref.current.getState();
+                return [state.getAverageItemSizes(),Array.from(state.sizes).sort(), Array.from({length:6},(_,i)=>[state.sizeAtIndex(i),state.positionAtIndex(i),state.indexByKey(String(i))])];
+            };
+            window.edgeFlags=(kind)=>{window.edgeLog=[];
+                const rows=Array.from({length:kind==="short"?2:80},(_,i)=>i);
+                root.render(<LegendList key={kind} onStartReached={kind==="none"?undefined:({distanceFromStart})=>window.edgeLog.push("s"+distanceFromStart)} onEndReached={kind==="none"?undefined:({distanceFromEnd})=>window.edgeLog.push("e"+distanceFromEnd)} ref={ref} data={rows} keyExtractor={String}
+                    style={{width:250,height:200}} estimatedItemSize={50} onEndReachedThreshold={kind==="zero"?0:0.5} onStartReachedThreshold={kind==="zero"?0:0.5}
+                    getFixedItemSize={()=>50} renderItem={({item})=><div style={{height:50}}>{item}</div>}/>);
+            };
+            window.readFlags=()=>{
+                const s=ref.current.getState();
+                return [s.scroll,s.start,s.end,s.isAtStart,s.isNearStart,s.isStartReached,s.isAtEnd,s.isNearEnd,s.isEndReached,s.isFollowingEnd,s.isWithinMaintainScrollAtEndThreshold,s.distanceFromEnd,window.edgeLog.join(",")];
+            };
+            window.loadCase=(kind)=>{
+                let rows=[0,1], done;
+                window.loadLog=[];
+                const reached=({distanceFromEnd})=>{
+                    window.loadLog.push(distanceFromEnd);
+                    return new Promise(resolve=>{done=resolve});
+                };
+                window.loadRead=()=>[window.loadLog.slice(),ref.current.getState().isEndReached,ref.current.getState().isNearEnd];
+                window.loadAction=action=>{
+                    if(action==="settle")return done();
+                    if(action==="append")rows=rows.concat(rows.length);
+                    if(action==="replace")rows=rows.slice();
+                    root.render(<LegendList key={"load"+kind} ref={ref} data={rows} keyExtractor={String}
+                        style={{width:250,height:200}} estimatedItemSize={50} onEndReached={reached} onEndReachedThreshold={kind==="zero"?0:0.5}
+                        getFixedItemSize={()=>50} renderItem={({item})=><div style={{height:50}}>{item}</div>}/>);
+                };
+                window.loadAction("initial");
+            };
+            const dwellData=Array.from({length:12},(_,i)=>i),dwellSize=()=>100;
+            window.dwellCase=(mode,latest=false)=>{
+                const horizontal=mode==="horizontal";
+                if(!latest)window.dwellLog=[];
+                const child=({index})=><div style={{width:100,height:100}}>{index}</div>;
+                root.render(<div style={horizontal?{display:"flex",width:3400}:{height:3400}}>
+                    <div style={{height:300,width:300}}/>
+                    <LegendList key={mode} ref={ref} useWindowScroll data={dwellData} estimatedItemSize={100}
+                        getFixedItemSize={dwellSize} keyExtractor={String} horizontal={horizontal}
+                        numColumns={mode==="grid"?2:1} style={horizontal?{height:200,width:1200}:{width:200}}
+                        viewabilityConfig={{itemVisiblePercentThreshold:50,minimumViewTime:800}}
+                        onViewableItemsChanged={({viewableItems})=>window.dwellLog.push([latest,viewableItems.map(t=>+t.key)])}
+                        renderItem={child}/>
+                </div>);
+            };
+            window.dwellEnd=()=>root.unmount();
             window.styleCase=(horizontal,hide,padded)=>{
                 root.render(<LegendList ref={ref} key={[horizontal,hide,padded].join()} horizontal={horizontal}
                     data={data} keyExtractor={keyExtractor} estimatedItemSize={50}
@@ -675,6 +732,49 @@ async function runPolicies(browser, reference) {
             await page.evaluate((args) => window.mount(...args), args);
             await settle();
         };
+        for (const kind of ["basic", "fixed", "types", "mixed"]) {
+            await page.evaluate((kind) => window.measureCase(kind), kind);
+            await settle();
+            checks.push(["measured sizes", kind, await page.evaluate(() => window.measureRead())]);
+            if (kind !== "fixed") {
+                await page.evaluate(() => window.resizeMeasured());
+                await settle();
+                checks.push(["resized", kind, await page.evaluate(() => window.measureRead())]);
+            }
+        }
+        for (const kind of ["none", "both", "zero", "short"]) {
+            await page.evaluate((kind) => window.edgeFlags(kind), kind);
+            await settle();
+            for (const offset of kind === "short"
+                ? [0]
+                : [0, 100, 101, 99, 130, 100, 1500, 3700, 3699, 3701, 3670, 3701, 3799, 3800, 0]) {
+                await page.evaluate((offset) => window.slide(offset), offset);
+                await settle();
+                checks.push([kind, offset, await page.evaluate(() => window.readFlags())]);
+            }
+        }
+        for (const kind of ["regular", "zero"]) {
+            await page.evaluate((kind) => window.loadCase(kind), kind);
+            for (const action of [
+                "initial",
+                "append",
+                "settle",
+                "replace",
+                "settle",
+                "append",
+                "settle",
+                "append",
+                "settle",
+                "append",
+                "settle",
+                "append",
+                "settle",
+            ]) {
+                if (action !== "initial") await page.evaluate((action) => window.loadAction(action), action);
+                await settle();
+                checks.push([kind, action, await page.evaluate(() => window.loadRead())]);
+            }
+        }
         await page.evaluate(() => window.recycleTest());
         await settle();
         checks.push(["recycling mount", await page.evaluate(() => window.reuse.mounted)]);
@@ -1001,6 +1101,34 @@ async function runPolicies(browser, reference) {
             // Shared scroll owners store integral scroll offsets even when sibling heights are fractional.
             assert.ok(Math.abs(top) < 0.5, name + " aligned at " + top);
             checks.push([name, Math.abs(Math.round(top))]);
+        }
+        await page.setViewportSize({ width: 200, height: 200 });
+        for (const mode of ["vertical", "horizontal", "grid", "leave", "refresh", "unmount"]) {
+            await page.setContent(
+                "<!doctype html><style>body{margin:0;overflow-anchor:none}::-webkit-scrollbar{display:none}</style><main></main>",
+            );
+            await page.addScriptTag({ content: outputFiles[0].text });
+            const shift = (offset) =>
+                page.evaluate(([h, y]) => window.scrollTo(h ? y : 0, h ? 0 : y), [mode === "horizontal", offset]);
+            const record = async (label) =>
+                checks.push(["window dwell", mode, label, await page.evaluate(() => window.dwellLog)]);
+            await page.evaluate((mode) => window.dwellCase(mode), mode);
+            await settle();
+            await shift(300);
+            await page.waitForTimeout(450);
+            if (mode === "unmount") await page.evaluate(() => window.dwellEnd());
+            else if (mode === "refresh") await page.evaluate((mode) => window.dwellCase(mode, true), mode);
+            else await shift(mode === "leave" ? 1600 : 400);
+            await page.waitForTimeout(500);
+            await record("first");
+            if (mode === "leave") {
+                await shift(300);
+                await page.waitForTimeout(450);
+                await record("return");
+            }
+            await page.waitForTimeout(500);
+            await record("last");
+            if (mode !== "unmount") await page.evaluate(() => window.dwellEnd());
         }
         assert.deepEqual(errors, []);
         return checks;
