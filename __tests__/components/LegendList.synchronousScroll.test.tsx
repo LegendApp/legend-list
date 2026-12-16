@@ -222,6 +222,7 @@ it.each([
             act(() => controller!.onPrepare(50, 0));
             expect(ctx!.state.endBuffered).toBeGreaterThan(ctx!.state.endNoBuffer!);
         }
+        if (platform === "macos") act(() => controller!.onScrollbarDrag!(true));
         act(() => controller!.onPrepare(2000, 0));
         expect(ctx!.state.endBuffered).toBe(ctx!.state.endNoBuffer);
         expect(row(0)).toBeTruthy();
@@ -229,9 +230,14 @@ it.each([
         expect(row(40)).toBeTruthy();
         expect(row(99)).toBeTruthy();
 
+        const key = ctx!.state.idCache[41]!;
+        const slot = ctx!.state.containerItemKeys.get(key)!;
+        const generation = ctx!.state.containerSlots[slot].generation;
         // An upward coast can uncover a fraction of the row before a boundary.
         act(() => controller!.onPrepare(1999.6, 0));
         expect(row(39)).toBeTruthy();
+        expect(ctx!.state.containerItemKeys.get(key)).toBe(slot);
+        expect(ctx!.state.containerSlots[slot].generation).toBe(generation);
         expect(row(43)).toBeTruthy();
 
         act(() => controller!.onPrepare(1500, 0));
@@ -254,10 +260,16 @@ it.each([
         expect(ctx!.state.scrollPreparation).toBeUndefined();
         expect([...ctx!.state.props.alwaysRenderIndicesSet]).toEqual([99]);
         expect(row(41)).toBeTruthy();
-        if (platform === "macos") expect(ctx!.state.endBuffered).toBeGreaterThan(ctx!.state.endNoBuffer!);
+        if (platform === "macos") {
+            expect(ctx!.state.endBuffered).toBe(ctx!.state.endNoBuffer);
+            act(() => controller!.onScrollbarDrag!(false));
+            expect(ctx!.state.endBuffered).toBeGreaterThan(ctx!.state.endNoBuffer!);
+            act(() => controller!.onScrollbarDrag!(true));
+        }
         expect(row(99)).toBeTruthy();
 
         act(() => controller!.onPrepare(3000, 2050));
+        if (platform === "macos") act(() => controller!.onScrollbarDrag!(false));
         expect(row(60)).toBeTruthy();
         expect(ctx!.state.endBuffered).toBe(ctx!.state.endNoBuffer);
         act(() => controller!.onPrepare(null));

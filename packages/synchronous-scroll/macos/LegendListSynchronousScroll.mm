@@ -118,6 +118,7 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
     BOOL _mounting;
     BOOL _handlingScrollerAction;
     BOOL _duplicateRelease;
+    BOOL _draggingThumb;
     legendlist::ScrollerRelease _release;
     BOOL _applyingOffset;
     NSEvent *_wheelEvent;
@@ -165,7 +166,16 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
         _scroll.documentView == _owner.containerView && [scrollControllers() objectForKey:_scroll] == self;
 }
 
+- (void)setDraggingThumb:(BOOL)dragging {
+    if (_draggingThumb == dragging) return;
+    _draggingThumb = dragging;
+    if (!_eventEmitter) return;
+    auto &emitter = static_cast<const LegendListSynchronousScrollEventEmitter &>(*_eventEmitter);
+    emitter.onScrollbarDrag({.dragging = dragging == YES});
+}
+
 - (void)restoreScroller {
+    [self setDraggingThumb:NO];
     NSScroller *scroller = _scroller;
     if (scroller.target == self && scroller.action == @selector(handleScroller:)) {
         scroller.target = _scroll;
@@ -233,7 +243,10 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
 - (void)updateProps:(const Props::Shared &)props oldProps:(const Props::Shared &)oldProps {
     [super updateProps:props oldProps:oldProps];
     const auto &next = static_cast<const LegendListSynchronousScrollProps &>(*props);
-    if (_generation != next.generation || _scrollTag != next.scrollTag) [self finishPreparation:NO];
+    if (_generation != next.generation || _scrollTag != next.scrollTag) {
+        [self setDraggingThumb:NO];
+        [self finishPreparation:NO];
+    }
     _generation = next.generation;
     if (_scrollTag != next.scrollTag) {
         _scrollTag = next.scrollTag;
@@ -265,6 +278,7 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
 }
 
 - (void)recordWheel:(NSEvent *)event {
+    [self setDraggingThumb:NO];
     if (event.phase & NSEventPhaseCancelled) {
         _wheelEvent = nil;
         [self finishPreparation:NO];
@@ -286,6 +300,7 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
     @try {
         [NSApp sendAction:action to:target from:sender];
     } @finally {
+        if (event.type != NSEventTypeLeftMouseDragged) [self setDraggingThumb:NO];
         _handlingScrollerAction = wasHandling;
         _duplicateRelease = wasDuplicate;
     }
@@ -407,6 +422,15 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
         else [timer invalidate];
     }];
     [NSRunLoop.mainRunLoop addTimer:_timer forMode:NSRunLoopCommonModes];
+    if (_handlingScrollerAction && _release.tracking && !_draggingThumb) {
+        [self setDraggingThumb:YES];
+        // A canceled tracking loop may exit without delivering a mouse-up.
+        if ([NSRunLoop.currentRunLoop.currentMode isEqualToString:NSEventTrackingRunLoopMode]) {
+            [NSRunLoop.mainRunLoop performInModes:@[ NSDefaultRunLoopMode ] block:^{
+                [weakSelf setDraggingThumb:NO];
+            }];
+        }
+    }
     [self emitPrepare:YES landed:NO];
     return YES;
 }

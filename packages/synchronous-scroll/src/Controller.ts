@@ -12,7 +12,12 @@ const styles = StyleSheet.create({
     },
 });
 
-export function Controller({ generation, onPrepare, scrollViewRef }: SynchronousScrollControllerProps) {
+export function Controller({
+    generation,
+    onPrepare,
+    onScrollbarDrag,
+    scrollViewRef,
+}: SynchronousScrollControllerProps) {
     const [scrollTag, setScrollTag] = useState<number | null>(null);
 
     useLayoutEffect(() => {
@@ -38,6 +43,7 @@ export function Controller({ generation, onPrepare, scrollViewRef }: Synchronous
                   if (nativeEvent.active) onPrepare(nativeEvent.offset, nativeEvent.currentOffset);
                   else onPrepare(null, nativeEvent.landed ? nativeEvent.currentOffset : undefined);
               },
+              onScrollbarDrag: ({ nativeEvent }) => onScrollbarDrag?.(nativeEvent.dragging),
               pointerEvents: "none",
               scrollTag,
               style: styles.controller,

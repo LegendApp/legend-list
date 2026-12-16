@@ -249,9 +249,7 @@ export function reconcileContainers(ctx: StateContext, range: ContainerRange) {
         }
     }
 
-    for (const [listener, value] of deferred) {
-        listener(value);
-    }
+    deferred.forEach((value, listener) => listener(value));
 
     if (changedContainerIds) {
         scheduleContainerLayout(ctx, changedContainerIds);

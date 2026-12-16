@@ -25,7 +25,7 @@ export function SynchronousScroll({
         if (generation !== state.dataChangeEpoch) setGeneration(state.dataChangeEpoch);
     });
     const listener = React.useMemo(() => {
-        const binding = { active: true, Controller, onPrepare };
+        const binding = { active: true, Controller, onPrepare, onScrollbarDrag };
         const refresh = () => {
             state.scrollForNextCalculateItemsInView = undefined;
             state.triggerCalculateItemsInView?.();
@@ -42,6 +42,13 @@ export function SynchronousScroll({
             if (offset !== undefined && offset < current.source - 1) interruptMaintainScrollAtEnd(ctx);
             else if (state.pendingMaintainScrollAtEnd) doMaintainScrollAtEnd(ctx);
         };
+        function onScrollbarDrag(dragging: boolean) {
+            if (!binding.active || state.isUnmounted || state.dataChangeEpoch !== generation) return;
+            if (!!state.scrollbarDragging === dragging) return;
+            state.scrollbarDragging = dragging;
+            // A pending landing or cancellation already owns the next refresh.
+            if (!dragging && !state.scrollPreparation) refresh();
+        }
         function onPrepare(offset: number | null, currentOffset?: number) {
             if (!binding.active || state.isUnmounted || state.dataChangeEpoch !== generation) return;
             const current = state.scrollPreparation;
@@ -82,6 +89,7 @@ export function SynchronousScroll({
         listener.active = true;
         state.synchronousScrollActive = Platform.OS === "macos";
         return () => {
+            state.scrollbarDragging = false;
             const current = state.scrollPreparation;
             if (current?.generation === generation) {
                 if (state.isUnmounted || state.dataChangeEpoch !== generation) current.release(false);
@@ -93,6 +101,11 @@ export function SynchronousScroll({
     }, [state, generation, listener]);
 
     return (
-        <listener.Controller generation={generation} onPrepare={listener.onPrepare} scrollViewRef={state.refScroller} />
+        <listener.Controller
+            generation={generation}
+            onPrepare={listener.onPrepare}
+            onScrollbarDrag={listener.onScrollbarDrag}
+            scrollViewRef={state.refScroller}
+        />
     );
 }

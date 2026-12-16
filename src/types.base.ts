@@ -6,6 +6,7 @@ import type { LegendListListenerType, ListenerTypeValueMap } from "@/state/state
 export type SynchronousScrollControllerProps = {
     generation?: number;
     scrollViewRef: React.RefObject<unknown>;
+    onScrollbarDrag?: (dragging: boolean) => void;
     onPrepare: (offset: number | null, currentOffset?: number) => void;
 };
 

@@ -313,6 +313,7 @@ export interface InternalState {
     pendingStartEdgeSeek?: { observedOffset?: number };
     scrollRequest?: ScrollRequest;
     synchronousScrollActive?: boolean;
+    scrollbarDragging?: boolean;
     scrollPreparation?: {
         source: number;
         destination: number;

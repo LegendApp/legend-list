@@ -2,6 +2,7 @@ import type { ComponentType, RefObject } from "react";
 
 export interface SynchronousScrollControllerProps {
     scrollViewRef: RefObject<unknown>;
+    onScrollbarDrag?: (dragging: boolean) => void;
     onPrepare: (offset: number | null, currentOffset?: number) => void;
     generation?: number;
 }

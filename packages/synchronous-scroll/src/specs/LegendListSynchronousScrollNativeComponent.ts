@@ -10,6 +10,7 @@ type PrepareEvent = Readonly<{
 export interface NativeProps extends ViewProps {
     scrollTag: CodegenTypes.Int32;
     generation?: CodegenTypes.Double;
+    onScrollbarDrag?: CodegenTypes.DirectEventHandler<Readonly<{ dragging: boolean }>>;
     onPrepare?: CodegenTypes.DirectEventHandler<PrepareEvent>;
 }
 
