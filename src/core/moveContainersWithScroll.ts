@@ -12,3 +12,12 @@ export function moveContainersWithScroll(ctx: StateContext, delta: number) {
         set$(ctx, "containersOffset", (peek$(ctx, "containersOffset") || 0) + delta);
     }
 }
+
+/**
+ * The alignItemsAtEnd spacer sits before the containers, so a change in it moves every row on screen at once, like a
+ * scroll correction the other way. The containers take it the same way, so rows it moves glide instead of jumping.
+ */
+export function setAlignItemsAtEndPadding(ctx: StateContext, padding: number) {
+    moveContainersWithScroll(ctx, (peek$(ctx, "alignItemsAtEndPadding") || 0) - padding);
+    set$(ctx, "alignItemsAtEndPadding", padding);
+}

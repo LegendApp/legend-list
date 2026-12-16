@@ -513,7 +513,10 @@ export function prepareMVCP(
                 ) {
                     // Native scroll views clamp shrinking content to its new end when the size commits, before
                     // native MVCP applies the anchor delta. Only the rest of the delta is left to adjust.
-                    const targetScroll = Math.max(0, Math.min(state.scroll + positionDiff, maxScroll));
+                    const targetScroll = Math.max(
+                        -getContentInsetTop(ctx),
+                        Math.min(state.scroll + positionDiff, maxScroll),
+                    );
                     moveContainersWithScroll(ctx, maxScroll - state.scroll);
                     state.scroll = maxScroll;
                     state.scrollPending = maxScroll;
