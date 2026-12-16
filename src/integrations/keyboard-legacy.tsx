@@ -453,7 +453,7 @@ export const KeyboardAvoidingLegendList = typedForwardRef(function KeyboardAvoid
 
                     if (!horizontal) {
                         keyboardInset.set(0);
-                        runOnJS(reportContentInset)(0);
+                        if (!isAndroid) runOnJS(reportContentInset)(0);
                         runOnJS(updateAlignItemsAtEndMinSize)(0);
                     }
                     return;
@@ -492,7 +492,8 @@ export const KeyboardAvoidingLegendList = typedForwardRef(function KeyboardAvoid
                         const newInset = calculateKeyboardInset(event.height, safeAreaInsetBottom);
                         keyboardInset.set(newInset);
 
-                        runOnJS(reportContentInset)(newInset);
+                        // Android's bottom margin already shortens the viewport by this amount.
+                        if (!isAndroid) runOnJS(reportContentInset)(newInset);
 
                         if (!vIsOpening) {
                             runOnJS(updateAlignItemsAtEndMinSize)(newInset);

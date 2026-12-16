@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, mock } from "bun:test";
 import "../setup";
 
 import * as React from "react";
+import { Platform } from "react-native";
 
 import { registerReanimatedModuleMock } from "../__mocks__/reanimated";
 import TestRenderer, { act } from "../helpers/testRenderer";
@@ -74,7 +75,7 @@ const createReanimatedOverrides = () => {
         useAnimatedProps: (updater: () => unknown) => updater,
         useAnimatedRef: () => ({ current: null }),
         useAnimatedScrollHandler: (handler: any) => handler,
-        useAnimatedStyle: (updater: () => unknown) => updater(),
+        useAnimatedStyle: (updater: () => unknown) => updater,
         useComposedEventHandler: (handlers: any[]) => handlers[0],
         useScrollViewOffset: () => {},
         useSharedValue: createSharedValue,
@@ -188,6 +189,27 @@ describe("KeyboardAvoidingLegendList", () => {
         expect(lastAnimatedLegendListProps.renderScrollComponent).toBeUndefined();
         expect(typeof lastAnimatedLegendListProps.animatedProps).toBe("function");
         expect(typeof lastKeyboardHandlers?.onStart).toBe("function");
+    });
+
+    it.each(["android", "ios"])("accounts for the keyboard once on %s", async (os) => {
+        const system = Platform.OS;
+        Object.assign(Platform, { OS: os });
+        try {
+            await renderKeyboardAvoidingLegendList({ safeAreaInsetBottom: 33 });
+            triggerKeyboardHandler("onStart", createKeyboardEvent(1, 336));
+            triggerKeyboardHandler("onMove", createKeyboardEvent(1, 336));
+            triggerKeyboardHandler("onEnd", createKeyboardEvent(1, 336));
+
+            if (os === "android") {
+                expect(lastAnimatedLegendListProps.style().marginBottom).toBe(303);
+                expect(reportContentInsetMock).not.toHaveBeenCalled();
+            } else {
+                expect(lastAnimatedLegendListProps.animatedProps().contentInset.bottom).toBe(303);
+                expect(reportContentInsetMock.mock.calls.at(-1)).toEqual([{ bottom: 303 }]);
+            }
+        } finally {
+            Object.assign(Platform, { OS: system });
+        }
     });
 
     it("recovers from canceled interactive dismissal and re-enables animated close setup", async () => {
