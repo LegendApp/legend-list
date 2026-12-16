@@ -4,7 +4,7 @@ import { useCallback, useLayoutEffect, useMemo } from "react";
 
 import { measureContainerLayoutSize } from "@/core/containerLayoutBaseline";
 import { measureRowsSkippedWhileHidden, scheduleContainerLayout } from "@/core/scheduleContainerLayout";
-import { batchItemSizeUpdates, updateItemSizes } from "@/core/updateItemSizes";
+import { batchItemSizeUpdates, updateItemSizes, updateItemSizesBatch } from "@/core/updateItemSizes";
 import { useOnLayoutSync } from "@/hooks/useOnLayoutSync";
 import { Platform } from "@/platform/Platform";
 import type { LayoutRectangle, LooseView } from "@/platform/scrollview-types";
@@ -61,7 +61,20 @@ export function processContainerLayout({ containerId, ctx, rectangle, ref, state
         if (state.itemKey !== itemKey || (listState.containerSlots[containerId]?.generation ?? 0) !== generation) {
             return;
         }
-        updateItemSizes(ctx, { containerId, generation, itemKey, size });
+        const measurement = { containerId, generation, itemKey, size };
+        // Fabric delivers a burst of onLayout events after the synchronous measurement pass.
+        if (ctx.pendingDragSizes) {
+            ctx.pendingDragSizes.push(measurement);
+        } else if (listState.scrollbarDragging) {
+            const pending = [measurement];
+            ctx.pendingDragSizes = pending;
+            queueMicrotask(() => {
+                ctx.pendingDragSizes = undefined;
+                if (!listState.isUnmounted) updateItemSizesBatch(ctx, pending);
+            });
+        } else {
+            updateItemSizes(ctx, measurement);
+        }
     }
 
     const axis = state.horizontal ? "width" : "height";

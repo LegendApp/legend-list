@@ -1,5 +1,6 @@
 import * as React from "react";
 
+import type { ItemSizeMeasurement } from "@/core/updateItemSizes";
 import { type AnimatedValue, createAnimatedValue } from "@/platform/Animated";
 import type { LooseView } from "@/platform/scrollview-types";
 import { Signal } from "@/state/Signal";
@@ -105,6 +106,7 @@ export interface StateContext {
     mapViewabilityAmountValues: Map<number, ViewAmountToken>;
     mapViewabilityConfigStates: Map<string, ViewabilityState>;
     pendingContainerIds: Set<number> | null | undefined;
+    pendingDragSizes?: ItemSizeMeasurement[];
     // Rows skipped by a layout pass while the list was hidden; see measureRowsSkippedWhileHidden.
     hiddenRowContainerIds?: Set<number>;
     positionListeners: Map<string, Set<(value: any) => void>>;

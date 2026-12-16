@@ -8,6 +8,7 @@ import { applyDataSourceMutationBatches } from "../../src/core/DataSourceMutatio
 import { syncLayoutStoreStructure } from "../../src/core/layoutStoreLifecycle";
 import { measureContainersInLayoutEffect } from "../../src/core/measureContainersInLayoutEffect.native";
 import { getContainerLayoutEffectScope, scheduleContainerLayout } from "../../src/core/scheduleContainerLayout";
+import { processContainerLayout } from "../../src/hooks/useContainerMeasurement";
 import { Platform } from "../../src/platform/Platform";
 import type { StateContext } from "../../src/state/state";
 import { createMockContext } from "../__mocks__/createMockContext";
@@ -77,6 +78,29 @@ describe("measureContainersInLayoutEffect", () => {
         expect(slot.item.itemData).toBe(item);
         expect(slot.item.fixedItemSize).toBe(100);
         expect(reads).toBe(0);
+    });
+
+    it("batches drag layouts and discards measurements for recycled slots", async () => {
+        Platform.OS = "macos";
+        ctx.state.scrollbarDragging = true;
+        const layout = (id: number, height: number) =>
+            processContainerLayout({
+                containerId: id,
+                ctx,
+                rectangle: { height, width: 400, x: 0, y: 0 },
+                ref: { current: null },
+                state: { horizontal: false, itemKey: `item_${id}` },
+            });
+        layout(0, 120);
+        layout(1, 150);
+        expect(ctx.state.sizesKnown.get("item_0")).toBe(100);
+        getContainerSlot(ctx.state, 1).generation++;
+        await Promise.resolve();
+        expect(ctx.state.sizesKnown.get("item_0")).toBe(120);
+        expect(ctx.state.sizesKnown.get("item_1")).toBe(100);
+        ctx.state.scrollbarDragging = false;
+        layout(0, 140);
+        expect(ctx.state.sizesKnown.get("item_0")).toBe(140);
     });
 
     it("skips already-known fixed source items without native measurement", () => {
