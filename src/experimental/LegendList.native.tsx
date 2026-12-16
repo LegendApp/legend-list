@@ -306,7 +306,8 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
     }, [axis, h, layout]);
     const inferCross = controls.inferCross;
     // Keep recycled native views in their original slots as the visible range moves.
-    const rows = props.recycleItems ? frame.rows.slice().sort((a, b) => a.slot - b.slot) : frame.rows;
+    const rows =
+        props.recycleItems || viewport.startsAtEnd ? frame.rows.slice().sort((a, b) => a.slot - b.slot) : frame.rows;
     const Extent = !h && props.contentExtentComponentInternal;
     const committedSize = Math.max(
         0,

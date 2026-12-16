@@ -333,7 +333,7 @@ export function useViewport<T>(
         [viewport, controls],
     );
     React.useImperativeHandle(listRef, () => controls.ref, [controls]);
-    React.useLayoutEffect(() => controls.events.dispose, [controls]);
+    React.useLayoutEffect(controls.attach, [controls]);
 
     // Keep array replacement off the cell props until a renderer actually reads the array.
     const cellData = access.tracked ? viewport.inputs?.data : undefined;

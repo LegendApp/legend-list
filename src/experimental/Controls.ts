@@ -44,6 +44,14 @@ export class Controls<T> {
     get moving() {
         return !!this.pending;
     }
+    private detached = false;
+    attach = () => {
+        this.detached = false;
+        return () => {
+            this.detached = true;
+            this.events.dispose();
+        };
+    };
     private pending?: () => void;
     private animation?: number;
     private awaitingOffset?: number;
@@ -98,6 +106,7 @@ export class Controls<T> {
         };
     }
     commit() {
+        this.view.request = undefined;
         const now = performance.now();
         const offset = this.view.scroll;
         if (this.lastTime && now > this.lastTime) this.velocity = (offset - this.lastOffset) / (now - this.lastTime);
@@ -109,7 +118,8 @@ export class Controls<T> {
         } else if (this.pending && this.animation === undefined && this.awaitingOffset === undefined) this.cancel();
         const auto = this.view.animate;
         this.view.animate = undefined;
-        if (auto && !this.pending) {
+        if (auto && this.motionStart === undefined) {
+            if (this.pending) this.cancel();
             const native = this.host?.current;
             if ("end" in auto && native?.scrollTo && !native.getRawScrollOffset) {
                 native.scrollTo({
@@ -126,7 +136,7 @@ export class Controls<T> {
         this.animation = undefined;
         this.awaitingOffset = undefined;
         clearTimeout(this.quiet);
-        this.view.landing = undefined;
+        this.view.request = this.view.landing = undefined;
         this.view.animate = undefined;
         this.pending?.();
         this.pending = undefined;
@@ -150,6 +160,7 @@ export class Controls<T> {
         this.props.onUserScroll?.();
     };
     private move(target: Target, animated = true) {
+        if (this.detached) return Promise.resolve();
         this.cancel();
         const view = this.view;
         view.deferred = undefined;
@@ -173,6 +184,7 @@ export class Controls<T> {
                     view.landing = { expires: performance.now() + 1000, target };
                 }
                 this.animation = undefined;
+                view.request = target;
                 this.publish(view.update({ target }));
             };
             if (animated && view.height && typeof requestAnimationFrame === "function") {

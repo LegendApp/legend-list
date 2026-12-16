@@ -95,7 +95,8 @@ type Update<T> =
 export class Viewport<T> {
     inputs!: ListInputs<T>;
     private revision?: number;
-    private initialTarget?: Target;
+    // Imperative navigation can be batched with a parent data or layout update.
+    request?: Target;
     initialOffset?: number;
     deferred?: { growth: number };
     // Undefined permits threshold-based following. False records an explicit interruption.
@@ -117,6 +118,10 @@ export class Viewport<T> {
     drawLimit?: number;
     private pending?: { source: number; destination: number; landing?: number };
     allocated = 0;
+    get startsAtEnd() {
+        const initial = this.inputs?.initialScrollIndex;
+        return this.inputs?.initialScrollAtEnd || (typeof initial === "object" && initial?.viewPosition === 1);
+    }
     generation = 0;
     scroll = 0;
     frame: Frame<T> = { generation: 0, rows: [], total: 0 };
@@ -223,7 +228,7 @@ export class Viewport<T> {
 
     update(change: Update<T>) {
         if (!this.inputs && !("inputs" in change)) {
-            if ("target" in change) this.initialTarget = change.target;
+            if ("target" in change) this.request = change.target;
             return this.frame;
         }
         const previous = this.geometry;
@@ -264,8 +269,7 @@ export class Viewport<T> {
         const priorLeading = this.leading;
         let offset = this.scroll;
         let restored: number | undefined;
-        let target = this.initialTarget;
-        this.initialTarget = undefined;
+        let target = this.request;
 
         if ("inputs" in change) {
             const next = change.inputs;
@@ -723,7 +727,12 @@ export class Viewport<T> {
             free.get(type)!.push(slot);
         }
         let next = this.allocated;
-        for (const row of rows) if (row.slot < 0) row.slot = free.get(row.type)?.pop() ?? next++;
+        // Allocate from the leading edge of the motion, including a first mount at the tail.
+        const forward = this.forward ?? !this.startsAtEnd;
+        for (let i = 0; i < rows.length; i++) {
+            const row = rows[forward ? i : rows.length - 1 - i];
+            if (row.slot < 0) row.slot = free.get(row.type)?.pop() ?? next++;
+        }
         this.allocated = next;
         this.frame = { generation: this.generation, rows, total };
         return this.frame;
