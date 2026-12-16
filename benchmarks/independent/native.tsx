@@ -56,6 +56,8 @@ export function nativeBenchmark(options: Options) {
     const host = React.createRef<View>();
     const nodes = new Map<number, View>();
     let mountedAt: number | undefined;
+    let firstPosition: number[] | undefined;
+    let onStartReached: (() => void) | undefined;
     let stats = counts();
     const lifecycle: string[] = [];
     const mixedPage = (row: Item) => (row.id === 10 ? undefined : itemSize);
@@ -101,6 +103,8 @@ export function nativeBenchmark(options: Options) {
                 collapsable={false}
                 ref={(node) => {
                     if (node) {
+                        if (row.id === 0 && firstPosition?.length === 0 && list.current)
+                            firstPosition.push(list.current.getState().positionAtIndex(1));
                         if (row.id === 7) mountedAt ??= clock();
                         nodes.set(row.id, node);
                     } else nodes.delete(row.id);
@@ -362,6 +366,59 @@ export function nativeBenchmark(options: Options) {
                     setInput(undefined);
                     await nextFrame();
                     await nextFrame();
+                    phase = `${arm} remount`;
+                    const tall: Input = {
+                        ...trip,
+                        data: [{ ...id(0), height: 2 * itemSize }, ...trip.data.slice(1)],
+                        mode: "dynamic",
+                        round: -11,
+                    };
+                    const initial: number[] = [];
+                    for (let mount = 0; mount < 2; mount++) {
+                        firstPosition = [];
+                        setInput(tall);
+                        await delay(350);
+                        initial.push(firstPosition[0]);
+                        const [, top] = await locate(1);
+                        if (Math.abs(top - 2 * itemSize) > 1) throw Error(`Tall first row at ${top}`);
+                        setInput(undefined);
+                        await nextFrame();
+                        await nextFrame();
+                    }
+                    firstPosition = undefined;
+                    report(`Remount ${arm} ${JSON.stringify(initial)}`);
+                    if (arm === "rewrite" && !(Math.abs(initial[1] - 2 * itemSize) <= 1))
+                        throw Error("Missing remount measurement");
+                    phase = `${arm} top paging`;
+                    let chat = { ...trip, round: -12 };
+                    let pages = 0,
+                        armed = false;
+                    onStartReached = () => {
+                        if (!armed) return;
+                        pages++;
+                        if (pages > 2) return;
+                        const added: Item[] = Array.from({ length: 30 }, (_, i) => id(i - pages * 30));
+                        chat = { ...chat, data: added.concat(chat.data) };
+                        setInput(chat);
+                    };
+                    setInput(chat);
+                    await delay(300);
+                    for (let page = 1; page <= 2; page++) {
+                        await jump(60);
+                        await delay(120);
+                        armed = true;
+                        await jump(0);
+                        await delay(350);
+                        const [, top] = await locate(-30 * (page - 1));
+                        report(`Paging ${arm} ${page} ${pages} ${top}`);
+                        if (pages !== page || Math.abs(top) > 1)
+                            throw Error(`Page ${page} landed at ${top}, ${pages} deliveries`);
+                        armed = false;
+                    }
+                    onStartReached = undefined;
+                    setInput(undefined);
+                    await nextFrame();
+                    await nextFrame();
                     phase = `${arm} clipped anchor`;
                     const page = { ...trip, data: trip.data.slice(0, 35), round: -6 };
                     setInput(page);
@@ -582,6 +639,7 @@ export function nativeBenchmark(options: Options) {
             maintainScrollAtEnd: input?.round === -2,
             maintainVisibleContentPosition: true,
             onScroll,
+            onStartReached,
             recycleItems: !fitting,
             ref: list,
             renderItem,
@@ -592,7 +650,7 @@ export function nativeBenchmark(options: Options) {
                   ? [0, 6, 12, 18]
                   : undefined,
             style: { height: fitting ? itemSize * 2 : height, width },
-            synchronous: fitting || mixed || short || replacing ? undefined : adapter,
+            synchronous: fitting || mixed || short || replacing || (input && input.round <= -11) ? undefined : adapter,
         };
         return (
             <View style={{ backgroundColor: "white", flex: 1, paddingTop: 80 }}>

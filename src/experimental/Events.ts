@@ -53,6 +53,7 @@ export class Events<T> {
     }
     private edges() {
         const { props: p, view: v, moving } = this.controls;
+        if (v.jump) this.prepared = false;
         const data = p.dataSource ?? p.data;
         const revision = p.dataSource?.getRevision();
         const { total } = v.frame;
@@ -60,14 +61,24 @@ export class Events<T> {
         for (const side of ["end", "start"] as const) {
             const start = side === "start";
             const threshold = v.height * ((start ? p.onStartReachedThreshold : p.onEndReachedThreshold) ?? 0.5);
-            const distance = start ? v.scroll : total - v.height - v.scroll;
+            const distanceToEdge = () => (start ? v.scroll : v.frame.total - v.height - v.scroll);
+            const distance = distanceToEdge();
             const previous = this[side];
             const inside = (!start && total < v.height) || (threshold > 0 && Math.abs(distance) <= threshold);
             // A final empty page may retain real padding, a header or a footer.
             const { insetStart, insetEnd, header, footer } = v.inputs;
             const emptyPage = !start && previous?.length && (insetStart || insetEnd || header || footer);
+            if (v.jump) {
+                if (previous) previous.reached = inside;
+                continue;
+            }
             if ((!length && !emptyPage) || !inside) {
                 if (previous) previous.reached = false;
+                // A prepend can move the logical start before native reports the matching correction.
+                if (start && previous && length && this.controls.observed === 0) {
+                    Object.assign(previous, { data, length, revision, total });
+                    continue;
+                }
                 if (!length || (Math.abs(distance) >= 1.3 * threshold && !previous?.pending)) this[side] = undefined;
                 continue;
             }
@@ -96,6 +107,8 @@ export class Events<T> {
             } finally {
                 if (typeof result?.then !== "function") sent.pending = false;
             }
+            // A synchronous callback can leave its own edge before the drag-end echo arrives.
+            if (v.jump && !sent.pending && Math.abs(distanceToEdge()) >= 1.3 * threshold) this[side] = undefined;
             if (sent.pending) {
                 const settle = () => {
                     sent.pending = false;

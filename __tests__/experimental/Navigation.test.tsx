@@ -44,7 +44,7 @@ afterAll(() => {
     else Reflect.deleteProperty(animated, "interpolate");
 });
 
-function setup() {
+function setup(onStartReached?: () => void) {
     const ref = React.createRef<LegendListRef>();
     let surface!: ScrollViewProps;
     const commands: { animated: boolean; y: number }[] = [];
@@ -59,9 +59,11 @@ function setup() {
         throw blocked;
     }
     let append!: () => void;
+    let prepend!: () => void;
     const initial = Array.from({ length: 20 }, (_, index) => index);
     function App({ follow = false }) {
         const [data, setData] = React.useState(initial);
+        prepend = () => setData((items) => [...Array.from({ length: 10 }, (_, i) => i - 10), ...items]);
         append = () => setData((items) => [...items, items.length]);
         return (
             <LegendList
@@ -70,6 +72,8 @@ function setup() {
                 getFixedItemSize={() => 50}
                 keyExtractor={String}
                 maintainScrollAtEnd={follow ? { animated: true } : false}
+                maintainVisibleContentPosition
+                onStartReached={onStartReached}
                 ref={ref}
                 renderItem={() => null}
                 renderScrollComponent={(props) => <Host {...props} />}
@@ -89,8 +93,16 @@ function setup() {
     return {
         append: () => append(),
         commands,
+        dragTo: (y: number) =>
+            act(() => {
+                const event = { nativeEvent: { contentOffset: { x: 0, y } } } as never;
+                surface.onScrollBeginDrag!(event);
+                surface.onScroll!(event);
+                surface.onScrollEndDrag!(event);
+            }),
         layout: () => act(() => surface.onLayout!({ nativeEvent: { layout: { height: 300, width: 300 } } } as never)),
         list,
+        prepend: () => act(() => prepend()),
         render: (hidden = false, follow = false) => act(() => tree.update(app(hidden, follow))),
         scroll: (y: number) => act(() => surface.onScroll!({ nativeEvent: { contentOffset: { x: 0, y } } } as never)),
         unmount: () => act(() => tree.unmount()),
@@ -767,5 +779,110 @@ test.each(["cancel", "clamp", "move"])("accepts the physical position during a p
         expect(list.state().scroll).toBe(action === "move" ? 3000 : 10000);
     } finally {
         list.close();
+    }
+});
+
+test.each([true, false])(
+    "waits for a physical landing to load an older page, even after fallback (%s)",
+    async (late) => {
+        const clock = installFakeClock();
+        let pages = 0;
+        const host = setup(() => {
+            pages++;
+        });
+        try {
+            host.layout();
+            host.scroll(700);
+            pages = 0;
+            let settled = false;
+            act(() => {
+                void host.list.scrollToOffset({ animated: false, offset: 0 }).then(() => {
+                    settled = true;
+                });
+            });
+            if (late) {
+                act(() => clock.advance(128));
+                await Promise.resolve();
+                expect(settled).toBe(true);
+                host.layout();
+                host.scroll(700);
+            } else host.scroll(400);
+            expect(pages).toBe(0);
+            host.scroll(0);
+            expect(pages).toBe(late ? 1 : 0);
+            act(() => clock.advance(128));
+            expect(pages).toBe(1);
+            host.prepend();
+            host.scroll(0);
+            host.scroll(500);
+            expect(pages).toBe(1);
+            host.scroll(0);
+            expect(pages).toBe(2);
+        } finally {
+            host.unmount();
+            clock.restore();
+        }
+    },
+);
+
+test("a drag can reach the same edge again after its callback scrolls away", async () => {
+    const clock = installFakeClock();
+    const reached: boolean[] = [];
+    const host = setup(() => {
+        if (!enabled) return;
+        reached.push(host.list.getState().isStartReached);
+        void host.list.scrollToOffset({ animated: false, offset: 400 });
+        queueMicrotask(() => reached.push(host.list.getState().isStartReached));
+    });
+    let enabled = false;
+    try {
+        host.layout();
+        host.dragTo(650);
+        enabled = true;
+        host.dragTo(0);
+        await Promise.resolve();
+        expect(reached).toEqual([true, false]);
+        host.dragTo(0);
+        await Promise.resolve();
+        expect(reached).toEqual([true, false, true, false]);
+    } finally {
+        host.unmount();
+        clock.restore();
+    }
+});
+
+test("waits for an appended key and settles a replaced jump once", async () => {
+    const clock = installFakeClock();
+    const host = setup();
+    try {
+        host.layout();
+        let settled = 0;
+        const done = () => {
+            settled++;
+        };
+        act(() => {
+            void host.list.scrollToOffset({ animated: false, offset: 500 }).then(done);
+            void host.list.scrollToKey({ animated: false, key: "20" }).then(done);
+        });
+        act(() => clock.advance(125));
+        await Promise.resolve();
+        expect(settled).toBe(1);
+        act(() => host.append());
+        act(() => clock.advance(32));
+        expect(host.commands.at(-1)?.y).toBe(750);
+        host.scroll(750);
+        await act(async () => {
+            clock.advance(32);
+        });
+        expect(settled).toBe(2);
+        act(() => {
+            void host.list.scrollToKey({ animated: false, key: "missing" }).then(done);
+        });
+        act(() => host.list.cancelScroll());
+        await Promise.resolve();
+        expect(settled).toBe(3);
+    } finally {
+        host.unmount();
+        clock.restore();
     }
 });

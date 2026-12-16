@@ -59,6 +59,13 @@ export class Controls<T> {
     drive?: (target: Target, animated: boolean) => boolean;
     onPhysicalScroll?: (offset: number) => void;
     private awaitingOffset?: number;
+    private get seekingStart() {
+        return this.view.jump && this.awaitingOffset === 0 && this.props.onStartReached;
+    }
+    private resolve = () => {
+        this.pending?.();
+        this.pending = undefined;
+    };
     // A native scroll command can be acknowledged a frame or more after React committed its destination.
     expectOffset(offset: number) {
         if (!this.pending || this.animation !== undefined || this.view.landing) return;
@@ -73,7 +80,8 @@ export class Controls<T> {
         }
         this.awaitingOffset = offset;
         clearTimeout(this.quiet);
-        this.quiet = setTimeout(this.finishJump, 500);
+        // A lost native event must not block the caller or authorize a page load.
+        this.quiet = this.seekingStart ? setTimeout(this.resolve, 100) : setTimeout(this.finishJump, 500);
     }
     acknowledge(offset: number, epsilon: number, extent?: number) {
         const jump = this.view.jump;
@@ -93,8 +101,14 @@ export class Controls<T> {
         if (this.awaitingOffset === undefined) return !!previous;
         if (Math.abs(offset - this.awaitingOffset) <= epsilon) {
             this.awaitingOffset = undefined;
-            this.animation = requestAnimationFrame(this.finishJump);
-        } else if (jump && !previous && Math.abs(jump.origin - offset) > epsilon) {
+            if (this.pending) this.animation = requestAnimationFrame(this.finishJump);
+            else this.finishJump();
+        } else if (
+            jump &&
+            (!this.pending || !this.seekingStart) &&
+            !previous &&
+            Math.abs(jump.origin - offset) > epsilon
+        ) {
             this.cancel();
             return false;
         }
@@ -152,7 +166,13 @@ export class Controls<T> {
         if (this.pending && this.view.landing) {
             clearTimeout(this.quiet);
             this.quiet = setTimeout(this.cancel, Math.max(0, Math.min(160, this.view.landing.expires - now)));
-        } else if (this.pending && this.animation === undefined && this.awaitingOffset === undefined) this.cancel();
+        } else if (
+            this.pending &&
+            this.animation === undefined &&
+            this.quiet === undefined &&
+            this.awaitingOffset === undefined
+        )
+            this.cancel();
         const auto = this.view.animate;
         this.view.animate = undefined;
         if (auto && this.motionStart === undefined) {
@@ -174,11 +194,11 @@ export class Controls<T> {
         this.animation = undefined;
         this.awaitingOffset = undefined;
         clearTimeout(this.quiet);
+        this.quiet = undefined;
         this.view.jump = undefined;
         this.view.request = this.view.landing = undefined;
         this.view.animate = undefined;
-        this.pending?.();
-        this.pending = undefined;
+        this.resolve();
         this.motionStart = this.view.motionOffset = undefined;
         this.view.fling = this.afterCommit = undefined;
         this.finishMotion?.();
@@ -430,8 +450,29 @@ export class Controls<T> {
             return index < 0 ? Promise.resolve() : this.move({ ...options, index }, options.animated);
         },
         scrollToKey: (options) => {
-            const index = this.view.geometry.index(options.key);
-            return index === undefined ? Promise.resolve() : this.move({ ...options, index }, options.animated);
+            const find = () => this.view.geometry.index(options.key);
+            const index = find();
+            if (index !== undefined) return this.move({ ...options, index }, options.animated);
+            if (this.detached) return Promise.resolve();
+            // A key requested alongside a React update can arrive with the next committed data.
+            this.abandonJump();
+            return new Promise<void>((done) => {
+                const stop = this.watch(
+                    () => this.view.generation,
+                    () => {
+                        const found = find();
+                        if (found === undefined) return;
+                        stop();
+                        this.pending = undefined;
+                        void this.move({ ...options, index: found }, options.animated).then(done);
+                    },
+                );
+                this.pending = () => {
+                    stop();
+                    done();
+                };
+                this.quiet = setTimeout(this.cancel, 800);
+            });
         },
         scrollToOffset: (options) => this.move(options, options.animated),
         setItemSize: (key, size) => {
