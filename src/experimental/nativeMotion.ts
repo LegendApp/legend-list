@@ -51,7 +51,9 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             v.jump.waitingForSize = false;
             v.request = undefined;
         }
-        controls.expectOffset(y);
+        const projected =
+            Platform.OS === "ios" && !controls.active && v.jump && Math.abs(y - v.jump.origin) >= v.height;
+        controls.expectOffset(y, projected ? send : undefined);
         controls.host?.current?.scrollTo({ [horizontal ? "x" : "y"]: controls.nativeOffset(y), animated: false });
     }
     // Keep a measured start hidden until the native scroll view reaches the corrected offset.
@@ -88,7 +90,8 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         return clear;
     }
     function fits(y: number) {
-        return y + v.height <= extent + (v.inputs.outside ?? 0) + 1;
+        // Android includes mounted keyboard padding in its measured extent.
+        return y + v.height <= extent + (android ? 0 : (v.inputs.outside ?? 0)) + 1;
     }
     function write(y: number) {
         if (v.jump?.waitingForSize && unmountedOffset === y) return;

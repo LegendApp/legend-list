@@ -400,6 +400,71 @@ test("forwards an explicit near-end write once even when native already reported
     }
 });
 
+test.each(["index", "offset", "received", "cancel", "end"])(
+    "retries a dropped instant iOS jump once unless it settled or was canceled (%s)",
+    async (mode) => {
+        const system = Platform.OS;
+        Object.assign(Platform, { OS: "ios" });
+        const clock = installFakeClock();
+        const list = motionList({}, false);
+        try {
+            list.scroll(0);
+            const ref = list.ref.current!;
+            let finished = false;
+            act(() => {
+                const request =
+                    mode === "end"
+                        ? ref.scrollToEnd({ animated: false })
+                        : mode === "index"
+                          ? ref.scrollToIndex({ animated: false, index: 12 })
+                          : ref.scrollToOffset({ animated: false, offset: 600 });
+                void request.then(() => {
+                    finished = true;
+                });
+            });
+            if (mode === "received") list.scroll(600);
+            if (mode === "cancel") act(() => ref.cancelScroll());
+            const y = mode === "end" ? 700 : 600;
+            act(() => clock.advance(499));
+            expect(list.writes).toEqual([y]);
+            act(() => clock.advance(1));
+            const expected = mode === "index" || mode === "offset" ? [y, y] : [y];
+            expect(list.writes).toEqual(expected);
+            if (mode === "index") list.scroll(y);
+            act(() => clock.advance(1200));
+            await Promise.resolve();
+            expect(finished).toBe(true);
+            expect(list.writes).toEqual(expected);
+        } finally {
+            list.unmount();
+            clock.restore();
+            Object.assign(Platform, { OS: system });
+        }
+    },
+);
+
+test("waits for Android to mount keyboard padding before following the end", () => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: "android" });
+    const clock = installFakeClock();
+    const list = motionList();
+    try {
+        list.extent(1000);
+        act(() => list.ref.current!.reportContentInset({ bottom: 180 }));
+        act(() => clock.advance(16));
+        expect(list.writes).toEqual([]);
+        list.extent(1180);
+        act(() => clock.advance(16));
+        expect(list.writes).toEqual([880]);
+        list.scroll(880, 1180);
+        expect(list.ref.current!.getState().distanceFromEnd).toBe(0);
+    } finally {
+        list.unmount();
+        clock.restore();
+        Object.assign(Platform, { OS: system });
+    }
+});
+
 test.each(["superseded", "retargeted", "missing"])(
     "waits for a usable Android extent before committing an end jump (%s)",
     async (mode) => {
@@ -1204,6 +1269,53 @@ test("keeps fractional native scroll samples and only refetches a padded empty r
         act(() => tree.update(app([])));
         act(() => tree.update(app([])));
         expect(ends).toEqual([0.25, -466]);
+    } finally {
+        act(() => tree?.unmount());
+    }
+});
+
+test("preserves a row resize queued in the same native event batch as a scroll", async () => {
+    const ref = React.createRef<Handle>();
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    data={Array.from({ length: 20 }, (_, i) => i)}
+                    drawDistance={45}
+                    estimatedItemSize={50}
+                    keyExtractor={String}
+                    recycleItems
+                    ref={ref}
+                    renderItem={() => null}
+                    synchronous={{ getController: () => () => null }}
+                />,
+            );
+        });
+        const scroll = tree.root.findByType(ScrollView);
+        act(() => scroll.props.onLayout({ nativeEvent: { layout: { height: 200, width: 320 } } }));
+        const { props } = tree.root.find((row) => row.type === View && row.props.nativeID === "legend-list-sync-row:3");
+        let height = 50;
+        props.ref({ measure: (callback: (...values: number[]) => void) => callback(0, 0, 320, height) });
+        const move = (y: number) =>
+            scroll.props.onScroll({
+                nativeEvent: {
+                    contentOffset: { x: 0, y },
+                    contentSize: { height: 1000, width: 320 },
+                    layoutMeasurement: { height: 200, width: 320 },
+                },
+            });
+        act(() => move(65));
+        expect(ref.current!.getState().sizeAtIndex(3)).toBe(50);
+        height = 39;
+        act(() => {
+            props.onLayout({ nativeEvent: { layout: { height, width: 320 } } });
+            move(150);
+        });
+        await act(async () => Promise.resolve());
+        const state = ref.current!.getState();
+        expect(state.sizeAtIndex(3)).toBe(39);
+        expect(state.positionAtIndex(4) - state.positionAtIndex(3)).toBe(39);
     } finally {
         act(() => tree?.unmount());
     }

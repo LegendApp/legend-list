@@ -302,8 +302,10 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
     const attached = React.useRef(new Set<number>());
     const epsilon = 1 / PixelRatio.get() + 0.01;
     const measuredExtra = React.useRef(props.extraData);
+    // A scroll can publish a new frame between a row's onLayout and the queued measurement.
+    const [pending] = React.useState(() => new Set<string>());
     const measure = React.useCallback(
-        (requested?: Set<string>) => {
+        (requested = false) => {
             if (frame !== viewport.frame) return;
             const measurements: [Row<T>, number][] = [];
             const all = controls.hidden || measuredExtra.current !== viewport.inputs?.extraData;
@@ -334,9 +336,9 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                 if (row.fixed) continue;
                 if (
                     !all &&
-                    (requested
-                        ? !requested.has(row.key)
-                        : !attached.current.has(row.index) && viewport.geometry.known(row.index) !== undefined)
+                    !pending.has(row.key) &&
+                    (requested ||
+                        (!attached.current.has(row.index) && viewport.geometry.known(row.index) !== undefined))
                 )
                     continue;
                 const node = viewport.elements.get(row.index) as View | undefined;
@@ -350,34 +352,29 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                 });
             }
             collecting = false;
+            pending.clear();
             if (!requested) attached.current.clear();
             if (measurements.length) publish(viewport.update({ frame, measurements }));
         },
-        [frame, publish, viewport, h, epsilon, controls],
+        [frame, publish, viewport, h, epsilon, controls, pending],
     );
     const remeasure = () => {
         if (controls.hidden) measure();
     };
     React.useLayoutEffect(measure, [measure]);
-    const scheduleMeasure = React.useMemo(() => {
-        const pending = new Set<string>();
-        return (key: string) => {
+    React.useLayoutEffect(() => {
+        controls.measure = (key) => {
             if (controls.hidden) return measure();
             if (!pending.size)
                 queueMicrotask(() => {
-                    measure(pending);
-                    pending.clear();
+                    if (pending.size) measure(true);
                 });
             pending.add(key);
         };
-    }, [measure, controls]);
-
-    React.useLayoutEffect(() => {
-        controls.measure = scheduleMeasure;
         return () => {
             controls.measure = undefined;
         };
-    }, [controls, scheduleMeasure]);
+    }, [controls, measure, pending]);
     const layout = React.useCallback(
         (width: number, height: number) => {
             const cross = h ? height : width;

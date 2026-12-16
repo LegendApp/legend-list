@@ -67,7 +67,7 @@ export class Controls<T> {
         this.pending = undefined;
     };
     // A native scroll command can be acknowledged a frame or more after React committed its destination.
-    expectOffset(offset: number) {
+    expectOffset(offset: number, retry?: (value: number) => void) {
         if (!this.pending || this.animation !== undefined || this.view.landing) return;
         const sent = this.view.jump?.sent;
         if (sent) {
@@ -81,7 +81,14 @@ export class Controls<T> {
         this.awaitingOffset = offset;
         clearTimeout(this.quiet);
         // A lost native event must not block the caller or authorize a page load.
-        this.quiet = this.seekingStart ? setTimeout(this.resolve, 100) : setTimeout(this.finishJump, 500);
+        if (this.seekingStart) this.quiet = setTimeout(this.resolve, 100);
+        else if (retry && sent?.length === 1 && this.view.request && !("end" in this.view.request)) {
+            // Fabric can drop the command during a destination commit. Only replay an unacknowledged jump.
+            this.quiet = setTimeout(() => {
+                if (this.awaitingOffset === offset && this.view.scroll === offset) retry(offset);
+                else this.finishJump();
+            }, 500);
+        } else this.quiet = setTimeout(this.finishJump, 500);
     }
     acknowledge(offset: number, epsilon: number, extent?: number) {
         const jump = this.view.jump;
