@@ -45,7 +45,7 @@ export class ScrollAdjustHandler {
             set$(this.ctx, "scrollAdjustPending", this.pendingAdjust);
         } else {
             this.appliedAdjust += add;
-            if (Platform.OS === "web") this.webAdjustKind = prepend ? "prepend" : "relative";
+            if (Platform.isWeb) this.webAdjustSignal = this.appliedAdjust;
             set$(this.ctx, "scrollAdjust", this.appliedAdjust);
         }
 

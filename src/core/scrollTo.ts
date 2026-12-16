@@ -1,5 +1,4 @@
 import { EDGE_POSITION_EPSILON } from "@/constants";
-import { IsNative } from "@/constants-platform";
 import { calculateOffsetForIndex } from "@/core/calculateOffsetForIndex";
 import { calculateOffsetWithOffsetPosition } from "@/core/calculateOffsetWithOffsetPosition";
 import { replaceScrollTarget } from "@/core/cancelImperativeScroll";
@@ -40,7 +39,7 @@ export function findVisibleItemIndex(ctx: StateContext, viewportStart: number, v
 export function getScrollTargetViewport(ctx: StateContext, target: InternalScrollTarget, targetOffset: number) {
     // Index geometry already reflects pending adjustments. Absolute offsets are native coordinates.
     const itemOffset = getItemSpaceOffset(ctx, targetOffset, target.index === undefined ? undefined : 0);
-    const approach = IsNative ? (getScrollStart(ctx, targetOffset) ?? targetOffset) - targetOffset : 0;
+    const approach = !Platform.isWeb ? (getScrollStart(ctx, targetOffset) ?? targetOffset) - targetOffset : 0;
     const start = Math.max(0, itemOffset + Math.min(0, approach));
     return { end: Math.max(start, itemOffset + ctx.state.scrollLength + Math.max(0, approach)), itemOffset, start };
 }
@@ -188,7 +187,7 @@ export function reconcileActiveScrollTarget(ctx: StateContext) {
     } else if (index !== undefined && index !== target.index) {
         target.index = index;
         // The last frame still owns its native receipt and any final correction.
-        if (IsNative && target.androidMotion?.from !== undefined) return true;
+        if (!Platform.isWeb && target.androidMotion?.from !== undefined) return true;
         state.scheduledWork.microtask(() => {
             if (state.scrollingTo !== target) return;
             scrollTo(ctx, {

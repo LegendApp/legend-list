@@ -1,5 +1,4 @@
 import { EDGE_POSITION_EPSILON, USER_MOMENTUM_WAIT_TIMEOUT_MS } from "@/constants";
-import { IsNative } from "@/constants-platform";
 import { calculateOffsetForIndex } from "@/core/calculateOffsetForIndex";
 import { cancelScroll } from "@/core/cancelScroll";
 import { getContentInsetTop } from "@/core/clampScrollOffset";
@@ -23,6 +22,7 @@ import { setContentInsetOverride } from "@/core/updateContentMetrics";
 import { updateItemSizes } from "@/core/updateItemSizes";
 import { updateScroll } from "@/core/updateScroll";
 import { recordViewabilityInteraction, updateViewableItems } from "@/core/viewability";
+import { Platform } from "@/platform/Platform";
 import { isScreenReaderEnabled } from "@/platform/screenReader";
 import { getContentInsetEnd } from "@/state/getContentInsetEnd";
 import { getContentSize } from "@/state/getContentSize";
@@ -110,7 +110,7 @@ export function createImperativeHandle(
         // Android's native animator can overwrite an instant scrollTo. Wait for
         // momentum alongside layout, including a queued begin on a same-turn replacement.
         const waitForFling =
-            IsNative &&
+            !Platform.isWeb &&
             request.stopAnimation &&
             state.androidContentSize !== undefined &&
             request.motionOrigin === undefined;

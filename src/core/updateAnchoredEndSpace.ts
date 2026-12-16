@@ -40,7 +40,7 @@ export function maybeUpdateAnchoredEndSpace(ctx: StateContext) {
             contentBelowAnchor += (ctx.values.get("footerSize") || 0) + getStylePaddingEnd(state.props);
             // Exclude the previous list-owned padding from the inset that consumes this viewport.
             const externalEndInset =
-                Platform.OS !== "web" && state.props.anchoredEndSpaceOwner === "list" && !isHorizontalRTL(state)
+                !Platform.isWeb && state.props.anchoredEndSpaceOwner === "list" && !isHorizontalRTL(state)
                     ? getContentInsetEnd(ctx) - (previousSize || 0)
                     : 0;
             const knownSizeBound = Math.max(

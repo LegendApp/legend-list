@@ -8,7 +8,7 @@ import type { ScrollAdjustmentSource } from "@/types.internal";
 function preservesOffsetTarget(ctx: StateContext, source: ScrollAdjustmentSource | undefined) {
     const state = ctx.state;
     const target = state.scrollingTo;
-    if (Platform.OS === "web") {
+    if (Platform.isWeb) {
         if (hasNativeScrollToStart(ctx)) return true;
         // Settled start geometry belongs to the boundary, including row-0/1
         // measurements delivered after the browser has released Home.
@@ -36,7 +36,7 @@ export function requestAdjust(ctx: StateContext, positionDiff: number, reason?: 
     let scroll = state.scroll;
     let scrollCorrection = positionDiff;
     let modelCorrection = positionDiff;
-    if (Math.abs(positionDiff) > 0.1 && Platform.OS === "web") {
+    if (Math.abs(positionDiff) > 0.1 && Platform.isWeb) {
         const observed = getObservedScrollOffset(ctx);
         const remainder = state.scrollAdjustHandler.getWebAdjustRemainder?.(observed) ?? 0;
         const max = state.refScroller.current?.getMaxScrollOffset?.();
@@ -80,7 +80,7 @@ export function requestAdjust(ctx: StateContext, positionDiff: number, reason?: 
             // Item-size MVCP corrections preserve the native coordinate space and can arrive during
             // real momentum, so suppressing their events can mute legitimate scrolling. Other callers
             // keep the existing protection because they may temporarily expose a stale native offset.
-            if (Platform.OS !== "web" && source !== "item-size") {
+            if (!Platform.isWeb && source !== "item-size") {
                 // Calculate a threshold to ignore scroll jumps for a short period of time
                 // This is to avoid the case where a scroll event comes in that was relevant from before
                 // the requestAdjust. So we ignore scroll events that are closer to the previous

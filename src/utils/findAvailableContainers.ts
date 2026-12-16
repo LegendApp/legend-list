@@ -36,7 +36,7 @@ export function findAvailableContainers(
     const canReuseAssigned = !recycleItems || !state.props.hasItemLayoutAnimationInternal;
     // Recycling a focused web row would move focus onto another item and force the DOM sort
     // to carry every other row past it, so keep that row mounted while its item exists.
-    const focusedContainerIndex = Platform.OS === "web" ? getFocusedContainerIndex(ctx) : undefined;
+    const focusedContainerIndex = Platform.isWeb ? getFocusedContainerIndex(ctx) : undefined;
 
     const allocations = new Array<ContainerAllocation>(numNeeded);
     // Group requests once for both exact matches and React child order.

@@ -1,4 +1,4 @@
-import { IsNative } from "@/constants-platform";
+import { Platform } from "@/platform/Platform";
 import type { StateContext } from "@/state/state";
 import { peekLogicalHorizontalOffset } from "@/utils/rtl";
 
@@ -9,7 +9,7 @@ export function getObservedScrollOffset(ctx: StateContext, fallbackOffset = ctx.
     if (
         observed === undefined ||
         !Number.isFinite(observed) ||
-        (IsNative && observed === state.scrollingTo?.rejectedNativeOffset)
+        (!Platform.isWeb && observed === state.scrollingTo?.rejectedNativeOffset)
     ) {
         return state.lastNativeScroll ?? fallbackOffset;
     }

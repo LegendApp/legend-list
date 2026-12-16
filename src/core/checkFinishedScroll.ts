@@ -1,5 +1,4 @@
 import { USER_MOMENTUM_STALL_TIMEOUT_MS } from "@/constants";
-import { IsNative } from "@/constants-platform";
 import { cancelScroll } from "@/core/cancelScroll";
 import { clampScrollOffset, isAtTargetPixel } from "@/core/clampScrollOffset";
 import { getNativeScrollPoint, scheduleAndroidScroll } from "@/core/doScrollParams";
@@ -59,7 +58,7 @@ export function reissueClampedNativeEndScroll(ctx: StateContext, size?: number) 
 // again would accept a second, incorrect landing.
 function getLanding(ctx: StateContext, target: InternalScrollTarget) {
     const { state } = ctx;
-    const webInitial = Platform.OS === "web" && target.isInitialScroll;
+    const webInitial = Platform.isWeb && target.isInitialScroll;
     const scroll = webInitial ? getObservedScrollOffset(ctx, state.scrollPending) : state.scrollPending;
     const offset = getCurrentTargetOffset(ctx, target);
     const indexed = isIndexScrollTarget(ctx, target) && state.layoutStoreRuntime?.store.hasIndex(target.index);
@@ -67,8 +66,7 @@ function getLanding(ctx: StateContext, target: InternalScrollTarget) {
     const allowAdjust = !webInitial && !indexed && (!target.animated || Platform.OS === "ios");
     // An optimistic end can be ahead of the native scroll event.
     const waitingForEnd =
-        IsNative &&
-        Platform.OS !== "web" &&
+        !Platform.isWeb &&
         target.isScrollToEnd &&
         !state.maintainingScrollAtEnd &&
         !target.isInitialScroll &&
@@ -94,7 +92,7 @@ export function checkFinishedScroll(ctx: StateContext, options?: { onlyIfAligned
     // A web animation must be within one point of the resolved offset, which
     // itself must be within one point of the issued command. The DOM handles retargeting.
     if (
-        Platform.OS === "web" &&
+        Platform.isWeb &&
         target.animated &&
         !target.isInitialScroll &&
         Math.abs(ctx.state.scrollPending - (target.targetOffset ?? target.offset)) >= 2
@@ -107,11 +105,11 @@ export function checkFinishedScroll(ctx: StateContext, options?: { onlyIfAligned
 function checkFinishedScrollFrame(ctx: StateContext, settled = false) {
     const { state } = ctx;
     const { scrollingTo: target, scheduledWork, scrollPending } = state;
-    if (!target || (IsNative && target.sourceViewport)) return;
+    if (!target || (!Platform.isWeb && target.sourceViewport)) return;
     const { aligned, indexed, moved, offset } = getLanding(ctx, target);
     const animated = target.animated && !target.isInitialScroll;
     if (
-        IsNative &&
+        !Platform.isWeb &&
         moved &&
         target.androidMotion &&
         Math.abs(scrollPending - target.targetOffset!) < 1 &&
@@ -123,7 +121,7 @@ function checkFinishedScrollFrame(ctx: StateContext, settled = false) {
     }
     if (animated && moved) {
         if (
-            IsNative &&
+            !Platform.isWeb &&
             target.isScrollToEnd &&
             (target.viewOffset ?? 0) > 0 &&
             offset < (target.targetOffset ?? target.offset)
@@ -137,11 +135,11 @@ function checkFinishedScrollFrame(ctx: StateContext, settled = false) {
             return;
         }
         // The animation may just be passing the new destination.
-        if (Platform.OS === "web" || (indexed && !isEndAlignedLastItemTarget(ctx, target))) return;
+        if (Platform.isWeb || (indexed && !isEndAlignedLastItemTarget(ctx, target))) return;
     }
     if (!aligned || (target.isInitialScroll && !state.hasScrolled && offset > 1)) return;
     // Let the last native pixel settle. Another scroll event replaces this check.
-    if (IsNative && animated && !settled && !isAtTargetPixel(scrollPending, offset)) {
+    if (!Platform.isWeb && animated && !settled && !isAtTargetPixel(scrollPending, offset)) {
         const quiet = state.isMomentumScrolling ? USER_MOMENTUM_STALL_TIMEOUT_MS : NATIVE_SCROLL_SETTLE_MS;
         const remaining = quiet - (Date.now() - (state.lastNativeScrollTime ?? 0));
         if (remaining > 0) {
@@ -153,7 +151,7 @@ function checkFinishedScrollFrame(ctx: StateContext, settled = false) {
 }
 
 function retryScroll(ctx: StateContext, target: InternalScrollTarget, offset: number, animated = false) {
-    if (Platform.OS !== "web") {
+    if (!Platform.isWeb) {
         // The resolved offset already includes every queued adjustment.
         ctx.state.initialMountAdjusts = undefined;
         if (target.androidMotion) target.androidMotion.issued = offset;
@@ -189,7 +187,7 @@ function initialRetryOffset(ctx: StateContext, target: InternalScrollTarget, lan
     const { state } = ctx;
     const completion = state.initialScroll?.completion;
     const offset =
-        Platform.OS === "web" || landing.indexed
+        Platform.isWeb || landing.indexed
             ? landing.offset
             : (completion?.pendingOffset ?? target.targetOffset ?? state.scrollPending);
     if (completion?.pendingOffset !== undefined) completion.pendingOffset = offset;
@@ -204,21 +202,21 @@ export function checkFinishedScrollFallback(ctx: StateContext) {
     if (
         !target ||
         scheduledWork.has("checkFinishedScrollFallback") ||
-        (IsNative && scheduledWork.has("androidScroll"))
+        (!Platform.isWeb && scheduledWork.has("androidScroll"))
     ) {
         return;
     }
 
     const silent = target.isInitialScroll && state.initialScroll?.completion?.nativeDispatch && !state.hasScrolled;
     const waitForNative =
-        IsNative &&
+        !Platform.isWeb &&
         (target.sourceViewport?.jump?.dispatch ||
             (state.maintainingScrollAtEnd === "instant" &&
                 geometry &&
                 state.lastNativeScroll !== undefined &&
                 state.lastNativeScroll + geometry.length >= geometry.content - 1) ||
-            (Platform.OS !== "web" && target.animated));
-    const nativeRequest = IsNative && Platform.OS !== "web" && !target.isInitialScroll;
+            target.animated);
+    const nativeRequest = !Platform.isWeb && !target.isInitialScroll;
     let checks = 0;
     let previousScroll = state.scrollPending;
     const schedule = (delay: number) => {
@@ -227,7 +225,7 @@ export function checkFinishedScrollFallback(ctx: StateContext) {
     const check = () => {
         if (state.scrollingTo !== target) return;
         // A missing read is not evidence that the viewport moved.
-        if (IsNative && target.sourceViewport?.jump?.dispatch) return target.sourceViewport.jump.dispatch();
+        if (!Platform.isWeb && target.sourceViewport?.jump?.dispatch) return target.sourceViewport.jump.dispatch();
 
         const landing = getLanding(ctx, target);
         const { aligned, indexed, moved, offset } = landing;
@@ -247,7 +245,7 @@ export function checkFinishedScrollFallback(ctx: StateContext) {
 
         const pending = !state.hasScrolled && hasPendingInitialOffset(state);
         const exhausted = ++checks > (pending && !silent ? 20 : 5);
-        const silentLanding = IsNative && Platform.OS === "android" && silent && aligned;
+        const silentLanding = Platform.OS === "android" && silent && aligned;
         const completion = state.initialScroll?.completion;
         if (silentLanding && completion && completion.nativeDispatch !== "retried") {
             const end = initialRetryOffset(ctx, target, landing);
@@ -262,7 +260,7 @@ export function checkFinishedScrollFallback(ctx: StateContext) {
             return schedule(SILENT_INITIAL_SCROLL_RETRY_DELAY_MS);
         }
         const retry =
-            IsNative &&
+            !Platform.isWeb &&
             !exhausted &&
             (target.androidMotion
                 ? scheduledWork.has("platformScrollCompletion") || moved
@@ -273,7 +271,6 @@ export function checkFinishedScrollFallback(ctx: StateContext) {
         // Fabric can drop an instant jump during the destination commit. The first
         // native receipt releases the source viewport, even if the offset was clamped.
         const retryJump =
-            IsNative &&
             Platform.OS === "ios" &&
             checks === 1 &&
             !target.isScrollToEnd &&

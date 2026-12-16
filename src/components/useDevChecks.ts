@@ -52,7 +52,7 @@ function useDevChecks(ctx: StateContext, props: LegendListDevProps) {
 
     useEffect(() => {
         const { state } = ctx;
-        if (Platform.OS !== "web" || state.props.hasExternalScroll) return;
+        if (!Platform.isWeb || state.props.hasExternalScroll) return;
         const dataLength = getDataLength(state);
         if (dataLength < WEB_UNBOUNDED_HEIGHT_MIN_DATA_LENGTH) return;
 

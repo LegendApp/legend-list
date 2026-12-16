@@ -90,6 +90,12 @@ export function registerBaseModuleMocks() {
 registerBaseModuleMocks();
 installLayoutInvariantHarness();
 const nativeMocks = require("./__mocks__/react-native.ts");
+// Tests switch runtimes in place, while each shipped entry loads just one platform module.
+Object.defineProperty(nativeMocks.Platform, "isWeb", { get: () => nativeMocks.Platform.OS === "web" });
+mock.module("@/platform/Platform", () => ({
+    ...require("../src/platform/Platform.native.ts"),
+    Platform: nativeMocks.Platform,
+}));
 const defaultPlatform = { ...nativeMocks.Platform };
 const defaultI18nManager = { ...nativeMocks.I18nManager };
 baseModuleExports = nativeModuleOverrides.map(([moduleSpecifier]) => [

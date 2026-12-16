@@ -83,7 +83,7 @@ export function advanceCurrentInitialScrollSession(ctx: StateContext, options?: 
         initialScroll.contentOffset === undefined || Math.abs(initialScroll.contentOffset - resolvedOffset) > 1;
     if (
         !isOffset &&
-        (!options?.forceScroll || Platform.OS !== "web") &&
+        (!options?.forceScroll || !Platform.isWeb) &&
         !didOffsetChange &&
         isInitialScrollInProgress &&
         Math.abs(activeOffset! - resolvedOffset) <= 1

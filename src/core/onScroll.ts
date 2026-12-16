@@ -1,4 +1,3 @@
-import { IsNative } from "@/constants-platform";
 import { interruptUserScroll } from "@/core/cancelScroll";
 import { checkFinishedScroll, getCurrentTargetOffset } from "@/core/checkFinishedScroll";
 import { clampScrollOffset } from "@/core/clampScrollOffset";
@@ -25,7 +24,7 @@ function trackInitialScrollNativeProgress(state: StateContext["state"], newScrol
 
 function shouldDeferPublicOnScroll(state: StateContext["state"]) {
     return (
-        Platform.OS === "web" &&
+        Platform.isWeb &&
         !!state.initialScroll &&
         state.initialScroll.kind !== "offset" &&
         !state.didFinishInitialScroll
@@ -75,7 +74,7 @@ export function onScroll(ctx: StateContext, event: NativeSyntheticEvent<NativeSc
     const insetChanged = !!contentInset && !areInsetsEqual(state.nativeContentInset, contentInset);
     if (insetChanged) {
         state.nativeContentInset = contentInset;
-        if (Platform.OS !== "web" && state.props.anchoredEndSpaceOwner === "list") {
+        if (!Platform.isWeb && state.props.anchoredEndSpaceOwner === "list") {
             maybeUpdateAnchoredEndSpace(ctx);
         }
     }
@@ -89,14 +88,14 @@ export function onScroll(ctx: StateContext, event: NativeSyntheticEvent<NativeSc
         state.initialScrollAnchor?.viewPosition === 1 &&
         state.scroll > state.scrollLength;
     const shouldIgnoreNegativeInsetChange =
-        Platform.OS !== "web" && insetChanged && newScroll < 0 && isFinishedEndInitialScroll;
+        !Platform.isWeb && insetChanged && newScroll < 0 && isFinishedEndInitialScroll;
     if (shouldIgnoreNegativeInsetChange) {
         return;
     }
 
     let nativeGeometryChanged = insetChanged;
-    const nativeScreenReaderEnabled = Platform.OS !== "web" && isScreenReaderEnabled();
-    if (Platform.OS !== "web") {
+    const nativeScreenReaderEnabled = !Platform.isWeb && isScreenReaderEnabled();
+    if (!Platform.isWeb) {
         const axis = state.props.horizontal ? "width" : "height";
         const content = event.nativeEvent.contentSize?.[axis];
         const length = event.nativeEvent.layoutMeasurement?.[axis];
@@ -171,9 +170,9 @@ export function onScroll(ctx: StateContext, event: NativeSyntheticEvent<NativeSc
     )
         return;
 
-    const target = IsNative ? state.scrollingTo : undefined;
+    const target = !Platform.isWeb ? state.scrollingTo : undefined;
     const superseded =
-        IsNative &&
+        !Platform.isWeb &&
         target &&
         !target.animated &&
         (target.sourceViewport?.awaitingCommit ||
@@ -192,7 +191,7 @@ export function onScroll(ctx: StateContext, event: NativeSyntheticEvent<NativeSc
         state.lastNativeScroll = newScroll;
         state.lastNativeScrollTime = Date.now();
         if (state.scheduledWork.has("appScrollRearm")) armAppScrollRearm(ctx);
-        if (IsNative && notify) ctx.onStickyScroll?.(nativeOffset);
+        if (!Platform.isWeb && notify) ctx.onStickyScroll?.(nativeOffset);
     }
 
     if (superseded) {

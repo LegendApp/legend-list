@@ -1,4 +1,3 @@
-import { IsNative } from "@/constants-platform";
 import { clampScrollOffset, getEndTargetOffset, isAtTargetPixel } from "@/core/clampScrollOffset";
 import { isEndOfContentTarget } from "@/core/endOfContentTarget";
 import { finishMaintainScrollAtEnd } from "@/core/finishMaintainScrollAtEnd";
@@ -21,9 +20,9 @@ export function doMaintainScrollAtEnd(
     if (state.isUnmounted) return false;
     // Home already interrupted following. A measurement observing its next native
     // frame must not infer a second interruption and release that browser owner.
-    if (Platform.OS === "web" && hasNativeScrollToStart(ctx)) return false;
+    if (Platform.isWeb && hasNativeScrollToStart(ctx)) return false;
     // A measurement may beat the browser's scroll event after scrollIntoView.
-    if (Platform.OS === "web") {
+    if (Platform.isWeb) {
         const observed = getObservedScrollOffset(ctx);
         const comparable = Math.min(
             state.scroll,
@@ -53,7 +52,7 @@ export function doMaintainScrollAtEnd(
     } = state;
     const initialEndScrollOwnsViewport =
         state.scrollingTo?.isInitialScroll ||
-        (Platform.OS === "web" &&
+        (Platform.isWeb &&
             !didFinishInitialScroll &&
             !state.scrollingTo &&
             didContainersLayout &&
@@ -73,7 +72,7 @@ export function doMaintainScrollAtEnd(
     }
     // ResizeObserver runs after DOM layout and before paint. Instant web
     // layout following can commit now; data changes still wait for RAF.
-    const immediate = options?.immediate && Platform.OS === "web" && !maintainScrollAtEnd?.animated;
+    const immediate = options?.immediate && Platform.isWeb && !maintainScrollAtEnd?.animated;
     const isWithinMaintainScrollAtEndThreshold = peek$(ctx, "isWithinMaintainScrollAtEndThreshold");
     const isReplayingPendingMaintain = !!state.pendingMaintainScrollAtEnd;
     // A waiting request owns the next target, even if scrollingTo still describes an older end scroll.
@@ -94,7 +93,7 @@ export function doMaintainScrollAtEnd(
     }
     set$(ctx, "isFollowingEnd", true);
 
-    if (!state.scrollingTo || Platform.OS === "web") {
+    if (!state.scrollingTo || Platform.isWeb) {
         const scroller = state.refScroller.current;
         const nativeMax = scroller?.getMaxScrollOffset?.();
         const observed = scroller?.getCurrentScrollOffset?.();
@@ -176,7 +175,7 @@ export function doMaintainScrollAtEnd(
                 // cancel here; native user input is canceled by its drag handler.
                 (!isReplayingPendingMaintain &&
                     !peek$(ctx, "isWithinMaintainScrollAtEndThreshold") &&
-                    Platform.OS === "web" &&
+                    Platform.isWeb &&
                     state.scroll !== scrollAtRequest)
             ) {
                 finishMaintainScrollAtEnd(ctx);
@@ -186,7 +185,7 @@ export function doMaintainScrollAtEnd(
             } else if (
                 // Native MVCP applies its adjustment after layout. An absolute scroll to the
                 // same end in this frame would apply the data growth twice.
-                IsNative &&
+                !Platform.isWeb &&
                 (state.ignoreScrollFromMVCP
                     ? isAtTargetPixel(state.scroll, getEndTargetOffset(ctx, options?.viewOffset))
                     : options?.viewOffset !== undefined &&

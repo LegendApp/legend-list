@@ -1,4 +1,3 @@
-import { IsNative } from "@/constants-platform";
 import { cancelImperativeScroll, syncScrollActive } from "@/core/cancelImperativeScroll";
 import { clampScrollOffset } from "@/core/clampScrollOffset";
 import { getNativeScrollPoint } from "@/core/doScrollParams";
@@ -21,7 +20,7 @@ export function cancelScroll(
     const { state } = ctx;
     // Before the first native event an instant jump already changed state.scroll.
     // Use its source, or scrollPending when adjustments are still deferred.
-    const source = IsNative ? state.scrollingTo?.sourceViewport : undefined;
+    const source = !Platform.isWeb ? state.scrollingTo?.sourceViewport : undefined;
     const observed =
         cancelledOffset ??
         getObservedScrollOffset(
@@ -88,7 +87,7 @@ export function interruptUserScroll(ctx: StateContext, inputDelta = 0, cancelled
         ctx.state.scrollRequest?.waiting ||
         (ctx.state.initialScroll && !ctx.state.didFinishInitialScroll)
     ) {
-        return cancelScroll(ctx, Platform.OS === "web", true, inputDelta, cancelledAnimationOffset) && inputDelta !== 0;
+        return cancelScroll(ctx, Platform.isWeb, true, inputDelta, cancelledAnimationOffset) && inputDelta !== 0;
     }
     releaseScrollOwners(ctx, false);
     return false;

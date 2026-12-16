@@ -1,5 +1,4 @@
 import { ENABLE_DEBUG_VIEW, MAX_ANIMATED_SCROLL_VIEWPORTS } from "@/constants";
-import { IsNative } from "@/constants-platform";
 import { evaluateBootstrapInitialScroll } from "@/core/bootstrapInitialScroll";
 import { getScrollRangeEnd } from "@/core/clampScrollOffset";
 import type { PreparedItems } from "@/core/containerItemMetadata";
@@ -365,7 +364,7 @@ export function calculateItemsInView(
             syncLayoutStoreState(ctx);
 
         // Native RTL rows are positioned within the item extent, before the container minimum.
-        const includeContentContainerMinSize = Platform.OS === "web" || !isHorizontalRTL(state);
+        const includeContentContainerMinSize = Platform.isWeb || !isHorizontalRTL(state);
         let totalSize = getContentSize(ctx, includeContentContainerMinSize);
         const topPad = getStartOffsetAdjustment(ctx);
         const speed = params.scrollVelocity ?? getScrollVelocity(state);
@@ -432,7 +431,7 @@ export function calculateItemsInView(
                     : undefined;
             // Mount both headers before the jump. Announce only the issued command.
             if (index !== previousStickyIndex) {
-                if (IsNative && state.scrollingTo?.sourceViewport?.awaitingCommit) return -1;
+                if (!Platform.isWeb && state.scrollingTo?.sourceViewport?.awaitingCommit) return -1;
                 set$(ctx, "activeStickyIndex", index);
             }
             return index;
@@ -479,7 +478,7 @@ export function calculateItemsInView(
         let scrollBufferBottom = drawDistance * bufferMultiplier;
         const { scrollingTo } = state;
         let secondFrameStart: number | undefined;
-        if (scrollingTo?.animated && Platform.OS !== "web") {
+        if (scrollingTo?.animated && !Platform.isWeb) {
             // Native moves before JS sees the next event. Keep one observed step ahead
             // across layout passes, capped so a skipped event cannot allocate the whole trip.
             const remaining = (scrollingTo.targetOffset ?? scrollingTo.offset) - scrollState;
@@ -565,7 +564,7 @@ export function calculateItemsInView(
             (bounds.top !== null || bounds.bottom !== null) &&
             (bounds.top === null || scrollTopBuffered > bounds.top) &&
             (bounds.bottom === null || scrollBottomBuffered < bounds.bottom) &&
-            (Platform.OS !== "web" || !isInMVCPActiveMode(state)) &&
+            (!Platform.isWeb || !isInMVCPActiveMode(state)) &&
             (stickyHeaderIndicesArr[currentSticky()] ?? -1) === previousStickyIndex
         ) {
             publishVisibility(readVisibleRange(ctx, layout, scroll, scrollBottom), true);
@@ -589,7 +588,7 @@ export function calculateItemsInView(
             !state.didColumnsChange &&
             state.props.numColumns === 1 &&
             (state.props.getItemType ||
-                (Platform.OS !== "web" && state.props.alignItemsAtEnd && state.props.maintainScrollAtEnd))
+                (!Platform.isWeb && state.props.alignItemsAtEnd && state.props.maintainScrollAtEnd))
                 ? getDataSourcePrepend(sourceBatches)
                 : undefined;
 
@@ -692,7 +691,7 @@ export function calculateItemsInView(
         };
         settleViewport();
 
-        let protectedContainerKeys = IsNative ? scrollingTo?.sourceViewport?.keys : undefined;
+        let protectedContainerKeys = !Platform.isWeb ? scrollingTo?.sourceViewport?.keys : undefined;
         if (
             didDataChange &&
             doMVCP &&
@@ -774,7 +773,7 @@ export function calculateItemsInView(
         // Native may already have applied and clamped a measurement adjustment before
         // its scroll event arrives. Keep that viewport covered alongside the modeled one.
         const observedNativeScroll =
-            Platform.OS !== "web" &&
+            !Platform.isWeb &&
             mvcpAdjustmentSource === "item-size" &&
             !state.scrollingTo &&
             state.refScroller.current?.getCurrentScrollOffset
@@ -845,7 +844,7 @@ export function calculateItemsInView(
             pinRows(state.scrollTargetPinnedRange.start, state.scrollTargetPinnedRange.end);
         }
         if (secondFrame) pinRows(secondFrame.start, secondFrame.end);
-        const origin = IsNative ? scrollingTo?.sourceViewport?.origin : undefined;
+        const origin = !Platform.isWeb ? scrollingTo?.sourceViewport?.origin : undefined;
         if (origin) {
             const top = getItemSpaceOffset(ctx, origin.offset, scrollAdjustPending, topPad);
             const range = layout?.findIndexRangeAtOffsets(top, top + scrollLength);

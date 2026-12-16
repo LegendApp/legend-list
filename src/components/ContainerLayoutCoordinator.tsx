@@ -20,7 +20,7 @@ export const ContainerLayoutCoordinator = /* @__PURE__ */ typedMemo(function Con
     const containerLayoutEpoch = useSelector$("containerLayoutEpoch");
 
     React.useLayoutEffect(() => {
-        if (Platform.OS === "web") {
+        if (Platform.isWeb) {
             // Keep DOM order (read by screen readers and tab order) in item order within the
             // same commit, before measurement reads layout, so moves share one layout pass.
             sortContainerElements(ctx);

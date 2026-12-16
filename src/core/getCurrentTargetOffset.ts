@@ -34,7 +34,7 @@ export function getCurrentTargetOffset(ctx: StateContext, target: ActiveScrollTa
     const { index, viewOffset = 0, isInitialScroll, isScrollToEnd } = target;
     if (requested !== undefined && target.precomputedWithViewOffset && !isInitialScroll) return requested;
     if (
-        Platform.OS === "web" &&
+        Platform.isWeb &&
         ctx.state.maintainingScrollAtEnd &&
         !isInitialScroll &&
         target.clampToContentContainerMinSize &&
@@ -52,7 +52,7 @@ export function getCurrentTargetOffset(ctx: StateContext, target: ActiveScrollTa
         const position = current === undefined ? undefined : getLayoutOffset(ctx, current);
         if (position !== undefined && (follows || isEndAlignedLastItemTarget(ctx, target))) {
             requested = calculateOffsetWithOffsetPosition(ctx, position, target, current);
-        } else if (Platform.OS === "web" && follows) {
+        } else if (Platform.isWeb && follows) {
             requested = calculateOffsetWithOffsetPosition(ctx, target.offset, target);
         } else {
             requested = target.targetOffset ?? target.offset - viewOffset;

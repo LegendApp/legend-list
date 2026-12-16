@@ -1,7 +1,7 @@
-import { IsNative } from "@/constants-platform";
 import { detachScrollRequest, syncScrollActive } from "@/core/cancelImperativeScroll";
 import { cancelScroll, stopScrollAnimation } from "@/core/cancelScroll";
 import { interruptMaintainScrollAtEnd, rearmEndFollowIfSettled } from "@/core/finishMaintainScrollAtEnd";
+import { Platform } from "@/platform/Platform";
 import { type StateContext, set$ } from "@/state/state";
 import type { ScrollRequest } from "@/types.internal";
 
@@ -39,7 +39,7 @@ export function startScrollRequest(ctx: StateContext, resolve: () => void, isInt
         // next animation, so a dispatching replacement commits them when it finishes.
         if (state.scrollingTo?.animated) {
             request.stopAnimation = true;
-            const sent = IsNative ? state.scrollingTo?.androidMotion?.issued : undefined;
+            const sent = !Platform.isWeb ? state.scrollingTo?.androidMotion?.issued : undefined;
             cancelScroll(ctx, false, false);
             if (sent !== undefined) {
                 // Continue animations from the last write, even if Android coalesced its event.
@@ -61,7 +61,7 @@ export function startScrollRequest(ctx: StateContext, resolve: () => void, isInt
                 request.motionOrigin = previous.motionOrigin;
                 request.supersededOffsets = previous.supersededOffsets;
             }
-            if (IsNative) supersedeInstantScroll(ctx, request);
+            if (!Platform.isWeb) supersedeInstantScroll(ctx, request);
         }
         state.scheduledWork.cancel("appScrollRearm");
         state.pendingEndMeasurements = undefined;

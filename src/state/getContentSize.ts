@@ -23,7 +23,7 @@ export function getContentSize(ctx: StateContext, includeContentContainerMinSize
     // Rendered end space is inside the minimum; native insets are outside it.
     // Native RTL retains its existing inset/minimum coordinate convention.
     const inContentInset =
-        Platform.OS === "web" || isHorizontalRTL(state)
+        Platform.isWeb || isHorizontalRTL(state)
             ? contentInsetEnd
             : state.props.anchoredEndSpace && state.props.anchoredEndSpaceOwner === "list"
               ? values.get("anchoredEndSpaceSize") || 0

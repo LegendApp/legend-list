@@ -85,7 +85,7 @@ export function finishInitialScroll(
         }
         if (state.initialScroll !== target) return;
         const shouldReleaseDeferredPublicOnScroll =
-            Platform.OS === "web" && !!state.initialScroll && state.initialScroll.kind !== "offset";
+            Platform.isWeb && !!state.initialScroll && state.initialScroll.kind !== "offset";
         if (
             isEndOfContentTarget(state.initialScroll, getDataLength(state)) &&
             state.props.maintainScrollAtEnd &&
