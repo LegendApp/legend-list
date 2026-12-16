@@ -2,6 +2,20 @@
 #include <cassert>
 
 int main() {
+    legendlist::ThumbDrag thumb;
+    assert(!thumb.takeFirstLanding());
+    assert(thumb.setActive(true));
+    const auto firstDrag = thumb.revision;
+    assert(thumb.takeFirstLanding());
+    assert(!thumb.setActive(true));
+    assert(!thumb.takeFirstLanding());
+    assert(thumb.setActive(false));
+    assert(thumb.revision != firstDrag);
+    assert(!thumb.takeFirstLanding());
+    assert(thumb.setActive(true));
+    assert(thumb.revision != firstDrag);
+    assert(thumb.takeFirstLanding());
+
     legendlist::ScrollerRelease release;
     const NSPoint pointer = NSMakePoint(20, 60);
     auto drag = [&] { assert(!release.action(NSEventTypeLeftMouseDragged, pointer, 0.25)); };

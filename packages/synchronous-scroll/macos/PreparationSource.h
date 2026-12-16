@@ -10,6 +10,26 @@
 namespace legendlist {
 constexpr CGFloat coverageTolerance = 1;
 
+struct ThumbDrag {
+    bool active = false;
+    bool landed = false;
+    NSUInteger revision = 0;
+
+    bool setActive(bool dragging) {
+        if (active == dragging) return false;
+        active = dragging;
+        landed = false;
+        ++revision;
+        return true;
+    }
+
+    bool takeFirstLanding() {
+        if (!active || landed) return false;
+        landed = true;
+        return true;
+    }
+};
+
 // AppKit repeats the knob fraction on mouse-up, even if measuring rows
 // has changed the document height since the last drag landed.
 struct ScrollerRelease {

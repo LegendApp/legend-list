@@ -3,6 +3,7 @@
 #if TARGET_OS_OSX && RCT_NEW_ARCH_ENABLED
 
 #import "PreparationSource.h"
+#import <QuartzCore/CABase.h>
 #import <QuartzCore/CATransaction.h>
 #import <React/RCTScrollViewComponentView.h>
 #import <React/UIView+ComponentViewProtocol.h>
@@ -117,7 +118,7 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
     BOOL _mounting;
     BOOL _handlingScrollerAction;
     BOOL _duplicateRelease;
-    BOOL _draggingThumb;
+    legendlist::ThumbDrag _thumbDrag;
     legendlist::ScrollerRelease _release;
     BOOL _applyingOffset;
     NSEvent *_wheelEvent;
@@ -158,6 +159,17 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
     _timer = nil;
     if (_source.scroller) _release.landed = landed;
     [self emitPrepare:NO landed:landed];
+
+    // Submit the first jump after the mount callback unwinds. Flushing every
+    // destination competes with AppKit's tracking loop during a sustained drag.
+    if (landed && _source.scroller && _thumbDrag.takeFirstLanding()) {
+        const NSUInteger revision = _thumbDrag.revision;
+        const CFTimeInterval deadline = CACurrentMediaTime() + 1.0 / (self.window.screen.maximumFramesPerSecond ?: 60);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (self->_thumbDrag.revision != revision || CACurrentMediaTime() >= deadline || !self.window) return;
+            [CATransaction flush];
+        });
+    }
 }
 
 - (BOOL)hasAttachedScroll {
@@ -168,8 +180,7 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
 
 - (void)setDraggingThumb:(BOOL)dragging {
     if (!dragging) _release.queued.reset();
-    if (_draggingThumb == dragging) return;
-    _draggingThumb = dragging;
+    if (!_thumbDrag.setActive(dragging)) return;
     if (!_eventEmitter) return;
     auto &emitter = static_cast<const LegendListSynchronousScrollEventEmitter &>(*_eventEmitter);
     emitter.onScrollbarDrag({.dragging = dragging == YES});
@@ -364,7 +375,7 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
             const BOOL landed = std::abs(scroll.contentOffset.y - NSMinY(_targetViewport)) <= coverageTolerance;
             const auto queued = _release.queued;
             [self finishPreparation:landed];
-            if (landed && queued && _draggingThumb && !_timer && [self hasAttachedScroll]) {
+            if (landed && queued && _thumbDrag.active && !_timer && [self hasAttachedScroll]) {
                 NSRect next = clip.bounds;
                 next.origin = *queued;
                 _release.landed = false;
@@ -443,7 +454,7 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
         else [timer invalidate];
     }];
     [NSRunLoop.mainRunLoop addTimer:_timer forMode:NSRunLoopCommonModes];
-    if (_handlingScrollerAction && _release.tracking && !_draggingThumb) {
+    if (_handlingScrollerAction && _release.tracking && !_thumbDrag.active) {
         [self setDraggingThumb:YES];
         // A canceled tracking loop may exit without delivering a mouse-up.
         if ([NSRunLoop.currentRunLoop.currentMode isEqualToString:NSEventTrackingRunLoopMode]) {
