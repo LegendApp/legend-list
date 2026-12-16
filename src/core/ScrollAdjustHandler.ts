@@ -4,6 +4,7 @@ import { calculateOffsetWithOffsetPosition } from "@/core/calculateOffsetWithOff
 import { checkFinishedScroll } from "@/core/checkFinishedScroll";
 import { clampScrollOffset } from "@/core/clampScrollOffset";
 import { getMaintainedWebEndOffset } from "@/core/getCurrentTargetOffset";
+import { moveContainersWithScroll } from "@/core/moveContainersWithScroll";
 import { Platform, PlatformAdjustBreaksScroll } from "@/platform/Platform";
 import { type StateContext, set$ } from "@/state/state";
 import type { ScrollTarget } from "@/types.internal";
@@ -39,6 +40,7 @@ export class ScrollAdjustHandler {
         } else {
             this.appliedAdjust += add;
             if (Platform.OS === "web") this.webAdjustSignal = this.appliedAdjust;
+            moveContainersWithScroll(this.ctx, add);
             set$(this.ctx, "scrollAdjust", this.appliedAdjust);
         }
 
@@ -97,6 +99,7 @@ export class ScrollAdjustHandler {
                 if (Math.abs(adjustment) > 0.1 || Math.abs(pending) > 0.1) {
                     this.appliedAdjust += adjustment;
                     state.scroll = targetScroll;
+                    moveContainersWithScroll(this.ctx, adjustment);
 
                     state.scrollForNextCalculateItemsInView = undefined;
 
