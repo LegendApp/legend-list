@@ -443,6 +443,43 @@ describe("RowLayoutStore", () => {
         expect(store.getOffset(2)).toBe(60);
     });
 
+    it("forgets a replaced tail even when the batch restores the original length", () => {
+        const store = new RowLayoutStore({ estimatedSize: 10, length: 8, numColumns: 3 });
+        store.replaceKnownSizeEntries(
+            [5, 0, 7, 20, 15, 60, 30, 30].map((size, index) => ({ index, size, type: "measured" })),
+        );
+        store.applyMutations([
+            { deleteCount: 3, index: 5, insertCount: 0, type: "splice" },
+            { deleteCount: 0, index: 5, insertCount: 3, type: "splice" },
+            { count: 2, index: 3, layout: "invalidate", type: "update" },
+            { count: 3, index: 4, layout: "invalidate", type: "update" },
+        ]);
+        expect(store.getMeasuredCount()).toBe(3);
+        expect(store.getPositiveMeasuredAverageSize()).toBe(6);
+        expect(store.findFirstUnmeasuredIndex()).toBe(3);
+        expect(store.getTotalSize()).toBe(27);
+        expect(store.getOffset(7)).toBe(17);
+    });
+
+    it("counts only the last measurement per index across repacking and estimate changes", () => {
+        const store = new RowLayoutStore({ estimatedSize: 10, length: 5, numColumns: 3 });
+        store.replaceKnownSizeEntries([
+            { index: 1, size: 50, type: "measured" },
+            { index: 1, size: 0, type: "measured" },
+            { index: 2, size: 10, type: "cached" },
+            { index: 2, size: 25, type: "measured" },
+            { index: 2, size: 75, type: "cached" },
+        ]);
+        store.setEstimatedSize(37);
+        store.resize(5, [2, 3, 1, 2, 1], 3);
+        store.move(1, 3, 2);
+        expect(store.getMeasuredCount()).toBe(2);
+        expect(store.getPositiveMeasuredAverageSize()).toBe(25);
+        expect(store.getMeasuredAverageSize()).toBe(12.5);
+        expect(store.getSize(3)).toBe(0);
+        expect(store.getSize(4)).toBe(25);
+    });
+
     it("touches only the boundary row when a regular grid grows or shrinks", () => {
         const store = new RowLayoutStore({ estimatedSize: 100, length: 6001, numColumns: 3 });
         store.replaceKnownSizeEntries(

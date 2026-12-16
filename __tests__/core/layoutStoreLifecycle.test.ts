@@ -473,7 +473,7 @@ describe("layout store lifecycle", () => {
         ctx.state.idCache[1] = "item-1";
         ctx.state.sizesKnown.set("item-0", 60);
         ctx.state.sizesKnown.set("item-1", 80);
-        const rebuild = spyOn(store as any, "rebuildRowsAndTotals");
+        const rebuild = spyOn(store as any, "rebuildRows");
         try {
             rebuildLayoutStoreExact(ctx);
             expect(rebuild).toHaveBeenCalledTimes(1);

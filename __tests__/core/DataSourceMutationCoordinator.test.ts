@@ -677,6 +677,45 @@ describe("mutation boundaries and event reconciliation", () => {
         expect(ctx.state.indexByKey.size).toBe(0);
     });
 
+    it("publishes one grid rebuild after transforming spans and measurements through the whole batch", () => {
+        const keys = ["a", "b", "c", "d", "e", "f"];
+        const source = createSource(["d", "e", "c", "f", "a", "x", "y"]);
+        const store = new RowLayoutStore({ estimatedSize: 10, length: 6, numColumns: 3, spans: [1, 2, 1, 3, 2, 1] });
+        store.replaceKnownSizeEntries(
+            [0, 20, 12, 40, 50, 60].map((size, index) => ({ index, size, type: index === 2 ? "cached" : "measured" })),
+        );
+        const ctx = createMockContext(
+            {},
+            {
+                idCache: keys.slice(),
+                indexByKey: new Map(keys.map((key, index) => [key, index])),
+                layout: createListLayout(store),
+                props: { dataSource: source, numColumns: 3, overrideItemLayout: () => {} },
+            },
+        );
+        const onRemoval = mock(() => store.getTotalSize());
+        ctx.positionListeners.set("b", new Set([onRemoval]));
+        const version = store.offsetVersion;
+        const result = applyDataSourceMutationBatches(ctx, source, [
+            createBatch(6, 7, [
+                { count: 2, from: 3, to: 0, type: "move" },
+                { count: 1, index: 1, layout: "invalidate", type: "update" },
+                { deleteCount: 1, index: 3, insertCount: 2, type: "splice" },
+                { count: 2, from: 5, to: 2, type: "move" },
+            ]),
+        ]);
+        expect(result).toBeUndefined();
+        expect(store.offsetVersion).toBe(version + 1);
+        expect(onRemoval).toHaveReturnedWith(122);
+        expect(ctx.state.dataSourceSpanInvalidationIndex).toBe(0);
+        expect(Array.from(store.spans!)).toEqual([3, 2, 1, 1, 1, 1, 1]);
+        expect(Array.from({ length: 7 }, (_, i) => store.getOffset(i))).toEqual([0, 40, 40, 52, 52, 52, 112]);
+        expect(Array.from({ length: 7 }, (_, i) => store.getSize(i))).toEqual([40, 10, 12, 60, 0, 10, 10]);
+        expect(store.getMeasuredCount()).toBe(3);
+        expect(store.getMeasuredAverageSize()).toBe(100 / 3);
+        expect(store.getPositiveMeasuredAverageSize()).toBe(50);
+    });
+
     it("transforms spans and preserves the earliest repack boundary across mutations", () => {
         let keys = ["a", "b", "c", "d"];
         const source = createSource(keys);
