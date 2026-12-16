@@ -39,6 +39,7 @@ const results = {
     dirty: git("status", "--short", "src/experimental", "src/data-source.ts"),
     phases: modes,
     rounds,
+    mountOnly: process.env.MOUNT_ONLY === "1",
     cpu: cpus()[0].model,
 
     started: new Date(),
@@ -80,7 +81,9 @@ try {
                 await page.addScriptTag({ content: code[arm] });
                 await page.evaluate((m) => fixture.bench.prepare(m), mode);
                 await cdp.send("HeapProfiler.collectGarbage");
-                const stages = ["mount", "scroll", "seek", "prepend", "append", "update"];
+                const stages = results.mountOnly
+                    ? ["mount"]
+                    : ["mount", "scroll", "seek", "prepend", "append", "update"];
                 for (const stage of stages) {
                     const before = await stats();
                     const sample = await page.evaluate((s) => fixture.bench.measure(s), stage);

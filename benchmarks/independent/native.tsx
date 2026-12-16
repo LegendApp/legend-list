@@ -22,6 +22,7 @@ type Options = {
     rewrite: typeof LegendList;
     adapter: SynchronousScrollAdapter;
     pairs: number;
+    mountOnly?: boolean;
     modes: Mode[];
     cpu?: () => number;
     itemSize?: number;
@@ -50,6 +51,7 @@ function position(node: View) {
 }
 export function nativeBenchmark(options: Options) {
     const { adapter, pairs, modes, cpu, report } = options;
+    const stages = options.mountOnly ? ["mount"] : ["mount", "seek", "scroll", "paced", "prepend"];
     const itemSize = options.itemSize ?? 50;
     const height = itemSize * 8;
     const list = React.createRef<LegendListRef>();
@@ -341,13 +343,30 @@ export function nativeBenchmark(options: Options) {
                     await delay(350);
                     const jump = (row: number) =>
                         list.current!.scrollToOffset({ animated: false, offset: row * itemSize });
-                    for (const last of [132.5, 60.5, 6.5]) {
-                        const first = jump(96.5);
-                        await nextFrame();
-                        const middle = jump(24.5);
-                        const newest = jump(last);
+                    const replacements: [number, number?][] = [[132.5], [60.5], [6.5]];
+                    if (Platform.OS === "android") replacements.push([84.5, 162], [18.5, 0]);
+                    for (const [last, animateTo] of replacements) {
+                        const requests: Promise<void>[] = [];
+                        if (animateTo === undefined) {
+                            requests.push(jump(96.5));
+                            await nextFrame();
+                            requests.push(jump(24.5));
+                        } else {
+                            const origin = list.current!.getState().scroll;
+                            let moving = false;
+                            observe = (offset) => {
+                                if (Math.abs(offset - origin) > 1) moving = true;
+                            };
+                            requests.push(
+                                list.current!.scrollToOffset({ animated: true, offset: animateTo * itemSize }),
+                            );
+                            for (let frame = 0; !moving && frame < 60; frame++) await nextFrame();
+                            observe = undefined;
+                            if (!moving) throw Error("Android animation never moved");
+                        }
+                        requests.push(jump(last));
                         await Promise.race([
-                            Promise.all([first, middle, newest]),
+                            Promise.all(requests),
                             delay(2000).then(() => {
                                 throw Error("Unsettled replacement");
                             }),
@@ -356,7 +375,7 @@ export function nativeBenchmark(options: Options) {
                         const [physical, top] = await locate(Math.ceil(last));
                         const [, pinned] = await locate(Math.floor(last));
                         const active = list.current!.getState().activeStickyIndex;
-                        const result = { active, arm, last, physical, pinned, top };
+                        const result = { active, animateTo, arm, last, physical, pinned, top };
                         report(`Replacement ${JSON.stringify(result)}`);
                         if (
                             active !== Math.floor(last) ||
@@ -491,13 +510,14 @@ export function nativeBenchmark(options: Options) {
                             setStatus(tag);
                             await delay(100);
                             const results = [];
-                            for (const stage of ["mount", "seek", "scroll", "paced", "prepend"]) {
+                            for (const stage of stages) {
                                 phase = `${tag} ${stage}`;
                                 stats = counts();
                                 let anchor = 0,
                                     index = 0;
                                 const frames: number[] = [];
                                 const promises: number[] = [];
+                                let ticks = 0;
                                 if (stage === "mount") {
                                     mountedAt = undefined;
                                     await nextFrame();
@@ -506,7 +526,10 @@ export function nativeBenchmark(options: Options) {
                                 const start = clock();
                                 if (stage === "mount") {
                                     setInput(current);
-                                    for (let i = 0; i < 120 && !nodes.has(7); i++) await nextFrame();
+                                    while (ticks < 120 && !nodes.has(7)) {
+                                        await nextFrame();
+                                        ticks++;
+                                    }
                                     if (!nodes.has(7) || mountedAt === undefined) throw Error("Initial rows missing");
                                     frames.push(clock() - start);
                                     await delay(220);
@@ -557,6 +580,7 @@ export function nativeBenchmark(options: Options) {
                                     commit,
                                     frames,
                                     mountRenders: commit === undefined ? undefined : mountRenders,
+                                    mountTicks: commit === undefined ? undefined : ticks,
                                     promises,
                                 });
                                 if (round) {
@@ -583,7 +607,7 @@ export function nativeBenchmark(options: Options) {
                         }
                     }
                 }
-                const message = `PASS ${Platform.OS} ${pairs} pairs ${modes.join(" ")}`;
+                const message = `PASS ${Platform.OS} ${pairs} pairs ${modes.join(" ")}${options.mountOnly ? " (mount only)" : ""}`;
                 report(message);
                 setStatus(message);
             }

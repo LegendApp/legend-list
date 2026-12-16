@@ -17,7 +17,13 @@ function samples(path) {
             sample.event = sample.frames.reduce((a, b) => a + b, 0);
             if (sample.stage === "scroll") assert.equal(sample.frames.length, 60);
         }
-        return { platform: "chrome", pairs: data.rounds, modes: data.phases, samples: data.samples };
+        return {
+            platform: "chrome",
+            pairs: data.rounds,
+            modes: data.phases,
+            mountOnly: data.mountOnly === true,
+            samples: data.samples,
+        };
     }
     const nodes = data?.data?.nodes;
     const lines = nodes
@@ -27,9 +33,9 @@ function samples(path) {
               ),
           ]
         : text.split("\n");
-    const completed = lines.join("\n").match(/PASS (ios|android|macos) (\d+) pairs ([\w ]+)/);
+    const completed = lines.join("\n").match(/PASS (ios|android|macos) (\d+) pairs ([\w ]+)(\(mount only\))?/);
     assert.ok(completed, "Missing PASS result");
-    const [, platform, count, modes] = completed;
+    const [, platform, count, modes, mountOnly] = completed;
     const samples = [];
     for (const line of lines) {
         if (nodes) {
@@ -72,7 +78,7 @@ function samples(path) {
                     });
         }
     }
-    return { platform, pairs: Number(count), modes: modes.trim().split(" "), samples };
+    return { platform, pairs: Number(count), modes: modes.trim().split(" "), mountOnly: !!mountOnly, samples };
 }
 
 // Exact two-sided sign interval for the median paired difference.
@@ -88,12 +94,12 @@ function interval(values) {
     }
     return k ? [values[k - 1], values[n - k]] : null;
 }
-function summarize({ platform, pairs, modes, samples }) {
+function summarize({ platform, pairs, modes, mountOnly, samples }) {
     assert.ok(Number.isInteger(pairs) && pairs > 0, "Missing measured pairs");
     assert.equal(new Set(modes).size, modes.length, "Repeated mode");
-    const stages = ["mount", "seek", "scroll", "prepend"];
+    const stages = mountOnly ? ["mount"] : ["mount", "seek", "scroll", "prepend"];
     if (samples.some((s) => s.stage === "paced")) stages.push("paced");
-    if (platform === "chrome") stages.push("append", "update");
+    if (platform === "chrome" && !mountOnly) stages.push("append", "update");
     assert.equal(samples.length, stages.length * modes.length * pairs * 2, "Incomplete run");
     const rows = [];
     for (const mode of modes)
@@ -109,7 +115,7 @@ function summarize({ platform, pairs, modes, samples }) {
                 candidate = arm("rewrite");
             const row = { mode, stage };
             const sorted = (v) => v.sort((a, b) => a - b);
-            for (const key of ["cpu", "event", "commit", "task", "elapsed", "script", "layout", "style"]) {
+            for (const key of ["cpu", "event", "commit", "frameSpan", "task", "elapsed", "script", "layout", "style"]) {
                 if (entries.every((s) => s[key] == null)) continue;
                 assert.ok(
                     entries.every((s) => Number.isFinite(s[key]) && s[key] >= 0),
@@ -152,10 +158,13 @@ else
             key,
             "ms · reference / rewrite · paired change [95% interval] · boundary counts or frame misses",
         );
-        if (key === "commit")
-            assert.ok(rows.some((r) => r.commit), "Direct mount timing requires a native progress log");
+        if (key === "commit" || key === "frameSpan")
+            assert.ok(
+                rows.some((r) => r[key]),
+                "Missing direct mount measurements",
+            );
         for (const r of rows) {
-            if (key === "commit" && r.stage !== "mount") continue;
+            if ((key === "commit" || key === "frameSpan") && r.stage !== "mount") continue;
             assert.ok(r[key], `${key} is unavailable for ${platform} ${r.mode} ${r.stage}`);
             const { before, after, delta, ci } = r[key];
             const counts = r.boundaries ?? r.misses;

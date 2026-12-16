@@ -12,9 +12,14 @@ Use an installed Chrome with Playwright. Set `PLAYWRIGHT_MODULE` to the path of 
 PAIRS=20 node benchmarks/independent/browser.mjs /tmp/list-browser.json
 node benchmarks/independent/compare.mjs /tmp/list-browser.json
 METRIC=script node benchmarks/independent/compare.mjs /tmp/list-browser.json
+MOUNT_ONLY=1 PAIRS=84 node benchmarks/independent/browser.mjs /tmp/list-mounts.json
+METRIC=commit node benchmarks/independent/compare.mjs /tmp/list-mounts.json
+METRIC=frameSpan node benchmarks/independent/compare.mjs /tmp/list-mounts.json
 ```
 
 Each arm gets a fresh page with 100,000 rows. The modes are fixed heights, measured heights, two columns and a collection. Stages cover initial render, 60 scroll frames, six distant jumps and 12 each of prepend, append and replacement. Each replacement changes one visible and one distant row. The fixture checks the first row's identity and position, coverage at the bottom, the anchor and changed content. A scroll miss means the expected row or bottom coverage was absent at the frame check. Frame timing is recorded separately.
+
+The mount starts inside an animation frame. `commit` measures time to the first DOM mutation containing a row. `frameSpan` measures the interval between the starting frame timestamp and the first frame when both edges have rows. `event` on mount includes any delay until the browser delivers that frame and the cost of checking coverage. These checks do not measure actual screen presentation.
 
 Chrome reports aggregated renderer process CPU and main thread task, script, layout and style durations. The JSON summary includes p95 and maximum scroll frame time and the count above 25 ms. The 25 ms count is useful at 60 Hz. Use the raw intervals for other refresh rates.
 
@@ -49,6 +54,10 @@ AppRegistry.registerComponent("main", () => App);
 ```
 
 Use a Release build with Hermes. Keep the reporting channel enabled. Android's synchronous `cpuMillis()` returns `android.os.Process.getElapsedCpuTime()`. On Apple platforms sum user and system process time from `getrusage(RUSAGE_SELF)` in milliseconds. Omit `cpu` on hosts without a counter and compare event times there. The macOS test host uses 50 point rows and supplies an async `visibleRow(testID)` returning the native scroll offset and the row's top relative to the viewport. It reads the scroll view's document visible rectangle and converts the rendered row's bounds into document coordinates. Mobile uses `measureInWindow` on the row and its containing view.
+
+For a focused startup comparison pass `mountOnly: true` to `nativeBenchmark`. Use `METRIC=commit` and `METRIC=event` with the progress log to separate attaching the last visible row from observing it on a subsequent frame. The log also records `mountTicks`, the number of frame callbacks until that row appeared.
+
+On Android, the replacement checks interrupt a running animation in each direction after observing movement. They wait for every pending promise and verify the physical offset, row position and active header. The candidate must also keep its header at the configured inset.
 
 Before timing, both lists exercise startup, animation, mixed heights, sticky handoffs, rapid replacement jumps, clipped anchors, late measurement, readiness and trimming. The timed lists have 10,000 rows. They mount, seek to four distant targets, issue 20 consecutive two-row moves, issue another 20 moves spaced by at least three frame ticks and prepend eight pairs. The fixture checks rendered row positions against the native viewport and reported scroll. A boundary count records an adjacent starting index within one physical pixel of the expected edge. The macOS pacing tick is a 16 ms timer. Mount timing starts at a frame boundary. The raw log also records the interval from setting the list input to attaching the eighth row ref. Use the commit metric for this interval. It excludes the wait for the next frame and does not measure presentation on screen. Device snapshots omit this metric.
 

@@ -86,16 +86,27 @@ function check(expected: number) {
 }
 async function measure(stage: string) {
     // Begin both mounts at a frame boundary. Bundle evaluation ends at different phases of the display cycle.
-    if (stage === "mount") await next();
+    let commit: number | undefined;
+    let frameSpan: number | undefined;
+    const initialFrame = stage === "mount" ? await next() : undefined;
     counters = counts();
     const start = performance.now();
-    if (stage === "mount") {
+    if (initialFrame !== undefined) {
+        const observer = new MutationObserver(() => {
+            if (document.querySelector("[data-row]")) {
+                commit = performance.now() - start;
+                observer.disconnect();
+            }
+        });
+        observer.observe(document.querySelector("main")!, { childList: true, subtree: true });
         mount();
         for (let i = 0; i < 30; i++) {
-            await next();
+            frameSpan = (await next()) - initialFrame;
             if (top() === 0 && document.elementFromPoint(20, height - 2)?.closest("[data-row]")) break;
         }
         counters.frames.push(performance.now() - start);
+        observer.disconnect();
+        if (commit === undefined) throw Error("Missing DOM commit");
         check(0);
         await pause(220);
         check(0);
@@ -167,7 +178,9 @@ async function measure(stage: string) {
     const node = ref.current!.getScrollableNode() as HTMLElement;
     return {
         ...counters,
+        commit,
         elapsed: performance.now() - start,
+        frameSpan,
         mounted: node.querySelectorAll("[data-row]").length,
         scroll: node.scrollTop,
     };
