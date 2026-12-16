@@ -140,6 +140,13 @@ export function doScrollTo(ctx: StateContext, params: DoScrollToParams) {
     const scroller = refScroller.current;
 
     if (!scroller) {
+        // Fabric can measure the last row before attaching the parent scroll
+        // ref. Retry once after that commit, while the same request owns it.
+        if (isInitialScroll && target) {
+            state.scheduledWork.frame(() => {
+                if (state.scrollingTo === target && refScroller.current) doScrollTo(ctx, params);
+            }, WorkKey.platformScrollCompletion);
+        }
         return;
     }
 

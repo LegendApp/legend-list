@@ -22,6 +22,32 @@ describe("doScrollTo (native)", () => {
         Platform.OS = originalPlatform;
     });
 
+    it.each(["attach", "replace", "missing"])("retries the initial write after the Fabric commit (%s)", (mode) => {
+        Platform.OS = "ios";
+        const clock = installFakeClock();
+        const scrollTo = mock();
+        const target = { animated: false, isInitialScroll: true, offset: 75000, targetOffset: 75000 };
+        const ctx = createMockContext({}, { refScroller: { current: null }, scrollingTo: target });
+        try {
+            doScrollTo(ctx, target);
+            expect(scrollTo).not.toHaveBeenCalled();
+            if (mode !== "missing") ctx.state.refScroller.current = { scrollTo } as any;
+            if (mode === "replace") ctx.state.scrollingTo = { ...target };
+            clock.tick();
+            if (mode === "attach") {
+                expect(scrollTo).toHaveBeenCalledTimes(1);
+                expect(scrollTo).toHaveBeenCalledWith({ animated: false, x: 0, y: 75000 });
+                expect(ctx.state.scroll).toBe(75000);
+            } else {
+                expect(scrollTo).not.toHaveBeenCalled();
+                expect(clock.pendingTimerCount()).toBe(0);
+            }
+        } finally {
+            ctx.state.scheduledWork.dispose();
+            clock.restore();
+        }
+    });
+
     for (const platform of ["ios", "android"] as const) {
         for (const method of ["scrollIndexIntoView", "scrollItemIntoView"] as const) {
             for (const atContentEnd of [false, true]) {
