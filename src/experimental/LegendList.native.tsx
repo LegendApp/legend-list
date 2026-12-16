@@ -1,5 +1,6 @@
 import * as React from "react";
 import {
+    Animated,
     Dimensions,
     I18nManager,
     type LayoutChangeEvent,
@@ -16,6 +17,7 @@ import {
 import type { SynchronousScrollAdapter } from "@/types.base";
 import type { Controls } from "./Controls";
 import { type MotionProps, nativeMotion } from "./nativeMotion";
+import { stickyTranslation, useNativeSticky } from "./nativeSticky";
 import { Position, type PositionComponent } from "./Position.native";
 
 export { internal } from "./Position.native";
@@ -57,6 +59,10 @@ type NativeProps<T> = Omit<Row<T>, "key"> &
         backdrop?: NonNullable<Props<T>["stickyHeaderConfig"]>["backdropComponent"];
         custom?: PositionComponent;
         active: boolean;
+        driver?: Animated.Value;
+        pinStart?: number;
+        travel?: number;
+        reverseOrigin?: number;
         epoch: number;
         moving: boolean;
     };
@@ -133,6 +139,16 @@ const NativeRow = React.memo(function RenderNativeRow<T>(props: NativeProps<T>) 
                   },
         style,
     };
+    if (props.driver) {
+        const translation = stickyTranslation(props.driver, props.pinStart!, props.travel!, props.reverseOrigin);
+        return (
+            <Animated.View
+                {...attributes}
+                ref={refView}
+                style={[style, { transform: [h ? { translateX: translation } : { translateY: translation }] }]}
+            />
+        );
+    }
     if (custom)
         return (
             <Position
@@ -381,6 +397,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
     }, [axis, h, layout]);
     const inferCross = controls.inferCross;
     // Keep recycled native views in their original slots as the visible range moves.
+    const sticky = useNativeSticky(controls, host, props.stickyHeaderIndices, viewport.geometry.length, !!h);
     const rows =
         props.recycleItems || viewport.startsAtEnd ? frame.rows.slice().sort((a, b) => a.slot - b.slot) : frame.rows;
     const Extent = !h && props.contentExtentComponentInternal;
@@ -408,7 +425,14 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                 const unit = (available + gap) / (props.numColumns ?? 1);
                 const custom = props.positionComponentInternal;
                 const pixels = multi && gap && available;
-                const top = viewport.leading + row.top;
+                const following = sticky?.next.get(row.index);
+                const driver = following !== undefined ? sticky?.offset : undefined;
+                const natural = driver ? viewport.geometry.offset(row.index) : row.top;
+                const top = viewport.leading + natural;
+                const travel =
+                    following === undefined || following === Infinity
+                        ? following
+                        : viewport.geometry.offset(following) - natural - viewport.geometry.size(row.index);
                 return (
                     <NativeRow
                         {...row}
@@ -418,17 +442,22 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                         cell={cell}
                         controls={controls}
                         custom={custom}
-                        epoch={custom ? controls.adjustments : 0}
+                        driver={driver}
+                        epoch={driver ? sticky!.epoch : custom ? controls.adjustments : 0}
                         epsilon={epsilon}
                         h={!!h}
                         identity={key}
                         inferCross={inferCross && !multi}
                         key={props.recycleItems ? row.slot : key}
                         moving={!!custom && controls.moving}
+                        pinStart={driver ? top - (props.stickyHeaderConfig?.offset ?? 0) : undefined}
                         ready={
                             !props.experimental_hideItemsUntilMeasured ||
                             row.fixed ||
                             viewport.geometry.known(row.index) !== undefined
+                        }
+                        reverseOrigin={
+                            driver && h && rtl ? (controls.negativeRTL ? 0 : frame.total - viewport.height) : undefined
                         }
                         Separator={Separator && !viewport.last(row.index) ? Separator : undefined}
                         setSeparator={Separator && row.index === frame.rows[0].index ? setSeparator : undefined}
@@ -436,6 +465,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                         start={pixels ? viewport.geometry.column(row.index) * unit : row.left}
                         synchronous={!!Controller}
                         top={top}
+                        travel={travel}
                     />
                 );
             })}
@@ -519,12 +549,14 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
         },
         onMomentumScrollEnd: (event) => {
             motion.settle(event?.nativeEvent?.contentOffset?.[h ? "x" : "y"]);
+            sticky?.settle();
             props.onMomentumScrollEnd?.(event);
         },
         onScroll: (event) => {
             if (!h && !props.contentInset && !controls.inset)
                 viewport.nativeInset = event.nativeEvent.contentInset?.top;
             const raw = event.nativeEvent.contentOffset[h ? "x" : "y"];
+            sticky?.scroll(raw);
             if (h && rtl && raw < 0) controls.negativeRTL = true;
             const value = controls.nativeOffset(raw, event.nativeEvent.contentSize?.width);
             if (controls.enabled && Number.isFinite(value)) controls.observed = value;

@@ -1,12 +1,48 @@
 import * as React from "react";
-import { Platform, type ScrollViewProps, View } from "react-native";
+import { Animated, Platform, type ScrollViewProps, View } from "react-native";
 
 import { LegendList, useAdaptiveRender, useAdaptiveRenderChange } from "@/experimental/LegendList.native";
 import type { LegendListRef } from "@/types.base";
-import { expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { act } from "../helpers/testingLibrary";
 import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
 import { installFakeClock } from "../helpers/webScrollHarness";
+
+// The native mock exposes value storage and event binding. Evaluate two-point header curves here.
+const animated = Animated.Value.prototype;
+const originalCurve = Object.getOwnPropertyDescriptor(animated, "interpolate");
+beforeAll(() => {
+    Object.defineProperty(animated, "interpolate", {
+        configurable: true,
+        value(
+            this: { getValue: () => number },
+            {
+                inputRange: [a, b],
+                outputRange: [start, end],
+                extrapolateLeft,
+                extrapolateRight,
+            }: {
+                inputRange: number[];
+                outputRange: number[];
+                extrapolateLeft: string;
+                extrapolateRight: string;
+            },
+        ) {
+            return {
+                at: () => {
+                    const raw = this.getValue();
+                    if (raw < a && extrapolateLeft === "clamp") return start;
+                    if (raw > b && extrapolateRight === "clamp") return end;
+                    return start + ((end - start) * (raw - a)) / (b - a);
+                },
+            };
+        },
+    });
+});
+afterAll(() => {
+    if (originalCurve) Object.defineProperty(animated, "interpolate", originalCurve);
+    else Reflect.deleteProperty(animated, "interpolate");
+});
 
 function setup() {
     const ref = React.createRef<LegendListRef>();
@@ -511,3 +547,97 @@ test("uses mounted native rows for small steps and refills ahead without losing 
         clock.restore();
     }
 });
+
+test.each([false, true])(
+    "shares a native offset between adjacent sticky rows and detaches it (horizontal %s)",
+    (horizontal) => {
+        const clock = installFakeClock();
+        const api = Animated as typeof Animated & {
+            attachNativeEvent: (
+                node: unknown,
+                name: string,
+                config: { nativeEvent: { contentOffset: Record<string, Animated.Value> } }[],
+            ) => { detach(): void };
+        };
+        const driver = spyOn(api, "attachNativeEvent");
+        const disconnects: unknown[] = [];
+        driver.mockImplementation((node) => ({
+            detach: () => {
+                disconnects.push(node);
+            },
+        }));
+        let target = 1;
+        const Host = React.forwardRef((props: ScrollViewProps, forwarded) => {
+            React.useImperativeHandle(forwarded, () => ({ getScrollableNode: () => target }));
+            return <View>{props.children}</View>;
+        });
+        let tree!: ReactTestRenderer;
+        const axis = horizontal ? "x" : "y";
+        const position = horizontal ? "start" : "top";
+        const translation = horizontal ? "translateX" : "translateY";
+        const surface = () => tree.root.findByType(Host).props;
+        const item = (at: number) => {
+            const node = tree.root.findAllByType(Animated.View).find((r) => r.props.style[0][position] === at)!;
+            return node.props.style[1].transform[0][translation].at() as number;
+        };
+        const values = Array.from({ length: 50 }, (_, i) => i);
+        const app = (headers?: number[]) => (
+            <LegendList
+                data={values}
+                estimatedItemSize={50}
+                getFixedItemSize={() => 50}
+                horizontal={horizontal}
+                recycleItems
+                renderItem={() => null}
+                renderScrollComponent={(props) => <Host {...props} />}
+                stickyHeaderConfig={{ offset: 10 }}
+                stickyHeaderIndices={headers}
+            />
+        );
+        try {
+            act(() => {
+                tree = TestRenderer.create(app([0, 4, 8]));
+            });
+            act(() => surface().onLayout({ nativeEvent: { layout: { height: 300, width: 300 } } }));
+            act(() => clock.advance(200));
+            expect(driver).toHaveBeenCalledTimes(1);
+            const offset = driver.mock.calls[0][2][0].nativeEvent.contentOffset[axis];
+            offset.setValue(70);
+            expect(item(0)).toBe(80);
+            expect(item(200)).toBe(0);
+            offset.setValue(180);
+            expect(item(0)).toBe(150);
+            offset.setValue(220);
+            expect(item(200)).toBe(30);
+            const event = (n: number) => ({ nativeEvent: { contentOffset: { [axis]: n } } });
+            const write = spyOn(offset, "setValue");
+            act(() => surface().onScrollBeginDrag(event(220)));
+            act(() => surface().onScroll(event(220)));
+            act(() => clock.advance(180));
+            expect(write).not.toHaveBeenCalled();
+            act(() => surface().onScrollEndDrag(event(220)));
+            act(() => surface().onMomentumScrollBegin(event(220)));
+            act(() => surface().onScroll(event(257)));
+            expect(write).not.toHaveBeenCalled();
+            act(() => surface().onMomentumScrollEnd(event(257)));
+            expect(write).toHaveBeenCalledTimes(1);
+            expect(write).toHaveBeenCalledWith(257);
+            target = 2;
+            act(() => surface().onScroll(event(275)));
+            expect(driver).toHaveBeenCalledTimes(2);
+            expect(disconnects).toEqual([1]);
+            act(() => tree.update(app()));
+            act(() => clock.advance(500));
+            expect(disconnects).toEqual([1, 2]);
+            expect(write).toHaveBeenCalledTimes(2);
+            act(() => tree.update(app([0, 4, 8])));
+            expect(driver).toHaveBeenCalledTimes(3);
+            expect(item(200)).toBe(85);
+            write.mockRestore();
+        } finally {
+            act(() => tree?.unmount());
+            driver.mockRestore();
+            clock.restore();
+        }
+    },
+);

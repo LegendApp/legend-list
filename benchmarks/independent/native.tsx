@@ -291,6 +291,40 @@ export function nativeBenchmark(options: Options) {
                     await nextFrame();
                     await nextFrame();
 
+                    phase = `${arm} sticky handoff`;
+                    const headers = { ...trip, round: -8 };
+                    setInput(headers);
+                    await delay(340);
+                    const scrollHost = list.current!.getNativeScrollRef() as ScrollView;
+                    const stickyPositions: number[] = [];
+                    for (const [units, key, expected] of [
+                        [2.5, 0, 10],
+                        [5.5, 0, -itemSize / 2],
+                        [7.5, 6, 10],
+                        [14, 12, 10],
+                        [2, 0, 10],
+                    ]) {
+                        scrollHost.scrollTo({ animated: false, y: units * itemSize });
+                        await delay(240);
+                        const [, top] = await locate(key);
+                        stickyPositions.push(top);
+                        if (!Number.isFinite(top) || Math.abs(expected - top) > 1) {
+                            report(`Sticky offset ${JSON.stringify({ arm, expected, key, top, units })}`);
+                            if (arm === "rewrite") throw Error("Sticky position");
+                        }
+                    }
+                    setInput({ ...headers, round: -9 });
+                    await delay(220);
+                    const [, normal] = await locate(0);
+                    if (Math.abs(normal + 2 * itemSize) > 1) throw Error(`Disabled sticky at ${normal}`);
+                    setInput(headers);
+                    await delay(220);
+                    const [, enabled] = await locate(0);
+                    if (Math.abs(enabled - 10) > 1) throw Error(`Reattached sticky at ${enabled}`);
+                    report(`Sticky ${arm} ${JSON.stringify({ enabled, normal, stickyPositions })}`);
+                    setInput(undefined);
+                    await nextFrame();
+                    await nextFrame();
                     phase = `${arm} clipped anchor`;
                     const page = { ...trip, data: trip.data.slice(0, 35), round: -6 };
                     setInput(page);
@@ -508,6 +542,8 @@ export function nativeBenchmark(options: Options) {
             recycleItems: !fitting,
             ref: list,
             renderItem,
+            stickyHeaderConfig: input?.round === -8 ? { offset: 10 } : undefined,
+            stickyHeaderIndices: input?.round === -8 ? [0, 6, 12, 18] : undefined,
             style: { height: fitting ? itemSize * 2 : height, width },
             synchronous: fitting || mixed || short ? undefined : adapter,
         };
