@@ -43,10 +43,7 @@ function materializeLayoutStoreItem(
     );
     // A window can traverse arbitrarily many collapsed rows before finding its first visible one.
     if (request && fixedSize !== 0) prepared!.set(index, request);
-    if (fixedSize !== undefined) {
-        if (existingKey !== undefined) state.sizes.set(existingKey, fixedSize);
-        return store.setMeasuredSize(index, fixedSize);
-    }
+    if (fixedSize !== undefined) return store.setMeasuredSize(index, fixedSize);
     if (itemType !== undefined && store instanceof PrefixLayoutStore) {
         const average = state.averageSizes[itemType];
         if (average?.num > 0) {

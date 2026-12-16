@@ -1,9 +1,9 @@
-import { addTotalSize } from "@/core/addTotalSize";
 import { detachScrollRequest, replaceScrollTarget, syncScrollActive } from "@/core/cancelImperativeScroll";
 import { doMaintainScrollAtEnd } from "@/core/doMaintainScrollAtEnd";
 import { finishInitialScroll } from "@/core/finishInitialScroll";
 import { getDataLength } from "@/core/IndexedData";
 import { recalculateSettledScroll } from "@/core/recalculateSettledScroll";
+import { setTotalSize } from "@/core/setTotalSize";
 import { Platform, PlatformAdjustBreaksScroll } from "@/platform/Platform";
 import type { StateContext } from "@/state/state";
 
@@ -24,7 +24,7 @@ export function finishScrollTo(ctx: StateContext) {
         syncScrollActive(ctx);
 
         if (state.pendingTotalSize !== undefined) {
-            addTotalSize(ctx, null, state.pendingTotalSize);
+            setTotalSize(ctx, state.pendingTotalSize);
         }
 
         if (PlatformAdjustBreaksScroll || Platform.OS === "macos") {

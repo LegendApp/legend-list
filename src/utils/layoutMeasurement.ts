@@ -46,6 +46,22 @@ export function resolveFixedItemSize(state: InternalState, index: number, data: 
     return size;
 }
 
+// Once a key is measured, a retained estimate must never resurface on invalidation.
+export function recordItemSize(state: InternalState, key: string, size: number, fixed: boolean) {
+    if (state.sizes.size) state.sizes.delete(key);
+    state.sizesKnown.set(key, size);
+    if (fixed) {
+        state.fixedItemSizeKeys ??= new Set();
+        state.fixedItemSizeKeys.add(key);
+    } else state.fixedItemSizeKeys?.delete(key);
+}
+
+export function forgetItemSize(state: InternalState, key: string) {
+    state.sizesKnown.delete(key);
+    state.sizes.delete(key);
+    state.fixedItemSizeKeys?.delete(key);
+}
+
 export function resolveFixedItemLayoutSize(
     ctx: StateContext,
     index: number,
@@ -57,11 +73,6 @@ export function resolveFixedItemLayoutSize(
     if (size === undefined) return;
     const layoutSize = normalizeLayoutSize(normalizeLayoutSize(size) + ctx.scrollAxisGap);
     // Offscreen hints have no key and must not survive a data edit.
-    if (key !== undefined) {
-        const { state } = ctx;
-        state.sizesKnown.set(key, layoutSize);
-        state.fixedItemSizeKeys ??= new Set();
-        state.fixedItemSizeKeys.add(key);
-    }
+    if (key !== undefined) recordItemSize(ctx.state, key, layoutSize, true);
     return layoutSize;
 }

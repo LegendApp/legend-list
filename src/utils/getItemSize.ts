@@ -1,8 +1,7 @@
 import { getDataItem } from "@/core/IndexedData";
 import { setLayoutStoreMeasuredSize } from "@/core/layoutStoreLifecycle";
-import { setSize } from "@/core/setSize";
 import type { StateContext } from "@/state/state";
-import { type ResolvedItemSize, resolveFixedItemLayoutSize } from "@/utils/layoutMeasurement";
+import { resolveFixedItemLayoutSize } from "@/utils/layoutMeasurement";
 import { getId } from "./getId";
 
 export function getKnownOrFixedItemSize(ctx: StateContext, index: number, key?: string) {
@@ -28,34 +27,15 @@ export function areKnownOrFixedItemSizesAvailable(ctx: StateContext, startIndex:
     return true;
 }
 
-export function getItemSize(
-    ctx: StateContext,
-    key: string,
-    index: number,
-    data: any,
-    notifyTotalSize?: boolean,
-    resolved?: ResolvedItemSize,
-) {
-    const state = ctx.state;
-    const known = state.sizesKnown.get(key);
-    if (known !== undefined) return known;
-
-    const fixed = resolveFixedItemLayoutSize(ctx, index, data, key, resolved);
-    if (fixed === undefined) {
-        const cached = state.sizes.get(key);
-        if (cached !== undefined) return cached;
-    }
-    const size = fixed ?? state.props.estimatedItemSize! + ctx.scrollAxisGap;
-    setSize(ctx, key, size, notifyTotalSize);
-    return size;
-}
-
 export function getItemSizeAtIndex(ctx: StateContext, index: number | undefined) {
     if (index === undefined || index < 0) return;
     const { state } = ctx;
     const key = getId(state, index);
+    const { estimatedItemSize, getFixedItemSize } = state.props;
     return (
         state.sizesKnown.get(key) ??
-        getItemSize(ctx, key, index, state.props.getFixedItemSize && getDataItem(state, index))
+        (getFixedItemSize && resolveFixedItemLayoutSize(ctx, index, getDataItem(state, index), key)) ??
+        state.sizes.get(key) ??
+        (estimatedItemSize === undefined ? undefined : estimatedItemSize + ctx.scrollAxisGap)
     );
 }

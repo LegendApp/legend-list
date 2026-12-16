@@ -15,7 +15,7 @@ import { updateItemSizes, updateOneItemSize } from "../../src/core/updateItemSiz
 import type { StateContext } from "../../src/state/state";
 import type { InternalState } from "../../src/types.internal";
 import { checkThresholds } from "../../src/utils/checkThresholds";
-import { getItemSize } from "../../src/utils/getItemSize";
+import { getItemSizeAtIndex } from "../../src/utils/getItemSize";
 import { normalizeMaintainVisibleContentPosition } from "../../src/utils/normalizeMaintainVisibleContentPosition";
 import { createMockContext } from "../__mocks__/createMockContext";
 
@@ -79,9 +79,20 @@ describe("item size update functions", () => {
 
             const diff = updateOneItemSize(mockCtx, "item_0", sizeObj);
 
-            expect(diff).toBe(50); // 150 - 100 (estimated size from getItemSize)
+            expect(diff).toBe(50);
             expect(mockState.sizesKnown.get("item_0")).toBe(150);
-            expect(mockState.sizes.get("item_0")).toBe(150);
+            expect(mockState.sizes.has("item_0")).toBe(false);
+        });
+
+        it("replaces a retained estimate even if the measurement equals it", () => {
+            mockState.idCache[0] = "item_0";
+            mockState.sizes.set("item_0", 80);
+            const store = syncLayoutStoreStructure(mockCtx)!;
+            expect(store.getSize(0)).toBe(80);
+            expect(updateOneItemSize(mockCtx, "item_0", { height: 80, width: 400 })).toBe(0);
+            expect(store.getMeasuredCount()).toBe(1);
+            expect(mockState.sizesKnown.get("item_0")).toBe(80);
+            expect(mockState.sizes.size).toBe(0);
         });
 
         it("updates an active prefix layout store and syncs aggregate total size", () => {
@@ -208,7 +219,7 @@ describe("item size update functions", () => {
 
             expect(diff).toBe(-20);
             expect(mockState.sizesKnown.get("item_4")).toBe(80);
-            expect(mockState.sizes.get("item_4")).toBe(80);
+            expect(mockState.sizes.has("item_4")).toBe(false);
         });
 
         it("requests an MVCP correction when the initial estimate flush moves the anchor", () => {
@@ -252,9 +263,9 @@ describe("item size update functions", () => {
 
             const diff = updateOneItemSize(mockCtx, "item_0", sizeObj);
 
-            expect(diff).toBe(50); // 150 - 100 (estimated size from getItemSize)
+            expect(diff).toBe(50);
             expect(mockState.sizesKnown.get("item_0")).toBe(150);
-            expect(mockState.sizes.get("item_0")).toBe(150);
+            expect(mockState.sizes.has("item_0")).toBe(false);
             expect(calledItem).toBe(mockState.props.data[0]);
         });
 
@@ -280,27 +291,27 @@ describe("item size update functions", () => {
 
         it("ignores one-physical-pixel raw measurement noise for known item sizes", () => {
             mockState.sizesKnown.set("item_0", 66.625);
-            mockState.sizes.set("item_0", 66.625);
+            syncLayoutStoreStructure(mockCtx)!.setMeasuredSize(0, 66.625);
 
             const diff = updateOneItemSize(mockCtx, "item_0", { height: 66.333984375, width: 400 });
 
             expect(diff).toBe(0);
             expect(mockState.sizesKnown.get("item_0")).toBe(66.625);
-            expect(mockState.sizes.get("item_0")).toBe(66.625);
+            expect(mockState.layout?.getSize(0)).toBe(66.625);
         });
 
         it("keeps web whole-pixel size changes responsive", () => {
             const prevPlatform = Platform.OS;
             Platform.OS = "web";
             mockState.sizesKnown.set("item_0", 66);
-            mockState.sizes.set("item_0", 66);
+            syncLayoutStoreStructure(mockCtx)!.setMeasuredSize(0, 66);
 
             try {
                 const diff = updateOneItemSize(mockCtx, "item_0", { height: 66.7, width: 400 });
 
                 expect(diff).toBe(1);
                 expect(mockState.sizesKnown.get("item_0")).toBe(67);
-                expect(mockState.sizes.get("item_0")).toBe(67);
+                expect(mockState.layout?.getSize(0)).toBe(67);
             } finally {
                 Platform.OS = prevPlatform;
             }
@@ -604,7 +615,7 @@ describe("item size update functions", () => {
             doMaintainScrollAtEndSpy.mockRestore();
         });
 
-        it("keeps totalSize correct when an estimated size is cached before measurement", () => {
+        it("reads an estimate without changing the layout total before measurement", () => {
             const ctx = createMockContext(
                 {
                     numContainers: 0,
@@ -626,8 +637,10 @@ describe("item size update functions", () => {
             );
             const state = ctx.state;
 
-            // Prime the cache with an estimated size without touching totalSize.
-            getItemSize(ctx, "item_0", 0, state.props.data[0]);
+            syncLayoutStoreStructure(ctx);
+            syncLayoutStoreState(ctx);
+            expect(getItemSizeAtIndex(ctx, 0)).toBe(20);
+            expect(state.sizes.size).toBe(0);
 
             expect(state.totalSize).toBe(20);
 

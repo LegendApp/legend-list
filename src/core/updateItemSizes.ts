@@ -9,18 +9,19 @@ import {
     setLayoutStoreMeasuredSize,
 } from "@/core/layoutStoreLifecycle";
 import { prepareMVCP } from "@/core/mvcp";
-import { setSize } from "@/core/setSize";
+import { setTotalSize } from "@/core/setTotalSize";
 import { maybeUpdateAnchoredEndSpace } from "@/core/updateAnchoredEndSpace";
 import { Platform } from "@/platform/Platform";
 import * as slotSignal from "@/state/slotSignals";
 import { peek$, type StateContext, set$ } from "@/state/state";
 import { checkAllSizesKnown } from "@/utils/checkAllSizesKnown";
 import { checkThresholds } from "@/utils/checkThresholds";
-import { getItemSize } from "@/utils/getItemSize";
 import {
+    getLayoutStorePropEstimatedSize,
     getMeasuredItemSize,
     normalizeLayoutSize,
     type ResolvedItemSize,
+    recordItemSize,
     resolveFixedItemSize,
 } from "@/utils/layoutMeasurement";
 
@@ -270,11 +271,11 @@ export function updateOneItemSize(
     const wasPendingEndMeasurement = !!state.pendingEndMeasurements?.delete(itemKey);
     if (state.userScrollAnchorReset?.keys.delete(itemKey)) batch.didMeasureUserScrollAnchorResetItem = true;
     const { horizontal, maintainScrollAtEnd } = props;
-    if (resolved?.fixedItemSize !== undefined && resolved.fixedItemSize === sizesKnown.get(itemKey)) {
+    const prevSizeKnown = sizesKnown.get(itemKey);
+    if (resolved?.fixedItemSize !== undefined && resolved.fixedItemSize === prevSizeKnown) {
         updateOtherAxisSizeIfNeeded(ctx, sizeObj, horizontal);
         return 0;
     }
-    const prevSizeKnown = state.sizesKnown.get(itemKey);
     const didMeasurePendingEnd = prevSizeKnown === undefined && !!state.pendingMaintainScrollAtEnd;
 
     // Measurements must use the item-size path: generic adjustments suppress
@@ -328,73 +329,49 @@ function writeItemSize(
         averageSizes,
         props: { horizontal, getItemType },
     } = state;
-    const layoutStore = ctx.state.layout;
+    const layoutStore = state.layout;
     if (layoutStore && !layoutStore.hasIndex(index)) return 0;
     const fixedItemSize = resolved?.fixedItemSize;
     let itemType = resolved?.itemType;
-    const prevSize =
-        layoutStore && index !== undefined
-            ? layoutStore.getSize(index)
-            : getItemSize(ctx, itemKey, index!, itemData, notifyTotalSize, resolved);
-    const rawSize = normalizeLayoutSize(horizontal ? sizeObj.width : sizeObj.height);
-    if (fixedItemSize === undefined) {
-        state.fixedItemSizeKeys?.delete(itemKey);
-    } else {
-        state.fixedItemSizeKeys ??= new Set();
-        state.fixedItemSizeKeys.add(itemKey);
-    }
     const prevSizeKnown = sizesKnown.get(itemKey);
+    const previous = layoutStore ? layoutStore.getSize(index!) : (prevSizeKnown ?? state.sizes.get(itemKey));
+    const prevSize = previous ?? getLayoutStorePropEstimatedSize(ctx);
+    const rawSize = normalizeLayoutSize(horizontal ? sizeObj.width : sizeObj.height);
     // A newly pinned Android slot may be measured before its fixed layout has a cached key.
     const referenceSize =
         prevSizeKnown ??
         (Platform.OS === "android" && fixedItemSize !== undefined ? fixedItemSize + ctx.scrollAxisGap : undefined);
     const size = getMeasuredItemSize(rawSize, referenceSize);
+    const fixed = fixedItemSize !== undefined;
+    if (size !== prevSizeKnown || fixed !== !!state.fixedItemSizeKeys?.has(itemKey)) {
+        recordItemSize(state, itemKey, size, fixed);
+    }
     if (!Platform.isWeb && size === prevSizeKnown && prevSize === size) {
-        setLayoutStoreMeasuredSize(ctx, index, size, notifyTotalSize);
+        setLayoutStoreMeasuredSize(ctx, index, size, notifyTotalSize, prevSize);
         return 0;
     }
 
-    sizesKnown.set(itemKey, size);
-
-    // Update averages per item type
-    // Don't update averages if size is 0, because it likely is rendering conditionally
-    // and that shouldn't affect averages.
-    if (fixedItemSize === undefined && size > 0) {
+    // Collapsed and fixed rows do not contribute to the dynamic estimate.
+    if (!fixed && size > 0) {
         itemType ??= itemData !== undefined && getItemType ? (getItemType(itemData, index!) ?? "") : "";
-        let averages = averageSizes[itemType];
-        if (!averages) {
-            averages = averageSizes[itemType] = { avg: 0, num: 0 };
-        }
-
-        // If averages were just reset then the number might be 0
-        if (averages.num === 0) {
-            averages.avg = size;
-            averages.num++;
-        }
-        // TODO: It's possible there might be an issue with items toggling to/from 0 as it might skip
-        // this first block if previous size was 0. But I think it's won't cause any real problems so it's fine.
-        else if (prevSizeKnown !== undefined && prevSizeKnown > 0) {
-            // Add the diff / num
-            averages.avg += (size - prevSizeKnown) / averages.num;
+        const average = averageSizes[itemType];
+        if (!average?.num) {
+            averageSizes[itemType] = { avg: size, num: 1 };
+        } else if (prevSizeKnown !== undefined && prevSizeKnown > 0) {
+            average.avg += (size - prevSizeKnown) / average.num;
         } else {
-            // Add size to total and divide by new num
-            averages.avg = (averages.avg * averages.num + size) / (averages.num + 1);
-            averages.num++;
+            average.avg = (average.avg * average.num + size) / (average.num + 1);
+            average.num++;
         }
     }
 
-    const didSizeChange = !prevSize || Math.abs(prevSize - size) > 0.1;
-    const didSetPrefixLayoutStoreSize = setLayoutStoreMeasuredSize(ctx, index, size, notifyTotalSize);
-
-    // Update saved size if it changed. With the prefix layout store, also record
-    // equal-to-estimate measurements so future estimate flushes do not reclassify
-    // real measured rows as estimated rows.
-    if (didSizeChange || didSetPrefixLayoutStoreSize) {
-        if (!didSetPrefixLayoutStoreSize) {
-            setSize(ctx, itemKey, size, notifyTotalSize);
-        }
+    // A measurement equal to the estimate still confirms the size for future estimate changes.
+    if (layoutStore) {
+        setLayoutStoreMeasuredSize(ctx, index, size, notifyTotalSize, prevSize);
         if (notifyTotalSize) maybeFlushInitialLayoutStoreEstimate(ctx);
-        return didSizeChange ? size - prevSize : 0;
+    } else {
+        // Before geometry is installed, only previously recorded sizes contribute to the total.
+        setTotalSize(ctx, state.totalSize + (size - (previous ?? 0)), notifyTotalSize);
     }
-    return 0;
+    return !prevSize || Math.abs(prevSize - size) > 0.1 ? size - prevSize : 0;
 }

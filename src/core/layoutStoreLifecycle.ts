@@ -1,4 +1,3 @@
-import { addTotalSize } from "@/core/addTotalSize";
 import { clearChangedFixedSizes } from "@/core/containerItemMetadata";
 import { materializeFixedLayoutStoreRange } from "@/core/fixedLayoutMaterialization";
 import { getDataLength } from "@/core/IndexedData";
@@ -12,6 +11,7 @@ import {
 import { PrefixLayoutStore } from "@/core/PrefixLayoutStore";
 import { RowLayoutStore } from "@/core/RowLayoutStore";
 import { getEndCorrection, getScrollCorrectionMode } from "@/core/scrollCorrection";
+import { setTotalSize } from "@/core/setTotalSize";
 import { notifyPosition$, peek$, type StateContext } from "@/state/state";
 import type { InternalState } from "@/types.internal";
 import { getId } from "@/utils/getId";
@@ -249,29 +249,26 @@ export function setLayoutStoreMeasuredSize(
     index: number | undefined,
     size: number,
     notifyTotalSize = true,
+    previousSize?: number,
 ) {
     const store = ctx.state.layout;
-    let didSet = false;
-    if (store?.hasIndex(index)) {
-        const previousCount = store.getMeasuredCount();
-        const previousSize = store.getSize(index);
-        const didChange = store.setMeasuredSize(index, size);
-        // Count new or changed measurements, not the net retained count: invalidation
-        // and deletion can remove measurements while fresh geometry keeps arriving.
-        if (previousSize !== size || store.getMeasuredCount() !== previousCount) {
-            store.pendingEstimateMeasurements++;
-        }
-        if (didChange) {
-            // Before every row is measured, the next scroll can be the first chance to sync positions.
-            ctx.state.scrollForNextCalculateItemsInView = undefined;
-            syncLayoutStoreState(ctx, notifyTotalSize);
-        } else if (previousSize !== size && ctx.state.scrollForNextCalculateItemsInView) {
-            // A cell can change visibility without changing the tallest cell in its row.
-            ctx.state.scrollForNextCalculateItemsInView.containsVisibleRange = undefined;
-        }
-        didSet = true;
+    if (!store?.hasIndex(index)) return;
+    const previousCount = store.getMeasuredCount();
+    previousSize ??= store.getSize(index);
+    const didChange = store.setMeasuredSize(index, size);
+    // Count new or changed measurements, not the net retained count: invalidation
+    // and deletion can remove measurements while fresh geometry keeps arriving.
+    if (previousSize !== size || store.getMeasuredCount() !== previousCount) {
+        store.pendingEstimateMeasurements++;
     }
-    return didSet;
+    if (didChange) {
+        // Before every row is measured, the next scroll can be the first chance to sync positions.
+        ctx.state.scrollForNextCalculateItemsInView = undefined;
+        syncLayoutStoreState(ctx, notifyTotalSize);
+    } else if (previousSize !== size && ctx.state.scrollForNextCalculateItemsInView) {
+        // A cell can change visibility without changing the tallest cell in its row.
+        ctx.state.scrollForNextCalculateItemsInView.containsVisibleRange = undefined;
+    }
 }
 
 export function reconcileLayoutStoreDataChange(ctx: StateContext) {
@@ -441,7 +438,7 @@ export function rebuildLayoutStoreExact(ctx: StateContext) {
 export function syncLayoutStoreState(ctx: StateContext, notifyTotalSize = true) {
     const store = ctx.state.layout;
     if (!store) return false;
-    addTotalSize(ctx, null, store.getTotalSize(), notifyTotalSize);
+    setTotalSize(ctx, store.getTotalSize(), notifyTotalSize);
     if (ctx.state.props.snapToIndices) updateSnapToOffsets(ctx);
     if (ctx.positionListeners.size) {
         for (const key of ctx.positionListeners.keys()) {

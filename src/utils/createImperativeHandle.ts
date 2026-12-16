@@ -2,7 +2,7 @@ import { EDGE_POSITION_EPSILON, USER_MOMENTUM_WAIT_TIMEOUT_MS } from "@/constant
 import { calculateOffsetForIndex } from "@/core/calculateOffsetForIndex";
 import { cancelScroll } from "@/core/cancelScroll";
 import { getContentInsetTop } from "@/core/clampScrollOffset";
-import { invalidateFixedItemSizes } from "@/core/containerItemMetadata";
+import { clearItemSizeHistory } from "@/core/containerItemMetadata";
 import { doMaintainScrollAtEnd } from "@/core/doMaintainScrollAtEnd";
 import { supersedeInitialScroll } from "@/core/finishInitialScroll";
 import { armAppScrollRearm, interruptMaintainScrollAtEnd } from "@/core/finishMaintainScrollAtEnd";
@@ -241,17 +241,7 @@ export function createImperativeHandle(
             }
         }
         clearItemSizeEstimates(ctx);
-        // Retain the last measured geometry as estimates until the rows remeasure.
-        if (retainedEstimate !== undefined) {
-            for (const [key, size] of state.sizesKnown) {
-                state.sizes.set(key, size);
-            }
-        }
-        state.sizesKnown.clear();
-        invalidateFixedItemSizes(state);
-        for (const key in state.averageSizes) {
-            delete state.averageSizes[key];
-        }
+        clearItemSizeHistory(state, mode);
         clearLayoutStoreKnownSizes(ctx);
         state.scrollForNextCalculateItemsInView = undefined;
 
@@ -259,7 +249,6 @@ export function createImperativeHandle(
 
         if (mode === "full") {
             state.visibleContentAnchor = undefined;
-            state.sizes.clear();
             state.totalSize = 0;
             set$(ctx, "totalSize", 0);
             state.indexByKey.clear();

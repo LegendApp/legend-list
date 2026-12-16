@@ -11,7 +11,7 @@ import {
 import { resetLayoutCachesForDataChange } from "@/core/resetLayoutCachesForDataChange";
 import { triggerMountedContainerLayouts } from "@/core/scheduleContainerLayout";
 import type { StateContext } from "@/state/state";
-import { getLayoutStorePropEstimatedSize, resolveFixedItemLayoutSize } from "@/utils/layoutMeasurement";
+import { forgetItemSize, getLayoutStorePropEstimatedSize, resolveFixedItemLayoutSize } from "@/utils/layoutMeasurement";
 
 // On a fresh array the old viewport is gone. Prepare the incoming positions before resolving a target.
 export function prepareFreshLayoutStore(ctx: StateContext) {
@@ -19,7 +19,7 @@ export function prepareFreshLayoutStore(ctx: StateContext) {
     const { sizesKnown, sizes, props } = state;
     const previous = resetLayoutIdentities(state);
     if (state.didColumnsChange) clearItemSizeHistory(state);
-    clearChangedFixedSizes(state);
+    else clearChangedFixedSizes(state);
     const hasHistory = sizesKnown.size || sizes.size;
     const needsPrefix = state.initialScroll && state.initialScroll.kind !== "offset";
     if (hasHistory) {
@@ -43,8 +43,8 @@ export function prepareFreshLayoutStore(ctx: StateContext) {
                     sizesKnown.has(key) &&
                     resolveFixedItemLayoutSize(ctx, index, data.getItem(index)) !== undefined
                 ) {
-                    sizesKnown.delete(key);
-                    sizes.delete(key);
+                    forgetItemSize(state, key);
+                    return;
                 }
                 if (sizesKnown.has(key) || sizes.has(key)) {
                     state.idCache[index] = key;

@@ -1,6 +1,6 @@
-import { addTotalSize } from "@/core/addTotalSize";
 import { getDataLength } from "@/core/IndexedData";
 import { syncLayoutStoreState } from "@/core/layoutStoreLifecycle";
+import { setTotalSize } from "@/core/setTotalSize";
 import type { StateContext } from "@/state/state";
 
 export function updateTotalSize(ctx: StateContext) {
@@ -8,7 +8,7 @@ export function updateTotalSize(ctx: StateContext) {
         throw new TypeError("LegendList data is unavailable");
     }
     if (getDataLength(ctx.state) === 0) {
-        addTotalSize(ctx, null, 0);
+        setTotalSize(ctx, 0);
     } else {
         syncLayoutStoreState(ctx);
     }
