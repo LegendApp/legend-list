@@ -433,17 +433,17 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
 
     const adapter = !Platform.isWeb && !horizontal && numColumnsProp === 1 ? synchronous : undefined;
     const Controller = useMemo(() => adapter?.getController(), [adapter]);
-    const viewportOwner =
-        Controller &&
+    const canSeedViewport =
+        !Platform.isWeb &&
         Platform.OS === "ios" &&
-        getFixedItemSize &&
+        !horizontal &&
+        numColumnsProp === 1 &&
+        !!getFixedItemSize &&
         !dataSource &&
         !initialScrollProp &&
-        !estimatedListSize &&
-        props.showImmediately !== false &&
-        dataLength > 0
-            ? dataProp
-            : undefined;
+        dataLength > 0;
+    const viewportOwner =
+        canSeedViewport && !estimatedListSize && props.showImmediately !== false ? dataProp : undefined;
 
     if (!ctx.state) {
         const cached = viewportOwner && viewportByData.get(viewportOwner);
@@ -480,6 +480,7 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
             didColumnsChange: false,
             didDataChange: false,
             didLoad: false,
+            didSeedViewport: canSeedViewport && hasEstimatedInitialLayout,
             endBuffered: -1,
             endNoBuffer: -1,
             endReachedSnapshot: undefined,

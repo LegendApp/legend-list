@@ -32,6 +32,7 @@ export function resetInitialRenderState(
         state.didFinishInitialScroll = false;
     }
 
+    state.didSeedViewport = false;
     state.didFullDrawDistancePrewarm = false;
     set$(ctx, "readyToRender", false);
     resetAdaptiveRender(ctx);

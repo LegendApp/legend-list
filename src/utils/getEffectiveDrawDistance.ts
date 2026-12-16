@@ -90,5 +90,10 @@ export function scheduleFullDrawDistancePrewarm(ctx: StateContext, afterJump = f
     };
     // Queue behind the landing check, without imposing the cold mount delay.
     if (afterJump) state.scheduledWork.frame(widen, WorkKey.fullDrawDistancePrewarm);
-    else state.scheduledWork.timeout(widen, FULL_DRAW_DISTANCE_PREWARM_DELAY, WorkKey.fullDrawDistancePrewarm);
+    else {
+        // Seeded rows have already committed when layout starts this timer.
+        // Leave one frame for paint instead of waiting through the cold mount delay.
+        const delay = state.didSeedViewport ? DRAW_DISTANCE_STEP_DELAY : FULL_DRAW_DISTANCE_PREWARM_DELAY;
+        state.scheduledWork.timeout(widen, delay, WorkKey.fullDrawDistancePrewarm);
+    }
 }

@@ -237,9 +237,7 @@ interface LegendListSpecificProps<ItemT, TItemType extends string | undefined> {
 
     /**
      * Opt into native scroll preparation with the adapter from
-     * `@legendapp/list-synchronous-scroll`. On iOS, fixed-size lists can reuse the last
-     * measured viewport for the same data array on remount. Set `showImmediately={false}`
-     * to always wait for layout. Unsupported platforms and list layouts use ordinary scrolling.
+     * `@legendapp/list-synchronous-scroll`. Unsupported platforms and list layouts use ordinary scrolling.
      */
     synchronous?: SynchronousScrollAdapter;
 
@@ -541,10 +539,12 @@ interface LegendListSpecificProps<ItemT, TItemType extends string | undefined> {
 
     /**
      * Opt-in: mounts items on the first commit on Fabric and web using `estimatedListSize`
-     * or the window size instead of waiting for layout. When data arrives in a mounted
-     * empty list with stable layout, the visible rows mount in the same commit as the data.
-     * Best used with known item sizes. Measurements can still change the visible range.
-     * @default false
+     * or the window size instead of waiting for layout. Best used with known item sizes.
+     * Wrong size estimates or an initial scroll target can shift the first frame once the
+     * measured viewport corrects the range.
+     * When omitted, vertical single-column iOS lists with getFixedItemSize and no initial
+     * scroll target can reuse a measured viewport for the same data array on remount.
+     * Set false to always wait for layout.
      */
     showImmediately?: boolean;
 

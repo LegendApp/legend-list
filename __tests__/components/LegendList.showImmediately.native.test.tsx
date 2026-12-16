@@ -770,9 +770,9 @@ it("mounts tail rows before Fabric layout and corrects the end target", async ()
     }
 });
 
-it("reuses a synchronous iOS viewport only for compatible remounts and corrects it on layout", async () => {
+it.each([false, true])("reuses only compatible iOS viewports and corrects on layout (sync %p)", async (sync) => {
     const data = Array.from({ length: 20 }, (_, i) => String(i));
-    const synchronous = { getController: () => () => null };
+    const synchronous = sync ? { getController: () => () => null } : undefined;
     const dimensions = spyOn(windowSize, "getWindowSize").mockReturnValue({ height: 800, width: 250 });
     const mount = (props: Parameters<typeof mountList>[1] = {}) =>
         mountList("ios", {
@@ -794,11 +794,24 @@ it("reuses a synchronous iOS viewport only for compatible remounts and corrects 
         second.layout(250);
         expect(second.rows()).toEqual(positions(0, 5));
         second.unmount();
+        const buffered = await mount({ drawDistance: 250 });
+        try {
+            buffered.mount();
+            buffered.layout(250);
+            buffered.tick(15);
+            expect(buffered.state().didFullDrawDistancePrewarm).toBeFalsy();
+            buffered.tick(1);
+            expect(buffered.state().didFullDrawDistancePrewarm).toBe(true);
+        } finally {
+            buffered.unmount();
+        }
         for (const props of [
             { showImmediately: false },
             { data: [...data] },
             { dataVersion: 2 },
-            { synchronous: undefined },
+            { numColumns: 2 },
+            { horizontal: true },
+            { getFixedItemSize: undefined },
             { initialScrollIndex: 2 },
         ]) {
             const list = await mount(props);
