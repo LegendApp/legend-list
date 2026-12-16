@@ -8,7 +8,7 @@ import type { ReactTestRendererJSON } from "react-test-renderer";
 import { MutationDataSource } from "../../example/screens/fixtures/MutationDataSource";
 import { Platform } from "../../src/platform/Platform";
 import { LegendList } from "../../src/react-native";
-import { type StateContext, useStateContext } from "../../src/state/state";
+import { type StateContext, set$, useStateContext } from "../../src/state/state";
 import type { LegendListRef } from "../../src/types.base";
 import type { SynchronousScrollControllerProps } from "../../src/types.react-native";
 import { act, render } from "../helpers/testingLibrary";
@@ -149,6 +149,10 @@ it.each([
         return null;
     }
     const synchronous = { getController: mock(() => Controller) };
+    const renderBody = mock(() => null);
+    function Body() {
+        return renderBody();
+    }
     const data = Array.from({ length: 100 }, (_, index) => ({ index }));
     const dataSource = new MutationDataSource({
         generatedItemFactory: (index) => ({ index }),
@@ -169,7 +173,7 @@ it.each([
             getFixedItemSize={() => 50}
             pagingEnabled={pagingEnabled}
             recycleItems
-            renderItem={() => null}
+            renderItem={({ index }) => (index === 41 ? <Body /> : null)}
             renderScrollComponent={(props: any) => <Surface {...props} />}
             synchronous={enabled ? adapter : undefined}
         />
@@ -233,11 +237,16 @@ it.each([
         const key = ctx!.state.idCache[41]!;
         const slot = ctx!.state.containerItemKeys.get(key)!;
         const generation = ctx!.state.containerSlots[slot].generation;
+        expect(renderBody).toHaveBeenCalledTimes(1);
+        act(() => set$(ctx!, `containerPosition${slot}`, 2051));
+        act(() => set$(ctx!, `containerPosition${slot}`, 2050));
+        expect(renderBody).toHaveBeenCalledTimes(1);
         // An upward coast can uncover a fraction of the row before a boundary.
         act(() => controller!.onPrepare(1999.6, 0));
         expect(row(39)).toBeTruthy();
         expect(ctx!.state.containerItemKeys.get(key)).toBe(slot);
         expect(ctx!.state.containerSlots[slot].generation).toBe(generation);
+        expect(renderBody).toHaveBeenCalledTimes(1);
         expect(row(43)).toBeTruthy();
 
         act(() => controller!.onPrepare(1500, 0));

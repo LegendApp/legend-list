@@ -4,6 +4,7 @@
 #import <AppKit/AppKit.h>
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <vector>
 
 namespace legendlist {
@@ -16,11 +17,18 @@ struct ScrollerRelease {
     NSPoint pointer = {};
     bool tracking = false;
     bool landed = false;
+    std::optional<NSPoint> queued;
+
+    void queue(NSPoint point, NSPoint preparing) {
+        if (NSEqualPoints(point, preparing)) queued.reset();
+        else queued = point;
+    }
 
     bool action(NSEventType type, NSPoint location, double value) {
         const bool duplicate = type == NSEventTypeLeftMouseUp && landed && tracking &&
             std::abs(location.y - pointer.y) < 1e-6 && std::abs(value - fraction) < 1e-12;
         tracking = type == NSEventTypeLeftMouseDragged;
+        if (!tracking) queued.reset();
         landed = false;
         pointer = location;
         fraction = value;

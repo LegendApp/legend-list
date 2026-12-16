@@ -7,7 +7,16 @@ int main() {
     auto drag = [&] { assert(!release.action(NSEventTypeLeftMouseDragged, pointer, 0.25)); };
     auto mouseUp = [&] { return release.action(NSEventTypeLeftMouseUp, pointer, 0.25); };
     drag();
+    const NSPoint preparing = NSMakePoint(0, 500);
+    release.queue(NSMakePoint(0, 1000), preparing);
+    drag();
+    release.queue(NSMakePoint(0, 1500), preparing);
+    assert(release.queued && release.queued->y == 1500);
+    release.queue(preparing, preparing);
+    assert(!release.queued);
+    release.queue(NSMakePoint(0, 2000), preparing);
     assert(!mouseUp());
+    assert(!release.queued);
     release.landed = true; // The pending jump finished after mouse-up.
     assert(!mouseUp());
     drag();
