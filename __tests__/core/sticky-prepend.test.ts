@@ -68,7 +68,6 @@ it("preserves the prepend anchor when fixed sizes change the active sticky prede
             corrections.push(snapshot());
         };
         state.scrollAdjustHandler.requestAdjust = recordCorrection;
-        ctx.doScrollTo = recordCorrection;
         state.previousData = previousRows;
         state.props.data = rows;
         state.props.stickyHeaderIndicesArr = [4, 9, 14];

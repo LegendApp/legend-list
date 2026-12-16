@@ -1,5 +1,4 @@
 import { POSITION_OUT_OF_VIEW } from "@/constants";
-import { IsNewArchitecture } from "@/constants-platform";
 import { calculateItemsInView } from "@/core/calculateItemsInView";
 import { sampleFixedItemSizes } from "@/core/fixedLayoutMaterialization";
 import { getDataLength } from "@/core/IndexedData";
@@ -70,7 +69,7 @@ export function allocateInitialContainerPool(ctx: StateContext) {
             isSparePoolPending(state) ? numContainers : getInitialContainerPoolSize(dataLength, numContainers),
         );
 
-        if (!IsNewArchitecture || state.lastLayout || state.hasEstimatedInitialLayout) {
+        if (state.lastLayout || state.hasEstimatedInitialLayout) {
             if (state.initialScroll && !state.hasEstimatedInitialLayout) {
                 requestAnimationFrame(() => {
                     // immediate render causes issues with initial index position

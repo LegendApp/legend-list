@@ -1,6 +1,5 @@
 import * as React from "react";
 
-import { IsNewArchitecture } from "@/constants-platform";
 import { batchItemSizeUpdates } from "@/core/updateItemSizes";
 import { Platform } from "@/platform/Platform";
 import type { LooseScrollViewProps } from "@/platform/scrollview-types";
@@ -25,7 +24,7 @@ type ScrollPhase =
     | "onMomentumScrollBegin"
     | "onMomentumScrollEnd";
 
-export async function mountList(platform: "android" | "ios" | "web", overrides: Props = {}, legacy = false) {
+export async function mountList(platform: "android" | "ios" | "web", overrides: Props = {}) {
     Platform.OS = platform;
     const clock = installFakeClock();
     const emitResize = { current: undefined as ((entry: ResizeObserverEntry) => void) | undefined };
@@ -58,11 +57,6 @@ export async function mountList(platform: "android" | "ios" | "web", overrides: 
         }));
         globalThis.HTMLElement = class {} as typeof HTMLElement;
     }
-    if (legacy) {
-        mock.module("@/constants-platform", () => ({ IsNewArchitecture: false }));
-    }
-    expect(IsNewArchitecture).toBe(!legacy);
-
     const { LegendList } = await import("../../src/components/LegendList?show-immediately");
     const listRef = React.createRef<LegendListRef>();
     const scrollWrites: number[] = [];

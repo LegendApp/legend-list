@@ -1,4 +1,3 @@
-import { IsNewArchitecture } from "@/constants-platform";
 import { hasNativeScrollToStart } from "@/core/nativeScrollToStart";
 import { getObservedScrollOffset } from "@/core/observedScroll";
 import { Platform } from "@/platform/Platform";
@@ -51,19 +50,9 @@ export function requestAdjust(ctx: StateContext, positionDiff: number, reason?: 
     }
     if (Math.abs(positionDiff) > 0.1) {
         state.layoutAdjustmentEpoch = (state.layoutAdjustmentEpoch ?? 0) + 1;
-        const dataChanged = source === "data";
-        const needsScrollWorkaround =
-            Platform.OS === "android" && !IsNewArchitecture && dataChanged && state.scroll <= positionDiff;
-
         const doit = () => {
             if (preservesOffsetTarget(ctx, source)) return;
-            if (needsScrollWorkaround) {
-                ctx.doScrollTo!({ horizontal: state.props.horizontal, isAdjustment: true, offset: state.scroll });
-            } else if (reason === "prepend" && !state.initialMountAdjusts?.length) {
-                state.scrollAdjustHandler.requestAdjust(scrollCorrection, true);
-            } else {
-                state.scrollAdjustHandler.requestAdjust(scrollCorrection);
-            }
+            state.scrollAdjustHandler.requestAdjust(scrollCorrection);
         };
         state.scroll = scroll + modelCorrection;
         // Growth already served by MVCP must not also count as end-follow credit.
@@ -95,7 +84,7 @@ export function requestAdjust(ctx: StateContext, positionDiff: number, reason?: 
                     state.ignoreScrollFromMVCP.gt = threshold;
                 }
 
-                const delay = needsScrollWorkaround ? 250 : 100;
+                const delay = 100;
                 state.scheduledWork.timeout(
                     () => {
                         state.ignoreScrollFromMVCP = undefined;

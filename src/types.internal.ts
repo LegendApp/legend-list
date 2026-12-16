@@ -311,7 +311,6 @@ export interface InternalState {
     pendingDataComparison?: PendingDataComparison;
     pendingDataSourceChange?: DataSourceChange;
     pendingStartEdgeSeek?: { observedOffset?: number };
-    pendingTotalSize?: number;
     scrollRequest?: ScrollRequest;
     layout?: ListLayout;
     containerSyncAdjust?: number;

@@ -403,7 +403,6 @@ describe("createImperativeHandle.scrollToEnd", () => {
         expect(Object.keys(ctx.state.averageSizes)).toEqual([]);
         expect(ctx.state.scrollForNextCalculateItemsInView).toBeUndefined();
         expect(ctx.state.totalSize).toBe(420);
-        expect(ctx.state.pendingTotalSize).toBeUndefined();
         expect(ctx.values.get("totalSize")).toBe(420);
         expect(triggerFirstLayout).toHaveBeenCalledTimes(0);
         expect(triggerSecondLayout).toHaveBeenCalledTimes(0);

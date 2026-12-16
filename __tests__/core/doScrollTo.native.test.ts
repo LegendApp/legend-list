@@ -169,7 +169,7 @@ describe("doScrollTo (native)", () => {
         expect(ctx.state.horizontalRTLScrollType).toBeUndefined();
     });
 
-    it.each([false, true])("preserves released-drag ownership only for adjustment re-asserts (%s)", (isAdjustment) => {
+    it("releases drag ownership on animated requests", () => {
         const ctx = createMockContext(
             {},
             {
@@ -177,8 +177,8 @@ describe("doScrollTo (native)", () => {
                 userScrollContentSize: 1000,
             },
         );
-        doScrollTo(ctx, { animated: true, isAdjustment, offset: 100 });
-        expect(ctx.state.userScrollContentSize).toBe(isAdjustment ? 1000 : undefined);
+        doScrollTo(ctx, { animated: true, offset: 100 });
+        expect(ctx.state.userScrollContentSize).toBeUndefined();
         ctx.state.scheduledWork.dispose();
     });
 

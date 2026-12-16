@@ -11,7 +11,6 @@ import {
 } from "react";
 
 import { devChecks } from "@/components/useDevChecks";
-import { IsNewArchitecture } from "@/constants-platform";
 import {
     clearViewability,
     hasViewabilityConsumers,
@@ -202,5 +201,5 @@ export function useListScrollSize(): { width: number; height: number } {
 const noop = () => {};
 export function useSyncLayout() {
     const containerContext = useContextContainer();
-    return IsNewArchitecture && containerContext ? containerContext.triggerLayout : noop;
+    return containerContext ? containerContext.triggerLayout : noop;
 }

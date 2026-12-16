@@ -61,7 +61,6 @@ const nativeModuleOverrides: Array<[string, string]> = [
     ["@/platform/getWindowSize", "../src/platform/getWindowSize.native.ts"],
     ["@/platform/batchedUpdates", "../src/platform/batchedUpdates.native.ts"],
     ["@/platform/flushSync", "../src/platform/flushSync.native.ts"],
-    ["@/constants-platform", "../src/constants-platform.native.ts"],
 ];
 
 // Bun's mock.restore() restores spies, but not mock.module() replacements. Snapshot

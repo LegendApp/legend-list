@@ -5,7 +5,6 @@ import { ContainerLayoutCoordinator } from "@/components/ContainerLayoutCoordina
 import { ContainerSlot } from "@/components/ContainerSlot";
 import type { ContainersProps } from "@/components/Containers";
 import { GridCellStyle, getGridOrder } from "@/components/GridCellStyle.native";
-import { IsNewArchitecture } from "@/constants-platform";
 import { checkFinishedScrollFallback } from "@/core/checkFinishedScroll";
 import { measureRowsSkippedWhileHidden } from "@/core/scheduleContainerLayout";
 import { useFreshDataTransitionVisibility } from "@/hooks/useFreshDataTransitionVisibility";
@@ -15,14 +14,9 @@ import { ContainerStyleContext, peek$, useArr$, useSelector$, useStateContext } 
 import { typedMemo } from "@/types.internal";
 import { hasActiveInitialScroll } from "@/utils/hasActiveInitialScroll";
 
-const isFabric = IsNewArchitecture;
-
 // Match PositionView: on Fabric the committed minimum holds a shrinking content
 // extent until row positions commit, while the Animated size grows it at once so
 // end space set outside React (anchored end space) never outruns the content.
-// Old architecture keeps both on the Animated update path.
-const useCommittedMinSize = isFabric ? () => useSelector$("totalSize") : () => undefined;
-
 interface ContainersLayerProps {
     children: React.ReactNode;
     contentRowGap?: number;
@@ -48,10 +42,10 @@ const ContainersLayer = /* @__PURE__ */ typedMemo(function ContainersLayer({
     const { columnWrapperStyle } = containerStyle ?? ctx;
     const props = containerStyle ?? ctx.state.props;
     const animatedSize = useValue$("totalSize");
-    const minSize = useCommittedMinSize();
+    const minSize = useSelector$("totalSize");
     // Without end space set outside React, the committed size already lands with the row positions.
     // An attached Animated size would add a Fabric setNativeProps commit per change.
-    const size = isFabric && !props.anchoredEndSpace ? minSize : animatedSize;
+    const size = !props.anchoredEndSpace ? minSize : animatedSize;
     const [readyToRender, numColumns, otherAxisSize = 0, footerSize = 0, , gridTop] = useArr$([
         "readyToRender",
         "numColumns",
@@ -131,17 +125,13 @@ const ContainersLayer = /* @__PURE__ */ typedMemo(function ContainersLayer({
     const onLayout = React.useCallback(() => measureRowsSkippedWhileHidden(ctx), [ctx]);
 
     const layer = renderRows && (
-        <Animated.View
-            onLayout={isFabric ? onLayout : undefined}
-            pointerEvents={isVisible ? undefined : "none"}
-            style={style}
-        >
+        <Animated.View onLayout={onLayout} pointerEvents={isVisible ? undefined : "none"} style={style}>
             <GridCellStyle.Provider value={cellStyle}>
                 <ContainerLayoutCoordinator>{children}</ContainerLayoutCoordinator>
             </GridCellStyle.Provider>
         </Animated.View>
     );
-    const ContentExtent = isFabric && !horizontal ? props.contentExtentComponentInternal : undefined;
+    const ContentExtent = !horizontal ? props.contentExtentComponentInternal : undefined;
 
     if (ContentExtent) {
         const rowsExtent = renderRows ? Math.max(0, (minSize ?? 0) - gapY) : 0;

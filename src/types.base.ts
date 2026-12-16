@@ -433,7 +433,7 @@ interface LegendListSpecificProps<ItemT, TItemType extends string | undefined> {
 
     /**
      * Keeps a newly recycled item laid out but invisible until its size has been measured, so it is never painted at
-     * the estimated position it was recycled to. Only applies on the new architecture.
+     * the estimated position it was recycled to.
      *
      * This trades a possible flash at the wrong position for an extra render and native commit per recycled row, so it
      * is worth enabling only for lists with dynamically sized items whose estimates are visibly wrong. Items with a

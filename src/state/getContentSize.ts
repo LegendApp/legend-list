@@ -16,7 +16,7 @@ export function getContentSize(ctx: StateContext, includeContentContainerMinSize
     const headerSize: number = values.get("headerSize") || 0;
     const footerSize: number = values.get("footerSize") || 0;
     const contentInsetEnd = getContentInsetEnd(ctx);
-    const totalSize: number = state.pendingTotalSize ?? state.totalSize ?? values.get("totalSize");
+    const totalSize: number = state.totalSize ?? values.get("totalSize");
     const layoutSize = Math.max(0, totalSize - (ctx.scrollAxisGap && getDataLength(state) > 0 ? ctx.scrollAxisGap : 0));
     const contentSize =
         headerSize + footerSize + layoutSize + stylePaddingStart + alignItemsAtEndPadding + stylePaddingEnd;

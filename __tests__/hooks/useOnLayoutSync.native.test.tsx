@@ -34,10 +34,6 @@ function HookProbe({
 }
 
 async function importNewArchitectureUseOnLayoutSync() {
-    mock.module("@/constants-platform", () => ({
-        IsNewArchitecture: true,
-    }));
-
     return import("../../src/hooks/useOnLayoutSync.native?use-on-layout-sync-native-new-arch");
 }
 

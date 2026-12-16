@@ -1,5 +1,4 @@
 import { POSITION_OUT_OF_VIEW } from "@/constants";
-import { IsNewArchitecture } from "@/constants-platform";
 import { getContainerSlot, type PreparedItems } from "@/core/containerItemMetadata";
 import { getLayoutOffsetForStore } from "@/core/layoutAccessors";
 import { scheduleContainerLayout } from "@/core/scheduleContainerLayout";
@@ -253,7 +252,7 @@ export function reconcileContainers(ctx: StateContext, range: ContainerRange) {
         listener(value);
     }
 
-    if (changedContainerIds && (IsNewArchitecture || Platform.isWeb)) {
+    if (changedContainerIds) {
         scheduleContainerLayout(ctx, changedContainerIds);
     } else if (Platform.isWeb && didChangeIndex) {
         // Retained rows changed order; wake the coordinator to sort DOM order without remeasuring.

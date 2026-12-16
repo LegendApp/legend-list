@@ -740,18 +740,6 @@ it("replaces provisional Fabric rows before layout without preserving a stale an
     }
 });
 
-it("keeps legacy allocation unchanged with the opt-in", async () => {
-    const list = await mountList("ios", {}, true);
-    try {
-        list.mount();
-        expect(list.firstCommit()).toEqual(positions(0, 3));
-        list.layout(150);
-        expect(list.rows()).toEqual(positions(0, 3));
-    } finally {
-        list.unmount();
-    }
-});
-
 it("shows the estimated short-list end padding and corrects it with real layout", async () => {
     const list = await mountList("ios", { alignItemsAtEnd: true, data: ["0", "1"] });
     try {

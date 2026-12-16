@@ -26,7 +26,7 @@ export function checkAtBottom(ctx: StateContext, allowedEdge?: ReachedEdge | "bo
     const allowEmptyDataChange =
         dataLength === 0 &&
         !!state.endReachedSnapshot?.dataLength &&
-        contentSize - (peek$(ctx, "alignItemsAtEndPadding") || 0) > (state.pendingTotalSize ?? state.totalSize);
+        contentSize - (peek$(ctx, "alignItemsAtEndPadding") || 0) > state.totalSize;
     resetSharedEdgeGateIfOutsideHysteresis(ctx, contentSize);
     if (dataLength === 0 && scrollLength > 0 && contentSize <= scrollLength && !allowEmptyDataChange) {
         set$(ctx, "isAtEnd", true);

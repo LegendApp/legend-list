@@ -11,7 +11,6 @@ import {
 
 import { ListComponent } from "@/components/ListComponent";
 import { devChecks } from "@/components/useDevChecks";
-import { IsNewArchitecture } from "@/constants-platform";
 import { resetAdaptiveRender } from "@/core/adaptiveRender";
 import {
     handleBootstrapInitialScrollFooterLayout,
@@ -29,7 +28,6 @@ import { applyDataSourceMutationBatches } from "@/core/DataSourceMutationCoordin
 import { observeDataSource } from "@/core/DataSourceObserver";
 import { doInitialAllocateContainers } from "@/core/doInitialAllocateContainers";
 import { doMaintainScrollAtEnd } from "@/core/doMaintainScrollAtEnd";
-import { doScrollTo } from "@/core/doScrollTo";
 import { getEndAlignedViewOffset } from "@/core/endOfContentTarget";
 import { clearInitialScrollAnchor, clearPreservedInitialScrollTarget } from "@/core/finishInitialScroll";
 import { handleLayout } from "@/core/handleLayout";
@@ -417,13 +415,10 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
     const sizeCacheOwner = dataSource || props.ItemSeparatorComponent ? undefined : (keyExtractorProp ?? dataProp);
 
     if (!ctx.state) {
-        const shouldEstimateInitialLayout = IsNewArchitecture && showImmediately;
         const initialScrollLength = (estimatedListSize ??
-            (IsNewArchitecture && !shouldEstimateInitialLayout ? { height: 0, width: 0 } : getWindowSize()))[
-            horizontal ? "width" : "height"
-        ];
+            (!showImmediately ? { height: 0, width: 0 } : getWindowSize()))[horizontal ? "width" : "height"];
         const hasEstimatedInitialLayout =
-            shouldEstimateInitialLayout && Number.isFinite(initialScrollLength) && initialScrollLength > 0;
+            showImmediately && Number.isFinite(initialScrollLength) && initialScrollLength > 0;
         ctx.values.set("adaptiveRender", experimental_adaptiveRender?.initialMode ?? "normal");
 
         ctx.state = {
@@ -467,7 +462,7 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
             scrollAdjustHandler: new ScrollAdjustHandler(ctx),
             scrollForNextCalculateItemsInView: undefined,
             scrollHistory: [],
-            scrollLength: shouldEstimateInitialLayout && !hasEstimatedInitialLayout ? 0 : initialScrollLength,
+            scrollLength: showImmediately && !hasEstimatedInitialLayout ? 0 : initialScrollLength,
             scrollPending: 0,
             scrollProcessingEnabled: true,
             scrollTime: 0,
@@ -484,7 +479,6 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
         const internalState = ctx.state;
         // Late-bind these commands so lower-level scroll modules can call back up without import cycles.
         ctx.doMaintainScrollAtEnd = () => doMaintainScrollAtEnd(ctx);
-        ctx.doScrollTo = (params) => doScrollTo(ctx, params);
         ctx.interruptUserScroll = () => interruptUserScroll(ctx);
         ctx.scrollTo = (params) => scrollTo(ctx, params);
         ctx.scrollToEnd = (options) => scrollToEnd(ctx, options);
@@ -497,7 +491,7 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
         }
     }
     const state = ctx.state;
-    const [canRender, setCanRender] = React.useState(!IsNewArchitecture || !!state.hasEstimatedInitialLayout);
+    const [canRender, setCanRender] = React.useState(!!state.hasEstimatedInitialLayout);
     const isFirstLocal = state.isFirst;
     const wrappedGetFixedItemSize = useWrapIfItem(getFixedItemSize);
     const wrappedGetItemType = useWrapIfItem(getItemType);
@@ -556,7 +550,7 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
         recycleItems: !!recycleItems,
         renderItem: renderItem!,
         rtl,
-        showImmediately: IsNewArchitecture && showImmediately,
+        showImmediately,
         snapToIndices,
         stickyHeaderIndicesArr: stickyHeaderIndices ?? [],
         stickyHeaderIndicesSet: useMemo(() => new Set(stickyHeaderIndices ?? []), [stickyHeaderIndices?.join(",")]),
@@ -928,7 +922,7 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
     }, [viewabilityConfig, viewabilityConfigCallbackPairs, onViewableItemsChanged]);
 
     useInit(() => {
-        if (!IsNewArchitecture || state.hasEstimatedInitialLayout) {
+        if (state.hasEstimatedInitialLayout) {
             doInitialAllocateContainers(ctx);
         }
     });
@@ -1059,7 +1053,6 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
                 contentInset={contentInset}
                 flowColumns={
                     !Platform.isWeb &&
-                    IsNewArchitecture &&
                     !horizontal &&
                     numColumnsProp > 1 &&
                     !getFixedItemSize &&

@@ -444,8 +444,7 @@ describe("updateItemSizes", () => {
         expect(mockCtx.values.get("totalSize")).toBe(mockState.totalSize);
     });
 
-    it("keeps an old-architecture initial shrink pending instead of publishing it", () => {
-        mock.module("@/constants-platform", () => ({ IsNewArchitecture: false }));
+    it("publishes a shrinking total during initial scroll", () => {
         mockCtx.values.set("totalSize", 300);
         mockState.sizes.set("item_0", 100);
         mockState.initialScroll = { index: 0 };
@@ -455,10 +454,9 @@ describe("updateItemSizes", () => {
         try {
             updateItemSizesBatch(mockCtx, [{ itemKey: "item_0", size: { height: 50, width: 400 } }]);
             expect(mockState.sizesKnown.get("item_0")).toBe(50);
-            expect(mockState.pendingTotalSize).toBe(250);
-            expect(mockState.totalSize).toBe(300);
-            expect(mockCtx.values.get("totalSize")).toBe(300);
-            expect(totals).toEqual([]);
+            expect(mockState.totalSize).toBe(250);
+            expect(mockCtx.values.get("totalSize")).toBe(250);
+            expect(totals).toEqual([250]);
         } finally {
             calculateSpy.mockRestore();
         }

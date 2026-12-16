@@ -4,9 +4,7 @@ import { Animated, type LayoutChangeEvent, type StyleProp, View, type ViewStyle 
 import { GridCellStyle } from "@/components/GridCellStyle.native";
 import { getStickyPushLimit } from "@/components/stickyPositionUtils";
 import { POSITION_OUT_OF_VIEW } from "@/constants";
-import { IsNewArchitecture } from "@/constants-platform";
 import { getNativeScrollPoint } from "@/core/doScrollParams";
-import { useValue$ } from "@/hooks/useValue$";
 import * as slotSignal from "@/state/slotSignals";
 import { useArr$, useStateContext } from "@/state/state";
 import type { StickyHeaderConfig } from "@/types.base";
@@ -49,33 +47,6 @@ const PositionViewState = /* @__PURE__ */ typedMemo(function PositionViewState({
             pointerEvents={layoutReady ? undefined : "none"}
         />
     );
-});
-
-// The Animated version is better on old arch but worse on new arch.
-// And we don't want to use on new arch because it would make position updates
-// not synchronous with the rest of the state updates.
-// biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
-const PositionViewAnimated = /* @__PURE__ */ typedMemo(function PositionViewAnimated({
-    id,
-    horizontal,
-    style,
-    refView,
-    ...rest
-}: {
-    id: number;
-    horizontal: boolean;
-    style: StyleProp<ViewStyle>;
-    refView: React.RefObject<View>;
-    onLayout: (event: LayoutChangeEvent) => void;
-    children: React.ReactNode;
-}) {
-    const position$ = useValue$(slotSignal.position(id), {
-        getValue: (v) => v ?? POSITION_OUT_OF_VIEW,
-    });
-
-    const position = horizontal ? { left: position$ } : { top: position$ };
-
-    return <Animated.View ref={refView} style={[style, position]} {...rest} />;
 });
 
 // biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
@@ -182,8 +153,7 @@ const PositionViewSticky = /* @__PURE__ */ typedMemo(function PositionViewSticky
             const layout = shift ? (horizontal ? { left: shift } : { top: shift }) : undefined;
             if (shift) transform.push(horizontal ? { translateX: -shift } : { translateY: -shift });
             return {
-                geometry:
-                    IsNewArchitecture && position !== POSITION_OUT_OF_VIEW ? { at, horizontal, shift } : undefined,
+                geometry: position !== POSITION_OUT_OF_VIEW ? { at, horizontal, shift } : undefined,
                 layout,
                 transform,
             };
@@ -236,5 +206,5 @@ const PositionViewSticky = /* @__PURE__ */ typedMemo(function PositionViewSticky
     );
 });
 
-export const PositionView = IsNewArchitecture ? PositionViewState : PositionViewAnimated;
+export { PositionViewState as PositionView };
 export { PositionViewSticky };

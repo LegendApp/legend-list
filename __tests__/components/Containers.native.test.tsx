@@ -57,18 +57,6 @@ const Setup = ({
 };
 
 describe("Containers native", () => {
-    it("preserves the old-architecture update path in a fresh process", () => {
-        const proc = Bun.spawnSync(["bun", "test", "./__tests__/components/Containers.oldarch.cases.tsx"], {
-            cwd: process.cwd(),
-            stderr: "pipe",
-            stdout: "pipe",
-        });
-        expect({ exitCode: proc.exitCode, stderr: proc.stderr.toString() }).toEqual({
-            exitCode: 0,
-            stderr: expect.any(String),
-        });
-    });
-
     beforeEach(() => {
         measureCalls.length = 0;
         observeMeasurement = undefined;

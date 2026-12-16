@@ -6,7 +6,6 @@ import { ListComponentScrollView } from "@/components/ListComponentScrollView";
 import { getAutoOtherAxisStyle } from "@/components/listComponentStyles";
 import { ScrollAdjust } from "@/components/ScrollAdjust";
 import { SnapWrapper } from "@/components/SnapWrapper";
-import { IsNewArchitecture } from "@/constants-platform";
 import { interruptUserScroll } from "@/core/cancelScroll";
 import { reissueClampedNativeEndScroll } from "@/core/checkFinishedScroll";
 import { doMaintainScrollAtEnd } from "@/core/doMaintainScrollAtEnd";
@@ -238,10 +237,7 @@ export const ListComponent = /* @__PURE__ */ typedMemo(function ListComponent<It
         </LayoutView>
     );
     const renderRows = canRender && !ListEmptyComponent;
-    const extentFooter =
-        IsNewArchitecture && !Platform.isWeb && !horizontal && inputs.contentExtentComponentInternal
-            ? footer
-            : undefined;
+    const extentFooter = !Platform.isWeb && !horizontal && inputs.contentExtentComponentInternal ? footer : undefined;
     const rowGap = extentFooter && (contentContainerStyle.rowGap ?? contentContainerStyle.gap);
 
     return (

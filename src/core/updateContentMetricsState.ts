@@ -8,7 +8,7 @@ function getRawContentLength(ctx: StateContext) {
     return (
         (values.get("headerSize") || 0) +
         (values.get("footerSize") || 0) +
-        (state.pendingTotalSize ?? state.totalSize ?? values.get("totalSize") ?? 0) +
+        (state.totalSize ?? values.get("totalSize") ?? 0) +
         (state.props.stylePaddingTop || 0) +
         (state.props.stylePaddingBottom || 0)
     );

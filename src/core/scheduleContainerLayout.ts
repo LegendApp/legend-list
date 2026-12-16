@@ -1,4 +1,3 @@
-import { IsNewArchitecture } from "@/constants-platform";
 import { peek$, type StateContext, set$ } from "@/state/state";
 
 // Consumes the next parent measurement scope. `undefined` means no request was
@@ -69,11 +68,5 @@ export function measureRowsSkippedWhileHidden(ctx: StateContext) {
 
 // Invalidating geometry must also wake mounted rows whose dimensions did not change.
 export function triggerMountedContainerLayouts(ctx: StateContext) {
-    if (IsNewArchitecture) {
-        scheduleContainerLayout(ctx);
-    } else {
-        for (const { triggerLayout } of ctx.viewRefs.values()) {
-            triggerLayout();
-        }
-    }
+    scheduleContainerLayout(ctx);
 }

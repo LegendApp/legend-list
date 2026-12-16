@@ -1,4 +1,3 @@
-import { IsNewArchitecture } from "@/constants-platform";
 import { getViewPositionOffset } from "@/core/calculateOffsetWithOffsetPosition";
 import { getContentInsetTop, getScrollRangeEnd } from "@/core/clampScrollOffset";
 import { getDataItem, getDataLength } from "@/core/IndexedData";
@@ -309,11 +308,6 @@ export function prepareMVCP(
             targetId = anchorLock.id;
             prevPosition = anchorLock.position;
         } else if (scrollTarget !== undefined) {
-            if (!IsNewArchitecture && scrollingTo?.isInitialScroll) {
-                // In old architecture, we don't want to do MVCP for the initial scroll
-                // because it can cause inaccuracy
-                return undefined;
-            }
             // If we're currently scrolling to a target index, do MVCP for its position
             targetId = scrollingTo?.key ?? getId(state, scrollTarget);
         } else if (idsInView.length > 0 && state.didContainersLayout && !dataChanged) {

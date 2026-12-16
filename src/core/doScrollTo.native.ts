@@ -1,5 +1,4 @@
 import { MAX_ANIMATED_SCROLL_VIEWPORTS, USER_MOMENTUM_STALL_TIMEOUT_MS } from "@/constants";
-import { IsNewArchitecture } from "@/constants-platform";
 import { checkFinishedScroll, checkFinishedScrollFallback } from "@/core/checkFinishedScroll";
 import {
     type DoScrollToParams,
@@ -61,10 +60,7 @@ export function prepareScroll(
 ) {
     const state = ctx.state;
     const android = state.androidContentSize !== undefined;
-    if (
-        !android &&
-        (!IsNewArchitecture || target.animated || Math.abs(target.targetOffset - state.scroll) < state.scrollLength)
-    ) {
+    if (!android && (target.animated || Math.abs(target.targetOffset - state.scroll) < state.scrollLength)) {
         return dispatch(false);
     }
 
@@ -131,7 +127,7 @@ export function prepareScroll(
     if (state.scrollingTo !== target) return;
     // A custom scroller may omit the size event. Bound the wait like other native commands.
     state.scheduledWork.timeout(send, USER_MOMENTUM_STALL_TIMEOUT_MS, "androidScroll");
-    if (!waitForExtent && (ctx.pendingContainerIds === undefined || !IsNewArchitecture)) scheduleAndroidScroll(ctx);
+    if (!waitForExtent && ctx.pendingContainerIds === undefined) scheduleAndroidScroll(ctx);
 }
 
 export function doScrollTo(ctx: StateContext, params: DoScrollToParams) {
@@ -146,17 +142,14 @@ export function doScrollTo(ctx: StateContext, params: DoScrollToParams) {
     }
 
     const point = getNativeScrollPoint(ctx, offset, horizontal);
-    const source = !params.isAdjustment && !isAnimated ? target?.sourceViewport : undefined;
-    if (!params.isAdjustment) {
-        // Explicit requests own their momentum; MVCP re-assertions keep the gesture's ownership.
-        state.userScrollContentSize = undefined;
-        // The offset comes from the current positions, which already include every queued adjustment.
-        state.initialMountAdjusts = undefined;
-        // A projected jump still needs the outgoing header at its current offset.
-        if (!isAnimated && !source) ctx.syncStickyOffset?.(horizontal ? point.x : point.y);
-    }
+    const source = !isAnimated ? target?.sourceViewport : undefined;
+    state.userScrollContentSize = undefined;
+    // The offset comes from the current positions, which already include every queued adjustment.
+    state.initialMountAdjusts = undefined;
+    // A projected jump still needs the outgoing header at its current offset.
+    if (!isAnimated && !source) ctx.syncStickyOffset?.(horizontal ? point.x : point.y);
 
-    if (isAnimated && !params.isAdjustment) {
+    if (isAnimated) {
         const motion = target?.androidMotion;
         if (target && motion) {
             let frame = 0;

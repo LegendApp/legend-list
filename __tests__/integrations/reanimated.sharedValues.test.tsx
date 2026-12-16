@@ -6,7 +6,6 @@ import { Animated, Platform } from "react-native";
 
 import { getStickyPushLimit } from "../../src/components/stickyPositionUtils";
 import { POSITION_OUT_OF_VIEW } from "../../src/constants";
-import { IsNewArchitecture } from "../../src/constants-platform";
 import { useCombinedRef } from "../../src/hooks/useCombinedRef";
 import { useLatestRef } from "../../src/hooks/useLatestRef";
 import { peek$, useArr$, useStateContext } from "../../src/state/state";
@@ -140,12 +139,11 @@ const createReanimatedOverrides = () => {
     return shared;
 };
 
-function registerLegendListModuleMock(isNewArchitecture = IsNewArchitecture) {
+function registerLegendListModuleMock() {
     mock.module("@legendapp/list/react-native", () => ({
         internal: {
             getComponent,
             getStickyPushLimit,
-            IsNewArchitecture: isNewArchitecture,
             POSITION_OUT_OF_VIEW,
             peek$,
             typedForwardRef,

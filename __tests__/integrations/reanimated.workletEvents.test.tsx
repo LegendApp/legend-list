@@ -5,7 +5,6 @@ import * as React from "react";
 
 import { getStickyPushLimit } from "../../src/components/stickyPositionUtils";
 import { POSITION_OUT_OF_VIEW } from "../../src/constants";
-import { IsNewArchitecture } from "../../src/constants-platform";
 import { useCombinedRef } from "../../src/hooks/useCombinedRef";
 import { peek$, useArr$, useStateContext } from "../../src/state/state";
 import { typedMemo } from "../../src/types.internal";
@@ -49,7 +48,6 @@ const registerLegendListModuleMock = () =>
         internal: {
             getComponent,
             getStickyPushLimit,
-            IsNewArchitecture,
             POSITION_OUT_OF_VIEW,
             peek$,
             typedMemo,

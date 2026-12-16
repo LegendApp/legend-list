@@ -1,6 +1,5 @@
 import * as React from "react";
 
-import { IsNewArchitecture } from "@/constants-platform";
 import { measureContainersInLayoutEffect } from "@/core/measureContainersInLayoutEffect";
 import { getContainerLayoutEffectScope } from "@/core/scheduleContainerLayout";
 import { Platform } from "@/platform/Platform";
@@ -25,11 +24,9 @@ export const ContainerLayoutCoordinator = /* @__PURE__ */ typedMemo(function Con
             // same commit, before measurement reads layout, so moves share one layout pass.
             sortContainerElements(ctx);
         }
-        if (IsNewArchitecture) {
-            const targetContainerIds = getContainerLayoutEffectScope(ctx);
-            if (targetContainerIds !== undefined) {
-                measureContainersInLayoutEffect(ctx, targetContainerIds);
-            }
+        const targetContainerIds = getContainerLayoutEffectScope(ctx);
+        if (targetContainerIds !== undefined) {
+            measureContainersInLayoutEffect(ctx, targetContainerIds);
         }
     }, [ctx, containerLayoutEpoch]);
 

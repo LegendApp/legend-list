@@ -226,8 +226,6 @@ export function updateItemSizesBatch(ctx: StateContext, measurements: ItemSizeMe
         if (state.props.snapToIndices && state.layout) updateSnapToOffsets(ctx);
         // Keep the internal total current while measuring, but publish only the batch result.
         // Publish before scroll recalculation, including when an item callback interrupts the batch.
-        // An unchanged total can include old-architecture pending shrink or temporary padding;
-        // leave those published sizes alone.
         // Read web end-follow geometry before the total-size notification can commit.
         if (result.shouldMaintainScrollAtEnd && Platform.isWeb) {
             doMaintainScrollAtEnd(ctx, { prepareOnly: true });

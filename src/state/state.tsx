@@ -1,6 +1,5 @@
 import * as React from "react";
 
-import type { DoScrollToParams } from "@/core/doScrollParams";
 import { type AnimatedValue, createAnimatedValue } from "@/platform/Animated";
 import type { LooseView } from "@/platform/scrollview-types";
 import type {
@@ -113,7 +112,6 @@ export interface StateContext {
     clearTemporaryScrollAdjust?: () => void;
     // Late-bound by LegendList so lower-level scroll modules can call back up without import cycles.
     doMaintainScrollAtEnd?: () => boolean;
-    doScrollTo?: (params: DoScrollToParams) => void;
     interruptUserScroll?: () => void;
     scrollTo?: (params: InternalScrollTarget) => void;
     scrollToEnd?: (options?: ScrollToEndOptions) => boolean;

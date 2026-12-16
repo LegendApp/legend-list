@@ -245,8 +245,6 @@ export function createImperativeHandle(
         clearLayoutStoreKnownSizes(ctx);
         state.scrollForNextCalculateItemsInView = undefined;
 
-        state.pendingTotalSize = undefined;
-
         if (mode === "full") {
             state.visibleContentAnchor = undefined;
             state.totalSize = 0;

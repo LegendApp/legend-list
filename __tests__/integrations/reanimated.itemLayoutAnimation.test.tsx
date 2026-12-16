@@ -6,7 +6,6 @@ import { View } from "react-native";
 
 import { getStickyPushLimit } from "../../src/components/stickyPositionUtils";
 import { POSITION_OUT_OF_VIEW } from "../../src/constants";
-import { IsNewArchitecture } from "../../src/constants-platform";
 import { useCombinedRef } from "../../src/hooks/useCombinedRef";
 import { useLatestRef } from "../../src/hooks/useLatestRef";
 import { peek$, StateProvider, set$, useArr$, useStateContext } from "../../src/state/state";
@@ -74,12 +73,11 @@ const createReanimatedOverrides = () => {
     return shared;
 };
 
-function registerLegendListModuleMock(isNewArchitecture = IsNewArchitecture) {
+function registerLegendListModuleMock() {
     mock.module("@legendapp/list/react-native", () => ({
         internal: {
             getComponent,
             getStickyPushLimit,
-            IsNewArchitecture: isNewArchitecture,
             POSITION_OUT_OF_VIEW,
             peek$,
             typedMemo,
@@ -399,11 +397,9 @@ describe("AnimatedLegendList itemLayoutAnimation integration", () => {
         expect(reanimatedViewRenders.at(-1)?.layout).toBe(transition);
     });
 
-    it("uses the reanimated scroll bridge on old architecture so animated contentContainerStyle reaches Reanimated.ScrollView", async () => {
-        registerLegendListModuleMock(false);
-
+    it("uses the reanimated scroll bridge so animated contentContainerStyle reaches Reanimated.ScrollView", async () => {
         const { AnimatedLegendList } = await import(
-            "../../src/integrations/reanimated?animated-content-container-old-arch"
+            "../../src/integrations/reanimated?animated-content-container-style"
         );
         const contentContainerStyle = { opacity: 0.5 } as any;
 
