@@ -50,18 +50,19 @@ AppRegistry.registerComponent("main", () => App);
 
 Use a Release build with Hermes. Keep the reporting channel enabled. Android's synchronous `cpuMillis()` returns `android.os.Process.getElapsedCpuTime()`. On Apple platforms sum user and system process time from `getrusage(RUSAGE_SELF)` in milliseconds. Omit `cpu` on hosts without a counter and compare event times there. The macOS test host uses 50 point rows and supplies an async `visibleRow(testID)` returning the native scroll offset and the row's top relative to the viewport. It reads the scroll view's document visible rectangle and converts the rendered row's bounds into document coordinates. Mobile uses `measureInWindow` on the row and its containing view.
 
-Before timing, both lists exercise startup, animation, mixed heights, clipped anchors, late measurement, readiness and trimming. The timed lists have 10,000 rows. They mount, seek to four distant targets, issue 20 consecutive two-row moves, issue another 20 moves spaced by at least three frame ticks and prepend eight pairs. The fixture checks rendered row positions against the native viewport and reported scroll. A boundary count records an adjacent starting index within one physical pixel of the expected edge. The macOS pacing tick is a 16 ms timer.
+Before timing, both lists exercise startup, animation, mixed heights, sticky handoffs, rapid replacement jumps, clipped anchors, late measurement, readiness and trimming. The timed lists have 10,000 rows. They mount, seek to four distant targets, issue 20 consecutive two-row moves, issue another 20 moves spaced by at least three frame ticks and prepend eight pairs. The fixture checks rendered row positions against the native viewport and reported scroll. A boundary count records an adjacent starting index within one physical pixel of the expected edge. The macOS pacing tick is a 16 ms timer. Mount timing starts at a frame boundary. The raw log also records the interval from setting the list input to attaching the eighth row ref. Use the commit metric for this interval. It excludes the wait for the next frame and does not measure presentation on screen. Device snapshots omit this metric.
 
 Save the complete reporting stream through the final `PASS` line. The reporter also accepts raw device snapshots that retain all sample labels.
 
 ```sh
 node benchmarks/independent/compare.mjs /tmp/mac.log /tmp/android.log
 METRIC=event node benchmarks/independent/compare.mjs /tmp/mac.log /tmp/android.log
+METRIC=commit node benchmarks/independent/compare.mjs /tmp/mac.log /tmp/android.log
 JSON_OUTPUT=1 node benchmarks/independent/compare.mjs /tmp/mac.log /tmp/android.log /tmp/list-browser.json
 ```
 
 ## Interpreting the measurements
 
-The default metric is process CPU in milliseconds, except on iOS where the default is event time. Elapsed time includes deliberate settling and pacing. Event time sums the individual observations in a stage. On native these are first mounted rows, requests through the receiving scroll event, or prepend through two ticks. On Chrome they are first visible coverage, scroll intervals, seek promise latency or mutation through two frames.
+The default metric is process CPU in milliseconds, except on iOS where the default is event time. Elapsed time includes deliberate settling and pacing. Event time sums the individual observations in a stage. On native these are the first tick that sees eight rows, requests through the receiving scroll event, or prepend through two ticks. On Chrome they are first visible coverage, scroll intervals, seek promise latency or mutation through two frames.
 
 Each row reports the two medians, then the median of paired differences and its two-sided sign interval with at least 95% coverage. Positive differences mean the rewrite took longer. A missing interval means too few pairs. Intervals apply to individual rows. Inspect any slowdown alongside frame intervals, misses and CPU use, then repeat affected cases before drawing conclusions. Simulator and desktop results describe these workloads on these hosts.

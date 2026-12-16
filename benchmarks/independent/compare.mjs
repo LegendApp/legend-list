@@ -65,6 +65,7 @@ function samples(path) {
                         round,
                         stage: r.stage,
                         cpu: r.work,
+                        commit: r.commit,
                         elapsed: r.ms,
                         event: r.frames.reduce((a, b) => a + b, 0),
                         boundaries: r.boundaries,
@@ -108,7 +109,7 @@ function summarize({ platform, pairs, modes, samples }) {
                 candidate = arm("rewrite");
             const row = { mode, stage };
             const sorted = (v) => v.sort((a, b) => a - b);
-            for (const key of ["cpu", "event", "task", "elapsed", "script", "layout", "style"]) {
+            for (const key of ["cpu", "event", "commit", "task", "elapsed", "script", "layout", "style"]) {
                 if (entries.every((s) => s[key] == null)) continue;
                 assert.ok(
                     entries.every((s) => Number.isFinite(s[key]) && s[key] >= 0),
@@ -151,7 +152,10 @@ else
             key,
             "ms · reference / rewrite · paired change [95% interval] · boundary counts or frame misses",
         );
+        if (key === "commit")
+            assert.ok(rows.some((r) => r.commit), "Direct mount timing requires a native progress log");
         for (const r of rows) {
+            if (key === "commit" && r.stage !== "mount") continue;
             assert.ok(r[key], `${key} is unavailable for ${platform} ${r.mode} ${r.stage}`);
             const { before, after, delta, ci } = r[key];
             const counts = r.boundaries ?? r.misses;

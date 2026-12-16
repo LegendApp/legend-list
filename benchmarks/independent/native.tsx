@@ -55,6 +55,7 @@ export function nativeBenchmark(options: Options) {
     const list = React.createRef<LegendListRef>();
     const host = React.createRef<View>();
     const nodes = new Map<number, View>();
+    let mountedAt: number | undefined;
     let stats = counts();
     const lifecycle: string[] = [];
     const mixedPage = (row: Item) => (row.id === 10 ? undefined : itemSize);
@@ -99,8 +100,10 @@ export function nativeBenchmark(options: Options) {
             <View
                 collapsable={false}
                 ref={(node) => {
-                    if (node) nodes.set(row.id, node);
-                    else nodes.delete(row.id);
+                    if (node) {
+                        if (row.id === 7) mountedAt ??= clock();
+                        nodes.set(row.id, node);
+                    } else nodes.delete(row.id);
                 }}
                 style={{ backgroundColor: row.id % 2 ? "#e0efff" : "#cde6fb", height: row.height ?? itemSize }}
                 testID={`bench-row-${row.id}`}
@@ -325,6 +328,40 @@ export function nativeBenchmark(options: Options) {
                     setInput(undefined);
                     await nextFrame();
                     await nextFrame();
+                    phase = `${arm} replacement`;
+                    setInput({ ...trip, round: -10 });
+                    await delay(350);
+                    const jump = (row: number) =>
+                        list.current!.scrollToOffset({ animated: false, offset: row * itemSize });
+                    for (const last of [132.5, 60.5, 6.5]) {
+                        const first = jump(96.5);
+                        await nextFrame();
+                        const middle = jump(24.5);
+                        const newest = jump(last);
+                        await Promise.race([
+                            Promise.all([first, middle, newest]),
+                            delay(2000).then(() => {
+                                throw Error("Unsettled replacement");
+                            }),
+                        ]);
+                        await delay(240);
+                        const [physical, top] = await locate(Math.ceil(last));
+                        const [, pinned] = await locate(Math.floor(last));
+                        const active = list.current!.getState().activeStickyIndex;
+                        const result = { active, arm, last, physical, pinned, top };
+                        report(`Replacement ${JSON.stringify(result)}`);
+                        if (
+                            active !== Math.floor(last) ||
+                            Math.abs(top - itemSize / 2) > 1 ||
+                            Math.abs(physical - last * itemSize) > 1 ||
+                            (arm === "rewrite" && Math.abs(pinned - 10) > 1)
+                        ) {
+                            throw Error(`Replaced jump ${JSON.stringify(result)}`);
+                        }
+                    }
+                    setInput(undefined);
+                    await nextFrame();
+                    await nextFrame();
                     phase = `${arm} clipped anchor`;
                     const page = { ...trip, data: trip.data.slice(0, 35), round: -6 };
                     setInput(page);
@@ -400,12 +437,16 @@ export function nativeBenchmark(options: Options) {
                                     index = 0;
                                 const frames: number[] = [];
                                 const promises: number[] = [];
+                                if (stage === "mount") {
+                                    mountedAt = undefined;
+                                    await nextFrame();
+                                }
                                 const startCpu = cpu?.();
                                 const start = clock();
                                 if (stage === "mount") {
                                     setInput(current);
                                     for (let i = 0; i < 120 && !nodes.has(7); i++) await nextFrame();
-                                    if (!nodes.has(7)) throw Error("Initial rows missing");
+                                    if (!nodes.has(7) || mountedAt === undefined) throw Error("Initial rows missing");
                                     frames.push(clock() - start);
                                     await delay(220);
                                 } else if (stage === "seek") {
@@ -446,7 +487,8 @@ export function nativeBenchmark(options: Options) {
                                 const ms = clock() - start;
                                 const work = cpu && startCpu != null ? cpu() - startCpu : undefined;
                                 await check(anchor, index);
-                                results.push({ ms, stage, work, ...stats, frames, promises });
+                                const commit = stage === "mount" ? mountedAt! - start : undefined;
+                                results.push({ ms, stage, work, ...stats, commit, frames, promises });
                                 if (round) {
                                     const label = `${mode} ${stage}`;
                                     const pairsForStage = samples.get(label) ?? [];
@@ -516,6 +558,7 @@ export function nativeBenchmark(options: Options) {
         const fitting = input?.round === -1;
         const mixed = input?.round === -5;
         const short = input?.round === -6 || input?.round === -7;
+        const replacing = input?.round === -10;
         const props = {
             ...(input?.round === -7 && {
                 experimental_adaptiveRender: {
@@ -542,10 +585,14 @@ export function nativeBenchmark(options: Options) {
             recycleItems: !fitting,
             ref: list,
             renderItem,
-            stickyHeaderConfig: input?.round === -8 ? { offset: 10 } : undefined,
-            stickyHeaderIndices: input?.round === -8 ? [0, 6, 12, 18] : undefined,
+            stickyHeaderConfig: replacing || input?.round === -8 ? { offset: 10 } : undefined,
+            stickyHeaderIndices: replacing
+                ? Array.from({ length: 34 }, (_, i) => 6 * i)
+                : input?.round === -8
+                  ? [0, 6, 12, 18]
+                  : undefined,
             style: { height: fitting ? itemSize * 2 : height, width },
-            synchronous: fitting || mixed || short ? undefined : adapter,
+            synchronous: fitting || mixed || short || replacing ? undefined : adapter,
         };
         return (
             <View style={{ backgroundColor: "white", flex: 1, paddingTop: 80 }}>
