@@ -92,13 +92,13 @@ test("keeps a single observer and measures a recycled element even when its heig
     const descriptor = Object.getOwnPropertyDescriptor(globalThis, "ResizeObserver");
     const bindings: object[] = [];
     let disconnected = 0;
-    let measures!: (nodes: object[]) => void;
+    let measures!: (nodes: object[], height?: number) => void;
     let observers = 0;
     class Observer {
         constructor(callback: (entries: unknown[]) => void) {
             observers++;
-            measures = (nodes) =>
-                callback(nodes.map((target) => ({ contentRect: { height: 50, width: 320 }, target })));
+            measures = (nodes, height = 50) =>
+                callback(nodes.map((target) => ({ contentRect: { height, width: 320 }, target })));
         }
         observe(node: object) {
             bindings.push(node);
@@ -144,6 +144,15 @@ test("keeps a single observer and measures a recycled element even when its heig
         expect(bindings[0]).toBe(recycled);
         act(() => measures(bindings));
         expect(ref.current!.getState().sizeAtIndex(4)).toBe(50);
+        // Resize after a new frame has been requested, before its DOM is committed.
+        bindings.length = 0;
+        act(() => {
+            ref.current!.setVisibleContentAnchorOffset(10);
+            measures([children[1]], 90);
+        });
+        expect(bindings).toEqual([children[1]]);
+        act(() => measures(bindings, 90));
+        expect(ref.current!.getState().sizeAtIndex(2)).toBe(90);
         expect(ref.current!.getState().elementAtIndex(4)).toBe(recycled);
     } finally {
         act(() => tree?.unmount());

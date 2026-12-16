@@ -258,7 +258,11 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                 const row = sizes.cells.get(entry.target);
                 const size = entry.contentRect[axis];
                 if (row) {
-                    if (!row.fixed) measurements.push([row, size]);
+                    if (sizes.frame !== v.frame) {
+                        // Reobserve after commit. This notification belongs to the old DOM.
+                        observer.unobserve(entry.target);
+                        sizes.cells.delete(entry.target);
+                    } else if (!row.fixed) measurements.push([row, size]);
                     controls.growCross(entry.contentRect[h ? "height" : "width"]);
                 } else if (entry.target === node || entry.target === owner) measure();
                 else if (entry.target === header.current) setHeader(size);
@@ -405,6 +409,60 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
             : { width: "100%" }),
     });
     const gap = props.columnWrapperStyle?.columnGap ?? props.columnWrapperStyle?.gap ?? 0;
+    const rows = React.useMemo(
+        () =>
+            frame.rows.map((row, i) => {
+                const left = Number.parseFloat(row.left) / 100;
+                const width = Number.parseFloat(row.width) / 100;
+                const column = h
+                    ? {}
+                    : {
+                          [rtl ? "right" : "left"]: gap ? `calc(${row.left} + ${gap * left}px)` : row.left,
+                          width: gap ? `calc(${row.width} - ${gap * (1 - width)}px)` : row.width,
+                      };
+                return (
+                    <div
+                        key={props.recycleItems ? row.slot : row.key}
+                        style={{
+                            ...position(v.leading + row.top),
+                            ...column,
+                            opacity:
+                                props.experimental_hideItemsUntilMeasured &&
+                                !row.fixed &&
+                                v.geometry.known(row.index) === undefined
+                                    ? 0
+                                    : undefined,
+                            scrollSnapAlign: props.snapToIndices?.includes(row.index) ? "start" : undefined,
+                            zIndex: row.sticky ? 1 : undefined,
+                        }}
+                    >
+                        {row.sticky && component(props.stickyHeaderConfig?.backdropComponent)}
+                        {cell(row)}
+                        {Separator && !v.last(row.index) && (
+                            <div ref={i === 0 ? separator : undefined}>
+                                <Separator leadingItem={row.item!} />
+                            </div>
+                        )}
+                    </div>
+                );
+            }),
+        [
+            frame.rows,
+            v,
+            v.leading,
+            h,
+            start,
+            rtl,
+            gap,
+            controls.inferCross,
+            props.recycleItems,
+            props.experimental_hideItemsUntilMeasured,
+            props.snapToIndices,
+            props.stickyHeaderConfig?.backdropComponent,
+            cell,
+            Separator,
+        ],
+    );
     const style: React.CSSProperties = {
         ...(h && { height: "100%" }),
         direction: rtl === undefined ? undefined : rtl ? "rtl" : "ltr",
@@ -434,41 +492,7 @@ function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
                 className={["legend-list-content-container", props.contentContainerClassName].filter(Boolean).join(" ")}
                 style={style}
             >
-                {frame.rows.map((row, i) => {
-                    const left = Number.parseFloat(row.left) / 100;
-                    const width = Number.parseFloat(row.width) / 100;
-                    const column = h
-                        ? {}
-                        : {
-                              [rtl ? "right" : "left"]: gap ? `calc(${row.left} + ${gap * left}px)` : row.left,
-                              width: gap ? `calc(${row.width} - ${gap * (1 - width)}px)` : row.width,
-                          };
-                    return (
-                        <div
-                            key={props.recycleItems ? row.slot : row.key}
-                            style={{
-                                ...position(v.leading + row.top),
-                                ...column,
-                                opacity:
-                                    props.experimental_hideItemsUntilMeasured &&
-                                    !row.fixed &&
-                                    v.geometry.known(row.index) === undefined
-                                        ? 0
-                                        : undefined,
-                                scrollSnapAlign: props.snapToIndices?.includes(row.index) ? "start" : undefined,
-                                zIndex: row.sticky ? 1 : undefined,
-                            }}
-                        >
-                            {row.sticky && component(props.stickyHeaderConfig?.backdropComponent)}
-                            {cell(row)}
-                            {Separator && !v.last(row.index) && (
-                                <div ref={i === 0 ? separator : undefined}>
-                                    <Separator leadingItem={row.item!} />
-                                </div>
-                            )}
-                        </div>
-                    );
-                })}
+                {rows}
                 {props.ListHeaderComponent && (
                     <div
                         ref={header}
