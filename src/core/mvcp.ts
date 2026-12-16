@@ -2,6 +2,7 @@ import { MVCP_POSITION_EPSILON } from "@/constants";
 import { IsNewArchitecture } from "@/constants-platform";
 import { getViewPositionOffset } from "@/core/calculateOffsetWithOffsetPosition";
 import { getAdjustAfterShrinkClamp, getContentInsetTop, getScrollRangeEnd } from "@/core/clampScrollOffset";
+import { moveContainersWithScroll } from "@/core/moveContainersWithScroll";
 import { hasNativeScrollToStart } from "@/core/nativeScrollToStart";
 import { getObservedScrollOffset } from "@/core/observedScroll";
 import { shouldMaintainScrollAtEndOnDataChange } from "@/core/shouldMaintainScrollAtEndOnDataChange";
@@ -498,14 +499,22 @@ export function prepareMVCP(
                 const endOffset = getScrollRangeEnd(ctx);
                 if (state.scroll > endOffset) {
                     // The platform clamps shrinking content to its new end; keep JS there without a command.
+                    moveContainersWithScroll(ctx, endOffset - state.scroll);
                     state.scroll = endOffset;
                     state.scrollPending = endOffset;
                 }
                 positionDiff = endOffset - state.scroll;
             }
 
-            if (Platform.OS === "android" && !dataChanged && scrollTarget === undefined) {
+            if (
+                Platform.OS !== "web" &&
+                !dataChanged &&
+                scrollTarget === undefined &&
+                (Platform.OS === "android" || getScrollRangeEnd(ctx) > -getContentInsetTop(ctx))
+            ) {
+                const beforeClamp = state.scroll;
                 positionDiff = getAdjustAfterShrinkClamp(ctx, positionDiff);
+                moveContainersWithScroll(ctx, state.scroll - beforeClamp);
             }
 
             if (

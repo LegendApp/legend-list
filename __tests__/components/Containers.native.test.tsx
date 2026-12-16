@@ -190,6 +190,45 @@ describe("Containers native", () => {
     });
 
     for (const horizontal of [false, true]) {
+        it(`moves the containers layer with absorbed scroll corrections (horizontal: ${horizontal})`, async () => {
+            mock.module("@/components/Container", () => ({ Container: () => null }));
+            const { Containers } = await import(
+                `../../src/components/Containers.native?containers-offset-${horizontal ? "x" : "y"}`
+            );
+            let ctx: StateContext;
+            function GeometrySetup({ children }: { children: React.ReactNode }) {
+                ctx = useStateContext();
+                if (!ctx.state) {
+                    ctx.state = createMockState();
+                    ctx.values.set("numColumns", 1);
+                    ctx.values.set("numContainersPooled", 1);
+                    ctx.values.set("readyToRender", true);
+                    ctx.values.set("totalSize", 1000);
+                }
+                return children;
+            }
+            const { toJSON, unmount } = render(
+                <StateProvider>
+                    <GeometrySetup>
+                        <Containers
+                            freshDataTransitionEpoch={0}
+                            getRenderedItem={() => null}
+                            horizontal={horizontal}
+                            recycleItems={false}
+                        />
+                    </GeometrySetup>
+                </StateProvider>,
+            );
+            expect((toJSON() as any).props.style.transform).toBeUndefined();
+            act(() => set$(ctx!, "containersOffset", 44));
+            expect((toJSON() as any).props.style.transform).toEqual([
+                horizontal ? { translateX: 44 } : { translateY: 44 },
+            ]);
+            unmount();
+        });
+    }
+
+    for (const horizontal of [false, true]) {
         it(`${horizontal ? "does not wrap a horizontal layer in" : "hands the committed extent to"} an integration's content extent wrapper`, async () => {
             const { Containers } = await import(
                 `../../src/components/Containers.native?content-extent-${horizontal ? "x" : "y"}`

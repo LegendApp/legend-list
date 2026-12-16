@@ -46,11 +46,13 @@ const ContainersLayer = typedMemo(function ContainersLayer({
     // Without end space set outside React, the committed size already lands with the row positions.
     // An attached Animated size would add a Fabric setNativeProps commit per change.
     const size = isFabric && !ctx.state.props.anchoredEndSpace ? minSize : animatedSize;
-    const [readyToRender, numColumns, otherAxisSize = 0, footerSize = 0] = useArr$([
+    const [readyToRender, numColumns, otherAxisSize = 0, footerSize = 0, containersOffset = 0] = useArr$([
         "readyToRender",
         "numColumns",
         "otherAxisSize",
         "footerSize",
+        // Native scroll corrections absorbed by moving the containers; see moveContainersWithScroll.
+        "containersOffset",
     ]);
     const showEstimatedItems = !!ctx.state.hasEstimatedInitialLayout && !hasActiveInitialScroll(ctx.state);
     const canShowItems = !!readyToRender || showEstimatedItems;
@@ -65,6 +67,9 @@ const ContainersLayer = typedMemo(function ContainersLayer({
               width: size,
           }
         : { height: size, minHeight: minSize, minWidth: otherAxisSize, opacity: isVisible ? 1 : 0 };
+    if (containersOffset) {
+        style.transform = horizontal ? [{ translateX: containersOffset }] : [{ translateY: containersOffset }];
+    }
 
     const gapY = columnWrapperStyle?.rowGap || columnWrapperStyle?.gap || 0;
     if (columnWrapperStyle) {

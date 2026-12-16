@@ -1,6 +1,13 @@
 import * as React from "react";
 import { type ComponentProps, useCallback } from "react";
-import { type LayoutChangeEvent, type ScrollViewProps, type StyleProp, View, type ViewStyle } from "react-native";
+import {
+    type LayoutChangeEvent,
+    Platform,
+    type ScrollViewProps,
+    type StyleProp,
+    View,
+    type ViewStyle,
+} from "react-native";
 import Reanimated, {
     type SharedValue,
     useAnimatedRef,
@@ -170,15 +177,23 @@ const ReanimatedPositionViewSticky = typedMemo(function ReanimatedPositionViewSt
 ) {
     const ctx = useStateContext();
     const { id, horizontal, style, refView, stickyScrollOffset, stickyHeaderConfig, children, ...rest } = props;
-    const [position = POSITION_OUT_OF_VIEW, headerSize = 0, stylePaddingTop = 0, itemKey, itemIndex, _totalSize = 0] =
-        useArr$([
-            `containerPosition${id}`,
-            "headerSize",
-            "stylePaddingTop",
-            `containerItemKey${id}`,
-            `containerItemIndex${id}`,
-            "totalSize",
-        ]);
+    const [
+        position = POSITION_OUT_OF_VIEW,
+        headerSize = 0,
+        stylePaddingTop = 0,
+        itemKey,
+        itemIndex,
+        _totalSize = 0,
+        containersOffset = 0,
+    ] = useArr$([
+        `containerPosition${id}`,
+        "headerSize",
+        "stylePaddingTop",
+        `containerItemKey${id}`,
+        `containerItemIndex${id}`,
+        "totalSize",
+        "containersOffset",
+    ]);
     const pushLimit = React.useMemo(
         () => getStickyPushLimit(ctx.state, itemIndex, itemKey),
         [ctx.state, itemIndex, itemKey, _totalSize],
@@ -190,12 +205,13 @@ const ReanimatedPositionViewSticky = typedMemo(function ReanimatedPositionViewSt
     const stickyPositionStyle = useAnimatedStyle(() => {
         const delta = Math.max(0, stickyScrollOffset.value - stickyStart);
         const stickyPosition = position + delta;
-        const resolvedPosition = pushLimit !== undefined ? Math.min(stickyPosition, pushLimit) : stickyPosition;
+        const resolvedPosition =
+            (pushLimit !== undefined ? Math.min(stickyPosition, pushLimit) : stickyPosition) - containersOffset;
 
         return horizontal
             ? { transform: [{ translateX: resolvedPosition }] }
             : { transform: [{ translateY: resolvedPosition }] };
-    }, [horizontal, position, pushLimit, stickyStart]);
+    }, [containersOffset, horizontal, position, pushLimit, stickyStart]);
 
     const viewStyle = React.useMemo(
         () => [style, { zIndex: itemIndex + 1000 }, stickyPositionStyle],
@@ -217,12 +233,14 @@ const ReanimatedPositionView = typedMemo(function ReanimatedPositionViewComponen
     const { id, horizontal, style, refView, children, ...rest } = props;
     const layoutTransition = React.useContext(ItemLayoutAnimationContext);
     const itemKeySignal = `containerItemKey${id}` as const;
-    const [positionValue = POSITION_OUT_OF_VIEW, layoutReady = true, scrollActiveOrItemKey] = useArr$([
-        `containerPosition${id}`,
-        `containerLayoutReady${id}`,
-        // Without a transition, track assignments like the regular position view.
-        layoutTransition ? "isScrollActive" : itemKeySignal,
-    ]);
+    const [positionValue = POSITION_OUT_OF_VIEW, layoutReady = true, scrollActiveOrItemKey, containersOffset = 0] =
+        useArr$([
+            `containerPosition${id}`,
+            `containerLayoutReady${id}`,
+            // Without a transition, track assignments like the regular position view.
+            layoutTransition ? "isScrollActive" : itemKeySignal,
+            "containersOffset",
+        ]);
     const prevItemKeyRef = React.useRef<string | undefined>(undefined);
     let shouldSkipTransitionForRecycleReuse = false;
 
@@ -241,14 +259,20 @@ const ReanimatedPositionView = typedMemo(function ReanimatedPositionViewComponen
     const previousAdjustment = React.useRef(ctx.state.layoutAdjustmentEpoch);
     const wasAdjusted = previousAdjustment.current !== ctx.state.layoutAdjustmentEpoch;
     previousAdjustment.current = ctx.state.layoutAdjustmentEpoch;
-    const shouldSkipLayoutTransition = wasAdjusted || scrollActiveOrItemKey === true || !!ctx.state.scrollingTo;
+    // On native the containers move with a scroll correction (see moveContainersWithScroll), so a row it holds in
+    // place keeps its frame and a row it moves on screen glides. Web transitions measure the page instead.
+    const shouldSkipLayoutTransition =
+        (wasAdjusted && (Platform.OS === "web" || !IsNewArchitecture)) ||
+        scrollActiveOrItemKey === true ||
+        !!ctx.state.scrollingTo;
 
     // Layout transitions require positional layout props instead of transform.
     // An unmeasured row stays laid out but invisible when hideItemsUntilMeasured is on,
     // matching PositionView on the new architecture.
+    const position = positionValue === POSITION_OUT_OF_VIEW ? positionValue : positionValue - containersOffset;
     const viewStyle = React.useMemo(
-        () => [style, horizontal ? { left: positionValue } : { top: positionValue }, !layoutReady && { opacity: 0 }],
-        [horizontal, layoutReady, positionValue, style],
+        () => [style, horizontal ? { left: position } : { top: position }, !layoutReady && { opacity: 0 }],
+        [horizontal, layoutReady, position, style],
     );
 
     return (
