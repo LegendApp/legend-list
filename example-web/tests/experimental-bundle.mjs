@@ -52,7 +52,7 @@ export function measureReference(native, root) {
     return bundle(native, false, resolve(root, "src", native ? "react-native.ts" : "react.ts"), false);
 }
 
-async function bundle(native, collection, entry, independent) {
+async function bundle(native, collection, entry, independent, breakdown = false) {
     const { outputFiles, metafile } = await esbuild.build({
         bundle: true,
         minify: true,
@@ -74,11 +74,13 @@ async function bundle(native, collection, entry, independent) {
     });
     if (independent) checkGraph(metafile, native, collection, true);
     assert.equal("src/data-source.ts" in metafile.inputs, collection);
+    if (breakdown) console.log(await esbuild.analyzeMetafile(metafile));
     const bytes = outputFiles[0].contents;
     return [bytes.length, gzipSync(bytes, { level: 9 }).length];
 }
 if (import.meta.main || process.argv[1]?.endsWith("/experimental-bundle.mjs")) {
     for (const native of [false, true]) {
-        console.log(native ? "native" : "web", await measure(native, false), await measure(native, true));
+        const list = await bundle(native, false, candidate(native), true, process.argv.includes("--breakdown"));
+        console.log(native ? "native" : "web", list, await measure(native, true));
     }
 }

@@ -9,7 +9,7 @@ Install the root, example and example-web dependencies, then run these commands 
 ```sh
 bun test __tests__/experimental
 bunx tsc --project tsconfig.experimental.json
-node example-web/tests/experimental-bundle.mjs
+node example-web/tests/experimental-bundle.mjs --breakdown
 node example-web/tests/experimental-list.mjs
 node example-web/tests/experimental-fixtures.mjs
 ```
@@ -50,7 +50,31 @@ These are gzip bytes for the named list export. Measurements use minified ES2020
 | Paging, window visibility and measured size reporting | 15,802 | 15,408 |
 | Targeted useSyncLayout measurements | 15,926 | 15,457 |
 | Same build with useDataSource | 16,825 | 16,352 |
+| Hybrid renderer before scroll changes (`5c4dbd50`) | 22,090 | 24,187 |
+| Shared end target and native scroll completion | 22,132 | 24,203 |
+| Same hybrid build with useDataSource | 23,160 | 25,190 |
 | Pinned reference, for comparison | 68,923 | 65,422 |
+
+The hybrid measurements use the same host and Node version for both revisions. The changes removed 340 minified bytes on native and 156 on web. Gzip grew by 16 and 42 bytes respectively. Compare compressed files on the same host because the compressor can change the result.
+
+### What ships in the native list
+
+The `--breakdown` option reports minified contributions before compression. The module sizes below add up to the full 69,757 bytes. Shared code serves several features, so deleting a feature would rarely save its entire module.
+
+| Responsibility | Minified bytes |
+| --- | ---: |
+| Viewport, including window selection, placement, anchor policies and slot assignment | 18,040 |
+| Native host, position wrapper and sticky headers | 12,429 |
+| Controls, including the public ref, state and subscriptions | 9,501 |
+| React lifecycle and host props | 8,672 |
+| Sparse geometry and grid packing | 8,210 |
+| Edge, viewability and lifecycle events | 6,928 |
+| Native motion, gesture handling and startup | 4,667 |
+| Recycled slot subscriptions | 964 |
+| Validation, hooks and entry point | 320 |
+| Bundle overhead | 26 |
+
+Keep the per-slot subscriptions. They isolate recycling work at a small cost. The collection export adds 987 gzip bytes when imported alongside the native list. Further splits should account for how the feature interacts with measurements and scrolling in both hosts. For example, removing the native motion adapter would also remove handling for late mounts and screen-reader gestures.
 
 ## Architecture
 
@@ -59,11 +83,21 @@ These are gzip bytes for the named list export. Measurements use minified ES2020
 - [useViewport](../src/experimental/useViewport.ts) subscribes to the optional collection and writes offsets after React commits the matching extent. [Controls](../src/experimental/Controls.ts) handles navigation, cancellation, state and subscriptions. [Events](../src/experimental/Events.ts) compares committed frames for viewability and list callbacks. External lists measure visibility relative to the window or shared parent, even when the rendered range has reached an edge. A page request can settle after a data change, so the list checks the committed rows again before requesting another page.
 - [Web](../src/experimental/LegendList.tsx) observes sizes and supports local, window and shared scroll containers. [Native](../src/experimental/LegendList.native.tsx) coalesces measurements and supports the synchronous controller. A mounted list normally starts with at most 50 points of overscan and expands after 100 ms in half-viewport increments. Synchronous controllers and aligned initial jumps start with the full budget. Both platforms use the same [row hooks](../src/experimental/hooks.ts).
 
+### Scroll coordination
+
+1. The viewport evaluates end following against the old layout. An explicit request takes precedence. Array updates compare every existing key only when append and ordinary change policies differ and the array grew. Collection updates can use their edit records.
+2. Layout preserves an eligible anchor and applies measurements. Immediate end following uses the same end target as navigation. During a drag, only growth left over after anchor correction is deferred. A synchronous seek keeps both windows mounted until the host reports its position.
+3. The controls layer owns the next native motion. It can start after a matching commit or after the intermediate jump for a long Android scroll. Receipt of the expected offset retires the missing-event timer before scheduling the frame. Cancellation clears the pending motion. The platform drives the animation and reports momentum.
+
+Preserve visible keys through edits, explicit destinations, gesture interruption, edge delivery, scroll promise settlement and correct row state during recycling. Exact buffer boundaries, retry intervals and the number of intermediate writes are implementation choices. Check them against visible coverage, latency, CPU and memory before tuning them. Keep public options until their removal has a measured benefit and a migration plan.
+
 ## Verification scope
 
-Chrome 158 matched 290 checkpoints against the pinned reference. The first 25 include FixedSizeItems, ExtraData, sparse updates, grids and aligned seeks. Another 23 cover horizontal and RTL lists, sticky headers, children, empty state, separators, pins, recycling, visibility and imperative navigation. Thirty exercise scroll view refs and scroll events on vertical and horizontal hosts, RTL lists in both page directions, the window and an external scroll parent. Seven compare per-type averages, measured sizes and positions, including fixed and collapsed items. Forty-six check edge flags, callbacks and thresholds. Twenty-six track page requests through asynchronous edits. Thirteen check minimum view time across scrolling, leaving and reentering the window, changing callbacks and unmounting. Four isolate manual layout requests with automatic resize delivery paused on both axes. Six cover hidden indicators, cross-axis padding and settled buffer sizes. Another 55 cover stale row setters, recycling effects, list subscriptions, offscreen grid keys, automatic horizontal height in standards and quirks modes, late visibility subscriptions, interaction gating, Home during a resize, pausing and resuming end following, cancellation, nested input, a capped anchor, animated prepend and append, user gestures, the first commit with and without showImmediately, chat marker replacement, dataset reset, viewport margins, alignment, anchored space, padding, window scrolling and two lists sharing one scroll owner. Ten chat cases check gated and ungated changes at the end. Five pinned data cases check transient end exits and footer changes. The sparse layout page covers 16 array cases and 24 collection cases across both axes with and without Strict Mode. The collection exercises update, replace and swapping sources. The custom revision-gap test only applies to the historical source API. Shared-owner alignment is checked within half a CSS pixel on each build because the browser rounds scroll offsets.
+Chrome 158 matched 367 checkpoints against the pinned reference across six scenarios. The counts were 25 for the basic list, 23 for additional features, 220 for policies, 10 for end changes, 45 for regression pages and 44 for lifecycle behavior. The first 25 include FixedSizeItems, ExtraData, sparse updates, grids and aligned seeks. Another 23 cover horizontal and RTL lists, sticky headers, children, empty state, separators, pins, recycling, visibility and imperative navigation. Thirty exercise scroll view refs and scroll events on vertical and horizontal hosts, RTL lists in both page directions, the window and an external scroll parent. Seven compare per-type averages, measured sizes and positions, including fixed and collapsed items. Forty-six check edge flags, callbacks and thresholds. Twenty-six track page requests through asynchronous edits. Thirteen check minimum view time across scrolling, leaving and reentering the window, changing callbacks and unmounting. Four isolate manual layout requests with automatic resize delivery paused on both axes. Six cover hidden indicators, cross-axis padding and settled buffer sizes. Additional checks cover stale row setters, recycling effects, list subscriptions, offscreen grid keys, automatic horizontal height in standards and quirks modes, late visibility subscriptions, interaction gating, Home during a resize, pausing and resuming end following, cancellation, nested input, a capped anchor, animated prepend and append, user gestures, the first commit with and without showImmediately, chat marker replacement, dataset reset, viewport margins, alignment, anchored space, padding, window scrolling and two lists sharing one scroll owner. Ten chat cases check gated and ungated changes at the end. Five pinned data cases check transient end exits and footer changes. The sparse layout page covers 16 array cases and 24 collection cases across both axes with and without Strict Mode. The collection exercises update, replace and swapping sources. The custom revision-gap test only applies to the historical source API. Shared-owner alignment is checked within half a CSS pixel on each build because the browser rounds scroll offsets.
 
 The [example runner](../example-web/tests/experimental-fixtures.mjs) mounts all 32 web examples with the candidate. Each mount checks the rendered window, viewport, content extent and first visible element. Six examples also have interaction checks for chat history and end following, delayed initial alignment, row expansion, ancestor scaling, viewability dwell and animated scroll promises. The slow-row test checks row 300 at resolution and 600 ms later in vertical, horizontal and horizontal RTL lists. The runner provides the three numeric defaults used by the adaptive rendering example to avoid importing its production runtime dependency.
+
+The scroll coordination changes also passed an Android 15 Release run of the [native fixture](../benchmarks/independent/native.tsx) for both implementations with fixed, dynamic and collection data. This run used the validation and warmup stages with zero timed pairs. The iOS and macOS results below predate these changes.
 
 Release Hermes fixtures on iOS 27.2 and Android 15 checked the candidate with the Fabric controller active. A 2,000-row collection opened at index 1,500. Both platforms reported the expected offsets for initial placement, prepend, move, batched edits, a layout-preserving content update, key lookup, scrolling an item into view, an animated jump and the return to the updated anchor. Both retained offset 75,500 and content length 100,050 through a sizes reset and then a full cache reset.
 
