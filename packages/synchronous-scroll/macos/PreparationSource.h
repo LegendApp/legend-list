@@ -13,20 +13,12 @@ constexpr CGFloat coverageTolerance = 1;
 struct ThumbDrag {
     bool active = false;
     NSUInteger revision = 0;
-    double resumeAt = 0;
 
     bool setActive(bool dragging) {
         if (active == dragging) return false;
         active = dragging;
-        resumeAt = 0;
         ++revision;
         return true;
-    }
-
-    void recordFlush(double start, double end, double frame) {
-        // Let AppKit schedule the next two frames after a costly submission.
-        if (end - start >= frame) resumeAt = INFINITY;
-        else if (end - start >= frame / 3) resumeAt = end + 2 * frame;
     }
 };
 

@@ -163,16 +163,10 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
     // Submit after mounting unwinds. A newer landing supersedes any pending flush.
     if (landed && _source.scroller && _thumbDrag.active) {
         const NSUInteger revision = ++_thumbDrag.revision;
-        const double now = CACurrentMediaTime();
-        if (now < _thumbDrag.resumeAt) return;
-        const double frame = 1.0 / (self.window.screen.maximumFramesPerSecond ?: 60);
+        const double deadline = CACurrentMediaTime() + 1.0 / (self.window.screen.maximumFramesPerSecond ?: 60);
         dispatch_async(dispatch_get_main_queue(), ^{
-            const double start = CACurrentMediaTime();
-            if (self->_thumbDrag.revision != revision || start - now >= frame || !self.window) return;
+            if (self->_thumbDrag.revision != revision || CACurrentMediaTime() >= deadline || !self.window) return;
             [CATransaction flush];
-            if (self->_thumbDrag.revision == revision) {
-                self->_thumbDrag.recordFlush(start, CACurrentMediaTime(), frame);
-            }
         });
     }
 }

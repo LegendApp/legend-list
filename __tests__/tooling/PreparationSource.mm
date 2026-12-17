@@ -5,19 +5,14 @@ int main() {
     legendlist::ThumbDrag thumb;
     assert(!thumb.active);
     assert(thumb.setActive(true));
-    const auto firstDrag = thumb.revision;
-    thumb.recordFlush(0, 3, 12);
-    assert(thumb.resumeAt == 0);
-    thumb.recordFlush(10, 14, 12);
-    assert(thumb.resumeAt == 38);
+    const auto pendingFlush = ++thumb.revision;
     assert(!thumb.setActive(true));
-    assert(thumb.resumeAt == 38);
-    thumb.recordFlush(40, 52, 12);
-    assert(std::isinf(thumb.resumeAt));
+    assert(thumb.revision == pendingFlush);
     assert(thumb.setActive(false));
-    assert(thumb.revision != firstDrag);
+    assert(!thumb.active);
+    assert(thumb.revision != pendingFlush);
     assert(thumb.setActive(true));
-    assert(thumb.resumeAt == 0);
+    assert(thumb.revision != pendingFlush);
 
     legendlist::ScrollerRelease release;
     const NSPoint pointer = NSMakePoint(20, 60);
