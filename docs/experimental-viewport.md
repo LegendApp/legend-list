@@ -168,6 +168,22 @@ A fresh series on the same chat compared this change with `d199c85ec` in six alt
 
 Nested updates took less time in every pair. Total React time improved in five pairs, and JS p95 improved in four. The first candidate swipe included a 76.8 ms React commit. Two reference launches on `005fa3f1` measured 104.0 ms of React time and 30.79 ms JS p95. That small reference sample cannot establish parity. Across 401 visible row checks before scrolling, after scrolling and on return, native positions and heights agreed with the reported layout to within 0.17 points.
 
+### Matching synchronous row updates
+
+A separate App A comparison used the same 112-entry chat on an iOS 26.5 simulator with Debug Hermes and Fabric. The chat uses the keyboard wrapper and recycling. It does not enable the optional synchronous scroll controller. Each build ran four first swipes from fresh launches, reversing order between runs. The reference here is `synchronous-on-sparse-layout-63` at `4c50ed9ef`. The prototype used absolute top coordinates for every recycled vertical row and sent position, measurement readiness and sticky push limits directly to the positioning view.
+
+| Median per swipe, first two seconds | Synchronous | Rewrite `dd7854f78` | Prototype |
+| --- | ---: | ---: | ---: |
+| Recycled slot renders in nested commits | 0 | 54 | 0 |
+| Nested commits | 11 | 11 | 11 |
+| React time in nested commits (ms) | 36.2 | 28.5 | 36.7 |
+| React time in commits calling renderItem (ms) | 58.7 | 72.2 | 71.7 |
+| Total React render time (ms) | 102.8 | 106.3 | 115.0 |
+
+Position updates were already batched. The prototype matched the reference's slot behavior but spent more time in React than the rewrite in three runs and tied in one. Keep the current positioning path. All three reached the same sticky section and returned to the end. The first visible index after the swipe was 93 on the reference and 92 on both rewrites. Four Debug runs cannot establish smoothness or performance parity.
+
+The rewrite's list parent rendered in all 48 commits that called renderItem. In 24 of them the mounted row count stayed the same. The synchronous list root and container pool skipped all 58 comparable commits, and its size layer rendered once. The next question is whether recycled assignments can skip parent work when the pool, extent and scroll props stay stable. The profiler measured the whole subtree and cannot attribute the time difference to the parent alone.
+
 ## Deferred follow-up on expensive rows
 
 Revisit how [Viewport](../src/experimental/Viewport.ts) replenishes the buffer after a direction change. At `ad04e0a8`, the 20 two-row moves in the [native benchmark](../benchmarks/independent/native.tsx) rendered 43 distinct items. The first move added seven rows, then six refills added six rows each. The extra three items were ahead of the viewport.
