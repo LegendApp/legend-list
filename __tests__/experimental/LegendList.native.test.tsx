@@ -401,6 +401,7 @@ function motionList(
         React.ComponentProps<typeof LegendList>,
         | "onScroll"
         | "initialScrollAtEnd"
+        | "initialScrollIndex"
         | "getFixedItemSize"
         | "numColumns"
         | "stickyHeaderIndices"
@@ -475,6 +476,7 @@ function motionList(
         gestures: () => gestures,
         grow: (count: number, suspend = false) => act(() => tree.update(app(20 + count, suspend))),
         ref,
+        resize: (height: number) => surface.onLayout({ nativeEvent: { layout: { height, width: 300 } } }),
         run: (name: string, y?: number) =>
             act(() => surface[name](y === undefined ? {} : { nativeEvent: { contentOffset: { y } } })),
         scroll,
@@ -482,6 +484,25 @@ function motionList(
         writes,
     };
 }
+
+test("keeps the pending initial chat offset through a resize and stale native scroll events", () => {
+    const list = motionList({ initialScrollIndex: { index: 19, viewPosition: 1 } });
+    try {
+        act(() => {
+            list.resize(252);
+            list.scroll(700.3);
+            list.scroll(706);
+            list.scroll(700.3);
+        });
+        expect(list.writes.at(-1)).toBe(748);
+        expect(list.ref.current!.getState().scroll).toBe(748);
+        list.run("onScrollBeginDrag");
+        list.scroll(600);
+        expect(list.ref.current!.getState().scroll).toBe(600);
+    } finally {
+        list.unmount();
+    }
+});
 
 test.each([690, 400])("retains a released gesture at %i through Suspense until native motion settles", (offset) => {
     const clock = installFakeClock();

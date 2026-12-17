@@ -476,6 +476,27 @@ test("coverage thresholds use the unobscured area and treat nonfinite offsets as
     expect(seen.at(-1)).toEqual([0, 1, 2]);
 });
 
+test("initial bottom alignment includes chat padding and late footer size unless explicitly offset", () => {
+    for (const initialScrollIndex of [99, { index: 99, viewPosition: 1 }]) {
+        const view = new Viewport<number>();
+        const chat = { ...inputs, initialScrollIndex, insetEnd: 16, maintainScrollAtEnd: { animated: true } };
+        view.update({ height: 200, inputs: chat });
+        expect(view.scroll).toBe(4816);
+        view.update({ height: 200, inputs: { ...chat, footer: 48 } });
+        expect(view.scroll).toBe(4864);
+        view.update({ target: { index: 99, viewPosition: 1 } });
+        expect(view.scroll).toBe(4800);
+    }
+    for (const initialScrollIndex of [
+        { index: 99, viewOffset: 0, viewPosition: 1 },
+        { index: 99, viewPosition: 1, viewPositionFallback: "start" as const },
+    ]) {
+        const view = new Viewport<number>();
+        view.update({ height: 200, inputs: { ...inputs, initialScrollIndex, insetEnd: 16 } });
+        expect(view.scroll).toBe(4800);
+    }
+});
+
 test("applies the initial offset to numeric indices and keeps an explicit object aligned to the start", () => {
     for (const [initial, offset, expected] of [
         [12, 20, 580],

@@ -485,9 +485,10 @@ export class Viewport<T> {
                 if (next.initialScrollAtEnd) target = endTarget;
                 else if (initial !== undefined) {
                     const viewOffset = next.initialScrollOffset;
+                    const viewPosition = viewOffset === undefined && this.geometry.length > 1 ? undefined : 0;
                     target =
                         typeof initial === "number"
-                            ? { index: initial, viewOffset, viewPosition: viewOffset === undefined ? undefined : 0 }
+                            ? { index: initial, viewOffset, viewPosition }
                             : { viewPosition: 0, ...initial };
                 } else if (next.initialScrollOffset !== undefined) {
                     this.initialOffset = next.initialScrollOffset;
@@ -706,7 +707,15 @@ export class Viewport<T> {
                 space < 0 && target.viewPositionFallback
                     ? Number(target.viewPositionFallback === "end")
                     : (target.viewPosition ?? Number(index === store.length - 1));
-            return this.leading + store.offset(index) - alignment * space - (target.viewOffset ?? 0);
+            // Initial bottom alignment leaves room for padding and a footer that may measure later.
+            const implicitOffset =
+                this.landing?.initial &&
+                this.landing.target === target &&
+                alignment === 1 &&
+                !target.viewPositionFallback
+                    ? -(this.inputs.insetEnd ?? 0) - (this.inputs.footer ?? 0)
+                    : 0;
+            return this.leading + store.offset(index) - alignment * space - (target.viewOffset ?? implicitOffset);
         } else if (target && "offset" in target) {
             return target.offset;
         }

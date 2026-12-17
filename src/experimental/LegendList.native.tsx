@@ -652,7 +652,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             sticky?.scroll(raw);
             if (controls.enabled && Number.isFinite(value)) controls.observed = value;
             const settling = motion.scroll(value, event);
-            // A previous write can reach JS between the next jump and its React commit.
+            // A resize can retarget initial placement before React commits the new offset.
+            const pendingInitial = viewport.landing?.initial && hostOffset.current !== viewport.scroll;
             // Do not add a rounded half-pixel to the logical anchor on every prepend.
             const tolerance = awaitingWrite.current && !controls.active ? epsilon / 2 : 0.001;
             awaitingWrite.current = false;
@@ -661,7 +662,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 !settling &&
                 !controls.acknowledge(value, epsilon, event.nativeEvent.contentSize?.[h ? "width" : "height"]) &&
                 Math.abs(value - viewport.scroll) > tolerance &&
-                (controls.active || Math.abs(value - hostOffset.current) > tolerance)
+                (controls.active || (!pendingInitial && Math.abs(value - hostOffset.current) > tolerance))
             ) {
                 const scrollFrame = viewport.frame;
                 observe(value, event.nativeEvent.contentSize?.[h ? "width" : "height"]);
