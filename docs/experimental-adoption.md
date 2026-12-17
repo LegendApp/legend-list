@@ -24,3 +24,13 @@ Spend up to 30 minutes investigating an individual issue. Continue beyond that o
 `10598a9f9` to `76c390a55` covers [targeted notifications](experimental-viewport.md#values-that-notify-only-their-consumers). The full suite passed 5,634 tests with 8 skipped. The complete dependency copy passed the project type checks. Chrome 159 matched all 367 checkpoints against `005fa3f1`, mounted 32 fixtures without errors and completed 24 layouts. A recycled row measured exactly at its estimate became visible. The named export grew 491 gzip bytes on native to 26,593 and 526 on web to 23,795.
 
 In the 112-entry App A chat, two iOS Debug launches per build crossed to sticky header 41 and returned to the end at header 102. Three of the four swipes rendered 14 items on the way up and 6 on return. The other baseline swipe rendered 13 and 7 and had an 879 ms JS stall. The candidate's JS p95 was 39–41 ms against 30 ms for the remaining baseline run. Treat this as an open question for phase 3. Memory deltas varied widely. The instrumented sources contained the expected differences, but their original file hashes could not be reproduced. An occupied simulator and insufficient free memory blocked a fresh comparison. These checks support the signaling behavior only.
+
+### 2. App behavior
+
+#### App A chat
+
+The iOS 26.5 Debug fixture ran twice with each list. Fresh builds of `76c390a55` and `4c50ed9ef` produced native module hashes starting with `2a4cc66f` and `aa0225ba`. The candidate hash matches the clean module recorded before instrumentation in phase 1. Both apps used identical local test hooks and uninstrumented list builds.
+
+Both opened on rows 103–111, reversed direction and returned to the end. In the middle of history, opening the keyboard moved the offset by 302 points and closing it restored the previous offset exactly in each build. Both followed incoming messages at the end with the keyboard open or closed. An incoming message left the settled reading position unchanged above the end. Messages were injected in memory. Network delivery and typing indicators remain untested.
+
+Pagination exposed [two shared problems](experimental-backlog.md#app-a-history-loading). The candidate reached the top during a fling while synchronous loaded earlier pages before reaching it. Different page counts and landing rows prevent a direct comparison at the top. No candidate-specific failure was isolated in these runs.

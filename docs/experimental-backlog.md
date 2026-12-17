@@ -4,3 +4,12 @@ Use this list for issues that can wait until after the [adoption decision](exper
 
 - **Buffer refill after reversing direction.** Twenty two-row moves rendered 43 distinct items. Three were ahead of the viewport. An earlier change improved command latency but increased CPU use. Revisit if matched expensive-row scrolling shows worse coverage or latency. See the [experiment](experimental-viewport.md#deferred-follow-up-on-expensive-rows).
 - **Remaining sticky slot renders.** Changes in the next header's offset can move the current header's push boundary. Revisit only if the [slot breakdown](experimental-viewport.md#what-the-app-a-slot-counter-measures) shows notifications without a changed input or a visible regression.
+
+## App A history loading
+
+In the iOS Debug chat, pause the publication of older messages near the beginning of the list. Track the same visible message before and after releasing the page, then inspect the date headers after three seconds without scrolling.
+
+- **Anchor drift.** In two launches each, the first two pages moved the anchor down 24.0–24.2 points on the candidate and 23.9 points on synchronous. The third page moved it 24 points on the candidate. Neither synchronous run settled in time to measure that page.
+- **Date headers.** After history loaded, date pills overlapped message bubbles while leaving gaps in the list. Both builds showed the issue until the next scroll.
+
+Investigate these together when addressing pagination on both implementations. Reopen the adoption assessment if a controlled comparison shows a worse outcome on the candidate.
