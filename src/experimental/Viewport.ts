@@ -277,6 +277,7 @@ export class Viewport<T> {
         this.geometry = new Geometry(
             mode === "full" ? this.inputs : { ...this.inputs, estimatedItemSize: previous.estimate },
         );
+        this.geometry.inherit(previous, 0);
         this.generation++;
         this.pin = undefined;
         return this.update({ target });
@@ -424,6 +425,7 @@ export class Viewport<T> {
             ? previous
             : new Geometry(retainSample ? { ...next, estimatedItemSize: previous.estimate } : next);
         store.sampled = retainSample;
+        store.inherit(previous, store.length - oldLength, edit?.relocate);
         let anchor = store.reconcile(
             previous,
             candidates,

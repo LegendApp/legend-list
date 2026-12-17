@@ -6,6 +6,7 @@ import { layoutSize } from "./validation";
 type SavedRow = { item: unknown; index: number; last: boolean; size: number; inputs: unknown[] };
 const saved = new WeakMap<object, Map<string, SavedRow>>();
 const limit = 1000;
+const requested = 128;
 
 // A Fenwick tree stores only deviations from the estimate. Its indexes are one-based rows.
 // Plain lists and uniform grids need no per-item storage until an item is measured.
@@ -109,7 +110,6 @@ export class Geometry<T> {
                     return false;
             }
             this.keys.clear();
-            this.scanned = undefined;
         } else if (!appendOnly || next !== before) return false;
         this.total += (length - this.length) * (this.estimate + this.gap);
         this.count = this.length = length;
@@ -338,19 +338,51 @@ export class Geometry<T> {
         return this.hints?.has(index) ? undefined : this.sizes.get(index);
     }
 
-    // Sources without an index scan keys at most once per layout. Scrolling republishes pinned keys.
-    private scanned?: { keys: Map<string, number>; next: number };
-    index(key: string) {
-        const source = this.inputs?.dataSource;
-        if (source?.getIndex) return source.getIndex(key);
-        this.scanned ??= { keys: new Map(), next: 0 };
-        const scan = this.scanned;
-        while (!scan.keys.has(key) && scan.next < this.length) {
-            const i = scan.next++;
-            const found = this.key(i, source ? undefined : this.item(i));
-            if (!scan.keys.has(found)) scan.keys.set(found, i);
+    // Only requested keys are remembered, and a remembered index is checked before use. A miss
+    // holds until the content changes, so pinned keys do not scan every frame.
+    private found = new Map<string, number>();
+    private stamp?: unknown;
+    index(key: string): number | undefined {
+        const inputs = this.inputs;
+        const source = inputs?.dataSource;
+        if (!source && !inputs?.keyExtractor) {
+            const index = Number(key);
+            return Number.isInteger(index) && index >= 0 && index < this.length && String(index) === key
+                ? index
+                : undefined;
         }
-        return scan.keys.get(key);
+        const found = this.found;
+        const stamp = source ? source.getRevision() : inputs!.data;
+        if (this.stamp !== stamp) {
+            this.stamp = stamp;
+            for (const [other, at] of found) if (at < 0) found.delete(other);
+        }
+        let index = found.get(key);
+        found.delete(key);
+        if (index === undefined || (index >= 0 && !this.has(index, key))) {
+            index = source?.getIndex ? (source.getIndex(key) ?? -1) : -1;
+            if (!source?.getIndex) for (let i = 0; index < 0 && i < this.length; i++) if (this.has(i, key)) index = i;
+            if (found.size >= requested) found.delete(found.keys().next().value!);
+        }
+        found.set(key, index);
+        return index < 0 ? undefined : index;
+    }
+    private has(index: number, key: string) {
+        return (
+            index >= 0 &&
+            index < this.length &&
+            this.key(index, this.inputs!.dataSource ? undefined : this.item(index)) === key
+        );
+    }
+    // Remembered keys usually survive an edit at their relocated, unchanged or shifted index.
+    inherit(previous: Geometry<T>, shift: number, relocate?: CollectionChange["relocate"]) {
+        const found = previous.found;
+        this.found = new Map();
+        for (const [key, prior] of found) {
+            if (prior < 0) continue;
+            const index = relocate ? relocate(prior, "anchor") : this.has(prior, key) ? prior : prior + shift;
+            if (this.has(index, key)) this.found.set(key, index);
+        }
     }
 
     row(index: number) {
