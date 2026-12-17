@@ -319,6 +319,8 @@ function motionList(
     overrides: Pick<
         React.ComponentProps<typeof LegendList>,
         | "onScroll"
+        | "initialScrollAtEnd"
+        | "getFixedItemSize"
         | "numColumns"
         | "stickyHeaderIndices"
         | "onFirstVisibleItemChanged"
@@ -552,6 +554,24 @@ test.each(["index", "offset", "received", "cancel", "end"])(
         }
     },
 );
+
+test.each(["missing", "received", "drag"])("recovers an unacknowledged Android chat mount (%s)", (mode) => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: "android" });
+    const clock = installFakeClock();
+    const list = motionList({ getFixedItemSize: undefined, initialScrollAtEnd: true }, false);
+    try {
+        list.extent(1000);
+        if (mode === "received") list.scroll(700);
+        if (mode === "drag") list.run("onScrollBeginDrag");
+        act(() => clock.advance(64));
+        expect(list.writes).toEqual(mode === "missing" ? [700] : []);
+    } finally {
+        list.unmount();
+        clock.restore();
+        Object.assign(Platform, { OS: system });
+    }
+});
 
 test("waits for Android to mount keyboard padding before following the end", () => {
     const system = Platform.OS;
