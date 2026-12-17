@@ -12,7 +12,7 @@ A matching prop type or a working wrapper type does not establish runtime parity
 ## Method
 
 - **Type surface.** A script extracted the member names of `LegendListSpecificProps`, the data mode props, `LegendListRef`, `LegendListState` and ten configuration interfaces from `src/types.base.ts` at each commit. All three commits had identical sets, for example 60 list props, 21 ref methods and 29 state fields. `src/types.web.ts`, `src/types.react-native.ts` and `src/section-list` are unchanged from both references. The candidate overrides only the types in [react.ts](../src/experimental/react.ts), [react-native.ts](../src/experimental/react-native.ts) and [collectionTypes.ts](../src/experimental/collectionTypes.ts).
-- **Runtime handling.** Each type member was searched for in `src/experimental`. Every list prop, ref method and state field has a code path except web `renderScrollComponent`. A code path shows only that the candidate handles the member, not that it matches the reference.
+- **Runtime handling.** Each type member was searched for in `src/experimental`. Every list prop, ref method and state field has a code path. At `8cb88c8bd` web `renderScrollComponent` had none. A code path shows only that the candidate handles the member, not that it matches the reference.
 - **Package.** `scripts/experimental/tsup.config.ts` replaces only the `react` and `react-native` entries. The integrations and `section-list` are built unchanged and import `@legendapp/list/react-native` as an external package. That import therefore resolves through the package exports to whichever list ships. Export names in `scripts/experimental/dist` were listed for each entry. That build is from 13:15, five minutes after `8cb88c8bd`. The public `dist` served as the control.
 - **Integration bridge.** The ref methods and internal props that `src/integrations` and `src/section-list` call were compared with those implemented in `src/experimental`.
 - **Consumers.** Imports and notable APIs were searched for in App A mobile and web, App B app and web, and Legend Apps. The [adoption plan](experimental-adoption.md#consumer-migration) covers the data source migration.
@@ -24,9 +24,9 @@ Existing evidence in [experimental-viewport.md](experimental-viewport.md#verific
 
 | Entry | References | Candidate |
 | --- | --- | --- |
-| `react` | `LegendList`, `internal`, nine hooks, types | Same apart from `internal`, which is **missing** |
+| `react` | `LegendList`, `internal`, nine hooks, types | Same. `internal` comes from [Position.native.tsx](../src/experimental/Position.native.tsx) and is tree-shaken when unused |
 | `react-native` | `LegendList`, `internal`, nine hooks, types | Same. `internal` comes from [Position.native.tsx](../src/experimental/Position.native.tsx) and adds `nativeMomentum` |
-| `react-native.web`, the Metro alias | Re-exports `react` | Re-exports `react` and therefore lacks `internal` |
+| `react-native.web`, the Metro alias | Re-exports `react` | Same |
 | `data-source` | Absent at both references | `createDataSource`, `useDataSource` and the `DataSource` type |
 | `animated`, `reanimated`, `keyboard`, `keyboard-legacy`, `section-list` | Unchanged | Unchanged source. They bind to the candidate list through the external import |
 
@@ -34,13 +34,10 @@ The nine hooks are `useAdaptiveRender`, `useAdaptiveRenderChange`, `useIsLastIte
 
 ## Missing or regressed
 
-1. **High. Integration entries crash on web.** `src/experimental/react.ts` does not export `internal`. With the `browser` condition, or with Metro without package exports, `@legendapp/list/react-native` resolves to `react`. `section-list`, `reanimated` and `keyboard` destructure `internal` at module scope.
-   - With esbuild and the `browser` condition the ESM build fails with `No matching export … for import "internal"` in all three entries.
-   - Requiring the CommonJS `section-list` throws `Cannot destructure property 'typedForwardRef' of 'reactNative.internal' as it is undefined`.
-   - The public package bundles and loads with the same probe.
-
-   Exporting `internal` alone would not restore Reanimated on web. The web list does not accept `positionComponentInternal` or provide the state context that `ReanimatedPositionView` reads. No current App A, App B or Legend Apps web code imports these entries. The [bundle regression test](../__tests__/experimental/Bundle.test.js) and [Integrations.cases.tsx](../__tests__/experimental/Integrations.cases.tsx) cover only native resolution.
-2. **Medium. Web ignores `renderScrollComponent`.** The references render it through `ListComponent` on both platforms. The candidate removes it from host props in `useViewport.ts` `listKeys`, and [LegendList.tsx](../src/experimental/LegendList.tsx) never reads it. [validation.ts](../src/experimental/validation.ts) warns only when it is combined with window or element scrolling. No known web consumer uses it. App A mobile and the App B app use it on native only.
+1. **Fixed. Integration entries crashed on web.** At `8cb88c8bd` the web entry lacked `internal`, which `section-list`, `reanimated` and `keyboard` destructure at module scope. Under the `browser` condition the ESM builds failed with `No matching export … for import "internal"`, and requiring the CommonJS `section-list` threw. The web list now exports `internal` and honors the wrapper-only props `renderScrollComponent` and `positionComponentInternal` at runtime. Both references also omit `renderScrollComponent` from the public web types, and [collection.types.tsx](../__tests__/experimental/collection.types.tsx) asserts that it stays private.
+   - Verified: the built package bundles all three entries with the `browser` condition, and CommonJS `section-list` and the `react-native.web` alias load. In Chrome with React Native Web 0.21, Reanimated 4.3 and keyboard-controller 1.22, a harness passed 35 checks in development and production builds. `SectionList` mounted, pinned its section header and landed `scrollToLocation`. A direct custom `ScrollView`, the Reanimated wrapper with and without a custom host, and the keyboard wrapper followed DOM scrolling, wheel input and imperative scrolls. Rows kept measured heights, `refScrollView` received the host, and the shared `scrollOffset` tracked the list. With `itemLayoutAnimation`, rows rendered through the wrapper's position view and a prepend kept visible content in place. [Bundle.test.js](../__tests__/experimental/Bundle.test.js) builds the entries against the web source, and a [web test](../__tests__/experimental/LegendList.web.test.tsx) drives a custom host and position view.
+   - Remaining risks: the harness used esbuild, not Metro or Expo web, and no worklet event handlers. Keyboard behavior on web was checked only for mounting and scrolling. A custom host must attach its ref during commit, and a later host node is not rebound. Horizontal RTL rows in a custom position view get both `right` and the wrapper's `left`. Only `style` and `contentContainerStyle` arrays are flattened. The minified web list grows by about 0.5 KB gzipped.
+2. **Fixed. Web ignored `renderScrollComponent`.** See item 1. As in the references, window and element scrolling are ignored with a custom host, and [validation.ts](../src/experimental/validation.ts) still warns about the combination.
 3. **Low. Reanimated layout animation hints are ignored.** The candidate drops the integration-only props `hasItemLayoutAnimationInternal` and `nativeAnimatedScrollViewInternal`. On `4c50ed9ef` the first prevents a recycled list with `itemLayoutAnimation` from reassigning mounted offscreen containers (`findAvailableContainers.ts:71`). The second selects how sticky headers are driven in the scroll handler (`LegendList.tsx:1019`). `ReanimatedPositionView` skips the transition when a slot changes key, so reuse probably shows no animation. Device runs have not tested recycled `itemLayoutAnimation` or sticky headers inside `AnimatedLegendList`.
 4. **Low. Web input is classified differently.** The candidate ignores keys only when the target itself is an input, textarea, select or button ([LegendList.tsx:208](../src/experimental/LegendList.tsx)). The reference uses `closest` and also skips links, `summary` and ARIA widget roles. A press of Space or an arrow key on a focused link or `role=button` row can therefore count as a user gesture, which cancels end following. The candidate also recognizes a scrollbar press only in the right or bottom gutter. In an RTL page the vertical scrollbar sits on the left, and the reference detects that gutter through `clientLeft`. The Chrome gesture checks cover only LTR.
 
@@ -74,8 +71,8 @@ Chrome means the [browser comparison](../example-web/tests/experimental-list.mjs
 | `contentInsetEndAdjustment`, `itemsAreEqual`, `onItemSizeChanged`, `snapToIndices` | `snapToIndices` web path in `Controls` tests | Unit tests | No device run |
 | Accessibility | Neither implementation adds ARIA roles. See [input classification](#missing-or-regressed) | Unit tests cover screen reader toggles and independent motion bursts | No live VoiceOver or TalkBack run |
 | Test identity: synchronous row `nativeID`, `testID` | `data-testid` is unverified | Matches the reference's `legend-list-sync-row:` IDs | None |
-| `Animated`, `SectionList` | `SectionList` crashes on web | Mounted in native apps and landed on the expected rows | `scrollToLocation` edge cases |
-| Reanimated and keyboard wrappers | Broken on web | Android Release matched offsets. App A on iOS uses the keyboard wrapper | Reanimated layout animation on device |
+| `Animated`, `SectionList` | `SectionList` mounted in Chrome with React Native Web, pinned headers and landed `scrollToLocation` | Mounted in native apps and landed on the expected rows | `scrollToLocation` edge cases |
+| Reanimated and keyboard wrappers | Partial coverage in Chrome with React Native Web. See [item 1](#missing-or-regressed) | Android Release matched offsets. App A on iOS uses the keyboard wrapper | Reanimated layout animation on device. Worklet handlers and Metro on web |
 
 ## Unexamined
 
@@ -86,8 +83,8 @@ Chrome means the [browser comparison](../example-web/tests/experimental-list.mjs
 
 ## Suggested next steps
 
-1. Export a web `internal` and decide whether web supports `positionComponentInternal`. Extend [Bundle.test.js](../__tests__/experimental/Bundle.test.js) to build `section-list`, `reanimated` and `keyboard` with the `browser` condition against the experimental package.
-2. Support web `renderScrollComponent` or warn about it in `validation.ts`.
+1. Run the web wrappers through Metro or Expo web, including Reanimated worklet scroll handlers.
+2. Find why a non-animated `scrollToEnd` from the top lands 17 pixels short when rows near the end are taller than estimated, on both the default and custom web hosts. The public package's default host reaches the end. Its custom hosts land 32 to 34 pixels short.
 3. Choose a runtime policy for sources other than the collection. Either keep the fallback until Markdown and the source editor migrate, or add a development diagnostic.
 4. Warn in development about the removed `listen` signals.
 5. Match the reference's key target filter and left scrollbar gutter detection in web input handling.
