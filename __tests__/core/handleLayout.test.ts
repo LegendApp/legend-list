@@ -10,6 +10,7 @@ import { handleLayout } from "../../src/core/handleLayout";
 import { getLayoutOffset } from "../../src/core/layoutAccessors";
 import { rebuildLayoutStoreExact } from "../../src/core/layoutStoreLifecycle";
 import * as scrollToIndexModule from "../../src/core/scrollToIndex";
+import { updateItemSizes } from "../../src/core/updateItemSizes";
 import type { StateContext } from "../../src/state/state";
 import type { InternalState } from "../../src/types.internal";
 import { createMockContext } from "../__mocks__/createMockContext";
@@ -397,6 +398,34 @@ describe("handleLayout", () => {
     });
 
     describe("other axis size management", () => {
+        for (const horizontal of [false, true]) {
+            const axis = horizontal ? "height" : "width";
+            it(`releases the measured item ${axis} when the viewport constrains it again`, () => {
+                mockState.props.horizontal = horizontal;
+                mockState.props.data = ["row"];
+                mockState.indexByKey.set("item_0", 0);
+                const padding = horizontal ? "stylePaddingTop" : "stylePaddingLeft";
+                mockState.props[padding] = 400;
+                mockLayout[axis] = 400;
+                handleLayout(mockCtx, mockLayout, setCanRender);
+                updateItemSizes(mockCtx, { itemKey: "item_0", size: { height: 100, width: 100, [axis]: 320 } });
+                expect(mockCtx.values.get("otherAxisSize")).toBe(320);
+
+                // The list can report its own automatic size before an external constraint arrives.
+                mockState.props[padding] = 0;
+                mockLayout[axis] = 320;
+                handleLayout(mockCtx, mockLayout, setCanRender);
+                expect(mockCtx.values.get("otherAxisSize")).toBe(320);
+
+                // The outer size can grow while padding reduces the space available to rows.
+                mockState.props[padding] = 140;
+                mockLayout[axis] = 340;
+                handleLayout(mockCtx, mockLayout, setCanRender);
+                expect(mockState.needsOtherAxisSize).toBe(false);
+                expect(mockCtx.values.get("otherAxisSize")).toBeUndefined();
+            });
+        }
+
         it("should detect need for other axis size when size is small", () => {
             mockLayout.width = 5; // Very small width
             mockState.props.stylePaddingTop = 0;

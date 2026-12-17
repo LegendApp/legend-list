@@ -7,7 +7,7 @@ import { updateContentMetricsState } from "@/core/updateContentMetricsState";
 import { getWindowSize } from "@/platform/getWindowSize";
 import type { LayoutRectangle } from "@/platform/scrollview-types";
 import { Signal } from "@/state/Signal";
-import { type StateContext, set$ } from "@/state/state";
+import { peek$, type StateContext, set$ } from "@/state/state";
 import { checkThresholds } from "@/utils/checkThresholds";
 import { invalidateHorizontalRTLScrollType } from "@/utils/rtl";
 
@@ -96,7 +96,13 @@ export function handleLayout(
             const crossAxisPadding = state.props.horizontal
                 ? (state.props.stylePaddingTop || 0) + (state.props.stylePaddingBottom || 0)
                 : (state.props.stylePaddingLeft || 0) + (state.props.stylePaddingRight || 0);
-            state.needsOtherAxisSize = otherAxisSize - crossAxisPadding < 10;
+            const availableSize = otherAxisSize - crossAxisPadding;
+            state.needsOtherAxisSize = availableSize < 10;
+            const itemSize = peek$(ctx, "otherAxisSize");
+            // Keep the list's own auto-sized layout, but don't let a stale minimum block a narrower viewport.
+            if (!state.needsOtherAxisSize && itemSize > availableSize && otherAxisSize !== itemSize) {
+                set$(ctx, "otherAxisSize", undefined);
+            }
         }
 
         if (measuredLength === 0) {
