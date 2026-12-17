@@ -60,6 +60,9 @@ These are gzip bytes for the named list export. Measurements use minified ES2020
 | Same build with useDataSource | 24,241 | 26,640 |
 | Position recycled chat rows relative to the end | 23,299 | 25,756 |
 | Same build with useDataSource | 24,293 | 26,750 |
+| Before targeted signal fixes (`10598a9f9`) | 23,269 | 26,102 |
+| Targeted readiness, exits, key lookups, separators and sticky pinning | 23,795 | 26,593 |
+| Same build with useDataSource | 24,761 | 27,588 |
 | Pinned reference, for comparison | 68,923 | 65,422 |
 
 The hybrid measurements use the same host and Node version. Compared with the scroll completion build (`ba07974d`), changing the anchor lookup added 112 minified bytes on native and removed 38 on web. Gzip shrank by 49 and 56 bytes respectively. Compare compressed files on the same host because the compressor can change the result.
@@ -226,6 +229,17 @@ One pair on the same Dev simulator and App A build compared `b6d43c5b3` with `8c
 Through 2.25 s both runs made the same 14 `renderItem` calls and measured the same 12 rows. All 67 native row renders matched in order, including index, position and readiness. Slot renders fell from 80 to 70. All ten removed renders were for header 39 in slot 19, where the native row previously skipped rendering. Both runs reached sticky header 41 and returned to the end with sticky header 102.
 
 The first two seconds took 98.0 and 104.1 ms of list React time respectively. JS callback interval p95 was 29.6 and 32.5 ms. One Debug pair cannot establish a timing difference.
+
+### Values that notify only their consumers
+
+These changes followed an audit of the signals at `10598a9f9`. Counts come from focused renderer tests before and after the change, with regressions covered by [Signals](../__tests__/experimental/Signals.native.test.tsx), [Controls](../__tests__/experimental/Controls.test.ts) and the web list tests. They measure logical work, not frame time.
+
+- A recycled web row hidden by `experimental_hideItemsUntilMeasured` now becomes visible when its measurement equals the estimate. The slot publishes readiness directly instead of relying on a geometry revision. Web slots skip the native sticky travel limit because CSS handles pinning.
+- `useViewabilityAmount` reports an exit once, with `isViewable` false, both percentages 0 and `sizeVisible` −1. A row waiting for its minimum view time keeps its last amount. A recycled slot ignores a callback for its previous item.
+- A custom position component receives the adjustment epoch in the render that applies the correction, not after the commit. Reanimated therefore skips only that transition.
+- `listenToPosition` resolves its key after data changes only. It checks the previous index and the index shifted by the length change before scanning. Ordinary scrolling made 0 key extractions, down from 399,680 in the test. State listeners read their fields directly instead of building a state snapshot. Snap offsets reuse their array while the values stay the same.
+- Native snap offsets and `listen('snapToOffsets')` use the host's coordinates, including inverted and negative horizontal RTL. Recycled RTL sticky headers update when the extent changes or the host switches to negative offsets.
+- Only the cell that is first when it renders measures `ItemSeparatorComponent`. A later first row reuses that size. Scrolling 29 rows rendered the native list 0 times instead of 29, and web row hooks rendered 30 times instead of 384. The web list no longer repositions the active sticky header on each scroll. In the test it rendered 60 times per 300 scroll events, down from 300.
 
 ## Deferred follow-up on expensive rows
 
