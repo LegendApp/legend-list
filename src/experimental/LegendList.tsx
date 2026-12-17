@@ -309,14 +309,12 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         };
         measure();
         const observer = new ResizeObserver((entries) => {
-            // An animation can advance before every observer delivery. Accept the
-            // mounted rows while the animation is moving the same content.
+            // Scrolling or an animation can advance before every observer delivery. The mounted
+            // rows still describe the same content while the inputs and revision are unchanged.
             const current = v.frame;
             const stale =
                 sizes.frame !== current &&
-                (!controls.webAnimating ||
-                    sizes.layout !== v.inputs ||
-                    sizes.revision !== v.inputs?.dataSource?.getRevision());
+                (sizes.layout !== v.inputs || sizes.revision !== v.inputs?.dataSource?.getRevision());
             const measurements: [Row<T>, number][] = [];
             for (const entry of entries) {
                 const row = sizes.cells.get(entry.target);

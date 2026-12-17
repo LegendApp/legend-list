@@ -146,15 +146,15 @@ test("keeps a single observer and measures a recycled element even when its heig
         expect(bindings[0]).toBe(recycled);
         act(() => measures(bindings));
         expect(ref.current!.getState().sizeAtIndex(4)).toBe(50);
-        // Resize after a new frame has been requested, before its DOM is committed.
+        // Resize after a new frame has been requested, before its DOM is committed. Continuous scrolling
+        // requests a frame before every delivery, so rows showing unchanged content measure at once.
         bindings.length = 0;
         act(() => {
             ref.current!.setVisibleContentAnchorOffset(10);
             measures([children[2]], 90);
+            expect(ref.current!.getState().sizeAtIndex(2)).toBe(90);
         });
-        expect(bindings).toEqual([children[2]]);
-        act(() => measures(bindings, 90));
-        expect(ref.current!.getState().sizeAtIndex(2)).toBe(90);
+        expect(bindings).toEqual([]);
         expect(ref.current!.getState().elementAtIndex(4)).toBe(recycled);
     } finally {
         act(() => tree?.unmount());
@@ -162,6 +162,65 @@ test("keeps a single observer and measures a recycled element even when its heig
         else Reflect.deleteProperty(globalThis, "ResizeObserver");
     }
     expect(disconnected).toBe(1);
+});
+
+test("reobserves a row resized while an edit to its content awaits commit", () => {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, "ResizeObserver");
+    const bindings: object[] = [];
+    let measures!: (nodes: object[], height: number) => void;
+    class Observer {
+        constructor(callback: (entries: unknown[]) => void) {
+            measures = (nodes, height) =>
+                callback(nodes.map((target) => ({ contentRect: { height, width: 320 }, target })));
+        }
+        observe(node: object) {
+            bindings.push(node);
+        }
+        unobserve() {}
+        disconnect() {}
+    }
+    const children = [{}, {}, {}, {}, {}];
+    const host = Object.assign(new EventTarget(), {
+        clientHeight: 200,
+        clientWidth: 320,
+        firstElementChild: { children },
+        scrollTop: 0,
+    });
+    const source = createDataSource(["a", "b", "c", "d", "e", "f"], { keyExtractor: String });
+    const ref = React.createRef<Handle>();
+    let tree!: ReactTestRenderer;
+    Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: Observer });
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    dataSource={source}
+                    drawDistance={0}
+                    estimatedItemSize={50}
+                    ref={ref}
+                    renderItem={() => null}
+                />,
+                { createNodeMock: () => host },
+            );
+        });
+        act(() => measures(children.slice(0, 4), 50));
+        bindings.length = 0;
+        act(() => {
+            // The second element still shows "b". After the prepend, index 1 is "a".
+            source.prepend(["z"]);
+            measures([children[1]], 90);
+            expect(ref.current!.getState().sizeAtIndex(1)).toBe(50);
+            expect(ref.current!.getState().sizeAtIndex(2)).toBe(50);
+        });
+        expect(bindings).toContain(children[1]);
+        act(() => measures([children[1]], 90));
+        expect(ref.current!.getState().sizeAtIndex(1)).toBe(90);
+        expect(ref.current!.getState().sizeAtIndex(2)).toBe(50);
+    } finally {
+        act(() => tree?.unmount());
+        if (descriptor) Object.defineProperty(globalThis, "ResizeObserver", descriptor);
+        else Reflect.deleteProperty(globalThis, "ResizeObserver");
+    }
 });
 
 test("publishes only changed absolute slots while the window moves", () => {
