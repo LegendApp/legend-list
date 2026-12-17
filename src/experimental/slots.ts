@@ -47,6 +47,7 @@ function unchanged<T>(a: Row<T>, b: Row<T>) {
 
 export class Slots<T> {
     readonly signals: Signal<T>[] = [];
+    needsMeasurement = false;
     private epoch = 0;
     private rows?: Row<T>[];
 
@@ -55,6 +56,7 @@ export class Slots<T> {
     assign(frame: Frame<T>) {
         if (frame.rows === this.rows) return;
         this.rows = frame.rows;
+        this.needsMeasurement = false;
         const signals = this.signals;
         const epoch = ++this.epoch;
         for (const row of frame.rows) {
@@ -66,10 +68,10 @@ export class Slots<T> {
             // A measurement can reveal this cell or change a header's travel even
             // when its item and position are unchanged.
             const view = this.view;
+            const unknown = view && !row.fixed && view.geometry.known(row.index) === undefined;
+            if (unknown) this.needsMeasurement = true;
             const layout =
-                view?.inputs?.experimental_hideItemsUntilMeasured &&
-                !row.fixed &&
-                view.geometry.known(row.index) === undefined
+                unknown && view.inputs.experimental_hideItemsUntilMeasured
                     ? false
                     : view?.headers?.next.has(row.index)
                       ? view.geometry.revision

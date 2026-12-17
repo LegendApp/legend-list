@@ -1775,6 +1775,49 @@ test("preserves a row resize queued in the same native event batch as a scroll",
     }
 });
 
+test("remeasures recycled views after a cache reset without requiring new refs", () => {
+    const ref = React.createRef<Handle>();
+    let tree!: ReactTestRenderer;
+    const reads: number[] = [];
+    let height = 55;
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    data={[0, 1, 2]}
+                    estimatedItemSize={50}
+                    keyExtractor={String}
+                    recycleItems
+                    ref={ref}
+                    renderItem={() => null}
+                    synchronous={{ getController: () => () => null }}
+                />,
+            );
+        });
+        const host = tree.root.findByType(ScrollView);
+        act(() => host.props.onLayout({ nativeEvent: { layout: { height: 250, width: 320 } } }));
+        for (const { props } of tree.root.findAllByType(View)) {
+            if (!props.nativeID?.startsWith("legend-list-sync-row:")) continue;
+            const index = Number(props.nativeID.split(":")[1]);
+            props.ref({
+                measure(callback: (...args: number[]) => void) {
+                    reads.push(index);
+                    callback(0, 0, 320, height);
+                },
+            });
+        }
+        act(() => ref.current!.clearCaches());
+        expect(reads).toEqual([0, 1, 2]);
+        reads.length = 0;
+        height = 63;
+        act(() => ref.current!.clearCaches());
+        expect(reads).toEqual([0, 1, 2]);
+        expect(ref.current!.getState().sizeAtIndex(1)).toBe(63);
+    } finally {
+        act(() => tree?.unmount());
+    }
+});
+
 test("coalesces explicit layout requests for the assigned native rows", async () => {
     const sync: Array<() => void> = [];
     const measured: number[] = [];

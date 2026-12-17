@@ -105,6 +105,35 @@ describe("experimental viewport", () => {
         expect(v.update({ observed: 527 }).rows.find((row) => row.sticky)?.top).toBe(527);
     });
 
+    test("advances a sticky chat without publishing the same recycled slots again", () => {
+        const v = new Viewport<number>();
+        v.drawLimit = Infinity;
+        v.nativeSticky = true;
+        v.update({
+            height: 200,
+            inputs: {
+                ...inputs,
+                drawDistance: 100,
+                initialScrollAtEnd: true,
+                native: true,
+                recycleItems: true,
+                stickyHeaderIndices: [0, 41, 97],
+            },
+        });
+        v.update({ observed: 4780 });
+        const before = v.update({ observed: 4740 });
+        // Row 99 leaves the draw window but stays in the same spare slot.
+        expect(v.update({ observed: 4700 })).toBe(before);
+        expect(v.scroll).toBe(4700);
+        expect(v.start).toBe(94);
+        expect(v.activeStickyIndex).toBe(41);
+        expect(v.frame.rows.find((row) => row.index === 41)?.top).toBe(2050);
+        const next = v.update({ observed: 4680 });
+        expect(next).not.toBe(before);
+        expect(next.rows.some((row) => row.index === 90)).toBe(true);
+        expect(next.rows.some((row) => row.index === 99)).toBe(false);
+    });
+
     test("keeps recycled messages across a sticky date when the keyboard moves the buffer", () => {
         const v = new Viewport<number>();
         v.drawLimit = Infinity;

@@ -690,7 +690,13 @@ export class Viewport<T> {
             this.scroll = Math.max(this.minOffset, Math.min(offset, limit));
             const revision = store.revision;
             const anchor = restored !== undefined && !target ? store.offset(restored) : undefined;
-            const frame = this.publish(extent, end, inputs, "measurements" in change && this.scroll === incoming);
+            const frame = this.publish(
+                extent,
+                end,
+                inputs,
+                "measurements" in change && this.scroll === incoming,
+                "observed" in change && !target && this.scroll === incoming,
+            );
             inputs = undefined;
             if (revision === store.revision) {
                 if (
@@ -804,7 +810,13 @@ export class Viewport<T> {
         return { bottom, top };
     }
 
-    private publish(total: number, end: number, change: InputChange<T> | undefined, measured: boolean) {
+    private publish(
+        total: number,
+        end: number,
+        change: InputChange<T> | undefined,
+        measured: boolean,
+        observed: boolean,
+    ) {
         const edit = change?.edit;
         const { numColumns = 1, alwaysRender: pin, stickyHeaderIndices: sticky, stickyHeaderConfig } = this.inputs;
         const store = this.geometry;
@@ -813,17 +825,17 @@ export class Viewport<T> {
         const lastRow = store.length ? store.first(store.row(store.length - 1)) : 0;
         // Scrolling and measurement keep the item and its slot. Sticky rows can change role in place.
         const reuse = !change && this.frame.generation === this.generation;
+        let retainedCount = 0;
         const available = new Map<number | string, Row<T>>();
         for (const row of this.frame.rows) available.set(reuse ? row.index : row.key, row);
         const append = (index: number, y: number, column: number, span: number) => {
             const retained = reuse && available.get(index);
             if (retained) {
                 available.delete(index);
-                rows.push(
-                    Math.abs(retained.top - y) < 1e-7 && !retained.sticky
-                        ? retained
-                        : { ...retained, sticky: undefined, top: y },
-                );
+                if (!retained.sticky && Math.abs(retained.top - y) < 1e-7) {
+                    rows.push(retained);
+                    retainedCount++;
+                } else rows.push({ ...retained, sticky: undefined, top: y });
                 return;
             }
             let item = store.item(index);
@@ -936,6 +948,7 @@ export class Viewport<T> {
         }
         const forward = this.forward ?? !this.startsAtEnd;
         const first = rows[0]?.index;
+        const previousSticky = this.activeStickyIndex;
         this.activeStickyIndex = -1;
         const mounted = pin || headers ? new Set(rows.map((row) => row.index)) : undefined;
         if (mounted) {
@@ -959,7 +972,7 @@ export class Viewport<T> {
                     if (y === this.scroll) {
                         this.activeStickyIndex = current;
                         const next = headers.indices[pos + 1];
-                        if (next !== undefined) nextTop = store.offset(next);
+                        if (!this.nativeSticky && next !== undefined) nextTop = store.offset(next);
                     }
                 }
             }
@@ -968,7 +981,7 @@ export class Viewport<T> {
             for (let i = 0; i < Math.min(pin?.bottom ?? 0, store.length); i++) include(store.length - 1 - i);
             pin?.indices?.forEach(include);
             pin?.keys?.forEach((key) => include(store.index(key)));
-            if (current >= 0) {
+            if (current >= 0 && !this.nativeSticky) {
                 const i = rows.findIndex((entry) => entry.index === current);
                 const line = this.scroll + (stickyHeaderConfig?.offset ?? 0) - this.leading;
                 rows[i] = { ...rows[i], sticky: true, top: Math.min(line, nextTop - store.size(current)) };
@@ -996,6 +1009,20 @@ export class Viewport<T> {
                 if (step < 0) rows.reverse();
             }
         }
+        // Recycled views are ordered by slot. A row can leave the buffer but
+        // stay mounted unchanged, even if its position in this array changes.
+        if (
+            observed &&
+            recycle &&
+            (!headers || this.nativeSticky) &&
+            previousSticky === this.activeStickyIndex &&
+            total === this.frame.total &&
+            retainedCount === rows.length &&
+            !available.size &&
+            rows[0] === this.frame.rows[0]
+        )
+            return this.frame;
+
         const free = new Map<string | undefined, number[]>();
         for (const { type, slot } of available.values()) {
             if (!free.has(type)) free.set(type, []);

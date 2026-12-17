@@ -130,14 +130,14 @@ const NativeRow = React.memo(function RenderNativeRow<T>(props: NativeProps<T>) 
     const refView = React.useCallback(
         (node: View | null) => {
             if (node) {
-                attached.add(index);
+                if (!props.fixed) attached.add(index);
                 controls.view.elements.set(index, node);
             } else {
                 attached.delete(index);
                 controls.view.elements.delete(index);
             }
         },
-        [controls, attached, index, identity],
+        [controls, attached, index, identity, props.fixed],
     );
     const style = position(h, top);
     if (!h) {
@@ -388,8 +388,9 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const measure = React.useCallback(
         (requested = false) => {
             if (frame !== viewport.frame) return;
-            const measurements: [Row<T>, number][] = [];
             const all = controls.hidden || measuredExtra.current !== viewport.inputs?.extraData;
+            if (!all && !pending.size && !attached.current.size && slots && !slots.needsMeasurement) return;
+            const measurements: [Row<T>, number][] = [];
             if (!requested) measuredExtra.current = viewport.inputs?.extraData;
             let collecting = true;
             let hostVisible: boolean | undefined;
@@ -437,7 +438,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             if (!requested) attached.current.clear();
             if (measurements.length) publish(viewport.update({ frame, measurements }));
         },
-        [frame, publish, viewport, h, rowEpsilon, controls, pending],
+        [frame, publish, viewport, h, rowEpsilon, controls, pending, slots],
     );
     const remeasure = () => {
         if (controls.hidden) measure();

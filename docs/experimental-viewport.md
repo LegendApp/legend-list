@@ -55,6 +55,9 @@ These are gzip bytes for the named list export. Measurements use minified ES2020
 | Same hybrid build with useDataSource | 23,160 | 25,190 |
 | Shared measurement and anchor lookup | 22,076 | 24,154 |
 | Same lookup with useDataSource | 23,101 | 25,137 |
+| Before skipping unchanged recycled frames (`b1eb261be`) | 23,165 | 25,510 |
+| Skip unchanged recycled frames and empty native scans | 23,251 | 25,650 |
+| Same build with useDataSource | 24,241 | 26,640 |
 | Pinned reference, for comparison | 68,923 | 65,422 |
 
 The hybrid measurements use the same host and Node version. Compared with the scroll completion build (`ba07974d`), changing the anchor lookup added 112 minified bytes on native and removed 38 on web. Gzip shrank by 49 and 56 bytes respectively. Compare compressed files on the same host because the compressor can change the result.
@@ -84,6 +87,10 @@ Keep the per-slot subscriptions. They isolate recycling work at a small cost. Th
 - [Viewport](../src/experimental/Viewport.ts) owns scroll position, layout changes and row assignments. It keeps the current and prepared windows during a synchronous seek. Row keys survive structural edits. A disappearing anchor falls back to a surviving visible row. Collection operations move measured indexes without scanning the prefix. A scroll event reporting the previously committed browser offset cannot overwrite a pending anchor adjustment. Clearing sizes keeps the learned estimate and the visible row’s offset. A full reset drops the estimate and held key.
 - [useViewport](../src/experimental/useViewport.ts) subscribes to the optional collection and writes offsets after React commits the matching extent. [Controls](../src/experimental/Controls.ts) handles navigation, cancellation, state and subscriptions. [Events](../src/experimental/Events.ts) compares committed frames for viewability and list callbacks. External lists measure visibility relative to the window or shared parent, even when the rendered range has reached an edge. A page request can settle after a data change, so the list checks the committed rows again before requesting another page.
 - [Web](../src/experimental/LegendList.tsx) observes sizes and supports local, window and shared scroll containers. [Native](../src/experimental/LegendList.native.tsx) coalesces measurements and supports the synchronous controller. A mounted list normally starts with at most 50 points of overscan and expands after 100 ms in half-viewport increments. Synchronous controllers and aligned initial jumps start with the full budget. Both platforms use the same [row hooks](../src/experimental/hooks.ts).
+
+A scroll can move a row out of the buffer while leaving it mounted in a spare slot. For native recycling, the viewport can reuse the frame when the same rows retain their slots and positions, the first row and active section stay the same, and the extent is unchanged. The buffered indices and visible range still advance. Native sticky transforms use the header’s natural position. The JS fallback still computes its pinned position.
+
+[Slots](../src/experimental/slots.ts) records whether a recycled frame contains rows of unknown size during assignment. If all sizes are known, a position correction can skip the measurement loop. New attachments, explicit requests, changed extra data and recovery from a hidden host still request measurements.
 
 ### Data changes and anchors
 
@@ -126,6 +133,21 @@ Four native suites from the pinned commit ran in an isolated copy with 127 passi
 The rewrite remains experimental. Native event tests cover drag release with and without momentum, dropped momentum-end, cancellation, screen-reader toggles and keyboard-owned insets. Timed pans moved the visible window in both directions in both Release fixtures. Live screen reader interaction remains unverified. The separate iOS development client for Reanimated and Keyboard Controller terminated in UIKit before loading JavaScript. Animated placement waits for 160 ms without further commits after the animation, bounded by one second. Rows changing after this window can still shift a target.
 
 These comparisons cover a subset of the full library. In particular, they do not verify every integration, momentum and keyboard interaction, sparse mutation pattern or performance characteristic. The package build and tests of its existing runtime do not count as evidence for those behaviors.
+
+### First swipe in a chat with variable heights
+
+An instrumented Debug Fabric test on an iOS 26.5 simulator compared the pinned reference, `b1eb261be` and the change above in a 112-entry chat. Each fresh launch started at the end with the same 610-point viewport. The swipe crossed a sticky date boundary and the return action landed within a point of the end. The first visible index after the swipe varied by one. The numbers are medians over the first two seconds, excluding recorded launches.
+
+| Measurement | `005fa3f1` | `b1eb261be` | Updated |
+| --- | ---: | ---: | ---: |
+| Launches | 5 | 3 | 5 |
+| Native row measurement callbacks | 15 | 11 | 12 |
+| React commits | 29 | 36 | 28 |
+| React Profiler list duration (ms) | 101.8 | 132.2 | 125.7 |
+| JS callback interval p95 (ms) | 31.55 | 34.90 | 37.20 |
+| UI callback interval p95 (ms) | 16.67 | 16.67 | 16.67 |
+
+The rewrite previously scanned the rows 32 times per swipe, including 21 empty scans. The updated version had a median of 12 scans and no empty scans in these runs. The reference schedules measurement differently, so only the native callbacks are comparable across implementations. The updated list rendered fewer messages than the reference but still spent more time in React. These samples do not establish performance parity or a Release frame-time improvement.
 
 ## Deferred follow-up on expensive rows
 
