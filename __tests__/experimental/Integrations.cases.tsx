@@ -1,7 +1,7 @@
 import { beforeEach, expect, mock, test } from "bun:test";
 import "../setup";
 import * as React from "react";
-import { ScrollView, Text, View } from "react-native";
+import { Platform, ScrollView, Text, View } from "react-native";
 
 import * as candidate from "@/experimental/react-native";
 import type { LegendListRef } from "@/types.base";
@@ -116,5 +116,29 @@ test("mounts the estimated native window immediately and forwards host props wit
         expect(gestures).toBe(1);
     } finally {
         act(() => tree?.unmount());
+    }
+});
+
+test("Reanimated uses native momentum without allocating a synthetic Android callback", () => {
+    const saved = Platform.OS;
+    let tree!: ReactTestRenderer;
+    Object.assign(Platform, { OS: "android" });
+    const handler = {
+        workletEventHandler: {
+            eventNames: ["onScroll", "onMomentumScrollBegin", "onMomentumScrollEnd"],
+            worklet: () => {},
+        },
+    };
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <reanimated.AnimatedLegendList data={data} onScroll={handler as never} renderItem={() => null} />,
+            );
+        });
+        const list = tree.root.findByType(candidate.LegendList);
+        expect(list.props.onProgrammaticMomentumInternal).toBeUndefined();
+    } finally {
+        act(() => tree?.unmount());
+        Object.assign(Platform, { OS: saved });
     }
 });

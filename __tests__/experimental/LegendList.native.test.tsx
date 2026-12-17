@@ -327,7 +327,6 @@ function motionList(
         | "onStartReached"
         | "maintainScrollAtEnd"
         | "onMomentumScrollEnd"
-        | "onProgrammaticMomentumInternal"
         | "viewabilityConfig"
         | "onViewableItemsChanged"
     > = {},
@@ -336,11 +335,17 @@ function motionList(
     const ref = React.createRef<Handle>();
     let surface!: any;
     const writes: number[] = [];
+    const animations: boolean[] = [];
     let tree!: ReactTestRenderer;
     let gestures = 0;
     const Host = React.forwardRef((props, forwarded) => {
         surface = props;
-        React.useImperativeHandle(forwarded, () => ({ scrollTo: ({ y }: { y: number }) => writes.push(y) }));
+        React.useImperativeHandle(forwarded, () => ({
+            scrollTo: ({ y, animated }: { y: number; animated: boolean }) => {
+                writes.push(y);
+                animations.push(animated);
+            },
+        }));
         return null;
     });
     const pending = new Promise<never>(() => {});
@@ -380,8 +385,9 @@ function motionList(
             }),
         );
     if (startAtEnd) scroll(700);
-    writes.length = 0;
+    writes.length = animations.length = 0;
     return {
+        animations,
         extent: (height: number) => act(() => surface.onContentSizeChange(300, height)),
         gestures: () => gestures,
         grow: (count: number, suspend = false) => act(() => tree.update(app(20 + count, suspend))),
@@ -675,7 +681,7 @@ test("queues an instant command behind the Android animator and settles each req
     }
 });
 
-test("paces a long Android trip through slow frames and a late append in one momentum cycle", async () => {
+test("jumps near the Android destination and animates natively to the updated end", async () => {
     const saved = Platform.OS;
     Object.assign(Platform, { OS: "android" });
     const clock = installFakeClock();
@@ -698,26 +704,22 @@ test("paces a long Android trip through slow frames and a late append in one mom
                 done = true;
             });
         });
-        let previous = 0;
-        let sent = 0;
-        for (let frame = 0; frame < 60 && !done; frame++) {
-            act(() => clock.tick(frame % 2 === 0 ? 100 : 16));
-            while (sent < list.writes.length) {
-                const y = list.writes[sent++];
-                expect(y).toBeGreaterThan(previous);
-                expect(y - previous).toBeLessThanOrEqual(900);
-                if (y === 9700) {
-                    list.grow(184);
-                    list.extent(10200);
-                }
-                list.scroll(y, y >= 9700 ? 10200 : 10000);
-                previous = y;
-            }
-            await Promise.resolve();
-        }
+        expect(list.writes).toEqual([9400]);
+        expect(list.animations).toEqual([false]);
+        act(() => clock.tick(100));
+        expect(list.writes).toHaveLength(1);
+        list.scroll(9400, 10000);
+        list.grow(184);
+        list.extent(10200);
+        act(() => clock.tick());
+        expect(list.writes).toEqual([9400, 9900]);
+        expect(list.animations).toEqual([false, true]);
+        expect(done).toBe(false);
+        list.scroll(9900, 10200);
+        act(() => clock.tick());
+        await Promise.resolve();
         expect(done).toBe(true);
-        expect(previous).toBe(9900);
-        expect(motion).toEqual(["begin", "end"]);
+        expect(motion).toEqual([]);
     } finally {
         list.unmount();
         clock.restore();
@@ -918,53 +920,41 @@ test.each([true, false])("retargets a queued iOS end only if native misses the g
     }
 });
 
-test.each([
-    { before: true, follow: undefined },
-    { before: false, follow: undefined },
-    { before: false, follow: 330 },
-    { before: false, follow: 500.75 },
-])("keeps a replacement jump when a paced Android write arrives late (%p)", ({ before, follow }) => {
-    const saved = Platform.OS;
-    Object.assign(Platform, { OS: "android" });
-    const clock = installFakeClock();
-    const seen: number[] = [];
-    const list = motionList(
-        {
-            onScroll: (e) => seen.push(e.nativeEvent.contentOffset.y),
-            stickyHeaderIndices: [0, 10],
-        },
-        false,
-    );
-    try {
-        const ref = list.ref.current!;
-        act(() => {
-            void ref.scrollToOffset({ animated: true, offset: 600 });
-        });
-        for (let i = 0; i < 8 && list.writes.length < 2; i++) act(() => clock.tick());
-        const [first, second] = list.writes;
-        expect(second).toBeGreaterThan(first);
-        list.scroll(first);
-        act(() => {
-            void ref.scrollToOffset({ animated: false, offset: 500 });
-        });
-        const late = second + 0.02;
-        const landed = follow === undefined ? [500.19] : [500.19, follow];
-        const receipts = before ? [late, ...landed] : [...landed, late];
-        for (const y of receipts) list.scroll(y);
-        expect(seen).toEqual([first, ...receipts]);
-        expect(ref.getState().scroll).toBe(landed.at(-1)!);
-        act(() => clock.advance(240));
-        expect(list.writes).toEqual([first, second, 500]);
-        expect(ref.getState().scroll).toBe(landed.at(-1)!);
-        list.run("onScrollBeginDrag");
-        list.scroll(late);
-        expect(ref.getState().scroll).toBe(late);
-    } finally {
-        list.unmount();
-        clock.restore();
-        Object.assign(Platform, { OS: saved });
-    }
-});
+test.each(["drag", "replace", "cancel", "unmount"])(
+    "does not resume a long Android animation after %s",
+    async (action) => {
+        const saved = Platform.OS;
+        Object.assign(Platform, { OS: "android" });
+        const clock = installFakeClock();
+        const list = motionList({ stickyHeaderIndices: [0, 10] }, false);
+        try {
+            list.grow(180);
+            list.extent(10000);
+            const ref = list.ref.current!;
+            let done!: Promise<void>;
+            act(() => {
+                done = ref.scrollToOffset({ animated: true, offset: 9000 });
+            });
+            expect(list.writes).toEqual([8700]);
+            list.scroll(8700, 10000);
+            if (action === "drag") list.run("onScrollBeginDrag");
+            else if (action === "replace")
+                act(() => {
+                    void ref.scrollToOffset({ animated: false, offset: 500 });
+                });
+            else if (action === "cancel") act(() => ref.cancelScroll());
+            else list.unmount();
+            act(() => clock.advance(1000));
+            await done;
+            expect(list.writes).toEqual(action === "replace" ? [8700, 500] : [8700]);
+            expect(list.animations).not.toContain(true);
+        } finally {
+            if (action !== "unmount") list.unmount();
+            clock.restore();
+            Object.assign(Platform, { OS: saved });
+        }
+    },
+);
 
 test.each([true, false])(
     "starts a new animation at the last issued Android jump with an unsent replacement %p",
@@ -984,11 +974,8 @@ test.each([true, false])(
             });
             list.scroll(500);
             for (let i = 0; i < 30; i++) act(() => clock.tick());
-            expect(list.writes[0]).toBe(500);
-            const frames = list.writes.slice(1);
-            expect(frames.length).toBeGreaterThan(1);
-            expect(frames.every((y, i) => y > (frames[i - 1] ?? 500) && y <= 600)).toBe(true);
-            expect(frames.at(-1)).toBe(600);
+            expect(list.writes).toEqual([500, 600]);
+            expect(list.animations).toEqual([false, true]);
         } finally {
             list.unmount();
             clock.restore();
@@ -997,45 +984,32 @@ test.each([true, false])(
     },
 );
 
-test("reports Android programmatic momentum only after motion, with a fresh UI offset on interruption", async () => {
+test("forwards only native Android momentum events, including on interruption", async () => {
     const system = Platform.OS;
     Object.assign(Platform, { OS: "android" });
     const clock = installFakeClock();
     const events: string[] = [];
-    let first = 0;
     const list = motionList({
-        onMomentumScrollBegin: (e) => {
-            first = e.nativeEvent.contentOffset.y;
-            events.push("begin");
-        },
+        onMomentumScrollBegin: (e) => events.push(`begin ${e.nativeEvent.contentOffset.y}`),
         onMomentumScrollEnd: (e) => events.push(`end ${e.nativeEvent.contentOffset.y}`),
-        onProgrammaticMomentumInternal: (name, event, read) => {
-            events.push(name);
-            if (read) return { ...event, contentOffset: { x: 0, y: 517 } };
-        },
+        stickyHeaderIndices: [0, 10],
     });
     try {
         let done!: Promise<void>;
         act(() => {
             done = list.ref.current!.scrollToOffset({ animated: true, offset: 250 });
         });
-        list.scroll(700);
-        expect(events).toEqual([]);
+        expect(list.animations).toEqual([true]);
         list.scroll(654);
+        expect(events).toEqual([]);
+        list.run("onMomentumScrollBegin", 654);
         list.scroll(615);
-        expect(first).toBe(654);
-        expect(events).toEqual(["onMomentumScrollBegin", "begin"]);
-        act(() => clock.tick());
         act(() => list.ref.current!.cancelScroll());
         await done;
-        await Promise.resolve();
-        expect(events).toEqual(["onMomentumScrollBegin", "begin", "onMomentumScrollEnd", "end 517"]);
+        expect(events).toEqual(["begin 654"]);
+        list.run("onMomentumScrollEnd", 517);
+        expect(events).toEqual(["begin 654", "end 517"]);
         expect(list.gestures()).toBe(0);
-        act(() => {
-            void list.ref.current!.scrollToOffset({ animated: false, offset: 0 });
-        });
-        list.scroll(0);
-        expect(events).toHaveLength(4);
     } finally {
         list.unmount();
         clock.restore();

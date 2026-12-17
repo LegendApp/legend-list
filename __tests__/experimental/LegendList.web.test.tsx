@@ -2,7 +2,9 @@ import * as React from "react";
 
 import { createDataSource } from "@/data-source";
 import { LegendList } from "@/experimental/LegendList";
+import { Slots, useRows } from "@/experimental/slots";
 import type { Handle } from "@/experimental/useViewport";
+import { type Row, Viewport } from "@/experimental/Viewport";
 import { expect, test } from "bun:test";
 import { act } from "../helpers/testingLibrary";
 import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
@@ -135,8 +137,8 @@ test("keeps a single observer and measures a recycled element even when its heig
         act(() => measures(children));
         expect(ref.current!.getState().sizeAtIndex(2)).toBe(50);
         bindings.length = 0;
-        const recycled = children.shift()!;
-        children.push(recycled);
+        // Recycling keeps physical slots in place. The first now displays index 4.
+        const recycled = children[0];
         host.scrollTop = 50;
         act(() => tree.root.findAllByType("div")[0]!.props.onScroll({ currentTarget: host }));
         expect(observers).toBe(1);
@@ -148,9 +150,9 @@ test("keeps a single observer and measures a recycled element even when its heig
         bindings.length = 0;
         act(() => {
             ref.current!.setVisibleContentAnchorOffset(10);
-            measures([children[1]], 90);
+            measures([children[2]], 90);
         });
-        expect(bindings).toEqual([children[1]]);
+        expect(bindings).toEqual([children[2]]);
         act(() => measures(bindings, 90));
         expect(ref.current!.getState().sizeAtIndex(2)).toBe(90);
         expect(ref.current!.getState().elementAtIndex(4)).toBe(recycled);
@@ -160,4 +162,50 @@ test("keeps a single observer and measures a recycled element even when its heig
         else Reflect.deleteProperty(globalThis, "ResizeObserver");
     }
     expect(disconnected).toBe(1);
+});
+
+test("publishes only changed absolute slots while the window moves", () => {
+    const viewport = new Viewport<number>();
+    const inputs = {
+        data: Array.from({ length: 100 }, (_, i) => i),
+        drawDistance: 0,
+        estimatedItemSize: 50,
+        getFixedItemSize: () => 50,
+        keyExtractor: String,
+    };
+    const slots = new Slots<number>();
+    const visited: number[] = [];
+    function row(entry: Row<number>) {
+        visited.push(entry.index);
+        return <span style={{ position: "absolute", top: entry.top }}>{entry.item}</span>;
+    }
+    function Window() {
+        return <div>{useRows(slots, viewport.frame, row)}</div>;
+    }
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            slots.assign(viewport.update({ height: 200, inputs }));
+            tree = TestRenderer.create(<Window />);
+        });
+        expect(visited).toEqual([0, 1, 2, 3]);
+        visited.length = 0;
+        act(() => {
+            slots.assign(viewport.update({ observed: 50 }));
+            tree.update(<Window />);
+        });
+        expect(visited).toEqual([4]);
+        const nodes = tree.root.findAllByType("span");
+        expect(nodes.map((node) => node.props.children)).toEqual([4, 1, 2, 3]);
+        expect(nodes[0].props.style.top).toBe(200);
+        visited.length = 0;
+        act(() => {
+            slots.assign(viewport.update({ observed: 100 }));
+            slots.assign(viewport.update({ observed: 150 }));
+            tree.update(<Window />);
+        });
+        expect(visited).toEqual([5, 6]);
+    } finally {
+        act(() => tree?.unmount());
+    }
 });

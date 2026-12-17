@@ -28,6 +28,7 @@ function useCombinedRef<T>(first?: React.Ref<T>, second?: React.Ref<T>) {
 
 // Keep the existing wrapper contract local to animated rows. The viewport owns all row positions.
 export const internal = {
+    nativeMomentum: true,
     POSITION_OUT_OF_VIEW: -1e6,
     peek$,
     typedForwardRef: React.forwardRef as TypedForwardRef,

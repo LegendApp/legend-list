@@ -133,9 +133,7 @@ export class Viewport<T> {
     private revision?: number;
     // Imperative navigation can be batched with a parent data or layout update.
     request?: Target;
-    // Latest native receipt while a paced trip also renders ahead of the scroll view.
-    motionOffset?: number;
-    jump?: { origin: number; paced?: number; sent: number[]; waitingForSize?: boolean };
+    jump?: { origin: number; resume?: () => void; sent: number[]; waitingForSize?: boolean };
     fling?: Target;
     endWrite?: boolean;
     initialOffset?: number;
@@ -166,7 +164,8 @@ export class Viewport<T> {
         const p = this.pending;
         return this.inputs?.synchronous === "macos" && p && p.landing === undefined && p.destination < p.source - 1;
     }
-    allocated = 0;
+    private allocated = 0;
+    private spare: number[] = [];
     get startsAtEnd() {
         const initial = this.inputs?.initialScrollIndex;
         return this.inputs?.initialScrollAtEnd || (typeof initial === "object" && initial?.viewPosition === 1);
@@ -789,7 +788,6 @@ export class Viewport<T> {
             this.inputs.alwaysRender ||
             this.pending ||
             this.landing ||
-            this.motionOffset !== undefined ||
             this.fling ||
             this.initialOffset !== undefined ||
             offset < 0 ||
@@ -831,11 +829,6 @@ export class Viewport<T> {
             // Once the first rows paint, use each step's unused leading buffer at the end.
             if (top < 0 && this.drawLimit > 50 && requested > 50)
                 bottom = Math.max(bottom, this.height + 2 * buffer + (this.inputs.estimatedItemSize ?? 0) + 0.001);
-        }
-        if (this.motionOffset !== undefined && offset === this.scroll - this.leading) {
-            const slack = this.height * 3;
-            if (this.scroll > this.motionOffset) top = Math.min(top, offset - slack);
-            else bottom = Math.max(bottom, offset + this.height + slack);
         }
         top = Math.max(0, top);
         // Known native rows at the viewport boundary can be committed without extra measurements.
@@ -886,7 +879,6 @@ export class Viewport<T> {
         const headers = this.headers;
         const windows = [this.scroll];
         if (this.pending) windows.push(this.pending.source, this.pending.destination);
-        else if (this.motionOffset !== undefined) windows.push(this.motionOffset);
         else if (this.jump) {
             const last = this.jump.sent.at(-1);
             windows.push(this.jump.origin);
@@ -963,8 +955,9 @@ export class Viewport<T> {
         const forward = this.forward ?? !this.startsAtEnd;
         for (let i = 0; i < rows.length; i++) {
             const row = rows[forward ? i : rows.length - 1 - i];
-            if (row.slot < 0) row.slot = free.get(row.type)?.pop() ?? next++;
+            if (row.slot < 0) row.slot = free.get(row.type)?.pop() ?? this.spare.pop() ?? next++;
         }
+        for (const unused of free.values()) this.spare.push(...unused);
         this.allocated = next;
         this.frame = { generation: this.generation, rows, total };
         return this.frame;

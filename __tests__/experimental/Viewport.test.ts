@@ -17,6 +17,19 @@ function setup(options = inputs) {
 }
 
 describe("experimental viewport", () => {
+    test("reuses vacant slots after the window repeatedly shrinks and grows", () => {
+        const viewport = setup();
+        const peak = viewport.frame.rows.length;
+        for (let i = 0; i < 20; i++) {
+            viewport.update({ height: 50, inputs });
+            const { rows } = viewport.update({ height: 200, inputs });
+            expect(rows).toHaveLength(peak);
+            expect(new Set(rows.map((row) => row.slot))).toEqual(
+                new Set(Array.from({ length: peak }, (_, slot) => slot)),
+            );
+        }
+    });
+
     test("keeps only source and destination during a distant jump until the landing is observed", () => {
         const viewport = new Viewport<number>();
         let reads = 0;

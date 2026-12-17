@@ -16,9 +16,10 @@ import {
 
 import type { SynchronousScrollAdapter } from "@/types.base";
 import type { Controls } from "./Controls";
-import { type MotionProps, nativeMotion } from "./nativeMotion";
+import { nativeMotion } from "./nativeMotion";
 import { stickyTranslation, useNativeSticky } from "./nativeSticky";
 import { Position, type PositionComponent } from "./Position.native";
+import { useRows } from "./slots";
 
 export { internal } from "./Position.native";
 
@@ -27,7 +28,6 @@ import type { Row } from "./Viewport";
 import { normalizeProps } from "./validation";
 
 type Props<T> = ListProps<T> &
-    MotionProps &
     Omit<ScrollViewProps, keyof ListProps<T> | "children"> & {
         synchronous?: SynchronousScrollAdapter;
         positionComponentInternal?: PositionComponent;
@@ -220,6 +220,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const Controller = React.useMemo(() => adapter?.getController(), [adapter]);
     const {
         frame,
+        slots,
         hostOffset,
         observe,
         publish,
@@ -413,8 +414,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const inferCross = controls.inferCross;
     // Keep recycled native views in their original slots as the visible range moves.
     const sticky = useNativeSticky(controls, host, !!h);
-    const rows =
-        props.recycleItems || viewport.startsAtEnd ? frame.rows.slice().sort((a, b) => a.slot - b.slot) : frame.rows;
     const Extent = !h && props.contentExtentComponentInternal;
     const committedSize = Math.max(
         0,
@@ -428,6 +427,95 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const unit = (available + gap) / (props.numColumns ?? 1);
     const custom = props.positionComponentInternal;
     const pixels = multi && gap && available;
+    const renderRow = React.useCallback(
+        (row: Row<T>) => {
+            const following = viewport.headers?.next.get(row.index);
+            const driver = following !== undefined ? sticky?.offset : undefined;
+            const natural = driver ? viewport.geometry.offset(row.index) : row.top;
+            const top = viewport.leading + natural;
+            const travel =
+                following === undefined || following === Infinity
+                    ? following
+                    : viewport.geometry.offset(following) - natural - viewport.geometry.size(row.index);
+            return (
+                <NativeRow
+                    active={!!custom && controls.active}
+                    attached={attached.current}
+                    backdrop={following !== undefined ? props.stickyHeaderConfig?.backdropComponent : undefined}
+                    cell={cell}
+                    controls={controls}
+                    custom={custom}
+                    driver={driver}
+                    epoch={driver ? sticky!.epoch : custom ? controls.adjustments : 0}
+                    epsilon={epsilon}
+                    fixed={row.fixed}
+                    h={!!h}
+                    identity={row.key}
+                    index={row.index}
+                    inferCross={inferCross && !multi}
+                    item={row.item}
+                    key={props.recycleItems ? row.type : row.key}
+                    moving={!!custom && controls.moving}
+                    pinStart={driver ? top - (props.stickyHeaderConfig?.offset ?? 0) : undefined}
+                    ready={
+                        !props.experimental_hideItemsUntilMeasured ||
+                        row.fixed ||
+                        viewport.geometry.known(row.index) !== undefined
+                    }
+                    reverseOrigin={
+                        driver && h && rtl
+                            ? controls.negativeRTL
+                                ? 0
+                                : viewport.frame.total - viewport.height
+                            : undefined
+                    }
+                    Separator={Separator && !viewport.last(row.index) ? Separator : undefined}
+                    setSeparator={Separator && row.index === viewport.frame.rows[0]?.index ? setSeparator : undefined}
+                    size={pixels ? viewport.geometry.span(row.index) * unit - gap : row.width}
+                    slot={row.slot}
+                    start={pixels ? viewport.geometry.column(row.index) * unit : row.left}
+                    sticky={following !== undefined}
+                    synchronous={!!Controller}
+                    top={top}
+                    travel={travel}
+                    type={row.type}
+                    version={row.version}
+                />
+            );
+        },
+        [
+            viewport,
+            viewport.leading,
+            viewport.headers,
+            sticky?.offset,
+            sticky?.epoch,
+            sticky && viewport.geometry.revision,
+            h,
+            rtl,
+            custom,
+            custom && controls.active,
+            custom && controls.adjustments,
+            custom && controls.moving,
+            controls,
+            cell,
+            props.stickyHeaderConfig?.backdropComponent,
+            props.stickyHeaderConfig?.offset,
+            props.recycleItems,
+            props.experimental_hideItemsUntilMeasured,
+            props.experimental_hideItemsUntilMeasured && viewport.geometry.revision,
+            epsilon,
+            inferCross,
+            multi,
+            Separator,
+            Separator && frame.rows[0]?.index,
+            setSeparator,
+            pixels,
+            unit,
+            gap,
+            Controller,
+        ],
+    );
+    const rows = useRows(slots, frame, renderRow, viewport.startsAtEnd);
     const layer = (
         <View
             nativeID={Controller ? "legend-list-sync-row-layer" : undefined}
@@ -439,57 +527,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 direction: rtl ? "rtl" : "ltr",
             }}
         >
-            {rows.map((row) => {
-                const following = viewport.headers?.next.get(row.index);
-                const driver = following !== undefined ? sticky?.offset : undefined;
-                const natural = driver ? viewport.geometry.offset(row.index) : row.top;
-                const top = viewport.leading + natural;
-                const travel =
-                    following === undefined || following === Infinity
-                        ? following
-                        : viewport.geometry.offset(following) - natural - viewport.geometry.size(row.index);
-                return (
-                    <NativeRow
-                        active={!!custom && controls.active}
-                        attached={attached.current}
-                        backdrop={following !== undefined ? props.stickyHeaderConfig?.backdropComponent : undefined}
-                        cell={cell}
-                        controls={controls}
-                        custom={custom}
-                        driver={driver}
-                        epoch={driver ? sticky!.epoch : custom ? controls.adjustments : 0}
-                        epsilon={epsilon}
-                        fixed={row.fixed}
-                        h={!!h}
-                        identity={row.key}
-                        index={row.index}
-                        inferCross={inferCross && !multi}
-                        item={row.item}
-                        key={props.recycleItems ? row.slot : row.key}
-                        moving={!!custom && controls.moving}
-                        pinStart={driver ? top - (props.stickyHeaderConfig?.offset ?? 0) : undefined}
-                        ready={
-                            !props.experimental_hideItemsUntilMeasured ||
-                            row.fixed ||
-                            viewport.geometry.known(row.index) !== undefined
-                        }
-                        reverseOrigin={
-                            driver && h && rtl ? (controls.negativeRTL ? 0 : frame.total - viewport.height) : undefined
-                        }
-                        Separator={Separator && !viewport.last(row.index) ? Separator : undefined}
-                        setSeparator={Separator && row.index === frame.rows[0].index ? setSeparator : undefined}
-                        size={pixels ? viewport.geometry.span(row.index) * unit - gap : row.width}
-                        slot={row.slot}
-                        start={pixels ? viewport.geometry.column(row.index) * unit : row.left}
-                        sticky={following !== undefined}
-                        synchronous={!!Controller}
-                        top={top}
-                        travel={travel}
-                        type={row.type}
-                        version={row.version}
-                    />
-                );
-            })}
+            {rows}
             {props.ListHeaderComponent && (
                 <View
                     onLayout={(e) => setHeader(e.nativeEvent.layout[axis])}
@@ -582,32 +620,17 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             const raw = event.nativeEvent.contentOffset[h ? "x" : "y"];
             if (h && rtl && raw < 0) controls.negativeRTL = true;
             const value = controls.nativeOffset(raw, event.nativeEvent.contentSize?.width);
-            const jump = viewport.jump;
-            // Android can deliver the last steps of a canceled animation after the new landing.
-            if (
-                jump?.paced !== undefined &&
-                Math.abs(value - viewport.scroll) > 1 &&
-                value >= Math.min(jump.origin, jump.paced) - 1 &&
-                value <= Math.max(jump.origin, jump.paced) + 1
-            )
-                return onScroll?.(event);
             sticky?.scroll(raw);
             if (controls.enabled && Number.isFinite(value)) controls.observed = value;
             const settling = motion.scroll(value, event);
             // A previous write can reach JS between the next jump and its React commit.
             // Do not add a rounded half-pixel to the logical anchor on every prepend.
-            const tolerance =
-                controls.motionStart !== undefined
-                    ? epsilon
-                    : awaitingWrite.current && !controls.active && jump?.paced === undefined
-                      ? epsilon / 2
-                      : 0.001;
+            const tolerance = awaitingWrite.current && !controls.active ? epsilon / 2 : 0.001;
             awaitingWrite.current = false;
             if (
                 Number.isFinite(value) &&
                 !settling &&
                 !controls.acknowledge(value, epsilon, event.nativeEvent.contentSize?.[h ? "width" : "height"]) &&
-                viewport.motionOffset === undefined &&
                 Math.abs(value - viewport.scroll) > tolerance &&
                 (controls.active || Math.abs(value - hostOffset.current) > tolerance)
             ) {

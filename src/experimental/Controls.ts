@@ -120,10 +120,9 @@ export class Controls<T> {
             this.cancel();
             return false;
         }
-        return jump?.paced === undefined;
+        return true;
     }
     motionStart?: number;
-    finishMotion?: () => void;
     private quiet?: ReturnType<typeof setTimeout>;
     watchers = new Set<() => void>();
     private lastTime = 0;
@@ -209,17 +208,23 @@ export class Controls<T> {
         this.awaitingOffset = undefined;
         clearTimeout(this.quiet);
         this.quiet = undefined;
+        if (this.view.jump) this.view.jump.resume = undefined;
         this.view.jump = undefined;
         this.view.request = this.view.landing = undefined;
         this.view.animate = undefined;
         this.resolve();
-        this.motionStart = this.view.motionOffset = undefined;
+        this.motionStart = undefined;
         this.view.fling = this.afterCommit = undefined;
-        this.finishMotion?.();
     };
     private finishJump = () => {
         const release = this.view.jump;
-        this.cancel();
+        if (release?.resume && !this.detached) {
+            this.view.jump = undefined;
+            this.awaitingOffset = undefined;
+            clearTimeout(this.quiet);
+            this.quiet = undefined;
+            release.resume();
+        } else this.cancel();
         if (release && !this.detached) this.onPhysicalScroll?.(this.view.scroll);
     };
     private abandonJump(issued?: number) {
@@ -256,7 +261,6 @@ export class Controls<T> {
         if (this.detached) return Promise.resolve();
         const view = this.view;
         const interrupted = view.jump;
-        const paced = view.motionOffset !== undefined ? this.lastOffset : undefined;
         if (animated && interrupted && interrupted.sent.at(-1) !== view.scroll)
             this.abandonJump(interrupted.sent.at(-1));
         else this.cancel();
@@ -265,8 +269,7 @@ export class Controls<T> {
         view.held = undefined;
         return new Promise<void>((done) => {
             this.pending = done;
-            if (view.height && (animated || (!interrupted && paced === undefined)) && this.drive?.(target, animated))
-                return;
+            if (view.height && (animated || !interrupted) && this.drive?.(target, animated)) return;
             if (
                 !animated &&
                 view.height &&
@@ -274,22 +277,9 @@ export class Controls<T> {
                 this.host?.current?.scrollTo &&
                 !view.inputs.synchronous
             ) {
-                view.jump = interrupted ?? { origin: this.observed ?? view.scroll, paced, sent: [] };
+                view.jump = interrupted ?? { origin: this.observed ?? view.scroll, sent: [] };
             }
-            const start = performance.now(),
-                from = view.scroll;
-            const step = () => {
-                const t = Math.min(1, (performance.now() - start) / 250);
-                if (t < 1) {
-                    const to = view.destination(target);
-                    this.publish(view.update({ target: { offset: to + (from - to) * (1 - t) ** 3 } }));
-                    this.animation = requestAnimationFrame(step);
-                } else this.land(target);
-            };
-            if (animated && view.height && typeof requestAnimationFrame === "function") {
-                this.motionStart = from;
-                this.animation = requestAnimationFrame(step);
-            } else this.land(target);
+            this.land(target);
         });
     }
     private itemIndex(item: T) {
@@ -397,7 +387,7 @@ export class Controls<T> {
                 ),
             positionAtIndex: v.positionAtIndex,
             positionByKey: this.position,
-            scroll: relative ?? v.motionOffset ?? scroll,
+            scroll: relative ?? scroll,
             scrollLength: height,
             scrollVelocity: this.velocity,
             sizeAtIndex: (index) => g.known(index),

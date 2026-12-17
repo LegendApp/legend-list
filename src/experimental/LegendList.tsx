@@ -1,5 +1,6 @@
 import * as React from "react";
 
+import { useRows } from "./slots";
 import { component, type Handle, hostProps, type ListProps, useScrollCallback, useViewport } from "./useViewport";
 import type { Row } from "./Viewport";
 import { normalizeProps } from "./validation";
@@ -113,6 +114,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         cell,
         provide,
         frame,
+        slots,
         hostOffset,
         observe,
         publish,
@@ -136,6 +138,27 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         () => (typeof window === "undefined" ? 0 : h ? window.innerWidth : window.innerHeight),
         { minSize: h ? content?.minWidth : content?.minHeight },
     );
+    React.useLayoutEffect(() => {
+        controls.drive = (target, animated) => {
+            if (!animated || typeof requestAnimationFrame !== "function") return false;
+            const started = performance.now(),
+                from = v.scroll;
+            const step = () => {
+                const t = Math.min(1, (performance.now() - started) / 250);
+                if (t < 1) {
+                    const to = v.destination(target);
+                    publish(v.update({ target: { offset: to + (from - to) * (1 - t) ** 3 } }));
+                    controls.animation = requestAnimationFrame(step);
+                } else controls.land(target);
+            };
+            controls.motionStart = from;
+            controls.animation = requestAnimationFrame(step);
+            return true;
+        };
+        return () => {
+            controls.drive = undefined;
+        };
+    }, [controls, v, publish]);
     React.useLayoutEffect(() => {
         if (props.scrollEnabled === false) return;
         const node = owner ?? host.current!;
@@ -381,8 +404,13 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         const cells = new Map<Element, Row<T> | null>();
         const children = host.current!.firstElementChild!.children;
         v.elements.clear();
-        for (const [i, row] of frame.rows.entries()) {
-            const child = children[i];
+        // Bind measurements in committed DOM order, even if a newer frame has been requested.
+        const ordered = slots ? ([] as Row<T>[]) : frame.rows;
+        if (slots) for (const row of frame.rows) ordered[row.slot] = row;
+        let i = 0;
+        for (const row of ordered) {
+            if (!row) continue;
+            const child = children[i++];
             if (!child) continue;
             v.elements.set(row.index, child);
             if (row.fixed && !controls.inferCross) continue;
@@ -434,54 +462,55 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             : { width: "100%" }),
     });
     const gap = props.columnWrapperStyle?.columnGap ?? props.columnWrapperStyle?.gap ?? 0;
-    const rows = React.useMemo(
-        () =>
-            frame.rows.map((row, i) => {
-                const isHeader = v.headers?.next.has(row.index);
-                const left = Number.parseFloat(row.left) / 100;
-                const width = Number.parseFloat(row.width) / 100;
-                const column = h
-                    ? {}
-                    : {
-                          [rtl ? "right" : "left"]: gap ? `calc(${row.left} + ${gap * left}px)` : row.left,
-                          width: gap ? `calc(${row.width} - ${gap * (1 - width)}px)` : row.width,
-                      };
-                return (
-                    <div
-                        key={props.recycleItems ? row.slot : row.key}
-                        style={{
-                            ...position(v.leading + row.top),
-                            ...column,
-                            opacity:
-                                props.experimental_hideItemsUntilMeasured &&
-                                !row.fixed &&
-                                v.geometry.known(row.index) === undefined
-                                    ? 0
-                                    : undefined,
-                            scrollSnapAlign: props.snapToIndices?.includes(row.index) ? "start" : undefined,
-                            ...(row.sticky && { position: "sticky", [start]: props.stickyHeaderConfig?.offset ?? 0 }),
-                            zIndex: isHeader ? row.index + 1000 : undefined,
-                        }}
-                    >
-                        {isHeader && props.stickyHeaderConfig?.backdropComponent && (
-                            <div style={{ inset: 0, pointerEvents: "none", position: "absolute" }}>
-                                {component(props.stickyHeaderConfig.backdropComponent)}
+    const renderRow = React.useCallback(
+        (row: Row<T>) => {
+            const isHeader = v.headers?.next.has(row.index);
+            const left = Number.parseFloat(row.left) / 100;
+            const width = Number.parseFloat(row.width) / 100;
+            const column = h
+                ? {}
+                : {
+                      [rtl ? "right" : "left"]: gap ? `calc(${row.left} + ${gap * left}px)` : row.left,
+                      width: gap ? `calc(${row.width} - ${gap * (1 - width)}px)` : row.width,
+                  };
+            return (
+                <div
+                    key={props.recycleItems ? row.type : row.key}
+                    style={{
+                        ...position(v.leading + row.top),
+                        ...column,
+                        opacity:
+                            props.experimental_hideItemsUntilMeasured &&
+                            !row.fixed &&
+                            v.geometry.known(row.index) === undefined
+                                ? 0
+                                : undefined,
+                        scrollSnapAlign: props.snapToIndices?.includes(row.index) ? "start" : undefined,
+                        ...(row.sticky && { position: "sticky", [start]: props.stickyHeaderConfig?.offset ?? 0 }),
+                        zIndex: isHeader ? row.index + 1000 : undefined,
+                    }}
+                >
+                    {isHeader && props.stickyHeaderConfig?.backdropComponent && (
+                        <div style={{ inset: 0, pointerEvents: "none", position: "absolute" }}>
+                            {component(props.stickyHeaderConfig.backdropComponent)}
+                        </div>
+                    )}
+                    {cell(
+                        row,
+                        row.key,
+                        Separator && !v.last(row.index) && (
+                            <div ref={row.index === v.frame.rows[0]?.index ? separator : undefined}>
+                                <Separator leadingItem={row.item!} />
                             </div>
-                        )}
-                        {cell(
-                            row,
-                            row.key,
-                            Separator && !v.last(row.index) && (
-                                <div ref={i === 0 ? separator : undefined}>
-                                    <Separator leadingItem={row.item!} />
-                                </div>
-                            ),
-                        )}
-                    </div>
-                );
-            }),
+                        ),
+                    )}
+                </div>
+            );
+        },
         [
-            frame.rows,
+            Separator && frame.rows[0]?.index,
+            props.experimental_hideItemsUntilMeasured && v.geometry.revision,
+            v.headers,
             v,
             v.leading,
             h,
@@ -498,6 +527,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             Separator,
         ],
     );
+    const rows = useRows(slots, frame, renderRow);
     const style: React.CSSProperties = {
         ...(h && { height: "100%" }),
         direction: rtl === undefined ? undefined : rtl ? "rtl" : "ltr",

@@ -1,29 +1,13 @@
-import {
-    AccessibilityInfo,
-    type NativeScrollEvent,
-    type NativeSyntheticEvent,
-    Platform,
-    type ScrollViewProps,
-} from "react-native";
+import { AccessibilityInfo, type NativeScrollEvent, type NativeSyntheticEvent, Platform } from "react-native";
 
 import type { Controls } from "./Controls";
 import type { Target } from "./Viewport";
 
 type ScrollEvent = NativeSyntheticEvent<NativeScrollEvent>;
-export type MotionProps = Pick<ScrollViewProps, "onMomentumScrollBegin" | "onMomentumScrollEnd"> & {
-    onProgrammaticMomentumInternal?: (
-        name: "onMomentumScrollBegin" | "onMomentumScrollEnd",
-        event: NativeScrollEvent,
-        readOffset?: boolean,
-    ) => NativeScrollEvent | undefined;
-};
-
 export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
     const v = controls.view;
     const axis = horizontal ? "width" : "height";
     let reader = false;
-    let receipt: ScrollEvent | undefined;
-    const callbacks = () => controls.props as MotionProps;
     let sample: { y: number; length: number; size: number; epoch: number } | undefined;
     let last = -Infinity;
     let direction = 0;
@@ -97,7 +81,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         if (v.jump?.waitingForSize && unmountedOffset === y) return;
         clearWrite();
         if (v.fling) return;
-        const beyond = !fits(y) && v.motionOffset === undefined;
+        const beyond = !fits(y);
         if (beyond) {
             unmountedOffset = y;
             v.endWrite = !!v.inputs.maintainScrollAtEnd && v.intent === true;
@@ -172,112 +156,76 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         }
         const goal = destination();
         const screens = Math.abs(goal - from) / v.height;
-        if (
-            !android ||
-            (screens <= 6 && !callbacks().onProgrammaticMomentumInternal && !v.inputs.stickyHeaderIndices?.length)
-        ) {
-            let commanded = goal;
-            let arrival = controls.observed ?? from;
-            let since = Date.now();
-            let elapsed = 0;
-            let retries = 0;
-            let prior = 0;
-            function issue(to: number) {
-                v.fling = target;
-                commanded = to;
+        let commanded = goal;
+        let arrival = controls.observed ?? from;
+        let since = Date.now();
+        let elapsed = 0;
+        let retries = 0;
+        let prior = 0;
+        function issue(to: number) {
+            v.fling = target;
+            commanded = to;
+            elapsed = 0;
+            reported = since = Date.now();
+            fling = true;
+            controls.host?.current?.scrollTo({
+                [horizontal ? "x" : "y"]: controls.nativeOffset(to),
+                animated: true,
+            });
+        }
+        function check(time: number) {
+            elapsed += prior ? time - prior : 16;
+            prior = time;
+            const to = destination();
+            const y = controls.observed ?? arrival;
+            if (arrival !== y) {
+                arrival = y;
+                since = reported;
                 elapsed = 0;
-                reported = since = Date.now();
-                fling = true;
-                controls.host?.current?.scrollTo({
-                    [horizontal ? "x" : "y"]: controls.nativeOffset(to),
-                    animated: true,
-                });
             }
-            function check(time: number) {
-                elapsed += prior ? time - prior : 16;
-                prior = time;
-                const to = destination();
-                const y = controls.observed ?? arrival;
-                if (arrival !== y) {
-                    arrival = y;
-                    since = reported;
-                    elapsed = 0;
-                }
-                const idle = Math.max(elapsed, Date.now() - since);
-                const delta = Math.abs(y - to);
-                if (
-                    delta < 0.01 ||
-                    (!fling && delta <= 1) ||
-                    (idle >= 64 && delta <= 0.5) ||
-                    (idle >= 500 && ((retries > 0 && idle >= 1000) || delta < 2))
-                ) {
+            const idle = Math.max(elapsed, Date.now() - since);
+            const delta = Math.abs(y - to);
+            if (
+                delta < 0.01 ||
+                (!fling && delta <= 1) ||
+                (idle >= 64 && delta <= 0.5) ||
+                (idle >= 500 && ((retries > 0 && idle >= 1000) || delta < 2))
+            ) {
+                fling = false;
+                controls.cancel();
+                return;
+            }
+            if (
+                (to !== commanded && (to === 0 || Math.abs(y - commanded) < 1)) ||
+                idle >= (delta <= 1 ? 96 : retries ? 1000 : 500)
+            ) {
+                if (retries++ < 2) issue(to);
+                else {
                     fling = false;
                     controls.cancel();
                     return;
                 }
-                if (
-                    (to !== commanded && (to === 0 || Math.abs(y - commanded) < 1)) ||
-                    idle >= (delta <= 1 ? 96 : retries ? 1000 : 500)
-                ) {
-                    if (retries++ < 2) issue(to);
-                    else {
-                        fling = false;
-                        controls.cancel();
-                        return;
-                    }
-                }
-                controls.animation = requestAnimationFrame(check);
             }
-            if ("index" in target || ("end" in target && !android)) {
-                controls.animation = requestAnimationFrame(() => {
-                    controls.animation = requestAnimationFrame(check);
-                    issue("end" in target ? Math.min(goal, destination()) : destination());
-                });
-            } else {
-                controls.animation = requestAnimationFrame(check);
-                if (v.scroll !== controls.lastOffset) controls.afterCommit = () => issue(destination());
-                else issue(goal);
-            }
-            return true;
+            controls.animation = requestAnimationFrame(check);
         }
-        // Bound the distance between two issued frames, even after a delayed frame or retarget.
-        controls.motionStart = from;
-        v.motionOffset = controls.observed ?? from;
-        let previousTime = 0;
-        let position = from;
-        let progress = 0;
-        let landed: number | undefined;
-        const duration = Math.max(15, Math.min(90, Math.ceil((Math.PI * screens) / 3))) * 16;
-        function step(now: number) {
-            const dt = now - previousTime;
-            const ready = previousTime > 0;
-            previousTime = now;
-            controls.animation = requestAnimationFrame(step);
-            if (!ready) return;
-            const to = destination();
-            const limit = v.height * (dt > 24 ? 3 : 1.5);
-            progress = Math.min(1, progress + Math.max(1, dt) / duration);
-            if (Math.abs(to - position) > 90 * v.height) {
-                position = to - Math.sign(to - position) * v.height;
-                progress = 1;
-            } else if (progress < 1 || Math.abs(to - position) > limit) {
-                const next = from + ((to - from) * (1 - Math.cos(progress * Math.PI))) / 2;
-                position += Math.max(-limit, Math.min(limit, next - position));
-            } else {
-                if (position === to && landed !== undefined) {
-                    if (Math.abs(v.motionOffset! - to) < 1 || now - landed >= 500) {
-                        controls.cancel();
-                        // Drop the extra rows kept while native events were behind.
-                        controls.publish(v.update({ observed: v.scroll }));
-                    }
-                    return;
-                }
-                landed = now;
-                position = to;
-            }
-            controls.publish(v.update({ target: { offset: position } }));
+        function startFling() {
+            controls.animation = requestAnimationFrame(check);
+            issue(destination());
         }
-        controls.animation = requestAnimationFrame(step);
+        if (android && screens > 6 && !v.inputs.synchronous) {
+            // Commit both windows and wait for the native jump before starting the short fling.
+            v.jump = { origin: controls.observed ?? from, resume: startFling, sent: [] };
+            controls.land({ offset: goal - Math.sign(goal - from) * v.height });
+        } else if ("index" in target || ("end" in target && !android)) {
+            controls.animation = requestAnimationFrame(() => {
+                controls.animation = requestAnimationFrame(check);
+                issue("end" in target ? Math.min(goal, destination()) : destination());
+            });
+        } else {
+            controls.animation = requestAnimationFrame(check);
+            if (v.scroll !== controls.lastOffset) controls.afterCommit = () => issue(destination());
+            else issue(goal);
+        }
         return true;
     }
     function clearTimers() {
@@ -336,25 +284,6 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             };
             controls.nativeWrite = write;
             let requested = true;
-            let mounted = true;
-            // Frame-by-frame Android scrollTo calls have no native fling to report.
-            if (android)
-                controls.finishMotion = () => {
-                    const event = receipt;
-                    receipt = undefined;
-                    if (!event) return;
-                    const pending = Math.abs(event.nativeEvent.contentOffset[horizontal ? "x" : "y"] - v.scroll) > 0.5;
-                    queueMicrotask(() => {
-                        if (!mounted) return;
-                        const { onProgrammaticMomentumInternal: worklet, onMomentumScrollEnd: end } = callbacks();
-                        const nativeEvent = worklet?.("onMomentumScrollEnd", event.nativeEvent, pending && !!end);
-                        end?.(
-                            nativeEvent
-                                ? Object.assign(Object.create(Object.getPrototypeOf(event)), event, { nativeEvent })
-                                : event,
-                        );
-                    });
-                };
             const subscription = AccessibilityInfo.addEventListener("screenReaderChanged", (enabled) => {
                 requested = false;
                 reader = enabled;
@@ -366,12 +295,9 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             });
             return () => {
                 requested = false;
-                mounted = false;
                 controls.drive = undefined;
                 controls.cancelWrite = controls.nativeWrite = undefined;
                 clearWrite();
-                controls.finishMotion = undefined;
-                receipt = undefined;
                 subscription.remove();
                 clearTimers();
             };
@@ -388,25 +314,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             if (v.jump?.waitingForSize) return true;
             if (fling) reported = Date.now();
             if ((unmountedOffset !== undefined || v.endWrite) && Math.abs(y - v.scroll) < 1) clearWrite();
-            if (v.motionOffset !== undefined) v.motionOffset = y;
             const e = event.nativeEvent;
-            const from = controls.motionStart;
-            if (from !== undefined && controls.finishMotion && (receipt || Math.abs(y - from) > 0.5)) {
-                const {
-                    onProgrammaticMomentumInternal: worklet,
-                    onMomentumScrollBegin: begin,
-                    onMomentumScrollEnd: end,
-                } = callbacks();
-                if (worklet || begin || end) {
-                    event.persist?.();
-                    const first = !receipt;
-                    receipt = event;
-                    if (first) {
-                        worklet?.("onMomentumScrollBegin", e);
-                        begin?.(event);
-                    }
-                }
-            }
             if (delay) wait(delay);
             if (!reader || controls.active || controls.moving || (v.landing && performance.now() < v.landing.expires)) {
                 sample = undefined;

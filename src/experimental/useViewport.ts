@@ -4,6 +4,7 @@ import type { DataSource } from "@legendapp/list/data-source";
 import type { LegendListPropsBase, LegendListRef } from "@/types.base";
 import { Controls } from "./Controls";
 import { Context } from "./hooks";
+import { Slots } from "./slots";
 import { type Frame, type Row, Viewport } from "./Viewport";
 import { diagnostics } from "./validation";
 
@@ -277,9 +278,24 @@ export function useViewport<T>(
         return view;
     });
     const hostOffset = React.useRef(ios !== undefined ? viewport.scroll : 0);
-    const [frame, publish] = React.useState<Frame<T>>(() =>
+    const [frame, setFrame] = React.useState<Frame<T>>(() =>
         height ? viewport.frame : { generation: 0, rows: [], total: 0 },
     );
+    const slots = React.useMemo(() => {
+        if (!props.recycleItems) return;
+        const pool = new Slots<T>();
+        pool.assign(frame);
+        return pool;
+    }, [!!props.recycleItems]);
+    const activeSlots = React.useRef(slots);
+    React.useLayoutEffect(() => {
+        activeSlots.current = slots;
+        slots?.assign(viewport.frame);
+    }, [slots, viewport]);
+    const publish = React.useCallback((next: Frame<T>) => {
+        activeSlots.current?.assign(next);
+        setFrame(next);
+    }, []);
     const [controls] = React.useState(() => {
         const owner = new Controls(viewport, publish);
         if (ios !== undefined && (props.showImmediately || !props.getFixedItemSize))
@@ -510,6 +526,7 @@ export function useViewport<T>(
         setFooter,
         setHeader,
         setSeparator,
+        slots,
         viewport,
     };
 }
