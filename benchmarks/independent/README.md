@@ -118,6 +118,31 @@ AppRegistry.registerComponent("main", () => App);
 
 Use `./perf-base` to replay the reference build and omit `adapter` to run the stock scroll view. The keyboard operations change the host height or apply external padding and report the inset. Drag operations issue a short series of physical offsets through the host. These checks cover layout under those changes. Actual keyboard gestures and touchscreen input need separate tests.
 
+## Android memory and variable-height rows
+
+Generate the fixture with `node benchmarks/independent/native.mjs /path/to/fixture --memory`. Copy [MemoryProbe.java](./MemoryProbe.java) into the release host's Java sources under `dev/legend/benchmark` and include `new dev.legend.benchmark.MemoryProbe(context)` in the host's React package. Keep both list modules in one APK and supply the same synchronous adapter. Use the host's launch configuration to select one arm per process.
+
+```js
+import { AppRegistry } from "react-native";
+import { LegendList as base } from "./perf-base";
+import { LegendList as rewrite } from "./perf-rewrite";
+import { nativeMemory } from "./perf-fixture";
+
+const App = nativeMemory({
+    adapter, base, rewrite,
+    arm, // "base" or "rewrite"
+    report: line => console.log("ListMemory " + line),
+});
+AppRegistry.registerComponent("main", () => App);
+```
+
+Alternate launch order across pairs. Save each process's JSON lines, warnings and final `DONE` separately. Verify distinct PIDs. A `FAIL` invalidates the run. `DONE` means collection finished, even if a correctness warning fired.
+
+- After warming and removing a small list, mount 50,000 items with text wrapping, reaction labels and variable-size media placeholders. The fixture uses real native measurement and recycling. It does not fetch or decode images. Each pass issues 480 scroll commands of 320 dp at JS animation frame cadence. The reset to zero is outside the repeat timing. Eight distant jumps follow.
+- Mount a fresh 10,000-message chat at the end using the same collection helper for both implementations. Prepend 24 batches of 10, then append eight messages with eight growth updates each. Check for `START_MISSED`, `ANCHOR_DRIFT` and `TAIL_MISSED`. Inspect `settled.last` (ID and word count) and `settled.bottom` (pixels below the viewport). A clipped last row and a missing last row both trigger the tail warning.
+- `activity` samples native row bounds at Android draw callbacks. A miss is a vertical gap over two physical pixels. Compare `misses`, `frames`, `worst` and the settled viewport after 350 ms. These checks use geometry and cannot verify actual pixel colors. Draw intervals include idle time when nothing invalidates the view. Compare p95 only during continuous scrolling. Process CPU and elapsed time are in milliseconds. Discard speed comparisons when the two versions show different content or coverage.
+- Memory samples are process-wide KiB at stage boundaries. PSS apportions shared resident pages. Native heap allocation, private dirty pages and used Java heap overlap with PSS. Do not add them. Compare warm, mounted, first pass, repeat, jumps and unmounted values within each run. The final idle sample follows a 700 ms unmount wait and another 1.5 seconds. No GC is forced. These snapshots cannot establish peak usage or a leak.
+
 ## Interpreting the measurements
 
 The default metric is process CPU in milliseconds, except on iOS where the default is event time. Elapsed time includes deliberate settling and pacing. Event time sums the individual observations in a stage. On native these are the first tick that sees eight rows, requests through the receiving scroll event, or prepend through two ticks. On Chrome they are first visible coverage, scroll intervals, seek promise latency or mutation through two frames.
