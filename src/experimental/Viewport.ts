@@ -28,6 +28,7 @@ export interface ListInputs<T> {
     cross?: number;
     ios?: boolean;
     native?: boolean;
+    recycleItems?: boolean;
     nativeAnchor?: boolean;
     anchorOffset?: number;
     rtl?: boolean;
@@ -843,6 +844,14 @@ export class Viewport<T> {
             windows.push(this.jump.origin);
             if (last !== undefined && last !== this.jump.origin && last !== this.scroll) windows.push(last);
         }
+        const recycle =
+            reuse &&
+            this.inputs.native &&
+            this.inputs.recycleItems &&
+            numColumns === 1 &&
+            !pin &&
+            !this.split &&
+            windows.length === 1;
         // A split frame can have a gap even when its first and last rows cover the new bounds.
         this.split = windows.length > 1;
         if (this.split) windows.sort((a, b) => a - b);
@@ -937,14 +946,30 @@ export class Viewport<T> {
                 row.top = Math.min(line, nextTop - store.size(current));
             }
         }
+        const forward = this.forward ?? !this.startsAtEnd;
+        // A taller row can shrink the window for just one frame. Keep adjacent cells
+        // mounted for reassignment, without growing the pool or bridging a jump.
+        if (recycle && rows.length && rows.length < this.frame.rows.length) {
+            const limit = 2 * (this.inputs.drawDistance ?? 250);
+            if (forward) rows.reverse();
+            while (rows.length < this.frame.rows.length) {
+                const index = rows[rows.length - 1].index + (forward ? -1 : 1);
+                if (!available.has(index)) break;
+                const top = store.offset(index);
+                const y = top + this.leading - this.scroll;
+                if (y < -limit || y >= this.height + limit) break;
+                append(index, top, 0, 1);
+            }
+            if (forward) rows.reverse();
+        }
         const free = new Map<string | undefined, number[]>();
         for (const { type, slot } of available.values()) {
             if (!free.has(type)) free.set(type, []);
             free.get(type)!.push(slot);
         }
         let next = this.allocated;
-        // Allocate from the leading edge of the motion, including a first mount at the tail.
-        const forward = this.forward ?? !this.startsAtEnd;
+        // Pair outgoing and incoming rows in the same order in either scroll direction.
+        if (recycle && forward) for (const slots of free.values()) slots.reverse();
         for (let i = 0; i < rows.length; i++) {
             const row = rows[forward ? i : rows.length - 1 - i];
             if (row.slot < 0) row.slot = free.get(row.type)?.pop() ?? this.spare.pop() ?? next++;

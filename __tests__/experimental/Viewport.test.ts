@@ -30,6 +30,24 @@ describe("experimental viewport", () => {
         }
     });
 
+    test("keeps nearby recycled cells mounted when a tall row temporarily shrinks the window", () => {
+        const viewport = new Viewport<number>();
+        const props = { ...inputs, drawDistance: 100, native: true, recycleItems: true };
+        viewport.update({ height: 200, inputs: props });
+        viewport.geometry.measure(10, 150);
+        const before = viewport.update({ observed: 200 });
+        const peak = before.rows.length;
+        const next = viewport.update({ observed: 400 });
+        expect(next.rows.map((r) => r.index)).toEqual([4, 5, 6, 7, 8, 9, 10, 11]);
+        expect(next.rows[0]).toBe(before.rows[2]);
+        expect(next.rows.slice(-2).map((r) => r.slot)).toEqual(before.rows.slice(0, 2).map((r) => r.slot));
+        const back = viewport.update({ observed: 200 });
+        expect(back.rows.map((r) => r.slot)).toEqual(before.rows.map((r) => r.slot));
+        const far = viewport.update({ observed: 4000 });
+        expect(far.rows.every((r) => r.index > 70)).toBe(true);
+        expect(new Set(far.rows.map((r) => r.slot)).size).toBe(peak);
+    });
+
     test("keeps only source and destination during a distant jump until the landing is observed", () => {
         const viewport = new Viewport<number>();
         let reads = 0;

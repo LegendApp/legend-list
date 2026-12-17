@@ -375,6 +375,7 @@ export function useViewport<T>(
         dataSource,
         props.dataVersion,
         props.drawDistance,
+        props.recycleItems,
         synchronous,
         props.getFixedItemSize,
         props.estimatedItemSize,
