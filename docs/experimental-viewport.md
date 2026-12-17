@@ -83,6 +83,14 @@ The rewrite remains experimental. Native event tests cover drag release with and
 
 These comparisons cover a subset of the full library. In particular, they do not verify every integration, momentum and keyboard interaction, sparse mutation pattern or performance characteristic. The package build and tests of its existing runtime do not count as evidence for those behaviors.
 
+## Deferred follow-up on expensive rows
+
+Revisit how [Viewport](../src/experimental/Viewport.ts) replenishes the buffer after a direction change. At `ad04e0a8`, the 20 two-row moves in the [native benchmark](../benchmarks/independent/native.tsx) rendered 43 distinct items. The first move added seven rows, then six refills added six rows each. The extra three items were ahead of the viewport.
+
+A separate Android 15 Release experiment used a 60 Hz emulator, synchronous scrolling, 48-point rows with five text fields and a 14-bar chart, and 3 ms of additional JS work per row. Across four runs, updating the window on every command reduced p95 command-to-scroll-event latency from 36.5 to 19.9 ms and raised median process CPU from 254 to 357.5 ms. That variant changed only imperative commands. During four native flings the hybrid had 17 intervals over 25 ms between position changes and no observed gaps in row coverage.
+
+Try smaller incremental refills before the buffer runs low. Compare CPU, movement intervals and viewport coverage during native flings separately from command latency. Keep this tuning independent of the decision to use per-slot subscriptions.
+
 ## Earlier native checks on the vertical prototype
 
 An iOS 27.2 simulator comparison used a Release Hermes fixture with React Native 0.88.1 and the same Fabric controller for both lists. The fixture starts with 2,000 keyed rows of height 50, a draw distance of 100 and recycling enabled. The reference and experiment reached offsets 75,000 and 400 for indices 1,500 and 8. Prepending two rows and growing the preceding row by 60 kept row 8 at the top at offsets 500 and 560. Both followed an append at the end. With three columns and the first cell spanning two, both placed index 1,500 at offset 25,000.
