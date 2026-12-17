@@ -1775,6 +1775,62 @@ test("preserves a row resize queued in the same native event batch as a scroll",
     }
 });
 
+test("keeps later chat rows in place relative to the end when a message above grows", async () => {
+    const ref = React.createRef<Handle>();
+    let tree!: ReactTestRenderer;
+    const data = [0, 1, 2, 3, 4, 5];
+    const app = (alignItemsAtEnd: boolean) => (
+        <LegendList
+            alignItemsAtEnd={alignItemsAtEnd}
+            contentContainerStyle={{ paddingBottom: 14, paddingTop: 7 }}
+            contentInset={{ bottom: 13, left: 0, right: 0, top: 0 }}
+            data={data}
+            estimatedItemSize={50}
+            keyExtractor={String}
+            recycleItems
+            ref={ref}
+            renderItem={() => null}
+            synchronous={{ getController: () => () => null }}
+        />
+    );
+    try {
+        act(() => {
+            tree = TestRenderer.create(app(true));
+        });
+        const host = tree.root.findByType(ScrollView);
+        act(() => host.props.onLayout({ nativeEvent: { layout: { height: 220, width: 320 } } }));
+        const row = (index: number) =>
+            tree.root.find((node) => node.type === View && node.props.nativeID === `legend-list-sync-row:${index}`)
+                .props;
+        const before = row(2).style;
+        const resize = async (index: number, height: number) => {
+            const props = row(index);
+            props.ref({ measure: (cb: (...values: number[]) => void) => cb(0, 0, 320, height) });
+            await act(async () => {
+                props.onLayout({ nativeEvent: { layout: { height, width: 320 } } });
+                await Promise.resolve();
+            });
+        };
+        await resize(0, 80);
+        expect(ref.current!.getState().positionAtIndex(2)).toBe(130);
+        expect(row(2).style).toBe(before);
+        expect(before.top).toBe("100%");
+        expect(before.marginTop).toBe(-214);
+        expect(row(0).style.marginTop).toBe(-344);
+        await resize(3, 63);
+        expect(row(2).style.marginTop).toBe(-227);
+        act(() => tree.update(app(false)));
+        expect(row(2).style.top).toBe(ref.current!.getState().positionAtIndex(2) + 7);
+        expect(row(2).style.marginTop).toBeUndefined();
+        act(() => tree.update(app(true)));
+        expect(row(2).style.marginTop).toBe(-227);
+        act(() => host.props.onLayout({ nativeEvent: { layout: { height: 600, width: 320 } } }));
+        expect(row(2).style.marginTop).toBe(-227);
+    } finally {
+        act(() => tree?.unmount());
+    }
+});
+
 test("remeasures recycled views after a cache reset without requiring new refs", () => {
     const ref = React.createRef<Handle>();
     let tree!: ReactTestRenderer;

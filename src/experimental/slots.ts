@@ -3,6 +3,7 @@ import * as React from "react";
 import type { Frame, Row, Viewport } from "./Viewport";
 
 export type Signal<T> = {
+    top?: number;
     move?: (top: number) => void;
     row?: Row<T>;
     epoch?: number;
@@ -59,6 +60,7 @@ export class Slots<T> {
         this.needsMeasurement = false;
         const signals = this.signals;
         const epoch = ++this.epoch;
+        const origin = this.view?.inputs?.alignItemsAtEnd ? frame.total : 0;
         for (const row of frame.rows) {
             while (signals.length <= row.slot) signals.push({});
             const signal = signals[row.slot];
@@ -78,9 +80,14 @@ export class Slots<T> {
                       : undefined;
             const changed = layout !== signal.layout;
             signal.layout = layout;
+            // A taller message moves the end and all later rows together.
+            const top = row.top - origin;
+            if (signal.top === undefined || Math.abs(signal.top - top) > 1e-7) {
+                signal.top = top;
+                signal.move?.(top);
+            }
             if (prior === row && !changed) continue;
             const moved = prior?.top !== row.top;
-            if (moved) signal.move?.(row.top);
             if (changed || !prior || (moved && !signal.move) || !unchanged(prior, row))
                 signal.notify?.(prior === row ? { ...row } : row);
         }

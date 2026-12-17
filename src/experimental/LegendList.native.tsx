@@ -47,6 +47,7 @@ function position(h: boolean | undefined, offset: number): ViewStyle {
 type NativeProps<T> = Omit<Row<T>, "key" | "left" | "width" | "lastRow"> &
     Pick<ReturnType<typeof useViewport<T>>, "cell" | "controls"> & {
         signal?: Signal<T>;
+        fromEnd?: boolean;
         rounding?: number;
         identity: string;
         attached: Set<number>;
@@ -75,30 +76,33 @@ type NativeProps<T> = Omit<Row<T>, "key" | "left" | "width" | "lastRow"> &
 function PlacedView<T>({
     signal,
     origin,
+    fromEnd,
     rounding,
     refView,
     ...props
 }: {
     signal: Signal<T>;
     origin: number;
+    fromEnd?: boolean;
     rounding?: number;
     refView: React.Ref<View>;
     style: ViewStyle;
 } & Omit<React.ComponentProps<typeof View>, "style">) {
-    const [top, move] = React.useState(signal.row?.top ?? 0);
+    const [top, move] = React.useState(signal.top ?? 0);
     React.useLayoutEffect(() => {
         signal.move = move;
-        if (signal.row && signal.row.top !== top) move(signal.row.top);
+        if (signal.top !== undefined && signal.top !== top) move(signal.top);
         return () => {
             signal.move = undefined;
         };
     }, [signal]);
     const y = origin + top;
+    const offset = rounding ? Math.round(y * rounding) / rounding : y;
     return (
         <View
             {...props}
             ref={refView}
-            style={{ ...props.style, top: rounding ? Math.round(y * rounding) / rounding : y }}
+            style={fromEnd ? { ...props.style, marginTop: offset, top: "100%" } : { ...props.style, top: offset }}
         />
     );
 }
@@ -214,6 +218,7 @@ const NativeRow = React.memo(function RenderNativeRow<T>(props: NativeProps<T>) 
         return (
             <PlacedView
                 {...attributes}
+                fromEnd={props.fromEnd}
                 origin={top}
                 refView={refView}
                 rounding={props.rounding}
@@ -485,6 +490,9 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             (viewport.inputs?.outside ?? 0) -
             (props.anchoredEndSpaceOwnerInternal === "scroll" ? viewport.trailing : 0),
     );
+    // The percentage resolves against the row layer. Insets outside it belong in the offset.
+    const fromEnd = !!viewport.inputs?.alignItemsAtEnd;
+    const origin = viewport.leading + (fromEnd ? frame.total - committedSize : 0);
     const multi = (props.numColumns ?? 1) > 1;
     const gap = props.columnWrapperStyle?.columnGap ?? props.columnWrapperStyle?.gap ?? 0;
     const available = viewport.inputs?.cross ?? 0;
@@ -515,6 +523,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     epoch={driver ? sticky!.epoch : custom ? controls.adjustments : 0}
                     epsilon={rowEpsilon}
                     fixed={row.fixed}
+                    fromEnd={fromEnd}
                     h={!!h}
                     identity={row.key}
                     index={row.index}
@@ -545,7 +554,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     start={pixels ? viewport.geometry.column(row.index) * unit : row.left}
                     sticky={following !== undefined}
                     synchronous={!!Controller}
-                    top={signal ? viewport.leading : top}
+                    top={signal ? origin : top}
                     travel={travel}
                     type={row.type}
                     version={row.version}
@@ -555,6 +564,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         [
             viewport,
             viewport.leading,
+            origin,
+            fromEnd,
             slots,
             viewport.headers,
             sticky?.offset,

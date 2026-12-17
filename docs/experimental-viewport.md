@@ -58,6 +58,8 @@ These are gzip bytes for the named list export. Measurements use minified ES2020
 | Before skipping unchanged recycled frames (`b1eb261be`) | 23,165 | 25,510 |
 | Skip unchanged recycled frames and empty native scans | 23,251 | 25,650 |
 | Same build with useDataSource | 24,241 | 26,640 |
+| Position recycled chat rows relative to the end | 23,299 | 25,756 |
+| Same build with useDataSource | 24,293 | 26,750 |
 | Pinned reference, for comparison | 68,923 | 65,422 |
 
 The hybrid measurements use the same host and Node version. Compared with the scroll completion build (`ba07974d`), changing the anchor lookup added 112 minified bytes on native and removed 38 on web. Gzip shrank by 49 and 56 bytes respectively. Compare compressed files on the same host because the compressor can change the result.
@@ -148,6 +150,23 @@ An instrumented Debug Fabric test on an iOS 26.5 simulator compared the pinned r
 | UI callback interval p95 (ms) | 16.67 | 16.67 | 16.67 |
 
 The rewrite previously scanned the rows 32 times per swipe, including 21 empty scans. The updated version had a median of 12 scans and no empty scans in these runs. The reference schedules measurement differently, so only the native callbacks are comparable across implementations. The updated list rendered fewer messages than the reference but still spent more time in React. These samples do not establish performance parity or a Release frame-time improvement.
+
+### Measuring a row above the visible messages
+
+When an earlier message grows by 30 points, both the content height and the position of every subsequent message grow by 30. In a vertical recycled native list with `alignItemsAtEnd`, [PlacedView](../src/experimental/LegendList.native.tsx) now positions ordinary rows from the bottom of the row layer. A change in the layer height moves these rows together. Their offsets change only when their distance from the end changes. The viewport keeps absolute coordinates for navigation and viewability. Sticky headers and custom position components keep their existing placement.
+
+A fresh series on the same chat compared this change with `d199c85ec` in six alternating pairs. The native Debug build differed from the previous series. All numbers below are medians over the first two seconds of each swipe.
+
+| Measurement | `d199c85ec` | End-relative rows |
+| --- | ---: | ---: |
+| PlacedView renders | 208 | 21 |
+| Nested React updates | 11 | 11 |
+| Time in nested updates (ms) | 40.9 | 28.3 |
+| Total list render time (ms) | 121.4 | 107.3 |
+| JS callback interval p95 (ms) | 33.39 | 31.16 |
+| UI callback interval p95 (ms) | 16.67 | 16.67 |
+
+Nested updates took less time in every pair. Total React time improved in five pairs, and JS p95 improved in four. The first candidate swipe included a 76.8 ms React commit. Two reference launches on `005fa3f1` measured 104.0 ms of React time and 30.79 ms JS p95. That small reference sample cannot establish parity. Across 401 visible row checks before scrolling, after scrolling and on return, native positions and heights agreed with the reported layout to within 0.17 points.
 
 ## Deferred follow-up on expensive rows
 
