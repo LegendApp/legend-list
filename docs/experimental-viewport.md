@@ -221,7 +221,11 @@ The synchronous medians were 16 slot renders, 16 calls to `renderItem` and 57 st
 
 A header's own position alone is insufficient because the following header sets its travel limit. A header slot now records that limit, the following header's offset minus the header's size, instead of the geometry revision. It publishes when the limit, its row or its measurement readiness changes. The native row computes its travel with the same function. Measurements after the following header no longer render the slot.
 
-One matched pair on the same Dev simulator and App A build compared `b6d43c5b3` with this change. In the first two seconds the baseline rendered 80 slots, including 10 memoized header skips. The change rendered 65 slots with none. The other reasons matched within one: 13 or 14 `renderItem` calls, 10 or 11 reveals, 29 or 31 header moves, 10 or 11 next-header moves and three clears. Both runs reached sticky 41 and returned to the end with sticky 102. One pair cannot establish a timing difference. Use React time and frame intervals to judge it. The earlier positioning prototype reduced slot counts while increasing React time.
+One pair on the same Dev simulator and App A build compared `b6d43c5b3` with `8c532d48e`. In the first two seconds the baseline rendered 80 slots and the change rendered 65. Row 84 entered at 1.645 s and 2.034 s respectively, so the cutoff excluded one measurement cycle in the second run.
+
+Through 2.25 s both runs made the same 14 `renderItem` calls and measured the same 12 rows. All 67 native row renders matched in order, including index, position and readiness. Slot renders fell from 80 to 70. All ten removed renders were for header 39 in slot 19, where the native row previously skipped rendering. Both runs reached sticky header 41 and returned to the end with sticky header 102.
+
+The first two seconds took 98.0 and 104.1 ms of list React time respectively. JS callback interval p95 was 29.6 and 32.5 ms. One Debug pair cannot establish a timing difference.
 
 ## Deferred follow-up on expensive rows
 
