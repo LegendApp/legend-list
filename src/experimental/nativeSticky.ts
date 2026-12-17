@@ -69,6 +69,7 @@ export function useNativeSticky<T>(
         };
     }, [enabled, controls, host, horizontal, attach]);
     React.useLayoutEffect(() => {
+        controls.view.nativeSticky = !!driver;
         driver?.connect();
     });
     React.useLayoutEffect(() => driver?.stop, [driver]);

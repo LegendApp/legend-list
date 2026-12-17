@@ -108,6 +108,7 @@ type Update<T> =
     | { generation: number; prepare: number | null; currentOffset?: number };
 
 class StickyHeaders {
+    last?: { index: number; top: number };
     readonly next = new Map<number, number>();
     readonly indices: number[];
     readonly sorted: boolean;
@@ -189,6 +190,7 @@ export class Viewport<T> {
     elements = new Map<number, unknown>();
     activeStickyIndex = -1;
     headers?: StickyHeaders;
+    nativeSticky = false;
     startBuffered = 0;
     endBuffered = -1;
     held?: { key: string; index: number };
@@ -566,9 +568,12 @@ export class Viewport<T> {
             }
             const pin = this.pin;
             if (this.scrollWithin(offset, true)) return this.frame;
-            if (!this.split && !pin && !this.inputs.stickyHeaderIndices?.length && !this.inputs.alwaysRender) {
+            if (!this.split && !pin && !this.inputs.alwaysRender && (!this.headers || this.nativeSticky)) {
+                // Native transforms move the header between section changes. Pinned
+                // and retained rows can sit outside the contiguous draw window.
+                const { headers } = this;
                 const rows = this.frame.rows;
-                const last = rows[rows.length - 1];
+                const last = headers ? headers.last : rows[rows.length - 1];
                 const { top, bottom } = this.bounds(offset - this.leading);
                 if (
                     last &&
@@ -576,8 +581,11 @@ export class Viewport<T> {
                     offset <= oldEnd &&
                     bottom > last.top &&
                     (last.index === previous.length - 1 || bottom <= previous.offset(last.index + 1)) &&
-                    rows[0]?.index === previous.at(top)
+                    (headers ? this.startBuffered : rows[0].index) === previous.at(top) &&
+                    (!headers ||
+                        (headers.indices[headers.at(previous, offset - this.leading)] ?? -1) === this.activeStickyIndex)
                 ) {
+                    if (headers) this.overlap = previous.at(offset - this.leading + (this.inputs.anchorOffset ?? 0));
                     this.scroll = offset;
                     return this.frame;
                 }
@@ -936,6 +944,7 @@ export class Viewport<T> {
             };
             let nextTop = Infinity;
             if (headers) {
+                headers.last = rows.at(-1);
                 // The preceding header may have a different height from its estimate.
                 // Resolve the pair even when a fling skipped the entire section.
                 for (const y of windows) {

@@ -70,6 +70,29 @@ describe("experimental viewport", () => {
         expect(v.startBuffered).toBe(23);
     });
 
+    test("reuses a native sticky frame until the header or buffered rows change", () => {
+        const v = new Viewport<number>();
+        v.drawLimit = Infinity;
+        v.update({
+            height: 200,
+            inputs: { ...inputs, native: true, recycleItems: true, stickyHeaderIndices: [0, 10, 20] },
+        });
+        v.nativeSticky = true;
+        const before = v.update({ observed: 495 });
+        expect(v.update({ observed: 499 })).toBe(before);
+        expect(v.scroll).toBe(499);
+        expect(v.activeStickyIndex).toBe(0);
+        const after = v.update({ observed: 500 });
+        expect(after).not.toBe(before);
+        expect(v.activeStickyIndex).toBe(10);
+        expect(v.update({ observed: 510 })).toBe(after);
+        const edge = v.update({ observed: 525 });
+        expect(edge.rows.some((row) => row.index === 16)).toBe(false);
+        expect(v.update({ observed: 526 }).rows.some((row) => row.index === 16)).toBe(true);
+        v.nativeSticky = false;
+        expect(v.update({ observed: 527 }).rows.find((row) => row.sticky)?.top).toBe(527);
+    });
+
     test("keeps recycled messages across a sticky date when the keyboard moves the buffer", () => {
         const v = new Viewport<number>();
         v.drawLimit = Infinity;
