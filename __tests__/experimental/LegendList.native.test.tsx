@@ -10,6 +10,46 @@ import { act } from "../helpers/testingLibrary";
 import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
 import { installFakeClock } from "../helpers/webScrollHarness";
 
+test("recovers from invalid column counts, estimates and fixed sizes without repeating diagnostics", () => {
+    const messages: string[] = [];
+    const warn = console.warn;
+    console.warn = (message) => messages.push(String(message));
+    const ref = React.createRef<Handle>();
+    let tree!: ReactTestRenderer;
+    const data = [0, 1, 2, 3];
+    const list = (numColumns: number, estimatedItemSize: number, getFixedItemSize?: (item: number) => number) => (
+        <LegendList
+            data={data}
+            estimatedItemSize={estimatedItemSize}
+            estimatedListSize={{ height: 200, width: 320 }}
+            getFixedItemSize={getFixedItemSize}
+            numColumns={numColumns}
+            recycleItems={false}
+            ref={ref}
+            renderItem={() => null}
+            showImmediately
+        />
+    );
+    try {
+        act(() => {
+            tree = TestRenderer.create(list(0, Number.NaN));
+        });
+        expect(ref.current!.getState().contentLength).toBe(400);
+        for (const columns of [-1, 1.5, Number.NaN, Infinity]) {
+            act(() => tree.update(list(columns, -10)));
+            expect(ref.current!.getState().positionAtIndex(2)).toBe(200);
+        }
+        act(() => tree.update(list(1, 60, (item) => (item === 1 ? -10 : 60))));
+        expect(ref.current!.getState().positionAtIndex(2)).toBe(60);
+        expect(ref.current!.getState().contentLength).toBe(180);
+        expect(messages.filter((s) => s.includes("numColumns must be a positive integer"))).toHaveLength(1);
+        expect(messages.filter((s) => s.includes("Item sizes must be finite non-negative numbers"))).toHaveLength(1);
+    } finally {
+        act(() => tree?.unmount());
+        console.warn = warn;
+    }
+});
+
 test("keeps native preparation attached to committed inputs and expires missing landings", () => {
     const clock = installFakeClock();
     let controller!: SynchronousScrollControllerProps;

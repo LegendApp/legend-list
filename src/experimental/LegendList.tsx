@@ -2,6 +2,7 @@ import * as React from "react";
 
 import { component, type Handle, hostProps, type ListProps, useScrollCallback, useViewport } from "./useViewport";
 import type { Row } from "./Viewport";
+import { normalizeProps } from "./validation";
 
 type Props<T> = ListProps<T> &
     Omit<React.HTMLAttributes<HTMLDivElement>, keyof ListProps<T> | "onScroll"> & {
@@ -23,7 +24,8 @@ type Props<T> = ListProps<T> &
         testID?: string;
     };
 
-function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
+function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
+    const props = normalizeProps(inputProps);
     const { horizontal: h, rtl, ItemSeparatorComponent: Separator, contentContainerStyle: content } = props;
     const { showsHorizontalScrollIndicator: showX = true, showsVerticalScrollIndicator: showY = true } = props;
     const crossPad = (h ? content?.paddingBlock : content?.paddingInline) ?? content?.padding;

@@ -24,6 +24,7 @@ export { internal } from "./Position.native";
 
 import { component, type Handle, hostProps, type ListProps, useScrollCallback, useViewport } from "./useViewport";
 import type { Row } from "./Viewport";
+import { normalizeProps } from "./validation";
 
 type Props<T> = ListProps<T> &
     MotionProps &
@@ -171,7 +172,8 @@ const NativeRow = React.memo(function RenderNativeRow<T>(props: NativeProps<T>) 
     return <View {...attributes} ref={refView} />;
 }) as <T>(props: NativeProps<T>) => React.ReactElement;
 
-function List<T>(props: Props<T>, ref: React.ForwardedRef<Handle>) {
+function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
+    const props = normalizeProps(inputProps);
     const host = React.useRef<ScrollView>(null);
     const { horizontal: h, ItemSeparatorComponent: Separator } = props;
     const rtl = props.rtl ?? I18nManager?.isRTL;

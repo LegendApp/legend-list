@@ -761,6 +761,23 @@ async function runPolicies(browser, reference) {
             await page.evaluate((args) => window.mount(...args), args);
             await settle();
         };
+        for (const columns of [0, 1.5, -2, 2]) {
+            await mount("invalid-layout", { estimatedItemSize: -10, numColumns: columns });
+            if (columns !== 2) await capture("invalid columns " + columns);
+        }
+        // After changing columns the reference keeps estimates for unseen rows.
+        // The independent list already knows all 50 fixed rows are 50px high.
+        for (const [label, estimate] of [["repacked", 4450], ["middle", 2800]]) {
+            if (label === "middle") {
+                await page.evaluate(() => window.jump("scrollToIndex", { index: 80, viewPosition: 0.5 }));
+                await settle();
+            }
+            const { length, ...visible } = await page.evaluate(() => window.read());
+            assert.equal(length, reference === built ? 2500 : estimate);
+            checks.push([label, visible]);
+        }
+        await page.evaluate(() => window.jump("scrollToEnd", {}));
+        await capture("repacked end");
         for (const kind of ["basic", "fixed", "types", "mixed"]) {
             await page.evaluate((kind) => window.measureCase(kind), kind);
             await settle();

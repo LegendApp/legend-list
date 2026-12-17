@@ -5,6 +5,7 @@ import type { LegendListPropsBase, LegendListRef } from "@/types.base";
 import { Controls } from "./Controls";
 import { Context } from "./hooks";
 import { type Frame, type Row, Viewport } from "./Viewport";
+import { diagnostics } from "./validation";
 
 type Common<T> = Omit<
     LegendListPropsBase<T, object>,
@@ -170,6 +171,7 @@ export function useViewport<T>(
     const resize = React.useCallback(
         (value: number, span = box.cross) => {
             // Keep tracking content while the keyboard temporarily collapses the host.
+            if (value === 0) diagnostics?.empty(!!horizontal);
             box.collapsed = value <= 0;
             const extent = value > 0 ? value : box.height;
             if (extent === box.height && span === box.cross) return;
@@ -177,7 +179,7 @@ export function useViewport<T>(
             box.cross = span;
             box.layout?.();
         },
-        [box],
+        [box, horizontal],
     );
     const [header, setHeader] = React.useState<number>();
     const [footer, setFooter] = React.useState(0);
@@ -302,6 +304,7 @@ export function useViewport<T>(
     React.useLayoutEffect(() => {
         access.current = data;
         committedRender.current = renderNext;
+        diagnostics?.props(props, controls.props);
         controls.props = props;
         controls.host = host;
         if (!props.experimental_adaptiveRender && controls.mode !== "normal")
@@ -413,6 +416,7 @@ export function useViewport<T>(
             };
         restore.current = false;
         previousWidth.current = frame.total - height;
+        if (!viewport.inputs.native) diagnostics?.web(controls.props, viewport);
         controls.commit();
     }, [frame, viewport, write, controls, height]);
 

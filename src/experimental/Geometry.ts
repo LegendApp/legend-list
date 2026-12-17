@@ -1,5 +1,6 @@
 import { PackedRows } from "@/core/packRows";
 import type { ListInputs } from "./Viewport";
+import { layoutSize } from "./validation";
 
 type SavedRow = { item: unknown; index: number; last: boolean; size: number; inputs: unknown[] };
 const saved = new WeakMap<object, Map<string, SavedRow>>();
@@ -274,7 +275,7 @@ export class Geometry<T> {
     private fixedSize(index: number, item: T | undefined) {
         const inputs = this.inputs!;
         const size = inputs.getFixedItemSize!(item!, index, inputs.getItemType?.(item!, index) ?? "");
-        if (size !== undefined && Number.isFinite(size) && size >= 0) return size;
+        if (size !== undefined) return layoutSize(size);
         this.variable ??= new Set();
         this.variable.add(index);
     }

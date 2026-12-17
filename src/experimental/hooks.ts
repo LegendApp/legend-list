@@ -7,6 +7,7 @@ import type {
     ViewabilityCallback,
 } from "@/types.base";
 import type { Controls } from "./Controls";
+import { diagnostics } from "./validation";
 
 export const Context = React.createContext<{
     controls: Controls<any>;
@@ -92,6 +93,7 @@ function useRowObserver(callback: ViewabilityAmountCallback, id?: string) {
     });
     React.useEffect(() => {
         if (!row) return;
+        diagnostics?.observer(row.controls.props, id);
         const events = row.controls.events;
         const observer = {
             id,
