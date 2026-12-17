@@ -143,6 +143,7 @@ export class Viewport<T> {
     jump?: { origin: number; sent: number[]; waitingForSize?: boolean };
     fling = false;
     endWrite?: boolean;
+    nativeEnd = false;
     initialOffset?: number;
     deferred?: { growth: number };
     // Undefined permits threshold-based following. False records an explicit interruption.
@@ -460,6 +461,7 @@ export class Viewport<T> {
                 this.landing = undefined;
             if (replaced) {
                 this.queuedEnd = false;
+                this.nativeEnd = false;
                 this.intent = undefined;
                 this.deferred = undefined;
                 this.animate = undefined;
@@ -545,7 +547,8 @@ export class Viewport<T> {
             offset = change.observed;
             if (this.inputs.synchronous && offset !== this.scroll) this.drawLimit = Infinity;
             if (!this.endHeld && offset < this.scroll - 1) this.queuedEnd = false;
-            if (offset !== this.scroll) this.forward = offset > this.scroll;
+            // Rounding a native offset after a layout correction is not a direction change.
+            if (Math.abs(offset - this.scroll) >= (this.inputs.native ? 1 : 0.001)) this.forward = offset > this.scroll;
             if (!this.deferred) {
                 if (offset > this.scroll && oldEnd - offset <= 1) this.intent = mode ? true : undefined;
                 else if (offset < this.scroll && this.intent) this.intent = undefined;
@@ -638,6 +641,7 @@ export class Viewport<T> {
                     Math.abs((change.nativeSize ?? 0) - total) < 0.5))
         )
             store.fill(0, this.bounds(offset - this.leading).bottom);
+        let anchorEnd = false;
         if (follow && !target && !this.animate && (!this.pin || this.inputs.synchronous)) {
             const end = total - this.height;
             if (this.deferred) {
@@ -648,7 +652,12 @@ export class Viewport<T> {
                 this.queuedEnd = true;
             } else if (end > offset && typeof mode === "object" && mode.animated) {
                 this.animate = endTarget;
-            } else target = endTarget;
+            } else {
+                target = endTarget;
+                // Android clamps a shrinking extent itself. Grow the anchor in the same
+                // Fabric commit as the rows instead of waiting for onContentSizeChange.
+                anchorEnd = this.nativeEnd && end > incoming && ("measurements" in change || !!change.edit);
+            }
         }
         let edit = "inputs" in change ? change.edit : undefined;
         // A fixed-size callback can move the end while discovering rows in this window.
@@ -662,14 +671,15 @@ export class Viewport<T> {
             this.scroll = Math.max(this.minOffset, Math.min(offset, limit));
             const revision = store.revision;
             const anchor = restored !== undefined && !target ? store.offset(restored) : undefined;
-            const frame = this.publish(extent, end, edit);
+            const frame = this.publish(extent, end, edit, "measurements" in change && this.scroll === incoming);
             edit = undefined;
             if (revision === store.revision) {
                 if (
                     this.inputs.nativeAnchor &&
-                    (this.overlap !== undefined || this.deferred || this.inputs.dataSource) &&
-                    restored !== undefined &&
-                    !target
+                    (anchorEnd ||
+                        ((this.overlap !== undefined || this.deferred || this.inputs.dataSource) &&
+                            restored !== undefined &&
+                            !target))
                 )
                     this.shift += this.scroll - incoming;
                 if (target) this.intent = mode && end - this.scroll <= 1 ? true : undefined;
@@ -736,7 +746,7 @@ export class Viewport<T> {
             return false;
         // A delayed measurement above the reused window still needs native compensation.
         this.overlap = this.geometry.at(top + (this.inputs.anchorOffset ?? 0));
-        this.forward = offset > this.scroll;
+        if (Math.abs(offset - this.scroll) >= 1) this.forward = offset > this.scroll;
         this.scroll = offset;
         if (!observed)
             this.intent = this.inputs.maintainScrollAtEnd && total - offset - this.height <= 1 ? true : undefined;
@@ -766,7 +776,7 @@ export class Viewport<T> {
         return { bottom, top };
     }
 
-    private publish(total: number, end: number, edit?: CollectionChange) {
+    private publish(total: number, end: number, edit: CollectionChange | undefined, measured: boolean) {
         const { numColumns = 1, alwaysRender: pin, stickyHeaderIndices: sticky, stickyHeaderConfig } = this.inputs;
         const store = this.geometry;
         const rows: Row<T>[] = [];
@@ -823,7 +833,22 @@ export class Viewport<T> {
         for (const start of windows) {
             const projected = this.jump && start !== this.scroll;
             const at = Math.max(0, Math.min(start, end)) - this.leading;
-            const { top, bottom } = projected ? { bottom: at + this.height, top: at } : this.bounds(at);
+            const { top, bottom: limit } = projected ? { bottom: at + this.height, top: at } : this.bounds(at);
+            let bottom = limit;
+            // A taller measured row can push its neighbour just past the buffer.
+            // Keep it for the next forward step without growing the window unboundedly.
+            if (
+                measured &&
+                this.inputs.native &&
+                this.forward &&
+                windows.length === 1 &&
+                !pin &&
+                !headers &&
+                this.frame.rows.length
+            ) {
+                const last = store.offset(this.frame.rows.at(-1)!.index);
+                if (last >= bottom && last - bottom < (this.inputs.drawDistance ?? 250) / 2) bottom = last + 0.001;
+            }
             const first = store.at(top);
             if (start === this.scroll) {
                 this.startBuffered = first < store.length ? first : -1;

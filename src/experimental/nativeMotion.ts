@@ -265,6 +265,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             controls.gesture(false);
             controls.events.prepare();
             v.intent = undefined;
+            v.nativeEnd = false;
             controls.active = true;
             v.deferred = { growth: 0 };
         },
@@ -293,6 +294,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             });
             return () => {
                 requested = false;
+                v.nativeEnd = false;
                 controls.drive = undefined;
                 controls.cancelWrite = controls.nativeWrite = undefined;
                 clearWrite();
@@ -305,6 +307,19 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             if (v.deferred) wait(100);
         },
         scroll(y: number, event: ScrollEvent) {
+            if (
+                android &&
+                v.inputs?.dataSource &&
+                v.inputs.nativeAnchor &&
+                v.intent &&
+                !controls.active &&
+                !controls.moving
+            ) {
+                // Only shift an end position that actually reached the host. A receipt for an
+                // earlier extent can arrive after the next streaming update has committed.
+                if (Math.abs(y - v.scroll) < 1) v.nativeEnd = true;
+                else if (v.nativeEnd && Math.abs(y + v.height - event.nativeEvent.contentSize?.[axis]) < 1) return true;
+            }
             if (reveal) {
                 if (Math.abs(y - v.scroll) >= 1) return true;
                 reveal();

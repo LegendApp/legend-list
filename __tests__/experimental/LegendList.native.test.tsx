@@ -2241,3 +2241,49 @@ test("commits the first measured window once and reuses only estimates on remoun
         act(() => tree?.unmount());
     }
 });
+
+test("moves the Android collection anchor on prepend and ignores an older end receipt during streaming", () => {
+    const os = Platform.OS;
+    Object.assign(Platform, { OS: "android" });
+    const dataSource = createDataSource(
+        Array.from({ length: 20 }, (_, i) => i),
+        { keyExtractor: String },
+    );
+    const ref = React.createRef<Handle>();
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    dataSource={dataSource}
+                    estimatedItemSize={50}
+                    initialScrollAtEnd
+                    maintainScrollAtEnd
+                    maintainVisibleContentPosition
+                    ref={ref}
+                    renderItem={() => null}
+                />,
+            );
+        });
+        const host = tree.root.findByType(ScrollView);
+        const report = (y: number) =>
+            act(() => host.props.onScroll({ nativeEvent: { contentOffset: { y }, contentSize: { height: y + 300 } } }));
+        act(() => host.props.onLayout({ nativeEvent: { layout: { height: 300, width: 350 } } }));
+        expect(host.props.maintainVisibleContentPosition).toEqual({ minIndexForVisible: 0 });
+        const top = () => host.props.children.props.children[0].props.style.top;
+        const before = top();
+        report(700);
+        act(() => dataSource.prepend([-2, -1]));
+        expect(top() - before).toBe(100);
+        act(() => dataSource.append(20));
+        report(800);
+        expect(ref.current!.getState().scroll).toBe(850);
+        expect(top() - before).toBe(150);
+        act(() => host.props.onScrollBeginDrag({}));
+        report(700);
+        expect(ref.current!.getState().scroll).toBe(700);
+    } finally {
+        act(() => tree?.unmount());
+        Object.assign(Platform, { OS: os });
+    }
+});

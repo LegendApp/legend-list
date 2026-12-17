@@ -215,7 +215,10 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     );
     // During an upward fling let Fabric account for newly measured rows in the same layout pass.
     const nativeAnchor =
-        !h && Platform.OS !== "macos" && !!props.getFixedItemSize && props.maintainVisibleContentPosition !== false;
+        !h &&
+        Platform.OS !== "macos" &&
+        props.maintainVisibleContentPosition !== false &&
+        (!!props.getFixedItemSize || (Platform.OS === "android" && !!props.dataSource));
     const adapter = !h && (props.numColumns ?? 1) === 1 && Platform.OS !== "web" ? props.synchronous : undefined;
     const Controller = React.useMemo(() => adapter?.getController(), [adapter]);
     const {

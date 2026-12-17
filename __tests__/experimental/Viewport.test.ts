@@ -820,3 +820,17 @@ describe("row estimates across list remounts", () => {
         expect(mount().geometry.size(0)).toBe(50);
     });
 });
+
+test("keeps an already drawn forward row when measuring its neighbour pushes it outside overscan", () => {
+    const v = new Viewport<number>();
+    v.drawLimit = Infinity;
+    v.update({ height: 200, inputs: { ...inputs, drawDistance: 200, native: true } });
+    v.update({ observed: 300 });
+    const { frame } = v;
+    const last = frame.rows.at(-1)!;
+    v.update({ frame, measurements: [[frame.rows.at(-2)!, 130]] });
+    expect(v.frame.rows.at(-1)?.slot).toBe(last.slot);
+    expect(v.frame.rows.at(-1)?.key).toBe(last.key);
+    v.update({ observed: 1500 });
+    expect(v.frame.rows.some((r) => r.key === last.key)).toBe(false);
+});
