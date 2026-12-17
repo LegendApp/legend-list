@@ -313,9 +313,59 @@ export class Controls<T> {
         const i = this.view.geometry.index(key);
         return i === undefined ? undefined : this.view.positionAtIndex(i);
     };
+    // Resolve a key again only after a data change. Probe its old and shifted index before scanning.
+    private locate(key: string) {
+        let cache: { generation: number; geometry: object; length: number; index?: number } | undefined;
+        return () => {
+            const v = this.view;
+            const g = v.geometry;
+            if (cache?.generation !== v.generation || cache.geometry !== g) {
+                const prior = cache?.index;
+                const shift = g.length - (cache?.length ?? g.length);
+                const matches = (i: number) => i >= 0 && i < g.length && g.key(i, g.item(i)) === key;
+                const index =
+                    prior !== undefined && matches(prior)
+                        ? prior
+                        : prior !== undefined && shift && matches(prior + shift)
+                          ? prior + shift
+                          : g.index(key);
+                cache = { generation: v.generation, geometry: g, index, length: g.length };
+            }
+            return cache.index === undefined ? undefined : v.positionAtIndex(cache.index);
+        };
+    }
+    private snap?: { key: unknown[]; value?: number[] };
+    // The host's snap offsets in its scroll coordinates. Unchanged offsets keep their array.
+    snapOffsets(indices: number[] | undefined) {
+        const v = this.view;
+        const inverted = v.inputs?.inverted && (this.negativeRTL || v.frame.total - v.height);
+        const key = [indices, v.geometry, v.geometry.revision, v.leading, inverted];
+        const last = this.snap;
+        if (last && key.every((k, i) => Object.is(k, last.key[i]))) return last.value;
+        const value = indices?.map((i) => this.nativeOffset(v.leading + v.positionAtIndex(i)));
+        const same = last?.value && value?.length === last.value.length && value.every((y, i) => y === last.value![i]);
+        this.snap = { key, value: same ? last.value : value };
+        return this.snap.value;
+    }
     private signal(name: string): unknown {
         const v = this.view;
+        const p = this.props;
+        const remaining = () => Math.max(0, v.frame.total - v.height - v.scroll);
         switch (name) {
+            case "activeStickyIndex":
+                return v.jump ? (this.events.last?.sticky ?? v.activeStickyIndex) : v.activeStickyIndex;
+            case "isAtEnd":
+                return remaining() <= 1;
+            case "isAtStart":
+                return v.scroll <= 1;
+            case "isNearEnd":
+                return remaining() <= v.height * (p.onEndReachedThreshold ?? 0.5);
+            case "isNearStart":
+                return v.scroll <= v.height * (p.onStartReachedThreshold ?? 0.5);
+            case "isWithinMaintainScrollAtEndThreshold":
+                return v.intent || v.nearEnd();
+            case "isFollowingEnd":
+                return !!v.intent;
             case "totalSize":
                 return v.geometry.total;
             case "anchoredEndSpaceSize":
@@ -329,7 +379,7 @@ export class Controls<T> {
             case "readyToRender":
                 return !!v.height && (!this.inferCross || !v.geometry.length);
             case "snapToOffsets":
-                return this.props.snapToIndices?.map(v.positionAtIndex);
+                return this.snapOffsets(this.props.snapToIndices);
             case "adaptiveRender":
                 return this.mode;
             default:
@@ -340,7 +390,7 @@ export class Controls<T> {
     state = (): LegendListState => {
         const v = this.view;
         const g = v.geometry;
-        const { height, scroll, frame, activeStickyIndex, start, end, startBuffered, endBuffered } = v;
+        const { height, scroll, frame, start, end, startBuffered, endBuffered } = v;
         const p = this.props;
         const host = this.host?.current;
         const external = p.useWindowScroll || ("scrollElement" in p && p.scrollElement);
@@ -348,11 +398,9 @@ export class Controls<T> {
         const physical = host?.getRawScrollOffset ? undefined : host?.getCurrentScrollOffset?.();
         const observed = Number.isFinite(physical) ? physical : (this.observed ?? scroll);
         const distanceFromEnd = Math.max(0, frame.total - height - scroll);
-        const near = v.intent || v.nearEnd();
-        const isNearEnd = distanceFromEnd <= height * (p.onEndReachedThreshold ?? 0.5);
-        const isNearStart = scroll <= height * (p.onStartReachedThreshold ?? 0.5);
+        const signal = (name: string) => this.signal(name) as boolean;
         return {
-            activeStickyIndex: v.jump ? (this.events.last?.sticky ?? activeStickyIndex) : activeStickyIndex,
+            activeStickyIndex: this.signal("activeStickyIndex") as number,
             contentLength: frame.total,
             data: p.data ?? [],
             dataKey: p.dataKey,
@@ -362,14 +410,14 @@ export class Controls<T> {
             endBuffered,
             getAverageItemSizes: () => g.snapshot().averages,
             indexByKey: (key) => g.index(key),
-            isAtEnd: distanceFromEnd <= 1,
-            isAtStart: scroll <= 1,
+            isAtEnd: signal("isAtEnd"),
+            isAtStart: signal("isAtStart"),
             isEndReached: !!this.events.end?.reached,
-            isFollowingEnd: !!v.intent,
-            isNearEnd,
-            isNearStart,
+            isFollowingEnd: signal("isFollowingEnd"),
+            isNearEnd: signal("isNearEnd"),
+            isNearStart: signal("isNearStart"),
             isStartReached: !!this.events.start?.reached,
-            isWithinMaintainScrollAtEndThreshold: near,
+            isWithinMaintainScrollAtEndThreshold: signal("isWithinMaintainScrollAtEndThreshold"),
             listen: <K extends import("@/state/state").LegendListListenerType>(
                 name: K,
                 callback: (value: import("@/state/state").ListenerTypeValueMap[K]) => void,
@@ -380,12 +428,9 @@ export class Controls<T> {
                     !!v.height || name !== "totalSize",
                 ),
             listenToPosition: (key, callback) =>
-                this.watch(
-                    () => this.position(key),
-                    (value) => {
-                        if (value !== undefined) callback(value);
-                    },
-                ),
+                this.watch(this.locate(key), (value) => {
+                    if (value !== undefined) callback(value);
+                }),
             positionAtIndex: v.positionAtIndex,
             positionByKey: this.position,
             // A keyboard taller than the list can move the native view beyond the capped inset.

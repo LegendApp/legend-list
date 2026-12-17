@@ -650,7 +650,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         viewport.headers,
         viewport.headers?.next.size,
         viewport.geometry.length > 0,
-        props.snapToIndices && viewport.geometry.revision,
+        controls.snapOffsets(props.snapToIndices),
         Separator && next.rows[0]?.index,
         Platform.OS === "android" && viewport.scroll >= 2 ** 18,
         controls.inferCross,
@@ -838,9 +838,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             ) : undefined),
         removeClippedSubviews: false,
         scrollEventThrottle: 0,
-        snapToOffsets:
-            props.snapToIndices?.map((index) => viewport.leading + viewport.positionAtIndex(index)) ??
-            props.snapToOffsets,
+        snapToOffsets: controls.snapOffsets(props.snapToIndices) ?? props.snapToOffsets,
     };
     return provide(
         props.renderScrollComponent ? (
