@@ -132,6 +132,11 @@ public final class MemoryProbe extends ReactContextBaseJavaModule {
         context.runOnUiQueueThread(() -> {
             try {
                 View host = UIManagerHelper.getUIManagerForReactTag(context, tag).resolveView(tag);
+                // The JS ref can be set before Fabric mounts its Android view.
+                if (host == null && !start && trace == null) {
+                    result.resolve(Arguments.createMap());
+                    return;
+                }
                 if (start) {
                     trace = new Trace(host);
                     host.getViewTreeObserver().addOnDrawListener(trace);
