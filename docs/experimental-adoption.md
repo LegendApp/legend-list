@@ -64,3 +64,28 @@ Chrome 159 ran three rounds with rotated build order. Each fresh page held one m
 At `ca359ed1c` the fixed-size case retained an additional 33.0 MiB with default keys and 36.8 MiB with a custom extractor. The map kept every key scanned. It made subsequent lookups fast, but a new array discarded it and pinning a distant row rebuilt it. Ordinary scrolling without pins or key requests avoided that work. Both synchronous references returned no position for a distant unloaded row, so their lookup timings cannot establish equivalent performance.
 
 The pinned edit check pinned a distant row, then replaced the array twelve times, updating a visible row and a distant row each time. It checked the rendered value, anchor and pinned row. With custom keys and fixed heights, median elapsed time including frame waits was 2,056 ms at `ca359ed1c`, 465 ms at `2e11e154` and 914 ms on each synchronous reference. The candidate read about 13 million keys in this stage. A separate post-prepend assertion expected the old position despite the two inserted rows. Exclude that assertion from the initial comparison and correct it in the retest.
+
+#### Native Release baseline before bounded key lookups
+
+The [native fixtures](../benchmarks/independent/README.md#native) ran on isolated simulators with Hermes Release hosts and identical native code across the three JavaScript builds. The candidate source at `5ded00005` matches `ca359ed1c`. These measurements predate `8ad597610`. They exclude physical devices and 120 Hz displays.
+
+**iOS 26.5.** Each reference ran in two blocks of ten alternating pairs with the rewrite. Both strict blocks against `4c50ed9ef` passed. The original `005fa3f1` failed to show row 100 within 650 ms on both strict attempts. The comparison against that version continued with the missing-row check bypassed for the reference only. Treat those timings separately.
+
+The candidate used less median CPU during scrolling and fixed-height jumps. For four nonanimated index jumps, variable-height and collection rows took an extra 12.8–14.1 ms in paired request-to-event time against `4c50ed9ef`. Fixed-height jumps were faster. The four-jump sequence with prescribed settling frames was about 233 ms on both. No landing check failed in the timed blocks. Variable-height and collection jumps showed no corresponding slowdown against `005fa3f1`. The newer reference defers overscan work around jumps (`373e962b7`). Its contribution to the difference has not been isolated.
+
+**Android 15.** Each build ran in 12 separate processes in balanced order. The two first launches after emulator boot both used the original reference. The fixture scanned a 50,000-row rich-text feed four times, jumped eight times and then ran a 10,000-message chat with 240 prepends and eight streaming messages. The following values are medians, including those two cold starts.
+
+| Measure | `005fa3f1` | `4c50ed9ef` | `ca359ed1c` |
+| --- | ---: | ---: | ---: |
+| First scan CPU (ms) | 2,165 | 2,147 | 1,993 |
+| First scan frame duration p95 (ms) | 19.9 | 19.8 | 19.8 |
+| First scan interval between draws p95 (ms) | 19.7 | 20.3 | 21.7 |
+| Chat mount to coverage (ms) | 86 | 89 | 37 |
+| Prepend CPU (ms) | 573 | 574 | 389 |
+| Process PSS after prepends (MiB) | 105.4 | 105.3 | 114.4 |
+| Process PSS after unmount and three forced collections (MiB) | 90.3 | 89.8 | 94.4 |
+| Hermes allocated after those collections (MiB) | 1.55 | 1.55 | 1.51 |
+
+One candidate first scan had a single 483-pixel coverage gap. No reference scan did. It did not repeat in six additional candidate launches. Both references clipped the growing last message by 29 pixels in every run. The candidate kept it visible in all 12 runs.
+
+The higher process memory warrants a controlled comparison. At the end of prepends all candidate runs had completed one full Hermes collection and all reference runs had completed two. By the last sample every build had completed five and reported a 12 MiB heap. Total JavaScript allocation was lower on the candidate. These snapshots cannot show peak memory or establish a leak. PSS values convert Android's KiB readings to MiB by dividing by 1,024.
