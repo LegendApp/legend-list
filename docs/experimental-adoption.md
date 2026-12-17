@@ -9,7 +9,7 @@ Complete each phase and record the evidence before moving on. Mark unavailable c
 - [x] **1. Signaling.** Cover missed updates and redundant renders with targeted tests. Verify the browser fixtures and a matched App A first swipe before and after the fixes. Check the bundle cost.
 - [x] **2. App behavior.** Exercise App A chat scrolling, reversals, keyboard changes, incoming messages and history pagination. Exercise Markdown long documents, editing, variable heights, resizing and large scroll jumps. Record anchor movement, blank areas, misplaced controls and failures against the same app with synchronous.
 - [x] **3. Performance.** Compare [matched workloads](../benchmarks/independent/README.md) on both references and the candidate. Prioritize Release frame intervals, coverage and memory for fixed, variable and expensive rows. Include large sparse lists and data mutations. Separate cold and warm runs, keep run order and spread, and repeat suspected regressions.
-- [ ] **4. Feature parity.** Inventory the public exports, props, methods, hooks, events and integrations. For each behavior distinguish tested equivalence, accepted differences, missing behavior and unverified paths. Flag any consumer migration.
+- [x] **4. Feature parity.** Inventory the public exports, props, methods, hooks, events and integrations. For each behavior distinguish tested equivalence, accepted differences, missing behavior and unverified paths. Flag any consumer migration.
 - [ ] **5. Simplification.** Review the complexity and measured bundle cost of the remaining differences. Remove redundant mechanisms where tests demonstrate equivalent behavior. Rerun affected checks and report final gzip sizes with and without the collection.
 - [ ] **6. Verdict.** Recommend adoption, a limited trial or continued experimental status. Tie blockers to evidence, identify unverified risks, and specify what would change the recommendation.
 
@@ -136,3 +136,28 @@ The [feature inventory](experimental-parity.md) distinguishes a matching API fro
 
 - Both references omit `renderScrollComponent` from the direct web TypeScript props in [types.web.ts](../src/types.web.ts). Their implementation still calls it for wrappers that supply a custom scroll host. Restoring that runtime path matters for integrations and does not require a new public web prop.
 - Both references document that `scrollToKey` resolves without scrolling for a missing key. The reference's `unreachable` value is internal. The timing difference matters for delayed data. The rewrite accepts a key inserted in the same batch but settles a missing key on the next commit, so a later unrelated append cannot move the viewport. [Navigation tests](../__tests__/experimental/Navigation.test.tsx) exercise both cases. Consumers waiting for an asynchronous load should issue the request when the item is present.
+
+#### Web integration check
+
+The initial package at `8cb88c8bd` failed to load three web integrations. At `190cb33ce` the SectionList, Reanimated and keyboard entries resolve the shared internal helpers. The built package passed 35 checks in each of the development and production Chrome runs with React Native Web, including custom scroll hosts and layout animation positioning. See the [remaining integration limits](experimental-parity.md#missing-or-regressed).
+
+#### Android Release follow-up
+
+On an Android 15 emulator the native list at `8cb88c8bd` ran against both references and the code immediately before `820ab4f1c`. All used the same native host. Each build used six processes in alternating order, with three passes of six jumps through 100,000 alternating 40 and 60 dp rows. All 108 jumps per build landed at the expected offset with at most two pixels of uncovered space in the measured draws.
+
+| Build | First pass CPU for six jumps (ms) | First jump to 80,000, event latency (ms) | Hermes heap growth after three passes (KiB) |
+| --- | ---: | ---: | ---: |
+| Original `005fa3f1` | 331 | 216.5 | 1,384 |
+| Synchronous `4c50ed9ef` | 419 | 288.6 | 1,263 |
+| Before the zero-sum fix | 2,903.5 | 1,685.3 | 2,269 |
+| Rewrite `8cb88c8bd` | 194.5 | 111.6 | 2,281 |
+
+Medians include the first jump in each process. The zero-sum change accounts for about 12 KiB of the roughly 1 MiB of additional heap growth relative to synchronous. The separate rich-text feed and chat memory test remains open.
+
+**Nested lists.** A 600 dp viewport showed 150 dp rows containing horizontal lists. Real flings worked on both axes. All implementations sometimes carried an old horizontal offset into a recycled row. Only the rewrite missed coverage during a programmatic walk of 40 steps at 170 dp per frame. Each of three launches had two misses with a worst gap of 52 pixels. The five reference launches had none. All landed correctly.
+
+The same walk through the viewport calculation with no child lists predicts 20 and 10 dp gaps at steps 16 and 23. With a draw distance of 250 dp, the old reuse check could allow a remaining margin of 125 dp before the next 170 dp step. Requiring room for one more observed step or half the draw distance, whichever is larger, covers both directions in the regression tests. The configured draw distance stays the same.
+
+**Pull to refresh.** All builds fired the callback. With 60 dp of top padding and a 20 dp indicator offset, both references supplied 80 dp to the refresh control. The rewrite supplied 20 dp, placing the spinner 60 dp too high. This affected both custom and built-in controls with either source of padding. The corrected props include top padding from both styles and preserve a custom control's own offset.
+
+The four regression cases fail on `8cb88c8bd` and pass with the proposed changes. Android stopped responding before the diagnostic run. The on-device checks of the new window timing and spinner placement are outstanding. Exclude the interrupted refresh sequence and the subsequent launch from the results. The inventory is complete. The two device regressions still need confirmation before adoption.
