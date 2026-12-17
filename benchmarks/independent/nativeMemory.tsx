@@ -12,6 +12,8 @@ type Options = {
     arm: "base" | "rewrite";
     adapter: SynchronousScrollAdapter;
     steps?: number;
+    richText?: boolean;
+    passes?: number;
     report: (line: string) => void;
 };
 type Draw = { first: string; last: string; bottom: number; top: number; y: number; frames: number; gap: number };
@@ -30,7 +32,17 @@ const create = (id: number) => ({ id, words: 4 + (Math.abs(id * 37) % 41) });
 const key = (item: Message) => String(item.id);
 const follow = { animated: false };
 
-export function nativeMemory({ base, rewrite, arm, adapter, steps = 480, report }: Options) {
+export function nativeMemory({
+    base,
+    rewrite,
+    arm,
+    adapter,
+    steps = 480,
+    richText = false,
+    passes = 2,
+    report,
+}: Options) {
+    if (!Number.isInteger(passes) || passes < 2) throw Error("Use at least two feed passes");
     const List = arm === "base" ? base : rewrite;
     const ref = React.createRef<LegendListRef>();
     let renders = 0;
@@ -51,7 +63,16 @@ export function nativeMemory({ base, rewrite, arm, adapter, steps = 480, report 
                     <Text style={{ fontSize: 13, fontWeight: "600", lineHeight: 18 }}>
                         {id % 2 ? "Sam" : "Alex"} · {id}
                     </Text>
-                    <Text style={{ fontSize: 15, lineHeight: 20 }}>{words.slice(0, length).join(" ")}</Text>
+                    <Text style={{ fontSize: 15, lineHeight: 20 }}>
+                        {richText
+                            ? words.slice(0, length).map((word, index) => (
+                                  <Text key={index} style={{ color: index % 5 ? "#242a34" : "#27638d" }}>
+                                      {index ? " " : ""}
+                                      {word}
+                                  </Text>
+                              ))
+                            : words.slice(0, length).join(" ")}
+                    </Text>
                     {media && (
                         <View
                             style={{ backgroundColor: "#bacfdf", height: 90 + Math.abs(id % 4) * 24, marginTop: 5 }}
@@ -126,8 +147,9 @@ export function nativeMemory({ base, rewrite, arm, adapter, steps = 480, report 
             const data = Array.from({ length: 50000 }, (_, i) => create(i));
             sample("feedInput");
             await mount({ data }, "feedMount");
-            for (const stage of ["scan", "repeat"]) {
-                if (stage === "repeat") {
+            for (let pass = 1; pass <= passes; pass++) {
+                const stage = pass === 1 ? "scan" : pass === 2 ? "repeat" : `repeat${pass}`;
+                if (pass > 1) {
                     host().scrollTo({ animated: false, y: 0 });
                     await delay(350);
                     const start = await draw();

@@ -136,6 +136,8 @@ const App = nativeMemory({
 AppRegistry.registerComponent("main", () => App);
 ```
 
+For expensive rows, set `richText: true` to render each word in a separate styled text span. For longer retention runs, set `passes: 6` to revisit the same feed window six times. Additional passes report `repeat3` through `repeat6`. Keep these settings identical within each comparison.
+
 Alternate launch order across pairs. Save each process's JSON lines, warnings and final `DONE` separately. Verify distinct PIDs. A `FAIL` invalidates the run. `DONE` means collection finished, even if a correctness warning fired.
 
 - After warming and removing a small list, mount 50,000 items with text wrapping, reaction labels and variable-size media placeholders. The fixture uses real native measurement and recycling. It does not fetch or decode images. Each pass issues 480 scroll commands of 320 dp at JS animation frame cadence. The reset to zero is outside the repeat timing. Eight distant jumps follow.
