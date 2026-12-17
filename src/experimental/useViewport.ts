@@ -160,7 +160,16 @@ export function useViewport<T>(
         ios,
         inverted,
         nativeAnchor,
-    }: { minSize?: unknown; ios?: boolean; inverted?: boolean; nativeAnchor?: boolean } = {},
+        headerOverlay,
+        footerOverlay,
+    }: {
+        headerOverlay?: boolean;
+        footerOverlay?: boolean;
+        minSize?: unknown;
+        ios?: boolean;
+        inverted?: boolean;
+        nativeAnchor?: boolean;
+    } = {},
 ) {
     const { dataSource, extraData, horizontal, renderItem: render } = props;
     // Commit the measured host and its first rows together.
@@ -229,8 +238,9 @@ export function useViewport<T>(
         [render, dataSource, extraData, access],
     );
     const committedRender = React.useRef(renderNext);
-    const headerSize = props.ListHeaderComponent ? (header ?? props.estimatedHeaderSize ?? 0) : 0;
-    const footerSize = props.ListFooterComponent ? footer : 0;
+    // An absolute overlay can span the entire content. Counting it as content would grow the list on every layout.
+    const headerSize = props.ListHeaderComponent && !headerOverlay ? (header ?? props.estimatedHeaderSize ?? 0) : 0;
+    const footerSize = props.ListFooterComponent && !footerOverlay ? footer : 0;
     const estimate = (props.estimatedItemSize ?? 100) + (props.ItemSeparatorComponent ? separator : 0);
     function offsets(report?: Partial<import("@/types.base").Insets> | null) {
         const end = horizontal ? (inverted ? "left" : "right") : "bottom";

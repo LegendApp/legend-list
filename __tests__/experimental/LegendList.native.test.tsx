@@ -72,6 +72,47 @@ test("shares viewport hooks with custom hosts, headers and footers, and keeps se
     }
 });
 
+test("an absolute selection toolbar spans the content without contributing to its size", () => {
+    const ref = React.createRef<Handle>();
+    const toolbar = <View testID="toolbar" />;
+    const list = (overlay: boolean) => (
+        <LegendList
+            data={[1, 2, 3]}
+            estimatedListSize={{ height: 100, width: 320 }}
+            getFixedItemSize={() => 50}
+            keyExtractor={String}
+            ListFooterComponent={toolbar}
+            ListFooterComponentStyle={overlay ? [{ bottom: 0, position: "absolute", top: 0 }] : undefined}
+            recycleItems
+            ref={ref}
+            renderItem={() => null}
+            showImmediately
+        />
+    );
+    let tree!: ReactTestRenderer;
+    const measure = (height: number) => {
+        const footer = tree.root.findAllByType(View).find((view) => view.props.children === toolbar)!;
+        act(() => footer.props.onLayout?.({ nativeEvent: { layout: { height, width: 320 } } }));
+    };
+    try {
+        act(() => {
+            tree = TestRenderer.create(list(false));
+        });
+        measure(20);
+        expect(ref.current!.getState().contentLength).toBe(170);
+        act(() => tree.update(list(true)));
+        measure(150);
+        expect(ref.current!.getState().contentLength).toBe(150);
+        measure(150);
+        expect(ref.current!.getState().contentLength).toBe(150);
+        act(() => tree.update(list(false)));
+        measure(30);
+        expect(ref.current!.getState().contentLength).toBe(180);
+    } finally {
+        act(() => tree.unmount());
+    }
+});
+
 test("recovers from invalid column counts, estimates and fixed sizes without repeating diagnostics", () => {
     const messages: string[] = [];
     const warn = console.warn;

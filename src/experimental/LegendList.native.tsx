@@ -201,6 +201,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const before = Number((h ? (rtl ? content?.paddingRight : content?.paddingLeft) : content?.paddingTop) ?? pad) || 0;
     const after =
         Number((h ? (rtl ? content?.paddingLeft : content?.paddingRight) : content?.paddingBottom) ?? pad) || 0;
+    const headerOverlay = StyleSheet.flatten<ViewStyle>(props.ListHeaderComponentStyle)?.position === "absolute";
+    const footerOverlay = StyleSheet.flatten<ViewStyle>(props.ListFooterComponentStyle)?.position === "absolute";
     const awaitingWrite = React.useRef(false);
     const write = React.useCallback(
         (offset: number, owner: Controls<T>) => {
@@ -248,6 +250,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         after,
         () => Dimensions.get("window")[axis],
         {
+            footerOverlay,
+            headerOverlay,
             inverted: !!(h && rtl),
             ios: Platform.OS === "ios",
             minSize: h ? content?.minWidth : content?.minHeight,
@@ -546,8 +550,12 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             {rows}
             {props.ListHeaderComponent && (
                 <View
-                    onLayout={(e) => setHeader(e.nativeEvent.layout[axis])}
-                    style={[position(h, insetStart), props.ListHeaderComponentStyle]}
+                    onLayout={headerOverlay ? undefined : (e) => setHeader(e.nativeEvent.layout[axis])}
+                    style={
+                        headerOverlay
+                            ? props.ListHeaderComponentStyle
+                            : [position(h, insetStart), props.ListHeaderComponentStyle]
+                    }
                 >
                     {component(props.ListHeaderComponent)}
                 </View>
@@ -555,11 +563,15 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             {!viewport.geometry.length && component(props.ListEmptyComponent)}
             {props.ListFooterComponent && (
                 <View
-                    onLayout={(e) => setFooter(e.nativeEvent.layout[axis])}
-                    style={[
-                        position(h, viewport.content - viewport.trailing - insetEnd - footerSize),
-                        props.ListFooterComponentStyle,
-                    ]}
+                    onLayout={footerOverlay ? undefined : (e) => setFooter(e.nativeEvent.layout[axis])}
+                    style={
+                        footerOverlay
+                            ? props.ListFooterComponentStyle
+                            : [
+                                  position(h, viewport.content - viewport.trailing - insetEnd - footerSize),
+                                  props.ListFooterComponentStyle,
+                              ]
+                    }
                 >
                     {component(props.ListFooterComponent)}
                 </View>
