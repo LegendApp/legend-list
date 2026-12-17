@@ -8,7 +8,7 @@ import {
     useListScrollSize,
     useRecyclingState,
     useSyncLayout,
-} from "@/experimental/LegendList.native";
+} from "@/experimental/react-native";
 import { type Handle, useViewport } from "@/experimental/useViewport";
 import type { SynchronousScrollControllerProps } from "@/types.base";
 import { expect, jest, test } from "bun:test";

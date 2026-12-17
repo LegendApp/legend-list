@@ -1,7 +1,7 @@
 import * as React from "react";
 
 import { createDataSource } from "@/data-source";
-import { LegendList } from "@/experimental/LegendList";
+import { LegendList } from "@/experimental/react";
 import { Slots, useRows } from "@/experimental/slots";
 import type { Handle } from "@/experimental/useViewport";
 import { type Row, Viewport } from "@/experimental/Viewport";
