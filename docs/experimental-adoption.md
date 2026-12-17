@@ -10,7 +10,7 @@ Complete each phase and record the evidence before moving on. Mark unavailable c
 - [x] **2. App behavior.** Exercise App A chat scrolling, reversals, keyboard changes, incoming messages and history pagination. Exercise Markdown long documents, editing, variable heights, resizing and large scroll jumps. Record anchor movement, blank areas, misplaced controls and failures against the same app with synchronous.
 - [x] **3. Performance.** Compare [matched workloads](../benchmarks/independent/README.md) on both references and the candidate. Prioritize Release frame intervals, coverage and memory for fixed, variable and expensive rows. Include large sparse lists and data mutations. Separate cold and warm runs, keep run order and spread, and repeat suspected regressions.
 - [x] **4. Feature parity.** Inventory the public exports, props, methods, hooks, events and integrations. For each behavior distinguish tested equivalence, accepted differences, missing behavior and unverified paths. Flag any consumer migration.
-- [ ] **5. Simplification.** Review the complexity and measured bundle cost of the remaining differences. Remove redundant mechanisms where tests demonstrate equivalent behavior. Rerun affected checks and report final gzip sizes with and without the collection.
+- [x] **5. Simplification.** Review the complexity and measured bundle cost of the remaining differences. Remove redundant mechanisms where tests demonstrate equivalent behavior. Rerun affected checks and report final gzip sizes with and without the collection.
 - [ ] **6. Verdict.** Recommend adoption, a limited trial or continued experimental status. Tie blockers to evidence, identify unverified risks, and specify what would change the recommendation.
 
 ## Decision rules
@@ -163,3 +163,20 @@ The same walk through the viewport calculation with no child lists predicts 20 a
 **Pull to refresh.** All builds fired the callback. With 60 dp of top padding and a 20 dp indicator offset, both references supplied 80 dp to the refresh control. The rewrite supplied 20 dp, placing the spinner 60 dp too high. This affected both custom and built-in controls with either source of padding. The corrected props include top padding from both styles and preserve a custom control's own offset.
 
 The four regression cases fail on `8cb88c8bd` and pass with the proposed changes. Android stopped responding before the diagnostic run. The on-device checks of the new window timing and spinner placement are outstanding. Exclude the interrupted refresh sequence and the subsequent launch from the results. The inventory is complete. The two device regressions still need confirmation before adoption.
+
+### 5. Simplification
+
+The [bundle check](../example-web/tests/experimental-bundle.mjs) measures the named `LegendList` export with React and the platform renderer external. The collection columns add `useDataSource` from its separate entry. All values are bytes compressed with Node 24.19.0 gzip level 9. The references use the older source API and have no equivalent collection export.
+
+| Revision | Web | Web + collection | Native | Native + collection |
+| --- | ---: | ---: | ---: | ---: |
+| Original `005fa3f1` | 68,923 | — | 65,422 | — |
+| Synchronous `4c50ed9ef` | 68,822 | — | 65,353 | — |
+| Rewrite `934cdc0d4` | 24,592 | 25,522 | 26,860 | 27,803 |
+| With proposed Android fixes | 24,603 | 25,532 | 26,943 | 27,899 |
+
+Including the pending native fixes, the list alone is 64% smaller on web and 59% smaller on native than either reference. The collection adds 929 and 956 bytes respectively. The graph check confirms that consumers using arrays omit the collection. The only runtime code imported from the existing core by the list alone is `packRows`.
+
+Run `node example-web/tests/experimental-bundle.mjs --breakdown` to inspect the graph. Shared code accounts for roughly four fifths of the minified bytes. The largest components are the viewport (19.6 kB), the platform list (12.7–13.1 kB), scroll controls (10.7 kB) and geometry (9.9 kB). Splitting the controls by platform would require changing how they coordinate scroll requests and measurements. The web integrations add about 0.5 kB compressed and keep one list entry usable from all three wrappers.
+
+A prototype replacing the default React scroll handler with the custom host's DOM listener saved nine compressed bytes. It risked losing React event batching on legacy roots. The prototype was discarded. Both measurement paths also serve distinct use cases, observer delivery and synchronous reads. No runtime edits resulted from this review. The Android changes passed the full suite (5,652 passed, eight skipped) and await device verification. Update these sizes if the pending web landing investigation changes the code.
