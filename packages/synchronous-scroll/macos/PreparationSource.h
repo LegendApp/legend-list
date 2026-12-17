@@ -10,6 +10,10 @@
 namespace legendlist {
 constexpr CGFloat coverageTolerance = 1;
 
+inline bool isWheelProposal(NSTimeInterval age, CGFloat deltaY, CGFloat offsetChange) {
+    return age >= 0 && age <= 0.10 && deltaY * offsetChange < 0;
+}
+
 struct ThumbDrag {
     bool active = false;
     NSUInteger revision = 0;

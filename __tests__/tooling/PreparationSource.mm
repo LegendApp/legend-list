@@ -2,6 +2,12 @@
 #include <cassert>
 
 int main() {
+    assert(legendlist::isWheelProposal(0, -135, 135));
+    assert(legendlist::isWheelProposal(0.016, 135, -20));
+    assert(!legendlist::isWheelProposal(0.11, -135, 135));
+    assert(!legendlist::isWheelProposal(0, 135, 135));
+    assert(!legendlist::isWheelProposal(0, 0, 135));
+
     legendlist::ThumbDrag thumb;
     assert(!thumb.active);
     assert(thumb.setActive(true));

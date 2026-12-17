@@ -19,7 +19,6 @@ using namespace facebook::react;
 
 @interface LegendListSynchronousScroll : RCTViewComponentView <RCTMountingTransactionObserving>
 - (BOOL)holdScrollToPoint:(NSPoint)point inClip:(NSClipView *)clip;
-- (void)recordWheel:(NSEvent *)event;
 @end
 
 namespace {
@@ -27,7 +26,6 @@ using legendlist::coverageTolerance;
 constexpr NSTimeInterval wheelTimeout = .25;
 // Match the lifetime of the rows pinned by SynchronousScroll.tsx.
 constexpr NSTimeInterval scrollbarRetryInterval = .5;
-constexpr NSTimeInterval wheelProposalWindow = .10;
 
 using legendlist::Row;
 
@@ -69,21 +67,14 @@ NSMapTable<NSScrollView *, LegendListSynchronousScroll *> *scrollControllers() {
     return controllers;
 }
 
-bool installScrollHooks(Class scrollClass) {
+bool installClipHook(Class scrollClass) {
     static bool installed;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        SEL wheel = @selector(scrollWheel:);
+        // Overriding scrollWheel: makes AppKit defer even forwarded input to a display tick.
         SEL move = @selector(scrollClipView:toPoint:);
-        Method wheelMethod = class_getInstanceMethod(scrollClass, wheel);
         Method moveMethod = class_getInstanceMethod(scrollClass, move);
-        if (!wheelMethod || !moveMethod) return;
-
-        auto originalWheel = reinterpret_cast<void (*)(id, SEL, NSEvent *)>(method_getImplementation(wheelMethod));
-        class_replaceMethod(scrollClass, wheel, imp_implementationWithBlock(^(NSScrollView *scroll, NSEvent *event) {
-            [[scrollControllers() objectForKey:scroll] recordWheel:event];
-            originalWheel(scroll, wheel, event);
-        }), method_getTypeEncoding(wheelMethod));
+        if (!moveMethod) return;
 
         auto originalMove = reinterpret_cast<void (*)(id, SEL, NSClipView *, NSPoint)>(method_getImplementation(moveMethod));
         class_replaceMethod(scrollClass, move, imp_implementationWithBlock(^(NSScrollView *scroll, NSClipView *clip, NSPoint point) {
@@ -121,7 +112,7 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
     legendlist::ThumbDrag _thumbDrag;
     legendlist::ScrollerRelease _release;
     BOOL _applyingOffset;
-    NSEvent *_wheelEvent;
+    __weak NSEvent *_lastWheelEvent;
     legendlist::PreparationSource _source;
     NSRect _targetBounds;
     NSRect _targetViewport;
@@ -207,7 +198,7 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
     _owner = nil;
     _scroll = nil;
     _clip = nil;
-    _wheelEvent = nil;
+    _lastWheelEvent = nil;
 }
 
 - (void)resolveScroll {
@@ -220,7 +211,7 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
         Class scrollClass = NSClassFromString(@"RCTEnhancedScrollView");
         if (!scrollClass || ![object_getClass(scroll) isSubclassOfClass:scrollClass] ||
             scroll.documentView != owner.containerView || [scrollControllers() objectForKey:scroll] ||
-            !installScrollHooks(scrollClass)) return;
+            !installClipHook(scrollClass)) return;
         _owner = owner;
         _scroll = scroll;
         _clip = scroll.contentView;
@@ -286,16 +277,6 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
         if (!self->_source.scroller || self->_mount.complete(revision)) [self advancePreparation:NO];
     }];
     [CATransaction commit];
-}
-
-- (void)recordWheel:(NSEvent *)event {
-    [self setDraggingThumb:NO];
-    if (event.phase & NSEventPhaseCancelled) {
-        _wheelEvent = nil;
-        [self finishPreparation:NO];
-    } else {
-        _wheelEvent = event;
-    }
 }
 
 - (void)handleScroller:(NSScroller *)sender {
@@ -391,11 +372,25 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
 }
 
 - (BOOL)holdScrollToPoint:(NSPoint)point inClip:(NSClipView *)clip {
-    // AppKit can consume wheel input on a display-link tick after scrollWheel: returns.
-    const BOOL recentWheel = _wheelEvent && NSApp.currentEvent == _wheelEvent &&
-        NSProcessInfo.processInfo.systemUptime - _wheelEvent.timestamp <= wheelProposalWindow;
-    if ((!_handlingScrollerAction && !recentWheel) || clip != _clip || _mounting ||
-        _applyingOffset || ![self hasAttachedScroll]) return NO;
+    if (clip != _clip || _mounting || _applyingOffset || ![self hasAttachedScroll]) return NO;
+    if (!_handlingScrollerAction) {
+        NSEvent *event = NSApp.currentEvent;
+        if (event.type != NSEventTypeScrollWheel || event == _lastWheelEvent ||
+            (event.window && event.window != self.window)) return NO;
+
+        if (event.window && event.momentumPhase == NSEventPhaseNone &&
+            !NSPointInRect([clip convertPoint:event.locationInWindow fromView:nil], clip.bounds)) return NO;
+
+        // A later programmatic scroll can still see the last wheel event as current.
+        _lastWheelEvent = event;
+        [self setDraggingThumb:NO];
+        if (event.phase & NSEventPhaseCancelled) {
+            [self finishPreparation:NO];
+            return NO;
+        }
+        if (!legendlist::isWheelProposal(NSProcessInfo.processInfo.systemUptime - event.timestamp,
+                                        event.scrollingDeltaY, point.y - NSMinY(clip.bounds))) return NO;
+    }
 
     NSRect source = clip.bounds;
     if (point.x != NSMinX(source) || point.y == NSMinY(source) || !std::isfinite(point.y)) {
