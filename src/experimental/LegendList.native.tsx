@@ -321,7 +321,11 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     }, [controls, frame, publish, viewport, write]);
 
     const attached = React.useRef(new Set<number>());
-    const epsilon = 1 / PixelRatio.get() + 0.01;
+    const ratio = PixelRatio.get();
+    const epsilon = 1 / ratio + 0.01;
+    // At large offsets Fabric subtracts rounded float coordinates to measure Android rows.
+    const distant = Platform.OS === "android" && viewport.scroll >= 2 ** 18;
+    const rowEpsilon = distant ? Math.max(epsilon, 0.5) : epsilon;
     const measuredExtra = React.useRef(props.extraData);
     // A scroll can publish a new frame between a row's onLayout and the queued measurement.
     const [pending] = React.useState(() => new Set<string>());
@@ -368,7 +372,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     if (width === 0 && measuredHeight === 0) return empty(row);
                     const raw = h ? width : measuredHeight;
                     const known = viewport.geometry.size(row.index);
-                    const height = Math.abs(raw - known) <= epsilon ? known : raw;
+                    const height = Math.abs(raw - known) <= rowEpsilon ? known : raw;
                     record(row, height);
                 });
             }
@@ -377,7 +381,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             if (!requested) attached.current.clear();
             if (measurements.length) publish(viewport.update({ frame, measurements }));
         },
-        [frame, publish, viewport, h, epsilon, controls, pending],
+        [frame, publish, viewport, h, rowEpsilon, controls, pending],
     );
     const remeasure = () => {
         if (controls.hidden) measure();
@@ -435,7 +439,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             const following = viewport.headers?.next.get(row.index);
             const driver = following !== undefined ? sticky?.offset : undefined;
             const natural = driver ? viewport.geometry.offset(row.index) : row.top;
-            const top = viewport.leading + natural;
+            const location = viewport.leading + natural;
+            const top = distant ? Math.round(location * ratio) / ratio : location;
             const travel =
                 following === undefined || following === Infinity
                     ? following
@@ -450,7 +455,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     custom={custom}
                     driver={driver}
                     epoch={driver ? sticky!.epoch : custom ? controls.adjustments : 0}
-                    epsilon={epsilon}
+                    epsilon={rowEpsilon}
                     fixed={row.fixed}
                     h={!!h}
                     identity={row.key}
@@ -507,7 +512,9 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             props.recycleItems,
             props.experimental_hideItemsUntilMeasured,
             props.experimental_hideItemsUntilMeasured && viewport.geometry.revision,
-            epsilon,
+            distant,
+            ratio,
+            rowEpsilon,
             inferCross,
             multi,
             Separator,

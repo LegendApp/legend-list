@@ -2290,3 +2290,57 @@ test("moves the Android collection anchor on prepend and ignores an older end re
         Object.assign(Platform, { OS: os });
     }
 });
+
+test("ignores Android rounding at distant offsets without swallowing a real resize", async () => {
+    const os = Platform.OS;
+    Object.assign(Platform, { OS: "android" });
+    const ref = React.createRef<Handle>();
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    contentContainerStyle={{ paddingTop: 0.2 }}
+                    data={Array.from({ length: 50000 }, (_, i) => i)}
+                    drawDistance={100}
+                    estimatedItemSize={50}
+                    keyExtractor={String}
+                    ref={ref}
+                    renderItem={() => null}
+                    synchronous={{ getController: () => () => null }}
+                />,
+            );
+        });
+        const scroll = tree.root.findByType(ScrollView);
+        act(() => scroll.props.onLayout({ nativeEvent: { layout: { height: 200, width: 320 } } }));
+        act(() =>
+            scroll.props.onScroll({
+                nativeEvent: {
+                    contentOffset: { x: 0, y: 2000000 },
+                    contentSize: { height: 2500000, width: 320 },
+                    layoutMeasurement: { height: 200, width: 320 },
+                },
+            }),
+        );
+        const { props } = tree.root.find(
+            (row) => row.type === View && row.props.nativeID === "legend-list-sync-row:40000",
+        );
+        expect(props.style.top).toBe(2000000 + 1 / PixelRatio.get());
+        let height = 50;
+        props.ref({ measure: (cb: (...values: number[]) => void) => cb(0, 0, 320, height) });
+        async function resize(size: number) {
+            height = size;
+            await act(async () => {
+                props.onLayout({ nativeEvent: { layout: { height, width: 320 } } });
+                await Promise.resolve();
+            });
+            return ref.current!.getState().sizeAtIndex(40000);
+        }
+        expect(await resize(60)).toBe(60);
+        expect(await resize(60.5)).toBe(60);
+        expect(await resize(61)).toBe(61);
+    } finally {
+        act(() => tree?.unmount());
+        Object.assign(Platform, { OS: os });
+    }
+});
