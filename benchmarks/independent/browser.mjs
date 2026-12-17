@@ -6,18 +6,24 @@ import { cpus, loadavg } from "node:os";
 import { join, resolve } from "node:path";
 import { candidate } from "../../example-web/tests/experimental-bundle.mjs";
 
-import { base, esbuild, production, reference, sha, verify } from "./build.mjs";
+import { base, esbuild, memoryStages, production, reference, sha, verify } from "./build.mjs";
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
+const memory = process.argv.includes("--memory");
+const windows = Number(process.env.WINDOWS ?? 256);
 const rounds = Number(process.env.PAIRS ?? 6);
-const modes = (process.env.MODES ?? "fixed,dynamic,grid,collection").split(",");
+const modes = (process.env.MODES ?? (memory ? "fixed,dynamic,collection" : "fixed,dynamic,grid,collection")).split(",");
 const outfile = process.argv[2];
+if (memory) {
+    assert.ok(Number.isInteger(windows) && windows > 16 && windows < 48000, "Choose 17–47999 windows");
+    assert.ok(modes.every(mode => ["fixed", "dynamic", "collection"].includes(mode)));
+}
 assert.ok(outfile && Number.isInteger(rounds) && rounds > 0, "Pass a path for the raw measurements");
 async function build(arm) {
     const entry = arm === "base" ? join(directory, "src/react.ts") : candidate();
     const { outputFiles, metafile } = await esbuild.build({
         ...production,
-        entryPoints: ["benchmarks/independent/browser.tsx"],
+        entryPoints: [memory ? "benchmarks/independent/memory.tsx" : "benchmarks/independent/browser.tsx"],
         format: "iife",
         globalName: "fixture",
         alias: {
@@ -39,6 +45,7 @@ const results = {
     dirty: git("status", "--short", "src/experimental", "src/data-source.ts"),
     phases: modes,
     rounds,
+    windows: memory ? windows : undefined,
     mountOnly: process.env.MOUNT_ONLY === "1",
     cpu: cpus()[0].model,
 
@@ -71,7 +78,30 @@ try {
         code[arm] = await build(arm);
         results.sha256[arm] = sha(code[arm]);
     }
-    for (let round = 0; round <= rounds; round++) {
+    async function lifecycle(round, arm, mode) {
+        for (const stage of memoryStages(mode)) {
+            const before = await stats();
+            const sample = await page.evaluate((args) => fixture.run(...args), [stage, mode, windows]);
+            const after = await stats();
+            assert.deepEqual(after.pids, before.pids, "Renderer changed during sample");
+            // Allow deferred buffer expansion to finish before taking the retained sample.
+            await page.waitForTimeout(stage === "mount" ? 300 : 100);
+            await cdp.send("HeapProfiler.collectGarbage");
+            const { usedSize: retained } = await cdp.send("Runtime.getHeapUsage");
+            const { nodes, jsEventListeners: listeners } = await cdp.send("Memory.getDOMCounters");
+            const alive = await page.evaluate(() => fixture.alive());
+            assert.deepEqual(errors, []);
+            const cpu = 1000 * (after.cpu - before.cpu);
+            results.samples.push({
+                round, arm, mode, stage, retained, heap: after.JSHeapUsedSize, nodes, listeners, alive, cpu, ...sample,
+            });
+            console.log(
+                round, arm, mode, stage, retained, nodes, listeners, alive, sample.keys, sample.renders,
+                sample.late, cpu.toFixed(1),
+            );
+        }
+    }
+    for (let round = memory ? 1 : 0; round <= rounds; round++) {
         for (const arm of round % 2 ? ["base", "rewrite"] : ["rewrite", "base"]) {
             for (const mode of modes) {
                 await page.goto("about:blank");
@@ -79,6 +109,10 @@ try {
                     "<!doctype html><style>body{margin:0}*{box-sizing:border-box}</style><main></main>",
                 );
                 await page.addScriptTag({ content: code[arm] });
+                if (memory) {
+                    await lifecycle(round, arm, mode);
+                    continue;
+                }
                 await page.evaluate((m) => fixture.bench.prepare(m), mode);
                 await cdp.send("HeapProfiler.collectGarbage");
                 const stages = results.mountOnly

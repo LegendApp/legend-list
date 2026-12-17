@@ -42,3 +42,13 @@ export function verify(metafile, directory, native, arm) {
         checkGraph(metafile, native, !native, native);
     }
 }
+
+export function memoryStages(mode) {
+    return [
+        "warm", "input", "mount", "short",
+        ...(mode === "collection" ? ["streamEarly"] : []),
+        "long", "repeat", "sparse",
+        ...(mode === "collection" ? ["streamLate"] : []),
+        "prepend", "reset", "unmount", "release", "dispose",
+    ];
+}

@@ -1,8 +1,8 @@
 # Measuring the independent viewport
 
-Run from the package root with its dependencies, the example dependencies and the Git object for `005fa3f192b7684fc5e377013b9134bccd7ddabc`. The scripts extract the reference into a temporary directory and check each production module graph before running it. Both arms use the same fixture and optional collection implementation. The collection is constructed outside the timed stages.
+Run from the package root with its dependencies, the example dependencies and the Git object for `005fa3f192b7684fc5e377013b9134bccd7ddabc`. The scripts extract the reference into a temporary directory and check each production module graph before running it. Both arms use the same fixture and optional collection implementation. The collection is constructed outside the timed list operations.
 
-Use an idle host, the same display refresh rate and an exclusive benchmark slot for each timed run. Preserve the raw files and bundle hashes. Round zero warms both implementations. Each subsequent round runs both arms in alternating order. The reporter pairs samples by round, mode and stage and rejects incomplete runs.
+Use an idle host, the same display refresh rate and an exclusive benchmark slot for each timed run. Preserve the raw files and bundle hashes. For timing runs, round zero warms both implementations. Each subsequent round runs both arms in alternating order. The reporter pairs samples by round, mode and stage and rejects incomplete runs.
 
 ## Chrome
 
@@ -22,6 +22,22 @@ Each arm gets a fresh page with 100,000 rows. The modes are fixed heights, measu
 The mount starts inside an animation frame. `commit` measures time to the first DOM mutation containing a row. `frameSpan` measures the interval between the starting frame timestamp and the first frame when both edges have rows. `event` on mount includes any delay until the browser delivers that frame and the cost of checking coverage. These checks do not measure actual screen presentation.
 
 Chrome reports aggregated renderer process CPU and main thread task, script, layout and style durations. The JSON summary includes p95 and maximum scroll frame time and the count above 25 ms. The 25 ms count is useful at 60 Hz. Use the raw intervals for other refresh rates.
+
+### Long sessions and retained memory
+
+```sh
+PAIRS=3 WINDOWS=256 node benchmarks/independent/browser.mjs /tmp/list-memory.json --memory
+node benchmarks/independent/compare.mjs /tmp/list-memory.json
+METRIC=cpu node benchmarks/independent/compare.mjs /tmp/list-memory.json
+```
+
+Each arm warms up on a small list in a fresh document. The fixture allocates one million numeric IDs before mounting. It compares fixed heights, DOM measurements and a measured collection. All rows are 24 pixels tall to keep the total below Chrome's scroll limit and let us check the expected ID and position after every jump. The viewport is 480 pixels tall. `WINDOWS` sets the number of one-viewport moves per pass.
+
+- `short` covers the first 16 moves. `long` completes the pass. Subtract the post-GC `mount` reading from `long` to measure growth since mount. Compare `repeat` with `long` for the same path, then `sparse` with `repeat` for 48 jumps of 20,000 rows.
+- `streamEarly` and `streamLate` each perform 24 visible collection updates with a stable key and preserved layout. The fixture verifies the rendered value after every edit. `prepend` adds two rows eight times and checks the anchor. This includes the cost of constructing replacement arrays or growing the collection.
+- `reset` clears the list caches. `unmount` removes the list, `release` drops the fixture's input, and `dispose` unmounts the React root. React can retain the previous element through an alternate fiber until another commit. Check the weak reference (`alive`) after disposal along with DOM nodes and listeners.
+
+The reporter shows the median absolute retained heap in KiB by default. Compute growth within each round before taking the median. Read the raw JSON by round, arm, mode and stage. `heap` is JS heap usage before forced GC and `retained` is JS heap bytes after settling and forced GC. These include the harness, React and compiled code. They exclude native process memory. `cpu` measures aggregate renderer CPU in milliseconds up to the end of the operation, excluding the subsequent settling delay and explicit GC. `late` counts scroll moves that needed more than one animation frame to cover both edges. This measures DOM readiness. Actual screen presentation and native memory require separate profiling.
 
 ## Native
 

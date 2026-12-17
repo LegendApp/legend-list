@@ -1,7 +1,7 @@
 // Read a completed Chrome result, native progress log or raw accessibility snapshot.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { base } from "./build.mjs";
+import { base, memoryStages } from "./build.mjs";
 
 const median = (values) => {
     const mid = values.length >> 1;
@@ -13,6 +13,13 @@ function samples(path) {
     const data = text.startsWith("{") ? JSON.parse(text) : undefined;
     if (data?.samples) {
         assert.equal(data.base, base);
+        if (data.windows) {
+            for (const sample of data.samples) {
+                sample.retainedKiB = sample.retained / 1024;
+                sample.misses = sample.late;
+            }
+            return { platform: "memory", pairs: data.rounds, modes: data.phases, samples: data.samples };
+        }
         for (const sample of data.samples) {
             sample.event = sample.frames.reduce((a, b) => a + b, 0);
             if (sample.stage === "scroll") assert.equal(sample.frames.length, 60);
@@ -100,10 +107,12 @@ function summarize({ platform, pairs, modes, mountOnly, samples }) {
     const stages = mountOnly ? ["mount"] : ["mount", "seek", "scroll", "prepend"];
     if (samples.some((s) => s.stage === "paced")) stages.push("paced");
     if (platform === "chrome" && !mountOnly) stages.push("append", "update");
-    assert.equal(samples.length, stages.length * modes.length * pairs * 2, "Incomplete run");
+    const stagesFor = (mode) => platform === "memory" ? memoryStages(mode) : stages;
+    const count = modes.reduce((n, mode) => n + stagesFor(mode).length, 0);
+    assert.equal(samples.length, count * pairs * 2, "Incomplete run");
     const rows = [];
     for (const mode of modes)
-        for (const stage of stages) {
+        for (const stage of stagesFor(mode)) {
             const entries = samples.filter((s) => s.mode === mode && s.stage === stage);
             const arm = (name) => {
                 const records = entries.filter((s) => s.arm === name).sort((a, b) => a.round - b.round);
@@ -115,7 +124,7 @@ function summarize({ platform, pairs, modes, mountOnly, samples }) {
                 candidate = arm("rewrite");
             const row = { mode, stage };
             const sorted = (v) => v.sort((a, b) => a - b);
-            for (const key of ["cpu", "event", "commit", "frameSpan", "task", "elapsed", "script", "layout", "style"]) {
+            for (const key of ["cpu", "event", "commit", "frameSpan", "task", "elapsed", "script", "layout", "style", "retainedKiB"]) {
                 if (entries.every((s) => s[key] == null)) continue;
                 assert.ok(
                     entries.every((s) => Number.isFinite(s[key]) && s[key] >= 0),
@@ -150,13 +159,14 @@ assert.ok(reports.length, "Pass result file paths");
 if (process.env.JSON_OUTPUT) console.log(JSON.stringify(reports));
 else
     for (const { platform, pairs, rows } of reports) {
-        const key = process.env.METRIC || (platform === "ios" ? "event" : "cpu");
+        const key = process.env.METRIC || (platform === "memory" ? "retainedKiB" : platform === "ios" ? "event" : "cpu");
         console.log(
             platform,
             pairs,
             "pairs",
             key,
-            "ms · reference / rewrite · paired change [95% interval] · boundary counts or frame misses",
+            key === "retainedKiB" ? "KiB" : "ms",
+            "· reference / rewrite · paired change [95% interval] · boundary counts or frame misses",
         );
         if (key === "commit" || key === "frameSpan")
             assert.ok(
