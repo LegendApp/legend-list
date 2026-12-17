@@ -115,6 +115,10 @@ struct PreparationSource {
     bool scroller;
     CGFloat anchorY = NAN;
 
+    bool updateForProposal(const PreparationSource &next) {
+        return scroller == next.scroller && update(next.bounds, next.viewport, next.documentBottom, next.anchorY);
+    }
+
     bool update(NSRect nextBounds, NSRect nextViewport, CGFloat nextBottom, CGFloat nextAnchorY = NAN) {
         if (NSEqualRects(bounds, nextBounds) && NSEqualRects(viewport, nextViewport)) return true;
 

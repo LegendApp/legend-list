@@ -419,7 +419,10 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
     NSRect sourceViewport = _scroll.documentVisibleRect;
     NSRect targetViewport = [document convertRect:target fromView:clip];
     CGFloat bottom = NSMaxY(document.bounds);
-    if (_timer && !_source.update(source, sourceViewport, bottom, [self scrollAnchorY])) [self finishPreparation:NO];
+    if (_timer && !_source.updateForProposal(
+            {source, sourceViewport, bottom, _handlingScrollerAction == YES, [self scrollAnchorY]})) {
+        [self finishPreparation:NO];
+    }
     if (!NSEqualRects(target, [clip constrainBoundsRect:target]) ||
         !NSEqualRects(sourceViewport, [document convertRect:source fromView:clip])) {
         [self finishPreparation:NO];

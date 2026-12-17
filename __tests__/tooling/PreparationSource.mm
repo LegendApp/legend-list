@@ -139,6 +139,12 @@ int main() {
     assert(measured.update(mixed, mixed, 105599, 10000088));
 
     legendlist::PreparationSource wheel{tail, tail, 155079, false};
+    // Identical geometry still requires a fresh timer and cancellation policy when input changes.
+    legendlist::PreparationSource scrollbar{tail, tail, 155079, true};
+    assert(!scrollbar.updateForProposal(wheel));
+    assert(!wheel.updateForProposal(scrollbar));
+    assert(scrollbar.updateForProposal(scrollbar));
+    assert(wheel.updateForProposal(wheel));
     assert(!wheel.update(shifted, shifted, 155096));
     wheel.anchorY = 10000000;
     assert(!wheel.update(shifted, shifted, 155096, 10000017));
