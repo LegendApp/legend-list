@@ -1,6 +1,7 @@
 import * as React from "react";
 import { flushSync } from "react-dom";
 
+import { Position, type PositionComponent } from "./Position.native";
 import { useRows } from "./slots";
 import { component, type Handle, hostProps, type ListProps, useScrollCallback, useViewport } from "./useViewport";
 import type { Row } from "./Viewport";
@@ -24,17 +25,52 @@ type Props<T> = ListProps<T> &
         showsHorizontalScrollIndicator?: boolean;
         showsVerticalScrollIndicator?: boolean;
         testID?: string;
+        // Wrapper-only contract shared with the references. The public web types omit it.
+        renderScrollComponent?: (props: ScrollHostProps) => React.ReactElement | null;
+        positionComponentInternal?: PositionComponent;
     };
+type ScrollHostProps = Record<string, unknown> & {
+    children: React.ReactNode;
+    horizontal?: boolean;
+    ref: (instance: unknown) => void;
+    style?: React.CSSProperties;
+};
+
+function CustomScroll({
+    render,
+    options,
+}: {
+    render: NonNullable<Props<unknown>["renderScrollComponent"]>;
+    options: ScrollHostProps;
+}) {
+    return render(options);
+}
+
+// React Native wrappers pass style arrays. The references flatten them on web too.
+function flat(style: unknown): React.CSSProperties | undefined {
+    return Array.isArray(style) ? Object.assign({}, ...style.map(flat)) : (style as React.CSSProperties | undefined);
+}
 
 function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
-    const props = normalizeProps(inputProps);
+    const normalized = normalizeProps(inputProps);
+    const props =
+        Array.isArray(normalized.style) || Array.isArray(normalized.contentContainerStyle)
+            ? {
+                  ...normalized,
+                  contentContainerStyle: flat(normalized.contentContainerStyle),
+                  style: flat(normalized.style),
+              }
+            : normalized;
     const { horizontal: h, rtl, ItemSeparatorComponent: Separator, contentContainerStyle: content } = props;
     const { showsHorizontalScrollIndicator: showX = true, showsVerticalScrollIndicator: showY = true } = props;
     const crossPad = (h ? content?.paddingBlock : content?.paddingInline) ?? content?.padding;
     const padding =
         (Number((h ? content?.paddingTop : content?.paddingLeft) ?? crossPad) || 0) +
         (Number((h ? content?.paddingBottom : content?.paddingRight) ?? crossPad) || 0);
-    const host = React.useRef<HTMLDivElement>(null);
+    const host = React.useRef<HTMLElement | null>(null);
+    const layer = React.useRef<HTMLDivElement>(null);
+    const custom = props.renderScrollComponent;
+    const placement = props.positionComponentInternal;
     const header = React.useRef<HTMLDivElement>(null);
     const footer = React.useRef<HTMLDivElement>(null);
     const separator = React.useRef<Element | null>(null);
@@ -52,8 +88,13 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 pad ??
                 content?.padding,
         ) || 0;
-    const useWindowScroll = props.scrollElement === undefined && props.useWindowScroll;
-    const owner = useWindowScroll && typeof document !== "undefined" ? document.scrollingElement : props.scrollElement;
+    // A custom host owns its scrolling, as in the references.
+    const useWindowScroll = !custom && props.scrollElement === undefined && props.useWindowScroll;
+    const owner = custom
+        ? undefined
+        : useWindowScroll && typeof document !== "undefined"
+          ? document.scrollingElement
+          : props.scrollElement;
     React.useLayoutEffect(() => {
         setSign(h && rtl && getComputedStyle(owner ?? host.current!).direction === "rtl" ? -1 : 1);
     }, [owner, h, rtl, props.dir, props.style?.direction]);
@@ -77,7 +118,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const scrollRef = React.useMemo(() => {
         const node = () => (owner ?? host.current) as HTMLElement | null;
         const target = () => (useWindowScroll ? window : node());
-        const contentNode = () => host.current?.firstElementChild as HTMLElement | null;
+        const contentNode = () => layer.current;
         const max = () => {
             const el = owner ? contentNode() : host.current;
             const length = useWindowScroll
@@ -112,6 +153,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         return { current };
     }, [owner, useWindowScroll, local, h, sign, field]);
     const {
+        adjustment,
         cell,
         provide,
         frame,
@@ -129,7 +171,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         insetEnd,
         footerSize,
     } = useViewport(
-        props,
+        // The custom host receives refScrollView itself.
+        custom ? { ...props, refScrollView: undefined } : props,
         ref,
         write,
         false,
@@ -269,12 +312,12 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         } else if (owner) controls.events.visibility();
         if (!onScroll) return;
         const node = host.current!;
-        const layer = node.firstElementChild!;
+        const rendered = layer.current!;
         onScroll({
             nativeEvent: {
                 contentInset: { bottom: 0, left: 0, right: 0, top: 0 },
                 contentOffset: { x: h ? value * sign : 0, y: h ? 0 : value },
-                contentSize: { height: layer.scrollHeight, width: layer.scrollWidth },
+                contentSize: { height: rendered.scrollHeight, width: rendered.scrollWidth },
                 layoutMeasurement: { height: h ? node.clientHeight : v.height, width: h ? v.height : node.clientWidth },
                 zoomScale: 1,
             },
@@ -289,7 +332,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         revision,
     }));
     React.useLayoutEffect(() => {
-        if (props.scrollElement === null) return;
+        if (!custom && props.scrollElement === null) return;
         const node = host.current!;
         const target = owner ?? node;
         const measure = () => {
@@ -354,6 +397,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         resize,
         props.onLayout,
         props.scrollElement,
+        !custom,
         useWindowScroll,
         sizes,
         axis,
@@ -386,6 +430,14 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         };
     }, [owner, scroll, v, useWindowScroll, controls, local]);
 
+    // Custom hosts may consume onScroll themselves, so read the DOM event directly.
+    React.useLayoutEffect(() => {
+        if (!custom) return;
+        const node = host.current!;
+        node.addEventListener("scroll", scroll);
+        return () => node.removeEventListener("scroll", scroll);
+    }, [!custom, scroll]);
+
     React.useLayoutEffect(() => {
         let pending: number | undefined;
         const requested = new Set<string>();
@@ -417,7 +469,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         const { observer, cells: previous } = sizes;
         if (!observer) return;
         const cells = new Map<Element, Row<T> | null>();
-        const children = host.current!.firstElementChild!.children;
+        const children = layer.current!.children;
         v.elements.clear();
         // Bind measurements in committed DOM order, even if a newer frame has been requested.
         const ordered = slots ? ([] as Row<T>[]) : frame.rows;
@@ -458,7 +510,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         sizes.layout = v.frame === frame ? v.inputs : undefined;
         sizes.revision = revision;
     });
-    const hidden = !owner && !(h ? showX : showY);
+    const hidden = !owner && !custom && !(h ? showX : showY);
     const indicator = hidden ? `legend-list-scrollbar-${h ? "x" : "y"}-hidden` : "";
     React.useInsertionEffect(() => {
         if (!indicator || document.getElementById(indicator)) return;
@@ -481,6 +533,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             : { width: "100%" }),
     });
     const gap = props.columnWrapperStyle?.columnGap ?? props.columnWrapperStyle?.gap ?? 0;
+    const epoch = placement ? adjustment(frame) : 0;
     const renderSeparator = React.useMemo(
         () =>
             Separator &&
@@ -502,29 +555,46 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                       [rtl ? "right" : "left"]: gap ? `calc(${row.left} + ${gap * left}px)` : row.left,
                       width: gap ? `calc(${row.width} - ${gap * (1 - width)}px)` : row.width,
                   };
+            const ready =
+                !props.experimental_hideItemsUntilMeasured || row.fixed || v.geometry.known(row.index) !== undefined;
+            const style: React.CSSProperties = {
+                ...position(v.leading + row.top),
+                ...column,
+                opacity: ready ? undefined : 0,
+                scrollSnapAlign: props.snapToIndices?.includes(row.index) ? "start" : undefined,
+                ...(row.sticky && { position: "sticky", [start]: props.stickyHeaderConfig?.offset ?? 0 }),
+                zIndex: isHeader ? row.index + 1000 : undefined,
+            };
+            const key = props.recycleItems ? row.type : row.key;
+            const item = cell(row, row.key, row.lastRow ? undefined : renderSeparator);
+            // As in the references, sticky headers keep the list's own position view.
+            if (placement && !isHeader)
+                return (
+                    <Position
+                        active={controls.active}
+                        component={placement}
+                        epoch={epoch}
+                        horizontal={!!h}
+                        id={row.slot}
+                        identity={row.key}
+                        key={key}
+                        moving={controls.moving}
+                        position={v.leading + row.top}
+                        ready={ready}
+                        refView={null}
+                        style={style as object}
+                    >
+                        {item}
+                    </Position>
+                );
             return (
-                <div
-                    key={props.recycleItems ? row.type : row.key}
-                    style={{
-                        ...position(v.leading + row.top),
-                        ...column,
-                        opacity:
-                            props.experimental_hideItemsUntilMeasured &&
-                            !row.fixed &&
-                            v.geometry.known(row.index) === undefined
-                                ? 0
-                                : undefined,
-                        scrollSnapAlign: props.snapToIndices?.includes(row.index) ? "start" : undefined,
-                        ...(row.sticky && { position: "sticky", [start]: props.stickyHeaderConfig?.offset ?? 0 }),
-                        zIndex: isHeader ? row.index + 1000 : undefined,
-                    }}
-                >
+                <div key={key} style={style}>
                     {isHeader && props.stickyHeaderConfig?.backdropComponent && (
                         <div style={{ inset: 0, pointerEvents: "none", position: "absolute" }}>
                             {component(props.stickyHeaderConfig.backdropComponent)}
                         </div>
                     )}
-                    {cell(row, row.key, row.lastRow ? undefined : renderSeparator)}
+                    {item}
                 </div>
             );
         },
@@ -544,6 +614,10 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             props.stickyHeaderConfig?.offset,
             cell,
             renderSeparator,
+            placement,
+            epoch,
+            placement && controls.active,
+            placement && controls.moving,
         ],
     );
     const rows = useRows(slots, frame, renderRow);
@@ -557,48 +631,89 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         position: "relative",
         ...(h ? { paddingInline: 0 } : { paddingBlock: 0 }),
     };
-    return provide(
+    const children = (
         <div
-            {...attributes}
-            className={indicator ? [props.className, indicator].filter(Boolean).join(" ") : props.className}
-            data-testid={props["data-testid"] ?? props.testID}
-            onScroll={owner ? undefined : scroll}
-            ref={host}
-            style={{
-                ...(!owner && { [h ? "overflowY" : "overflowX"]: (h ? showY : showX) ? "auto" : "hidden" }),
-                ...props.style,
-                overflowAnchor: "none",
-                [h ? "overflowX" : "overflowY"]: owner ? "visible" : props.scrollEnabled === false ? "hidden" : "auto",
-                scrollSnapType: props.snapToIndices ? (h ? "x mandatory" : "y mandatory") : undefined,
-            }}
+            className={["legend-list-content-container", props.contentContainerClassName].filter(Boolean).join(" ")}
+            ref={layer}
+            style={style}
         >
+            {rows}
+            {props.ListHeaderComponent && (
+                <div
+                    ref={header}
+                    style={{ ...position(insetStart), ...(props.ListHeaderComponentStyle as React.CSSProperties) }}
+                >
+                    {component(props.ListHeaderComponent)}
+                </div>
+            )}
+            {!v.geometry.length && component(props.ListEmptyComponent)}
+            {props.ListFooterComponent && (
+                <div
+                    ref={footer}
+                    style={{
+                        ...position(v.content - v.trailing - insetEnd - footerSize),
+                        ...(props.ListFooterComponentStyle as React.CSSProperties),
+                    }}
+                >
+                    {component(props.ListFooterComponent)}
+                </div>
+            )}
+        </div>
+    );
+    const snap = props.snapToIndices ? (h ? "x mandatory" : "y mandatory") : undefined;
+    const { refScrollView } = props;
+    const attach = React.useCallback(
+        (instance: unknown) => {
+            // React Native Web hosts forward their scrolling element with getScrollableNode.
+            const scrollable = instance as { getScrollableNode?(): HTMLElement | null } | null;
+            host.current = scrollable?.getScrollableNode?.() ?? (scrollable as HTMLElement | null);
+            if (typeof refScrollView === "function") refScrollView(instance as never);
+            else if (refScrollView) (refScrollView as React.MutableRefObject<unknown>).current = instance;
+        },
+        [refScrollView],
+    );
+    return provide(
+        custom ? (
+            <CustomScroll
+                options={{
+                    ...attributes,
+                    children,
+                    horizontal: !!h,
+                    ref: attach,
+                    scrollEnabled: props.scrollEnabled,
+                    showsHorizontalScrollIndicator: showX,
+                    showsVerticalScrollIndicator: showY,
+                    style: {
+                        ...props.style,
+                        overflowAnchor: "none",
+                        scrollSnapType: snap,
+                    },
+                    testID: props.testID,
+                }}
+                render={custom}
+            />
+        ) : (
             <div
-                className={["legend-list-content-container", props.contentContainerClassName].filter(Boolean).join(" ")}
-                style={style}
+                {...attributes}
+                className={indicator ? [props.className, indicator].filter(Boolean).join(" ") : props.className}
+                data-testid={props["data-testid"] ?? props.testID}
+                onScroll={owner ? undefined : scroll}
+                ref={host as React.RefObject<HTMLDivElement>}
+                style={{
+                    ...(!owner && { [h ? "overflowY" : "overflowX"]: (h ? showY : showX) ? "auto" : "hidden" }),
+                    ...props.style,
+                    overflowAnchor: "none",
+                    [h ? "overflowX" : "overflowY"]: owner
+                        ? "visible"
+                        : props.scrollEnabled === false
+                          ? "hidden"
+                          : "auto",
+                    scrollSnapType: snap,
+                }}
             >
-                {rows}
-                {props.ListHeaderComponent && (
-                    <div
-                        ref={header}
-                        style={{ ...position(insetStart), ...(props.ListHeaderComponentStyle as React.CSSProperties) }}
-                    >
-                        {component(props.ListHeaderComponent)}
-                    </div>
-                )}
-                {!v.geometry.length && component(props.ListEmptyComponent)}
-                {props.ListFooterComponent && (
-                    <div
-                        ref={footer}
-                        style={{
-                            ...position(v.content - v.trailing - insetEnd - footerSize),
-                            ...(props.ListFooterComponentStyle as React.CSSProperties),
-                        }}
-                    >
-                        {component(props.ListFooterComponent)}
-                    </div>
-                )}
+                {children}
             </div>
-        </div>,
+        ),
     );
 }
 
@@ -617,3 +732,4 @@ export {
     useViewability,
     useViewabilityAmount,
 } from "./hooks";
+export { internal } from "./Position.native";

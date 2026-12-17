@@ -41,3 +41,39 @@ test("rejects a fallback to the public list even if the independent code is also
     const missing = await graph('export { Geometry } from "./src/experimental/Geometry";');
     expect(() => checkGraph(missing, false, false)).toThrow(/Missing independent implementation/);
 });
+
+test("integration entries bind the independent web list under the browser condition", async () => {
+    const { exports } = require("../../package.json");
+    // The package maps the React Native entry to the React entry for browsers and Metro web.
+    expect(exports["./react-native"].browser.import).toBe("./react.mjs");
+    const entries = {
+        "@legendapp/list/react": candidate(),
+        "@legendapp/list/react-native": candidate(),
+        "@legendapp/list/reanimated": require.resolve("../../src/integrations/reanimated.tsx"),
+    };
+    for (const entry of ["section-list/index.ts", "integrations/reanimated.tsx", "integrations/keyboard.tsx", "integrations/keyboard-legacy.tsx"]) {
+        const { metafile } = await esbuild.build({
+            bundle: true,
+            conditions: ["browser"],
+            entryPoints: [require.resolve(`../../src/${entry}`)],
+            external: ["react", "react-dom", "react-native", "react-native-keyboard-controller", "react-native-reanimated"],
+            format: "esm",
+            logLevel: "silent",
+            metafile: true,
+            plugins: [
+                {
+                    name: "package-entries",
+                    setup(build) {
+                        build.onResolve({ filter: /^@legendapp\/list\/(react|react-native|reanimated)$/ }, ({ path }) => ({
+                            path: entries[path],
+                        }));
+                    },
+                },
+            ],
+            write: false,
+        });
+        const inputs = Object.keys(metafile.inputs);
+        expect(inputs).toContain("src/experimental/LegendList.tsx");
+        expect(inputs).not.toContain("src/experimental/LegendList.native.tsx");
+    }
+});

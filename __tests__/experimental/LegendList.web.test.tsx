@@ -1,13 +1,17 @@
 import * as React from "react";
 
 import { createDataSource } from "@/data-source";
-import { LegendList, useIsLastItem } from "@/experimental/react";
+import { internal, LegendList, useIsLastItem } from "@/experimental/react";
 import { Slots, useRows } from "@/experimental/slots";
 import type { Handle } from "@/experimental/useViewport";
 import { type Row, Viewport } from "@/experimental/Viewport";
 import { expect, test } from "bun:test";
 import { act } from "../helpers/testingLibrary";
 import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
+
+// The list reads rows from its content layer, the host's first child in a plain DOM host.
+const mockNodes = (host: { firstElementChild: unknown }) => (element: { props: { className?: string } }) =>
+    element.props.className?.startsWith("legend-list-content-container") ? host.firstElementChild : host;
 
 test("synchronizes web scroll events and imperative jumps and releases observers", () => {
     const observer = Object.getOwnPropertyDescriptor(globalThis, "ResizeObserver");
@@ -40,7 +44,7 @@ test("synchronizes web scroll events and imperative jumps and releases observers
                     ref={ref}
                     renderItem={({ item }) => <span>{item}</span>}
                 />,
-                { createNodeMock: () => host },
+                { createNodeMock: mockNodes(host) },
             );
         });
         expect(active.size).toBe(1);
@@ -131,7 +135,7 @@ test("keeps a single observer and measures a recycled element even when its heig
                     ref={ref}
                     renderItem={() => null}
                 />,
-                { createNodeMock: () => host },
+                { createNodeMock: mockNodes(host) },
             );
         });
         act(() => measures(children));
@@ -200,7 +204,7 @@ test("reobserves a row resized while an edit to its content awaits commit", () =
                     ref={ref}
                     renderItem={() => null}
                 />,
-                { createNodeMock: () => host },
+                { createNodeMock: mockNodes(host) },
             );
         });
         act(() => measures(children.slice(0, 4), 50));
@@ -350,7 +354,7 @@ test.each([true, false])("reveals rows measured at exactly their estimate (recyc
                         return <span>{item}</span>;
                     }}
                 />,
-                { createNodeMock: () => host },
+                { createNodeMock: mockNodes(host) },
             );
         });
         expect(opacity()).toEqual([0, 0, 0, 0]);
@@ -421,7 +425,7 @@ function countWebRenders(extra: Record<string, unknown>) {
                     renderItem={() => <Probe />}
                     {...extra}
                 />,
-                { createNodeMock: () => host },
+                { createNodeMock: mockNodes(host) },
             );
         });
         const before = { ...counts };
@@ -484,7 +488,7 @@ test("renders each separator after its leading item outside the last row", () =>
                     recycleItems
                     renderItem={({ item }) => <b>{item}</b>}
                 />,
-                { createNodeMock: () => host },
+                { createNodeMock: mockNodes(host) },
             );
         });
         const rows = tree.root.findAll((node) => node.type === "div" && node.props.style?.position === "absolute");
@@ -494,4 +498,100 @@ test("renders each separator after its leading item outside the last row", () =>
         act(() => tree?.unmount());
         restore();
     }
+});
+
+test("drives a wrapper's custom scroll host and position view through the DOM", () => {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, "ResizeObserver");
+    class Observer {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+    }
+    // React Native Web forwards its scrolling element decorated with getScrollableNode.
+    const host = Object.assign(new EventTarget(), { clientHeight: 200, clientWidth: 320, scrollTop: 0 });
+    const instance = Object.assign(host, { getScrollableNode: () => host });
+    const layer = { children: [] };
+    const hostProps: Record<string, unknown>[] = [];
+    const placed = new Map<number, readonly unknown[]>();
+    const scrolls: number[] = [];
+    const refScrollView = React.createRef<unknown>();
+    const ref = React.createRef<Handle>();
+    function Host({ ref: hostRef, children, ...rest }: Record<string, any>) {
+        hostProps.push(rest);
+        return <main ref={hostRef}>{children}</main>;
+    }
+    function Place({ id, children }: { id: number; children?: React.ReactNode }) {
+        const values = internal.useArr$([
+            `containerPosition${id}`,
+            `containerLayoutReady${id}`,
+            `containerItemKey${id}`,
+        ]);
+        placed.set(id, values);
+        return <section>{children}</section>;
+    }
+    // The wrappers pass these props at runtime. The public web types omit them.
+    const List = LegendList as unknown as React.ComponentType<Record<string, unknown>>;
+    let tree!: ReactTestRenderer;
+    Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: Observer });
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <List
+                    data={Array.from({ length: 100 }, (_, i) => i)}
+                    drawDistance={0}
+                    estimatedItemSize={50}
+                    getFixedItemSize={() => 50}
+                    keyExtractor={String}
+                    onScroll={(event: { nativeEvent: { contentOffset: { y: number } } }) =>
+                        scrolls.push(event.nativeEvent.contentOffset.y)
+                    }
+                    positionComponentInternal={Place}
+                    ref={ref}
+                    refScrollView={refScrollView}
+                    renderItem={({ item }: { item: number }) => <span>{item}</span>}
+                    renderScrollComponent={(props: Record<string, unknown>) => <Host {...props} />}
+                    style={[{ flex: 1 }, { direction: "ltr" }]}
+                />,
+                {
+                    createNodeMock: (element) =>
+                        element.type === "main"
+                            ? instance
+                            : element.props.className?.startsWith("legend-list-content-container")
+                              ? layer
+                              : {},
+                },
+            );
+        });
+        expect(refScrollView.current).toBe(instance);
+        const options = hostProps.at(-1)!;
+        expect(options.horizontal).toBe(false);
+        expect(options.onScroll).toBeUndefined();
+        expect(options.style).toEqual({ direction: "ltr", flex: 1, overflowAnchor: "none" });
+        expect(placed.get(1)).toEqual([50, true, "1"]);
+
+        // The list reads the host's own DOM scroll events, whatever the host does with onScroll.
+        host.scrollTop = 500;
+        act(() => {
+            host.dispatchEvent(new Event("scroll"));
+        });
+        expect(ref.current!.getState().scroll).toBe(500);
+        expect(scrolls).toEqual([500]);
+        expect(tree.root.findAllByType("span").map((row) => row.props.children)).toContain(10);
+        const slot = [...placed].find(([, [, , key]]) => key === "10")![0];
+        expect(placed.get(slot)![0]).toBe(500);
+
+        act(() => {
+            void ref.current!.scrollToOffset({ animated: false, offset: 1000 });
+        });
+        expect(host.scrollTop).toBe(1000);
+        expect(tree.root.findAllByType("span").map((row) => row.props.children)).toContain(20);
+    } finally {
+        act(() => tree?.unmount());
+        if (descriptor) Object.defineProperty(globalThis, "ResizeObserver", descriptor);
+        else Reflect.deleteProperty(globalThis, "ResizeObserver");
+    }
+    expect(refScrollView.current).toBeNull();
+    host.scrollTop = 0;
+    host.dispatchEvent(new Event("scroll"));
+    expect(scrolls).toEqual([500]);
 });

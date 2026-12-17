@@ -11,6 +11,8 @@ export function CollectionContracts({ rows }: { rows: Row[] }) {
     const _invalid = <Web dataSource={readable} renderItem={() => null} />;
     // @ts-expect-error A source and an array cannot both own the rows.
     const _mixed = <Native data={rows} dataSource={source} renderItem={() => null} />;
+    // @ts-expect-error Like the references, web supports custom scroll hosts only for the wrappers.
+    const _host = <Web data={rows} renderItem={() => null} renderScrollComponent={() => null} />;
     return (
         <>
             <Web data={rows} renderItem={({ item }) => item.id} />
