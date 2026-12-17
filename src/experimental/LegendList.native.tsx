@@ -24,7 +24,7 @@ import { type Signal, useRows } from "./slots";
 export { internal } from "./Position.native";
 
 import { component, type Handle, hostProps, type ListProps, useScrollCallback, useViewport } from "./useViewport";
-import type { Frame, Row } from "./Viewport";
+import { type Frame, type Row, stickyTravel } from "./Viewport";
 import { normalizeProps } from "./validation";
 
 type Props<T> = ListProps<T> &
@@ -546,9 +546,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             const location = viewport.leading + natural;
             const top = distant ? Math.round(location * ratio) / ratio : location;
             const travel =
-                following === undefined || following === Infinity
-                    ? following
-                    : viewport.geometry.offset(following) - natural - viewport.geometry.size(row.index);
+                following === undefined ? undefined : stickyTravel(viewport.geometry, row.index, following, natural);
             return (
                 <NativeRow
                     active={!!custom && controls.active}

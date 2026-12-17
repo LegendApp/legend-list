@@ -107,6 +107,11 @@ type Update<T> =
     | { generation: number; dragging: boolean }
     | { generation: number; prepare: number | null; currentOffset?: number };
 
+// A header pinned at `top` stops when its end reaches the following header.
+export function stickyTravel<T>(store: Geometry<T>, index: number, following: number, top: number) {
+    return following === Infinity ? following : store.offset(following) - top - store.size(index);
+}
+
 class StickyHeaders {
     last?: { index: number; top: number };
     readonly next = new Map<number, number>();

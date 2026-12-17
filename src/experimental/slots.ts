@@ -1,6 +1,6 @@
 import * as React from "react";
 
-import type { Frame, Row, Viewport } from "./Viewport";
+import { type Frame, type Row, stickyTravel, type Viewport } from "./Viewport";
 
 export type Signal<T> = {
     top?: number;
@@ -69,19 +69,24 @@ export class Slots<T> {
             const prior = signal.row;
             signal.epoch = epoch;
             signal.row = row;
-            // A measurement can reveal this cell or change a header's travel even
-            // when its item and position are unchanged.
+            // A measurement can reveal this cell or move the point where the next
+            // header pushes this one, even when its item and position are unchanged.
             const view = this.view;
             const unknown = view && !row.fixed && view.geometry.known(row.index) === undefined;
             if (unknown) this.needsMeasurement = true;
+            const following = view?.headers?.next.get(row.index);
             const layout =
                 unknown && view.inputs.experimental_hideItemsUntilMeasured
                     ? false
-                    : view?.headers?.next.has(row.index)
-                      ? view.geometry.revision
+                    : following !== undefined
+                      ? stickyTravel(view!.geometry, row.index, following, 0)
                       : undefined;
-            const changed = layout !== signal.layout;
-            signal.layout = layout;
+            const previous = signal.layout;
+            const changed =
+                typeof layout === "number" && typeof previous === "number"
+                    ? Math.abs(layout - previous) > 1e-7
+                    : layout !== previous;
+            if (changed) signal.layout = layout;
             // A taller message moves the end and all later rows together.
             const top = row.top - origin;
             if (signal.top === undefined || Math.abs(signal.top - top) > 1e-7) {

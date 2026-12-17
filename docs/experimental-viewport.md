@@ -219,7 +219,9 @@ Grouping events by list commit in the same two-second window gave the following 
 
 The synchronous medians were 16 slot renders, 16 calls to `renderItem` and 57 sticky position renders. The rewrite's 14th call to `renderItem` in the full swipe occurred after the two-second cutoff. Within the window it rendered 12 distinct indices, including two calls for date header 39 as it left and reentered the mounted set.
 
-The nine skipped native rows are the clearest opportunity to narrow sticky notifications. A header's own position alone is insufficient because the following header sets its travel limit. Use React time and frame intervals to judge any change. The earlier positioning prototype reduced slot counts while increasing React time.
+A header's own position alone is insufficient because the following header sets its travel limit. A header slot now records that limit, the following header's offset minus the header's size, instead of the geometry revision. It publishes when the limit, its row or its measurement readiness changes. The native row computes its travel with the same function. Measurements after the following header no longer render the slot.
+
+One matched pair on the same Dev simulator and App A build compared `b6d43c5b3` with this change. In the first two seconds the baseline rendered 80 slots, including 10 memoized header skips. The change rendered 65 slots with none. The other reasons matched within one: 13 or 14 `renderItem` calls, 10 or 11 reveals, 29 or 31 header moves, 10 or 11 next-header moves and three clears. Both runs reached sticky 41 and returned to the end with sticky 102. One pair cannot establish a timing difference. Use React time and frame intervals to judge it. The earlier positioning prototype reduced slot counts while increasing React time.
 
 ## Deferred follow-up on expensive rows
 
