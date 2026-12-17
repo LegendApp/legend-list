@@ -142,3 +142,54 @@ test("Reanimated uses native momentum without allocating a synthetic Android cal
         Object.assign(Platform, { OS: saved });
     }
 });
+
+test("Reanimated skips item layout transitions only in the render that applies a scroll correction", async () => {
+    const ref = React.createRef<LegendListRef>();
+    const transition = { duration: 200 };
+    let tree!: ReactTestRenderer;
+    const rows = () =>
+        new Map(
+            tree.root
+                .findAll((node) => node.type === View && "layout" in node.props)
+                .map((node) => [node.findByType(Text).props.children as string, node.props.layout]),
+        );
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <reanimated.AnimatedLegendList
+                    data={data}
+                    drawDistance={100}
+                    estimatedItemSize={50}
+                    itemLayoutAnimation={transition as never}
+                    keyExtractor={(item: string) => item}
+                    recycleItems
+                    ref={ref}
+                    renderItem={({ item }: { item: string }) => <Text>{item}</Text>}
+                />,
+            );
+        });
+        const host = () => tree.root.findByType(ScrollView).props;
+        act(() => host().onLayout({ nativeEvent: { layout: { height: 200, width: 320, x: 0, y: 0 } } }));
+        act(() => {
+            void ref.current!.scrollToOffset({ animated: false, offset: 600 });
+        });
+        // The acknowledged jump settles on the next frame.
+        await act(async () => {
+            host().onScroll({ nativeEvent: { contentOffset: { x: 0, y: 600 } } });
+            await new Promise((resolve) => setTimeout(resolve, 20));
+        });
+        expect(ref.current!.getState().scroll).toBe(600);
+        for (let i = 0; i < 30; i++) act(() => ref.current!.setItemSize(String(i), { height: 50, width: 320 }));
+        // Growing a row above the anchor moves every mounted row and corrects the scroll by the same amount.
+        act(() => ref.current!.setItemSize("5", { height: 150, width: 320 }));
+        expect(ref.current!.getState().scroll).toBe(700);
+        expect(rows().get("13")).toBeUndefined();
+        expect(rows().get("16")).toBeUndefined();
+        // A row below the anchor moves only its followers and keeps the scroll position.
+        act(() => ref.current!.setItemSize("14", { height: 80, width: 320 }));
+        expect(ref.current!.getState().scroll).toBe(700);
+        expect(rows().get("16")).toBe(transition);
+    } finally {
+        act(() => tree?.unmount());
+    }
+});

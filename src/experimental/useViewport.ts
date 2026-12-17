@@ -424,19 +424,13 @@ export function useViewport<T>(
     const restore = React.useRef(false);
     const applied = React.useRef(0);
     const previousWidth = React.useRef(0);
-    const commit = (shown: Frame<T>) => {
-        controls.pendingKey?.();
-        // Revealing Suspense can replace the frame before layout effects reconnect.
-        if (controls.detached) restore.current = true;
-        if (viewport.frame !== shown || !viewport.height) return;
-        const request = viewport.initialOffset ?? viewport.scroll;
-        viewport.initialOffset = undefined;
-        hostOffset.current += viewport.shift - applied.current;
-        applied.current = viewport.shift;
-        if (viewport.endHeld && hostOffset.current > shown.total - height)
-            hostOffset.current = Math.max(viewport.minOffset, shown.total - height);
+    // The host offset after this frame's native anchor shift, and whether the frame must write the scroll.
+    const placement = (shown: Frame<T>) => {
+        let expected = hostOffset.current + viewport.shift - applied.current;
+        if (viewport.endHeld && expected > shown.total - height)
+            expected = Math.max(viewport.minOffset, shown.total - height);
         // Another list can move a shared web scroll owner without changing our clamped offset.
-        if (
+        const writes =
             (restore.current &&
                 viewport.inputs.native &&
                 !controls.active &&
@@ -444,8 +438,24 @@ export function useViewport<T>(
                 (viewport.intent ?? viewport.nearEnd())) ||
             (viewport.inputs.inverted && previousWidth.current !== shown.total - height) ||
             (controls.moving && (viewport.request || controls.host?.current?.getRawScrollOffset)) ||
-            Math.abs(request - hostOffset.current) >= 0.001
-        ) {
+            Math.abs((viewport.initialOffset ?? viewport.scroll) - expected) >= 0.001;
+        return { expected, writes };
+    };
+    // Rows moved by a scroll correction render with the epoch that commit assigns to it.
+    const adjustment = (shown: Frame<T>) =>
+        controls.adjustments +
+        Number(viewport.frame === shown && !!viewport.height && !controls.moving && placement(shown).writes);
+    const commit = (shown: Frame<T>) => {
+        controls.pendingKey?.();
+        // Revealing Suspense can replace the frame before layout effects reconnect.
+        if (controls.detached) restore.current = true;
+        if (viewport.frame !== shown || !viewport.height) return;
+        const { expected, writes } = placement(shown);
+        const request = viewport.initialOffset ?? viewport.scroll;
+        viewport.initialOffset = undefined;
+        hostOffset.current = expected;
+        applied.current = viewport.shift;
+        if (writes) {
             if (!controls.moving) controls.adjustments++;
             write(request, controls);
             hostOffset.current = viewport.scroll;
@@ -537,6 +547,7 @@ export function useViewport<T>(
         };
     }, [host, props.refScrollView]);
     return {
+        adjustment,
         cell,
         commit,
         controls,

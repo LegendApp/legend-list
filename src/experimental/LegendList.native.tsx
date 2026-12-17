@@ -305,6 +305,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const adapter = !h && (props.numColumns ?? 1) === 1 && Platform.OS !== "web" ? props.synchronous : undefined;
     const Controller = React.useMemo(() => adapter?.getController(), [adapter]);
     const {
+        adjustment,
         commit,
         frame,
         slots,
@@ -536,6 +537,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const available = viewport.inputs?.cross ?? 0;
     const unit = (available + gap) / (props.numColumns ?? 1);
     const custom = props.positionComponentInternal;
+    const epoch = custom ? adjustment(frame) : 0;
     const pixels = multi && gap && available;
     const renderRow = React.useCallback(
         (row: Row<T>) => {
@@ -556,7 +558,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     controls={controls}
                     custom={custom}
                     driver={driver}
-                    epoch={driver ? sticky!.epoch : custom ? controls.adjustments : 0}
+                    epoch={driver ? sticky!.epoch : epoch}
                     epsilon={rowEpsilon}
                     fixed={row.fixed}
                     fromEnd={fromEnd}
@@ -611,7 +613,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             rtl,
             custom,
             custom && controls.active,
-            custom && controls.adjustments,
+            epoch,
             custom && controls.moving,
             controls,
             cell,
