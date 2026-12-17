@@ -296,7 +296,7 @@ export function useViewport<T>(
     );
     const slots = React.useMemo(() => {
         if (!props.recycleItems) return;
-        const pool = new Slots<T>();
+        const pool = new Slots<T>(ios !== undefined ? viewport : undefined);
         pool.assign(frame);
         return pool;
     }, [!!props.recycleItems]);

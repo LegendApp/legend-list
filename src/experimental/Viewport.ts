@@ -820,7 +820,9 @@ export class Viewport<T> {
             if (retained) {
                 available.delete(index);
                 rows.push(
-                    retained.top === y && !retained.sticky ? retained : { ...retained, sticky: undefined, top: y },
+                    Math.abs(retained.top - y) < 1e-7 && !retained.sticky
+                        ? retained
+                        : { ...retained, sticky: undefined, top: y },
                 );
                 return;
             }

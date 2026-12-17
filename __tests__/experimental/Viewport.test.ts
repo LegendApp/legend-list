@@ -17,6 +17,18 @@ function setup(options = inputs) {
 }
 
 describe("experimental viewport", () => {
+    test("ignores arithmetic noise in row positions without rounding real fractional movement", () => {
+        const v = setup();
+        const initial = v.frame.rows[1];
+        function resize(size: number) {
+            const frame = v.frame;
+            return v.update({ frame, measurements: [[frame.rows[0], size]] }).rows[1];
+        }
+        expect(resize(50 - 2 ** -40)).toBe(initial);
+        expect(v.positionAtIndex(1)).toBeLessThan(50);
+        expect(resize(50.125).top).toBe(50.125);
+    });
+
     test("reuses vacant slots after the window repeatedly shrinks and grows", () => {
         const viewport = setup();
         const peak = viewport.frame.rows.length;

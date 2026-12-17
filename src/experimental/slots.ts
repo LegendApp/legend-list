@@ -1,15 +1,19 @@
 import * as React from "react";
 
-import type { Frame, Row } from "./Viewport";
+import type { Frame, Row, Viewport } from "./Viewport";
 
-type Signal<T> = {
+export type Signal<T> = {
+    move?: (top: number) => void;
     row?: Row<T>;
     epoch?: number;
+    layout?: false | number;
     notify?: (row: Row<T> | undefined) => void;
 };
 type Render<T> = (row: Row<T>) => React.ReactElement;
 
-function Slot<T>({ signal, render }: { signal: Signal<T>; render: Render<T> }) {
+type SlotProps<T> = { signal: Signal<T>; render: Render<T> };
+
+const Slot = React.memo(function RenderSlot<T>({ signal, render }: SlotProps<T>) {
     const [row, setRow] = React.useState(signal.row);
     React.useLayoutEffect(() => {
         signal.notify = setRow;
@@ -19,8 +23,11 @@ function Slot<T>({ signal, render }: { signal: Signal<T>; render: Render<T> }) {
             signal.notify = undefined;
         };
     }, [signal]);
-    return row ? render(row) : null;
-}
+    if (!row) return null;
+    // If the renderer changes, include moves delivered directly to the host.
+    const current = signal.row;
+    return render(signal.move && current && unchanged(row, current) ? current : row);
+}) as <T>(props: SlotProps<T>) => React.ReactElement | null;
 
 function unchanged<T>(a: Row<T>, b: Row<T>) {
     return (
@@ -29,7 +36,6 @@ function unchanged<T>(a: Row<T>, b: Row<T>) {
         a.last === b.last &&
         a.lastRow === b.lastRow &&
         Object.is(a.item, b.item) &&
-        a.top === b.top &&
         a.left === b.left &&
         a.width === b.width &&
         a.fixed === b.fixed &&
@@ -44,6 +50,8 @@ export class Slots<T> {
     private epoch = 0;
     private rows?: Row<T>[];
 
+    constructor(private view?: Viewport<T>) {}
+
     assign(frame: Frame<T>) {
         if (frame.rows === this.rows) return;
         this.rows = frame.rows;
@@ -55,7 +63,24 @@ export class Slots<T> {
             const prior = signal.row;
             signal.epoch = epoch;
             signal.row = row;
-            if (!prior || (prior !== row && !unchanged(prior, row))) signal.notify?.(row);
+            // A measurement can reveal this cell or change a header's travel even
+            // when its item and position are unchanged.
+            const view = this.view;
+            const layout =
+                view?.inputs?.experimental_hideItemsUntilMeasured &&
+                !row.fixed &&
+                view.geometry.known(row.index) === undefined
+                    ? false
+                    : view?.headers?.next.has(row.index)
+                      ? view.geometry.revision
+                      : undefined;
+            const changed = layout !== signal.layout;
+            signal.layout = layout;
+            if (prior === row && !changed) continue;
+            const moved = prior?.top !== row.top;
+            if (moved) signal.move?.(row.top);
+            if (changed || !prior || (moved && !signal.move) || !unchanged(prior, row))
+                signal.notify?.(prior === row ? { ...row } : row);
         }
         for (const signal of signals) {
             if (signal.row && signal.epoch !== epoch) {

@@ -19,7 +19,7 @@ import type { Controls } from "./Controls";
 import { nativeMotion } from "./nativeMotion";
 import { stickyTranslation, useNativeSticky } from "./nativeSticky";
 import { Position, type PositionComponent } from "./Position.native";
-import { useRows } from "./slots";
+import { type Signal, useRows } from "./slots";
 
 export { internal } from "./Position.native";
 
@@ -46,6 +46,8 @@ function position(h: boolean | undefined, offset: number): ViewStyle {
 
 type NativeProps<T> = Omit<Row<T>, "key" | "left" | "width" | "lastRow"> &
     Pick<ReturnType<typeof useViewport<T>>, "cell" | "controls"> & {
+        signal?: Signal<T>;
+        rounding?: number;
         identity: string;
         attached: Set<number>;
         inferCross: boolean;
@@ -67,6 +69,39 @@ type NativeProps<T> = Omit<Row<T>, "key" | "left" | "width" | "lastRow"> &
         epoch: number;
         moving: boolean;
     };
+
+// Moving an existing row only updates its host view. Keep the children and
+// measurement callback from the last content render.
+function PlacedView<T>({
+    signal,
+    origin,
+    rounding,
+    refView,
+    ...props
+}: {
+    signal: Signal<T>;
+    origin: number;
+    rounding?: number;
+    refView: React.Ref<View>;
+    style: ViewStyle;
+} & Omit<React.ComponentProps<typeof View>, "style">) {
+    const [top, move] = React.useState(signal.row?.top ?? 0);
+    React.useLayoutEffect(() => {
+        signal.move = move;
+        if (signal.row && signal.row.top !== top) move(signal.row.top);
+        return () => {
+            signal.move = undefined;
+        };
+    }, [signal]);
+    const y = origin + top;
+    return (
+        <View
+            {...props}
+            ref={refView}
+            style={{ ...props.style, top: rounding ? Math.round(y * rounding) / rounding : y }}
+        />
+    );
+}
 
 const NativeRow = React.memo(function RenderNativeRow<T>(props: NativeProps<T>) {
     const {
@@ -141,7 +176,9 @@ const NativeRow = React.memo(function RenderNativeRow<T>(props: NativeProps<T>) 
                       if (inferCross) controls.growCross(layout[cross]);
                       if (
                           !props.fixed &&
-                          (controls.hidden || Math.abs(layout[axis] - controls.view.geometry.size(index)) > epsilon)
+                          (!ready ||
+                              controls.hidden ||
+                              Math.abs(layout[axis] - controls.view.geometry.size(index)) > epsilon)
                       )
                           controls.measure?.(identity);
                   },
@@ -171,6 +208,16 @@ const NativeRow = React.memo(function RenderNativeRow<T>(props: NativeProps<T>) 
                 position={top}
                 ready={ready}
                 refView={refView}
+            />
+        );
+    if (props.signal)
+        return (
+            <PlacedView
+                {...attributes}
+                origin={top}
+                refView={refView}
+                rounding={props.rounding}
+                signal={props.signal}
             />
         );
     return <View {...attributes} ref={refView} />;
@@ -447,6 +494,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         (row: Row<T>) => {
             const following = viewport.headers?.next.get(row.index);
             const driver = following !== undefined ? sticky?.offset : undefined;
+            const signal = !h && !custom && following === undefined ? slots?.signals[row.slot] : undefined;
             const natural = driver ? viewport.geometry.offset(row.index) : row.top;
             const location = viewport.leading + natural;
             const top = distant ? Math.round(location * ratio) / ratio : location;
@@ -487,14 +535,16 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                                 : viewport.frame.total - viewport.height
                             : undefined
                     }
+                    rounding={signal && distant ? ratio : undefined}
                     Separator={Separator && !row.lastRow ? Separator : undefined}
                     setSeparator={Separator && row.index === viewport.frame.rows[0]?.index ? setSeparator : undefined}
+                    signal={signal}
                     size={pixels ? viewport.geometry.span(row.index) * unit - gap : row.width}
                     slot={row.slot}
                     start={pixels ? viewport.geometry.column(row.index) * unit : row.left}
                     sticky={following !== undefined}
                     synchronous={!!Controller}
-                    top={top}
+                    top={signal ? viewport.leading : top}
                     travel={travel}
                     type={row.type}
                     version={row.version}
@@ -504,10 +554,11 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         [
             viewport,
             viewport.leading,
+            slots,
             viewport.headers,
             sticky?.offset,
             sticky?.epoch,
-            sticky && viewport.geometry.revision,
+            !slots && sticky && viewport.geometry.revision,
             h,
             rtl,
             custom,
@@ -520,7 +571,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             props.stickyHeaderConfig?.offset,
             props.recycleItems,
             props.experimental_hideItemsUntilMeasured,
-            props.experimental_hideItemsUntilMeasured && viewport.geometry.revision,
+            !slots && props.experimental_hideItemsUntilMeasured && frame.rows,
             distant,
             ratio,
             rowEpsilon,

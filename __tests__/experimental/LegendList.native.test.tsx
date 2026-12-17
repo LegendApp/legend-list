@@ -1675,6 +1675,59 @@ test("keeps fractional native scroll samples and only refetches a padded empty r
     }
 });
 
+test("moves the recycled host without rebuilding its children and reveals measured rows", async () => {
+    const ref = React.createRef<Handle>();
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    contentContainerStyle={{ paddingTop: 7 }}
+                    data={[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]}
+                    drawDistance={0}
+                    estimatedItemSize={50}
+                    experimental_hideItemsUntilMeasured
+                    keyExtractor={String}
+                    recycleItems
+                    ref={ref}
+                    renderItem={() => null}
+                    synchronous={{ getController: () => () => null }}
+                />,
+            );
+        });
+        const host = tree.root.findByType(ScrollView);
+        act(() => host.props.onLayout({ nativeEvent: { layout: { height: 180, width: 320 } } }));
+        const row = (index: number) =>
+            tree.root.find((node) => node.type === View && node.props.nativeID === `legend-list-sync-row:${index}`)
+                .props;
+        const before = row(1);
+        expect(before.style.top).toBe(57);
+        expect(before.style.opacity).toBe(0);
+        const resize = async (index: number, height: number) => {
+            const props = row(index);
+            props.ref({ measure: (cb: (...values: number[]) => void) => cb(0, 0, 320, height) });
+            await act(async () => {
+                props.onLayout({ nativeEvent: { layout: { height, width: 320 } } });
+                await Promise.resolve();
+            });
+        };
+        await resize(0, 60);
+        expect(row(1).style.top).toBe(67);
+        expect(row(1).children).toBe(before.children);
+        expect(row(1).onLayout).toBe(before.onLayout);
+        await resize(1, 63);
+        expect(row(1).style.opacity).toBeUndefined();
+        expect(row(2).style.top).toBe(130);
+        expect(row(2).style.opacity).toBe(0);
+        await resize(2, 50);
+        expect(row(2).style.opacity).toBeUndefined();
+        act(() => host.props.onScroll({ nativeEvent: { contentOffset: { y: 260 } } }));
+        expect(row(6).style.top).toBe(ref.current!.getState().positionAtIndex(6) + 7);
+    } finally {
+        act(() => tree?.unmount());
+    }
+});
+
 test("preserves a row resize queued in the same native event batch as a scroll", async () => {
     const ref = React.createRef<Handle>();
     let tree!: ReactTestRenderer;
