@@ -14,16 +14,6 @@ function checkRange(index: number, count: number, length: number) {
     }
 }
 
-function contentEdits(operations: DataSourceOperation[]) {
-    let indices: Set<number> | undefined;
-    for (const op of operations) {
-        if (op.type !== "update" || op.layout !== "preserve") return;
-        indices ??= new Set();
-        indices.add(op.index);
-    }
-    return indices;
-}
-
 class Collection<T> implements LegendListDataSource<T> {
     private items: T[];
     private revision = 0;
@@ -67,14 +57,13 @@ class Collection<T> implements LegendListDataSource<T> {
     private publish(previousLength: number, operations: DataSourceOperation[]) {
         const previousRevision = this.revision++;
         const batch: CollectionChange = {
-            content: contentEdits(operations),
             length: this.items.length,
             operations,
             previousLength,
             previousRevision,
             revision: this.revision,
         };
-        if (!batch.content && operations[0].type !== "reset") {
+        if (operations[0].type !== "reset") {
             batch.relocate = (index, purpose) => {
                 for (const op of operations) {
                     if (

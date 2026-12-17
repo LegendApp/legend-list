@@ -286,13 +286,20 @@ export class Viewport<T> {
     mutate(source: DataSource<T>, edit: CollectionChange) {
         if (this.inputs?.dataSource !== source) return this.frame;
         if (this.revision !== edit.previousRevision) return this.update({ height: this.height, inputs: this.inputs });
-        if (edit.content) {
+        // Content edits from any source rerender retained rows in place and keep every measurement.
+        const { operations } = edit;
+        if (operations.every((op) => op.type === "update" && op.layout === "preserve")) {
             this.revision = edit.revision;
             let rows: Row<T>[] | undefined;
             const frame = this.frame;
             for (let i = 0; i < frame.rows.length; i++) {
                 const row = frame.rows[i];
-                if (!edit.content.has(row.index)) continue;
+                if (
+                    !operations.some(
+                        (op) => op.type === "update" && row.index - op.index >= 0 && row.index - op.index < op.count,
+                    )
+                )
+                    continue;
                 rows ??= frame.rows.slice();
                 rows[i] = { ...row, item: source.getItem(row.index), version: edit.revision };
             }
@@ -348,7 +355,8 @@ export class Viewport<T> {
             next.overrideItemLayout !== before?.overrideItemLayout;
         const source = next.dataSource;
         const revision = source?.getRevision();
-        const reset = source !== before?.dataSource || (this.revision !== revision && !edit?.relocate);
+        // An edit without a relocation map still continues the revision. Keys find its rows again.
+        const reset = source !== before?.dataSource || (this.revision !== revision && !edit);
         const structural =
             !before ||
             reset ||

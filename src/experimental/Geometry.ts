@@ -191,7 +191,7 @@ export class Geometry<T> {
         if (carry) {
             if (relocate) this.carry(previous, relocate);
             for (const [key, prior] of previous.measured) {
-                const index = source ? (relocate?.(prior, "size") ?? prior) : locate(key, prior);
+                const index = relocate ? relocate(prior, "size") : locate(key, prior);
                 // Reuse a streaming tail's height only as a hint. It still needs a fresh measurement.
                 if (
                     index === -1 &&

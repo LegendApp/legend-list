@@ -203,8 +203,6 @@ export interface LegendListInternalRef extends LegendListRef {
 
 export interface CollectionChange extends DataSourceMutationBatch {
     /** @internal */
-    content?: ReadonlySet<number>;
-    /** @internal */
     relocate?: (index: number, purpose: "anchor" | "size" | "render") => number;
 }
 

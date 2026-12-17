@@ -221,3 +221,68 @@ test("pins keys from a source without getIndex and scans its keys once across sc
     expect(reads - scanned).toBeLessThan(200);
     expect(pinned(viewport.update({ observed: 50000 - 200 }))).toBe(true);
 });
+
+// A source implementing only the public interface, without the collection's internal edit details.
+function plainSource(length: number) {
+    const items = Array.from({ length }, (_, i) => ({ id: String(i), text: "" }));
+    const listeners = new Set<(batch: DataSourceMutationBatch) => void>();
+    let revision = 0;
+    const emit = (previousLength: number, operations: DataSourceMutationBatch["operations"]) => {
+        const batch = {
+            length: items.length,
+            operations,
+            previousLength,
+            previousRevision: revision,
+            revision: ++revision,
+        };
+        for (const listener of listeners) listener(batch);
+    };
+    return {
+        edit(index: number, text: string) {
+            items[index] = { ...items[index], text };
+            emit(items.length, [{ count: 1, index, layout: "preserve", type: "update" }]);
+        },
+        getItem: (index: number) => items[index],
+        getKey: (index: number) => items[index].id,
+        getLength: () => items.length,
+        getRevision: () => revision,
+        insert(index: number, id: string) {
+            items.splice(index, 0, { id, text: "" });
+            emit(items.length - 1, [{ deleteCount: 0, index, insertCount: 1, type: "splice" }]);
+        },
+        subscribe(listener: (batch: DataSourceMutationBatch) => void) {
+            listeners.add(listener);
+            return () => listeners.delete(listener);
+        },
+    };
+}
+
+test("edits from a source without relocation details keep measurements and the visible rows", () => {
+    const source = plainSource(200);
+    const viewport = new Viewport<{ id: string; text: string }>();
+    const dataSource = source as unknown as Parameters<typeof viewport.mutate>[0];
+    viewport.update({ height: 200, inputs: { dataSource, drawDistance: 0, estimatedItemSize: 50 } });
+    const detach = source.subscribe((edit) => viewport.mutate(dataSource, edit));
+    const measureAll = () => {
+        const frame = viewport.frame;
+        viewport.update({ frame, measurements: frame.rows.map((row) => [row, 80]) });
+    };
+    measureAll();
+    viewport.update({ target: { index: 150, viewPosition: 0 } });
+    measureAll();
+    const placed = () => viewport.frame.rows.map((row) => [row.key, row.top - viewport.scroll]);
+    const before = placed();
+    const scroll = viewport.scroll;
+
+    source.edit(151, "typed");
+    expect(viewport.scroll).toBe(scroll);
+    expect(placed()).toEqual(before);
+    expect(viewport.frame.rows.find((row) => row.index === 151)?.item?.text).toBe("typed");
+    expect(viewport.geometry.known(0)).toBe(80);
+
+    source.insert(199, "new");
+    measureAll();
+    expect(placed()).toEqual(before);
+    expect(viewport.geometry.known(0)).toBe(80);
+    detach();
+});
