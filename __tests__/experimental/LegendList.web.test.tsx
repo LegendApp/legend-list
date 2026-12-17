@@ -247,3 +247,65 @@ test("recycled cells distinguish the final keys from a partial last grid row on 
         act(() => tree?.unmount());
     }
 });
+
+test.each([true, false])("reveals rows measured at exactly their estimate (recycled %p)", (recycleItems) => {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, "ResizeObserver");
+    let measure!: (nodes: object[], height: number) => void;
+    class Observer {
+        constructor(callback: (entries: unknown[]) => void) {
+            measure = (nodes, height) =>
+                callback(nodes.map((target) => ({ contentRect: { height, width: 320 }, target })));
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+    }
+    const children = [{}, {}, {}, {}];
+    const host = Object.assign(new EventTarget(), {
+        clientHeight: 240,
+        clientWidth: 320,
+        firstElementChild: { children },
+        scrollTop: 0,
+    });
+    const renders: number[] = [];
+    const ref = React.createRef<Handle>();
+    let tree!: ReactTestRenderer;
+    Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: Observer });
+    const opacity = () =>
+        tree.root
+            .findAll((node) => node.type === "div" && node.props.style?.position === "absolute")
+            .map((node) => node.props.style.opacity);
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    data={[0, 1, 2, 3]}
+                    drawDistance={0}
+                    estimatedItemSize={50}
+                    experimental_hideItemsUntilMeasured
+                    keyExtractor={String}
+                    recycleItems={recycleItems}
+                    ref={ref}
+                    renderItem={({ item }) => {
+                        renders.push(item);
+                        return <span>{item}</span>;
+                    }}
+                />,
+                { createNodeMock: () => host },
+            );
+        });
+        expect(opacity()).toEqual([0, 0, 0, 0]);
+        renders.length = 0;
+        act(() => measure(children.slice(0, 2), 50));
+        expect(ref.current!.getState().sizeAtIndex(1)).toBe(50);
+        expect(opacity()).toEqual([undefined, undefined, 0, 0]);
+        act(() => measure(children.slice(2), 50));
+        expect(opacity()).toEqual([undefined, undefined, undefined, undefined]);
+        // Readiness only changes the wrapper. Items keep their rendered content.
+        expect(renders).toEqual([]);
+    } finally {
+        act(() => tree?.unmount());
+        if (descriptor) Object.defineProperty(globalThis, "ResizeObserver", descriptor);
+        else Reflect.deleteProperty(globalThis, "ResizeObserver");
+    }
+});

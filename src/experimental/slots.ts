@@ -74,7 +74,8 @@ export class Slots<T> {
             const view = this.view;
             const unknown = view && !row.fixed && view.geometry.known(row.index) === undefined;
             if (unknown) this.needsMeasurement = true;
-            const following = view?.headers?.next.get(row.index);
+            // Web headers pin with CSS. Only native rows need their push boundary.
+            const following = view?.inputs.native ? view.headers?.next.get(row.index) : undefined;
             const layout =
                 unknown && view.inputs.experimental_hideItemsUntilMeasured
                     ? false

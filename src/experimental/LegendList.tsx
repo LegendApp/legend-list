@@ -526,7 +526,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         },
         [
             Separator && frame.rows[0]?.index,
-            props.experimental_hideItemsUntilMeasured && v.geometry.revision,
             v.headers,
             v,
             v.leading,
