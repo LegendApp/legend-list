@@ -209,3 +209,41 @@ test("publishes only changed absolute slots while the window moves", () => {
         act(() => tree?.unmount());
     }
 });
+
+test("recycled cells distinguish the final keys from a partial last grid row on append", () => {
+    const view = new Viewport<number>();
+    const slots = new Slots<number>();
+    const states = new Map<number, boolean[]>();
+    const update = (length: number) => {
+        const data = Array.from({ length }, (_, i) => i);
+        slots.assign(view.update({ height: 200, inputs: { data, estimatedItemSize: 50, numColumns: 3 } }));
+    };
+    function row(entry: Row<number>) {
+        states.set(entry.index, [entry.last, entry.lastRow]);
+        return <span>{entry.item}</span>;
+    }
+    function Window() {
+        return <div>{useRows(slots, view.frame, row)}</div>;
+    }
+    let tree!: ReactTestRenderer;
+    try {
+        // Start with enough recycled slots to append without growing the pool.
+        update(7);
+        act(() => {
+            update(6);
+            tree = TestRenderer.create(<Window />);
+        });
+        expect(states.get(4)).toEqual([true, true]);
+        states.clear();
+        act(() => {
+            update(7);
+            tree.update(<Window />);
+        });
+        expect(states.get(3)).toEqual([false, false]);
+        expect(states.get(4)).toEqual([true, false]);
+        expect(states.get(6)).toEqual([true, true]);
+        expect(states.has(0)).toBe(false);
+    } finally {
+        act(() => tree?.unmount());
+    }
+});

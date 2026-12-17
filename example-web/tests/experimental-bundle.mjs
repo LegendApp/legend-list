@@ -20,7 +20,10 @@ export function checkGraph(metafile, native, collection, standalone = false) {
         for (const dependency of input.imports) {
             if (!dependency.external) continue;
             assert.doesNotMatch(dependency.path, /^@legendapp\/list(?:\/|$)/);
-            if (standalone) assert.match(dependency.path, /^react(?:-native|\/jsx-runtime)?$/);
+            if (standalone) {
+                const renderer = native ? "react-native" : "react-dom";
+                if (dependency.path !== renderer) assert.match(dependency.path, /^react(?:\/jsx-runtime)?$/);
+            }
         }
         const file = relative(process.cwd(), resolve(path)).replaceAll("\\", "/");
         if (file === "<stdin>" || file.startsWith("src/experimental/")) continue;

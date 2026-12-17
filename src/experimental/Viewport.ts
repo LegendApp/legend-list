@@ -60,6 +60,8 @@ export interface ListInputs<T> {
 }
 
 export interface Row<T> {
+    last: boolean;
+    lastRow: boolean;
     fixed: boolean;
     type?: string;
     sticky?: boolean;
@@ -179,9 +181,6 @@ export class Viewport<T> {
     frame: Frame<T> = { generation: 0, rows: [], total: 0 };
 
     elements = new Map<number, unknown>();
-    last(index: number) {
-        return this.geometry.row(index) === this.geometry.row(this.geometry.length - 1);
-    }
     activeStickyIndex = -1;
     headers?: StickyHeaders;
     startBuffered = 0;
@@ -771,6 +770,8 @@ export class Viewport<T> {
         const { numColumns = 1, alwaysRender: pin, stickyHeaderIndices: sticky, stickyHeaderConfig } = this.inputs;
         const store = this.geometry;
         const rows: Row<T>[] = [];
+        // The final physical row can contain fewer items than the last numColumns keys.
+        const lastRow = store.length ? store.first(store.row(store.length - 1)) : 0;
         const available = new Map(this.frame.rows.map((row) => [row.key, row]));
         const append = (index: number, y: number, column: number, span: number) => {
             let item = store.item(index);
@@ -793,6 +794,8 @@ export class Viewport<T> {
                 index,
                 item,
                 key,
+                last: index >= store.length - numColumns,
+                lastRow: index >= lastRow,
                 left: `${(column * 100) / numColumns}%`,
                 slot,
                 top: y,

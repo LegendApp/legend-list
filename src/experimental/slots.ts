@@ -26,6 +26,8 @@ function unchanged<T>(a: Row<T>, b: Row<T>) {
     return (
         a.key === b.key &&
         a.index === b.index &&
+        a.last === b.last &&
+        a.lastRow === b.lastRow &&
         Object.is(a.item, b.item) &&
         a.top === b.top &&
         a.left === b.left &&

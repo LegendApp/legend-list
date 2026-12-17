@@ -1,4 +1,5 @@
 import * as React from "react";
+import { flushSync } from "react-dom";
 
 import { useRows } from "./slots";
 import { component, type Handle, hostProps, type ListProps, useScrollCallback, useViewport } from "./useViewport";
@@ -241,14 +242,31 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         };
     }, [props.scrollEnabled, useWindowScroll, owner, local, h, sign, v, controls]);
     const onScroll = useScrollCallback(props.onScroll, props.scrollEventThrottle);
+    const refill = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+    React.useEffect(() => () => clearTimeout(refill.current), []);
     const scroll = React.useCallback(() => {
         if (!v.height) return;
         const value = local();
         if (owner && (value >= v.frame.total || value <= -v.height)) return controls.events.visibility();
         const offset = owner ? Math.max(0, Math.min(value, v.frame.total - v.height)) : value;
         // A scroll event for the last write can arrive while a newer anchor awaits commit.
-        if (offset !== v.scroll && Math.abs(offset - hostOffset.current) >= 0.5) observe(offset);
-        else if (owner) controls.events.visibility();
+        if (offset !== v.scroll && Math.abs(offset - hostOffset.current) >= 0.5) {
+            // A scrollbar jump can expose a completely blank viewport before React commits.
+            // Fill the landing window now and defer extra rows until the jumps stop.
+            if (Math.abs(offset - v.scroll) > v.height || refill.current !== undefined) {
+                clearTimeout(refill.current);
+                // A measurement correction would cancel the browser's Home/End animation.
+                v.fling = true;
+                v.drawLimit = 50;
+                refill.current = setTimeout(() => {
+                    refill.current = undefined;
+                    v.fling = false;
+                    v.drawLimit = Infinity;
+                    publish(v.update({ height: v.height, inputs: v.inputs, suppressFollow: true }));
+                }, 64);
+                flushSync(() => observe(offset));
+            } else observe(offset);
+        } else if (owner) controls.events.visibility();
         if (!onScroll) return;
         const node = host.current!;
         const layer = node.firstElementChild!;
@@ -261,13 +279,12 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 zoomScale: 1,
             },
         });
-    }, [local, owner, onScroll, h, sign, observe, v, hostOffset, controls]);
-    const layout = v.frame === frame ? v.inputs : undefined;
-    const revision = layout?.dataSource?.getRevision();
+    }, [local, owner, onScroll, h, sign, observe, v, hostOffset, controls, publish]);
+    const revision = v.inputs?.dataSource?.getRevision();
     const [sizes] = React.useState(() => ({
         cells: new Map<Element, Row<T> | null>(),
         frame,
-        layout,
+        layout: v.frame === frame ? v.inputs : undefined,
         observer: undefined as ResizeObserver | undefined,
         revision,
     }));
@@ -436,7 +453,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         for (const node of cells.keys()) if (!previous.has(node)) observer.observe(node);
         sizes.cells = cells;
         sizes.frame = frame;
-        sizes.layout = layout;
+        sizes.layout = v.frame === frame ? v.inputs : undefined;
         sizes.revision = revision;
     });
     const hidden = !owner && !(h ? showX : showY);
@@ -498,7 +515,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     {cell(
                         row,
                         row.key,
-                        Separator && !v.last(row.index) && (
+                        Separator && !row.lastRow && (
                             <div ref={row.index === v.frame.rows[0]?.index ? separator : undefined}>
                                 <Separator leadingItem={row.item!} />
                             </div>

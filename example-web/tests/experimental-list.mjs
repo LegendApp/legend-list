@@ -173,6 +173,20 @@ async function run(browser, reference) {
             );
         }
     }
+    const jumps = await page.evaluate(async () => {
+        const node = window.list.ref.current.getScrollableNode();
+        const seen = [];
+        for (const index of [4000, 8000, 2500]) {
+            await new Promise(requestAnimationFrame);
+            node.scrollTop = index * 50;
+            await new Promise(requestAnimationFrame);
+            const row = (y) => document.elementFromPoint(10, y)?.closest("[data-row]")?.dataset.row;
+            seen.push([row(1), row(399)]);
+        }
+        return seen;
+    });
+    assert.deepEqual(jumps, [["4000", "4007"], ["8000", "8007"], ["2500", "2507"]]);
+    await page.waitForFunction(() => document.querySelectorAll("[data-row]").length >= 16);
     await page.evaluate(() => window.list.ref.current.scrollToOffset({ offset: 200, animated: false }));
     await check(4, 200, 500000);
     await page.mouse.move(100, 100);

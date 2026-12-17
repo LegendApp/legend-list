@@ -63,3 +63,23 @@ test("a sparse list can seek beyond the signed 32-bit boundary without allocatin
     expect(geometry.at(2 ** 31 * 40 + 59)).toBe(2 ** 31 - 1);
     expect(geometry.offset(2 ** 31)).toBe(2 ** 31 * 40 + 60);
 });
+
+test("learning once rebases earlier measurements and keeps later updates sparse", () => {
+    const data = new Array<number>(1_000_000);
+    const geometry = new Geometry({ data, estimatedItemSize: 30, estimateFromRows: "visible" });
+    geometry.measure(900000, 60);
+    geometry.measure(1, 0);
+    geometry.measure(2, 30);
+    geometry.measure(3, 50);
+    expect(geometry.learn(2, 3)).toBe(true);
+    expect(geometry.estimate).toBe(40);
+    expect(geometry.offset(3)).toBe(70);
+    expect(geometry.offset(900001)).toBe(900001 * 40 - 20);
+    expect(geometry.total).toBe(data.length * 40 - 20);
+    geometry.measure(900000, 40);
+    geometry.measure(5, 20);
+    expect(geometry.learn(3, 5)).toBe(false);
+    expect(geometry.offset(900001)).toBe(900001 * 40 - 60);
+    expect(geometry.total).toBe(data.length * 40 - 60);
+    expect(geometry.at(900001 * 40 - 61)).toBe(900000);
+});

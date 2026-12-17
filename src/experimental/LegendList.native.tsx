@@ -44,7 +44,7 @@ function position(h: boolean | undefined, offset: number): ViewStyle {
         : { position: "absolute", top: offset, width: "100%" };
 }
 
-type NativeProps<T> = Omit<Row<T>, "key" | "left" | "width"> &
+type NativeProps<T> = Omit<Row<T>, "key" | "left" | "width" | "lastRow"> &
     Pick<ReturnType<typeof useViewport<T>>, "cell" | "controls"> & {
         identity: string;
         attached: Set<number>;
@@ -455,6 +455,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     inferCross={inferCross && !multi}
                     item={row.item}
                     key={props.recycleItems ? row.type : row.key}
+                    last={row.last}
                     moving={!!custom && controls.moving}
                     pinStart={driver ? top - (props.stickyHeaderConfig?.offset ?? 0) : undefined}
                     ready={
@@ -469,7 +470,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                                 : viewport.frame.total - viewport.height
                             : undefined
                     }
-                    Separator={Separator && !viewport.last(row.index) ? Separator : undefined}
+                    Separator={Separator && !row.lastRow ? Separator : undefined}
                     setSeparator={Separator && row.index === viewport.frame.rows[0]?.index ? setSeparator : undefined}
                     size={pixels ? viewport.geometry.span(row.index) * unit - gap : row.width}
                     slot={row.slot}

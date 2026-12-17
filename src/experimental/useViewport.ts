@@ -71,11 +71,13 @@ export const Cell = React.memo(function RenderItem<T>(props: CellProps<T>) {
         const read = { data, index };
         result = { content: renderItem(read, item, type), props, read };
     }
+    // Capturing unread data in the effect keeps the entire previous array on recycled cells.
+    const observedData = result.read.dataRead ? data : undefined;
     // Event handlers can read a moved row later. Don't expose a speculative render.
     React.useLayoutEffect(() => {
         result.read.index = index;
         result.read.live = true;
-        result.read.data = result.read.dataRead ? data : undefined;
+        result.read.data = observedData;
         committed.current = { ...result, props };
     });
     return props.separator
@@ -473,14 +475,13 @@ export function useViewport<T>(
         props.dataVersion !== dataVersion
             ? committedRender.current
             : renderNext;
-    const last = (viewport.geometry?.length ?? 0) - (props.numColumns ?? 1);
     const owner = React.useMemo(
         () => ({ controls, size: { height: horizontal ? cross : height, width: horizontal ? height : cross } }),
         [controls, height, cross, horizontal],
     );
     const cell = React.useCallback(
         (
-            row: Pick<Row<T>, "index" | "item" | "type" | "version">,
+            row: Pick<Row<T>, "index" | "item" | "type" | "version" | "last">,
             identity: string,
             separatorContent?: React.ReactNode,
         ) => {
@@ -492,7 +493,7 @@ export function useViewport<T>(
                 identity,
                 index: row.index,
                 item: row.item,
-                last: row.index >= last,
+                last: row.last,
                 renderItem,
                 separator: separatorContent,
                 size: owner.size,
@@ -500,7 +501,7 @@ export function useViewport<T>(
                 version: row.version,
             });
         },
-        [cellData, dataKey, dataVersion, last, controls, owner, renderItem],
+        [cellData, dataKey, dataVersion, controls, owner, renderItem],
     );
     React.useLayoutEffect(() => {
         const ref = props.refScrollView;

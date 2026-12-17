@@ -36,7 +36,7 @@ export class Geometry<T> {
     constructor(private inputs?: ListInputs<T>) {
         const columns = inputs?.numColumns ?? 1;
         this.columns = columns;
-        if (columns === 1 && inputs?.estimateFromRows) this.counts = new Map();
+        if (columns === 1 && inputs?.estimateFromRows === true) this.counts = new Map();
         const length = inputs?.dataSource?.getLength() ?? inputs?.data?.length ?? 0;
         if (!Number.isInteger(length) || length < 0 || length > 0xffffffff) throw new RangeError("Invalid length");
         this.length = length;
@@ -128,8 +128,11 @@ export class Geometry<T> {
         const known = this.keys.get(index);
         if (known !== undefined) return known;
         const key = inputs.dataSource ? inputs.dataSource.getKey(index) : inputs.keyExtractor!(item!, index);
-        // Keep mounted keys through measurement without caching an entire lookup scan.
-        if (remember) this.keys.set(index, key);
+        // Key lookups are disposable. Only measurements must survive a long scroll.
+        if (remember) {
+            if (this.keys.size >= limit) this.keys.clear();
+            this.keys.set(index, key);
+        }
         return key;
     }
 
@@ -381,21 +384,24 @@ export class Geometry<T> {
         const before = this.height(row);
         this.sizes.set(index, size);
         const change = this.height(row) - before;
-        if (!change && !this.counts) return false;
-        if (this.counts) {
-            this.positive += Number(size > 0) - Number((known ?? 0) > 0);
+        if (this.columns === 1) {
+            if (this.counts) this.positive += Number(size > 0) - Number((known ?? 0) > 0);
             this.sum += size - (known ?? 0);
             this.total = this.estimatedTotal(this.estimate);
         } else this.total += change;
-        for (let i = row + 1; i <= this.capacity && i < 0x100000000; i += (i & -i) >>> 0) {
-            if (this.counts && known === undefined) this.counts.set(i, (this.counts.get(i) ?? 0) + 1);
-            const sum = (this.deltas.get(i) ?? 0) + (this.counts ? size - (known ?? 0) : change);
-            if (sum) this.deltas.set(i, sum);
-            else this.deltas.delete(i);
-        }
+        if (change || this.counts) this.add(row, this.counts ? size - (known ?? 0) : change, known === undefined);
         if (!change) return false;
         this.revision++;
         return true;
+    }
+
+    private add(row: number, delta: number, first = false) {
+        for (let i = row + 1; i <= this.capacity && i < 0x100000000; i += (i & -i) >>> 0) {
+            if (first && this.counts) this.counts.set(i, (this.counts.get(i) ?? 0) + 1);
+            const sum = (this.deltas.get(i) ?? 0) + delta;
+            if (sum) this.deltas.set(i, sum);
+            else this.deltas.delete(i);
+        }
     }
 
     private estimatedTotal(estimate: number) {
@@ -403,10 +409,19 @@ export class Geometry<T> {
     }
 
     learn(start = -1, end = -1, height = Infinity) {
-        if (!this.positive) return false;
-        let next = this.sum / this.positive;
-        if (this.inputs?.estimateFromRows === "visible") {
-            if (this.sampled || start < 0 || end <= start) return false;
+        let next: number;
+        if (this.counts) {
+            if (!this.positive) return false;
+            next = this.sum / this.positive;
+        } else {
+            if (
+                this.columns !== 1 ||
+                this.sampled ||
+                this.inputs?.estimateFromRows !== "visible" ||
+                start < 0 ||
+                end <= start
+            )
+                return false;
             let count = 0,
                 sum = 0;
             for (let index = start; index <= end; index++) {
@@ -424,6 +439,12 @@ export class Geometry<T> {
         }
         if (next > height * 2 || Math.abs(next - this.estimate) < 0.01) return false;
         this.total = this.estimatedTotal(next);
+        if (!this.counts) {
+            // A visible sample changes the estimate once. Rebase the sparse tree instead
+            // of retaining a second tree of counts for every subsequent measurement.
+            this.deltas.clear();
+            for (const [index, size] of this.sizes) if (size !== next) this.add(index, size - next);
+        }
         this.estimate = next;
         this.revision++;
         return true;
