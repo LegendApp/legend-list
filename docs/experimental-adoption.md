@@ -116,3 +116,16 @@ Ten alternating production Chrome pairs per reference passed every boundary and 
 The named list export measures 24,044 gzip bytes on web and 26,860 on native. Adding the collection brings those to 24,956 and 27,803 bytes. The test suite passed 5,646 tests with eight skipped. Lint and the source, types and web example type checks passed.
 
 Performance testing is complete with gaps. The Android memory difference, draw intervals and rare feed gap remain open. The native Release results above predate both the bounded cache and the change to zero sums. Native distant fixed jumps need a rerun on the final implementation. The iOS variable-height seek cost against newer synchronous also remains. These results support further trials without establishing general performance parity.
+
+### 4. Feature parity
+
+#### Consumer migration
+
+The [collection type](../src/experimental/collectionTypes.ts) requires the class returned by [`createDataSource` or `useDataSource`](../src/data-source.ts). Its private fields prevent an existing implementation of the synchronous read and subscribe interface from satisfying that type. This is intentional and [tested](../__tests__/experimental/collection.types.tsx). The working JavaScript swap in Markdown does not demonstrate a clean TypeScript upgrade.
+
+A source inventory at Legend Apps `3990de35` found 14 class declarations implementing the old contract, including a test example. This counts declarations, not affected screens. Two production callers illustrate the migration cost.
+
+- Markdown passes `MarkdownBlockDataSource` to the list. Its indexed mode reads block IDs from the document adapter on demand and can look up a block by ID without storing the whole document in JavaScript.
+- The source editor passes `SourceLineDataSource`. It can represent a run of lines by the first ID and a count, and split runs on edits.
+
+The collection copies an initial array. Before migrating either caller, check memory and first paint with a large document. Keep the existing entry point available for these consumers until they have a tested migration that preserves lazy reads. For App A's chat, the keyboard wrapper already receives an array via the `data` prop. That path needs no source conversion.
