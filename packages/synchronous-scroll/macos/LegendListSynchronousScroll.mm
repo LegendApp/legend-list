@@ -113,6 +113,7 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
     legendlist::ScrollerRelease _release;
     BOOL _applyingOffset;
     __weak NSEvent *_lastWheelEvent;
+    id _wheelMonitor;
     legendlist::PreparationSource _source;
     NSRect _targetBounds;
     NSRect _targetViewport;
@@ -143,11 +144,19 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
     });
 }
 
+- (void)dealloc {
+    if (_wheelMonitor) [NSEvent removeMonitor:_wheelMonitor];
+}
+
 - (void)finishPreparation:(BOOL)landed {
     if (!_timer) return;
     _release.queued.reset();
     [_timer invalidate];
     _timer = nil;
+    if (_wheelMonitor) {
+        [NSEvent removeMonitor:_wheelMonitor];
+        _wheelMonitor = nil;
+    }
     if (_source.scroller) _release.landed = landed;
     [self emitPrepare:NO landed:landed];
 
@@ -441,6 +450,16 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
     [_timer invalidate];
     _mount = {};
     __weak LegendListSynchronousScroll *weakSelf = self;
+    // A cancelled gesture can end without another clip movement.
+    if (!_source.scroller && !_wheelMonitor && _lastWheelEvent.phase != NSEventPhaseNone) {
+        _wheelMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskScrollWheel handler:^NSEvent *(NSEvent *event) {
+            LegendListSynchronousScroll *controller = weakSelf;
+            if ((event.phase & NSEventPhaseCancelled) && (!event.window || event.window == controller.window)) {
+                [controller finishPreparation:NO];
+            }
+            return event;
+        }];
+    }
     NSTimeInterval interval = _source.scroller ? scrollbarRetryInterval : wheelTimeout;
     _timer = [NSTimer timerWithTimeInterval:interval repeats:_source.scroller block:^(NSTimer *timer) {
         LegendListSynchronousScroll *controller = weakSelf;
