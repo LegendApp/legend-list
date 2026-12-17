@@ -54,3 +54,13 @@ The latter two failures also reproduced with candidate JavaScript and the refere
 The full suite passed 5,638 tests with 8 skipped. Lint, project type checks with complete dependencies, the experimental build, browser comparisons from source and package, and 32 fixtures passed. The three fixes added 100 gzip bytes to the native list and 89 to web, bringing them to 26,693 and 23,884 bytes respectively.
 
 **Remaining gap.** [Resize drift](experimental-backlog.md#markdown-resize) still needs a comparison on the same focused block. The app pass establishes that the three blocking cases are fixed. It does not establish full editor parity.
+
+### 3. Performance
+
+#### Sparse key lookup before the cache fix
+
+Chrome 159 ran three rounds with rotated build order. Each fresh page held one million 24-pixel rows. The key lookup requested both the index and position of a distant row. Subtracting the retained heap after ordinary scrolling from the reading after that lookup, following two garbage collections each time, isolates the cost of the lookup.
+
+At `ca359ed1c` the fixed-size case retained an additional 33.0 MiB with default keys and 36.8 MiB with a custom extractor. The map kept every key scanned. It made subsequent lookups fast, but a new array discarded it and pinning a distant row rebuilt it. Ordinary scrolling without pins or key requests avoided that work. Both synchronous references returned no position for a distant unloaded row, so their lookup timings cannot establish equivalent performance.
+
+The pinned edit check pinned a distant row, then replaced the array twelve times, updating a visible row and a distant row each time. It checked the rendered value, anchor and pinned row. With custom keys and fixed heights, median elapsed time including frame waits was 2,056 ms at `ca359ed1c`, 465 ms at `2e11e154` and 914 ms on each synchronous reference. The candidate read about 13 million keys in this stage. A separate post-prepend assertion expected the old position despite the two inserted rows. Exclude that assertion from the initial comparison and correct it in the retest.
