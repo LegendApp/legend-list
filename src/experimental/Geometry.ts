@@ -109,6 +109,7 @@ export class Geometry<T> {
                     return false;
             }
             this.keys.clear();
+            this.scanned = undefined;
         } else if (!appendOnly || next !== before) return false;
         this.total += (length - this.length) * (this.estimate + this.gap);
         this.count = this.length = length;
@@ -337,9 +338,19 @@ export class Geometry<T> {
         return this.hints?.has(index) ? undefined : this.sizes.get(index);
     }
 
+    // Sources without an index scan keys at most once per layout. Scrolling republishes pinned keys.
+    private scanned?: { keys: Map<string, number>; next: number };
     index(key: string) {
-        if (this.inputs?.dataSource) return this.inputs.dataSource.getIndex(key);
-        for (let i = 0; i < this.length; i++) if (this.key(i, this.item(i)) === key) return i;
+        const source = this.inputs?.dataSource;
+        if (source?.getIndex) return source.getIndex(key);
+        this.scanned ??= { keys: new Map(), next: 0 };
+        const scan = this.scanned;
+        while (!scan.keys.has(key) && scan.next < this.length) {
+            const i = scan.next++;
+            const found = this.key(i, source ? undefined : this.item(i));
+            if (!scan.keys.has(found)) scan.keys.set(found, i);
+        }
+        return scan.keys.get(key);
     }
 
     row(index: number) {

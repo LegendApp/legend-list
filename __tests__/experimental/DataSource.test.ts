@@ -190,3 +190,34 @@ test("a replacement or missed edit finds the anchor again before applying later 
     expect(viewport.frame.rows.find((row) => row.top === 250)?.item).toBe(10);
     detach();
 });
+
+test("pins keys from a source without getIndex and scans its keys once across scrolls", () => {
+    const collection = createDataSource(
+        Array.from({ length: 1000 }, (_, i) => i),
+        options,
+    );
+    let reads = 0;
+    const source = {
+        getItem: (index: number) => collection.getItem(index),
+        getKey: (index: number) => {
+            reads++;
+            return collection.getKey(index);
+        },
+        getLength: () => collection.getLength(),
+        getRevision: () => collection.getRevision(),
+        subscribe: (listener: Parameters<typeof collection.subscribe>[0]) => collection.subscribe(listener),
+    } as unknown as typeof collection;
+    const viewport = new Viewport<number>();
+    const pinned = (frame: typeof viewport.frame) => frame.rows.some((row) => row.key === "500");
+    viewport.update({
+        height: 200,
+        inputs: { alwaysRender: { keys: ["500"] }, dataSource: source, drawDistance: 0, estimatedItemSize: 50 },
+    });
+    expect(pinned(viewport.frame)).toBe(true);
+    const scanned = reads;
+    for (let offset = 100; offset < 5000; offset += 100) {
+        expect(pinned(viewport.update({ observed: offset }))).toBe(true);
+    }
+    expect(reads - scanned).toBeLessThan(200);
+    expect(pinned(viewport.update({ observed: 50000 - 200 }))).toBe(true);
+});
