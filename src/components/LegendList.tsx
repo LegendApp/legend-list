@@ -462,6 +462,16 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
             nativeContentInset: undefined,
             pendingDataComparison: undefined,
             pendingNativeMVCPAdjust: undefined,
+            prewarmAfterFirstPaint:
+                !Platform.isWeb &&
+                Platform.OS === "ios" &&
+                hasEstimatedInitialLayout &&
+                !horizontal &&
+                numColumnsProp === 1 &&
+                !!getFixedItemSize &&
+                !dataSource &&
+                !initialScrollProp &&
+                dataLength > 0,
             props: {} as any,
             refScroller: refScroller as unknown as React.RefObject<LegendListScrollerRef | null>,
             scheduledWork: new ScheduledWork(),

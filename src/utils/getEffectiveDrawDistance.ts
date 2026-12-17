@@ -94,6 +94,10 @@ export function scheduleFullDrawDistancePrewarm(ctx: StateContext, afterJump = f
         state.drawDistanceLimit = 0;
         state.scheduledWork.frame(widen, WorkKey.fullDrawDistancePrewarm);
     } else {
-        state.scheduledWork.timeout(widen, FULL_DRAW_DISTANCE_PREWARM_DELAY, WorkKey.fullDrawDistancePrewarm);
+        const delay =
+            !Platform.isWeb && state.prewarmAfterFirstPaint
+                ? DRAW_DISTANCE_STEP_DELAY
+                : FULL_DRAW_DISTANCE_PREWARM_DELAY;
+        state.scheduledWork.timeout(widen, delay, WorkKey.fullDrawDistancePrewarm);
     }
 }

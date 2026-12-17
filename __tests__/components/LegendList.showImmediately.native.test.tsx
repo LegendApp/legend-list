@@ -789,3 +789,24 @@ it.each([false, true])("measures the current viewport on same-array remount (syn
         }
     }
 });
+
+it.each([true, false])(
+    "prewarms fixed iOS rows after the first paint only on immediate mount (%p)",
+    async (showImmediately) => {
+        const list = await mountList("ios", { drawDistance: 300, showImmediately });
+        try {
+            list.mount();
+            list.layout(150);
+            list.tick(15);
+            expect(list.state().drawDistanceLimit).toBe(50);
+            list.tick(1);
+            expect(list.state().drawDistanceLimit).toBe(showImmediately ? 125 : 50);
+            if (!showImmediately) {
+                list.tick(84);
+                expect(list.state().drawDistanceLimit).toBe(125);
+            }
+        } finally {
+            list.unmount();
+        }
+    },
+);

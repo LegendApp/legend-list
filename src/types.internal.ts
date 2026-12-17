@@ -249,6 +249,7 @@ export interface InternalState {
     firstFullyOnScreenIndex: number | undefined;
     initialScrollAnchor?: InternalInitialScrollTarget & { lastRequestOffset?: number; lastRequestTime?: number };
     hasEstimatedInitialLayout?: boolean;
+    prewarmAfterFirstPaint?: boolean;
     hasHadNonEmptyData: boolean;
     hasScrolled?: boolean;
     hasViewabilityInteraction?: boolean;
