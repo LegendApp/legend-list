@@ -861,6 +861,9 @@ test("keeps keyboard-owned space out of the native layer and leaves opening moti
         expect(sample()).toEqual([1000, 1350, 900]);
         act(() => host.props.onScroll({ nativeEvent: { contentOffset: { y: 1050 } } }));
         expect(sample()).toEqual([1000, 1350, 1050]);
+        // The controller can move past the reported inset when the keyboard exceeds the viewport.
+        act(() => host.props.onScroll({ nativeEvent: { contentOffset: { y: 1059 } } }));
+        expect(sample()).toEqual([1000, 1350, 1059]);
         act(() => ref.current!.reportContentInset({ bottom: 200 }));
         expect(sample()).toEqual([1000, 1200, 900]);
         expect(sizes).toEqual([200]);

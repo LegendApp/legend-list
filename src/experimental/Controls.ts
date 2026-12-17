@@ -389,7 +389,8 @@ export class Controls<T> {
                 ),
             positionAtIndex: v.positionAtIndex,
             positionByKey: this.position,
-            scroll: relative ?? scroll,
+            // A keyboard taller than the list can move the native view beyond the capped inset.
+            scroll: relative ?? (this.suppressFollow && distanceFromEnd === 0 ? Math.max(scroll, observed) : scroll),
             scrollLength: height,
             scrollVelocity: this.velocity,
             sizeAtIndex: (index) => g.known(index),
