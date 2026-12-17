@@ -56,10 +56,24 @@ export class Controls<T> {
     };
     private pending?: () => void;
     retryKey?: () => void;
-    animation?: number;
+    private animation?: number;
+    nextFrame(callback: FrameRequestCallback) {
+        this.animation = requestAnimationFrame(callback);
+    }
     drive?: (target: Target, animated: boolean) => boolean;
     onPhysicalScroll?: (offset: number) => void;
     private awaitingOffset?: number;
+    private timeout?: ReturnType<typeof setTimeout>;
+    private clearWait() {
+        clearTimeout(this.timeout);
+        this.timeout = undefined;
+        this.awaitingOffset = undefined;
+    }
+    private arrived() {
+        this.clearWait();
+        if (this.pending) this.nextFrame(this.finishJump);
+        else this.finishJump();
+    }
     private get seekingStart() {
         return this.view.jump && this.awaitingOffset === 0 && this.props.onStartReached;
     }
@@ -75,21 +89,18 @@ export class Controls<T> {
             if (sent.length >= 32) sent.shift();
             sent.push(offset);
         }
-        if (offset === this.observed) {
-            this.animation = requestAnimationFrame(this.finishJump);
-            return;
-        }
+        if (offset === this.observed) return this.arrived();
         this.awaitingOffset = offset;
-        clearTimeout(this.quiet);
+        clearTimeout(this.timeout);
         // A lost native event must not block the caller or authorize a page load.
-        if (this.seekingStart) this.quiet = setTimeout(this.resolve, 100);
+        if (this.seekingStart) this.timeout = setTimeout(this.resolve, 100);
         else if (retry && sent?.length === 1 && this.view.request && !("end" in this.view.request)) {
             // Fabric can drop the command during a destination commit. Only replay an unacknowledged jump.
-            this.quiet = setTimeout(() => {
-                if (this.awaitingOffset === offset && this.view.scroll === offset) retry(offset);
+            this.timeout = setTimeout(() => {
+                if (this.view.scroll === offset) retry(offset);
                 else this.finishJump();
             }, 500);
-        } else this.quiet = setTimeout(this.finishJump, 500);
+        } else this.timeout = setTimeout(this.finishJump, 500);
     }
     acknowledge(offset: number, epsilon: number, extent?: number) {
         const jump = this.view.jump;
@@ -108,9 +119,7 @@ export class Controls<T> {
         );
         if (this.awaitingOffset === undefined) return !!previous;
         if (Math.abs(offset - this.awaitingOffset) <= epsilon) {
-            this.awaitingOffset = undefined;
-            if (this.pending) this.animation = requestAnimationFrame(this.finishJump);
-            else this.finishJump();
+            this.arrived();
         } else if (
             jump &&
             (!this.pending || !this.seekingStart) &&
@@ -122,15 +131,20 @@ export class Controls<T> {
         }
         return true;
     }
-    motionStart?: number;
-    private quiet?: ReturnType<typeof setTimeout>;
+    webAnimating = false;
     watchers = new Set<() => void>();
     private lastTime = 0;
     velocitySinceCommit(delta: number, now = performance.now()) {
         return delta / Math.max(1, now - this.lastTime);
     }
     lastOffset = 0;
-    afterCommit?: () => void;
+    // Native motion can begin once React commits and any intermediate jump has arrived.
+    startMotion?: () => void;
+    private resume() {
+        const start = this.startMotion;
+        this.startMotion = undefined;
+        start?.();
+    }
     cancelWrite?: () => void;
     scrollWithin?: (offset: number) => boolean;
     nativeWrite?: (offset: number) => void;
@@ -172,22 +186,14 @@ export class Controls<T> {
         if (this.lastTime) this.velocity = this.velocitySinceCommit(offset - this.lastOffset, now);
         this.lastTime = now;
         this.lastOffset = offset;
-        const dispatch = this.afterCommit;
-        this.afterCommit = undefined;
-        dispatch?.();
+        if (!this.view.jump) this.resume();
         if (this.pending && this.view.landing) {
-            clearTimeout(this.quiet);
-            this.quiet = setTimeout(this.cancel, Math.max(0, Math.min(160, this.view.landing.expires - now)));
-        } else if (
-            this.pending &&
-            this.animation === undefined &&
-            this.quiet === undefined &&
-            this.awaitingOffset === undefined
-        )
-            this.cancel();
+            clearTimeout(this.timeout);
+            this.timeout = setTimeout(this.cancel, Math.max(0, Math.min(160, this.view.landing.expires - now)));
+        } else if (this.pending && this.animation === undefined && this.timeout === undefined) this.cancel();
         const auto = this.view.animate;
         this.view.animate = undefined;
-        if (auto && this.motionStart === undefined) {
+        if (auto && !this.webAnimating) {
             if (this.pending) this.cancel();
             const native = this.host?.current;
             if ("end" in auto && native?.scrollTo && !native.getRawScrollOffset) {
@@ -205,25 +211,21 @@ export class Controls<T> {
         this.cancelWrite?.();
         if (this.animation !== undefined) cancelAnimationFrame(this.animation);
         this.animation = undefined;
-        this.awaitingOffset = undefined;
-        clearTimeout(this.quiet);
-        this.quiet = undefined;
-        if (this.view.jump) this.view.jump.resume = undefined;
+        this.clearWait();
+        this.startMotion = undefined;
         this.view.jump = undefined;
         this.view.request = this.view.landing = undefined;
         this.view.animate = undefined;
         this.resolve();
-        this.motionStart = undefined;
-        this.view.fling = this.afterCommit = undefined;
+        this.webAnimating = false;
+        this.view.fling = false;
     };
     private finishJump = () => {
         const release = this.view.jump;
-        if (release?.resume && !this.detached) {
+        if (this.startMotion && !this.detached) {
             this.view.jump = undefined;
-            this.awaitingOffset = undefined;
-            clearTimeout(this.quiet);
-            this.quiet = undefined;
-            release.resume();
+            this.clearWait();
+            this.resume();
         } else this.cancel();
         if (release && !this.detached) this.onPhysicalScroll?.(this.view.scroll);
     };
@@ -250,7 +252,7 @@ export class Controls<T> {
     };
     land(target: Target) {
         // The destination can still move when the rows above it finish laying out.
-        if (this.animation !== undefined && !("offset" in target) && !this.view.inputs.getFixedItemSize) {
+        if (this.webAnimating && !("offset" in target) && !this.view.inputs.getFixedItemSize) {
             this.view.landing = { expires: performance.now() + 1000, target };
         }
         this.animation = undefined;

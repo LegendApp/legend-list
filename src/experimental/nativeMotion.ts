@@ -119,14 +119,13 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         // The Android animator outlives an instant scrollTo. Wait for its final receipt.
         if (android && fling && !animated) {
             const resume = () => {
-                if (fling && Date.now() - reported < 500) controls.animation = requestAnimationFrame(resume);
+                if (fling && Date.now() - reported < 500) controls.nextFrame(resume);
                 else {
                     fling = false;
-                    controls.animation = undefined;
                     controls.land(target);
                 }
             };
-            controls.animation = requestAnimationFrame(resume);
+            controls.nextFrame(resume);
             return true;
         }
         if (!animated) return "offset" in target && !!controls.scrollWithin?.(target.offset);
@@ -135,14 +134,13 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         if (android && "end" in target && extent < v.frame.total - 1) {
             const start = Date.now();
             const resume = () => {
-                if (extent < v.frame.total - 1 && Date.now() - start < 500)
-                    controls.animation = requestAnimationFrame(resume);
+                if (extent < v.frame.total - 1 && Date.now() - start < 500) controls.nextFrame(resume);
                 else {
                     extent = Math.max(extent, v.frame.total);
                     drive(target, true);
                 }
             };
-            controls.animation = requestAnimationFrame(resume);
+            controls.nextFrame(resume);
             return true;
         }
         const from = v.scroll;
@@ -163,7 +161,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         let retries = 0;
         let prior = 0;
         function issue(to: number) {
-            v.fling = target;
+            v.fling = true;
             commanded = to;
             elapsed = 0;
             reported = since = Date.now();
@@ -206,24 +204,24 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                     return;
                 }
             }
-            controls.animation = requestAnimationFrame(check);
-        }
-        function startFling() {
-            controls.animation = requestAnimationFrame(check);
-            issue(destination());
+            controls.nextFrame(check);
         }
         if (android && screens > 6 && !v.inputs.synchronous) {
-            // Commit both windows and wait for the native jump before starting the short fling.
-            v.jump = { origin: controls.observed ?? from, resume: startFling, sent: [] };
+            // Keep both windows until the host acknowledges the jump.
+            controls.startMotion = () => {
+                controls.nextFrame(check);
+                issue(destination());
+            };
+            v.jump = { origin: controls.observed ?? from, sent: [] };
             controls.land({ offset: goal - Math.sign(goal - from) * v.height });
         } else if ("index" in target || ("end" in target && !android)) {
-            controls.animation = requestAnimationFrame(() => {
-                controls.animation = requestAnimationFrame(check);
+            controls.nextFrame(() => {
+                controls.nextFrame(check);
                 issue("end" in target ? Math.min(goal, destination()) : destination());
             });
         } else {
-            controls.animation = requestAnimationFrame(check);
-            if (v.scroll !== controls.lastOffset) controls.afterCommit = () => issue(destination());
+            controls.nextFrame(check);
+            if (v.scroll !== controls.lastOffset) controls.startMotion = () => issue(destination());
             else issue(goal);
         }
         return true;

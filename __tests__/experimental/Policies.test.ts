@@ -153,6 +153,41 @@ test("limits end following to selected causes", () => {
     expect(v.scroll).toBe(4850);
 });
 
+test("skips prefix comparisons when appends and replacements share the same end policy", () => {
+    const v = new Viewport<number>();
+    let reads = 0;
+    const rows = Array.from({ length: 100_000 }, (_, i) => i);
+    const initial = {
+        ...inputs,
+        data: rows,
+        initialScrollAtEnd: true,
+        keyExtractor(item: number) {
+            reads++;
+            return String(item);
+        },
+        maintainScrollAtEnd: { on: { dataAppend: true, dataChange: true } },
+    };
+    v.update({ height: 200, inputs: initial });
+    reads = 0;
+    v.update({ height: 200, inputs: { ...initial, data: [...rows, rows.length] } });
+    expect(v.scroll).toBe(50 * (rows.length + 1) - 200);
+    expect(reads).toBeLessThan(100);
+});
+
+test("a batched explicit destination takes precedence over animated end following", async () => {
+    const v = new Viewport<number>();
+    const initial = { ...inputs, initialScrollAtEnd: true, maintainScrollAtEnd: { animated: true } };
+    const controls = new Controls(v, () => {});
+    controls.props = initial;
+    v.update({ height: 200, inputs: initial });
+    const moved = controls.ref.scrollToOffset({ animated: false, offset: 4790 });
+    v.update({ height: 200, inputs: { ...initial, data: [...data, 100] } });
+    controls.commit();
+    await moved;
+    expect(v.scroll).toBe(4790);
+    expect(controls.moving).toBe(false);
+});
+
 test("keeps delayed end placement through changing geometry until the user leaves it", () => {
     const v = new Viewport<number>();
     const initial = { ...inputs, initialScrollAtEnd: true, maintainVisibleContentPosition: false };

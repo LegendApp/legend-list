@@ -148,11 +148,11 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 if (t < 1) {
                     const to = v.destination(target);
                     publish(v.update({ target: { offset: to + (from - to) * (1 - t) ** 3 } }));
-                    controls.animation = requestAnimationFrame(step);
+                    controls.nextFrame(step);
                 } else controls.land(target);
             };
-            controls.motionStart = from;
-            controls.animation = requestAnimationFrame(step);
+            controls.webAnimating = true;
+            controls.nextFrame(step);
             return true;
         };
         return () => {
@@ -297,7 +297,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             const current = v.frame;
             const stale =
                 sizes.frame !== current &&
-                (controls.motionStart === undefined ||
+                (!controls.webAnimating ||
                     sizes.layout !== v.inputs ||
                     sizes.revision !== v.inputs?.dataSource?.getRevision());
             const measurements: [Row<T>, number][] = [];

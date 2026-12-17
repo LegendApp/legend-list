@@ -1782,6 +1782,37 @@ test("refreshes rendered data readers, dataVersion and explicit item updates", (
     }
 });
 
+test("an acknowledged jump cannot time out while the next frame is suspended", async () => {
+    const clock = installFakeClock();
+    const list = motionList({}, false);
+    const frame = globalThis.requestAnimationFrame;
+    try {
+        // Simulate a backgrounded host where timers still run while frames are paused.
+        let resume!: FrameRequestCallback;
+        globalThis.requestAnimationFrame = (callback) => {
+            resume = callback;
+            return 1;
+        };
+        let done = false;
+        act(() => {
+            void list.ref.current!.scrollToIndex({ animated: false, index: 8 }).then(() => {
+                done = true;
+            });
+        });
+        list.scroll(400);
+        act(() => clock.advance(600));
+        await Promise.resolve();
+        expect(done).toBe(false);
+        act(() => resume(clock.now));
+        await Promise.resolve();
+        expect(done).toBe(true);
+    } finally {
+        globalThis.requestAnimationFrame = frame;
+        list.unmount();
+        clock.restore();
+    }
+});
+
 test("an acknowledgement for the previous native write cannot redirect a pending jump", () => {
     const list = motionList({}, false);
     const jump = (index: number) => {
