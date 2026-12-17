@@ -53,28 +53,30 @@ These are gzip bytes for the named list export. Measurements use minified ES2020
 | Hybrid renderer before scroll changes (`5c4dbd50`) | 22,090 | 24,187 |
 | Shared end target and native scroll completion | 22,132 | 24,203 |
 | Same hybrid build with useDataSource | 23,160 | 25,190 |
+| Shared measurement and anchor lookup | 22,076 | 24,154 |
+| Same lookup with useDataSource | 23,101 | 25,137 |
 | Pinned reference, for comparison | 68,923 | 65,422 |
 
-The hybrid measurements use the same host and Node version for both revisions. The changes removed 340 minified bytes on native and 156 on web. Gzip grew by 16 and 42 bytes respectively. Compare compressed files on the same host because the compressor can change the result.
+The hybrid measurements use the same host and Node version. Compared with the scroll completion build (`ba07974d`), changing the anchor lookup added 112 minified bytes on native and removed 38 on web. Gzip shrank by 49 and 56 bytes respectively. Compare compressed files on the same host because the compressor can change the result.
 
 ### What ships in the native list
 
-The `--breakdown` option reports minified contributions before compression. The module sizes below add up to the full 69,757 bytes. Shared code serves several features, so deleting a feature would rarely save its entire module.
+The `--breakdown` option reports minified contributions before compression. The module sizes below add up to the full 69,869 bytes. Shared code serves several features, so deleting a feature would rarely save its entire module.
 
 | Responsibility | Minified bytes |
 | --- | ---: |
-| Viewport, including window selection, placement, anchor policies and slot assignment | 18,040 |
-| Native host, position wrapper and sticky headers | 12,429 |
-| Controls, including the public ref, state and subscriptions | 9,501 |
-| React lifecycle and host props | 8,672 |
-| Sparse geometry and grid packing | 8,210 |
+| Viewport, including window selection, placement, anchor policies and slot assignment | 16,933 |
+| Native host, position wrapper and sticky headers | 12,416 |
+| Controls, including the public ref, state and subscriptions | 9,519 |
+| React lifecycle and host props | 8,674 |
+| Sparse geometry and grid packing | 9,417 |
 | Edge, viewability and lifecycle events | 6,928 |
-| Native motion, gesture handling and startup | 4,667 |
+| Native motion, gesture handling and startup | 4,672 |
 | Recycled slot subscriptions | 964 |
 | Validation, hooks and entry point | 320 |
 | Bundle overhead | 26 |
 
-Keep the per-slot subscriptions. They isolate recycling work at a small cost. The collection export adds 987 gzip bytes when imported alongside the native list. Further splits should account for how the feature interacts with measurements and scrolling in both hosts. For example, removing the native motion adapter would also remove handling for late mounts and screen-reader gestures.
+Keep the per-slot subscriptions. They isolate recycling work at a small cost. The collection export adds 983 gzip bytes when imported alongside the native list. Further splits should account for how the feature interacts with measurements and scrolling in both hosts. For example, removing the native motion adapter would also remove handling for late mounts and screen-reader gestures.
 
 ## Architecture
 
@@ -82,6 +84,14 @@ Keep the per-slot subscriptions. They isolate recycling work at a small cost. Th
 - [Viewport](../src/experimental/Viewport.ts) owns scroll position, layout changes and row assignments. It keeps the current and prepared windows during a synchronous seek. Row keys survive structural edits. A disappearing anchor falls back to a surviving visible row. Collection operations move measured indexes without scanning the prefix. A scroll event reporting the previously committed browser offset cannot overwrite a pending anchor adjustment. Clearing sizes keeps the learned estimate and the visible row’s offset. A full reset drops the estimate and held key.
 - [useViewport](../src/experimental/useViewport.ts) subscribes to the optional collection and writes offsets after React commits the matching extent. [Controls](../src/experimental/Controls.ts) handles navigation, cancellation, state and subscriptions. [Events](../src/experimental/Events.ts) compares committed frames for viewability and list callbacks. External lists measure visibility relative to the window or shared parent, even when the rendered range has reached an edge. A page request can settle after a data change, so the list checks the committed rows again before requesting another page.
 - [Web](../src/experimental/LegendList.tsx) observes sizes and supports local, window and shared scroll containers. [Native](../src/experimental/LegendList.native.tsx) coalesces measurements and supports the synchronous controller. A mounted list normally starts with at most 50 points of overscan and expands after 100 ms in half-viewport increments. Synchronous controllers and aligned initial jumps start with the full budget. Both platforms use the same [row hooks](../src/experimental/hooks.ts).
+
+### Data changes and anchors
+
+The viewport picks eligible keys in priority order before reusing or rebuilding geometry. Geometry tracks measurements by key and returns the old and new indices of the first surviving anchor. The viewport adjusts the scroll position by the difference in row offsets. A held anchor keeps its index between edits, so measuring another row does not require a key search.
+
+Collection edits supply an index transformation. A reset or an array replacement can require a scan. The list probes the original position and the position shifted by the change in length, then searches once for any remaining keys. A moved key with higher priority still wins over a lower-priority key found by the probes. A held key removed and reinserted in one batch can also require a lookup.
+
+In Chrome 158, a production build held row 80,000 five pixels above the viewport edge in a 100,000-row recycled list. Row 79,999 alternated between 50 and 80 pixels for three cycles. At `ba07974d`, each expansion called the key extractor 79,984 times and each contraction called it 159,968 times. The shared lookup made zero calls during all six resizes. Both builds kept the same row at the same offset. These counts measure key lookups only.
 
 ### Scroll coordination
 
@@ -97,7 +107,7 @@ Chrome 158 matched 367 checkpoints against the pinned reference across six scena
 
 The [example runner](../example-web/tests/experimental-fixtures.mjs) mounts all 32 web examples with the candidate. Each mount checks the rendered window, viewport, content extent and first visible element. Six examples also have interaction checks for chat history and end following, delayed initial alignment, row expansion, ancestor scaling, viewability dwell and animated scroll promises. The slow-row test checks row 300 at resolution and 600 ms later in vertical, horizontal and horizontal RTL lists. The runner provides the three numeric defaults used by the adaptive rendering example to avoid importing its production runtime dependency.
 
-The scroll coordination changes also passed an Android 15 Release run of the [native fixture](../benchmarks/independent/native.tsx) for both implementations with fixed, dynamic and collection data. This run used the validation and warmup stages with zero timed pairs. The iOS and macOS results below predate these changes.
+The scroll coordination and anchor changes also passed an Android 15 Release run of the [native fixture](../benchmarks/independent/native.tsx) for both implementations with fixed, dynamic and collection data. This run used the validation and warmup stages with zero timed pairs. The iOS and macOS results below predate these changes.
 
 Release Hermes fixtures on iOS 27.2 and Android 15 checked the candidate with the Fabric controller active. A 2,000-row collection opened at index 1,500. Both platforms reported the expected offsets for initial placement, prepend, move, batched edits, a layout-preserving content update, key lookup, scrolling an item into view, an animated jump and the return to the updated anchor. Both retained offset 75,500 and content length 100,050 through a sizes reset and then a full cache reset.
 

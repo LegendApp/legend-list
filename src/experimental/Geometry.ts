@@ -1,4 +1,5 @@
 import { PackedRows } from "@/core/packRows";
+import type { CollectionChange } from "@/types.internal";
 import type { ListInputs } from "./Viewport";
 import { layoutSize } from "./validation";
 
@@ -10,6 +11,8 @@ const limit = 1000;
 // Plain lists and uniform grids need no per-item storage until an item is measured.
 export class Geometry<T> {
     private readonly deltas = new Map<number, number>();
+    private measured = new Map<string, number>();
+    private paused?: Map<number, number>;
     private readonly sizes = new Map<number, number>();
     private readonly packing?: PackedRows;
     private readonly gap: number;
@@ -74,8 +77,12 @@ export class Geometry<T> {
         }
     }
 
+    get hasMeasurements() {
+        return this.measured.size > 0;
+    }
+
     // The tree already contains the ancestors needed by later rows up to capacity.
-    reuse(next: ListInputs<T>, measured: Map<string, number>, appendOnly = false) {
+    reuse(next: ListInputs<T>, appendOnly = false) {
         const before = this.inputs;
         const data = next.data;
         const length = data?.length ?? next.dataSource?.getLength() ?? 0;
@@ -93,7 +100,7 @@ export class Geometry<T> {
                 next.estimateFromRows !== before.estimateFromRows
             )
                 return false;
-            for (const [key, index] of measured) {
+            for (const [key, index] of this.measured) {
                 if (
                     before.data[index] !== data[index] &&
                     next.keyExtractor &&
@@ -142,8 +149,78 @@ export class Geometry<T> {
         }
         return { averages, sizes };
     }
+    // Move known sizes and return the first surviving anchor in viewport priority order.
+    reconcile(
+        previous: Geometry<T>,
+        anchors: { key: string; index: number }[],
+        shift: number,
+        preserve: boolean,
+        relocate?: CollectionChange["relocate"],
+    ) {
+        const source = this.inputs!.dataSource;
+        const carry = preserve && this !== previous;
+        if (!this.length) {
+            // Keep only sparse measurements through a transient empty array.
+            if (!source && carry && previous.measured.size) {
+                this.measured = previous.measured;
+                this.paused = previous.paused ?? new Map();
+                if (!previous.paused)
+                    for (const index of this.measured.values()) this.paused.set(index, previous.size(index));
+            }
+            return;
+        }
+        const retain = (key: string, prior: number, index: number) => {
+            if (index < 0 || (this.inputs!.getFixedItemSize && this.resolve(index))) return;
+            this.measure(index, previous.paused?.get(prior) ?? previous.size(prior), key);
+        };
+        const readKey = (i: number, remember = false) => this.key(i, source ? undefined : this.item(i), remember);
+        const matches = (key: string, i: number) => i >= 0 && i < this.length && readKey(i, true) === key;
+
+        // Without an edit log, try unchanged and shifted positions before a single shared scan.
+        let missing: Map<string, number> | undefined;
+        const locate = (key: string, prior: number) => {
+            if (matches(key, prior)) return prior;
+            if (shift && matches(key, prior + shift)) return prior + shift;
+            missing ??= new Map();
+            missing.set(key, -1);
+        };
+        if (carry) {
+            if (relocate) this.carry(previous, relocate);
+            for (const [key, prior] of previous.measured) {
+                const index = source ? (relocate?.(prior, "size") ?? prior) : locate(key, prior);
+                if (index !== undefined) retain(key, prior, index);
+            }
+        }
+
+        let direct: { index: number; prior: number } | undefined;
+        for (const { key, index: prior } of anchors) {
+            const index = relocate ? relocate(prior, "anchor") : locate(key, prior);
+            if (index !== undefined && (!relocate || matches(key, index))) {
+                direct = { index, prior };
+                break;
+            }
+        }
+        if (!missing) return direct;
+        let remaining = missing.size;
+        for (let i = 0; remaining && i < this.length; i++) {
+            const key = readKey(i);
+            if (missing.get(key) !== -1) continue;
+            missing.set(key, i);
+            remaining--;
+            const prior = previous.measured.get(key);
+            if (carry && prior !== undefined) retain(key, prior, i);
+        }
+        // A preferred row may have moved further than a later, directly matched row.
+        for (const { key, index: prior } of anchors) {
+            if (prior === direct?.prior) break;
+            const index = missing.get(key);
+            if (index !== undefined && index >= 0) return { index, prior };
+        }
+        return direct;
+    }
+
     // Only deviations can change the position of a retained row outside the next window.
-    carry(previous: Geometry<T>, relocate: (i: number, kind: "size") => number) {
+    private carry(previous: Geometry<T>, relocate: (i: number, kind: "size") => number) {
         if (
             (!previous.revision && previous.estimate === this.estimate) ||
             !(previous.inputs?.getFixedItemSize || previous.hints)
@@ -187,12 +264,12 @@ export class Geometry<T> {
             rows,
         };
     }
-    remember(measured: Map<string, number>) {
-        const cache = measured.size && this.history(true);
+    remember() {
+        const cache = this.measured.size && this.history(true);
         if (!cache) return;
         const { data, rows, inputs } = cache;
-        let skip = measured.size - limit;
-        for (const [key, index] of measured) {
+        let skip = this.measured.size - limit;
+        for (const [key, index] of this.measured) {
             if (skip-- > 0) continue;
             const size = this.known(index);
             if (size === undefined) continue;
@@ -294,10 +371,12 @@ export class Geometry<T> {
         else while (this.prefix <= index) this.resolve(this.prefix++);
     }
 
-    measure(index: number, size: number) {
+    measure(index: number, size: number, key?: string) {
+        if (index < 0 || index >= this.length || !Number.isFinite(size) || size < 0) return false;
+        if (key !== undefined) this.measured.set(key, index);
         this.hints?.delete(index);
         const known = this.sizes.get(index);
-        if (known === size || index < 0 || index >= this.length || !Number.isFinite(size) || size < 0) return false;
+        if (known === size) return false;
         const row = this.row(index);
         const before = this.height(row);
         this.sizes.set(index, size);

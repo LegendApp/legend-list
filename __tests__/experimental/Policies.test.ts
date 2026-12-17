@@ -1,3 +1,4 @@
+import { createDataSource } from "@/data-source";
 import { Controls } from "@/experimental/Controls";
 import { Geometry } from "@/experimental/Geometry";
 import type { ListProps } from "@/experimental/useViewport";
@@ -45,6 +46,48 @@ test("anchors the next surviving message when the first day marker disappears", 
     v.update({ height: 200, inputs: { ...original, data: [-3, -2, -1, ...data.slice(1)] } });
     expect(v.scroll).toBe(112);
     expect(v.positionAtIndex(3) - v.scroll).toBe(38);
+});
+
+test.each([false, true])("a distant prepend keeps the same row without scanning the prefix (held %s)", (hold) => {
+    let reads = 0;
+    const rows = Array.from({ length: 100_000 }, (_, i) => i);
+    const { view, ref } = mount({
+        ...inputs,
+        data: rows,
+        keyExtractor: (item) => {
+            reads++;
+            return String(item);
+        },
+        maintainVisibleContentPosition: true,
+    });
+    view.update({ target: { offset: 4_000_005 } });
+    if (hold) expect(ref.anchorVisibleContent()).toEqual({ key: "80000", offset: 5 });
+    reads = 0;
+    const frame = view.update({ height: 200, inputs: { ...view.inputs, data: [-1, ...rows] } });
+    expect(view.scroll).toBe(4_000_055);
+    expect(reads).toBeLessThan(50);
+    reads = 0;
+    const above = frame.rows.find((row) => row.item === 79999)!;
+    view.update({ frame, measurements: [[above, 80]] });
+    expect(view.scroll).toBe(4_000_085);
+    expect(reads).toBeLessThan(50);
+});
+
+test("a held collection key survives reinsertion and releases on deletion", () => {
+    const dataSource = createDataSource(data, { keyExtractor: String });
+    const { view, ref } = mount({ dataSource, estimatedItemSize: 50, renderItem: () => null });
+    const detach = dataSource.subscribe((edit) => view.mutate(dataSource, edit));
+    view.update({ target: { offset: 512 } });
+    expect(ref.anchorVisibleContent()).toEqual({ key: "10", offset: 12 });
+    dataSource.batch(() => {
+        dataSource.remove(10);
+        dataSource.splice(20, 0, 10);
+    });
+    expect(view.scroll).toBe(1012);
+    dataSource.remove(20);
+    dataSource.prepend([-1]);
+    expect(view.scroll).toBe(1012);
+    detach();
 });
 
 test("remembers a held key, reports positions and sizes, and releases subscriptions", async () => {

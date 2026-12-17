@@ -132,6 +132,33 @@ test("content edits touch only mounted matches and leave the measured layout and
     detach();
 });
 
+test("a replacement searches once for the first surviving visible key", () => {
+    let reads = 0;
+    const rows = Array.from({ length: 10000 }, (_, i) => i);
+    const source = createDataSource(rows, {
+        keyExtractor(item) {
+            reads++;
+            return String(item);
+        },
+    });
+    const view = new Viewport<number>();
+    view.update({
+        height: 200,
+        inputs: { dataSource: source, estimatedItemSize: 50, maintainVisibleContentPosition: true },
+    });
+    view.update({ target: { offset: 5005 } });
+    const detach = source.subscribe((edit) => view.mutate(source, edit));
+    const next = rows.slice();
+    // The first two keys disappear. The third moved, and the fourth stayed put.
+    next.splice(100, 3, -1, -2, -3);
+    next[9000] = 102;
+    reads = 0;
+    source.replace(next);
+    expect(view.positionAtIndex(9000) - view.scroll).toBe(95);
+    expect(reads).toBeLessThan(rows.length + 50);
+    detach();
+});
+
 test("a replacement or missed edit finds the anchor again before applying later batches", () => {
     const source = createDataSource(
         Array.from({ length: 100 }, (_, i) => i),

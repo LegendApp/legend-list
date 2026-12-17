@@ -413,7 +413,8 @@ export class Controls<T> {
             const i = key === undefined ? v.start : g.index(key);
             if (i === undefined || i < 0 || i >= g.length) return;
             const anchor = { key: key ?? g.key(i, g.item(i)), offset: v.scroll - v.leading - g.offset(i) };
-            if (hold && !(this.props.maintainScrollAtEnd && this.state().isAtEnd)) v.held = anchor;
+            if (hold && !(this.props.maintainScrollAtEnd && this.state().isAtEnd))
+                v.held = { index: i, key: anchor.key };
             return anchor;
         },
         cancelScroll: this.interrupt,

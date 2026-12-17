@@ -154,8 +154,6 @@ export class Viewport<T> {
     animate?: Target;
     landing?: { target: Target; expires: number; initial?: boolean };
     geometry = new Geometry<T>();
-    private measured = new Map<string, number>();
-    private paused?: Map<number, number>;
     height = 0;
     private dragGeneration?: number;
     private forward?: boolean;
@@ -188,7 +186,7 @@ export class Viewport<T> {
     headers?: StickyHeaders;
     startBuffered = 0;
     endBuffered = -1;
-    held?: { key: string; offset: number };
+    held?: { key: string; index: number };
     leading = 0;
     space = 0;
     spaceReady = false;
@@ -246,7 +244,7 @@ export class Viewport<T> {
         return Math.max(minimum, this.content) + outside;
     }
     remember() {
-        this.geometry.remember(this.measured);
+        this.geometry.remember();
     }
 
     reset(mode: "sizes" | "full" = "sizes") {
@@ -260,8 +258,6 @@ export class Viewport<T> {
         else if (index >= 0)
             target = { index, viewOffset: this.leading + previous.offset(index) - this.scroll, viewPosition: 0 };
         previous.forget();
-        this.measured.clear();
-        this.paused = undefined;
         this.geometry = new Geometry(
             mode === "full" ? this.inputs : { ...this.inputs, estimatedItemSize: previous.estimate },
         );
@@ -322,6 +318,119 @@ export class Viewport<T> {
         return append ? on.dataAppend : ordinary;
     }
 
+    private applyData(next: ListInputs<T>, replaced: boolean, edit?: CollectionChange) {
+        const previous = this.geometry;
+        const before = this.inputs;
+        const refilling =
+            !previous.length && previous.hasMeasurements && previous.sampled && next.estimateFromRows === "visible";
+        const repacked =
+            (replaced && !(refilling && next.keyExtractor)) ||
+            (before?.cross !== next.cross && !!before?.cross) ||
+            next.horizontal !== before?.horizontal ||
+            next.columnWrapperStyle !== before?.columnWrapperStyle ||
+            next.numColumns !== before?.numColumns ||
+            next.overrideItemLayout !== before?.overrideItemLayout;
+        const source = next.dataSource;
+        const revision = source?.getRevision();
+        const reset = source !== before?.dataSource || (this.revision !== revision && !edit?.relocate);
+        const structural =
+            !before ||
+            reset ||
+            this.revision !== revision ||
+            replaced ||
+            next.data !== before.data ||
+            next.dataVersion !== before.dataVersion ||
+            (source?.getLength() ?? next.data?.length) !== previous.length;
+        this.revision = revision;
+        this.inputs = next;
+        if (
+            !structural &&
+            !repacked &&
+            (!next.getFixedItemSize || next.extraData === before.extraData) &&
+            next.keyExtractor === before.keyExtractor &&
+            next.getFixedItemSize === before.getFixedItemSize &&
+            next.getItemType === before.getItemType &&
+            next.estimatedItemSize === before.estimatedItemSize &&
+            next.estimateFromRows === before.estimateFromRows
+        )
+            return;
+
+        // New callback identities may refresh sizes without invalidating native preparation.
+        if (structural) {
+            this.generation++;
+            this.pin = undefined;
+            if (replaced) this.forward = undefined;
+        }
+        const retainSample =
+            (!replaced || refilling) &&
+            previous.sampled &&
+            before?.estimatedItemSize === next.estimatedItemSize &&
+            next.estimateFromRows === "visible";
+
+        const top = this.scroll - this.leading;
+        const anchorIndex = previous.at(top + (next.anchorOffset ?? 0));
+        const keep = next.maintainVisibleContentPosition;
+        const candidates = this.held
+            ? [this.held]
+            : !replaced && (keep === true || (typeof keep === "object" && keep.data))
+              ? this.frame.rows.filter(
+                    (row) =>
+                        row.index >= anchorIndex &&
+                        previous.offset(row.index) <= top + this.height &&
+                        (typeof keep !== "object" ||
+                            keep.shouldRestorePosition?.(row.item!, row.index, before.data ?? []) !== false),
+                )
+              : [];
+        const pinBottom =
+            next.maintainScrollAtEnd &&
+            next.alignItemsAtEnd &&
+            !next.anchorOffset &&
+            !(next.native && edit?.operations.every((op) => op.type === "splice" && op.index <= anchorIndex));
+        if (pinBottom) candidates.reverse();
+        else if (!next.anchorOffset && candidates.length > 1) {
+            // Allow a leading edge up to ten pixels above the viewport.
+            const first = candidates.findIndex((row) => previous.offset(row.index) >= top - 10);
+            if (first > 0) candidates.splice(0, first);
+        }
+
+        const oldLength = previous.length;
+        const appendOnly = edit?.operations.every((op) => op.type === "splice" && op.index >= oldLength);
+        const reused = !repacked && previous.reuse(next, appendOnly);
+        const store = reused
+            ? previous
+            : new Geometry(retainSample ? { ...next, estimatedItemSize: previous.estimate } : next);
+        store.sampled = retainSample;
+        let anchor = store.reconcile(
+            previous,
+            candidates,
+            store.length - oldLength,
+            !repacked && !(source && reset),
+            edit?.relocate,
+        );
+        // A batch can remove a held key and insert it elsewhere.
+        if (!anchor && this.held && edit?.relocate) {
+            const index = store.index(this.held.key);
+            if (index !== undefined) anchor = { index, prior: this.held.index };
+        }
+        if (!source && !reused && (structural || repacked)) store.restore();
+        store.learn();
+        if (anchor) {
+            const { index, prior } = anchor;
+            if ((source && pinBottom) || (!this.held && !next.anchorOffset && prior > anchorIndex))
+                this.overlap = index;
+            if (source && index > prior && previous.hasMeasurements) store.fill(index - 1);
+            if (this.held) this.held.index = index;
+            if (
+                typeof keep === "object" &&
+                keep.autoscrollToTopThreshold !== undefined &&
+                this.scroll <= keep.autoscrollToTopThreshold
+            )
+                this.animate = { offset: 0 };
+        } else this.held = undefined;
+        this.geometry = store;
+        return anchor;
+    }
+
     update(change: Update<T>) {
         if (!this.inputs && !("inputs" in change)) {
             if ("target" in change) this.request = change.target;
@@ -359,200 +468,32 @@ export class Viewport<T> {
                 this.held = undefined;
                 offset = 0;
             }
-            const refilling = !!this.paused && previous.sampled && next.estimateFromRows === "visible";
-            const repacked =
-                (replaced && !(refilling && next.keyExtractor)) ||
-                (before?.cross !== next.cross && !!before?.cross) ||
-                next.horizontal !== before?.horizontal ||
-                next.columnWrapperStyle !== before?.columnWrapperStyle ||
-                next.numColumns !== before?.numColumns ||
-                next.overrideItemLayout !== before?.overrideItemLayout;
-            const source = next.dataSource;
-            const revision = source?.getRevision();
-            const structural =
-                source !== before?.dataSource ||
-                this.revision !== revision ||
-                replaced ||
-                next.data !== before?.data ||
-                next.dataVersion !== before?.dataVersion ||
-                (source?.getLength() ?? next.data?.length) !== previous.length;
-            const changed =
-                structural ||
-                repacked ||
-                (next.extraData !== before?.extraData && !!next.getFixedItemSize) ||
-                next.keyExtractor !== before.keyExtractor ||
-                next.getFixedItemSize !== before.getFixedItemSize ||
-                next.getItemType !== before.getItemType;
-            const reset = source !== before?.dataSource || (this.revision !== revision && !change.edit?.relocate);
-            this.revision = revision;
-            this.inputs = next;
             this.height = change.height;
-            if (
-                changed ||
-                next.estimatedItemSize !== before?.estimatedItemSize ||
-                next.estimateFromRows !== before?.estimateFromRows
-            ) {
-                // New callback identities may refresh sizes without invalidating native preparation.
-                if (structural || !before) {
-                    this.generation++;
-                    this.pin = undefined;
-                    if (replaced) this.forward = undefined;
+            const anchor = this.applyData(next, replaced, change.edit);
+            if (anchor) {
+                restored = anchor.index;
+                offset += this.geometry.offset(anchor.index) - previous.offset(anchor.prior);
+            }
+            if (!target && (!previous.length || replaced) && this.geometry.length) {
+                const initial = next.initialScrollIndex;
+                if (next.initialScrollAtEnd) target = endTarget;
+                else if (initial !== undefined) {
+                    const viewOffset = next.initialScrollOffset;
+                    target =
+                        typeof initial === "number"
+                            ? { index: initial, viewOffset, viewPosition: viewOffset === undefined ? undefined : 0 }
+                            : { viewPosition: 0, ...initial };
+                } else if (next.initialScrollOffset !== undefined) {
+                    this.initialOffset = next.initialScrollOffset;
+                    target = { offset: this.initialOffset };
                 }
-                const retainSample =
-                    (!replaced || refilling) &&
-                    previous.sampled &&
-                    before?.estimatedItemSize === next.estimatedItemSize &&
-                    next.estimateFromRows === "visible";
-                const appendOnly = change.edit?.operations.every(
-                    (op) => op.type === "splice" && op.index >= previous.length,
-                );
-                const reused = !repacked && !this.held && previous.reuse(next, this.measured, appendOnly);
-                const store = reused
-                    ? previous
-                    : new Geometry(retainSample ? { ...next, estimatedItemSize: previous.estimate } : next);
-                store.sampled = retainSample;
-                const anchorIndex = previous.at(offset - priorLeading + (next.anchorOffset ?? 0));
-                const keep = next.maintainVisibleContentPosition;
-                const restore = !replaced && (this.held || keep === true || (typeof keep === "object" && keep.data));
-                const candidates = restore
-                    ? this.frame.rows.filter((row) =>
-                          this.held
-                              ? row.key === this.held.key
-                              : row.index >= anchorIndex &&
-                                previous.offset(row.index) + priorLeading <= offset + this.height &&
-                                (typeof keep !== "object" ||
-                                    keep.shouldRestorePosition?.(row.item!, row.index, before.data ?? []) !== false),
-                      )
-                    : [];
-                const pinBottom =
-                    next.maintainScrollAtEnd &&
-                    next.alignItemsAtEnd &&
-                    !next.anchorOffset &&
-                    !(
-                        next.native &&
-                        change.edit?.operations.every((op) => op.type === "splice" && op.index <= anchorIndex)
-                    );
-                if (pinBottom) candidates.reverse();
-                else if (!next.anchorOffset && candidates.length > 1) {
-                    // Allow a leading edge up to ten pixels above the viewport.
-                    const first = candidates.findIndex(
-                        (row) => previous.offset(row.index) + priorLeading >= offset - 10,
-                    );
-                    if (first > 0) candidates.splice(0, first);
-                }
-                const positions = new Map<string, number>();
-                const retained = reused ? this.measured : new Map<string, number>();
-                const paused = this.paused;
-                this.paused = undefined;
-                function retain(key: string, prior: number, index: number) {
-                    if (!repacked && (!next.getFixedItemSize || !store.resolve(index))) {
-                        retained.set(key, index);
-                        store.measure(index, paused?.get(prior) ?? previous.size(prior));
-                    }
-                }
-                if (source) {
-                    const relocate = change.edit?.relocate;
-                    if (!reset && !repacked && !reused) {
-                        if (relocate) store.carry(previous, relocate);
-                        for (const [key, prior] of this.measured) {
-                            const index = relocate ? relocate(prior, "size") : prior;
-                            if (index >= 0) retain(key, prior, index);
-                        }
-                    }
-                    for (const row of candidates) {
-                        const index = reset ? source.getIndex(row.key) : (relocate?.(row.index, "anchor") ?? row.index);
-                        if (
-                            index !== undefined &&
-                            index >= 0 &&
-                            index < store.length &&
-                            store.key(index, undefined, true) === row.key
-                        ) {
-                            positions.set(row.key, index);
-                            break;
-                        }
-                    }
-                } else if (!store.length && !repacked && this.measured.size) {
-                    // Preserve measurements through a transient empty page without retaining the old items.
-                    this.paused = paused ?? new Map();
-                    if (!paused)
-                        for (const index of this.measured.values()) this.paused.set(index, previous.size(index));
-                } else if ((!repacked && !reused && this.measured.size) || candidates.length) {
-                    // Verify the two common positions first. A mixed edit or deletion may still need a scan.
-                    const shift = store.length - previous.length;
-                    const missing = new Set<string>();
-                    const locate = (key: string, prior: number) => {
-                        const matches = (i: number) =>
-                            i >= 0 && i < store.length && store.key(i, store.item(i), true) === key;
-                        if (matches(prior)) return prior;
-                        if (shift && matches(prior + shift)) return prior + shift;
-                        missing.add(key);
-                    };
-                    if (!repacked && !reused) {
-                        for (const [key, prior] of this.measured) {
-                            const index = locate(key, prior);
-                            if (index !== undefined) retain(key, prior, index);
-                        }
-                    }
-                    for (const row of candidates) {
-                        const index = locate(row.key, row.index);
-                        if (index !== undefined) {
-                            positions.set(row.key, index);
-                            break;
-                        }
-                    }
-                    for (let i = 0; missing.size && i < store.length; i++) {
-                        const key = store.key(i, store.item(i));
-                        if (!missing.delete(key)) continue;
-                        const prior = this.measured.get(key);
-                        if (prior !== undefined) retain(key, prior, i);
-                        positions.set(key, i);
-                    }
-                }
-                if (!source && !reused && (structural || repacked)) store.restore();
-                store.learn();
-                const anchor = candidates.find((row) => positions.has(row.key));
-                if (anchor) {
-                    const index = positions.get(anchor.key)!;
-                    restored = index;
-                    if ((source && pinBottom) || (!this.held && !next.anchorOffset && anchor.index > anchorIndex))
-                        this.overlap = index;
-                    if (source && index > anchor.index && this.measured.size) store.fill(index - 1);
-                    offset += store.offset(index) - previous.offset(anchor.index);
-                } else if (this.held) {
-                    const index = store.index(this.held.key);
-                    if (index === undefined) this.held = undefined;
-                    else offset = store.offset(index) + priorLeading + this.held.offset;
-                }
-                this.geometry = store;
-                if (!this.paused) this.measured = retained;
-                if (
-                    anchor &&
-                    typeof keep === "object" &&
-                    keep.autoscrollToTopThreshold !== undefined &&
-                    this.scroll <= keep.autoscrollToTopThreshold
-                )
-                    this.animate = { offset: 0 };
-                if (!target && (!previous.length || replaced) && store.length) {
-                    const initial = next.initialScrollIndex;
-                    if (next.initialScrollAtEnd) target = endTarget;
-                    else if (initial !== undefined) {
-                        const viewOffset = next.initialScrollOffset;
-                        target =
-                            typeof initial === "number"
-                                ? { index: initial, viewOffset, viewPosition: viewOffset === undefined ? undefined : 0 }
-                                : { viewPosition: 0, ...initial };
-                    } else if (next.initialScrollOffset !== undefined) {
-                        this.initialOffset = next.initialScrollOffset;
-                        target = { offset: this.initialOffset };
-                    }
-                    if (target && !("offset" in target) && ("index" in target || !next.maintainScrollAtEnd))
-                        this.landing = { expires: performance.now() + 2000, initial: true, target };
-                }
+                if (target && !("offset" in target) && ("index" in target || !next.maintainScrollAtEnd))
+                    this.landing = { expires: performance.now() + 2000, initial: true, target };
             }
         } else if ("measurements" in change) {
             if (change.frame !== this.frame) return this.frame;
             const anchor =
-                (this.held && previous.index(this.held.key)) ??
+                this.held?.index ??
                 this.overlap ??
                 previous.at(offset - this.leading + (this.inputs.anchorOffset ?? 0));
             const oldTop = previous.offset(anchor);
@@ -581,8 +522,7 @@ export class Viewport<T> {
                         size,
                     });
                 }
-                this.measured.set(row.key, row.index);
-                if (previous.measure(row.index, size)) changed = true;
+                if (previous.measure(row.index, size, row.key)) changed = true;
             }
             if (!previous.learn(start, end, this.height) && !changed) return this.frame;
             const keep = this.inputs.maintainVisibleContentPosition;
@@ -691,7 +631,7 @@ export class Viewport<T> {
         if (target) offset = this.destination(target);
         if (
             this.inputs.dataSource &&
-            this.measured.size &&
+            store.hasMeasurements &&
             Math.abs(offset - this.minOffset) <= 1 &&
             ((target && this.scroll > this.minOffset + 1) ||
                 ("observed" in change &&
