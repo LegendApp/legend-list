@@ -191,7 +191,17 @@ export class Geometry<T> {
             if (relocate) this.carry(previous, relocate);
             for (const [key, prior] of previous.measured) {
                 const index = source ? (relocate?.(prior, "size") ?? prior) : locate(key, prior);
-                if (index !== undefined) retain(key, prior, index);
+                // Reuse a streaming tail's height only as a hint. It still needs a fresh measurement.
+                if (
+                    index === -1 &&
+                    this.inputs?.maintainScrollAtEnd &&
+                    prior === this.length - 1 &&
+                    !this.inputs.getFixedItemSize &&
+                    matches(key, prior) &&
+                    previous.size(prior) > 0
+                )
+                    this.guess(prior, previous.size(prior));
+                else if (index !== undefined) retain(key, prior, index);
             }
         }
 

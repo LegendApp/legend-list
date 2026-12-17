@@ -849,7 +849,21 @@ export class Viewport<T> {
                 const last = store.offset(this.frame.rows.at(-1)!.index);
                 if (last >= bottom && last - bottom < (this.inputs.drawDistance ?? 250) / 2) bottom = last + 0.001;
             }
-            const first = store.at(top);
+            let first = store.at(top);
+            // The first measurement of an appended message can pull this row back into the buffer.
+            if (
+                edit &&
+                this.inputs.maintainScrollAtEnd &&
+                this.scroll === end &&
+                !pin &&
+                !headers &&
+                first > 0 &&
+                first === this.startBuffered + 1 &&
+                numColumns === 1 &&
+                store.length > edit.previousLength &&
+                edit.operations.every((op) => op.type === "splice" && op.index >= edit.previousLength)
+            )
+                first--;
             if (start === this.scroll) {
                 this.startBuffered = first < store.length ? first : -1;
                 this.endBuffered =

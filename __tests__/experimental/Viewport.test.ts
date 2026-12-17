@@ -834,3 +834,42 @@ test("keeps an already drawn forward row when measuring its neighbour pushes it 
     v.update({ observed: 1500 });
     expect(v.frame.rows.some((r) => r.key === last.key)).toBe(false);
 });
+
+test("keeps the leading chat buffer mounted while a streaming message is remeasured", () => {
+    const source = createDataSource(
+        Array.from({ length: 20 }, (_, id) => ({ id })),
+        { keyExtractor: (item) => String(item.id) },
+    );
+    const v = new Viewport<{ id: number }>();
+    const detach = source.subscribe((edit) => v.mutate(source, edit));
+    v.update({
+        height: 200,
+        inputs: {
+            dataSource: source,
+            drawDistance: 100,
+            estimatedItemSize: 100,
+            maintainScrollAtEnd: true,
+            native: true,
+        },
+    });
+    v.update({ target: { end: true } });
+    const first = v.frame.rows[0];
+    source.append({ id: 20 });
+    expect(v.frame.rows[0].key).toBe(first.key);
+    const measure = (height: number) => v.update({ frame: v.frame, measurements: [[v.frame.rows.at(-1)!, height]] });
+    measure(25);
+    const top = v.frame.rows[0];
+    for (const height of [25, 40, 55]) {
+        source.update(20, { id: 20 }, "invalidate");
+        expect(v.geometry.known(20)).toBeUndefined();
+        expect(v.geometry.size(20)).toBe(height);
+        expect(v.frame.rows[0].slot).toBe(top.slot);
+        expect(v.frame.rows[0].key).toBe(top.key);
+        measure(height + 15);
+        expect(v.geometry.known(20)).toBe(height + 15);
+        expect(v.scroll).toBe(v.frame.total - 200);
+    }
+    source.update(20, { id: 21 }, "invalidate");
+    expect(v.geometry.size(20)).toBe(100);
+    detach();
+});
