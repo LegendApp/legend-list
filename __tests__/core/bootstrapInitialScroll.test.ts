@@ -1038,6 +1038,68 @@ describe("bootstrapInitialScroll", () => {
         expect(ctx.state.initialScrollSession).toBeUndefined();
     });
 
+    it("only waits for rows in the viewport when a header sits above the list", () => {
+        const data = Array.from({ length: 8 }, (_, index) => ({ id: `item-${index}` }));
+        const ctx = createMockContext(
+            {
+                headerSize: 100,
+                totalSize: 800,
+            },
+            {
+                containerItemKeys: new Map([
+                    ["item-5", 0],
+                    ["item-6", 1],
+                ]),
+                didFinishInitialScroll: false,
+                endBuffered: 6,
+                indexByKey: new Map(data.map((item, index) => [item.id, index])),
+                initialScroll: {
+                    contentOffset: 600,
+                    index: 5,
+                    viewOffset: 0,
+                } as StateContext["state"]["initialScroll"],
+                initialScrollSession: {
+                    bootstrap: {
+                        frameHandle: undefined,
+                        mountFrameCount: 0,
+                        passCount: 0,
+                        scroll: 600,
+                        seedContentOffset: 600,
+                        targetIndexSeed: 5,
+                    },
+                    kind: "bootstrap",
+                    previousDataLength: data.length,
+                } as StateContext["state"]["initialScrollSession"],
+                positions: [0, 100, 200, 300, 400, 500, 600, 700],
+                props: {
+                    data,
+                    estimatedItemSize: 100,
+                    keyExtractor: (item: { id: string }) => item.id,
+                },
+                refScroller: {
+                    current: {
+                        getCurrentScrollOffset: () => 600,
+                    },
+                } as StateContext["state"]["refScroller"],
+                scrollLength: 200,
+                // Row 5 and 6 fill the viewport. Row 7 starts below it, in the band the header adds
+                // to the scroll offset, and is not mounted yet.
+                sizesKnown: new Map([
+                    ["item-5", 100],
+                    ["item-6", 100],
+                ]),
+                startBuffered: 5,
+                triggerCalculateItemsInView: () => {},
+            },
+        );
+
+        evaluateBootstrapInitialScroll(ctx);
+        evaluateBootstrapInitialScroll(ctx);
+
+        expect(ctx.state.didFinishInitialScroll).toBe(true);
+        expect(ctx.state.initialScrollSession).toBeUndefined();
+    });
+
     it("does not finish while a mounted buffered item is still unmeasured", () => {
         const data = Array.from({ length: 8 }, (_, index) => ({ id: `item-${index}` }));
         const ctx = createMockContext(
