@@ -89,3 +89,14 @@ The candidate used less median CPU during scrolling and fixed-height jumps. For 
 One candidate first scan had a single 483-pixel coverage gap. No reference scan did. It did not repeat in six additional candidate launches. Both references clipped the growing last message by 29 pixels in every run. The candidate kept it visible in all 12 runs.
 
 The higher process memory warrants a controlled comparison. At the end of prepends all candidate runs had completed one full Hermes collection and all reference runs had completed two. By the last sample every build had completed five and reported a 12 MiB heap. Total JavaScript allocation was lower on the candidate. These snapshots cannot show peak memory or establish a leak. PSS values convert Android's KiB readings to MiB by dividing by 1,024.
+
+#### Bounded key lookup and matched Chrome runs
+
+At `8ad597610` default array keys resolve as canonical integer indices. Other keys use a cache of up to 128 requested results. The list checks retained indices against the current data and rechecks misses after edits. No public API changed. The minified named exports are 24,062 gzip bytes on web and 26,874 on native. With the collection they are 24,976 and 27,817 bytes.
+
+In the repeated million-row probe, the first custom-key lookup changed retained heap by less than 10 KiB relative to the preceding scroll, compared with a 36.8 MiB increase at `ca359ed1c`. Twelve pinned array edits took 449 ms and 2,322 key reads, compared with 1,974 ms and about 13 million reads on the unbounded build in this run. Default keys needed no row reads. Fifty distinct uncached far custom keys still took about one second in total because each required a scan. The corrected prepend check passed. Three of 18 pinned scroll samples missed a single frame after remount, also observed on earlier versions. The isolated Markdown Release app passed the end edit and return jump followed by a click and typing.
+
+Each synchronous reference ran against the candidate in ten alternating Chrome timing pairs and three memory pairs over 256 windows. Chrome updated from 159.0.8154.107 to .108 between the timing comparisons. Both arms of each pair ran in the same version. The rewrite retained less heap than either reference across the memory stages. Two repeatable problems also reproduced on the build before the cache change.
+
+- In the 100,000-row fixed-size array, the first jump to row 80,000 took about 1.2 seconds. Six jumps used 1,750 ms of process CPU against 91 ms for `005fa3f1` and 1,728 ms against 93 ms for `4c50ed9ef`. All landed correctly. The two arms each requested roughly 95,000 sizes, so callback count alone does not explain the cost.
+- With measured rows, the rewrite missed 30 of 60 scroll checks in every timing round. Both references missed zero. The fixture requires the exact expected row aligned to the top edge and a row at the bottom edge. A miss alone does not identify a blank frame.
