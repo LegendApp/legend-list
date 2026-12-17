@@ -8,7 +8,7 @@ Complete each phase and record the evidence before moving on. Mark unavailable c
 
 - [x] **1. Signaling.** Cover missed updates and redundant renders with targeted tests. Verify the browser fixtures and a matched App A first swipe before and after the fixes. Check the bundle cost.
 - [x] **2. App behavior.** Exercise App A chat scrolling, reversals, keyboard changes, incoming messages and history pagination. Exercise Markdown long documents, editing, variable heights, resizing and large scroll jumps. Record anchor movement, blank areas, misplaced controls and failures against the same app with synchronous.
-- [ ] **3. Performance.** Compare [matched workloads](../benchmarks/independent/README.md) on both references and the candidate. Prioritize Release frame intervals, coverage and memory for fixed, variable and expensive rows. Include large sparse lists and data mutations. Separate cold and warm runs, keep run order and spread, and repeat suspected regressions.
+- [x] **3. Performance.** Compare [matched workloads](../benchmarks/independent/README.md) on both references and the candidate. Prioritize Release frame intervals, coverage and memory for fixed, variable and expensive rows. Include large sparse lists and data mutations. Separate cold and warm runs, keep run order and spread, and repeat suspected regressions.
 - [ ] **4. Feature parity.** Inventory the public exports, props, methods, hooks, events and integrations. For each behavior distinguish tested equivalence, accepted differences, missing behavior and unverified paths. Flag any consumer migration.
 - [ ] **5. Simplification.** Review the complexity and measured bundle cost of the remaining differences. Remove redundant mechanisms where tests demonstrate equivalent behavior. Rerun affected checks and report final gzip sizes with and without the collection.
 - [ ] **6. Verdict.** Recommend adoption, a limited trial or continued experimental status. Tie blockers to evidence, identify unverified risks, and specify what would change the recommendation.
@@ -104,3 +104,15 @@ Each synchronous reference ran against the candidate in ten alternating Chrome t
 
 - In the 100,000-row fixed-size array, the first jump to row 80,000 took about 1.2 seconds. Six jumps used 1,750 ms of process CPU against 91 ms for `005fa3f1` and 1,728 ms against 93 ms for `4c50ed9ef`. All landed correctly. The two arms each requested roughly 95,000 sizes, so callback count alone does not explain the cost.
 - With measured rows, the rewrite missed 30 of 60 scroll checks in every timing round. Both references missed zero. The fixture requires the exact expected row aligned to the top edge and a row at the bottom edge. A miss alone does not identify a blank frame.
+
+#### Chrome fixes and phase 3 assessment
+
+At `820ab4f1c` the geometry retains zero sums in the Fenwick tree. Repeatedly deleting and reinserting the same keys during a long jump dominated the CPU profile. Keeping the sums reduced the first profiled jump to row 80,000 from 1,318 ms to 13 ms. The alternating-size case stores 80,006 entries instead of 40,000. This trades memory for latency on that path. The sparse scrolling memory fixture does not reproduce the same prefix scan.
+
+At `8cb88c8bd` the web list accepts measurements during a pending scroll frame if the inputs and data revision match. Previously the next scroll event could preempt every ResizeObserver delivery until scrolling ended. The trace showed 10-pixel overlaps before paint and missing measurements on 55 of 60 frames. The revised trace had no missing measurements or alignment failures. An edit awaiting commit still defers measurement of the old content.
+
+Ten alternating production Chrome pairs per reference passed every boundary and alignment check in all four modes. The six fixed jumps used median process CPU of 70.1 ms against 82.2 ms on `005fa3f1`, and 69.2 ms against 94.6 ms on `4c50ed9ef`. The built package also passed the jump and measured-scroll checks. Three memory pairs against `005fa3f1` retained about 1.1 MiB less after the long measured scroll. The [append CPU difference](experimental-backlog.md#measured-row-appends-on-web) did not extend the two-frame checks.
+
+The named list export measures 24,044 gzip bytes on web and 26,860 on native. Adding the collection brings those to 24,956 and 27,803 bytes. The test suite passed 5,646 tests with eight skipped. Lint and the source, types and web example type checks passed.
+
+Performance testing is complete with gaps. The Android memory difference, draw intervals and rare feed gap remain open. The native Release results above predate both the bounded cache and the change to zero sums. Native distant fixed jumps need a rerun on the final implementation. The iOS variable-height seek cost against newer synchronous also remains. These results support further trials without establishing general performance parity.

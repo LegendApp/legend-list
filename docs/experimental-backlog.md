@@ -19,3 +19,9 @@ Investigate these together when addressing pagination on both implementations. R
 After editing and selecting text in the full Release scenario at `ca359ed1c`, narrowing, widening and restoring the window moved the focused block up about 192 points. It stayed visible. Synchronous restored the original position, but the two lists had landed on different blocks after a separate jump to 100% and back. In the isolated resize the candidate moved 25 points on narrowing and returned exactly on restore.
 
 The investigation reached its 30-minute limit. Before recommending general editor adoption, repeat with the same named block, selection and window sizes. Check when the resize reaches the list independently of the next accessibility action. Physical trackpad momentum and thumb dragging also remain unverified.
+
+## Measured row appends on web
+
+At `8cb88c8bd`, twelve single-item appends to a 100,000-row array after a measured scroll used an extra 18.7 ms of paired process CPU against `005fa3f1` and 25.5 ms against `4c50ed9ef`. Each append waits for two animation frames and checks the anchor. Across 120 operations per arm in each comparison the median was 33.3 ms and the maximum was at most 35.4 ms. This bounds the observed delay in this fixture only. The collection path had no corresponding CPU penalty.
+
+Heap drops during append became more frequent after the scroll began measuring all rows. A GC trace would be needed to attribute that CPU difference. If a real append workload stalls, capture the allocation and collection timeline across the preceding scroll as well as the edits.
