@@ -531,6 +531,32 @@ async function runPolicies(browser, reference) {
                     style={{width,height}} renderItem={({item})=><Probe name={"item"+item}/>} ItemSeparatorComponent={Separator}
                     ListHeaderComponent={Header} ListFooterComponent={Footer} ListEmptyComponent={Empty}/>
             );
+            const tall=Array.from({length:200},(_,i)=>i);
+            const headerHeight=(i)=>i===50?500:i===80?40:100;
+            const HeaderRow=({item})=><div style={{height:headerHeight(item)}} data-sticky={item}>{item}</div>;
+            const Backdrop=()=><div data-backdrop="" style={{height:"100%"}}/>;
+            window.longHeaders=(key,indices,offset)=>{
+                window.stickyEvents=[];
+                root.render(<LegendList key={key} ref={ref} data={tall} keyExtractor={keyExtractor}
+                    getFixedItemSize={headerHeight} estimatedItemSize={100} renderItem={HeaderRow}
+                    style={{width:320,height:300}} drawDistance={250}
+                    onStickyHeaderChange={({index})=>window.stickyEvents.push(index)}
+                    stickyHeaderConfig={{offset,backdropComponent:Backdrop}} stickyHeaderIndices={indices}/>);
+            };
+            window.jumpHeaders=top=>{ref.current.getScrollableNode().scrollTop=top};
+            window.readHeaders=()=>{
+                const s=ref.current.getState();
+                const visible=selector=>[...document.querySelectorAll(selector)]
+                    .map(node=>[node,node.getBoundingClientRect()])
+                    .filter(([,rect])=>rect.bottom>0&&rect.top<300);
+                return {
+                    layout:[s.scroll,s.start,s.end,s.activeStickyIndex,s.positionAtIndex(90),s.contentLength],
+                    rows:visible("[data-sticky]").map(([el,rect])=>[+el.dataset.sticky,rect.top,rect.bottom]).sort(([a],[b])=>a-b),
+                    headers:window.stickyEvents.slice(),
+                    backdrops:visible("[data-backdrop]").map(([,rect])=>[rect.top,rect.height]).sort(([a,h],[b,k])=>a-b||h-k),
+                    hits:[10,25,75,155,275].map(y=>document.elementFromPoint(80,y)?.dataset.sticky)
+                };
+            };
             window.edgeFlags=(kind)=>{window.edgeLog=[];
                 const rows=Array.from({length:kind==="short"?2:80},(_,i)=>i);
                 root.render(<LegendList key={kind} onStartReached={kind==="none"?undefined:({distanceFromStart})=>window.edgeLog.push("s"+distanceFromStart)} onEndReached={kind==="none"?undefined:({distanceFromEnd})=>window.edgeLog.push("e"+distanceFromEnd)} ref={ref} data={rows} keyExtractor={String}
@@ -783,6 +809,22 @@ async function runPolicies(browser, reference) {
             const labels = await page.evaluate(() => [...document.querySelectorAll("[data-probe]")].map((el) => el.dataset.probe).sort());
             assert.equal(labels.length, dims[2] ? 3 : 7);
             checks.push(["accessory hooks", dims, labels]);
+        }
+        for (const [name, indices, offset, positions] of [
+            ["long", [0, 50, 80, 150], 0, [16340, 9340, 8900]],
+            ["tall", [0, 50, 80, 150], 0, [0, 9340, 8390, 8420, 5000, 15290]],
+            ["reverse", [0, 80, 50, 150], 0, [0, 9340, 6300, 3000]],
+            ["offset", [0, 50, 80, 90, 150], 20, [0, 8310, 8400, 9270, 9320, 9340]],
+        ]) {
+            await page.evaluate((args) => window.longHeaders(...args), [name, indices, offset]);
+            await settle();
+            for (const pos of positions) {
+                await page.evaluate((top) => window.jumpHeaders(top), pos);
+                await settle();
+                const result = await page.evaluate(() => window.readHeaders());
+                assert.ok(result.rows.length && result.backdrops.length);
+                checks.push([name, pos, result]);
+            }
         }
         for (const columns of [0, 1.5, -2, 2]) {
             await mount("invalid-layout", { estimatedItemSize: -10, numColumns: columns });

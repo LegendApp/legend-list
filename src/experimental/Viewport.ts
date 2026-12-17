@@ -96,6 +96,38 @@ type Update<T> =
     | { generation: number; dragging: boolean }
     | { generation: number; prepare: number | null; currentOffset?: number };
 
+class StickyHeaders {
+    readonly next = new Map<number, number>();
+    readonly indices: number[];
+    readonly sorted: boolean;
+    constructor(
+        readonly source: number[],
+        readonly length: number,
+    ) {
+        const indices = source.filter((i) => Number.isInteger(i) && i >= 0 && i < length);
+        this.indices = indices;
+        this.sorted = indices.every((i, n) => n === 0 || i > indices[n - 1]);
+        for (let n = 0; n < indices.length; n++) this.next.set(indices[n], indices[n + 1] ?? Infinity);
+    }
+
+    at<T>(store: Geometry<T>, offset: number) {
+        const indices = this.indices;
+        // For an unordered array the last eligible entry wins.
+        if (!this.sorted) {
+            for (let i = indices.length - 1; i >= 0; i--) if (store.offset(indices[i]) <= offset) return i;
+            return -1;
+        }
+        let lo = 0,
+            hi = indices.length;
+        while (lo < hi) {
+            const mid = (lo + hi) >>> 1;
+            if (store.offset(indices[mid]) <= offset) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo - 1;
+    }
+}
+
 export class Viewport<T> {
     inputs!: ListInputs<T>;
     private revision?: number;
@@ -148,6 +180,7 @@ export class Viewport<T> {
         return this.geometry.row(index) === this.geometry.row(this.geometry.length - 1);
     }
     activeStickyIndex = -1;
+    headers?: StickyHeaders;
     startBuffered = 0;
     endBuffered = -1;
     held?: { key: string; offset: number };
@@ -811,7 +844,7 @@ export class Viewport<T> {
     }
 
     private publish(total: number, end: number, edit?: CollectionChange) {
-        const { numColumns = 1, alwaysRender: pin, stickyHeaderIndices: sticky = [], stickyHeaderConfig } = this.inputs;
+        const { numColumns = 1, alwaysRender: pin, stickyHeaderIndices: sticky, stickyHeaderConfig } = this.inputs;
         const store = this.geometry;
         const rows: Row<T>[] = [];
         const available = new Map(this.frame.rows.map((row) => [row.key, row]));
@@ -847,13 +880,10 @@ export class Viewport<T> {
                 width: `${(span * 100) / numColumns}%`,
             });
         };
-        if (this.jump && this.inputs.getFixedItemSize && !this.inputs.dataSource) {
-            for (const i of sticky) {
-                if (!Number.isInteger(i) || i < 0 || i >= store.length) continue;
-                if (store.offset(i) > this.scroll + this.height) break;
-                store.resolve(i);
-            }
-        }
+        if (!sticky?.length) this.headers = undefined;
+        else if (this.headers?.source !== sticky || this.headers.length !== store.length)
+            this.headers = new StickyHeaders(sticky, store.length);
+        const headers = this.headers;
         const windows = [this.scroll];
         if (this.pending) windows.push(this.pending.source, this.pending.destination);
         else if (this.motionOffset !== undefined) windows.push(this.motionOffset);
@@ -886,31 +916,30 @@ export class Viewport<T> {
             through = rows.at(-1)?.index ?? through;
         }
         this.activeStickyIndex = -1;
-        if (pin || sticky.length) {
+        if (pin || headers) {
             const mounted = new Set(rows.map((row) => row.index));
             const include = (i: number | undefined) => {
                 if (i === undefined || !Number.isInteger(i) || i < 0 || i >= store.length || mounted.has(i)) return;
                 mounted.add(i);
                 append(i, store.offset(i), store.column(i), store.span(i));
             };
-            const stickyOffset = (stickyHeaderConfig?.offset ?? 0) - this.leading;
-            const line = this.scroll + stickyOffset;
             let nextTop = Infinity;
-            // Native can still display either earlier window until it confirms a replacement jump.
-            for (const y of windows) {
-                if (!this.jump && y !== this.scroll) continue;
-                let current = -1;
-                for (const i of sticky) {
-                    if (!Number.isInteger(i) || i < 0 || i >= store.length) continue;
-                    const top = store.offset(i);
-                    if (top > y + stickyOffset) {
-                        if (y === this.scroll) nextTop = top;
-                        break;
+            if (headers) {
+                // The preceding header may have a different height from its estimate.
+                // Resolve the pair even when a fling skipped the entire section.
+                for (const y of windows) {
+                    if (!this.jump && y !== this.scroll) continue;
+                    const pos = headers.at(store, y - this.leading);
+                    if (pos < 0) continue;
+                    const current = headers.indices[pos];
+                    include(headers.indices[pos - 1]);
+                    include(current);
+                    if (y === this.scroll) {
+                        this.activeStickyIndex = current;
+                        const next = headers.indices[pos + 1];
+                        if (next !== undefined) nextTop = store.offset(next);
                     }
-                    current = i;
                 }
-                include(current);
-                if (y === this.scroll) this.activeStickyIndex = current;
             }
             const current = this.activeStickyIndex;
             for (let i = 0; i < Math.min(pin?.top ?? 0, store.length); i++) include(i);
@@ -920,6 +949,7 @@ export class Viewport<T> {
             if (current >= 0) {
                 const row = rows.find((entry) => entry.index === current)!;
                 row.sticky = true;
+                const line = this.scroll + (stickyHeaderConfig?.offset ?? 0) - this.leading;
                 row.top = Math.min(line, nextTop - store.size(current));
             }
         }

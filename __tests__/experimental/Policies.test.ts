@@ -117,6 +117,32 @@ test("does not reuse a live slot for another type and pushes sticky rows out of 
     expect(v.activeStickyIndex).toBe(10);
 });
 
+test("does not materialize intervening fixed headers during a long jump", () => {
+    const rows = Array.from({ length: 100000 }, (_, i) => i);
+    let reads = 0;
+    const v = new Viewport<number>();
+    v.update({
+        height: 200,
+        inputs: {
+            ...inputs,
+            data: rows,
+            getFixedItemSize: () => {
+                reads++;
+                return 50;
+            },
+            native: true,
+            stickyHeaderIndices: rows.filter((i) => i % 10 === 0),
+        },
+    });
+    reads = 0;
+    v.jump = { origin: 0, sent: [] };
+    v.update({ target: { offset: 4500125 } });
+    expect(v.activeStickyIndex).toBe(90000);
+    expect(v.frame.rows.map((row) => row.index)).toContain(89990);
+    expect(reads).toBeLessThan(40);
+    expect(v.frame.rows.length).toBeLessThan(40);
+});
+
 test("limits end following to selected causes", () => {
     const v = new Viewport<number>();
     const initial = { ...inputs, initialScrollAtEnd: true, maintainScrollAtEnd: { on: { dataAppend: true } } };

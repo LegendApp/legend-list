@@ -111,7 +111,7 @@ const NativeRow = React.memo(function RenderNativeRow<T>(props: NativeProps<T>) 
     }
     if (inferCross) style[cross] = undefined;
     if (!ready) style.opacity = 0;
-    if (props.sticky) style.zIndex = 1;
+    if (props.sticky) style.zIndex = index + 1000;
     const cell = props.cell(
         props,
         identity,
@@ -123,7 +123,7 @@ const NativeRow = React.memo(function RenderNativeRow<T>(props: NativeProps<T>) 
     );
     const children = backdrop ? (
         <>
-            {component(backdrop)}
+            <View style={{ inset: 0, pointerEvents: "none", position: "absolute" }}>{component(backdrop)}</View>
             {cell}
         </>
     ) : (
@@ -412,7 +412,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     }, [axis, h, layout]);
     const inferCross = controls.inferCross;
     // Keep recycled native views in their original slots as the visible range moves.
-    const sticky = useNativeSticky(controls, host, props.stickyHeaderIndices, viewport.geometry.length, !!h);
+    const sticky = useNativeSticky(controls, host, !!h);
     const rows =
         props.recycleItems || viewport.startsAtEnd ? frame.rows.slice().sort((a, b) => a.slot - b.slot) : frame.rows;
     const Extent = !h && props.contentExtentComponentInternal;
@@ -440,7 +440,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             }}
         >
             {rows.map((row) => {
-                const following = sticky?.next.get(row.index);
+                const following = viewport.headers?.next.get(row.index);
                 const driver = following !== undefined ? sticky?.offset : undefined;
                 const natural = driver ? viewport.geometry.offset(row.index) : row.top;
                 const top = viewport.leading + natural;
@@ -452,7 +452,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     <NativeRow
                         active={!!custom && controls.active}
                         attached={attached.current}
-                        backdrop={row.sticky ? props.stickyHeaderConfig?.backdropComponent : undefined}
+                        backdrop={following !== undefined ? props.stickyHeaderConfig?.backdropComponent : undefined}
                         cell={cell}
                         controls={controls}
                         custom={custom}
@@ -481,7 +481,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                         size={pixels ? viewport.geometry.span(row.index) * unit - gap : row.width}
                         slot={row.slot}
                         start={pixels ? viewport.geometry.column(row.index) * unit : row.left}
-                        sticky={row.sticky}
+                        sticky={following !== undefined}
                         synchronous={!!Controller}
                         top={top}
                         travel={travel}

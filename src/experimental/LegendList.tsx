@@ -437,6 +437,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const rows = React.useMemo(
         () =>
             frame.rows.map((row, i) => {
+                const isHeader = v.headers?.next.has(row.index);
                 const left = Number.parseFloat(row.left) / 100;
                 const width = Number.parseFloat(row.width) / 100;
                 const column = h
@@ -458,10 +459,15 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                                     ? 0
                                     : undefined,
                             scrollSnapAlign: props.snapToIndices?.includes(row.index) ? "start" : undefined,
-                            zIndex: row.sticky ? 1 : undefined,
+                            ...(row.sticky && { position: "sticky", [start]: props.stickyHeaderConfig?.offset ?? 0 }),
+                            zIndex: isHeader ? row.index + 1000 : undefined,
                         }}
                     >
-                        {row.sticky && component(props.stickyHeaderConfig?.backdropComponent)}
+                        {isHeader && props.stickyHeaderConfig?.backdropComponent && (
+                            <div style={{ inset: 0, pointerEvents: "none", position: "absolute" }}>
+                                {component(props.stickyHeaderConfig.backdropComponent)}
+                            </div>
+                        )}
                         {cell(
                             row,
                             row.key,
@@ -487,6 +493,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             props.experimental_hideItemsUntilMeasured,
             props.snapToIndices,
             props.stickyHeaderConfig?.backdropComponent,
+            props.stickyHeaderConfig?.offset,
             cell,
             Separator,
         ],

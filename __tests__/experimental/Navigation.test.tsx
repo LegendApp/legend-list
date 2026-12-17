@@ -717,6 +717,22 @@ function stickyJumps() {
     };
 }
 
+test("discovers the skipped sticky predecessor before pinning a short header after a fling", () => {
+    const list = stickyJumps();
+    try {
+        list.scroll(9340);
+        expect(list.state().activeStickyIndex).toBe(80);
+        expect(list.state().positionAtIndex(90)).toBe(9340);
+        expect(list.state().contentLength).toBe(20340);
+        expect(list.mounted()).toContain(90);
+        expect(list.mounted()).toContain(50);
+        expect(list.headers).toEqual([0, 80]);
+        expect(list.writes).toEqual([]);
+    } finally {
+        list.close();
+    }
+});
+
 test("keeps the physical window and the two newest destinations during rapid jumps", () => {
     const list = stickyJumps();
     try {

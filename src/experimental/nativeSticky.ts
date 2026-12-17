@@ -13,26 +13,11 @@ const animation = Animated as typeof Animated & {
 export function useNativeSticky<T>(
     controls: Controls<T>,
     host: React.RefObject<ScrollView | null>,
-    indices: number[] | undefined,
-    length: number,
     horizontal: boolean,
 ) {
     const attach = animation.attachNativeEvent;
-    const next = React.useMemo(() => {
-        if (!attach || !indices?.length) return;
-        const headers = new Map<number, number>();
-        let following = Infinity;
-        for (let i = indices.length - 1; i >= 0; i--) {
-            const index = indices[i];
-            if (index >= 0 && index < length) {
-                headers.set(index, following);
-                following = index;
-            }
-        }
-        return headers.size ? headers : undefined;
-    }, [attach, indices, length]);
     const [epoch, commit] = React.useReducer((n) => n + 1, 0);
-    const enabled = !!next;
+    const enabled = !!controls.view.headers?.next.size;
     const driver = React.useMemo(() => {
         if (!enabled || !attach) return;
         const offset: Offset = new Animated.Value(controls.nativeOffset(controls.observed ?? controls.view.scroll));
@@ -87,7 +72,7 @@ export function useNativeSticky<T>(
         driver?.connect();
     });
     React.useLayoutEffect(() => driver?.stop, [driver]);
-    if (driver && next) return { ...driver, epoch, next };
+    if (driver) return { ...driver, epoch };
 }
 
 export function stickyTranslation(offset: Animated.Value, start: number, distance: number, reverseOrigin?: number) {
