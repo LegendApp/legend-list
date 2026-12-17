@@ -86,18 +86,25 @@ export function useRecyclingEffect(effect: (info: LegendListRecyclingState<unkno
 
 function useRowObserver(callback: ViewabilityAmountCallback, id?: string) {
     const row = useRow();
-    const latest = React.useRef(callback);
+    const latest = React.useRef({ callback, identity: row?.identity });
     React.useLayoutEffect(() => {
-        latest.current = callback;
+        latest.current = { callback, identity: row?.identity };
+        // A reassigned or unmounting row must not receive its previous item's tokens.
+        return () => {
+            latest.current.identity = undefined;
+        };
     });
     React.useEffect(() => {
         if (!row) return;
         diagnostics?.observer(row.controls.props, id);
         const events = row.controls.events;
+        const key = row.identity;
         const observer = {
             id,
-            key: row.identity,
-            notify: (token: Parameters<typeof callback>[0]) => latest.current(token),
+            key,
+            notify: (token: Parameters<typeof callback>[0]) => {
+                if (latest.current.identity === key) latest.current.callback(token);
+            },
         };
         return events.subscribe(observer);
     }, [row?.controls, row?.identity, id]);

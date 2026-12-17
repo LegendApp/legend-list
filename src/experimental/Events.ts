@@ -284,6 +284,9 @@ export class Events<T> {
                     const delay = dwell - (now - time);
                     if (delay > 0) {
                         wait = Math.min(wait, delay);
+                        // A row waiting to become viewable keeps its last amount.
+                        const last = this.amounts?.get(key);
+                        if (pair === undefined && last) amounts.set(key, last);
                         continue;
                     }
                 }
@@ -329,10 +332,10 @@ export class Events<T> {
         const priorAmounts = this.amounts;
         this.amounts = amounts;
         for (const observer of this.observers) {
+            if (observer.id !== undefined) continue;
             const value = amounts.get(observer.key);
             const old = priorAmounts?.get(observer.key);
             if (
-                observer.id === undefined &&
                 value &&
                 (!old ||
                     old.index !== value.index ||
@@ -343,6 +346,15 @@ export class Events<T> {
                     old.scrollSize !== value.scrollSize)
             )
                 observer.notify(value);
+            // Leaving the viewport while still mounted reports one empty amount.
+            else if (!value && old)
+                observer.notify({
+                    ...old,
+                    isViewable: false,
+                    percentOfScroller: 0,
+                    percentVisible: 0,
+                    sizeVisible: -1,
+                });
         }
         if (wait < Infinity) this.timer = setTimeout(this.visibility, Math.min(2147483647, Math.ceil(wait)));
     };
