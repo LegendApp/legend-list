@@ -539,3 +539,45 @@ it("uses incoming fixed sizes over a retained dynamic measurement with the same 
         list.unmount();
     }
 });
+
+it("restores full-width rows after switching to a grid and back without rerendering unchanged content", async () => {
+    const { LegendList } = await import("../../src/components/LegendList?show-immediately");
+    const data = ["a", "b", "c", "d"];
+    let renders = 0;
+    const element = (
+        <LegendList
+            data={data}
+            estimatedListSize={{ height: 400, width: 320 }}
+            getFixedItemSize={() => 50}
+            keyExtractor={(item) => item}
+            recycleItems
+            renderItem={({ item }) => {
+                renders++;
+                return <div data-row={item} />;
+            }}
+            renderScrollComponent={(props) => <>{props.children}</>}
+            showImmediately
+        />
+    );
+    let renderer!: ReactTestRenderer;
+    const rowStyle = () => {
+        let node = renderer.root.findByProps({ "data-row": "b" }).parent;
+        while (node && !node.props.refView) node = node.parent;
+        return node?.props.style;
+    };
+    try {
+        act(() => {
+            renderer = TestRenderer.create(element);
+        });
+        expect(rowStyle()).toMatchObject({ left: 0, right: 0 });
+        const initial = renders;
+        act(() => renderer.update(cloneElement(element, { numColumns: 2 })));
+        expect(rowStyle()).toMatchObject({ left: "50%", width: "50%" });
+        act(() => renderer.update(element));
+        expect(rowStyle()).toMatchObject({ left: 0, right: 0 });
+        expect(rowStyle().width).toBeUndefined();
+        expect(renders).toBe(initial);
+    } finally {
+        act(() => renderer?.unmount());
+    }
+});

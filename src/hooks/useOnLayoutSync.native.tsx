@@ -35,3 +35,12 @@ export function useOnLayoutSync<T extends View = View>({
 
     return { onLayout };
 }
+
+// ContainerLayoutCoordinator already measures the committed rows together.
+export function useContainerOnLayout({ onLayoutChange }: { onLayoutChange: (rectangle: LayoutRectangle) => void }) {
+    const onLayout = useCallback(
+        (event: LayoutChangeEvent) => onLayoutChange(event.nativeEvent.layout),
+        [onLayoutChange],
+    );
+    return { onLayout };
+}

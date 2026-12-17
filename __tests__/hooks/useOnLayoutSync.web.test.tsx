@@ -62,7 +62,7 @@ describe("useOnLayoutSync web measurement baseline", () => {
     it("measures replaced footer content before the next observer delivery", async () => {
         globalThis.HTMLElement = MockHTMLElement as unknown as typeof HTMLElement;
         const { useOnLayoutSync } = await importWebUseOnLayoutSync();
-        mock.module("@/hooks/useOnLayoutSync", () => ({ useOnLayoutSync }));
+        mock.module("@/hooks/useOnLayoutSync", () => ({ useContainerOnLayout: useOnLayoutSync, useOnLayoutSync }));
         const { LayoutView } = await import("../../src/platform/LayoutView.tsx?web-footer");
         let height = 30;
         const element = new MockHTMLElement(() => createRect(320, height)) as unknown as HTMLElement;

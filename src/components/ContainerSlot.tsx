@@ -49,7 +49,4 @@ export function ContainerSlotBase<ItemT>({
     );
 }
 
-// biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
-export const ContainerSlot = /* @__PURE__ */ typedMemo(function ContainerSlot<ItemT>(props: ContainerSlotProps<ItemT>) {
-    return <ContainerSlotBase {...props} />;
-});
+export const ContainerSlot = /* @__PURE__ */ typedMemo(ContainerSlotBase);

@@ -14,7 +14,7 @@ import type { ColumnWrapperStyle, StickyHeaderConfig } from "@/types.base";
 import { type GetRenderedItem, typedMemo } from "@/types.internal";
 import { isHorizontalRTLProps } from "@/utils/rtl";
 
-const useRegisterViewRef = React.useInsertionEffect ?? React.useLayoutEffect;
+const verticalItemStyle: ViewStyle = { left: 0, position: "absolute", right: 0, top: 0 };
 
 export function getContainerPositionStyle({
     columnWrapperStyle,
@@ -101,17 +101,15 @@ export const Container = /* @__PURE__ */ typedMemo(function Container<ItemT>({
     const containerStyle = React.useContext(ContainerStyleContext);
     const { columnWrapperStyle, animatedScrollY } = containerStyle ?? ctx;
     const { contentContainerAlignItems, positionComponentInternal, rtl } = containerStyle ?? ctx.state.props;
-    const isHorizontalRTLList = isHorizontalRTLProps({ horizontal, rtl });
-
-    const [column = 0, span = 1, data, dataVersion, numColumns = 1, extraData, itemIndex] = useArr$([
-        slotSignal.column(id),
-        slotSignal.span(id),
+    const single = containerStyle?.numColumns === 1;
+    const [data, dataVersion, extraData, itemIndex, column = 0, span = 1, columns = 1] = useArr$([
         slotSignal.data(id),
         slotSignal.dataVersion(id),
-        Signal.numColumns,
         Signal.extraData,
         slotSignal.index(id),
+        ...(single ? ([] as const) : ([slotSignal.column(id), slotSignal.span(id), Signal.numColumns] as const)),
     ]);
+    const numColumns = containerStyle?.numColumns ?? columns;
     // A new header must pin in the same commit that enables it.
     const isSticky = containerStyle?.stickyHeaderIndicesSet.has(itemIndex);
 
@@ -122,37 +120,29 @@ export const Container = /* @__PURE__ */ typedMemo(function Container<ItemT>({
         itemKey,
     });
 
-    const resolvedColumn = column > 0 ? column : 1;
-    const resolvedSpan = Math.min(Math.max(span || 1, 1), numColumns);
-    const otherAxisPos: DimensionValue | undefined =
-        numColumns > 1 ? `${((resolvedColumn - 1) / numColumns) * 100}%` : 0;
-    const otherAxisSize: DimensionValue | undefined =
-        numColumns > 1 ? `${(resolvedSpan / numColumns) * 100}%` : undefined;
-    // Style is memoized because it's used as a dependency in PositionView.
-    // It's unlikely to change since the position is usually the only style prop that changes.
-    const style: StyleProp<ViewStyle> = useMemo(
-        () =>
-            getContainerPositionStyle({
-                columnWrapperStyle,
-                contentContainerAlignItems,
-                hasItemSeparator: !!ItemSeparatorComponent,
-                horizontal,
-                isHorizontalRTLList,
-                numColumns,
-                otherAxisPos,
-                otherAxisSize,
-            }),
-        [
-            horizontal,
-            isHorizontalRTLList,
-            otherAxisPos,
-            otherAxisSize,
+    const style = useMemo(() => {
+        if (!horizontal && numColumns === 1 && !columnWrapperStyle) return verticalItemStyle;
+        return getContainerPositionStyle({
             columnWrapperStyle,
             contentContainerAlignItems,
+            hasItemSeparator: !!ItemSeparatorComponent,
+            horizontal,
+            isHorizontalRTLList: isHorizontalRTLProps({ horizontal, rtl }),
             numColumns,
-            ItemSeparatorComponent,
-        ],
-    );
+            otherAxisPos: numColumns > 1 ? `${(((column > 0 ? column : 1) - 1) / numColumns) * 100}%` : 0,
+            otherAxisSize:
+                numColumns > 1 ? `${(Math.min(Math.max(span || 1, 1), numColumns) / numColumns) * 100}%` : undefined,
+        });
+    }, [
+        horizontal,
+        rtl,
+        column,
+        span,
+        columnWrapperStyle,
+        contentContainerAlignItems,
+        numColumns,
+        ItemSeparatorComponent,
+    ]);
 
     // Cache the read flag with its render, so learning that the index was read
     // does not itself invalidate the row on the next layout-only commit.

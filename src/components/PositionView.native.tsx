@@ -29,9 +29,8 @@ const PositionViewState = /* @__PURE__ */ typedMemo(function PositionViewState({
     children: React.ReactNode;
 }) {
     const gridCell = React.useContext(GridCellStyle);
-    const [position = POSITION_OUT_OF_VIEW, _itemKey, layoutReady = true] = useArr$([
+    const [position = POSITION_OUT_OF_VIEW, layoutReady = true] = useArr$([
         slotSignal.position(id),
-        slotSignal.key(id),
         slotSignal.layoutReady(id),
     ]);
 

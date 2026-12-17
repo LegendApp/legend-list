@@ -48,7 +48,7 @@ export async function mountList(platform: "android" | "ios" | "web", overrides: 
         const { ScrollAdjust } = scrollAdjust;
         mock.module("@/components/Containers", () => ({ Containers }));
         mock.module("@/components/PositionView", () => ({ PositionView, PositionViewSticky }));
-        mock.module("@/hooks/useOnLayoutSync", () => ({ useOnLayoutSync }));
+        mock.module("@/hooks/useOnLayoutSync", () => ({ useContainerOnLayout: useOnLayoutSync, useOnLayoutSync }));
         mock.module("@/platform/getWindowSize", () => ({ getWindowSize }));
         mock.module("@/components/ScrollAdjust", () => ({ ScrollAdjust }));
         mock.module("@/hooks/createResizeObserver", () => ({

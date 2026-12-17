@@ -1,14 +1,13 @@
 // biome-ignore lint/style/useImportType: Leaving this out makes it crash in some environments
 import * as React from "react";
-import { useCallback, useLayoutEffect, useMemo } from "react";
+import { useLayoutEffect, useMemo } from "react";
 
 import { measureContainerLayoutSize } from "@/core/containerLayoutBaseline";
 import { measureRowsSkippedWhileHidden, scheduleContainerLayout } from "@/core/scheduleContainerLayout";
 import { batchItemSizeUpdates, updateItemSizes, updateItemSizesBatch } from "@/core/updateItemSizes";
-import { useOnLayoutSync } from "@/hooks/useOnLayoutSync";
+import { useContainerOnLayout } from "@/hooks/useOnLayoutSync";
 import { Platform } from "@/platform/Platform";
 import type { LayoutRectangle, LooseView } from "@/platform/scrollview-types";
-import type { ContextContainerType } from "@/state/ContextContainer";
 import type { StateContext } from "@/state/state";
 import { roundSize } from "@/utils/helpers";
 import { isInMVCPActiveMode } from "@/utils/isInMVCPActiveMode";
@@ -111,22 +110,18 @@ export function useContainerMeasurement({
     itemKey: string;
 }) {
     // A mounted view owns its measurement requests across recycling.
-    const ref = useMemo<ContainerMeasurementState & ContextContainerType & React.RefObject<LooseView | null>>(
-        () => ({
+    const ref = useMemo(() => {
+        const row = {
             containerId,
-            current: null,
+            current: null as LooseView | null,
             horizontal,
             itemKey,
+            onLayoutChange: (rectangle: LayoutRectangle) =>
+                processContainerLayout({ containerId, ctx, rectangle, ref: row, state: row }),
             triggerLayout: () => scheduleContainerLayout(ctx, containerId),
-        }),
-        [containerId, ctx],
-    );
-    const onLayoutChange = useCallback(
-        (rectangle: LayoutRectangle) => {
-            processContainerLayout({ containerId, ctx, rectangle, ref, state: ref });
-        },
-        [containerId, ctx, ref],
-    );
+        };
+        return row;
+    }, [containerId, ctx]);
     useLayoutEffect(() => {
         ctx.viewRefs.set(containerId, ref);
         return () => {
@@ -138,11 +133,11 @@ export function useContainerMeasurement({
         ref.horizontal = horizontal;
         ref.itemKey = itemKey;
         // Any commit can change row geometry, including updates for the same key.
-        scheduleContainerLayout(ctx, containerId);
+        ref.triggerLayout();
     });
-    const { onLayout } = useOnLayoutSync({
+    const { onLayout } = useContainerOnLayout({
         measureInLayoutEffect: false,
-        onLayoutChange,
+        onLayoutChange: ref.onLayoutChange,
         ref,
         webLayoutResync: () => isInMVCPActiveMode(ctx.state),
     });

@@ -71,3 +71,5 @@ export function useOnLayoutSync<T extends ScrollViewMethods | LooseView | HTMLEl
     });
     return webExternalScroll ? { onLayout: onExternalLayout } : {};
 }
+
+export { useOnLayoutSync as useContainerOnLayout };

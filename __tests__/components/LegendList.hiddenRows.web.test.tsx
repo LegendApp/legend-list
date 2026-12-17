@@ -25,7 +25,10 @@ it("keeps web row sizes while the list is under display: none", async () => {
         PositionView: positionView.PositionView,
         PositionViewSticky: positionView.PositionViewSticky,
     }));
-    mock.module("@/hooks/useOnLayoutSync", () => ({ useOnLayoutSync: onLayoutSync.useOnLayoutSync }));
+    mock.module("@/hooks/useOnLayoutSync", () => ({
+        useContainerOnLayout: onLayoutSync.useOnLayoutSync,
+        useOnLayoutSync: onLayoutSync.useOnLayoutSync,
+    }));
     mock.module("@/components/ScrollAdjust", () => ({ ScrollAdjust: scrollAdjust.ScrollAdjust }));
     mock.module("@/core/measureContainersInLayoutEffect", () => ({
         measureContainersInLayoutEffect: measurement.measureContainersInLayoutEffect,
