@@ -90,6 +90,8 @@ One candidate first scan had a single 483-pixel coverage gap. No reference scan 
 
 The higher process memory warrants a controlled comparison. At the end of prepends all candidate runs had completed one full Hermes collection and all reference runs had completed two. By the last sample every build had completed five and reported a 12 MiB heap. Total JavaScript allocation was lower on the candidate. These snapshots cannot show peak memory or establish a leak. PSS values convert Android's KiB readings to MiB by dividing by 1,024.
 
+Rechecking the same 12 warm launches per arm against `4c50ed9ef`, median PSS was 10.7 MiB higher at idle. Across the three forced collections the difference stayed at 4.6 MiB while both processes released about 4 MiB between consecutive readings. At the last sample, the rewrite reported 25.56 MiB of native allocations and 5.17 MiB of Java heap in use, compared with 26.34 and 5.21 MiB on synchronous. The smaller live heaps leave that PSS difference unexplained. The sequence supports collection timing as a contributor to in-chat memory. It does not establish a settled footprint or identify which pages stayed resident.
+
 #### Bounded key lookup and matched Chrome runs
 
 At `8ad597610` default array keys resolve as canonical integer indices. Other keys use a cache of up to 128 requested results. The list checks retained indices against the current data and rechecks misses after edits. No public API changed. The minified named exports are 24,062 gzip bytes on web and 26,874 on native. With the collection they are 24,976 and 27,817 bytes.
