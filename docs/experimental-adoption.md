@@ -2,6 +2,8 @@
 
 Compare the [experimental entry points](experimental-viewport.md) with the original synchronous baseline `005fa3f1` and the newer synchronous build `4c50ed9ef`. Pin each comparison to the actual code tested. Keep the current default intact during evaluation.
 
+**Decision.** Keep synchronous as the default. Trial the rewrite on selected array-backed web screens. See the [criteria for expanding the trial](#6-verdict).
+
 ## Execution order
 
 Complete each phase and record the evidence before moving on. Mark unavailable checks as gaps with the reason and impact. Keep independent checks moving if one environment is blocked. Check off and commit each completed phase. Reserve time for a verdict even when some checks remain blocked.
@@ -11,7 +13,7 @@ Complete each phase and record the evidence before moving on. Mark unavailable c
 - [x] **3. Performance.** Compare [matched workloads](../benchmarks/independent/README.md) on both references and the candidate. Prioritize Release frame intervals, coverage and memory for fixed, variable and expensive rows. Include large sparse lists and data mutations. Separate cold and warm runs, keep run order and spread, and repeat suspected regressions.
 - [x] **4. Feature parity.** Inventory the public exports, props, methods, hooks, events and integrations. For each behavior distinguish tested equivalence, accepted differences, missing behavior and unverified paths. Flag any consumer migration.
 - [x] **5. Simplification.** Review the complexity and measured bundle cost of the remaining differences. Remove redundant mechanisms where tests demonstrate equivalent behavior. Rerun affected checks and report final gzip sizes with and without the collection.
-- [ ] **6. Verdict.** Recommend adoption, a limited trial or continued experimental status. Tie blockers to evidence, identify unverified risks, and specify what would change the recommendation.
+- [x] **6. Verdict.** Recommend adoption, a limited trial or continued experimental status. Tie blockers to evidence, identify unverified risks, and specify what would change the recommendation.
 
 ## Decision rules
 
@@ -180,3 +182,21 @@ Including the pending native fixes, the list alone is 64% smaller on web and 59%
 Run `node example-web/tests/experimental-bundle.mjs --breakdown` to inspect the graph. Shared code accounts for roughly four fifths of the minified bytes. The largest components are the viewport (19.6 kB), the platform list (12.7–13.1 kB), scroll controls (10.7 kB) and geometry (9.9 kB). Splitting the controls by platform would require changing how they coordinate scroll requests and measurements. The web integrations add about 0.5 kB compressed and keep one list entry usable from all three wrappers.
 
 A prototype replacing the default React scroll handler with the custom host's DOM listener saved nine compressed bytes. It risked losing React event batching on legacy roots. The prototype was discarded. Both measurement paths also serve distinct use cases, observer delivery and synchronous reads. No runtime edits resulted from this review. The Android changes passed the full suite (5,652 passed, eight skipped) and await device verification. Update these sizes if the pending web landing investigation changes the code.
+
+### 6. Verdict
+
+**Run a limited trial.** The size reduction survives the wrapper fixes. Chrome covered the main list behaviors, the integration checks passed, and the matched scroll tests found no alignment failures after the measurement fix. Keep the current architecture and continue to measure changes against both synchronous references. These results support trying the implementation in more screens. They do not establish full parity.
+
+| Consumer | Recommendation | Evidence needed to expand |
+| --- | --- | --- |
+| Array-backed web feeds and grids | Trial behind a reversible entry selection. Prefer an existing screen with real variable-height rows. | Compare initial content, rapid scrolling, distant jumps, append and prepend on the same data. Require correct visible rows and stable anchors. Resolve the 17 px short landing on instant `scrollToEnd` before relying on that path. |
+| App A and other native lists | Continue side-by-side QA. Keep the current app dependency. | Confirm both Android corrections on the actual runtime. Repeat the matched chat and feed tests below. Compare fresh App A launches using reproducible builds. |
+| Markdown and other lazy readers | Retain the synchronous entry. | Demonstrate a type-safe migration preserving lazy reads, first paint and memory. Repeat the [focused resize](experimental-backlog.md#markdown-resize) on the same block and test physical scrolling. |
+
+**First native checks, in order**
+
+1. Repeat the [Android walk and refresh tests](#android-release-follow-up) on the combined build. Look at the intermediate draws, including steps 16 and 23, and the spinner with each padding source and refresh control. Require continuous coverage and the reference's 80 dp offset.
+2. On Android Release compare the feed followed by chat, chat alone twice, and collection between workloads. Record memory categories through a settled idle period, the interval between draws and any uncovered pixels. The earlier 4.6 MiB process difference survived the last sample even though live heaps were lower. Determine whether it persists or grows. Repeat iOS variable-height seeks against `4c50ed9ef` and check time to first visible movement separately from settling.
+3. Before changing defaults, close the [integration and accessibility gaps](experimental-parity.md), including native RTL, recycled Reanimated transitions and screen readers. Document the collection migration, the four removed listener fields, missing-key timing and native-only momentum behavior for callers.
+
+The Android results come from different revisions and the App A timing comparison lacked clean matched runs. A faster jump, fewer React renders or a passing test count alone cannot answer the remaining frame-time and memory questions. Keep the trial opt-in until the relevant screen passes the checks above.
