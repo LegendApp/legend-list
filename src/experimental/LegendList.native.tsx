@@ -23,7 +23,15 @@ import { type Signal, useRows } from "./slots";
 
 export { internal } from "./Position.native";
 
-import { component, type Handle, hostProps, type ListProps, useScrollCallback, useViewport } from "./useViewport";
+import {
+    component,
+    type Handle,
+    hostProps,
+    type ListProps,
+    type RenderSeparator,
+    useScrollCallback,
+    useViewport,
+} from "./useViewport";
 import { type Frame, type Row, stickyTravel } from "./Viewport";
 import { normalizeProps } from "./validation";
 
@@ -58,8 +66,7 @@ type NativeProps<T> = Omit<Row<T>, "key" | "left" | "width" | "lastRow"> &
         start: ViewStyle["start"];
         size: ViewStyle["width"];
         ready: boolean;
-        Separator?: Props<T>["ItemSeparatorComponent"];
-        setSeparator?: (value: number) => void;
+        separator?: RenderSeparator<T>;
         backdrop?: NonNullable<Props<T>["stickyHeaderConfig"]>["backdropComponent"];
         custom?: PositionComponent;
         active: boolean;
@@ -120,8 +127,7 @@ const NativeRow = React.memo(function RenderNativeRow<T>(props: NativeProps<T>) 
         start,
         size,
         ready,
-        Separator,
-        setSeparator,
+        separator,
         backdrop,
         custom,
         top,
@@ -151,15 +157,7 @@ const NativeRow = React.memo(function RenderNativeRow<T>(props: NativeProps<T>) 
     if (inferCross) style[cross] = undefined;
     if (!ready) style.opacity = 0;
     if (props.sticky) style.zIndex = index + 1000;
-    const cell = props.cell(
-        props,
-        identity,
-        Separator && (
-            <View onLayout={setSeparator ? (event) => setSeparator(event.nativeEvent.layout[axis]) : undefined}>
-                <Separator leadingItem={props.item!} />
-            </View>
-        ),
-    );
+    const cell = props.cell(props, identity, separator);
     const children = backdrop ? (
         <>
             <View style={{ inset: 0, pointerEvents: "none", position: "absolute" }}>{component(backdrop)}</View>
@@ -542,6 +540,23 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     // The raw offset where an RTL header starts to pin, in the host's scroll coordinates.
     const reverseOrigin = sticky && h && rtl ? controls.nativeOffset(0, frame.total) : undefined;
     const pixels = multi && gap && available;
+    // Only the first mounted row reports the separator size used in the estimate.
+    const renderSeparator = React.useMemo(
+        () =>
+            Separator &&
+            ((item: T, index: number) => (
+                <View
+                    onLayout={
+                        index === viewport.frame.rows[0]?.index
+                            ? (event) => setSeparator(event.nativeEvent.layout[axis])
+                            : undefined
+                    }
+                >
+                    <Separator leadingItem={item} />
+                </View>
+            )),
+        [Separator, viewport, setSeparator, axis],
+    );
     const renderRow = React.useCallback(
         (row: Row<T>) => {
             const following = viewport.headers?.next.get(row.index);
@@ -581,8 +596,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     }
                     reverseOrigin={driver && h && rtl ? reverseOrigin : undefined}
                     rounding={signal && distant ? ratio : undefined}
-                    Separator={Separator && !row.lastRow ? Separator : undefined}
-                    setSeparator={Separator && row.index === viewport.frame.rows[0]?.index ? setSeparator : undefined}
+                    separator={row.lastRow ? undefined : renderSeparator}
                     signal={signal}
                     size={pixels ? viewport.geometry.span(row.index) * unit - gap : row.width}
                     slot={row.slot}
@@ -625,9 +639,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             rowEpsilon,
             inferCross,
             multi,
-            Separator,
-            Separator && frame.rows[0]?.index,
-            setSeparator,
+            renderSeparator,
             pixels,
             unit,
             gap,
@@ -649,7 +661,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         viewport.headers?.next.size,
         viewport.geometry.length > 0,
         controls.snapOffsets(props.snapToIndices),
-        Separator && next.rows[0]?.index,
         Platform.OS === "android" && viewport.scroll >= 2 ** 18,
         controls.inferCross,
         controls.intrinsic,

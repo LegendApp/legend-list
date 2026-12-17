@@ -1,7 +1,7 @@
 import * as React from "react";
-import { ScrollView } from "react-native";
+import { ScrollView, View } from "react-native";
 
-import { LegendList, useViewability, useViewabilityAmount } from "@/experimental/react-native";
+import { LegendList, useIsLastItem, useViewability, useViewabilityAmount } from "@/experimental/react-native";
 import type { Handle } from "@/experimental/useViewport";
 import { expect, spyOn, test } from "bun:test";
 import { act } from "../helpers/testingLibrary";
@@ -136,6 +136,94 @@ test("does not deliver the previous item's viewability to a recycled row", () =>
             return item !== key;
         });
         expect(stale).toEqual([]);
+    } finally {
+        act(() => tree.unmount());
+    }
+});
+
+function countNative(extra: Record<string, unknown>) {
+    const counts = { hooks: 0, list: 0 };
+    const Probe = () => {
+        useIsLastItem();
+        counts.hooks++;
+        return null;
+    };
+    const Header = () => {
+        counts.list++;
+        return null;
+    };
+    const ref = React.createRef<Handle>();
+    const { scroll, tree } = mount(
+        <LegendList
+            data={rows(300)}
+            drawDistance={100}
+            estimatedItemSize={50}
+            getFixedItemSize={() => 50}
+            keyExtractor={String}
+            ListHeaderComponent={Header}
+            recycleItems
+            ref={ref}
+            renderItem={() => <Probe />}
+            {...extra}
+        />,
+    );
+    const Separator = extra.ItemSeparatorComponent;
+    const measured = () =>
+        Separator
+            ? tree.root
+                  .findAll((node) => node.type === View && node.props.children?.type === Separator)
+                  .filter((node) => node.props.onLayout)
+                  .map((node) => node.props.children.props.leadingItem)
+            : [];
+    try {
+        const initial = measured();
+        const before = { ...counts };
+        for (let y = 5; y <= 1500; y += 5) scroll(y);
+        return {
+            hooks: counts.hooks - before.hooks,
+            initial,
+            list: counts.list - before.list,
+            start: ref.current!.getState().startBuffered,
+        };
+    } finally {
+        act(() => tree.unmount());
+    }
+}
+
+test("a recycled list's separators do not render the list or row hook users as the first row changes", () => {
+    const Separator = () => null;
+    const plain = countNative({});
+    const separated = countNative({ ItemSeparatorComponent: Separator });
+    expect(plain.list).toBe(0);
+    expect(separated.list).toBe(0);
+    expect(separated.hooks).toBe(plain.hooks);
+    // Only the row that is first when its cell renders reports the separator size.
+    expect(separated.initial).toEqual([0]);
+    expect(separated.start).toBe(plain.start);
+});
+
+test("the first row's separator size joins the estimate", () => {
+    const Separator = () => null;
+    const ref = React.createRef<Handle>();
+    const { tree } = mount(
+        <LegendList
+            data={rows(100)}
+            estimatedItemSize={50}
+            ItemSeparatorComponent={Separator}
+            keyExtractor={String}
+            recycleItems
+            ref={ref}
+            renderItem={() => null}
+        />,
+    );
+    try {
+        const [first, ...rest] = tree.root.findAll(
+            (node) => node.type === View && node.props.children?.type === Separator,
+        );
+        expect(first.props.children.props.leadingItem).toBe(0);
+        expect(rest.every((node) => !node.props.onLayout)).toBe(true);
+        act(() => first.props.onLayout({ nativeEvent: { layout: { height: 10, width: 320 } } }));
+        expect(ref.current!.getState().positionAtIndex(10)).toBe(600);
     } finally {
         act(() => tree.unmount());
     }

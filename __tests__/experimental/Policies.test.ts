@@ -142,12 +142,14 @@ test("distinguishes waiting, partial, and exact boundary visibility and reacts t
 
 test("does not reuse a live slot for another type and pushes sticky rows out of the way", () => {
     const v = new Viewport<number>();
+    // Without the native sticky driver, the native list positions the active header itself.
     v.update({
         height: 200,
         inputs: {
             ...inputs,
             alwaysRender: { keys: ["90"] },
             getItemType: (i) => String(i % 3),
+            native: true,
             stickyHeaderIndices: [0, 10, 20],
         },
     });

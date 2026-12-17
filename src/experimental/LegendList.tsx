@@ -37,7 +37,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const host = React.useRef<HTMLDivElement>(null);
     const header = React.useRef<HTMLDivElement>(null);
     const footer = React.useRef<HTMLDivElement>(null);
-    const separator = React.useRef<HTMLDivElement>(null);
+    const separator = React.useRef<Element | null>(null);
     const [sign, setSign] = React.useState(1);
     const axis = h ? "width" : "height";
     const start = h ? (rtl ? "right" : "left") : "top";
@@ -433,6 +433,10 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             if (row.fixed && !controls.inferCross) continue;
             cells.set(child, row);
         }
+        // The first row's separator follows its content in the row element.
+        const first = frame.rows[0];
+        const leading = Separator && first && !first.lastRow ? v.elements.get(first.index) : undefined;
+        separator.current = (leading as Element | undefined)?.lastElementChild ?? null;
         for (const node of [header.current, footer.current, separator.current])
             if (node) {
                 cells.set(node, null);
@@ -479,6 +483,16 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             : { width: "100%" }),
     });
     const gap = props.columnWrapperStyle?.columnGap ?? props.columnWrapperStyle?.gap ?? 0;
+    const renderSeparator = React.useMemo(
+        () =>
+            Separator &&
+            ((item: T) => (
+                <div>
+                    <Separator leadingItem={item} />
+                </div>
+            )),
+        [Separator],
+    );
     const renderRow = React.useCallback(
         (row: Row<T>) => {
             const isHeader = v.headers?.next.has(row.index);
@@ -512,20 +526,11 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                             {component(props.stickyHeaderConfig.backdropComponent)}
                         </div>
                     )}
-                    {cell(
-                        row,
-                        row.key,
-                        Separator && !row.lastRow && (
-                            <div ref={row.index === v.frame.rows[0]?.index ? separator : undefined}>
-                                <Separator leadingItem={row.item!} />
-                            </div>
-                        ),
-                    )}
+                    {cell(row, row.key, row.lastRow ? undefined : renderSeparator)}
                 </div>
             );
         },
         [
-            Separator && frame.rows[0]?.index,
             v.headers,
             v,
             v.leading,
@@ -540,7 +545,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             props.stickyHeaderConfig?.backdropComponent,
             props.stickyHeaderConfig?.offset,
             cell,
-            Separator,
+            renderSeparator,
         ],
     );
     const rows = useRows(slots, frame, renderRow);

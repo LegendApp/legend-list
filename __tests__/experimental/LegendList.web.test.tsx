@@ -1,7 +1,7 @@
 import * as React from "react";
 
 import { createDataSource } from "@/data-source";
-import { LegendList } from "@/experimental/react";
+import { LegendList, useIsLastItem } from "@/experimental/react";
 import { Slots, useRows } from "@/experimental/slots";
 import type { Handle } from "@/experimental/useViewport";
 import { type Row, Viewport } from "@/experimental/Viewport";
@@ -307,5 +307,132 @@ test.each([true, false])("reveals rows measured at exactly their estimate (recyc
         act(() => tree?.unmount());
         if (descriptor) Object.defineProperty(globalThis, "ResizeObserver", descriptor);
         else Reflect.deleteProperty(globalThis, "ResizeObserver");
+    }
+});
+
+function installObserver() {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, "ResizeObserver");
+    class Observer {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+    }
+    Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: Observer });
+    return () => {
+        if (descriptor) Object.defineProperty(globalThis, "ResizeObserver", descriptor);
+        else Reflect.deleteProperty(globalThis, "ResizeObserver");
+    };
+}
+
+function countWebRenders(extra: Record<string, unknown>) {
+    const restore = installObserver();
+    const host = Object.assign(new EventTarget(), {
+        clientHeight: 200,
+        clientWidth: 320,
+        firstElementChild: { children: [] },
+        getBoundingClientRect: () => ({ height: 10, left: 0, top: 0, width: 320 }),
+        getClientRects: () => [],
+        scrollTop: 0,
+    });
+    const counts = { hooks: 0, list: 0 };
+    const sticky: number[] = [];
+    const Probe = () => {
+        useIsLastItem();
+        counts.hooks++;
+        return null;
+    };
+    const Header = () => {
+        counts.list++;
+        return null;
+    };
+    const ref = React.createRef<Handle>();
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    data={Array.from({ length: 200 }, (_, i) => i)}
+                    drawDistance={100}
+                    estimatedItemSize={50}
+                    getFixedItemSize={() => 50}
+                    keyExtractor={String}
+                    ListHeaderComponent={Header}
+                    onStickyHeaderChange={({ index }) => sticky.push(index)}
+                    ref={ref}
+                    renderItem={() => <Probe />}
+                    {...extra}
+                />,
+                { createNodeMock: () => host },
+            );
+        });
+        const before = { ...counts };
+        for (let y = 5; y <= 1500; y += 5) {
+            host.scrollTop = y;
+            act(() => tree.root.findAllByType("div")[0]!.props.onScroll({ currentTarget: host }));
+        }
+        const pinned = tree.root.findAll((node) => node.type === "div" && node.props.style?.position === "sticky");
+        expect(
+            pinned.every((node) => node.props.style.zIndex === 1000 + ref.current!.getState().activeStickyIndex),
+        ).toBe(true);
+        return {
+            hooks: counts.hooks - before.hooks,
+            list: counts.list - before.list,
+            pinned: pinned.map((node) => node.props.style.top),
+            state: ref.current!.getState().activeStickyIndex,
+            sticky,
+        };
+    } finally {
+        act(() => tree?.unmount());
+        restore();
+    }
+}
+
+test.each([false, true])("separators and CSS sticky headers render only on window changes (recycled %p)", (recycle) => {
+    const Separator = () => null;
+    const plain = countWebRenders({ recycleItems: recycle });
+    const separated = countWebRenders({ ItemSeparatorComponent: Separator, recycleItems: recycle });
+    // 300 one-step scrolls move the first buffered row 29 times.
+    expect(plain.list).toBe(59);
+    expect(plain.hooks).toBe(30);
+    expect(separated.list).toBe(plain.list);
+    expect(separated.hooks).toBe(plain.hooks);
+    const sticky = countWebRenders({ recycleItems: recycle, stickyHeaderIndices: [0, 10, 20, 30] });
+    // Header 30 starts below the last offset because the list header takes 10 pixels.
+    expect(sticky.sticky).toEqual([0, 10, 20]);
+    expect(sticky.state).toBe(20);
+    expect(sticky.pinned).toEqual([0]);
+    expect(sticky.list).toBeLessThanOrEqual(plain.list + 3);
+});
+
+test("renders each separator after its leading item outside the last row", () => {
+    const Separator = ({ leadingItem }: { leadingItem: number }) => <i>{leadingItem}</i>;
+    const restore = installObserver();
+    const host = Object.assign(new EventTarget(), {
+        clientHeight: 200,
+        clientWidth: 320,
+        firstElementChild: { children: [] },
+        scrollTop: 0,
+    });
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    data={[0, 1, 2]}
+                    estimatedItemSize={50}
+                    ItemSeparatorComponent={Separator}
+                    keyExtractor={String}
+                    recycleItems
+                    renderItem={({ item }) => <b>{item}</b>}
+                />,
+                { createNodeMock: () => host },
+            );
+        });
+        const rows = tree.root.findAll((node) => node.type === "div" && node.props.style?.position === "absolute");
+        expect(rows.map((row) => row.findAllByType("i").map((node) => node.props.children))).toEqual([[0], [1], []]);
+        expect(rows[0].findByType("b").props.children).toBe(0);
+    } finally {
+        act(() => tree?.unmount());
+        restore();
     }
 });

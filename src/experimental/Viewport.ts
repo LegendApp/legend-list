@@ -196,6 +196,10 @@ export class Viewport<T> {
     activeStickyIndex = -1;
     headers?: StickyHeaders;
     nativeSticky = false;
+    // Only the native fallback positions the active header on each scroll.
+    get hostSticky() {
+        return this.nativeSticky || !this.inputs.native;
+    }
     startBuffered = 0;
     endBuffered = -1;
     held?: { key: string; index: number };
@@ -573,8 +577,8 @@ export class Viewport<T> {
             }
             const pin = this.pin;
             if (this.scrollWithin(offset, true)) return this.frame;
-            if (!this.split && !pin && !this.inputs.alwaysRender && (!this.headers || this.nativeSticky)) {
-                // Native transforms move the header between section changes. Pinned
+            if (!this.split && !pin && !this.inputs.alwaysRender && (!this.headers || this.hostSticky)) {
+                // Native transforms or CSS move the header between section changes. Pinned
                 // and retained rows can sit outside the contiguous draw window.
                 const { headers } = this;
                 const rows = this.frame.rows;
@@ -989,7 +993,8 @@ export class Viewport<T> {
             if (current >= 0 && !this.nativeSticky) {
                 const i = rows.findIndex((entry) => entry.index === current);
                 const line = this.scroll + (stickyHeaderConfig?.offset ?? 0) - this.leading;
-                rows[i] = { ...rows[i], sticky: true, top: Math.min(line, nextTop - store.size(current)) };
+                const top = this.hostSticky ? rows[i].top : Math.min(line, nextTop - store.size(current));
+                rows[i] = { ...rows[i], sticky: true, top };
             }
         }
         // Keep adjacent rows in spare slots. An animated scroll can also keep its

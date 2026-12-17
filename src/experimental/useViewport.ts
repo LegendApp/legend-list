@@ -40,13 +40,15 @@ type CellProps<T> = Pick<Row<T>, "item" | "index" | "type"> & {
     identity: string;
     last: boolean;
     size: { width: number; height: number };
-    separator?: React.ReactNode;
+    separator?: RenderSeparator<T>;
     data?: readonly T[];
     dataKey?: React.Key;
     dataVersion?: React.Key;
     version?: number;
     renderItem: (row: RowRead<T>, item: T | undefined, type?: string) => React.ReactNode;
 };
+// Rendered by the cell so a stable renderer leaves the row and its hook users untouched.
+export type RenderSeparator<T> = (item: T, index: number) => React.ReactNode;
 type RowRead<T> = { index: number; data?: readonly T[]; indexRead?: boolean; dataRead?: boolean; live?: boolean };
 
 export const Cell = React.memo(function RenderItem<T>(props: CellProps<T>) {
@@ -81,7 +83,7 @@ export const Cell = React.memo(function RenderItem<T>(props: CellProps<T>) {
         committed.current = { ...result, props };
     });
     return props.separator
-        ? React.createElement(Context.Provider, { value: props }, result.content, props.separator)
+        ? React.createElement(Context.Provider, { value: props }, result.content, props.separator(item!, index))
         : React.createElement(Context.Provider, { value: props }, result.content);
 }) as <T>(props: CellProps<T>) => React.ReactElement;
 
@@ -517,7 +519,7 @@ export function useViewport<T>(
         (
             row: Pick<Row<T>, "index" | "item" | "type" | "version" | "last">,
             identity: string,
-            separatorContent?: React.ReactNode,
+            renderSeparator?: RenderSeparator<T>,
         ) => {
             return React.createElement(Cell<T>, {
                 controls,
@@ -529,7 +531,7 @@ export function useViewport<T>(
                 item: row.item,
                 last: row.last,
                 renderItem,
-                separator: separatorContent,
+                separator: renderSeparator,
                 size: owner.size,
                 type: row.type,
                 version: row.version,
