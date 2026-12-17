@@ -925,8 +925,7 @@ export class Viewport<T> {
             through = rows.at(-1)?.index ?? through;
         }
         const forward = this.forward ?? !this.startsAtEnd;
-        const keepBefore = through === store.length - 1 || forward;
-        const edge = rows[keepBefore ? 0 : rows.length - 1];
+        const first = rows[0]?.index;
         this.activeStickyIndex = -1;
         const mounted = pin || headers ? new Set(rows.map((row) => row.index)) : undefined;
         if (mounted) {
@@ -964,22 +963,27 @@ export class Viewport<T> {
                 rows[i] = { ...rows[i], sticky: true, top: Math.min(line, nextTop - store.size(current)) };
             }
         }
-        // Keep adjacent cells when the window shrinks. Pinned headers can sit outside the contiguous range.
-        if (recycle && edge && rows.length < this.frame.rows.length) {
-            const limit = 2 * (this.inputs.drawDistance ?? 250);
-            if (keepBefore) rows.reverse();
-            // Keyboard insets can move the viewport past the last item.
+        // Keep adjacent rows in spare slots. An animated scroll can also keep its
+        // source as it mounts the destination, bounded to one buffered viewport.
+        if (recycle && first !== undefined && available.size) {
             const start = Math.min(this.scroll - this.leading, store.total - this.height);
-            let index = edge.index;
-            while (rows.length < this.frame.rows.length) {
-                index += keepBefore ? -1 : 1;
-                if (mounted?.has(index)) continue;
-                if (!available.has(index)) break;
-                const top = store.offset(index);
-                if (top < start - limit || top >= start + this.height + limit) break;
-                append(index, top, 0, 1);
+            const distance = this.inputs.drawDistance ?? 250;
+            const limit = distance > 0 ? this.height + 2 * distance : 0;
+            const capacity = this.fling ? Math.max(this.allocated, rows.length * 2) : this.allocated;
+            for (const step of forward ? [-1, 1] : [1, -1]) {
+                let index = step < 0 ? first : through;
+                if (rows.length >= capacity) break;
+                if (step < 0) rows.reverse();
+                while (rows.length < capacity) {
+                    index += step;
+                    if (mounted?.has(index)) continue;
+                    if (!available.has(index)) break;
+                    const top = store.offset(index);
+                    if (top < start - limit || top >= start + this.height + limit) break;
+                    append(index, top, 0, 1);
+                }
+                if (step < 0) rows.reverse();
             }
-            if (keepBefore) rows.reverse();
         }
         const free = new Map<string | undefined, number[]>();
         for (const { type, slot } of available.values()) {

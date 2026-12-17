@@ -104,6 +104,46 @@ describe("experimental viewport", () => {
         expect(new Set(far.rows.map((row) => row.slot)).size).toBe(far.rows.length);
     });
 
+    test("reuses recently visited messages after animating back to the end", () => {
+        const v = new Viewport<number>();
+        v.drawLimit = Infinity;
+        v.update({
+            height: 400,
+            inputs: {
+                ...inputs,
+                drawDistance: 200,
+                initialScrollAtEnd: true,
+                native: true,
+                recycleItems: true,
+                stickyHeaderIndices: [0, 10, 91],
+            },
+        });
+        const end = v.scroll;
+        const visit = (y: number) => v.update({ observed: y }).rows;
+        for (let y = end - 50; y >= end - 450; y -= 50) visit(y);
+        const messages = v.frame.rows.filter((r) => r.index >= v.startBuffered);
+        v.fling = true;
+        for (let y = end - 400; y <= end; y += 50) visit(y);
+        v.fling = false;
+        expect(v.startBuffered).toBe(90);
+        const slots = new Map(v.frame.rows.map((r) => [r.index, r.slot]));
+        for (const row of messages) expect(slots.get(row.index)).toBe(row.slot);
+        for (let y = end - 50; y >= end - 450; y -= 50) {
+            for (const row of visit(y)) {
+                if (row.index >= v.startBuffered) expect(row.slot).toBe(slots.get(row.index));
+            }
+        }
+
+        // Scrolling through the whole list must evict the old window.
+        v.fling = true;
+        for (let y = end - 500; y >= 0; y -= 50) {
+            const rows = visit(y);
+            expect(rows.length).toBeLessThanOrEqual(2 * (17 + 2));
+            expect(new Set(rows.map((r) => r.slot)).size).toBe(rows.length);
+        }
+        expect(v.frame.rows.every((r) => r.index < 25)).toBe(true);
+    });
+
     test("keeps only source and destination during a distant jump until the landing is observed", () => {
         const viewport = new Viewport<number>();
         let reads = 0;
