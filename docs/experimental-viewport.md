@@ -182,7 +182,24 @@ A separate App A comparison used the same 112-entry chat on an iOS 26.5 simulato
 
 Position updates were already batched. The prototype matched the reference's slot behavior but spent more time in React than the rewrite in three runs and tied in one. Keep the current positioning path. All three reached the same sticky section and returned to the end. The first visible index after the swipe was 93 on the reference and 92 on both rewrites. Four Debug runs cannot establish smoothness or performance parity.
 
-The rewrite's list parent rendered in all 48 commits that called renderItem. In 24 of them the mounted row count stayed the same. The synchronous list root and container pool skipped all 58 comparable commits, and its size layer rendered once. The next question is whether recycled assignments can skip parent work when the pool, extent and scroll props stay stable. The profiler measured the whole subtree and cannot attribute the time difference to the parent alone.
+The rewrite's list parent rendered in all 48 commits that called renderItem. In 24 of them the mounted row count stayed the same. The synchronous list root and container pool skipped all 58 comparable commits, and its size layer rendered once. The profiler measured the whole subtree and cannot attribute the time difference to the parent alone.
+
+### Recycling rows without the list
+
+A published frame now renders the native list only when something the list itself reads has changed. This includes the generation, total extent, layout inputs, viewport height and offsets, insets and sticky headers. Otherwise the slot signals update the affected rows, and a small child runs the commit work for that frame. That work covers the scroll write, callbacks, pending keys, end following, the synchronous scroll tag and measurement. A memoized pool component mounts new slots as the pool grows. Lists without recycling and lists with a custom position component keep the previous path, and the web list is unchanged.
+
+The same App A chat compared this change with `dd7854f78` and the synchronous reference on Dev. Each build had three unrecorded first swipes from fresh launches in alternating order, and the candidate had one additional recorded launch. Medians cover the first two seconds.
+
+| Median per swipe, first two seconds | Synchronous | Rewrite `dd7854f78` | Updated |
+| --- | ---: | ---: | ---: |
+| Commits calling renderItem that rendered the list (all swipes) | 0 of 46 | 36 of 36 | 3 of 36 |
+| Total React render time (ms) | 102.8 | 107.1 | 92.9 |
+| React time in commits calling renderItem (ms) | 62.2 | 73.1 | 58.4 |
+| React time in nested commits (ms) | 35.1 | 26.4 | 29.2 |
+| Time outside message rows in commits calling renderItem (ms) | 10.8 | 29.9 | 12.9 |
+| JS callback interval p95 (ms) | 31.71 | 30.02 | 30.02 |
+
+Each candidate swipe rendered the list once while scrolling, when a date header became the next sticky boundary. Every candidate run spent less total React time than every run of either reference. Nested commits still render the list because measured rows change the extent, and they took 2.8 ms more than the rewrite. JS p95 did not improve. All runs reached the same sticky section and returned to the end. Across 289 visible row checks, native positions and heights agreed with the reported layout to within 0.17 points. Three Debug launches per build cannot establish a frame-time improvement.
 
 ## Deferred follow-up on expensive rows
 

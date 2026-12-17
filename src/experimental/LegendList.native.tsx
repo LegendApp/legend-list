@@ -24,7 +24,7 @@ import { type Signal, useRows } from "./slots";
 export { internal } from "./Position.native";
 
 import { component, type Handle, hostProps, type ListProps, useScrollCallback, useViewport } from "./useViewport";
-import type { Row } from "./Viewport";
+import type { Frame, Row } from "./Viewport";
 import { normalizeProps } from "./validation";
 
 type Props<T> = ListProps<T> &
@@ -228,6 +228,35 @@ const NativeRow = React.memo(function RenderNativeRow<T>(props: NativeProps<T>) 
     return <View {...attributes} ref={refView} />;
 }) as <T>(props: NativeProps<T>) => React.ReactElement;
 
+// Commits recycled assignments that leave the list's own render unchanged, so the
+// list and its scroll wrapper only render when their props, pool or extent change.
+function Commit<T>({
+    stream,
+    frame,
+    same,
+    run,
+}: {
+    stream: ReturnType<typeof useViewport<T>>["stream"];
+    frame: Frame<T>;
+    same: (next: Frame<T>) => boolean;
+    run: (frame: Frame<T>) => (() => void) | undefined;
+}) {
+    const [own, setOwn] = React.useState<Frame<T>>();
+    React.useLayoutEffect(() => {
+        stream.notify = setOwn;
+        return () => {
+            stream.notify = undefined;
+        };
+    }, [stream]);
+    React.useLayoutEffect(() => {
+        stream.same = same;
+        stream.queued = false;
+    }, [same]);
+    // A newer frame commits on its own. The list commits frames it renders.
+    React.useLayoutEffect(() => (own && own !== frame && own === stream.frame ? run(own) : undefined), [own]);
+    return null;
+}
+
 function CustomScroll({
     render,
     options,
@@ -276,6 +305,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const adapter = !h && (props.numColumns ?? 1) === 1 && Platform.OS !== "web" ? props.synchronous : undefined;
     const Controller = React.useMemo(() => adapter?.getController(), [adapter]);
     const {
+        commit,
         frame,
         slots,
         hostOffset,
@@ -292,6 +322,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         insetStart,
         insetEnd,
         footerSize,
+        stream,
+        sync,
     } = useViewport(
         props,
         ref,
@@ -365,8 +397,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         preparation.resolveScrollTagRef.current?.();
     });
 
-    React.useLayoutEffect(() => {
-        if (frame !== viewport.frame || !viewport.queuedEnd || viewport.endHeld) return;
+    const followEnd = (shown: Frame<T>) => {
+        if (shown !== viewport.frame || !viewport.queuedEnd || viewport.endHeld) return;
         const ticket = requestAnimationFrame(() => {
             if (!viewport.queuedEnd || viewport.endHeld) return;
             viewport.queuedEnd = false;
@@ -379,7 +411,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             }
         });
         return () => cancelAnimationFrame(ticket);
-    }, [controls, frame, publish, viewport, write]);
+    };
+    React.useLayoutEffect(() => followEnd(frame), [controls, frame, publish, viewport, write]);
 
     const attached = React.useRef(new Set<number>());
     const ratio = PixelRatio.get();
@@ -390,9 +423,11 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const measuredExtra = React.useRef(props.extraData);
     // A scroll can publish a new frame between a row's onLayout and the queued measurement.
     const [pending] = React.useState(() => new Set<string>());
+    const committed = React.useRef(frame);
     const measure = React.useCallback(
         (requested = false) => {
-            if (frame !== viewport.frame) return;
+            const shown = committed.current;
+            if (shown !== viewport.frame) return;
             const all = controls.hidden || measuredExtra.current !== viewport.inputs?.extraData;
             if (!all && !pending.size && !attached.current.size && slots && !slots.needsMeasurement) return;
             const measurements: [Row<T>, number][] = [];
@@ -401,7 +436,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             let hostVisible: boolean | undefined;
             function record(row: Row<T>, value: number) {
                 if (collecting) measurements.push([row, value]);
-                else publish(viewport.update({ frame, measurements: [[row, value]] }));
+                else publish(viewport.update({ frame: shown, measurements: [[row, value]] }));
             }
             function empty(row: Row<T>) {
                 // Fabric reports every descendant of a hidden tab as 0×0. A visible horizontal row can also be empty.
@@ -412,14 +447,14 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 const node = measureHost(host.current);
                 controls.hidden = true;
                 node?.measure?.((_x, _y, width, height) => {
-                    if (frame !== viewport.frame) return;
+                    if (shown !== viewport.frame) return;
                     hostVisible = width > 0 || height > 0;
                     controls.hidden = !hostVisible;
                     if (hostVisible) record(row, 0);
                 });
             }
             if (all) controls.hidden = false;
-            for (const row of frame.rows) {
+            for (const row of shown.rows) {
                 if (row.fixed) continue;
                 if (
                     !all &&
@@ -430,7 +465,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     continue;
                 const node = viewport.elements.get(row.index) as View | undefined;
                 node?.measure((_x, _y, width, measuredHeight) => {
-                    if (frame !== viewport.frame) return;
+                    if (shown !== viewport.frame) return;
                     if (width === 0 && measuredHeight === 0) return empty(row);
                     const raw = h ? width : measuredHeight;
                     const known = viewport.geometry.size(row.index);
@@ -441,14 +476,17 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             collecting = false;
             pending.clear();
             if (!requested) attached.current.clear();
-            if (measurements.length) publish(viewport.update({ frame, measurements }));
+            if (measurements.length) publish(viewport.update({ frame: shown, measurements }));
         },
-        [frame, publish, viewport, h, rowEpsilon, controls, pending, slots],
+        [publish, viewport, h, rowEpsilon, controls, pending, slots],
     );
     const remeasure = () => {
         if (controls.hidden) measure();
     };
-    React.useLayoutEffect(measure, [measure]);
+    React.useLayoutEffect(() => {
+        committed.current = frame;
+    }, [frame]);
+    React.useLayoutEffect(() => measure(), [frame, measure]);
     React.useLayoutEffect(() => {
         controls.measure = (key) => {
             if (controls.hidden) return measure();
@@ -599,6 +637,38 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         ],
     );
     const rows = useRows(slots, frame, renderRow, viewport.startsAtEnd);
+    // Everything this render reads from a frame and the state published with it.
+    const shapeOf = (next: Frame<T>) => [
+        next.generation,
+        next.total,
+        viewport.inputs,
+        viewport.height,
+        viewport.leading,
+        viewport.content,
+        viewport.trailing,
+        viewport.shift,
+        viewport.headers,
+        viewport.headers?.next.size,
+        viewport.geometry.length > 0,
+        props.snapToIndices && viewport.geometry.revision,
+        Separator && next.rows[0]?.index,
+        Platform.OS === "android" && viewport.scroll >= 2 ** 18,
+        controls.inferCross,
+        controls.intrinsic,
+        controls.inset,
+        controls.anchorOffset,
+    ];
+    const shape = shapeOf(frame);
+    const same = (next: Frame<T>) => shapeOf(next).every((value, i) => Object.is(value, shape[i]));
+    const run = (next: Frame<T>) => {
+        sync();
+        commit(next);
+        preparation.resolveScrollTagRef.current?.();
+        const cancel = followEnd(next);
+        committed.current = next;
+        measure();
+        return cancel;
+    };
     const layer = (
         <View
             nativeID={Controller ? "legend-list-sync-row-layer" : undefined}
@@ -668,6 +738,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                         scrollViewRef={host}
                     />
                 )}
+                {slots && !custom && <Commit frame={frame} run={run} same={same} stream={stream} />}
             </>
         ),
         contentContainerStyle: [

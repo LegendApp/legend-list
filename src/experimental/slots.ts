@@ -49,6 +49,7 @@ function unchanged<T>(a: Row<T>, b: Row<T>) {
 export class Slots<T> {
     readonly signals: Signal<T>[] = [];
     needsMeasurement = false;
+    grow?: (size: number) => void;
     private epoch = 0;
     private rows?: Row<T>[];
 
@@ -59,6 +60,7 @@ export class Slots<T> {
         this.rows = frame.rows;
         this.needsMeasurement = false;
         const signals = this.signals;
+        const count = signals.length;
         const epoch = ++this.epoch;
         const origin = this.view?.inputs?.alignItemsAtEnd ? frame.total : 0;
         for (const row of frame.rows) {
@@ -91,6 +93,7 @@ export class Slots<T> {
             if (changed || !prior || (moved && !signal.move) || !unchanged(prior, row))
                 signal.notify?.(prior === row ? { ...row } : row);
         }
+        if (signals.length > count) this.grow?.(signals.length);
         for (const signal of signals) {
             if (signal.row && signal.epoch !== epoch) {
                 signal.row = undefined;
@@ -100,12 +103,28 @@ export class Slots<T> {
     }
 }
 
+// A larger pool mounts its new slots without rendering the list.
+const Pool = React.memo(function RenderPool<T>({ slots, render }: { slots: Slots<T>; render: Render<T> }) {
+    const [size, grow] = React.useState(slots.signals.length);
+    React.useLayoutEffect(() => {
+        slots.grow = grow;
+        grow(slots.signals.length);
+        return () => {
+            slots.grow = undefined;
+        };
+    }, [slots]);
+    return React.useMemo(
+        () => slots.signals.slice(0, size).map((signal, key) => React.createElement(Slot<T>, { key, render, signal })),
+        [slots, size, render],
+    );
+}) as <T>(props: { slots: Slots<T>; render: Render<T> }) => React.ReactElement;
+
 // Individual slot updates and the list frame share React's update priority.
 export function useRows<T>(slots: Slots<T> | undefined, frame: Frame<T>, render: Render<T>, reverse = false) {
     const direct = slots ? undefined : frame.rows;
     return React.useMemo(() => {
-        if (slots) return slots.signals.map((signal, key) => React.createElement(Slot<T>, { key, render, signal }));
+        if (slots) return React.createElement(Pool<T>, { render, slots });
         const rows = reverse ? direct!.slice().sort((a, b) => a.slot - b.slot) : direct!;
         return rows.map(render);
-    }, [slots, slots?.signals.length, render, direct, reverse]);
+    }, [slots, render, direct, reverse]);
 }

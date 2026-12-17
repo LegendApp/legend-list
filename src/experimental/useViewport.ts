@@ -305,8 +305,18 @@ export function useViewport<T>(
         activeSlots.current = slots;
         slots?.assign(viewport.frame);
     }, [slots, viewport]);
+    // A native child can commit recycled assignments that leave the list's own render unchanged.
+    const [stream] = React.useState(() => ({
+        frame,
+        notify: undefined as ((next: Frame<T>) => void) | undefined,
+        queued: false,
+        same: undefined as ((next: Frame<T>) => boolean) | undefined,
+    }));
     const publish = React.useCallback((next: Frame<T>) => {
         activeSlots.current?.assign(next);
+        stream.frame = next;
+        if (stream.notify && !stream.queued && stream.same?.(next)) return stream.notify(next);
+        stream.queued = !!stream.notify;
         setFrame(next);
     }, []);
     const [controls] = React.useState(() => {
@@ -332,7 +342,7 @@ export function useViewport<T>(
     }, [viewport, height > 0]);
     const edges = offsets(controls.inset);
     const { insetStart, insetEnd, scrollInset } = edges;
-    React.useLayoutEffect(() => {
+    const sync = () => {
         access.current = data;
         committedRender.current = renderNext;
         diagnostics?.props(props, controls.props);
@@ -340,7 +350,8 @@ export function useViewport<T>(
         controls.host = host;
         if (!props.experimental_adaptiveRender && controls.mode !== "normal")
             controls.events.adaptive("normal", "initial");
-    });
+    };
+    React.useLayoutEffect(sync);
     React.useLayoutEffect(() => {
         box.layout = () => {
             if (box.height > 0)
@@ -413,17 +424,17 @@ export function useViewport<T>(
     const restore = React.useRef(false);
     const applied = React.useRef(0);
     const previousWidth = React.useRef(0);
-    React.useLayoutEffect(() => {
+    const commit = (shown: Frame<T>) => {
         controls.pendingKey?.();
         // Revealing Suspense can replace the frame before layout effects reconnect.
         if (controls.detached) restore.current = true;
-        if (viewport.frame !== frame || !viewport.height) return;
+        if (viewport.frame !== shown || !viewport.height) return;
         const request = viewport.initialOffset ?? viewport.scroll;
         viewport.initialOffset = undefined;
         hostOffset.current += viewport.shift - applied.current;
         applied.current = viewport.shift;
-        if (viewport.endHeld && hostOffset.current > frame.total - height)
-            hostOffset.current = Math.max(viewport.minOffset, frame.total - height);
+        if (viewport.endHeld && hostOffset.current > shown.total - height)
+            hostOffset.current = Math.max(viewport.minOffset, shown.total - height);
         // Another list can move a shared web scroll owner without changing our clamped offset.
         if (
             (restore.current &&
@@ -431,7 +442,7 @@ export function useViewport<T>(
                 !controls.active &&
                 viewport.inputs.maintainScrollAtEnd &&
                 (viewport.intent ?? viewport.nearEnd())) ||
-            (viewport.inputs.inverted && previousWidth.current !== frame.total - height) ||
+            (viewport.inputs.inverted && previousWidth.current !== shown.total - height) ||
             (controls.moving && (viewport.request || controls.host?.current?.getRawScrollOffset)) ||
             Math.abs(request - hostOffset.current) >= 0.001
         ) {
@@ -441,17 +452,18 @@ export function useViewport<T>(
         }
         if (viewport.inputs.native)
             controls.scrollWithin = (offset) => {
-                if (viewport.frame !== frame || !viewport.scrollWithin(offset)) return false;
+                if (viewport.frame !== shown || !viewport.scrollWithin(offset)) return false;
                 write(offset, controls);
                 hostOffset.current = offset;
                 controls.commit();
                 return true;
             };
         restore.current = false;
-        previousWidth.current = frame.total - height;
+        previousWidth.current = shown.total - height;
         if (!viewport.inputs.native) diagnostics?.web(controls.props, viewport);
         controls.commit();
-    }, [frame, viewport, write, controls, height]);
+    };
+    React.useLayoutEffect(() => commit(frame), [frame, viewport, write, controls, height]);
 
     const observe = React.useCallback(
         (observed: number, nativeSize?: number) => {
@@ -526,6 +538,7 @@ export function useViewport<T>(
     }, [host, props.refScrollView]);
     return {
         cell,
+        commit,
         controls,
         footerSize,
         frame,
@@ -540,6 +553,8 @@ export function useViewport<T>(
         setHeader,
         setSeparator,
         slots,
+        stream,
+        sync,
         viewport,
     };
 }

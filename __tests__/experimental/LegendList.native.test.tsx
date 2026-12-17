@@ -1775,6 +1775,124 @@ test("preserves a row resize queued in the same native event batch as a scroll",
     }
 });
 
+test("recycles and adds rows without rendering the list or its scroll wrapper until the extent changes", async () => {
+    const ref = React.createRef<Handle>();
+    let tree!: ReactTestRenderer;
+    let hosts = 0;
+    const rendered: number[] = [];
+    const viewable: number[][] = [];
+    const Host = (props: React.ComponentProps<typeof ScrollView>) => {
+        hosts++;
+        return <ScrollView {...props} />;
+    };
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    alignItemsAtEnd
+                    data={Array.from({ length: 40 }, (_, i) => i)}
+                    drawDistance={0}
+                    estimatedItemSize={50}
+                    keyExtractor={String}
+                    onViewableItemsChanged={({ viewableItems }) =>
+                        viewable.push(viewableItems.map((entry) => entry.index))
+                    }
+                    recycleItems
+                    ref={ref}
+                    renderItem={({ item }) => {
+                        rendered.push(item);
+                        return null;
+                    }}
+                    renderScrollComponent={(props) => <Host {...props} />}
+                    synchronous={{ getController: () => () => null }}
+                />,
+            );
+        });
+        const scroll = tree.root.findByType(ScrollView);
+        act(() => scroll.props.onLayout({ nativeEvent: { layout: { height: 200, width: 320 } } }));
+        const row = (index: number) =>
+            tree.root.find((node) => node.type === View && node.props.nativeID === `legend-list-sync-row:${index}`)
+                .props;
+        const heights = new Map<number, number>();
+        const attach = () => {
+            for (const { props } of tree.root.findAllByType(View)) {
+                if (!props.nativeID?.startsWith("legend-list-sync-row:")) continue;
+                props.ref({
+                    measure(callback: (...values: number[]) => void) {
+                        const index = Number(props.nativeID.split(":")[1]);
+                        callback(0, 0, 320, heights.get(index) ?? 50);
+                    },
+                });
+            }
+        };
+        const move = (y: number) =>
+            act(() =>
+                scroll.props.onScroll({
+                    nativeEvent: {
+                        contentOffset: { x: 0, y },
+                        contentSize: { height: 2000, width: 320 },
+                        layoutMeasurement: { height: 200, width: 320 },
+                    },
+                }),
+            );
+        const before = hosts;
+        expect(() => row(4)).toThrow();
+        // A partially visible row at each edge grows the pool.
+        move(25);
+        expect(row(4)).toBeDefined();
+        expect(hosts).toBe(before);
+        attach();
+        const total = ref.current!.getState().contentLength;
+        rendered.length = 0;
+        viewable.length = 0;
+        const recycled = row(0).style;
+        move(75);
+        move(125);
+        expect(hosts).toBe(before);
+        expect(rendered).toEqual([5, 6]);
+        expect(ref.current!.getState().contentLength).toBe(total);
+        // The leaving row's host moved to the end without rebuilding the list.
+        expect(row(6).style).not.toBe(recycled);
+        expect(row(6).style.marginTop).toBe(300 - total);
+        expect(ref.current!.getState().start).toBe(2);
+        await act(async () => Promise.resolve());
+        expect(viewable.length).toBeGreaterThan(0);
+
+        // Measuring a row that a recycled assignment revealed changes the extent and renders the list.
+        attach();
+        heights.set(6, 80);
+        await act(async () => {
+            row(6).onLayout({ nativeEvent: { layout: { height: 80, width: 320 } } });
+            await Promise.resolve();
+        });
+        const measured = ref.current!.getState();
+        expect(measured.sizeAtIndex(6)).toBe(80);
+        expect(measured.positionAtIndex(7) - measured.positionAtIndex(6)).toBe(80);
+        expect(measured.contentLength).not.toBe(total);
+        expect(hosts).toBeGreaterThan(before);
+        expect(row(2).style.marginTop).toBe(measured.positionAtIndex(2) - measured.contentLength);
+
+        // Pending keys resolve through recycled commits.
+        const renders = hosts;
+        let done = false;
+        await act(async () => {
+            void ref.current!.scrollToKey({ animated: false, key: "missing" }).then(() => {
+                done = true;
+            });
+            await Promise.resolve();
+        });
+        expect(done).toBe(true);
+        act(() => {
+            void ref.current!.scrollToKey({ animated: false, key: "9" });
+        });
+        expect(ref.current!.getState().scroll).toBe(ref.current!.getState().positionAtIndex(9));
+        expect(row(9)).toBeDefined();
+        expect(hosts).toBe(renders);
+    } finally {
+        act(() => tree?.unmount());
+    }
+});
+
 test("keeps later chat rows in place relative to the end when a message above grows", async () => {
     const ref = React.createRef<Handle>();
     let tree!: ReactTestRenderer;
