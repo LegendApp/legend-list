@@ -150,7 +150,7 @@ export class Viewport<T> {
     endWrite?: boolean;
     nativeEnd = false;
     initialOffset?: number;
-    deferred?: { growth: number };
+    deferred?: { growth: number; observed?: number };
     // Undefined permits threshold-based following. False records an explicit interruption.
     intent?: boolean;
     nearEnd(growth = 0) {
@@ -553,8 +553,13 @@ export class Viewport<T> {
             offset = change.observed;
             if (this.inputs.synchronous && offset !== this.scroll) this.drawLimit = Infinity;
             if (!this.endHeld && offset < this.scroll - 1) this.queuedEnd = false;
-            // Rounding a native offset after a layout correction is not a direction change.
-            if (Math.abs(offset - this.scroll) >= (this.inputs.native ? 1 : 0.001)) this.forward = offset > this.scroll;
+            // During a drag, native events can lag an anchor correction. Only switch the
+            // buffer direction when the native and layout deltas agree.
+            const delta = offset - this.scroll;
+            const previousOffset = this.deferred?.observed ?? this.scroll;
+            if (this.deferred) this.deferred.observed = offset;
+            if (Math.abs(delta) >= (this.inputs.native ? 1 : 0.001) && delta * (offset - previousOffset) > 0)
+                this.forward = delta > 0;
             if (!this.deferred) {
                 if (offset > this.scroll && oldEnd - offset <= 1) this.intent = mode ? true : undefined;
                 else if (offset < this.scroll && this.intent) this.intent = undefined;
@@ -761,7 +766,7 @@ export class Viewport<T> {
             return false;
         // A delayed measurement above the reused window still needs native compensation.
         this.overlap = this.geometry.at(top + (this.inputs.anchorOffset ?? 0));
-        if (Math.abs(offset - this.scroll) >= 1) this.forward = offset > this.scroll;
+        if (!observed && Math.abs(offset - this.scroll) >= 1) this.forward = offset > this.scroll;
         this.scroll = offset;
         if (!observed)
             this.intent = this.inputs.maintainScrollAtEnd && total - offset - this.height <= 1 ? true : undefined;
@@ -799,14 +804,16 @@ export class Viewport<T> {
         // The final physical row can contain fewer items than the last numColumns keys.
         const lastRow = store.length ? store.first(store.row(store.length - 1)) : 0;
         // Scrolling and measurement keep the item and its slot. Sticky rows can change role in place.
-        const reuse = !change && this.frame.generation === this.generation && !sticky?.length;
+        const reuse = !change && this.frame.generation === this.generation;
         const available = new Map<number | string, Row<T>>();
         for (const row of this.frame.rows) available.set(reuse ? row.index : row.key, row);
         const append = (index: number, y: number, column: number, span: number) => {
             const retained = reuse && available.get(index);
             if (retained) {
                 available.delete(index);
-                rows.push(retained.top === y ? retained : { ...retained, top: y });
+                rows.push(
+                    retained.top === y && !retained.sticky ? retained : { ...retained, sticky: undefined, top: y },
+                );
                 return;
             }
             let item = store.item(index);
@@ -917,9 +924,12 @@ export class Viewport<T> {
                 );
             through = rows.at(-1)?.index ?? through;
         }
+        const forward = this.forward ?? !this.startsAtEnd;
+        const keepBefore = through === store.length - 1 || forward;
+        const edge = rows[keepBefore ? 0 : rows.length - 1];
         this.activeStickyIndex = -1;
-        if (pin || headers) {
-            const mounted = new Set(rows.map((row) => row.index));
+        const mounted = pin || headers ? new Set(rows.map((row) => row.index)) : undefined;
+        if (mounted) {
             const include = (i: number | undefined) => {
                 if (i === undefined || !Number.isInteger(i) || i < 0 || i >= store.length || mounted.has(i)) return;
                 mounted.add(i);
@@ -949,27 +959,27 @@ export class Viewport<T> {
             pin?.indices?.forEach(include);
             pin?.keys?.forEach((key) => include(store.index(key)));
             if (current >= 0) {
-                const row = rows.find((entry) => entry.index === current)!;
-                row.sticky = true;
+                const i = rows.findIndex((entry) => entry.index === current);
                 const line = this.scroll + (stickyHeaderConfig?.offset ?? 0) - this.leading;
-                row.top = Math.min(line, nextTop - store.size(current));
+                rows[i] = { ...rows[i], sticky: true, top: Math.min(line, nextTop - store.size(current)) };
             }
         }
-        const forward = this.forward ?? !this.startsAtEnd;
-        // A taller row can shrink the window for just one frame. Keep adjacent cells
-        // mounted for reassignment, without growing the pool or bridging a jump.
-        if (recycle && rows.length && rows.length < this.frame.rows.length) {
+        // Keep adjacent cells when the window shrinks. Pinned headers can sit outside the contiguous range.
+        if (recycle && edge && rows.length < this.frame.rows.length) {
             const limit = 2 * (this.inputs.drawDistance ?? 250);
-            if (forward) rows.reverse();
+            if (keepBefore) rows.reverse();
+            // Keyboard insets can move the viewport past the last item.
+            const start = Math.min(this.scroll - this.leading, store.total - this.height);
+            let index = edge.index;
             while (rows.length < this.frame.rows.length) {
-                const index = rows[rows.length - 1].index + (forward ? -1 : 1);
+                index += keepBefore ? -1 : 1;
+                if (mounted?.has(index)) continue;
                 if (!available.has(index)) break;
                 const top = store.offset(index);
-                const y = top + this.leading - this.scroll;
-                if (y < -limit || y >= this.height + limit) break;
+                if (top < start - limit || top >= start + this.height + limit) break;
                 append(index, top, 0, 1);
             }
-            if (forward) rows.reverse();
+            if (keepBefore) rows.reverse();
         }
         const free = new Map<string | undefined, number[]>();
         for (const { type, slot } of available.values()) {

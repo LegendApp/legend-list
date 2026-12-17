@@ -48,6 +48,62 @@ describe("experimental viewport", () => {
         expect(new Set(far.rows.map((r) => r.slot)).size).toBe(peak);
     });
 
+    test("keeps the buffer ahead of a drag when measurements move the anchor past a native event", () => {
+        const v = new Viewport<number>();
+        v.drawLimit = Infinity;
+        v.update({
+            height: 200,
+            inputs: { ...inputs, drawDistance: 100, native: true, nativeAnchor: true, stickyHeaderIndices: [0, 20] },
+        });
+        v.update({ observed: 1300 });
+        v.deferred = { growth: 0 };
+        const frame = v.update({ observed: 1200 });
+        const row = frame.rows.find((r) => r.index === 21)!;
+        v.update({ frame, measurements: [[row, 10]] });
+        expect(v.scroll).toBe(1160);
+        // The native event is still moving up from 1200. It predates the 40-point correction.
+        v.update({ observed: 1180 });
+        expect(v.startBuffered).toBe(20);
+        v.update({ observed: 1140 });
+        expect(v.startBuffered).toBe(19);
+        v.update({ observed: 1180 });
+        expect(v.startBuffered).toBe(23);
+    });
+
+    test("keeps recycled messages across a sticky date when the keyboard moves the buffer", () => {
+        const v = new Viewport<number>();
+        v.drawLimit = Infinity;
+        const chat = {
+            ...inputs,
+            drawDistance: 100,
+            initialScrollAtEnd: true,
+            maintainScrollAtEnd: true,
+            native: true,
+            recycleItems: true,
+            stickyHeaderIndices: [0, 50, 94, 97],
+        };
+        v.update({ height: 200, inputs: chat });
+        const before = v.update({ height: 200, inputs: { ...chat, outside: 100 }, suppressFollow: true });
+        const focused = v.update({ observed: 4900 });
+        expect(v.activeStickyIndex).toBe(97);
+        expect(focused.rows.filter((row) => row.sticky).map((row) => row.index)).toEqual([97]);
+        expect(before.rows.find((row) => row.index === 94)?.sticky).toBe(true);
+        expect(focused.rows.find((row) => row.index === 94)?.top).toBe(4700);
+        expect(focused.rows.length).toBeLessThanOrEqual(before.rows.length);
+        const swipe = v.update({ observed: 4890 });
+        const back = v.update({ observed: 4800 });
+        expect(v.activeStickyIndex).toBe(94);
+        for (const index of [93, 94, 95, 96, 97]) {
+            const row = before.rows.find((r) => r.index === index)!;
+            expect(focused.rows.find((r) => r.index === index)?.slot).toBe(row.slot);
+            expect(swipe.rows.find((r) => r.index === index)?.slot).toBe(row.slot);
+            expect(back.rows.find((r) => r.index === index)?.slot).toBe(row.slot);
+        }
+        const far = v.update({ observed: 1000 });
+        expect(far.rows.every((row) => row.index < 30)).toBe(true);
+        expect(new Set(far.rows.map((row) => row.slot)).size).toBe(far.rows.length);
+    });
+
     test("keeps only source and destination during a distant jump until the landing is observed", () => {
         const viewport = new Viewport<number>();
         let reads = 0;
