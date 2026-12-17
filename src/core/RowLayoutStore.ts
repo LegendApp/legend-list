@@ -1,6 +1,7 @@
 import {
     assertMoveRange,
     assertMutationRange,
+    isValidIndex,
     type LayoutIndexRange,
     type LayoutStoreSizeEntry,
     type MutableLayoutStore,
@@ -108,12 +109,8 @@ export class RowLayoutStore implements MutableLayoutStore {
         return this.rowLayout.getTotalSize();
     }
 
-    getMeasuredAverageSize() {
-        return this.samples.count > 0 ? this.samples.sum / this.samples.count : undefined;
-    }
-
     getPositiveMeasuredAverageSize() {
-        return this.samples.positive > 0 ? this.samples.sum / this.samples.positive : undefined;
+        return this.samples.positiveAverage;
     }
 
     everyKnownIndex(matches: (index: number) => boolean) {
@@ -147,7 +144,7 @@ export class RowLayoutStore implements MutableLayoutStore {
     }
 
     hasIndex(index: number | undefined): index is number {
-        return index !== undefined && Number.isInteger(index) && index >= 0 && index < this.length;
+        return isValidIndex(index, this.length);
     }
 
     replaceKnownSizeEntries(entries: LayoutStoreSizeEntry[], estimatedSize = this.estimatedSize) {

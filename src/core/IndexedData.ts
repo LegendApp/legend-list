@@ -1,3 +1,4 @@
+import { isValidIndex } from "@/core/LayoutStore";
 import type { LegendListDataSource } from "@/types.base";
 import type { InternalState } from "@/types.internal";
 
@@ -36,13 +37,7 @@ export class DataSourceAdapter<ItemT> {
 
     getIndex(key: string, length: number) {
         const index = this.source.getIndex?.(key);
-        if (
-            index !== undefined &&
-            Number.isInteger(index) &&
-            index >= 0 &&
-            index < length &&
-            this.getKey(index) === key
-        ) {
+        if (isValidIndex(index, length) && this.getKey(index) === key) {
             return index;
         }
     }
@@ -109,7 +104,7 @@ export function findIndexForKey(state: InternalState, key: string) {
     if (data.source) return data.getIndex(key, length);
     if (!data.keyExtractor) {
         const index = Number(key);
-        return Number.isInteger(index) && String(index) === key && index >= 0 && index < length ? index : undefined;
+        return isValidIndex(index, length) && String(index) === key ? index : undefined;
     }
     for (let index = 0; index < length; index++) {
         if (data.getKey(index) === key) return index;

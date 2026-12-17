@@ -1,17 +1,11 @@
 import { describe, expect, it } from "bun:test";
+import { measuredAverage } from "../helpers/measuredAverage";
 import "../setup";
 
-import type { MutableLayoutStore } from "../../src/core/LayoutStore";
 import { PrefixLayoutStore } from "../../src/core/PrefixLayoutStore";
 import { RowLayoutStore } from "../../src/core/RowLayoutStore";
 
-type TestStore = MutableLayoutStore & {
-    getMeasuredAverageSize(): number | undefined;
-    getMeasuredCount(): number;
-    getPositiveMeasuredAverageSize(): number | undefined;
-    setEstimatedSize(size: number): void;
-    setMeasuredSize(index: number, size: number): boolean;
-};
+type TestStore = PrefixLayoutStore | RowLayoutStore;
 
 interface NaiveLayout {
     estimatedSize: number;
@@ -76,11 +70,11 @@ function verifyStore(store: TestStore, model: NaiveLayout) {
 
     const measured = model.knownSizes.filter((size) => size !== undefined) as number[];
     expect(store.getMeasuredCount()).toBe(measured.length);
-    const measuredAverage = store.getMeasuredAverageSize();
+    const average = measuredAverage(store);
     if (measured.length > 0) {
-        expect(measuredAverage).toBeCloseTo(measured.reduce((sum, size) => sum + size, 0) / measured.length, 10);
+        expect(average).toBeCloseTo(measured.reduce((sum, size) => sum + size, 0) / measured.length, 10);
     } else {
-        expect(measuredAverage).toBeUndefined();
+        expect(average).toBeUndefined();
     }
 
     const positive = measured.filter((size) => size > 0);
@@ -234,7 +228,7 @@ for (const columns of [1, 3]) {
             })),
         );
         for (let index = 0; index < 260; index++) store.setMeasuredSize(index, index % 2 ? 0 : 120);
-        expect(store.getMeasuredAverageSize()).toBe(60);
+        expect(measuredAverage(store)).toBe(60);
         expect(store.getPositiveMeasuredAverageSize()).toBe(120);
         store.move(0, 40, 130);
         store.splice(10, 125, 2);
@@ -242,7 +236,7 @@ for (const columns of [1, 3]) {
         expect(store.getPositiveMeasuredAverageSize()).toBe(120);
         for (let index = 0; index < store.length; index++) store.setMeasuredSize(index, 0);
         expect(store.getMeasuredCount()).toBe(store.length);
-        expect(store.getMeasuredAverageSize()).toBe(0);
+        expect(measuredAverage(store)).toBe(0);
         expect(store.getPositiveMeasuredAverageSize()).toBeUndefined();
         store.setMeasuredSize(0, 80);
         expect(store.getPositiveMeasuredAverageSize()).toBe(80);

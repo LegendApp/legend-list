@@ -9,7 +9,6 @@ import { Animated } from "react-native";
 
 import * as platformScroll from "../../src/core/doScrollTo";
 import { doScrollTo as doNativeScrollTo } from "../../src/core/doScrollTo.native";
-import * as windowSize from "../../src/platform/getWindowSize";
 import { listen$, peek$ } from "../../src/state/state";
 import { act } from "../helpers/testRenderer";
 import { Empty, mountList, positions } from "./LegendList.showImmediately.cases";
@@ -770,61 +769,23 @@ it("mounts tail rows before Fabric layout and corrects the end target", async ()
     }
 });
 
-it.each([false, true])("reuses only compatible iOS viewports and corrects on layout (sync %p)", async (sync) => {
+it.each([false, true])("measures the current viewport on same-array remount (sync %p)", async (sync) => {
     const data = Array.from({ length: 20 }, (_, i) => String(i));
     const synchronous = sync ? { getController: () => () => null } : undefined;
-    const dimensions = spyOn(windowSize, "getWindowSize").mockReturnValue({ height: 800, width: 250 });
-    const mount = (props: Parameters<typeof mountList>[1] = {}) =>
-        mountList("ios", {
+    for (const height of [150, 250]) {
+        const list = await mountList("ios", {
             data,
             estimatedListSize: undefined,
             showImmediately: undefined,
             synchronous,
-            ...props,
         });
-    try {
-        const first = await mount();
-        first.mount();
-        expect(first.firstCommit()).toEqual([]);
-        first.layout(150);
-        first.unmount();
-        const second = await mount();
-        second.mount();
-        expect(second.firstCommit()).toEqual(positions(0, 3));
-        second.layout(250);
-        expect(second.rows()).toEqual(positions(0, 5));
-        second.unmount();
-        const buffered = await mount({ drawDistance: 250 });
         try {
-            buffered.mount();
-            buffered.layout(250);
-            buffered.tick(15);
-            expect(buffered.state().didFullDrawDistancePrewarm).toBeFalsy();
-            buffered.tick(1);
-            expect(buffered.state().didFullDrawDistancePrewarm).toBe(true);
-        } finally {
-            buffered.unmount();
-        }
-        for (const props of [
-            { showImmediately: false },
-            { data: [...data] },
-            { dataVersion: 2 },
-            { numColumns: 2 },
-            { horizontal: true },
-            { getFixedItemSize: undefined },
-            { initialScrollIndex: 2 },
-        ]) {
-            const list = await mount(props);
             list.mount();
             expect(list.firstCommit()).toEqual([]);
+            list.layout(height);
+            expect(list.rows()).toEqual(positions(0, height / 50));
+        } finally {
             list.unmount();
         }
-        dimensions.mockReturnValue({ height: 250, width: 800 });
-        const rotated = await mount();
-        rotated.mount();
-        expect(rotated.firstCommit()).toEqual([]);
-        rotated.unmount();
-    } finally {
-        dimensions.mockRestore();
     }
 });

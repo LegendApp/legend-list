@@ -111,7 +111,6 @@ for (const moduleSpecifier of [
     "@/utils/useRafCoalescer",
     "@/state/state",
     "@/hooks/createResizeObserver",
-    "@/hooks/useAnimatedValue",
     "@legendapp/list/react-native",
     "@legendapp/list/react",
 ]) {

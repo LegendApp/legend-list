@@ -103,6 +103,10 @@ export function transformIndex(index: number, op: DataSourceOperation, dropInval
     return dropInvalid ? -1 : Math.min(index, op.index + Math.max(0, op.insertCount - 1));
 }
 
+export function isValidIndex(index: number | undefined, length: number): index is number {
+    return index !== undefined && Number.isInteger(index) && index >= 0 && index < length;
+}
+
 export function assertMoveRange(length: number, from: number, to: number, count: number) {
     assertMutationRange(length, from, count, "move");
     if (!Number.isInteger(to) || to < 0 || to > length - count) {

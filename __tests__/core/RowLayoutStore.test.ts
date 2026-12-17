@@ -1,4 +1,5 @@
 import { describe, expect, it, spyOn } from "bun:test";
+import { measuredAverage } from "../helpers/measuredAverage";
 import "../setup";
 
 import { RowLayoutStore } from "../../src/core/RowLayoutStore";
@@ -79,7 +80,7 @@ describe("RowLayoutStore", () => {
                     if (cached) store.replaceKnownSizeEntries([{ index: 0, size, type: "cached" }]);
                     store.setMeasuredSize(0, size);
                     expect(store.getMeasuredCount()).toBe(1);
-                    expect(store.getMeasuredAverageSize()).toBe(size);
+                    expect(measuredAverage(store)).toBe(size);
                     expect(store.getPositiveMeasuredAverageSize()).toBe(size > 0 ? size : undefined);
                     const total = store.getTotalSize();
                     const offset = store.getOffset(2);
@@ -92,7 +93,7 @@ describe("RowLayoutStore", () => {
                         expect(store.getMeasuredCount()).toBe(1);
                         store.setMeasuredSize(0, size + 10);
                         expect(syncRow).toHaveBeenCalledTimes(1);
-                        expect(store.getMeasuredAverageSize()).toBe(size + 10);
+                        expect(measuredAverage(store)).toBe(size + 10);
                     } finally {
                         syncRow.mockRestore();
                     }
@@ -116,7 +117,7 @@ describe("RowLayoutStore", () => {
         expect(store.getOffset(2)).toBe(80);
         expect(store.getTotalSize()).toBe(180);
         expect(store.getMeasuredCount()).toBe(2);
-        expect(store.getMeasuredAverageSize()).toBe(60);
+        expect(measuredAverage(store)).toBe(60);
     });
 
     it("returns a partially known row to its implicit estimate when its maximum shrinks", () => {
@@ -129,7 +130,7 @@ describe("RowLayoutStore", () => {
         expect(store.getOffset(2)).toBe(100);
         expect(store.getTotalSize()).toBe(200);
         expect(store.getMeasuredCount()).toBe(1);
-        expect(store.getMeasuredAverageSize()).toBe(50);
+        expect(measuredAverage(store)).toBe(50);
     });
 
     it("packs spans using the next-row overflow rule", () => {
@@ -345,7 +346,7 @@ describe("RowLayoutStore", () => {
         expect(store.getOffset(3)).toBe(225);
         expect(store.getSize(4)).toBe(100);
         expect(store.getMeasuredCount()).toBe(2);
-        expect(store.getMeasuredAverageSize()).toBe(112.5);
+        expect(measuredAverage(store)).toBe(112.5);
 
         store.resize(2);
         expect(store.getTotalSize()).toBe(60);
@@ -475,7 +476,7 @@ describe("RowLayoutStore", () => {
         store.move(1, 3, 2);
         expect(store.getMeasuredCount()).toBe(2);
         expect(store.getPositiveMeasuredAverageSize()).toBe(25);
-        expect(store.getMeasuredAverageSize()).toBe(12.5);
+        expect(measuredAverage(store)).toBe(12.5);
         expect(store.getSize(3)).toBe(0);
         expect(store.getSize(4)).toBe(25);
     });
@@ -495,7 +496,7 @@ describe("RowLayoutStore", () => {
             expect(store.getTotalSize()).toBe(100140);
             store.resize(6001);
             expect(store.getMeasuredCount()).toBe(6001);
-            expect(store.getMeasuredAverageSize()).toBe(50);
+            expect(measuredAverage(store)).toBe(50);
             expect(store.getTotalSize()).toBe(100050);
 
             store.splice(6001, 0, 2);
@@ -677,7 +678,7 @@ describe("RowLayoutStore", () => {
             expect(store.getOffset(2)).toBe(60);
             expect(store.getTotalSize()).toBe(235);
             expect(store.getMeasuredCount()).toBe(2);
-            expect(store.getMeasuredAverageSize()).toBe(112.5);
+            expect(measuredAverage(store)).toBe(112.5);
         }
     });
 
@@ -691,7 +692,7 @@ describe("RowLayoutStore", () => {
         ]);
         expect(store.getTotalSize()).toBe(70);
         expect(store.getMeasuredCount()).toBe(2);
-        expect(store.getMeasuredAverageSize()).toBe(60);
+        expect(measuredAverage(store)).toBe(60);
     });
 
     it("throws for invalid sizes, spans, indexes, and column counts", () => {
@@ -741,7 +742,7 @@ it("invalidates affected row maxima and measured statistics incrementally", () =
             expected.replaceKnownSizeEntries(entries);
             expect(store.getTotalSize()).toBe(expected.getTotalSize());
             expect(store.getMeasuredCount()).toBe(expected.getMeasuredCount());
-            expect(store.getMeasuredAverageSize()).toBe(expected.getMeasuredAverageSize());
+            expect(measuredAverage(store)).toBe(measuredAverage(expected));
             for (let i = 0; i < 7; i++) expect(store.getOffset(i)).toBe(expected.getOffset(i));
         }
     }

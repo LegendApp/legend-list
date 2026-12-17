@@ -10,7 +10,7 @@ import {
 } from "react";
 
 import { ListComponent } from "@/components/ListComponent";
-import { SynchronousScroll } from "@/components/SynchronousScroll";
+import { SynchronousScroll, useScrollController } from "@/components/SynchronousScroll";
 import { devChecks } from "@/components/useDevChecks";
 import { resetAdaptiveRender } from "@/core/adaptiveRender";
 import {
@@ -172,19 +172,6 @@ function shouldIgnoreTransientMacOSScrollMeasurement({
             measuredLength > windowLength + 1)
     );
 }
-
-// Keep only geometry, never rows or render callbacks. A remount still measures
-// the actual scroll view in its layout effect before reporting the visible range.
-const viewportByData = new WeakMap<
-    object,
-    {
-        height: number;
-        windowWidth: number;
-        windowHeight: number;
-        dataKey: unknown;
-        dataVersion: unknown;
-    }
->();
 
 // biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
 const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner<T>(
@@ -402,7 +389,9 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
     const nextScrollAxisGap = typeof scrollAxisGap === "number" && Number.isFinite(scrollAxisGap) ? scrollAxisGap : 0;
 
     const refScroller = useRef<LooseScrollView>(null);
-    const resolveScrollTagRef = useRef<(() => void) | null>(null);
+    const adapter = !Platform.isWeb && !horizontal && numColumnsProp === 1 ? synchronous : undefined;
+    const controller = useScrollController(adapter);
+    const Controller = controller?.Controller;
     const combinedRef = useCombinedRef(refScroller, refScrollView);
     const stickyHeaderIndices = stickyHeaderIndicesProp;
     const contentInsetEndAdjustmentResolved = Platform.isWeb ? contentInsetEndAdjustment : undefined;
@@ -432,41 +421,11 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
     // Separator measurements depend on tail membership; keep them instance-local.
     const sizeCacheOwner = dataSource || props.ItemSeparatorComponent ? undefined : (keyExtractorProp ?? dataProp);
 
-    const adapter = !Platform.isWeb && !horizontal && numColumnsProp === 1 ? synchronous : undefined;
-    const Controller = useMemo(() => adapter?.getController(), [adapter]);
-    const canSeedViewport =
-        !Platform.isWeb &&
-        Platform.OS === "ios" &&
-        !horizontal &&
-        numColumnsProp === 1 &&
-        !!getFixedItemSize &&
-        !dataSource &&
-        !initialScrollProp &&
-        dataLength > 0;
-    const viewportOwner =
-        canSeedViewport && !estimatedListSize && props.showImmediately !== false ? dataProp : undefined;
-
     if (!ctx.state) {
-        const cached = viewportOwner && viewportByData.get(viewportOwner);
-        const windowSize = cached && getWindowSize();
-        const cachedHeight =
-            cached &&
-            windowSize &&
-            windowSize.height === cached.windowHeight &&
-            windowSize.width === cached.windowWidth &&
-            cached.dataKey === dataKey &&
-            cached.dataVersion === dataVersion
-                ? cached.height
-                : undefined;
-        const initialScrollLength =
-            cachedHeight ??
-            (estimatedListSize ?? (!showImmediately ? { height: 0, width: 0 } : getWindowSize()))[
-                horizontal ? "width" : "height"
-            ];
+        const initialScrollLength = (estimatedListSize ??
+            (!showImmediately ? { height: 0, width: 0 } : getWindowSize()))[horizontal ? "width" : "height"];
         const hasEstimatedInitialLayout =
-            (showImmediately || cachedHeight !== undefined) &&
-            Number.isFinite(initialScrollLength) &&
-            initialScrollLength > 0;
+            showImmediately && Number.isFinite(initialScrollLength) && initialScrollLength > 0;
         ctx.values.set("adaptiveRender", experimental_adaptiveRender?.initialMode ?? "normal");
 
         ctx.state = {
@@ -481,7 +440,6 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
             didColumnsChange: false,
             didDataChange: false,
             didLoad: false,
-            didSeedViewport: canSeedViewport && hasEstimatedInitialLayout,
             endBuffered: -1,
             endNoBuffer: -1,
             endReachedSnapshot: undefined,
@@ -772,7 +730,7 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
     devChecks?.useDevChecks(ctx, props);
 
     useLayoutEffect(() => {
-        resolveScrollTagRef.current?.();
+        controller?.resolveScrollTagRef.current?.();
         const didDataChange = !!state.didDataChange;
         const didStartFreshData = state.handledFreshDataTransitionEpoch !== freshDataTransitionEpoch;
         state.handledFreshDataTransitionEpoch = freshDataTransitionEpoch;
@@ -847,20 +805,6 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
             const previousOtherAxisSize = state.otherAxisSize;
             const hadEstimatedInitialLayout = state.hasEstimatedInitialLayout;
             handleLayout(ctx, layout, setCanRender);
-            if (viewportOwner) {
-                const windowSize = getWindowSize();
-                if (layout.height > 0 && layout.width > 0 && layout.height <= windowSize.height) {
-                    viewportByData.set(viewportOwner, {
-                        dataKey,
-                        dataVersion,
-                        height: layout.height,
-                        windowHeight: windowSize.height,
-                        windowWidth: windowSize.width,
-                    });
-                } else {
-                    viewportByData.delete(viewportOwner);
-                }
-            }
             maybeUpdateAnchoredEndSpace(ctx);
             const didLayoutAffectBootstrapTarget =
                 previousScrollLength !== state.scrollLength || previousOtherAxisSize !== state.otherAxisSize;
@@ -877,16 +821,7 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
 
             advanceCurrentInitialScrollSession(ctx);
         },
-        [
-            dataLength,
-            dataKey,
-            dataVersion,
-            viewportOwner,
-            horizontal,
-            initialScrollAtEnd,
-            stylePaddingEndState,
-            usesBootstrapInitialScroll,
-        ],
+        [dataLength, horizontal, initialScrollAtEnd, stylePaddingEndState, usesBootstrapInitialScroll],
     );
 
     const { onLayout } = useOnLayoutSync({
@@ -1183,7 +1118,7 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
                         <SynchronousScroll
                             Controller={Controller}
                             ctx={ctx}
-                            resolveScrollTagRef={resolveScrollTagRef}
+                            resolveScrollTagRef={controller.resolveScrollTagRef}
                         />
                     ) : null
                 }

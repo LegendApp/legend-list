@@ -211,7 +211,7 @@ export function calculateItemsInView(
         const drawDistance =
             jumpSource?.awaitingCommit ||
             jumpSource?.jump ||
-            state.scrollingTo?.deferJumpBuffer ||
+            (!Platform.isWeb && state.scrollingTo?.deferJumpBuffer) ||
             preparingJump ||
             (macOS && state.scrollbarDragging)
                 ? 0

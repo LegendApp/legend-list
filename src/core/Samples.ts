@@ -14,6 +14,10 @@ export class Samples {
     sum = 0;
     total = 0;
 
+    get positiveAverage() {
+        return this.positive ? this.sum / this.positive : undefined;
+    }
+
     add(value: number, delta: number) {
         this.total += delta * Math.abs(value);
         if (isMeasured(value)) {

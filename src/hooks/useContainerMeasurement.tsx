@@ -62,9 +62,9 @@ export function processContainerLayout({ containerId, ctx, rectangle, ref, state
         }
         const measurement = { containerId, generation, itemKey, size };
         // Fabric delivers a burst of onLayout events after the synchronous measurement pass.
-        if (ctx.pendingDragSizes) {
+        if (!Platform.isWeb && ctx.pendingDragSizes) {
             ctx.pendingDragSizes.push(measurement);
-        } else if (listState.scrollbarDragging) {
+        } else if (!Platform.isWeb && listState.scrollbarDragging) {
             const pending = [measurement];
             ctx.pendingDragSizes = pending;
             queueMicrotask(() => {

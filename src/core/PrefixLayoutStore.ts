@@ -1,6 +1,7 @@
 import {
     assertMoveRange,
     assertMutationRange,
+    isValidIndex,
     type LayoutStoreSizeEntry,
     type MutableLayoutStore,
     normalizeLength,
@@ -195,15 +196,12 @@ export class PrefixLayoutStore implements MutableLayoutStore {
     getMeasuredCount() {
         return this.root?.count ?? 0;
     }
-    getMeasuredAverageSize() {
-        return this.root?.count ? this.root.sum / this.root.count : undefined;
-    }
     getPositiveMeasuredAverageSize() {
-        return this.root?.positive ? this.root.sum / this.root.positive : undefined;
+        return this.root?.positiveAverage;
     }
 
     hasIndex(index: number | undefined): index is number {
-        return index !== undefined && Number.isInteger(index) && index >= 0 && index < this.length;
+        return isValidIndex(index, this.length);
     }
     private assertIndex(index: number) {
         if (!this.hasIndex(index))

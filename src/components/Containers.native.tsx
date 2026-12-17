@@ -7,8 +7,8 @@ import type { ContainersProps } from "@/components/Containers";
 import { GridCellStyle, getGridOrder } from "@/components/GridCellStyle.native";
 import { checkFinishedScrollFallback } from "@/core/checkFinishedScroll";
 import { measureRowsSkippedWhileHidden } from "@/core/scheduleContainerLayout";
+import { useAnimatedTotalSize } from "@/hooks/useAnimatedTotalSize";
 import { useFreshDataTransitionVisibility } from "@/hooks/useFreshDataTransitionVisibility";
-import { useValue$ } from "@/hooks/useValue$";
 import { Signal } from "@/state/Signal";
 import * as slotSignal from "@/state/slotSignals";
 import { ContainerStyleContext, peek$, useArr$, useSelector$, useStateContext } from "@/state/state";
@@ -42,11 +42,11 @@ const ContainersLayer = /* @__PURE__ */ typedMemo(function ContainersLayer({
     const containerStyle = React.useContext(ContainerStyleContext);
     const { columnWrapperStyle } = containerStyle ?? ctx;
     const props = containerStyle ?? ctx.state.props;
-    const animatedSize = useValue$("totalSize");
+    const animatedSize = useAnimatedTotalSize(!!props.anchoredEndSpace);
     const minSize = useSelector$("totalSize");
     // Without end space set outside React, the committed size already lands with the row positions.
     // An attached Animated size would add a Fabric setNativeProps commit per change.
-    const size = !props.anchoredEndSpace ? minSize : animatedSize;
+    const size = animatedSize ?? minSize;
     const [readyToRender, numColumns, otherAxisSize = 0, footerSize = 0, , gridTop] = useArr$([
         "readyToRender",
         Signal.numColumns,

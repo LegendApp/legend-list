@@ -544,9 +544,7 @@ interface LegendListSpecificProps<ItemT, TItemType extends string | undefined> {
      * or the window size instead of waiting for layout. Best used with known item sizes.
      * Wrong size estimates or an initial scroll target can shift the first frame once the
      * measured viewport corrects the range.
-     * When omitted, vertical single-column iOS lists with getFixedItemSize and no initial
-     * scroll target can reuse a measured viewport for the same data array on remount.
-     * Set false to always wait for layout.
+     * @default false
      */
     showImmediately?: boolean;
 

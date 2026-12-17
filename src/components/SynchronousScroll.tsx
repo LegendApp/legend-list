@@ -5,7 +5,16 @@ import { interruptMaintainScrollAtEnd } from "@/core/finishMaintainScrollAtEnd";
 import { WorkKey } from "@/core/ScheduledWork";
 import { Platform } from "@/platform/Platform";
 import type { StateContext } from "@/state/state";
-import type { SynchronousScrollControllerProps } from "@/types.base";
+import type { SynchronousScrollAdapter, SynchronousScrollControllerProps } from "@/types.base";
+
+export const useScrollController = Platform.isWeb
+    ? () => undefined
+    : function useNativeController(adapter?: SynchronousScrollAdapter) {
+          return React.useMemo(() => {
+              const Controller = adapter?.getController();
+              return Controller && { Controller, resolveScrollTagRef: { current: null as (() => void) | null } };
+          }, [adapter]);
+      };
 
 // Outlast native preparation and delivery of the first (possibly coalesced) scroll event.
 const PIN_TIMEOUT_MS = 500;

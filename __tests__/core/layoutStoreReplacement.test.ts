@@ -2,12 +2,13 @@ import { describe, expect, it } from "bun:test";
 import type { LayoutStoreSizeEntry } from "../../src/core/LayoutStore";
 import { PrefixLayoutStore } from "../../src/core/PrefixLayoutStore";
 import { RowLayoutStore } from "../../src/core/RowLayoutStore";
+import { measuredAverage } from "../helpers/measuredAverage";
 
 type Store = PrefixLayoutStore | RowLayoutStore;
 
 function readLayout(store: Store) {
     return {
-        average: store.getMeasuredAverageSize(),
+        average: measuredAverage(store),
         estimate: store.getEstimatedSize(),
         items: Array.from({ length: store.length }, (_, index) => [store.getOffset(index), store.getSize(index)]),
         measuredCount: store.getMeasuredCount(),

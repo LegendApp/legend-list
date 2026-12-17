@@ -1,5 +1,6 @@
 import * as slotSignal from "@/state/slotSignals";
 import { describe, expect, it, mock, spyOn } from "bun:test";
+import { measuredAverage } from "../helpers/measuredAverage";
 import "../setup";
 
 import {
@@ -714,7 +715,7 @@ describe("mutation boundaries and event reconciliation", () => {
         expect(Array.from({ length: 7 }, (_, i) => store.getOffset(i))).toEqual([0, 40, 40, 52, 52, 52, 112]);
         expect(Array.from({ length: 7 }, (_, i) => store.getSize(i))).toEqual([40, 10, 12, 60, 0, 10, 10]);
         expect(store.getMeasuredCount()).toBe(3);
-        expect(store.getMeasuredAverageSize()).toBe(100 / 3);
+        expect(measuredAverage(store)).toBe(100 / 3);
         expect(store.getPositiveMeasuredAverageSize()).toBe(50);
     });
 

@@ -4,7 +4,7 @@ import "../setup";
 import * as React from "react";
 import { Animated, Text, View } from "react-native";
 
-import { useValue$ } from "../../src/hooks/useValue$";
+import { useAnimatedTotalSize } from "../../src/hooks/useAnimatedTotalSize";
 import { type StateContext, useStateContext } from "../../src/state/state";
 import TestRenderer, { act } from "../helpers/testRenderer";
 import { registerBaseModuleMocks } from "../setup";
@@ -19,7 +19,7 @@ interface LargeListNotificationMetrics {
 }
 
 function ListComponentWithTotalSizeListener(props: any) {
-    useValue$("totalSize");
+    useAnimatedTotalSize(true);
 
     if (!props.renderScrollComponent) {
         return null;

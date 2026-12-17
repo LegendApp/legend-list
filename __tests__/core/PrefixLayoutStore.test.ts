@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { measuredAverage } from "../helpers/measuredAverage";
 import "../setup";
 
 import { DebugPrefixLayoutStore, PrefixLayoutStore } from "../../src/core/PrefixLayoutStore";
@@ -117,7 +118,7 @@ describe("PrefixLayoutStore", () => {
         const store = new PrefixLayoutStore(1000, 100);
         for (let index = 0; index < 300; index++) store.setCachedSize(index, 140);
         expect(store.getMeasuredCount()).toBe(0);
-        expect(store.getMeasuredAverageSize()).toBeUndefined();
+        expect(measuredAverage(store)).toBeUndefined();
         expect(store.findFirstUnmeasuredIndex(129)).toBe(129);
         for (let index = 0; index < 300; index++) store.setMeasuredSize(index, 140);
         expect(store.findFirstUnmeasuredIndex(1)).toBe(300);
@@ -298,18 +299,18 @@ describe("PrefixLayoutStore", () => {
         const store = new PrefixLayoutStore(5, 100);
 
         expect(store.getMeasuredCount()).toBe(0);
-        expect(store.getMeasuredAverageSize()).toBeUndefined();
+        expect(measuredAverage(store)).toBeUndefined();
 
         store.setMeasuredSize(1, 50);
         store.setMeasuredSize(3, 150);
 
         expect(store.getMeasuredCount()).toBe(2);
-        expect(store.getMeasuredAverageSize()).toBe(100);
+        expect(measuredAverage(store)).toBe(100);
 
         store.setMeasuredSize(3, 90);
 
         expect(store.getMeasuredCount()).toBe(2);
-        expect(store.getMeasuredAverageSize()).toBe(70);
+        expect(measuredAverage(store)).toBe(70);
     });
 
     it("uses cached committed sizes for layout without counting them as measured samples", () => {
@@ -327,7 +328,7 @@ describe("PrefixLayoutStore", () => {
         expect(store.getOffset(4)).toBe(400);
         expect(store.getTotalSize()).toBe(500);
         expect(store.getMeasuredCount()).toBe(0);
-        expect(store.getMeasuredAverageSize()).toBeUndefined();
+        expect(measuredAverage(store)).toBeUndefined();
     });
 
     it("lets measured sizes replace cached committed sizes", () => {
@@ -339,7 +340,7 @@ describe("PrefixLayoutStore", () => {
         expect(store.getSize(1)).toBe(80);
         expect(store.getTotalSize()).toBe(280);
         expect(store.getMeasuredCount()).toBe(1);
-        expect(store.getMeasuredAverageSize()).toBe(80);
+        expect(measuredAverage(store)).toBe(80);
     });
 
     it("keeps measurement statistics correct across cached, repeated, and zero sizes", () => {
@@ -351,10 +352,10 @@ describe("PrefixLayoutStore", () => {
         expect(store.setMeasuredSize(0, 0)).toBe(true);
         expect(store.setMeasuredSize(0, 0)).toBe(false);
         expect(store.getMeasuredCount()).toBe(1);
-        expect(store.getMeasuredAverageSize()).toBe(0);
+        expect(measuredAverage(store)).toBe(0);
         expect(store.getPositiveMeasuredAverageSize()).toBeUndefined();
         expect(store.setMeasuredSize(0, 60)).toBe(true);
-        expect(store.getMeasuredAverageSize()).toBe(60);
+        expect(measuredAverage(store)).toBe(60);
         expect(store.getPositiveMeasuredAverageSize()).toBe(60);
         expect(store.getTotalSize()).toBe(160);
     });
@@ -379,7 +380,7 @@ describe("PrefixLayoutStore", () => {
         expect(store.getOffset(4)).toBe(320);
         expect(store.getTotalSize()).toBe(420);
         expect(store.getMeasuredCount()).toBe(2);
-        expect(store.getMeasuredAverageSize()).toBe(85);
+        expect(measuredAverage(store)).toBe(85);
     });
 
     it("throws when bulk rebuilding with invalid sizes or indexes", () => {
@@ -444,7 +445,7 @@ describe("PrefixLayoutStore", () => {
 
         expect(store.length).toBe(1_000_000);
         expect(store.getMeasuredCount()).toBe(2);
-        expect(store.getMeasuredAverageSize()).toBe(25);
+        expect(measuredAverage(store)).toBe(25);
         expect(store.getOffset(10)).toBe(100);
         expect(store.getOffset(11)).toBe(120);
         expect(store.getOffset(500_000)).toBe(5_000_010);
