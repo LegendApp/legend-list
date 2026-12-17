@@ -552,7 +552,21 @@ export function prepareMVCP(
                         state.refScroller.current?.isScrollInRange?.() !== false &&
                         getObservedScrollOffset(ctx, prevScroll) <= autoscrollToTopThreshold;
 
-                    requestAdjust(ctx, positionDiff, isDataAdjustment ? "data" : adjustmentSource);
+                    // End following and target alignment can also produce positive data corrections.
+                    const isPrepend =
+                        isWeb &&
+                        isDataAdjustment &&
+                        !shouldMaintainEnd &&
+                        !scrollingTo &&
+                        positionDiff > 0 &&
+                        anchorIdForLock !== undefined &&
+                        !previousIndexByKey.has(state.idCache[0]!) &&
+                        indexByKey.get(anchorIdForLock)! > previousIndexByKey.get(anchorIdForLock)!;
+                    requestAdjust(
+                        ctx,
+                        positionDiff,
+                        isPrepend ? "prepend" : isDataAdjustment ? "data" : adjustmentSource,
+                    );
 
                     if (autoscrollToStart) {
                         state.scheduledWork.frame(() => {

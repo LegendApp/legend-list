@@ -28,7 +28,8 @@ function preservesOffsetTarget(ctx: StateContext, source: ScrollAdjustmentSource
     return source === "item-size" && target && target.index === undefined && !target.isScrollToEnd;
 }
 
-export function requestAdjust(ctx: StateContext, positionDiff: number, source?: ScrollAdjustmentSource) {
+export function requestAdjust(ctx: StateContext, positionDiff: number, reason?: ScrollAdjustmentSource | "prepend") {
+    const source = reason === "prepend" ? "data" : reason;
     const state = ctx.state;
     // Measurements update layout, but must not replace an absolute offset or native Home destination.
     if (preservesOffsetTarget(ctx, source)) return;
@@ -58,6 +59,8 @@ export function requestAdjust(ctx: StateContext, positionDiff: number, source?: 
             if (preservesOffsetTarget(ctx, source)) return;
             if (needsScrollWorkaround) {
                 ctx.doScrollTo!({ horizontal: state.props.horizontal, isAdjustment: true, offset: state.scroll });
+            } else if (reason === "prepend" && !state.initialMountAdjusts?.length) {
+                state.scrollAdjustHandler.requestAdjust(scrollCorrection, true);
             } else {
                 state.scrollAdjustHandler.requestAdjust(scrollCorrection);
             }

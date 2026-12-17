@@ -90,6 +90,34 @@ describe("prepareMVCP", () => {
         requestAdjustSpy = spyOn(requestAdjustModule, "requestAdjust");
     });
 
+    for (const owner of ["visible row", "end follow", "scroll target"] as const) {
+        it(`classifies a web prepend owned by the ${owner}`, () => {
+            withWebPlatform(() => {
+                enableMvcpAnchorLock();
+                mockState.previousIndexByKey = mockState.indexByKey;
+                mockState.idCache.unshift("older");
+                mockState.indexByKey = new Map(mockState.idCache.map((id, index) => [id, index]));
+                if (owner === "end follow") {
+                    mockState.props.maintainScrollAtEnd = normalizeMaintainScrollAtEnd(true);
+                    mockCtx.values.set("isFollowingEnd", true);
+                    mockState.scroll = 230;
+                    mockState.totalSize = 730;
+                } else if (owner === "scroll target") {
+                    setScrollingTo({ animated: false, index: 1, key: "item-1", offset: 0 });
+                }
+                const restore = expectAdjustFunction(prepareMVCP(mockCtx, true));
+                mockState.positions[2] = 150;
+                mockState.totalSize = 780;
+                restore();
+                expect(requestAdjustSpy).toHaveBeenCalledWith(
+                    mockCtx,
+                    50,
+                    owner === "visible row" ? "prepend" : "data",
+                );
+            });
+        });
+    }
+
     describe("basic functionality", () => {
         it("should return a function when called", () => {
             const adjustFunction = expectAdjustFunction(prepareMVCP(mockCtx));

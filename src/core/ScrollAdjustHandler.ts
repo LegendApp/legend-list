@@ -13,14 +13,14 @@ export class ScrollAdjustHandler {
     private pendingAdjust = 0;
     private supersededAdjust = 0;
     private ctx: StateContext;
-    private webAdjustSignal?: number;
+    private webAdjustKind?: "relative" | "prepend";
     private webAdjustment?: { expected: number; observed: number };
 
     constructor(ctx: StateContext) {
         this.ctx = ctx;
     }
-    isRelativeWebAdjust(signal: number) {
-        return signal === this.webAdjustSignal;
+    getWebAdjustKind(signal: number) {
+        return signal === this.appliedAdjust ? this.webAdjustKind : undefined;
     }
     getWebAdjustRemainder(observed: number) {
         return this.webAdjustment?.observed === observed ? this.webAdjustment.expected - observed : 0;
@@ -30,7 +30,7 @@ export class ScrollAdjustHandler {
         // remains credit for the next relative correction.
         this.webAdjustment = { expected: Math.abs(expected - observed) < 1 ? expected : observed, observed };
     }
-    requestAdjust(add: number) {
+    requestAdjust(add: number, prepend = false) {
         const scrollingTo = this.ctx.state.scrollingTo;
 
         if (PlatformAdjustBreaksScroll && scrollingTo?.animated && !scrollingTo.isInitialScroll) {
@@ -38,7 +38,7 @@ export class ScrollAdjustHandler {
             set$(this.ctx, "scrollAdjustPending", this.pendingAdjust);
         } else {
             this.appliedAdjust += add;
-            if (Platform.OS === "web") this.webAdjustSignal = this.appliedAdjust;
+            if (Platform.OS === "web") this.webAdjustKind = prepend ? "prepend" : "relative";
             set$(this.ctx, "scrollAdjust", this.appliedAdjust);
         }
 
@@ -100,7 +100,7 @@ export class ScrollAdjustHandler {
 
                     state.scrollForNextCalculateItemsInView = undefined;
 
-                    this.webAdjustSignal = undefined;
+                    this.webAdjustKind = undefined;
                     set$(this.ctx, "scrollAdjust", this.appliedAdjust);
                 }
 

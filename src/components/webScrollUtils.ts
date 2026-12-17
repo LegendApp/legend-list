@@ -10,6 +10,37 @@ export function isWindowTarget(target: ExternalScrollTarget): target is Window {
     return typeof window !== "undefined" && target === window;
 }
 
+/**
+ * iOS WebKit can apply an overflow scrollBy twice (WebKit 307600) or apply the fraction a frame
+ * late. Both break the immediate offset read used to carry rounding into the next adjustment.
+ * Keep native relative scrolling elsewhere so it includes momentum the main thread hasn't seen.
+ */
+export function scrollAdjustBy(target: ScrollEventTarget, left: number, top: number, interruptMomentum = false) {
+    const doc = !isWindowTarget(target) && target.ownerDocument;
+    if (!doc || target === doc.scrollingElement || !doc.defaultView?.CSS?.supports("-webkit-touch-callout", "none")) {
+        target.scrollBy({ behavior: "auto", left, top });
+        return;
+    }
+
+    // Capture the destination before hiding overflow can clamp a rubber-band offset.
+    const options = { behavior: "auto" as const, left: target.scrollLeft + left, top: target.scrollTop + top };
+    if (!interruptMomentum) {
+        target.scrollTo(options);
+        return;
+    }
+
+    // This also ends an active drag. Otherwise WebKit can restore the pre-prepend
+    // offset on the next drag or momentum frame and lose the visible row.
+    const overflowY = target.style.overflowY;
+    target.style.overflowY = "hidden";
+    try {
+        void target.offsetHeight;
+        target.scrollTo(options);
+    } finally {
+        target.style.overflowY = overflowY;
+    }
+}
+
 export function getScrollPosition(target: ExternalScrollTarget): ScrollPosition {
     if (isWindowTarget(target)) {
         return { x: target.scrollX ?? target.pageXOffset ?? 0, y: target.scrollY ?? target.pageYOffset ?? 0 };
