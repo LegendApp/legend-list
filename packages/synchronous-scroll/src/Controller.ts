@@ -16,6 +16,7 @@ export function Controller({
     generation,
     onPrepare,
     onScrollbarDrag,
+    resolveScrollTagRef,
     scrollViewRef,
 }: SynchronousScrollControllerProps) {
     const [scrollTag, setScrollTag] = useState<number | null>(null);
@@ -26,12 +27,17 @@ export function Controller({
                 getNativeScrollRef?: () => Parameters<typeof findNodeHandle>[0];
             } & Parameters<typeof findNodeHandle>[0];
             const tag = findNodeHandle(scrollView?.getNativeScrollRef ? scrollView.getNativeScrollRef() : scrollView);
-            setScrollTag(tag);
+            if (tag !== scrollTag) setScrollTag(tag);
             return tag;
         }
         if (resolveScrollTag() === null) {
             const frame = requestAnimationFrame(resolveScrollTag);
-            return () => cancelAnimationFrame(frame);
+            // The controller is a child of the scroll host, so its layout effect can run before ref attachment.
+            if (resolveScrollTagRef) resolveScrollTagRef.current = resolveScrollTag;
+            return () => {
+                if (resolveScrollTagRef) resolveScrollTagRef.current = null;
+                cancelAnimationFrame(frame);
+            };
         }
     });
 

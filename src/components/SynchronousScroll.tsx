@@ -13,7 +13,9 @@ const PIN_TIMEOUT_MS = 500;
 export function SynchronousScroll({
     Controller,
     ctx,
+    resolveScrollTagRef,
 }: {
+    resolveScrollTagRef: SynchronousScrollControllerProps["resolveScrollTagRef"];
     Controller: React.ComponentType<SynchronousScrollControllerProps>;
     ctx: StateContext;
 }) {
@@ -105,6 +107,7 @@ export function SynchronousScroll({
             generation={generation}
             onPrepare={listener.onPrepare}
             onScrollbarDrag={listener.onScrollbarDrag}
+            resolveScrollTagRef={resolveScrollTagRef}
             scrollViewRef={state.refScroller}
         />
     );

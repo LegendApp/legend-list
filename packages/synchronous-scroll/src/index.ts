@@ -1,6 +1,8 @@
 import type { ComponentType, RefObject } from "react";
 
 export interface SynchronousScrollControllerProps {
+    /** @internal Retry once the parent scroll ref has attached. */
+    resolveScrollTagRef?: { current: (() => void) | null };
     scrollViewRef: RefObject<unknown>;
     onScrollbarDrag?: (dragging: boolean) => void;
     onPrepare: (offset: number | null, currentOffset?: number) => void;

@@ -5,6 +5,8 @@ import type { LegendListListenerType, ListenerTypeValueMap } from "@/state/state
 
 export type SynchronousScrollControllerProps = {
     generation?: number;
+    /** @internal Retry once the parent scroll ref has attached. */
+    resolveScrollTagRef?: { current: (() => void) | null };
     scrollViewRef: React.RefObject<unknown>;
     onScrollbarDrag?: (dragging: boolean) => void;
     onPrepare: (offset: number | null, currentOffset?: number) => void;

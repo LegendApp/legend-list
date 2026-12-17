@@ -6,6 +6,7 @@ import * as React from "react";
 import type { ReactTestRendererJSON } from "react-test-renderer";
 
 import { MutationDataSource } from "../../example/screens/fixtures/MutationDataSource";
+import { Controller as NativeController } from "../../packages/synchronous-scroll/src/Controller";
 import { Platform } from "../../src/platform/Platform";
 import { LegendList } from "../../src/react-native";
 import { type StateContext, set$, useStateContext } from "../../src/state/state";
@@ -14,6 +15,65 @@ import type { SynchronousScrollControllerProps } from "../../src/types.react-nat
 import { act, render } from "../helpers/testingLibrary";
 import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
 import { installFakeClock } from "../helpers/webScrollHarness";
+
+it("attaches the controller before the first frame when the scroll host attaches after its children", () => {
+    const os = Platform.OS;
+    Platform.OS = "ios";
+    const clock = installFakeClock();
+    const Host = React.forwardRef(({ children }: React.PropsWithChildren, ref) => {
+        React.useImperativeHandle(ref, () => ({ getNativeScrollRef: () => ({ tag: 42 }), measure: () => {} }), []);
+        return React.createElement("NativeScrollHost", null, children);
+    });
+    try {
+        const list = render(
+            <LegendList
+                data={[]}
+                recycleItems
+                renderItem={() => null}
+                renderScrollComponent={(props) => <Host {...props} />}
+                synchronous={{ getController: () => NativeController }}
+            />,
+        );
+        expect(list.toJSON()).toMatchObject({
+            children: expect.arrayContaining([
+                expect.objectContaining({
+                    props: expect.objectContaining({ scrollTag: 42 }),
+                    type: "LegendListSynchronousScroll",
+                }),
+            ]),
+        });
+        list.unmount();
+    } finally {
+        clock.restore();
+        Platform.OS = os;
+    }
+});
+
+it("retries on the next frame if the host is still unavailable in the parent layout effect", () => {
+    const clock = installFakeClock();
+    const scrollViewRef = { current: null as null | { tag: number } };
+    const resolveScrollTagRef = { current: null as null | (() => void) };
+    try {
+        const list = render(
+            <NativeController
+                onPrepare={() => {}}
+                resolveScrollTagRef={resolveScrollTagRef}
+                scrollViewRef={scrollViewRef}
+            />,
+        );
+        act(() => {
+            resolveScrollTagRef.current?.();
+        });
+        expect(list.toJSON()).toBeNull();
+        scrollViewRef.current = { tag: 17 };
+        act(() => clock.advance(32));
+        expect(list.toJSON()).toMatchObject({ props: expect.objectContaining({ scrollTag: 17 }) });
+        expect(resolveScrollTagRef.current).toBeNull();
+        list.unmount();
+    } finally {
+        clock.restore();
+    }
+});
 
 it("keeps the native scroll host as the only child under a gesture detector", () => {
     const os = Platform.OS;

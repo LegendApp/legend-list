@@ -402,6 +402,7 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
     const nextScrollAxisGap = typeof scrollAxisGap === "number" && Number.isFinite(scrollAxisGap) ? scrollAxisGap : 0;
 
     const refScroller = useRef<LooseScrollView>(null);
+    const resolveScrollTagRef = useRef<(() => void) | null>(null);
     const combinedRef = useCombinedRef(refScroller, refScrollView);
     const stickyHeaderIndices = stickyHeaderIndicesProp;
     const contentInsetEndAdjustmentResolved = Platform.isWeb ? contentInsetEndAdjustment : undefined;
@@ -771,6 +772,7 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
     devChecks?.useDevChecks(ctx, props);
 
     useLayoutEffect(() => {
+        resolveScrollTagRef.current?.();
         const didDataChange = !!state.didDataChange;
         const didStartFreshData = state.handledFreshDataTransitionEpoch !== freshDataTransitionEpoch;
         state.handledFreshDataTransitionEpoch = freshDataTransitionEpoch;
@@ -1175,7 +1177,13 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
                 renderScrollComponent={renderScrollComponent}
                 scrollAdjustHandler={state.scrollAdjustHandler}
                 scrollController={
-                    !Platform.isWeb && Controller ? <SynchronousScroll Controller={Controller} ctx={ctx} /> : null
+                    !Platform.isWeb && Controller ? (
+                        <SynchronousScroll
+                            Controller={Controller}
+                            ctx={ctx}
+                            resolveScrollTagRef={resolveScrollTagRef}
+                        />
+                    ) : null
                 }
                 scrollElement={scrollElementResolved}
                 scrollEventThrottle={0}

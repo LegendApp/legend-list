@@ -125,3 +125,11 @@ export const AccessibilityInfo = {
     addEventListener: (_event: string, _callback: (enabled: boolean) => void) => ({ remove: () => {} }),
     isScreenReaderEnabled: () => Promise.resolve(false),
 };
+
+export function codegenNativeComponent(name: string) {
+    return createHostComponent(name);
+}
+
+export function findNodeHandle(view: { tag: number } | null) {
+    return view?.tag ?? null;
+}
