@@ -55,6 +55,7 @@ export class Controls<T> {
         };
     };
     private pending?: () => void;
+    retryKey?: () => void;
     animation?: number;
     drive?: (target: Target, animated: boolean) => boolean;
     onPhysicalScroll?: (offset: number) => void;
@@ -126,6 +127,9 @@ export class Controls<T> {
     private quiet?: ReturnType<typeof setTimeout>;
     watchers = new Set<() => void>();
     private lastTime = 0;
+    velocitySinceCommit(delta: number, now = performance.now()) {
+        return delta / Math.max(1, now - this.lastTime);
+    }
     lastOffset = 0;
     afterCommit?: () => void;
     cancelWrite?: () => void;
@@ -166,7 +170,7 @@ export class Controls<T> {
         this.view.request = undefined;
         const now = performance.now();
         const offset = this.view.scroll;
-        if (this.lastTime && now > this.lastTime) this.velocity = (offset - this.lastOffset) / (now - this.lastTime);
+        if (this.lastTime) this.velocity = this.velocitySinceCommit(offset - this.lastOffset, now);
         this.lastTime = now;
         this.lastOffset = offset;
         const dispatch = this.afterCommit;
@@ -198,6 +202,7 @@ export class Controls<T> {
         for (const watch of this.watchers) watch();
     }
     cancel = () => {
+        this.retryKey = undefined;
         this.cancelWrite?.();
         if (this.animation !== undefined) cancelAnimationFrame(this.animation);
         this.animation = undefined;
@@ -328,23 +333,12 @@ export class Controls<T> {
                 return v.inputs?.header ?? 0;
             case "footerSize":
                 return v.inputs?.footer ?? 0;
-            case "numContainers":
-                return v.frame.rows.length;
-            case "numContainersPooled":
-                return v.allocated;
             case "otherAxisSize":
                 return this.intrinsic;
             case "readyToRender":
                 return !!v.height && (!this.inferCross || !v.geometry.length);
             case "snapToOffsets":
                 return this.props.snapToIndices?.map(v.positionAtIndex);
-            case "lastItemKeys": {
-                const g = v.geometry;
-                return Array.from({ length: Math.min(g.length, this.props.numColumns ?? 1) }, (_, i) => {
-                    const index = g.length - 1 - i;
-                    return g.key(index, g.item(index));
-                });
-            }
             case "adaptiveRender":
                 return this.mode;
             default:
@@ -389,16 +383,11 @@ export class Controls<T> {
                 name: K,
                 callback: (value: import("@/state/state").ListenerTypeValueMap[K]) => void,
             ) =>
-                name === "lastPositionUpdate"
-                    ? this.watch(
-                          () => (this.host?.current?.getContentNode ? v.frame : undefined),
-                          () => (callback as (timestamp: number) => void)(Date.now()),
-                      )
-                    : this.watch(
-                          () => this.signal(name) as import("@/state/state").ListenerTypeValueMap[K],
-                          callback,
-                          !!v.height || (name !== "totalSize" && name !== "lastItemKeys"),
-                      ),
+                this.watch(
+                    () => this.signal(name) as import("@/state/state").ListenerTypeValueMap[K],
+                    callback,
+                    !!v.height || name !== "totalSize",
+                ),
             listenToPosition: (key, callback) =>
                 this.watch(
                     () => this.position(key),
@@ -466,24 +455,17 @@ export class Controls<T> {
             const index = find();
             if (index !== undefined) return this.move({ ...options, index }, options.animated);
             if (this.detached) return Promise.resolve();
-            // A key requested alongside a React update can arrive with the next committed data.
+            // Give a batched data change one commit to supply the key.
             this.abandonJump();
             return new Promise<void>((done) => {
-                const stop = this.watch(
-                    () => this.view.generation,
-                    () => {
-                        const found = find();
-                        if (found === undefined) return;
-                        stop();
-                        this.pending = undefined;
-                        void this.move({ ...options, index: found }, options.animated).then(done);
-                    },
-                );
-                this.pending = () => {
-                    stop();
-                    done();
+                this.pending = done;
+                this.retryKey = () => {
+                    this.retryKey = this.pending = undefined;
+                    const found = find();
+                    if (found === undefined) done();
+                    else void this.move({ ...options, index: found }, options.animated).then(done);
                 };
-                this.quiet = setTimeout(this.cancel, 800);
+                this.refresh();
             });
         },
         scrollToOffset: (options) => this.move(options, options.animated),

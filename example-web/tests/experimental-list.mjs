@@ -679,14 +679,14 @@ async function runPolicies(browser, reference) {
                 root.render(<LegendList key="grid-signals" numColumns={3} data={items} keyExtractor={keyExtractor}
                     ref={ref} getFixedItemSize={fixed} estimatedItemSize={50} style={{width:320,height:200}}
                     renderItem={({item})=><Tail item={item}/>}/>);
-                window.changeTail=()=>{
-                    window.tails=[];
-                    window.releaseTail=ref.current.getState().listen("lastItemKeys",keys=>window.tails.push(keys));
+                window.seekTail=async()=>{
                     window.gridSignals([...data,100]);
+                    await ref.current.scrollToKey({key:"100",animated:false});
+                    return ref.current.getScrollableNode().scrollTop;
                 };
             };
             window.listenTest = () => {
-                const values=window.signals={ready:0,loads:0,positions:[],size:[],updates:[],edges:[]};
+                const values=window.signals={ready:0,loads:0,positions:[],size:[],edges:[]};
                 window.renderSignals=(items=data)=> root.render(<LegendList key="listeners" data={items} keyExtractor={keyExtractor}
                     ref={ref} getFixedItemSize={fixed} estimatedItemSize={50} style={{width:320,height:200}}
                     onReady={()=>values.ready++} onLoad={()=>values.loads++} renderItem={renderItem}/>);
@@ -694,7 +694,6 @@ async function runPolicies(browser, reference) {
                 window.attachSignals=()=>{
                     const s=ref.current.getState();
                     const release=[
-                        s.listen("lastPositionUpdate",value=>values.updates.push(Number.isFinite(value) && value>0)),
                         s.listen("totalSize",value=>values.size.push(value)),
                         s.listen("isAtStart",value=>values.edges.push(value)),
                         s.listenToPosition("1",value=>values.positions.push(value)),
@@ -705,7 +704,6 @@ async function runPolicies(browser, reference) {
                 window.readSignals=()=>({
                     loads:values.loads, ready:values.ready, position:values.positions.at(-1),
                     size:values.size.at(-1), edge:values.edges.at(-1),
-                    timestamps:values.updates.length>0 && values.updates.every(Boolean),
                 });
             };
             function Late({id}) {
@@ -975,20 +973,13 @@ async function runPolicies(browser, reference) {
         await page.addScriptTag({ content: outputFiles[0].text });
         await page.evaluate(() => window.gridSignals());
         await settle();
-        await page.evaluate(() => window.changeTail());
-        await settle();
-        checks.push(["offscreen final keys", await page.evaluate(() => window.tails)]);
-        await page.evaluate(() => window.slide(1600));
+        assert.equal(await page.evaluate(() => window.seekTail()), 1500);
         await settle();
         checks.push([
             "grid tail",
-            await page.evaluate(() => {
-                window.releaseTail();
-                return [
-                    window.tails,
-                    Array.from(document.querySelectorAll('[data-last="true"]'), (n) => n.dataset.item),
-                ];
-            }),
+            await page.evaluate(() =>
+                Array.from(document.querySelectorAll('[data-last="true"]'), (n) => n.dataset.item),
+            ),
         ]);
         await page.evaluate(() => window.listenTest());
         await settle();
@@ -1004,7 +995,7 @@ async function runPolicies(browser, reference) {
             window.renderSignals();
             return snapshot;
         });
-        assert.deepEqual(signals, { loads: 1, ready: 1, position: 100, size: 5050, edge: false, timestamps: true });
+        assert.deepEqual(signals, { loads: 1, ready: 1, position: 100, size: 5050, edge: false });
         checks.push(["listeners after scroll", signals]);
         await settle();
         const afterRelease = await page.evaluate(() => window.readSignals());

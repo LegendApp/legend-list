@@ -867,7 +867,25 @@ test("a drag can reach the same edge again after its callback scrolls away", asy
     }
 });
 
-test("waits for an appended key and settles a replaced jump once", async () => {
+test("a missing key settles on the next commit and cannot hijack a later append", async () => {
+    const host = setup();
+    try {
+        host.layout();
+        let settled = 0;
+        const count = host.commands.length;
+        act(() => {
+            void host.list.scrollToKey({ animated: false, key: "20" }).then(() => settled++);
+        });
+        await Promise.resolve();
+        expect(settled).toBe(1);
+        act(() => host.append());
+        expect(host.commands).toHaveLength(count);
+    } finally {
+        host.unmount();
+    }
+});
+
+test("resolves a key appended in the same batch and settles a replaced jump once", async () => {
     const clock = installFakeClock();
     const host = setup();
     try {
@@ -879,11 +897,10 @@ test("waits for an appended key and settles a replaced jump once", async () => {
         act(() => {
             void host.list.scrollToOffset({ animated: false, offset: 500 }).then(done);
             void host.list.scrollToKey({ animated: false, key: "20" }).then(done);
+            host.append();
         });
-        act(() => clock.advance(125));
         await Promise.resolve();
         expect(settled).toBe(1);
-        act(() => host.append());
         act(() => clock.advance(32));
         expect(host.commands.at(-1)?.y).toBe(750);
         host.scroll(750);

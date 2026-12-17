@@ -1,5 +1,10 @@
-import type { LegendListComponent, LegendListRef, LegendListDataSourceProps as SourceProps } from "@/types.web";
-import type { CollectionProps } from "./collectionTypes";
+import type {
+    LegendListProps,
+    LegendListRef as Ref,
+    LegendListDataSourceProps as SourceProps,
+    LegendListState as State,
+} from "@/types.web";
+import type { CollectionProps, ViewportRef, ViewportState } from "./collectionTypes";
 import { LegendList as List } from "./LegendList";
 
 export type * from "@/types.web";
@@ -10,6 +15,12 @@ export type {
     LegendListDataSourceRenderItemProps,
 } from "./collectionTypes";
 export * from "./LegendList";
+
+export type LegendListState = ViewportState<State>;
+export type LegendListRef = ViewportRef<Ref, State>;
+export type LegendListComponent = <T = any>(
+    props: LegendListProps<T> & React.RefAttributes<LegendListRef>,
+) => React.ReactElement | null;
 
 export type LegendListDataSourceProps<T = any, K extends string | undefined = string | undefined> = CollectionProps<
     SourceProps<T, K>,

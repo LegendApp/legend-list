@@ -24,3 +24,19 @@ export function CollectionContracts({ rows }: { rows: Row[] }) {
         </>
     );
 }
+
+export function listenerContracts(
+    web: import("@legendapp/list/react").LegendListRef,
+    native: import("@legendapp/list/react-native").LegendListRef,
+) {
+    web.getState().listen("totalSize", (size) => size.toFixed());
+    native.getState().listen("isFollowingEnd", (following) => !following);
+    // @ts-expect-error Container pool bookkeeping is private.
+    native.getState().listen("numContainersPooled", () => {});
+    // @ts-expect-error Container count is not a viewport signal.
+    web.getState().listen("numContainers", () => {});
+    // @ts-expect-error Use useIsLastItem in the row.
+    native.getState().listen("lastItemKeys", () => {});
+    // @ts-expect-error Subscribe to the relevant row via listenToPosition.
+    web.getState().listen("lastPositionUpdate", () => {});
+}

@@ -384,6 +384,7 @@ export function useViewport<T>(
     const applied = React.useRef(0);
     const previousWidth = React.useRef(0);
     React.useLayoutEffect(() => {
+        controls.retryKey?.();
         // Revealing Suspense can replace the frame before layout effects reconnect.
         if (controls.detached) restore.current = true;
         if (viewport.frame !== frame || !viewport.height) return;

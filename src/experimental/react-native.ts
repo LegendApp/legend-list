@@ -1,9 +1,10 @@
 import type {
-    LegendListComponent,
-    LegendListRef,
+    LegendListProps,
+    LegendListRef as Ref,
     LegendListDataSourceProps as SourceProps,
+    LegendListState as State,
 } from "@/types.react-native";
-import type { CollectionProps } from "./collectionTypes";
+import type { CollectionProps, ViewportRef, ViewportState } from "./collectionTypes";
 import { LegendList as List } from "./LegendList.native";
 
 export type * from "@/types.react-native";
@@ -14,6 +15,12 @@ export type {
     LegendListDataSourceRenderItemProps,
 } from "./collectionTypes";
 export * from "./LegendList.native";
+export type LegendListState = ViewportState<State>;
+export type LegendListRef = ViewportRef<Ref, State>;
+export type LegendListComponent = <T = any>(
+    props: LegendListProps<T> & React.RefAttributes<LegendListRef>,
+) => React.ReactElement | null;
+
 export type LegendListDataSourceProps<T = any, K extends string | undefined = string | undefined> = CollectionProps<
     SourceProps<T, K>,
     T,

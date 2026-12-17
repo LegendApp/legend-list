@@ -29,9 +29,7 @@ export class Events<T> {
         const c = this.controls;
         const config = c.props.experimental_adaptiveRender;
         if (config && this.last) {
-            const time = performance.now();
-            const speed = Math.abs(delta) / Math.max(1, time - this.lastMotion);
-            this.lastMotion = time;
+            const speed = Math.abs(c.velocitySinceCommit(delta));
             const limit =
                 c.mode === "light"
                     ? (config.exitVelocity ?? (c.view.inputs.native ? 1 : 3))
@@ -123,7 +121,6 @@ export class Events<T> {
     }
 
     private started = performance.now();
-    private lastMotion = this.started;
     last?: { dataKey?: React.Key; sticky: number };
     private firstVisible?: { index: number; key: string };
     private source?: Controls<T>["props"]["dataSource"];
@@ -202,7 +199,6 @@ export class Events<T> {
             }
         }
         if (first && p.experimental_adaptiveRender) {
-            this.lastMotion = performance.now();
             c.mode = p.experimental_adaptiveRender.initialMode ?? "normal";
             this.adaptive("normal", "ready");
         }
@@ -318,7 +314,7 @@ export class Events<T> {
                     endBuffered,
                     start,
                     startBuffered,
-                    viewableItems: Array.from(visible.values()).sort((a, b) => a.index - b.index),
+                    viewableItems: Array.from(visible.values()),
                 });
                 for (const observer of this.observers)
                     if (observer.id === id) {

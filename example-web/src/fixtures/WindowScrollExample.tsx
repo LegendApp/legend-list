@@ -10,8 +10,6 @@ type DebugMetrics = {
     endBuffered: number;
     hostRectHeight: number | null;
     isWindowScroll: boolean | null;
-    numContainers: number | null;
-    numContainersPooled: number | null;
     scrollLength: number;
     start: number;
     startBuffered: number;
@@ -29,8 +27,6 @@ export default function WindowScrollExample() {
         endBuffered: 0,
         hostRectHeight: null,
         isWindowScroll: null,
-        numContainers: null,
-        numContainersPooled: null,
         scrollLength: 0,
         start: 0,
         startBuffered: 0,
@@ -48,14 +44,12 @@ export default function WindowScrollExample() {
         [],
     );
 
-    const updateMetricsFromState = React.useCallback((partial?: Partial<DebugMetrics>) => {
+    const updateMetricsFromState = React.useCallback(() => {
         const state = listRef.current?.getState();
         if (!state) return;
         const nativeRef = listRef.current?.getNativeScrollRef?.() as any;
         const hostRect = nativeRef?.getBoundingClientRect?.();
-        setMetrics((prev) => ({
-            ...prev,
-            ...partial,
+        setMetrics({
             contentLength: state.contentLength,
             end: state.end,
             endBuffered: state.endBuffered,
@@ -65,37 +59,8 @@ export default function WindowScrollExample() {
             start: state.start,
             startBuffered: state.startBuffered,
             windowInnerHeight: typeof window !== "undefined" ? window.innerHeight : null,
-        }));
+        });
     }, []);
-
-    React.useEffect(() => {
-        let raf = 0;
-        let unlistenContainers: (() => void) | undefined;
-        let unlistenPooled: (() => void) | undefined;
-
-        const subscribe = () => {
-            const state = listRef.current?.getState();
-            if (!state) {
-                raf = requestAnimationFrame(subscribe);
-                return;
-            }
-
-            updateMetricsFromState();
-            unlistenContainers = state.listen("numContainers", (value) => {
-                updateMetricsFromState({ numContainers: value });
-            });
-            unlistenPooled = state.listen("numContainersPooled", (value) => {
-                updateMetricsFromState({ numContainersPooled: value });
-            });
-        };
-
-        subscribe();
-        return () => {
-            cancelAnimationFrame(raf);
-            unlistenContainers?.();
-            unlistenPooled?.();
-        };
-    }, [updateMetricsFromState]);
 
     const updateScrollToEndVisibility = React.useCallback(() => {
         const state = listRef.current?.getState();
