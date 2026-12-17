@@ -7,11 +7,11 @@ import {
     type MutableLayoutStore,
     normalizeLength,
     normalizeSize,
-    transformIndex,
 } from "@/core/LayoutStore";
 import { PrefixLayoutStore } from "@/core/PrefixLayoutStore";
 import { normalizeSpan, PackedRows, type SpanArray, type SpanInput, spanArrayType } from "@/core/packRows";
 import { isMeasured, Samples, sampleSize } from "@/core/Samples";
+import { transformIndex } from "@/core/transformIndex";
 import type { DataSourceOperation } from "@/types.base";
 
 export interface RowLayoutStoreOptions {

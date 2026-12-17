@@ -1,6 +1,6 @@
 import * as React from "react";
 
-import { transformIndex } from "@/core/LayoutStore";
+import { transformIndex } from "@/core/transformIndex";
 import type { DataSourceOperation, LegendListDataSource } from "@/types.base";
 import type { CollectionChange } from "@/types.internal";
 

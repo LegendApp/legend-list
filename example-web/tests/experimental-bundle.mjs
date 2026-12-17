@@ -14,7 +14,7 @@ export function checkGraph(metafile, native, collection, standalone = false) {
     const shared = new Set(["src/core/packRows.ts"]);
     if (collection) {
         shared.add("src/data-source.ts");
-        shared.add("src/core/LayoutStore.ts"); // the collection's index transform
+        shared.add("src/core/transformIndex.ts");
     }
     for (const [path, input] of Object.entries(metafile.inputs)) {
         for (const dependency of input.imports) {

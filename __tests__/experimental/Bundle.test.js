@@ -30,6 +30,10 @@ test("rejects a fallback to the public list even if the independent code is also
         const mixed = await graph(contents);
         expect(() => checkGraph(mixed, false, false)).toThrow(/Independent list imported/);
     }
+    const withOldStore = await graph(
+        `${independent}export { useDataSource } from "./src/data-source";export { createListLayout } from "./src/core/LayoutStore";`,
+    );
+    expect(() => checkGraph(withOldStore, false, true)).toThrow(/Independent list imported .*LayoutStore/);
     const hidden = await graph(`${independent}export { LegendList } from "@legendapp/list/react";`, [
         "@legendapp/list/react",
     ]);

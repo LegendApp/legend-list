@@ -1,8 +1,8 @@
 import { getContainerSlot, updateContainerItemMetadata } from "@/core/containerItemMetadata";
-import { transformIndex } from "@/core/LayoutStore";
 import { getLayoutOffset } from "@/core/layoutAccessors";
 import { RowLayoutStore } from "@/core/RowLayoutStore";
 import { refreshContainerData } from "@/core/syncMountedContainer";
+import { transformIndex } from "@/core/transformIndex";
 import { updateViewabilityAfterMutation } from "@/core/viewability";
 import * as slotSignal from "@/state/slotSignals";
 import { notifyPosition$, peek$, type StateContext, set$ } from "@/state/state";
