@@ -13,3 +13,9 @@ In the iOS Debug chat, pause the publication of older messages near the beginnin
 - **Date headers.** After history loaded, date pills overlapped message bubbles while leaving gaps in the list. Both builds showed the issue until the next scroll.
 
 Investigate these together when addressing pagination on both implementations. Reopen the adoption assessment if a controlled comparison shows a worse outcome on the candidate.
+
+## Markdown resize
+
+After editing and selecting text in the full Release scenario at `ca359ed1c`, narrowing, widening and restoring the window moved the focused block up about 192 points. It stayed visible. Synchronous restored the original position, but the two lists had landed on different blocks after a separate jump to 100% and back. In the isolated resize the candidate moved 25 points on narrowing and returned exactly on restore.
+
+The investigation reached its 30-minute limit. Before recommending general editor adoption, repeat with the same named block, selection and window sizes. Check when the resize reaches the list independently of the next accessibility action. Physical trackpad momentum and thumb dragging also remain unverified.

@@ -7,7 +7,7 @@ Compare the [experimental entry points](experimental-viewport.md) with the origi
 Complete each phase and record the evidence before moving on. Mark unavailable checks as gaps with the reason and impact. Keep independent checks moving if one environment is blocked. Check off and commit each completed phase. Reserve time for a verdict even when some checks remain blocked.
 
 - [x] **1. Signaling.** Cover missed updates and redundant renders with targeted tests. Verify the browser fixtures and a matched App A first swipe before and after the fixes. Check the bundle cost.
-- [ ] **2. App behavior.** Exercise App A chat scrolling, reversals, keyboard changes, incoming messages and history pagination. Exercise Markdown long documents, editing, variable heights, resizing and large scroll jumps. Record anchor movement, blank areas, misplaced controls and failures against the same app with synchronous.
+- [x] **2. App behavior.** Exercise App A chat scrolling, reversals, keyboard changes, incoming messages and history pagination. Exercise Markdown long documents, editing, variable heights, resizing and large scroll jumps. Record anchor movement, blank areas, misplaced controls and failures against the same app with synchronous.
 - [ ] **3. Performance.** Compare [matched workloads](../benchmarks/independent/README.md) on both references and the candidate. Prioritize Release frame intervals, coverage and memory for fixed, variable and expensive rows. Include large sparse lists and data mutations. Separate cold and warm runs, keep run order and spread, and repeat suspected regressions.
 - [ ] **4. Feature parity.** Inventory the public exports, props, methods, hooks, events and integrations. For each behavior distinguish tested equivalence, accepted differences, missing behavior and unverified paths. Flag any consumer migration.
 - [ ] **5. Simplification.** Review the complexity and measured bundle cost of the remaining differences. Remove redundant mechanisms where tests demonstrate equivalent behavior. Rerun affected checks and report final gzip sizes with and without the collection.
@@ -44,3 +44,13 @@ The first macOS Release pass at `3990de35` exposed three blockers in `76c390a55`
 3. Setting the scrollbar successively to 97%, 99.5% and 50% left the candidate near 99.5% in five trials. All three reference trials returned to the middle. Include this exact sequence because a separate step to 100% changed the outcome.
 
 The latter two failures also reproduced with candidate JavaScript and the reference native implementation. Verify the final combined build in the app. Accessibility scrollbar steps and keyboard navigation do not establish wheel or trackpad momentum behavior.
+
+**Release retest at `ca359ed1c`.** All three reproductions passed. The packaged list matched the tested build byte for byte. Seven runs completed without a click crash. The jump back to 50% reached 50.03% on the candidate and 50.06% on synchronous. The edited block stayed at 415 points after visiting the end and at 643 points in the full scenario. Both full runs preserved typed text and selection and showed no misplaced Copy buttons.
+
+- `0d3584a88` falls back to key lookup when the runtime source has no reverse index. Check the retained key map on large sparse lists in phase 3. The public type still expects the optional collection.
+- `82f027511` recognizes content edits from their operations. Previously a keystroke on the Markdown source discarded all measured heights.
+- `ca359ed1c` avoids a competing scroll write while macOS prepares a jump and holds the original viewport.
+
+The full suite passed 5,638 tests with 8 skipped. Lint, project type checks with complete dependencies, the experimental build, browser comparisons from source and package, and 32 fixtures passed. The three fixes added 100 gzip bytes to the native list and 89 to web, bringing them to 26,693 and 23,884 bytes respectively.
+
+**Remaining gap.** [Resize drift](experimental-backlog.md#markdown-resize) still needs a comparison on the same focused block. The app pass establishes that the three blocking cases are fixed. It does not establish full editor parity.
