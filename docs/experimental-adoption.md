@@ -34,3 +34,13 @@ The iOS 26.5 Debug fixture ran twice with each list. Fresh builds of `76c390a55`
 Both opened on rows 103–111, reversed direction and returned to the end. In the middle of history, opening the keyboard moved the offset by 302 points and closing it restored the previous offset exactly in each build. Both followed incoming messages at the end with the keyboard open or closed. An incoming message left the settled reading position unchanged above the end. Messages were injected in memory. Network delivery and typing indicators remain untested.
 
 Pagination exposed [two shared problems](experimental-backlog.md#app-a-history-loading). The candidate reached the top during a fling while synchronous loaded earlier pages before reaching it. Different page counts and landing rows prevent a direct comparison at the top. No candidate-specific failure was isolated in these runs.
+
+#### Markdown
+
+The first macOS Release pass at `3990de35` exposed three blockers in `76c390a55`. The reference was `4c50ed9ef`. The 2,401-block document mixed headings, long paragraphs, code blocks, lists and quotes. Both builds displayed the initial viewport and jumped to the middle without unexpected gaps or misplaced Copy controls.
+
+1. Clicking a paragraph crashed all four candidate launches. Pinning a block called `Geometry.index` on a source without `getIndex`. Markdown implements the older source interface. Its reverse lookup is named `getIndexForBlockId`. Runtime compatibility and migration to the optional collection's public type need separate checks.
+2. With a diagnostic guard for the missing method, typing after a visit to the end moved the focused block from 643 to 1,107 points in a 916-point viewport. The reference kept the block stationary. Retest editing, selection and resizing together after the fix.
+3. Setting the scrollbar successively to 97%, 99.5% and 50% left the candidate near 99.5% in five trials. All three reference trials returned to the middle. Include this exact sequence because a separate step to 100% changed the outcome.
+
+The latter two failures also reproduced with candidate JavaScript and the reference native implementation. Verify the final combined build in the app. Accessibility scrollbar steps and keyboard navigation do not establish wheel or trackpad momentum behavior.
