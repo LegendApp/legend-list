@@ -867,6 +867,23 @@ test("a drag can reach the same edge again after its callback scrolls away", asy
     }
 });
 
+test.each([false, true])("looks up the key after a prepend in the same batch (animated %s)", (animate) => {
+    const clock = installFakeClock();
+    const host = setup();
+    try {
+        host.layout();
+        act(() => {
+            host.prepend();
+            void host.list.scrollToKey({ animated: animate, key: "10" });
+        });
+        act(() => clock.advance(64));
+        expect(host.commands.at(-1)?.y).toBe(1000);
+    } finally {
+        host.unmount();
+        clock.restore();
+    }
+});
+
 test("a missing key settles on the next commit and cannot hijack a later append", async () => {
     const host = setup();
     try {

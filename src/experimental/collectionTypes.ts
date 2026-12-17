@@ -34,6 +34,6 @@ export type ViewportState<S> = Omit<S, "listen"> & {
 
 export type ViewportRef<R, S> = Omit<R, "getState" | "scrollToKey"> & {
     getState(): ViewportState<S>;
-    /** A missing key is retried once on the next list commit, then resolves without scrolling. */
+    /** Looks up the key on the next list commit. Missing keys resolve without scrolling. */
     scrollToKey: import("@/types.base").LegendListRef["scrollToKey"];
 };

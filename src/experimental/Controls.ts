@@ -55,7 +55,7 @@ export class Controls<T> {
         };
     };
     private pending?: () => void;
-    retryKey?: () => void;
+    pendingKey?: () => void;
     private animation?: number;
     nextFrame(callback: FrameRequestCallback) {
         this.animation = requestAnimationFrame(callback);
@@ -207,7 +207,7 @@ export class Controls<T> {
         for (const watch of this.watchers) watch();
     }
     cancel = () => {
-        this.retryKey = undefined;
+        this.pendingKey = undefined;
         this.cancelWrite?.();
         if (this.animation !== undefined) cancelAnimationFrame(this.animation);
         this.animation = undefined;
@@ -444,17 +444,14 @@ export class Controls<T> {
             return index < 0 ? Promise.resolve() : this.move({ ...options, index }, options.animated);
         },
         scrollToKey: (options) => {
-            const find = () => this.view.geometry.index(options.key);
-            const index = find();
-            if (index !== undefined) return this.move({ ...options, index }, options.animated);
             if (this.detached) return Promise.resolve();
-            // Give a batched data change one commit to supply the key.
+            // A batched update can move, insert or remove the key before layout.
             this.abandonJump();
             return new Promise<void>((done) => {
                 this.pending = done;
-                this.retryKey = () => {
-                    this.retryKey = this.pending = undefined;
-                    const found = find();
+                this.pendingKey = () => {
+                    this.pendingKey = this.pending = undefined;
+                    const found = this.view.geometry.index(options.key);
                     if (found === undefined) done();
                     else void this.move({ ...options, index: found }, options.animated).then(done);
                 };
