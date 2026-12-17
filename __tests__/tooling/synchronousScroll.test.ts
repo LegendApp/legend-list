@@ -46,3 +46,15 @@ it.if(process.platform === "darwin")("keeps anchored scrollbar jumps active duri
         rmSync(dir, { force: true, recursive: true });
     }
 });
+
+it.if(process.platform === "darwin")("keeps momentum across independently rounded row and offset corrections", () => {
+    const dir = mkdtempSync(resolve(tmpdir(), "legend-list-coast-"));
+    try {
+        const source = resolve(import.meta.dir, "CoastTranslation.cpp");
+        const test = resolve(dir, "CoastTranslation");
+        execFileSync("xcrun", ["clang++", "-std=c++20", source, "-o", test]);
+        execFileSync(test);
+    } finally {
+        rmSync(dir, { force: true, recursive: true });
+    }
+});

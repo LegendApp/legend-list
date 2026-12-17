@@ -8,6 +8,7 @@
 #import <UIKit/UIGestureRecognizerSubclass.h>
 #import <objc/runtime.h>
 
+#include "CoastTranslation.h"
 #include <algorithm>
 #include <cmath>
 #include <optional>
@@ -806,25 +807,11 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
             fabs(row.end - _sourceAnchor->end - delta) <= pixel * (1 + 1.0 / 1024);
         if (translated || resized) return row;
 
-        if (_motion != Motion::Coast || !_unroundedMountY) continue;
-        const CGFloat topShift = row.y - _sourceAnchor->y;
-        const CGFloat bottomShift = row.end - _sourceAnchor->end;
-        const CGFloat edgeTolerance = pixel / 1024;
-        const CGFloat direction = delta > 0 ? 1 : -1;
-        if (fabs(topShift - bottomShift) > edgeTolerance ||
-            topShift * direction <= edgeTolerance || bottomShift * direction <= edgeTolerance) continue;
-
-        const CGFloat topPixels = round(row.y * scale) - round(_sourceAnchor->y * scale);
-        const CGFloat bottomPixels = round(row.end * scale) - round(_sourceAnchor->end * scale);
-        const CGFloat appliedPixels = round(delta * scale);
-        if (topPixels != bottomPixels || topPixels * direction <= 0 || fabs(topPixels - appliedPixels) > 1) continue;
-
-        const CGFloat unroundedDelta = *_unroundedMountY - _sourceOffset.y;
-        const BOOL rawTranslation = fabs(topShift - unroundedDelta) < pixel / 2 &&
-            fabs(bottomShift - unroundedDelta) < pixel / 2;
-        // The extent can agree with UIKit or the independently rounded row.
-        const CGFloat extentPixels = round((scroll.contentSize.height - _sourceContentHeight) * scale);
-        if ((rawTranslation || extentPixels == appliedPixels || extentPixels == topPixels) &&
+        if (_motion != Motion::Coast) continue;
+        std::optional<double> unroundedDelta;
+        if (_unroundedMountY) unroundedDelta = *_unroundedMountY - _sourceOffset.y;
+        if (legendlist::matchesCoastTranslation(_sourceAnchor->y, _sourceAnchor->end, row.y, row.end, delta,
+                                                scroll.contentSize.height - _sourceContentHeight, unroundedDelta, scale) &&
             coversViewport(coverage, scroll, offset.y)) return row;
     }
     return std::nullopt;
@@ -962,6 +949,10 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
                 (_coastEnd - _target) * _velocity > 0;
         if (_motion == Motion::None && scroll.decelerating && !scroll.tracking && !scroll.pagingEnabled &&
             canContinue && (_coastMustReachEnd ? y == clampOffset(scroll, y) : isWithinScrollBounds(scroll, y))) {
+            // A mount can temporarily uncover the held position. Stopping UIKit here would
+            // cancel both coasts before the next mount can restore coverage.
+            if (!_coastMustReachEnd && !coversViewport(coverageInScrollView(_owner), scroll, y)) return;
+
             // Resume from the speed at the held offset after UIKit's native clock stops.
             NSTimer *timer = _prepareTimer;
             _takingOverCoast = YES;

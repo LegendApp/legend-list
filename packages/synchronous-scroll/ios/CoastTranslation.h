@@ -1,0 +1,30 @@
+#pragma once
+
+#ifdef __cplusplus
+
+#include <cmath>
+#include <optional>
+
+namespace legendlist {
+inline bool matchesCoastTranslation(double oldTop, double oldBottom, double top, double bottom, double delta,
+                                    double extentDelta, std::optional<double> unroundedDelta, double scale) {
+    const double topShift = top - oldTop;
+    const double bottomShift = bottom - oldBottom;
+    const double edgeTolerance = 1 / scale / 1024;
+    const double direction = delta > 0 ? 1 : -1;
+    if (std::abs(topShift - bottomShift) > edgeTolerance ||
+        topShift * direction <= edgeTolerance || bottomShift * direction <= edgeTolerance) return false;
+
+    const double topPixels = std::round(top * scale) - std::round(oldTop * scale);
+    const double bottomPixels = std::round(bottom * scale) - std::round(oldBottom * scale);
+    const double appliedPixels = std::round(delta * scale);
+    if (topPixels != bottomPixels || topPixels * direction <= 0 || std::abs(topPixels - appliedPixels) > 1) return false;
+
+    const double extentPixels = std::round(extentDelta * scale);
+    // UIKit can supply an already rounded offset. Require the content height to confirm it.
+    if (!unroundedDelta) return extentPixels == appliedPixels;
+    return extentPixels == appliedPixels || extentPixels == topPixels ||
+        (std::abs(topShift - *unroundedDelta) < 0.5 / scale && std::abs(bottomShift - *unroundedDelta) < 0.5 / scale);
+}
+}
+#endif
