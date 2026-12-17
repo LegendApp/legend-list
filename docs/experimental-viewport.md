@@ -201,6 +201,26 @@ The same App A chat compared this change with `dd7854f78` and the synchronous re
 
 Each candidate swipe rendered the list once while scrolling, when a date header became the next sticky boundary. Every candidate run spent less total React time than every run of either reference. Nested commits still render the list because measured rows change the extent, and they took 2.8 ms more than the rewrite. JS p95 did not improve. All runs reached the same sticky section and returned to the end. Across 289 visible row checks, native positions and heights agreed with the reported layout to within 0.17 points. Three Debug launches per build cannot establish a frame-time improvement.
 
+### What the App A slot counter measures
+
+The synchronous list at `4c50ed9ef` subscribes to an item key in `ContainerSlot`. Its position views subscribe separately to movement, visibility and sticky header changes. The rewrite's [Slot](../src/experimental/slots.ts) also handles measurement readiness and sticky layout. A slot render can therefore leave the message subtree untouched.
+
+Grouping events by list commit in the same two-second window gave the following counts in each of the three swipes before and three swipes after parent isolation.
+
+| Reason for a slot render | Count |
+| --- | ---: |
+| Called `renderItem` | 13 |
+| Revealed a measured row | 10 |
+| Sticky header moved | 29 |
+| Header 41 stayed in place while its push boundary at header 102 moved | 10 |
+| Header 39 received a geometry revision and the memoized native row skipped rendering | 9 |
+| Cleared a slot | 3 |
+| Total | 74 |
+
+The synchronous medians were 16 slot renders, 16 calls to `renderItem` and 57 sticky position renders. The rewrite's 14th call to `renderItem` in the full swipe occurred after the two-second cutoff. Within the window it rendered 12 distinct indices, including two calls for date header 39 as it left and reentered the mounted set.
+
+The nine skipped native rows are the clearest opportunity to narrow sticky notifications. A header's own position alone is insufficient because the following header sets its travel limit. Use React time and frame intervals to judge any change. The earlier positioning prototype reduced slot counts while increasing React time.
+
 ## Deferred follow-up on expensive rows
 
 Revisit how [Viewport](../src/experimental/Viewport.ts) replenishes the buffer after a direction change. At `ad04e0a8`, the 20 two-row moves in the [native benchmark](../benchmarks/independent/native.tsx) rendered 43 distinct items. The first move added seven rows, then six refills added six rows each. The extra three items were ahead of the viewport.
