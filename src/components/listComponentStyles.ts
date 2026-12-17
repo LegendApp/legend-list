@@ -13,5 +13,6 @@ export function getAutoOtherAxisStyle({
         return undefined;
     }
 
-    return horizontal ? { height: otherAxisSize } : { width: otherAxisSize };
+    // A temporarily collapsed viewport must still be able to stretch when its parent grows.
+    return horizontal ? { minHeight: otherAxisSize } : { minWidth: otherAxisSize };
 }
