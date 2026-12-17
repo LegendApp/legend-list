@@ -362,18 +362,19 @@ export class Geometry<T> {
         return height;
     }
 
-    private fixedSize(index: number, item: T | undefined) {
+    private fixedSize(index: number, item: T | undefined, type?: string) {
         const inputs = this.inputs!;
-        const size = inputs.getFixedItemSize!(item!, index, inputs.getItemType?.(item!, index) ?? "");
+        const size = inputs.getFixedItemSize!(item!, index, type ?? inputs.getItemType?.(item!, index) ?? "");
         if (size !== undefined) return layoutSize(size);
         this.variable ??= new Set();
         this.variable.add(index);
     }
-    resolve(index: number, item = this.item(index)) {
+    resolve(index: number, item?: T, type?: string) {
         if (!this.inputs?.getFixedItemSize || this.variable?.has(index)) return false;
         if (this.sizes.has(index)) return true;
+        if (item === undefined) item = this.item(index);
         if (this.inputs.dataSource && item === undefined) return false;
-        const size = this.fixedSize(index, item);
+        const size = this.fixedSize(index, item, type);
         if (size !== undefined) this.measure(index, size);
         return size !== undefined;
     }

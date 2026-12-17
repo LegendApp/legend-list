@@ -259,6 +259,7 @@ export function useViewport<T>(
                 estimateFromRows: !props.estimatedItemSize && !props.getFixedItemSize ? true : ("visible" as const),
                 footer: footerSize,
                 header: headerSize,
+                ios,
                 native: ios !== undefined,
                 nativeAnchor,
                 ...bounds,

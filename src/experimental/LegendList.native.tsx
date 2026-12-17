@@ -300,9 +300,14 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             onScrollbarDrag(dragging: boolean) {
                 if (active) publish(viewport.update({ dragging, generation }));
             },
+            resolveScrollTagRef: { current: null as (() => void) | null },
         };
     }, [generation, viewport, publish, Controller]);
     React.useLayoutEffect(() => (Controller ? preparation.attach() : undefined), [Controller, preparation]);
+
+    React.useLayoutEffect(() => {
+        preparation.resolveScrollTagRef.current?.();
+    });
 
     React.useLayoutEffect(() => {
         if (frame !== viewport.frame || !viewport.queuedEnd || viewport.endHeld) return;
@@ -584,6 +589,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                         generation={generation}
                         onPrepare={preparation.onPrepare}
                         onScrollbarDrag={preparation.onScrollbarDrag}
+                        resolveScrollTagRef={preparation.resolveScrollTagRef}
                         scrollViewRef={host}
                     />
                 )}

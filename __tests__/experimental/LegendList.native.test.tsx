@@ -112,6 +112,46 @@ test("recovers from invalid column counts, estimates and fixed sizes without rep
     }
 });
 
+test("resolves a synchronous controller in parent layout when the host ref attaches late", () => {
+    let resolved = false;
+    function Controller({ resolveScrollTagRef, scrollViewRef }: SynchronousScrollControllerProps) {
+        React.useLayoutEffect(() => {
+            if (resolveScrollTagRef) {
+                resolveScrollTagRef.current = () => {
+                    resolved = !!scrollViewRef.current;
+                };
+                return () => {
+                    resolveScrollTagRef.current = null;
+                };
+            }
+        }, [resolveScrollTagRef, scrollViewRef]);
+        return null;
+    }
+    const Host = React.forwardRef(({ children }: React.PropsWithChildren, ref) => {
+        React.useImperativeHandle(ref, () => ({}));
+        return <>{children}</>;
+    });
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    data={[1, 2]}
+                    estimatedListSize={{ height: 200, width: 320 }}
+                    getFixedItemSize={() => 50}
+                    renderItem={() => null}
+                    renderScrollComponent={(props) => <Host {...props} />}
+                    showImmediately
+                    synchronous={{ getController: () => Controller }}
+                />,
+            );
+        });
+        expect(resolved).toBe(true);
+    } finally {
+        act(() => tree?.unmount());
+    }
+});
+
 test("keeps native preparation attached to committed inputs and expires missing landings", () => {
     const clock = installFakeClock();
     let controller!: SynchronousScrollControllerProps;
@@ -509,6 +549,41 @@ test("forwards an explicit near-end write once even when native already reported
     } finally {
         list.unmount();
         clock.restore();
+    }
+});
+
+test.each(["land", "drag", "animate"])("defers the distant iOS jump buffer until %s", (action) => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: "ios" });
+    const clock = installFakeClock();
+    const list = motionList({}, false);
+    try {
+        const ref = list.ref.current!;
+        act(() => clock.advance(200));
+        act(() => {
+            void ref.scrollToOffset({ animated: false, offset: 600 });
+        });
+        expect(ref.getState().startBuffered).toBe(12);
+        if (action === "land") {
+            list.scroll(600);
+            list.scroll(600);
+            act(() => clock.advance(32));
+            expect(ref.getState().startBuffered).toBeLessThan(12);
+            expect(ref.getState().start).toBe(12);
+        } else if (action === "animate") {
+            act(() => {
+                void ref.scrollToOffset({ animated: true, offset: 200 });
+            });
+            expect(ref.getState().startBuffered).toBeLessThan(12);
+        } else {
+            list.run("onScrollBeginDrag", 0);
+            expect(ref.getState().startBuffered).toBe(0);
+            expect(ref.getState().endBuffered).toBeGreaterThan(6);
+        }
+    } finally {
+        list.unmount();
+        clock.restore();
+        Object.assign(Platform, { OS: system });
     }
 });
 

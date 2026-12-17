@@ -65,6 +65,33 @@ describe("experimental viewport", () => {
         expect(viewport.update({ observed: 51 }).rows.map((row) => row.index)).toEqual([0, 1, 2, 3, 4, 5, 6]);
     });
 
+    test("only resolves new rows when the scroll window overlaps a prepared range", () => {
+        const source = createDataSource(inputs.data, { keyExtractor: String });
+        const types: number[] = [];
+        const viewport = new Viewport<number>();
+        const props = {
+            dataSource: source,
+            drawDistance: 50,
+            estimatedItemSize: 50,
+            getFixedItemSize: () => 50,
+            getItemType: (item: number) => {
+                types.push(item);
+                return "message";
+            },
+        };
+        const first = viewport.update({ height: 200, inputs: props });
+        expect(types).toEqual([0, 1, 2, 3, 4]);
+        types.length = 0;
+        viewport.update({ generation: viewport.generation, prepare: 150 });
+        expect(types).toEqual([5, 6, 7]);
+        expect(viewport.frame.rows[1]).toBe(first.rows[1]);
+        types.length = 0;
+        viewport.update({ observed: 150 });
+        expect(types).toEqual([]);
+        const next = viewport.update({ height: 200, inputs: { ...props, getItemType: () => "changed" } });
+        expect(next.rows.every((row) => row.type === "changed")).toBe(true);
+    });
+
     test("merges overlapping windows, replaces pending destinations and cancels", () => {
         const viewport = setup();
         const { generation } = viewport;

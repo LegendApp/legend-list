@@ -263,8 +263,7 @@ export class Controls<T> {
         if (this.detached) return Promise.resolve();
         const view = this.view;
         const interrupted = view.jump;
-        if (animated && interrupted && interrupted.sent.at(-1) !== view.scroll)
-            this.abandonJump(interrupted.sent.at(-1));
+        if (animated && interrupted) this.abandonJump(interrupted.sent.at(-1));
         else this.cancel();
         view.deferred = undefined;
         view.intent = undefined;

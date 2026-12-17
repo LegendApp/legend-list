@@ -55,7 +55,7 @@ export class Slots<T> {
             const prior = signal.row;
             signal.epoch = epoch;
             signal.row = row;
-            if (!prior || !unchanged(prior, row)) signal.notify?.(row);
+            if (!prior || (prior !== row && !unchanged(prior, row))) signal.notify?.(row);
         }
         for (const signal of signals) {
             if (signal.row && signal.epoch !== epoch) {

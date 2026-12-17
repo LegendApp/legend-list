@@ -26,6 +26,7 @@ export interface ListInputs<T> {
     onItemSizeChanged?: (info: { size: number; previous: number; index: number; itemKey: string; itemData: T }) => void;
     itemsAreEqual?: (previous: T, next: T, index: number, data: readonly T[]) => boolean;
     cross?: number;
+    ios?: boolean;
     native?: boolean;
     nativeAnchor?: boolean;
     anchorOffset?: number;
@@ -92,8 +93,10 @@ export interface Frame<T> {
 
 const endTarget = { end: true } as const;
 
+type InputChange<T> = { inputs: ListInputs<T>; height: number; suppressFollow?: boolean; edit?: CollectionChange };
+
 type LayoutChange<T> =
-    | { inputs: ListInputs<T>; height: number; suppressFollow?: boolean; edit?: CollectionChange }
+    | InputChange<T>
     | { frame: Frame<T>; measurements: [Pick<Row<T>, "key" | "fixed" | "index">, number][] };
 
 type Update<T> =
@@ -140,6 +143,7 @@ export class Viewport<T> {
     private revision?: number;
     // Imperative navigation can be batched with a parent data or layout update.
     request?: Target;
+    private split = false;
     jump?: { origin: number; sent: number[]; waitingForSize?: boolean };
     fling = false;
     endWrite?: boolean;
@@ -555,7 +559,7 @@ export class Viewport<T> {
             }
             const pin = this.pin;
             if (this.scrollWithin(offset, true)) return this.frame;
-            if (!pin && !this.inputs.stickyHeaderIndices?.length && !this.inputs.alwaysRender) {
+            if (!this.split && !pin && !this.inputs.stickyHeaderIndices?.length && !this.inputs.alwaysRender) {
                 const rows = this.frame.rows;
                 const last = rows[rows.length - 1];
                 const { top, bottom } = this.bounds(offset - this.leading);
@@ -659,7 +663,7 @@ export class Viewport<T> {
                 anchorEnd = this.nativeEnd && end > incoming && ("measurements" in change || !!change.edit);
             }
         }
-        let edit = "inputs" in change ? change.edit : undefined;
+        let inputs = "inputs" in change ? change : undefined;
         // A fixed-size callback can move the end while discovering rows in this window.
         for (;;) {
             const extent = store.revision ? this.extent : total;
@@ -671,8 +675,8 @@ export class Viewport<T> {
             this.scroll = Math.max(this.minOffset, Math.min(offset, limit));
             const revision = store.revision;
             const anchor = restored !== undefined && !target ? store.offset(restored) : undefined;
-            const frame = this.publish(extent, end, edit, "measurements" in change && this.scroll === incoming);
-            edit = undefined;
+            const frame = this.publish(extent, end, inputs, "measurements" in change && this.scroll === incoming);
+            inputs = undefined;
             if (revision === store.revision) {
                 if (
                     this.inputs.nativeAnchor &&
@@ -722,6 +726,7 @@ export class Viewport<T> {
         if (
             !this.inputs.native ||
             !rows.length ||
+            this.split ||
             Math.abs(offset - this.scroll) >= distance ||
             (observed && (this.drawLimit !== Infinity || (this.inputs.numColumns ?? 1) > 1)) ||
             this.inputs.stickyHeaderIndices?.length ||
@@ -776,14 +781,24 @@ export class Viewport<T> {
         return { bottom, top };
     }
 
-    private publish(total: number, end: number, edit: CollectionChange | undefined, measured: boolean) {
+    private publish(total: number, end: number, change: InputChange<T> | undefined, measured: boolean) {
+        const edit = change?.edit;
         const { numColumns = 1, alwaysRender: pin, stickyHeaderIndices: sticky, stickyHeaderConfig } = this.inputs;
         const store = this.geometry;
         const rows: Row<T>[] = [];
         // The final physical row can contain fewer items than the last numColumns keys.
         const lastRow = store.length ? store.first(store.row(store.length - 1)) : 0;
-        const available = new Map(this.frame.rows.map((row) => [row.key, row]));
+        // Scrolling and measurement keep the item and its slot. Sticky rows can change role in place.
+        const reuse = !change && this.frame.generation === this.generation && !sticky?.length;
+        const available = new Map<number | string, Row<T>>();
+        for (const row of this.frame.rows) available.set(reuse ? row.index : row.key, row);
         const append = (index: number, y: number, column: number, span: number) => {
+            const retained = reuse && available.get(index);
+            if (retained) {
+                available.delete(index);
+                rows.push(retained.top === y ? retained : { ...retained, top: y });
+                return;
+            }
             let item = store.item(index);
             const key = store.key(index, item, true);
             const type = item === undefined ? undefined : this.inputs.getItemType?.(item, index);
@@ -798,7 +813,7 @@ export class Viewport<T> {
                 item = prior.item;
             const slot = prior && type === prior.type ? prior.slot : -1;
             if (slot >= 0) available.delete(key);
-            const fixed = store.resolve(index, item);
+            const fixed = store.resolve(index, item, type ?? "");
             rows.push({
                 fixed,
                 index,
@@ -828,10 +843,14 @@ export class Viewport<T> {
             windows.push(this.jump.origin);
             if (last !== undefined && last !== this.jump.origin && last !== this.scroll) windows.push(last);
         }
-        if (windows.length > 1) windows.sort((a, b) => a - b);
+        // A split frame can have a gap even when its first and last rows cover the new bounds.
+        this.split = windows.length > 1;
+        if (this.split) windows.sort((a, b) => a - b);
         let through = -1;
         for (const start of windows) {
-            const projected = this.jump && start !== this.scroll;
+            const projected =
+                this.jump &&
+                (start !== this.scroll || (this.inputs.ios && Math.abs(start - this.jump.origin) > this.height));
             const at = Math.max(0, Math.min(start, end)) - this.leading;
             const { top, bottom: limit } = projected ? { bottom: at + this.height, top: at } : this.bounds(at);
             let bottom = limit;
