@@ -129,3 +129,10 @@ A source inventory at Legend Apps `3990de35` found 14 class declarations impleme
 - The source editor passes `SourceLineDataSource`. It can represent a run of lines by the first ID and a count, and split runs on edits.
 
 The collection copies an initial array. Before migrating either caller, check memory and first paint with a large document. Keep the existing entry point available for these consumers until they have a tested migration that preserves lazy reads. For App A's chat, the keyboard wrapper already receives an array via the `data` prop. That path needs no source conversion.
+
+#### Interpreting the inventory
+
+The [feature inventory](experimental-parity.md) distinguishes a matching API from behavior demonstrated in a running app. Two details affect which changes count as regressions.
+
+- Both references omit `renderScrollComponent` from the direct web TypeScript props in [types.web.ts](../src/types.web.ts). Their implementation still calls it for wrappers that supply a custom scroll host. Restoring that runtime path matters for integrations and does not require a new public web prop.
+- Both references document that `scrollToKey` resolves without scrolling for a missing key. The reference's `unreachable` value is internal. The timing difference matters for delayed data. The rewrite accepts a key inserted in the same batch but settles a missing key on the next commit, so a later unrelated append cannot move the viewport. [Navigation tests](../__tests__/experimental/Navigation.test.tsx) exercise both cases. Consumers waiting for an asynchronous load should issue the request when the item is present.
