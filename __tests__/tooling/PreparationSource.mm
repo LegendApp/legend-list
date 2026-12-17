@@ -3,18 +3,21 @@
 
 int main() {
     legendlist::ThumbDrag thumb;
-    assert(!thumb.takeFirstLanding());
+    assert(!thumb.active);
     assert(thumb.setActive(true));
     const auto firstDrag = thumb.revision;
-    assert(thumb.takeFirstLanding());
+    thumb.recordFlush(0, 3, 12);
+    assert(thumb.resumeAt == 0);
+    thumb.recordFlush(10, 14, 12);
+    assert(thumb.resumeAt == 38);
     assert(!thumb.setActive(true));
-    assert(!thumb.takeFirstLanding());
+    assert(thumb.resumeAt == 38);
+    thumb.recordFlush(40, 52, 12);
+    assert(std::isinf(thumb.resumeAt));
     assert(thumb.setActive(false));
     assert(thumb.revision != firstDrag);
-    assert(!thumb.takeFirstLanding());
     assert(thumb.setActive(true));
-    assert(thumb.revision != firstDrag);
-    assert(thumb.takeFirstLanding());
+    assert(thumb.resumeAt == 0);
 
     legendlist::ScrollerRelease release;
     const NSPoint pointer = NSMakePoint(20, 60);

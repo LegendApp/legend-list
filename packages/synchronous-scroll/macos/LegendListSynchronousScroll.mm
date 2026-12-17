@@ -160,14 +160,19 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
     if (_source.scroller) _release.landed = landed;
     [self emitPrepare:NO landed:landed];
 
-    // Submit the first jump after the mount callback unwinds. Flushing every
-    // destination competes with AppKit's tracking loop during a sustained drag.
-    if (landed && _source.scroller && _thumbDrag.takeFirstLanding()) {
-        const NSUInteger revision = _thumbDrag.revision;
-        const CFTimeInterval deadline = CACurrentMediaTime() + 1.0 / (self.window.screen.maximumFramesPerSecond ?: 60);
+    // Submit after mounting unwinds. A newer landing supersedes any pending flush.
+    if (landed && _source.scroller && _thumbDrag.active) {
+        const NSUInteger revision = ++_thumbDrag.revision;
+        const double now = CACurrentMediaTime();
+        if (now < _thumbDrag.resumeAt) return;
+        const double frame = 1.0 / (self.window.screen.maximumFramesPerSecond ?: 60);
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (self->_thumbDrag.revision != revision || CACurrentMediaTime() >= deadline || !self.window) return;
+            const double start = CACurrentMediaTime();
+            if (self->_thumbDrag.revision != revision || start - now >= frame || !self.window) return;
             [CATransaction flush];
+            if (self->_thumbDrag.revision == revision) {
+                self->_thumbDrag.recordFlush(start, CACurrentMediaTime(), frame);
+            }
         });
     }
 }
