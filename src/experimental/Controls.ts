@@ -189,7 +189,13 @@ export class Controls<T> {
         if (!this.view.jump) this.resume();
         if (this.pending && this.view.landing) {
             clearTimeout(this.timeout);
-            this.timeout = setTimeout(this.cancel, Math.max(0, Math.min(160, this.view.landing.expires - now)));
+            // Release an instant jump as soon as its rows are measured, before a later append can move it.
+            if (
+                !this.webAnimating &&
+                this.view.frame.rows.every((row) => row.fixed || this.view.geometry.known(row.index) !== undefined)
+            )
+                this.cancel();
+            else this.timeout = setTimeout(this.cancel, Math.max(0, Math.min(160, this.view.landing.expires - now)));
         } else if (this.pending && this.animation === undefined && this.timeout === undefined) this.cancel();
         const auto = this.view.animate;
         this.view.animate = undefined;
@@ -251,8 +257,11 @@ export class Controls<T> {
         this.props.onUserScroll?.();
     };
     land(target: Target) {
-        // The destination can still move when the rows above it finish laying out.
-        if (this.webAnimating && !("offset" in target) && !this.view.inputs.getFixedItemSize) {
+        // ResizeObserver can measure the destination after the first scroll write.
+        const settle = this.webAnimating
+            ? !("offset" in target) && !this.view.inputs.getFixedItemSize
+            : "end" in target && this.view.inputs?.native === false;
+        if (settle) {
             this.view.landing = { expires: performance.now() + 1000, target };
         }
         this.animation = undefined;

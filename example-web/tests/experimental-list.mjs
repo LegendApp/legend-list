@@ -1630,13 +1630,95 @@ async function runEndChanges(browser, reference) {
     return results;
 }
 
+// Instant end jumps from the top must reach the measured end when final rows differ from estimates.
+async function runMeasuredEnd(browser, reference) {
+    const entry = reference ?? candidate();
+    const { outputFiles } = await esbuild.build({
+        ...production,
+        alias: {
+            "@legendapp/list/react": entry,
+            react: resolve("example/node_modules/react"),
+            "react-dom": resolve("example/node_modules/react-dom"),
+        },
+        stdin: {
+            resolveDir: process.cwd(),
+            loader: "tsx",
+            contents: `
+            import * as React from "react";
+            import { createRoot } from "react-dom/client";
+            import { LegendList } from ${JSON.stringify(entry)};
+            const root = createRoot(document.querySelector("main"));
+            window.mount = (base) => new Promise((done) => {
+                const ref = React.createRef();
+                function App() {
+                    const [data, setData] = React.useState(() => Array.from({length: 200}, (_, i) => i));
+                    window.list = { ref, append: () => setData((d) => [...d, d.length]) };
+                    React.useEffect(() => done(), []);
+                    return <LegendList key={base} ref={ref} data={data} keyExtractor={String} estimatedItemSize={50}
+                        recycleItems style={{height:300,width:320}}
+                        renderItem={({item}) => <div data-row={item} style={{height: base + (item % 3) * base / 2}}>{item}</div>} />;
+                }
+                root.render(<App key={base} />);
+            });
+        `,
+        },
+    });
+    const page = await browser.newPage();
+    page.setDefaultTimeout(4000);
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.setContent('<style>body{margin:0}</style><main style="display:flex;width:320px;height:300px"></main>');
+    await page.addScriptTag({ content: outputFiles[0].text });
+    const settle = () =>
+        page.evaluate(async () => {
+            for (let i = 0; i < 30; i++) await new Promise(requestAnimationFrame);
+            const node = window.list.ref.current.getScrollableNode();
+            return [node.scrollHeight - node.clientHeight - node.scrollTop, window.list.ref.current.getState().isAtEnd];
+        });
+    const results = [];
+    // Rows measuring taller (40-80) and shorter (20-40) than the estimate.
+    for (const base of [40, 20]) {
+        await page.evaluate((base) => window.mount(base), base);
+        await page.evaluate(() => window.list.ref.current.scrollToEnd({ animated: false }));
+        const landed = await settle();
+        assert.ok(Math.abs(landed[0]) <= 1 && landed[1], JSON.stringify({ base, landed }));
+        results.push([base, landed[1]]);
+        // A later append does not pull a list without maintainScrollAtEnd back to the end.
+        await page.evaluate(() => window.list.append());
+        const appended = await settle();
+        assert.ok(appended[0] >= base, JSON.stringify({ base, appended }));
+        results.push([base, appended[1]]);
+    }
+    // A wheel gesture during the landing keeps the user's position.
+    await page.evaluate(() => window.mount(40));
+    await page.mouse.move(100, 100);
+    await page.evaluate(() => {
+        void window.list.ref.current.scrollToEnd({ animated: false });
+    });
+    await page.mouse.wheel(0, -600);
+    const cancelled = await settle();
+    assert.ok(cancelled[0] >= 300, JSON.stringify({ cancelled }));
+    results.push(["wheel", cancelled[1]]);
+    assert.deepEqual(errors, []);
+    await page.close();
+    return results;
+}
+
 const browser = await chromium.launch({ channel: "chrome" });
 const dir = mkdtempSync(join(tmpdir(), "legend-list-reference-"));
 try {
     const archive = execFileSync("git", ["archive", base, "src", "tsconfig.json"], { maxBuffer: 5000000 });
     execFileSync("tar", ["-xf", "-", "-C", dir], { input: archive });
     const pinned = join(dir, "src/react.ts");
-    for (const scenario of [run, runFull, runPolicies, runEndChanges, runRegressionPages, runLifecycle]) {
+    for (const scenario of [
+        run,
+        runFull,
+        runPolicies,
+        runEndChanges,
+        runMeasuredEnd,
+        runRegressionPages,
+        runLifecycle,
+    ]) {
         const reference = await scenario(browser, pinned);
         const actual = await scenario(browser, built);
         assert.deepEqual(actual, reference);

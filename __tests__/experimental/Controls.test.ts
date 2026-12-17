@@ -20,6 +20,21 @@ function setup(props: Record<string, unknown>) {
     return { apply, controls, scroll, view };
 }
 
+test("an instant web end jump releases on the final measurement before another row arrives", async () => {
+    const data = Array.from({ length: 100 }, (_, i) => i);
+    const { apply, controls, view } = setup({ data, native: false });
+    const done = controls.ref.scrollToEnd({ animated: false });
+    expect(controls.moving).toBe(true);
+    controls.publish(view.update({ frame: view.frame, measurements: view.frame.rows.map((row) => [row, 60]) }));
+    expect(view.scroll).toBe(view.frame.total - view.height);
+    expect(controls.moving).toBe(false);
+    await done;
+    const landed = view.scroll;
+    apply({ ...view.inputs, data: [...data, 100] });
+    expect(view.scroll).toBe(landed);
+    expect(view.frame.total - view.height).toBeGreaterThan(landed);
+});
+
 test.each([false, true])("resolves a position listener's key only after data changes (collection %p)", (collection) => {
     let reads = 0;
     const keyExtractor = (item: number) => {

@@ -145,6 +145,12 @@ The [feature inventory](experimental-parity.md) distinguishes a matching API fro
 
 The initial package at `8cb88c8bd` failed to load three web integrations. At `190cb33ce` the SectionList, Reanimated and keyboard entries resolve the shared internal helpers. The built package passed 35 checks in each of the development and production Chrome runs with React Native Web, including custom scroll hosts and layout animation positioning. See the [remaining integration limits](experimental-parity.md#missing-or-regressed).
 
+#### Instant web end jumps
+
+The instant `scrollToEnd` path used to discard its target at the first commit. ResizeObserver could then report taller rows and leave the viewport 17 pixels short. Waiting for the animated path's timer fixed the landing but held the position through a new append at 75 ms. The final change releases the jump at the commit where all mounted rows have known sizes. The existing timeout remains a fallback. The [control test](../__tests__/experimental/Controls.test.ts) fails on both earlier implementations.
+
+In production Chrome the packaged list reached the exact end on the default host, a custom React Native Web ScrollView, the keyboard wrapper and both Reanimated hosts. All five promises had resolved by the 75 ms sample. On the default and custom ScrollView hosts an immediate 80 px append left the viewport 80 px from the new end, and wheel input during the jump kept the user's position. The same package passed the 35 integration checks.
+
 #### Android Release follow-up
 
 On an Android 15 emulator the native list at `8cb88c8bd` ran against both references and the code immediately before `820ab4f1c`. All used the same native host. Each build used six processes in alternating order, with three passes of six jumps through 100,000 alternating 40 and 60 dp rows. All 108 jumps per build landed at the expected offset with at most two pixels of uncovered space in the measured draws.
@@ -175,13 +181,14 @@ The [bundle check](../example-web/tests/experimental-bundle.mjs) measures the na
 | Original `005fa3f1` | 68,923 | — | 65,422 | — |
 | Synchronous `4c50ed9ef` | 68,822 | — | 65,353 | — |
 | Rewrite `934cdc0d4` | 24,592 | 25,522 | 26,860 | 27,803 |
-| With proposed Android fixes | 24,603 | 25,532 | 26,943 | 27,899 |
+| With instant web end fix | 24,633 | 25,561 | 26,902 | 27,846 |
+| Including proposed Android fixes | 24,645 | 25,573 | 26,986 | 27,942 |
 
-Including the pending native fixes, the list alone is 64% smaller on web and 59% smaller on native than either reference. The collection adds 929 and 956 bytes respectively. The graph check confirms that consumers using arrays omit the collection. The only runtime code imported from the existing core by the list alone is `packRows`.
+Including the pending native fixes, the list alone is 64% smaller on web and 59% smaller on native than either reference. The collection adds 928 and 956 bytes respectively. The graph check confirms that consumers using arrays omit the collection. The only runtime code imported from the existing core by the list alone is `packRows`.
 
 Run `node example-web/tests/experimental-bundle.mjs --breakdown` to inspect the graph. Shared code accounts for roughly four fifths of the minified bytes. The largest components are the viewport (19.6 kB), the platform list (12.7–13.1 kB), scroll controls (10.7 kB) and geometry (9.9 kB). Splitting the controls by platform would require changing how they coordinate scroll requests and measurements. The web integrations add about 0.5 kB compressed and keep one list entry usable from all three wrappers.
 
-A prototype replacing the default React scroll handler with the custom host's DOM listener saved nine compressed bytes. It risked losing React event batching on legacy roots. The prototype was discarded. Both measurement paths also serve distinct use cases, observer delivery and synchronous reads. No runtime edits resulted from this review. The Android changes passed the full suite (5,652 passed, eight skipped) and await device verification. Update these sizes if the pending web landing investigation changes the code.
+A prototype replacing the default React scroll handler with the custom host's DOM listener saved nine compressed bytes. It risked losing React event batching on legacy roots. The prototype was discarded. Both measurement paths also serve distinct use cases, observer delivery and synchronous reads. No runtime edits resulted from this review. The combined checkout passed the full suite (5,653 passed, eight skipped). The two Android changes still await device verification.
 
 ### 6. Verdict
 
@@ -189,7 +196,7 @@ A prototype replacing the default React scroll handler with the custom host's DO
 
 | Consumer | Recommendation | Evidence needed to expand |
 | --- | --- | --- |
-| Array-backed web feeds and grids | Trial behind a reversible entry selection. Prefer an existing screen with real variable-height rows. | Compare initial content, rapid scrolling, distant jumps, append and prepend on the same data. Require correct visible rows and stable anchors. Resolve the 17 px short landing on instant `scrollToEnd` before relying on that path. |
+| Array-backed web feeds and grids | Trial behind a reversible entry selection. Prefer an existing screen with real variable-height rows. | Compare initial content, rapid scrolling, distant jumps, append and prepend on the same data. Require correct visible rows and stable anchors. Include instant `scrollToEnd` followed by an append with end following disabled. |
 | App A and other native lists | Continue side-by-side QA. Keep the current app dependency. | Confirm both Android corrections on the actual runtime. Repeat the matched chat and feed tests below. Compare fresh App A launches using reproducible builds. |
 | Markdown and other lazy readers | Retain the synchronous entry. | Demonstrate a type-safe migration preserving lazy reads, first paint and memory. Repeat the [focused resize](experimental-backlog.md#markdown-resize) on the same block and test physical scrolling. |
 

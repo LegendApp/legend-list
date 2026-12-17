@@ -40,6 +40,7 @@ The nine hooks are `useAdaptiveRender`, `useAdaptiveRenderChange`, `useIsLastIte
 2. **Fixed. Web ignored `renderScrollComponent`.** See item 1. As in the references, window and element scrolling are ignored with a custom host, and [validation.ts](../src/experimental/validation.ts) still warns about the combination.
 3. **Low. Reanimated layout animation hints are ignored.** The candidate drops the integration-only props `hasItemLayoutAnimationInternal` and `nativeAnimatedScrollViewInternal`. On `4c50ed9ef` the first prevents a recycled list with `itemLayoutAnimation` from reassigning mounted offscreen containers (`findAvailableContainers.ts:71`). The second selects how sticky headers are driven in the scroll handler (`LegendList.tsx:1019`). `ReanimatedPositionView` skips the transition when a slot changes key, so reuse probably shows no animation. Device runs have not tested recycled `itemLayoutAnimation` or sticky headers inside `AnimatedLegendList`.
 4. **Low. Web input is classified differently.** The candidate ignores keys only when the target itself is an input, textarea, select or button ([LegendList.tsx:208](../src/experimental/LegendList.tsx)). The reference uses `closest` and also skips links, `summary` and ARIA widget roles. A press of Space or an arrow key on a focused link or `role=button` row can therefore count as a user gesture, which cancels end following. The candidate also recognizes a scrollbar press only in the right or bottom gutter. In an RTL page the vertical scrollbar sits on the left, and the reference detects that gutter through `clientLeft`. The Chrome gesture checks cover only LTR.
+5. **Fixed. Instant web jumps stopped short.** A non-animated `scrollToEnd` could settle before the final rows measured. Chrome reproduced a 17 px gap on the default and custom hosts and a 60 px gap in the [browser regression](../example-web/tests/experimental-list.mjs). The list now corrects the offset until the mounted rows have sizes. User input cancels the correction. See the [landing and append checks](experimental-adoption.md#instant-web-end-jumps).
 
 ## Intended changes needing migration
 
@@ -51,7 +52,7 @@ The nine hooks are `useAdaptiveRender`, `useAdaptiveRenderChange`, `useIsLastIte
 
 ## Behavior coverage
 
-Chrome means the [browser comparison](../example-web/tests/experimental-list.mjs) against `005fa3f1`, which matched 367 checkpoints, plus the [fixture runner](../example-web/tests/experimental-fixtures.mjs). No browser comparison used `4c50ed9ef`. Native unit tests use the React Native test renderer with mocked hosts and count as partial coverage. Results from the [phase 2 app runs](experimental-adoption.md#2-app-behavior) and [native checks](experimental-viewport.md#verification-scope) are cited where they exist.
+Chrome means the [browser comparison](../example-web/tests/experimental-list.mjs) against `005fa3f1`, which matched 372 checkpoints in both the source and package builds after the instant end jump fix, plus the [fixture runner](../example-web/tests/experimental-fixtures.mjs). No browser comparison used `4c50ed9ef`. Native unit tests use the React Native test renderer with mocked hosts and count as partial coverage. Results from the [phase 2 app runs](experimental-adoption.md#2-app-behavior) and [native checks](experimental-viewport.md#verification-scope) are cited where they exist.
 
 | Area | Web | Native | Gaps |
 | --- | --- | --- | --- |
@@ -84,8 +85,7 @@ Chrome means the [browser comparison](../example-web/tests/experimental-list.mjs
 ## Suggested next steps
 
 1. Run the web wrappers through Metro or Expo web, including Reanimated worklet scroll handlers.
-2. Find why a non-animated `scrollToEnd` from the top lands 17 pixels short when rows near the end are taller than estimated, on both the default and custom web hosts. The public package's default host reaches the end. Its custom hosts land 32 to 34 pixels short.
-3. Choose a runtime policy for sources other than the collection. Either keep the fallback until Markdown and the source editor migrate, or add a development diagnostic.
-4. Warn in development about the removed `listen` signals.
-5. Match the reference's key target filter and left scrollbar gutter detection in web input handling.
-6. Retest the Android fixes on a device and cover `contentInsetEndAdjustment` and recycled Reanimated `itemLayoutAnimation`.
+2. Choose a runtime policy for sources other than the collection. Either keep the fallback until Markdown and the source editor migrate, or add a development diagnostic.
+3. Warn in development about the removed `listen` signals.
+4. Match the reference's key target filter and left scrollbar gutter detection in web input handling.
+5. Retest the Android fixes on a device and cover `contentInsetEndAdjustment` and recycled Reanimated `itemLayoutAnimation`.
