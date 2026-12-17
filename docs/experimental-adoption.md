@@ -130,6 +130,8 @@ A source inventory at Legend Apps `3990de35` found 14 class declarations impleme
 
 The collection copies an initial array. Before migrating either caller, check memory and first paint with a large document. Keep the existing entry point available for these consumers until they have a tested migration that preserves lazy reads. For App A's chat, the keyboard wrapper already receives an array via the `data` prop. That path needs no source conversion.
 
+The native example app confirms this boundary. In an isolated copy at `412bb3595` with the pending native changes and complete example dependencies, `tsc:example` passed with the usual entry points. Pointing the two list aliases at `src/experimental` and the collection alias at `src/data-source.ts` produced four diagnostics. The [fixture source](../example/screens/fixtures/MutationDataSource.ts) has a different `splice` contract and the chat, grid and million-row Markdown fixtures pass that source to the list. No other diagnostics remained. Preserve the million-row fixture's lazy item creation when assessing any migration.
+
 #### Interpreting the inventory
 
 The [feature inventory](experimental-parity.md) distinguishes a matching API from behavior demonstrated in a running app. Two details affect which changes count as regressions.
