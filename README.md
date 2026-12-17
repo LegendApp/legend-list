@@ -137,7 +137,7 @@ This path keeps ordinary mount, distant jumps, and precise edits proportional to
 
 ### Synchronous scroll (experimental)
 
-Install `@legendapp/list-synchronous-scroll` with a compatible version of Legend List and rebuild your native app. See the [companion setup](packages/synchronous-scroll/README.md) for the platform requirements.
+Synchronous scrolling is optional. To enable it, install the exact adapter version listed in the List release’s optional peer dependencies and rebuild your native app. For example, to check the version for the next release, run `npm view @legendapp/list@next peerDependencies`. See the [companion setup](https://www.npmjs.com/package/@legendapp/list-synchronous-scroll) for platform requirements.
 
 ```tsx
 import { LegendList } from "@legendapp/list/react-native";
@@ -201,6 +201,12 @@ Multiple lists can share the same element, including lists in separate columns. 
 
 1. `bun i`
 2. `bun run build` will build the package to the `dist` folder.
+
+### Publishing the two packages
+
+List and its synchronous adapter have independent versions. Set the new List version in the root manifest. Only bump the adapter version in `packages/synchronous-scroll/package.json` when its published files change. The build pins that version as an optional peer.
+
+After setting an unpublished List version, use `bun run publish:next --dry-run` to check the plan. The `publish:next`, `publish:beta` and `publish` scripts use the same channel for both packages. A new adapter publishes first. An existing version with the same tarball integrity is reused without moving its tags, including on retry. A mismatch blocks publication. Check for packaging or toolchain differences before bumping a version.
 
 ## Running the Example
 

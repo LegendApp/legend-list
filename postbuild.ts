@@ -1,5 +1,6 @@
 import path from "node:path";
 import pkg from "./package.json";
+import adapter from "./packages/synchronous-scroll/package.json";
 
 const DIST_DIR = path.resolve(process.cwd(), "dist");
 const REACT_DTS_FILE = "dist/react.d.ts";
@@ -154,6 +155,8 @@ await assertIntegrationBundleIntegrity();
 const pkgOut = pkg as Record<string, any>;
 
 pkg.private = false;
+pkgOut.peerDependencies[adapter.name] = adapter.version;
+pkgOut.peerDependenciesMeta[adapter.name] = { optional: true };
 delete pkgOut.devDependencies;
 delete pkgOut.overrides;
 delete pkgOut.scripts;

@@ -59,7 +59,7 @@ async function createRelease() {
         // `$` throws on a failed command, so a release never continues past one
         console.log("Committing and pushing changes...");
 
-        await $`git commit -m ${commitMessage} -- package.json CHANGELOG.md`;
+        await $`git commit -m ${commitMessage} -- package.json packages/synchronous-scroll/package.json CHANGELOG.md`;
         await $`git push origin main`;
 
         console.log(`✅ Successfully committed and pushed changes with message: "${commitMessage}"`);
