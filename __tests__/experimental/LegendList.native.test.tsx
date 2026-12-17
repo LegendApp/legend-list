@@ -2,13 +2,75 @@ import * as React from "react";
 import { AccessibilityInfo, PixelRatio, Platform, ScrollView, View } from "react-native";
 
 import { createDataSource, type DataSource, useDataSource } from "@/data-source";
-import { LegendList, useRecyclingState, useSyncLayout } from "@/experimental/LegendList.native";
+import {
+    LegendList,
+    useIsLastItem,
+    useListScrollSize,
+    useRecyclingState,
+    useSyncLayout,
+} from "@/experimental/LegendList.native";
 import { type Handle, useViewport } from "@/experimental/useViewport";
 import type { SynchronousScrollControllerProps } from "@/types.base";
 import { expect, jest, test } from "bun:test";
 import { act } from "../helpers/testingLibrary";
 import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
 import { installFakeClock } from "../helpers/webScrollHarness";
+
+test("shares viewport hooks with custom hosts, headers and footers, and keeps separators in their row", () => {
+    const latest = new Map<string, string>();
+    const Probe = ({ name }: { name: string }) => {
+        const size = useListScrollSize();
+        const [owner] = useRecyclingState((row) => row?.index ?? -1);
+        const last = useIsLastItem();
+        latest.set(name, [size?.width, size?.height, owner, last].join("/"));
+        return null;
+    };
+    const Header = () => <Probe name="header" />;
+    const Footer = () => <Probe name="footer" />;
+    const Empty = () => <Probe name="empty" />;
+    const Separator = ({ leadingItem }: { leadingItem: number }) => <Probe name={`after${leadingItem}`} />;
+    const data = [0, 1, 2];
+    const CustomHost = (props: React.ComponentProps<typeof ScrollView>) => {
+        const size = useListScrollSize();
+        latest.set("custom", [size.width, size.height].join("/"));
+        return <ScrollView {...props} />;
+    };
+    const list = (empty: boolean, custom = true) => (
+        <LegendList
+            data={empty ? [] : data}
+            getFixedItemSize={() => 50}
+            ItemSeparatorComponent={Separator}
+            keyExtractor={String}
+            ListEmptyComponent={Empty}
+            ListFooterComponent={Footer}
+            ListHeaderComponent={Header}
+            renderItem={({ item }) => <Probe name={`row${item}`} />}
+            renderScrollComponent={custom ? CustomHost : undefined}
+        />
+    );
+    let tree!: ReactTestRenderer;
+    const layout = (width: number, height: number) =>
+        act(() => tree.root.findByType(ScrollView).props.onLayout({ nativeEvent: { layout: { height, width } } }));
+    try {
+        act(() => {
+            tree = TestRenderer.create(list(false));
+        });
+        layout(320, 200);
+        expect(latest.get("header")).toBe("320/200/-1/false");
+        expect(latest.get("footer")).toBe("320/200/-1/false");
+        expect(latest.get("custom")).toBe("320/200");
+        expect(latest.get("row2")).toBe("320/200/2/true");
+        expect(latest.get("after0")).toBe("320/200/0/false");
+        expect(latest.get("after1")).toBe("320/200/1/false");
+        layout(288, 230);
+        expect(latest.get("header")).toBe("288/230/-1/false");
+        expect(latest.get("after1")).toBe("288/230/1/false");
+        act(() => tree.update(list(true, false)));
+        expect(latest.get("empty")).toBe("288/230/-1/false");
+    } finally {
+        act(() => tree.unmount());
+    }
+});
 
 test("recovers from invalid column counts, estimates and fixed sizes without repeating diagnostics", () => {
     const messages: string[] = [];

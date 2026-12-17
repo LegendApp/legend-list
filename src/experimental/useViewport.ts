@@ -38,8 +38,8 @@ type CellProps<T> = Pick<Row<T>, "item" | "index" | "type"> & {
     controls: Controls<T>;
     identity: string;
     last: boolean;
-    width: number;
-    height: number;
+    size: { width: number; height: number };
+    separator?: React.ReactNode;
     data?: readonly T[];
     dataKey?: React.Key;
     dataVersion?: React.Key;
@@ -77,7 +77,9 @@ export const Cell = React.memo(function RenderItem<T>(props: CellProps<T>) {
         result.read.data = result.read.dataRead ? data : undefined;
         committed.current = { ...result, props };
     });
-    return React.createElement(Context.Provider, { value: props }, result.content);
+    return props.separator
+        ? React.createElement(Context.Provider, { value: props }, result.content, props.separator)
+        : React.createElement(Context.Provider, { value: props }, result.content);
 }) as <T>(props: CellProps<T>) => React.ReactElement;
 
 // Layout always sees every native event. Only the consumer's callback is throttled.
@@ -455,25 +457,33 @@ export function useViewport<T>(
             ? committedRender.current
             : renderNext;
     const last = (viewport.geometry?.length ?? 0) - (props.numColumns ?? 1);
+    const owner = React.useMemo(
+        () => ({ controls, size: { height: horizontal ? cross : height, width: horizontal ? height : cross } }),
+        [controls, height, cross, horizontal],
+    );
     const cell = React.useCallback(
-        (row: Pick<Row<T>, "index" | "item" | "type" | "version">, identity: string) => {
+        (
+            row: Pick<Row<T>, "index" | "item" | "type" | "version">,
+            identity: string,
+            separatorContent?: React.ReactNode,
+        ) => {
             return React.createElement(Cell<T>, {
                 controls,
                 data: cellData,
                 dataKey,
                 dataVersion,
-                height: horizontal ? cross : height,
                 identity,
                 index: row.index,
                 item: row.item,
                 last: row.index >= last,
                 renderItem,
+                separator: separatorContent,
+                size: owner.size,
                 type: row.type,
                 version: row.version,
-                width: horizontal ? height : cross,
             });
         },
-        [cellData, dataKey, dataVersion, last, controls, horizontal, height, cross, renderItem],
+        [cellData, dataKey, dataVersion, last, controls, owner, renderItem],
     );
     React.useLayoutEffect(() => {
         const ref = props.refScrollView;
@@ -493,6 +503,7 @@ export function useViewport<T>(
         insetEnd,
         insetStart,
         observe,
+        provide: (children: React.ReactNode) => React.createElement(Context.Provider, { value: owner }, children),
         publish,
         resize,
         setFooter,

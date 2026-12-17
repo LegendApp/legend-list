@@ -9,24 +9,23 @@ import type {
 import type { Controls } from "./Controls";
 import { diagnostics } from "./validation";
 
-export const Context = React.createContext<{
-    controls: Controls<any>;
-    identity: string;
-    index: number;
-    item: unknown;
-    last: boolean;
-    width: number;
-    height: number;
-} | null>(null);
+type Owner = { controls: Controls<any>; size: { width: number; height: number } };
+type RowOwner = Owner & { identity: string; index: number; item: unknown; last: boolean };
+const emptySize = { height: 0, width: 0 };
+export const Context = React.createContext<Owner | RowOwner | null>(null);
+
+function useRow() {
+    const owner = React.useContext(Context);
+    return owner && "identity" in owner ? owner : null;
+}
 
 export function useIsLastItem() {
-    return !!React.useContext(Context)?.last;
+    return !!useRow()?.last;
 }
 export function useListScrollSize() {
-    const { width = 0, height = 0 } = React.useContext(Context) ?? {};
-    return { height, width };
+    return React.useContext(Context)?.size ?? emptySize;
 }
-function useMeasureRow(row: React.ContextType<typeof Context>) {
+function useMeasureRow(row: RowOwner | null) {
     const controls = row?.controls;
     const key = row?.identity;
     return React.useCallback(() => {
@@ -34,10 +33,10 @@ function useMeasureRow(row: React.ContextType<typeof Context>) {
     }, [controls, key]);
 }
 export function useSyncLayout() {
-    return useMeasureRow(React.useContext(Context));
+    return useMeasureRow(useRow());
 }
 export function useRecyclingState<T>(initial: T | ((info: LegendListRecyclingState<T>) => T)) {
-    const row = React.useContext(Context);
+    const row = useRow();
     const owner = React.useMemo(() => {
         if (typeof initial !== "function") return { initial };
         const initialize = initial as (assignment?: LegendListRecyclingState<T>) => T;
@@ -72,7 +71,7 @@ export function useRecyclingState<T>(initial: T | ((info: LegendListRecyclingSta
 }
 
 export function useRecyclingEffect(effect: (info: LegendListRecyclingState<unknown>) => void | (() => void)) {
-    const row = React.useContext(Context);
+    const row = useRow();
     const previous = React.useRef<typeof row>(null);
     const assignment = React.useMemo(() => {
         const old = previous.current;
@@ -86,7 +85,7 @@ export function useRecyclingEffect(effect: (info: LegendListRecyclingState<unkno
 }
 
 function useRowObserver(callback: ViewabilityAmountCallback, id?: string) {
-    const row = React.useContext(Context);
+    const row = useRow();
     const latest = React.useRef(callback);
     React.useLayoutEffect(() => {
         latest.current = callback;

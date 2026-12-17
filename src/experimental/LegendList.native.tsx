@@ -112,19 +112,23 @@ const NativeRow = React.memo(function RenderNativeRow<T>(props: NativeProps<T>) 
     if (inferCross) style[cross] = undefined;
     if (!ready) style.opacity = 0;
     if (props.sticky) style.zIndex = 1;
-    let children = props.cell(props, identity);
-    if (Separator || backdrop)
-        children = (
-            <>
-                {backdrop && component(backdrop)}
-                {children}
-                {Separator && (
-                    <View onLayout={setSeparator ? (event) => setSeparator(event.nativeEvent.layout[axis]) : undefined}>
-                        <Separator leadingItem={props.item!} />
-                    </View>
-                )}
-            </>
-        );
+    const cell = props.cell(
+        props,
+        identity,
+        Separator && (
+            <View onLayout={setSeparator ? (event) => setSeparator(event.nativeEvent.layout[axis]) : undefined}>
+                <Separator leadingItem={props.item!} />
+            </View>
+        ),
+    );
+    const children = backdrop ? (
+        <>
+            {component(backdrop)}
+            {cell}
+        </>
+    ) : (
+        cell
+    );
     const attributes = {
         children,
         collapsable: false,
@@ -172,6 +176,16 @@ const NativeRow = React.memo(function RenderNativeRow<T>(props: NativeProps<T>) 
     return <View {...attributes} ref={refView} />;
 }) as <T>(props: NativeProps<T>) => React.ReactElement;
 
+function CustomScroll({
+    render,
+    options,
+}: {
+    render: NonNullable<Props<unknown>["renderScrollComponent"]>;
+    options: ScrollViewProps & React.RefAttributes<ScrollView>;
+}) {
+    return render(options);
+}
+
 function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const props = normalizeProps(inputProps);
     const host = React.useRef<ScrollView>(null);
@@ -210,6 +224,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         observe,
         publish,
         cell,
+        provide,
         controls,
         resize,
         viewport,
@@ -640,7 +655,13 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             props.snapToIndices?.map((index) => viewport.leading + viewport.positionAtIndex(index)) ??
             props.snapToOffsets,
     };
-    return props.renderScrollComponent ? props.renderScrollComponent(scrollProps) : <ScrollView {...scrollProps} />;
+    return provide(
+        props.renderScrollComponent ? (
+            <CustomScroll options={scrollProps} render={props.renderScrollComponent} />
+        ) : (
+            <ScrollView {...scrollProps} />
+        ),
+    );
 }
 export const LegendList = React.forwardRef(List) as <T>(
     props: Props<T> & React.RefAttributes<Handle>,

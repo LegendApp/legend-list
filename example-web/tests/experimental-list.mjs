@@ -470,7 +470,7 @@ async function runPolicies(browser, reference) {
             contents: `
             import * as React from "react";
             import {createRoot} from "react-dom/client";
-            import {LegendList,useViewability,useViewabilityAmount,useRecyclingEffect,useRecyclingState,useIsLastItem,useSyncLayout} from "@legendapp/list/react";
+            import {LegendList,useViewability,useViewabilityAmount,useRecyclingEffect,useRecyclingState,useIsLastItem,useListScrollSize,useSyncLayout} from "@legendapp/list/react";
             import External from "./example-web/src/fixtures/ExternalScrollExample";
             const root=createRoot(document.querySelector("main"));
             const ref=React.createRef();
@@ -515,6 +515,22 @@ async function runPolicies(browser, reference) {
                 const state=ref.current.getState();
                 return [state.getAverageItemSizes(),Array.from(state.sizes).sort(), Array.from({length:6},(_,i)=>[state.sizeAtIndex(i),state.positionAtIndex(i),state.indexByKey(String(i))])];
             };
+            function Probe({name}) {
+                const {width,height}=useListScrollSize()??{};
+                const last=useIsLastItem();
+                const [owner]=useRecyclingState(row=>row?.index??-1);
+                return <div data-probe={[name,width,height,owner,Number(last)].join(":")} style={{height:10}}/>;
+            }
+            const Header=()=><Probe name="header"/>;
+            const Footer=()=><Probe name="footer"/>;
+            const Empty=()=><Probe name="empty"/>;
+            const Separator=({leadingItem})=><Probe name={"after"+leadingItem}/>;
+            const few=[0,1,2];
+            window.accessories=([width,height,empty])=>root.render(
+                <LegendList key="accessories" ref={ref} data={empty?[]:few} keyExtractor={String} estimatedItemSize={20}
+                    style={{width,height}} renderItem={({item})=><Probe name={"item"+item}/>} ItemSeparatorComponent={Separator}
+                    ListHeaderComponent={Header} ListFooterComponent={Footer} ListEmptyComponent={Empty}/>
+            );
             window.edgeFlags=(kind)=>{window.edgeLog=[];
                 const rows=Array.from({length:kind==="short"?2:80},(_,i)=>i);
                 root.render(<LegendList key={kind} onStartReached={kind==="none"?undefined:({distanceFromStart})=>window.edgeLog.push("s"+distanceFromStart)} onEndReached={kind==="none"?undefined:({distanceFromEnd})=>window.edgeLog.push("e"+distanceFromEnd)} ref={ref} data={rows} keyExtractor={String}
@@ -761,6 +777,13 @@ async function runPolicies(browser, reference) {
             await page.evaluate((args) => window.mount(...args), args);
             await settle();
         };
+        for (const dims of [[320, 200, false], [288, 230, false], [288, 230, true]]) {
+            await page.evaluate((next) => window.accessories(next), dims);
+            await settle();
+            const labels = await page.evaluate(() => [...document.querySelectorAll("[data-probe]")].map((el) => el.dataset.probe).sort());
+            assert.equal(labels.length, dims[2] ? 3 : 7);
+            checks.push(["accessory hooks", dims, labels]);
+        }
         for (const columns of [0, 1.5, -2, 2]) {
             await mount("invalid-layout", { estimatedItemSize: -10, numColumns: columns });
             if (columns !== 2) await capture("invalid columns " + columns);

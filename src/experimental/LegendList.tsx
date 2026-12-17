@@ -111,6 +111,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     }, [owner, useWindowScroll, local, h, sign, field]);
     const {
         cell,
+        provide,
         frame,
         hostOffset,
         observe,
@@ -461,11 +462,14 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                         }}
                     >
                         {row.sticky && component(props.stickyHeaderConfig?.backdropComponent)}
-                        {cell(row, row.key)}
-                        {Separator && !v.last(row.index) && (
-                            <div ref={i === 0 ? separator : undefined}>
-                                <Separator leadingItem={row.item!} />
-                            </div>
+                        {cell(
+                            row,
+                            row.key,
+                            Separator && !v.last(row.index) && (
+                                <div ref={i === 0 ? separator : undefined}>
+                                    <Separator leadingItem={row.item!} />
+                                </div>
+                            ),
                         )}
                     </div>
                 );
@@ -497,7 +501,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         position: "relative",
         ...(h ? { paddingInline: 0 } : { paddingBlock: 0 }),
     };
-    return (
+    return provide(
         <div
             {...attributes}
             className={indicator ? [props.className, indicator].filter(Boolean).join(" ") : props.className}
@@ -538,7 +542,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     </div>
                 )}
             </div>
-        </div>
+        </div>,
     );
 }
 
