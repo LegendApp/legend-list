@@ -3,6 +3,11 @@
 
 int main() {
     using legendlist::matchesCoastTranslation;
+    double deadline = 0;
+    assert(legendlist::waitForCoastLayout(deadline, 1, .12));
+    assert(legendlist::waitForCoastLayout(deadline, 1.10, .12));
+    assert(!legendlist::waitForCoastLayout(deadline, 1.13, .12));
+
     // App A: Fabric moved both edges 52 pixels. UIKit offset and content height moved 53.
     auto matches = [](double bottom, double delta, double extent) {
         return matchesCoastTranslation(1910, 5927.0 / 3, 5678.0 / 3, bottom, delta, extent, std::nullopt, 3);
@@ -11,7 +16,10 @@ int main() {
     const double delta = -53.0 / 3;
     assert(matches(bottom, delta, -17.668));
     assert(!matches(bottom, delta, 0));
-    assert(!matches(bottom, delta, -52.0 / 3));
+    assert(!matches(bottom, delta, -51.0 / 3));
+    // App A: three corrections moved UIKit 539 pixels, but both row edges and the extent moved 538.
+    assert(matchesCoastTranslation(29188, 29209, 29008.666, 29029.666, -539.0 / 3, -179.336, std::nullopt, 3));
+    assert(matches(bottom, delta, -52.0 / 3));
     assert(!matches(bottom, -18, -18));
     assert(!matches(bottom + 1, delta, delta));
     assert(!matches(bottom, -delta, -delta));

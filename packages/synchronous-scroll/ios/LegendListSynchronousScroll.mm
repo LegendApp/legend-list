@@ -839,6 +839,19 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
     return YES;
 }
 
+// Fabric can commit the offset, row positions and row sizes in separate mounts.
+// Keep the same step until coverage returns, without extending the deadline on each mount.
+- (void)awaitCoastLayout {
+    UIScrollView *scroll = _scroll;
+    const BOOL mountCorrection = _mountedOffset && CGPointEqualToPoint(*_mountedOffset, scroll.contentOffset) &&
+        _sourceOffset.x == scroll.contentOffset.x && CGSizeEqualToSize(_viewportSize, scroll.bounds.size) &&
+        UIEdgeInsetsEqualToEdgeInsets(_insets, scroll.adjustedContentInset);
+    if (_motion != Motion::Coast || _coastMustReachEnd || (![self hasOriginalGeometry:scroll] && !mountCorrection) ||
+        !legendlist::waitForCoastLayout(_coastResizeDeadline, CACurrentMediaTime(), coastResizeWait)) {
+        [self cancelMotion];
+    }
+}
+
 - (BOOL)waitForCoastResize:(const Coverage &)coverage scroll:(UIScrollView *)scroll {
     if (!_sourceAnchor || (!_coastMountedSinceStep && !_coastResizeDeadline)) return NO;
     const CGFloat pixel = 1 / scroll.window.screen.scale;
@@ -849,13 +862,10 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
             anchor = &row;
         } else if (anchor && row.index == anchor->index + 1 && fabs(row.y - _sourceAnchor->end) < pixel / 2) {
             // The anchor grew, but Fabric has yet to reposition its successor.
-            const CFTimeInterval now = CACurrentMediaTime();
-            if (!_coastResizeDeadline) _coastResizeDeadline = now + coastResizeWait;
-            if (now >= _coastResizeDeadline) [self cancelMotion];
+            [self awaitCoastLayout];
             return YES;
         }
     }
-    _coastResizeDeadline = 0;
     return NO;
 }
 
@@ -878,7 +888,7 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
         const auto oldAnchor = _sourceAnchor;
         const CGFloat oldY = _sourceOffset.y;
         if (![self retargetMountedCoast:scroll]) {
-            [self cancelMotion];
+            [self awaitCoastLayout];
             return;
         }
         // A matching translation preserves the presented row's position in the viewport.
@@ -922,6 +932,7 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
     if (waiting) return;
     if (retargeted && !coversRange(coverage, scroll, y, y + CGRectGetHeight(scroll.bounds), 0, true)) return;
     if (auto offset = [self coveredLanding:coverage scroll:scroll target:target]) {
+        _coastResizeDeadline = 0;
         BOOL landed = [self applyCoveredOffset:*offset];
         if (_motionLink == link) {
             if (landed) [self captureCoastAnchor:coverage scroll:scroll];
@@ -934,7 +945,7 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
         [self beginPreparation:target];
         if (_motionLink == link) [self advanceCoveredCoastPrefix:coverage scroll:scroll first:YES];
     } else {
-        [self cancelMotion];
+        [self awaitCoastLayout];
     }
 }
 
@@ -983,7 +994,7 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
     }
     if (![self hasOriginalGeometry:scroll]) {
         if (![self retargetMountedCoast:scroll]) {
-            [self cancelMotion];
+            [self awaitCoastLayout];
             return;
         }
         if (_motion != Motion::None) return;
@@ -1005,9 +1016,10 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
     auto coverage = coverageInScrollView(_owner);
     if ([self waitForCoastResize:coverage scroll:scroll]) return;
     if (!coversViewport(coverage, scroll, _sourceOffset.y)) {
-        if (_motion != Motion::None) [self cancelMotion];
+        if (_motion != Motion::None) [self awaitCoastLayout];
         return;
     }
+    _coastResizeDeadline = 0;
     if (auto offset = [self coveredLanding:coverage scroll:scroll target:_target]) {
         CADisplayLink *link = _motionLink;
         BOOL landed = [self applyCoveredOffset:*offset];

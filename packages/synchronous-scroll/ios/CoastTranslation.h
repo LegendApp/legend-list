@@ -6,6 +6,11 @@
 #include <optional>
 
 namespace legendlist {
+inline bool waitForCoastLayout(double &deadline, double now, double timeout) {
+    if (!deadline) deadline = now + timeout;
+    return now < deadline;
+}
+
 inline bool matchesCoastTranslation(double oldTop, double oldBottom, double top, double bottom, double delta,
                                     double extentDelta, std::optional<double> unroundedDelta, double scale) {
     const double topShift = top - oldTop;
@@ -21,10 +26,10 @@ inline bool matchesCoastTranslation(double oldTop, double oldBottom, double top,
     if (topPixels != bottomPixels || topPixels * direction <= 0 || std::abs(topPixels - appliedPixels) > 1) return false;
 
     const double extentPixels = std::round(extentDelta * scale);
-    // UIKit can supply an already rounded offset. Require the content height to confirm it.
-    if (!unroundedDelta) return extentPixels == appliedPixels;
+    // UIKit may have rounded several corrections separately. The extent can confirm either translation.
     return extentPixels == appliedPixels || extentPixels == topPixels ||
-        (std::abs(topShift - *unroundedDelta) < 0.5 / scale && std::abs(bottomShift - *unroundedDelta) < 0.5 / scale);
+        (unroundedDelta && std::abs(topShift - *unroundedDelta) < 0.5 / scale &&
+         std::abs(bottomShift - *unroundedDelta) < 0.5 / scale);
 }
 }
 #endif
