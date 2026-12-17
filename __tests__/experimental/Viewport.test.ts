@@ -1078,3 +1078,37 @@ test("keeps the leading chat buffer mounted while a streaming message is remeasu
     expect(v.geometry.size(20)).toBe(100);
     detach();
 });
+
+test.each([false, true])(
+    "a macOS jump up from the end keeps the held source while destination rows measure (collection %s)",
+    (collection) => {
+        const viewport = new Viewport<number>();
+        const data = Array.from({ length: 1000 }, (_, i) => i);
+        const props = {
+            ...inputs,
+            ...(collection
+                ? { data: undefined, dataSource: createDataSource(data, { keyExtractor: String }) }
+                : { data }),
+            synchronous: "macos" as const,
+        };
+        viewport.update({ height: 200, inputs: props });
+        viewport.update({ target: { end: true } });
+        const source = viewport.scroll;
+        const destination = Math.round(source / 2);
+        const frame = viewport.update({ generation: viewport.generation, prepare: destination });
+        const above = frame.rows.filter((row) => row.top < source);
+        expect(above.length).toBeGreaterThan(0);
+        viewport.update({ frame, measurements: above.map((row) => [row, 90]) });
+        expect(viewport.scroll).toBe(source);
+        viewport.update({ currentOffset: destination, generation: viewport.generation, prepare: null });
+        const landed = viewport.update({ observed: destination });
+        expect(viewport.scroll).toBe(destination);
+        expect(landed.rows[0].top).toBeLessThanOrEqual(destination);
+        expect(landed.rows.at(-1)!.top + 50).toBeGreaterThanOrEqual(destination + 200);
+        // Ordinary measurements outside a preparation still anchor the visible rows.
+        const first = landed.rows.find((row) => row.top >= destination)!;
+        const offset = first.top - viewport.scroll;
+        const next = viewport.update({ frame: landed, measurements: landed.rows.map((row) => [row, 70]) });
+        expect(next.rows.find((row) => row.key === first.key)!.top - viewport.scroll).toBeCloseTo(offset, 5);
+    },
+);

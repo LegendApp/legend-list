@@ -552,8 +552,11 @@ export class Viewport<T> {
             }
             if (!previous.learn(start, end, this.height) && !changed) return this.frame;
             const keep = this.inputs.maintainVisibleContentPosition;
+            // AppKit holds the source viewport while a jump prepares. A scroll write it cannot attribute
+            // to its anchor cancels the jump, so rows measured above the source move it with the content.
             if (
                 !this.fling &&
+                !(this.pin && this.inputs.synchronous === "macos") &&
                 anchor < previous.length &&
                 (this.held || (keep !== false && (typeof keep !== "object" || keep.size !== false)))
             ) {
