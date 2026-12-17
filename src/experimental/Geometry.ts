@@ -452,9 +452,8 @@ export class Geometry<T> {
     private add(row: number, delta: number, first = false) {
         for (let i = row + 1; i <= this.capacity && i < 0x100000000; i += (i & -i) >>> 0) {
             if (first && this.counts) this.counts.set(i, (this.counts.get(i) ?? 0) + 1);
-            const sum = (this.deltas.get(i) ?? 0) + delta;
-            if (sum) this.deltas.set(i, sum);
-            else this.deltas.delete(i);
+            // Keep zero sums. Cancelling rows would otherwise delete and reinsert the same nodes, which is very slow.
+            this.deltas.set(i, (this.deltas.get(i) ?? 0) + delta);
         }
     }
 

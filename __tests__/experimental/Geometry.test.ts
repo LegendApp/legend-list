@@ -83,3 +83,38 @@ test("learning once rebases earlier measurements and keeps later updates sparse"
     expect(geometry.total).toBe(data.length * 40 - 60);
     expect(geometry.at(900001 * 40 - 61)).toBe(900000);
 });
+
+test("resolving a long fixed prefix whose deviations cancel stays fast and exact", () => {
+    const length = 100_000;
+    const data = Array.from({ length }, (_, i) => i);
+    const create = (sizeOf: (i: number) => number | undefined) =>
+        new Geometry({
+            data,
+            drawDistance: 0,
+            estimatedItemSize: 50,
+            getFixedItemSize: (_item, index) => sizeOf(index),
+            keyExtractor: String,
+        });
+    // Alternating deviations sum to zero in most tree nodes after every second row.
+    const alternating = create((i) => (i & 1 ? 60 : 40));
+    const started = performance.now();
+    alternating.resolveTarget(80_000);
+    alternating.resolveTarget(95_600);
+    expect(performance.now() - started).toBeLessThan(250);
+    expect(alternating.offset(95_601)).toBe(95_601 * 50 - 10);
+
+    // Outliers, collapsed and variable rows keep exact offsets.
+    const declared = (i: number) =>
+        i % 1009 === 7 ? undefined : i % 997 === 3 ? 0 : i % 499 === 5 ? 333 : i & 1 ? 60 : 40;
+    const geometry = create(declared);
+    geometry.resolveTarget(80_000);
+    geometry.resolveTarget(95_600);
+    geometry.measure(7, 70);
+    const tops = [0];
+    for (let i = 0; i < length; i++) tops.push(tops[i]! + (i === 7 ? 70 : i > 95_600 ? 50 : (declared(i) ?? 50)));
+    for (const index of [0, 1, 3, 4, 7, 8, 1016, 1017, 40_000, 79_999, 80_000, 80_001, 95_600, 95_601, 99_999]) {
+        expect(geometry.offset(index)).toBe(tops[index]!);
+        if (tops[index + 1]! > tops[index]!) expect(geometry.at(tops[index]!)).toBe(index);
+    }
+    expect(geometry.total).toBe(tops[length]!);
+});
