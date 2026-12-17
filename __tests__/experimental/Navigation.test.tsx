@@ -654,6 +654,81 @@ test.each([false, true])(
     },
 );
 
+test("keeps RTL sticky headers and snap offsets in the host's coordinates as the extent and scroll mode change", () => {
+    const clock = installFakeClock();
+    const api = Animated as typeof Animated & {
+        attachNativeEvent: (
+            node: unknown,
+            name: string,
+            config: { nativeEvent: { contentOffset: Record<string, Animated.Value> } }[],
+        ) => { detach(): void };
+    };
+    const driver = spyOn(api, "attachNativeEvent");
+    driver.mockImplementation(() => ({ detach() {} }));
+    const ref = React.createRef<LegendListRef>();
+    let surface!: ScrollViewProps;
+    const Host = React.forwardRef((props: ScrollViewProps, forwarded) => {
+        surface = props;
+        React.useImperativeHandle(forwarded, () => ({ getScrollableNode: () => 1, scrollTo: () => {} }));
+        return <View>{props.children}</View>;
+    });
+    const header = () => {
+        const node = tree.root.findAllByType(Animated.View).find((r) => r.props.style[0].start === 200)!;
+        return node.props.style[1].transform[0].translateX.at() as number;
+    };
+    const app = (length: number) => (
+        <LegendList
+            data={Array.from({ length }, (_, i) => i)}
+            estimatedItemSize={50}
+            getFixedItemSize={() => 50}
+            horizontal
+            recycleItems
+            ref={ref}
+            renderItem={() => null}
+            renderScrollComponent={(props) => <Host {...props} />}
+            rtl
+            snapToIndices={[0, 4]}
+            stickyHeaderIndices={[0, 4, 8]}
+        />
+    );
+    let tree!: ReactTestRenderer;
+    const snaps: number[][] = [];
+    try {
+        act(() => {
+            tree = TestRenderer.create(app(50));
+        });
+        act(() => surface.onLayout!({ nativeEvent: { layout: { height: 300, width: 300 } } } as never));
+        act(() => clock.advance(200));
+        const stop = ref.current!.getState().listen("snapToOffsets", (value) => snaps.push(value));
+        const offset = driver.mock.calls[0][2][0].nativeEvent.contentOffset.x;
+        // Inverted hosts measure from the far end. Header 4 has pinned 60 points past its start.
+        expect(surface.snapToOffsets).toEqual([2200, 2000]);
+        offset.setValue(2200 - 260);
+        expect(header()).toBe(-60);
+        act(() => tree.update(app(60)));
+        expect(surface.snapToOffsets).toEqual([2700, 2500]);
+        expect(snaps.at(-1)).toEqual([2700, 2500]);
+        offset.setValue(2700 - 260);
+        expect(header()).toBe(-60);
+        // A narrower viewport moves the far end without changing the rows.
+        act(() => surface.onLayout!({ nativeEvent: { layout: { height: 300, width: 280 } } } as never));
+        expect(surface.snapToOffsets).toEqual([2720, 2520]);
+        offset.setValue(2720 - 260);
+        expect(header()).toBe(-60);
+        // The first negative offset reveals a host that reports RTL offsets as negative numbers.
+        act(() => surface.onScroll!({ nativeEvent: { contentOffset: { x: -260, y: 0 } } } as never));
+        offset.setValue(-260);
+        expect(header()).toBe(-60);
+        expect(surface.snapToOffsets!.map(Math.abs)).toEqual([0, 200]);
+        expect(snaps.at(-1)).toBe(surface.snapToOffsets!);
+        stop();
+    } finally {
+        act(() => tree?.unmount());
+        driver.mockRestore();
+        clock.restore();
+    }
+});
+
 function stickyJumps() {
     const clock = installFakeClock();
     const ref = React.createRef<LegendListRef>();

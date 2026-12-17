@@ -350,6 +350,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         if (value !== undefined) return h ? { x: value, y: 0 } : { x: 0, y: value };
     });
     const onScroll = useScrollCallback(props.onScroll, props.scrollEventThrottle);
+    const [, coordinates] = React.useReducer((n: number) => n + 1, 0);
     const generation = frame.generation;
     const [visible, reveal] = React.useReducer(
         () => true,
@@ -538,6 +539,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const unit = (available + gap) / (props.numColumns ?? 1);
     const custom = props.positionComponentInternal;
     const epoch = custom ? adjustment(frame) : 0;
+    // The raw offset where an RTL header starts to pin, in the host's scroll coordinates.
+    const reverseOrigin = sticky && h && rtl ? controls.nativeOffset(0, frame.total) : undefined;
     const pixels = multi && gap && available;
     const renderRow = React.useCallback(
         (row: Row<T>) => {
@@ -576,13 +579,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                         row.fixed ||
                         viewport.geometry.known(row.index) !== undefined
                     }
-                    reverseOrigin={
-                        driver && h && rtl
-                            ? controls.negativeRTL
-                                ? 0
-                                : viewport.frame.total - viewport.height
-                            : undefined
-                    }
+                    reverseOrigin={driver && h && rtl ? reverseOrigin : undefined}
                     rounding={signal && distant ? ratio : undefined}
                     Separator={Separator && !row.lastRow ? Separator : undefined}
                     setSeparator={Separator && row.index === viewport.frame.rows[0]?.index ? setSeparator : undefined}
@@ -608,6 +605,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             viewport.headers,
             sticky?.offset,
             sticky?.epoch,
+            reverseOrigin,
             !slots && sticky && viewport.geometry.revision,
             h,
             rtl,
@@ -781,7 +779,11 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             if (!h && !props.contentInset && !controls.inset)
                 viewport.nativeInset = event.nativeEvent.contentInset?.top;
             const raw = event.nativeEvent.contentOffset[h ? "x" : "y"];
-            if (h && rtl && raw < 0) controls.negativeRTL = true;
+            if (h && rtl && raw < 0 && !controls.negativeRTL) {
+                // Sticky headers and snap offsets use the host's coordinates.
+                controls.negativeRTL = true;
+                coordinates();
+            }
             const value = controls.nativeOffset(raw, event.nativeEvent.contentSize?.width);
             sticky?.scroll(raw);
             if (controls.enabled && Number.isFinite(value)) controls.observed = value;
