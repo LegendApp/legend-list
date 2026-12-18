@@ -1,5 +1,13 @@
 import * as React from "react";
-import { AccessibilityInfo, PixelRatio, Platform, RefreshControl, ScrollView, View } from "react-native";
+import {
+    AccessibilityInfo,
+    PixelRatio,
+    Platform,
+    RefreshControl,
+    ScrollView,
+    type ScrollViewProps,
+    View,
+} from "react-native";
 
 import { createDataSource, type DataSource, useDataSource } from "@/data-source";
 import {
@@ -518,6 +526,79 @@ function motionList(
         writes,
     };
 }
+
+test("forwards one momentum end when a measured row corrects the offset during momentum", async () => {
+    const ends: number[] = [];
+    const writes: number[] = [];
+    let surface!: ScrollViewProps;
+    const Host = React.forwardRef((props: ScrollViewProps, forwarded) => {
+        surface = props;
+        React.useImperativeHandle(forwarded, () => ({ scrollTo: ({ y }: { y: number }) => writes.push(y) }));
+        return <View>{props.children}</View>;
+    });
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    data={Array.from({ length: 40 }, (_, i) => i)}
+                    drawDistance={45}
+                    estimatedItemSize={50}
+                    keyExtractor={String}
+                    onMomentumScrollEnd={(e) => ends.push(e.nativeEvent.contentOffset.y)}
+                    recycleItems
+                    renderItem={() => null}
+                    renderScrollComponent={(props) => <Host {...props} />}
+                    synchronous={{ getController: () => () => null }}
+                />,
+            );
+        });
+        act(() => surface.onLayout!({ nativeEvent: { layout: { height: 200, width: 320 } } } as never));
+        const event = (y: number) =>
+            ({
+                nativeEvent: {
+                    contentOffset: { x: 0, y },
+                    contentSize: { height: 2000, width: 320 },
+                    layoutMeasurement: { height: 200, width: 320 },
+                },
+            }) as never;
+        const run = (
+            name:
+                | "onScrollBeginDrag"
+                | "onScrollEndDrag"
+                | "onMomentumScrollBegin"
+                | "onMomentumScrollEnd"
+                | "onScroll",
+            y: number,
+        ) => act(() => surface[name]!(event(y)));
+        run("onScroll", 400);
+        let height = 50;
+        const row = tree.root.find((r) => r.type === View && r.props.nativeID === "legend-list-sync-row:7").props;
+        row.ref({ measure: (callback: (...values: number[]) => void) => callback(0, 0, 320, height) });
+        run("onScrollBeginDrag", 400);
+        run("onScroll", 410);
+        run("onScrollEndDrag", 410);
+        run("onMomentumScrollBegin", 410);
+        height = 80;
+        act(() => {
+            row.onLayout({ nativeEvent: { layout: { height, width: 320 } } });
+            surface.onScroll!(event(430));
+        });
+        await act(async () => Promise.resolve());
+        expect(writes).toEqual([460]);
+        run("onMomentumScrollEnd", 430);
+        // Fabric reports the instant correction as another momentum end.
+        run("onMomentumScrollEnd", 460);
+        expect(ends).toEqual([430]);
+        run("onScrollBeginDrag", 460);
+        run("onScrollEndDrag", 460);
+        run("onMomentumScrollBegin", 460);
+        run("onMomentumScrollEnd", 460);
+        expect(ends).toEqual([430, 460]);
+    } finally {
+        act(() => tree?.unmount());
+    }
+});
 
 test("keeps the pending initial chat offset through a resize and stale native scroll events", () => {
     const list = motionList({ initialScrollIndex: { index: 19, viewPosition: 1 } });

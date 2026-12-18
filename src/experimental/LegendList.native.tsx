@@ -287,9 +287,13 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const headerOverlay = StyleSheet.flatten<ViewStyle>(props.ListHeaderComponentStyle)?.position === "absolute";
     const footerOverlay = StyleSheet.flatten<ViewStyle>(props.ListFooterComponentStyle)?.position === "absolute";
     const awaitingWrite = React.useRef(false);
+    // Fabric reports a momentum end for every instant scrollTo. A correction during a gesture is not another one.
+    const correction = React.useRef<number>(undefined);
+    const momentum = React.useRef(false);
     const write = React.useCallback(
         (offset: number, owner: Controls<T>) => {
             awaitingWrite.current = true;
+            correction.current = owner.active && !owner.moving ? owner.nativeOffset(offset) : undefined;
             if (owner.nativeWrite) return owner.nativeWrite(offset);
             if (host.current) owner.expectOffset(offset);
             host.current?.scrollTo(
@@ -782,6 +786,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             props.onLayout?.(event);
         },
         onMomentumScrollBegin: (event) => {
+            momentum.current = true;
             motion.momentum();
             props.onMomentumScrollBegin?.(event);
         },
@@ -791,7 +796,11 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             if (viewport.deferred && Number.isFinite(value) && value !== controls.observed) observe(value);
             motion.settle(value);
             sticky?.settle();
-            props.onMomentumScrollEnd?.(event);
+            const own =
+                !momentum.current && correction.current !== undefined && Math.abs(raw - correction.current) <= epsilon;
+            momentum.current = false;
+            if (own) correction.current = undefined;
+            else props.onMomentumScrollEnd?.(event);
         },
         onScroll: (event) => {
             if (!h && !props.contentInset && !controls.inset)
@@ -830,6 +839,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             onScroll?.(event);
         },
         onScrollBeginDrag: (event) => {
+            correction.current = undefined;
             motion.drag();
             props.onScrollBeginDrag?.(event);
         },
