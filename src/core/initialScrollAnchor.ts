@@ -41,6 +41,8 @@ function canCorrectAnchor(ctx: StateContext, anchor: Target) {
         !state.scrollRequest &&
         !state.maintainingScrollAtEnd &&
         !state.isDragging &&
+        // A native animation can be waiting for rows before its first scroll event.
+        (Platform.isWeb || !state.scrollPreparation?.animated) &&
         length > 0 &&
         (anchor.index === undefined || anchor.index < length)
     );

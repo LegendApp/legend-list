@@ -28,8 +28,6 @@ constexpr CFTimeInterval coastResizeWait = .12;
 constexpr CGFloat minimumCoastVelocity = .01; // Points per millisecond.
 constexpr CGFloat motionViewportFraction = .85;
 
-enum class Motion { None, Coast, ToTop };
-
 struct Row {
     CGFloat y;
     CGFloat end;
@@ -112,6 +110,11 @@ bool sameOffsetPixel(UIScrollView *scroll, CGFloat a, CGFloat b) {
 
 bool isWithinScrollBounds(UIScrollView *scroll, CGFloat y) {
     return sameOffsetPixel(scroll, y, clampOffset(scroll, y));
+}
+
+bool isAnimatedScroll(UIScrollView *scroll) {
+    if (@available(iOS 17.4, *)) return scroll.scrollAnimating && !scroll.dragging && !scroll.decelerating;
+    return false;
 }
 
 bool hasSnapTarget(RCTEnhancedScrollView *scroll) {
@@ -234,17 +237,6 @@ bool canAdvanceRetargetedCoast(UIScrollView *scroll, CGFloat oldY, const Row &ol
         pixels(CGRectGetMaxY(frame)) == pixels(shownRow->end);
 }
 
-// Use the mounted part of the leading buffer for the first status-bar frame.
-CGFloat firstTopStep(const Coverage &coverage, UIScrollView *scroll, CGFloat top, CGFloat y) {
-    const CGFloat limit = MAX(top, y - CGRectGetHeight(scroll.bounds) * motionViewportFraction);
-    for (const Row &row : coverage.rows) {
-        if (row.end <= limit) continue;
-        const CGFloat candidate = MAX(limit, row.y);
-        if (candidate >= y) break;
-        if (coversViewport(coverage, scroll, candidate)) return candidate;
-    }
-    return y;
-}
 
 }
 
@@ -262,7 +254,6 @@ CGFloat firstTopStep(const Coverage &coverage, UIScrollView *scroll, CGFloat top
 @interface LegendListSynchronousScroll : RCTViewComponentView <RCTMountingTransactionObserving, UIScrollViewDelegate>
 - (void)applyInteractiveOffset:(CGPoint)offset withSetter:(void (^)(void))setter;
 - (void)applyProgrammaticOffset:(void (^)(void))apply;
-- (BOOL)startCoveredScrollToTop:(UIScrollView *)scroll;
 - (void)recordDragEnd:(CGPoint)velocity target:(CGFloat)target;
 - (BOOL)deferMomentumEnd;
 @end
@@ -354,19 +345,6 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
 
 @implementation LegendListScrollDelegateSplitter
 
-- (BOOL)scrollViewShouldScrollToTop:(UIScrollView *)scroll {
-    LegendListSynchronousScroll *controller = controllerForScroll(scroll);
-    // RN's preflight marks UIKit's return as user scrolling until UIKit reports completion.
-    if (![scroll.delegate respondsToSelector:_cmd] && [controller startCoveredScrollToTop:scroll]) return NO;
-    NSInvocation *invocation = [NSInvocation invocationWithMethodSignature:[self methodSignatureForSelector:_cmd]];
-    invocation.selector = _cmd;
-    [invocation setArgument:&scroll atIndex:2];
-    [super forwardInvocation:invocation];
-    BOOL allowed;
-    [invocation getReturnValue:&allowed];
-    return allowed;
-}
-
 - (void)scrollViewWillEndDragging:(UIScrollView *)scroll
                     withVelocity:(CGPoint)velocity
              targetContentOffset:(inout CGPoint *)target {
@@ -402,13 +380,13 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
     BOOL _limitCoastStep;
     BOOL _hasCoveredViewport;
     LegendListScrollTouchObserver *_touchObserver;
-    Motion _motion;
     CADisplayLink *_motionLink;
     CGFloat _velocity;
     CGFloat _stepVelocity;
     CGFloat _coastEnd;
     BOOL _coastMustReachEnd;
     NSTimer *_prepareTimer;
+    std::optional<CGFloat> _animationProposal;
     BOOL _awaitingSourcePresentation;
     BOOL _coastMountedSinceStep;
     CFTimeInterval _coastResizeDeadline;
@@ -439,17 +417,24 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
 - (void)emitPrepare:(BOOL)active landed:(BOOL)landed {
     if (!_eventEmitter) return;
     auto &emitter = static_cast<const LegendListSynchronousScrollEventEmitter &>(*_eventEmitter);
-    emitter.onPrepare({.active = active, .landed = landed, .offset = _target, .currentOffset = _scroll.contentOffset.y});
+    emitter.onPrepare({
+        .active = active,
+        .landed = landed,
+        .offset = _target,
+        .currentOffset = _scroll.contentOffset.y,
+        .animated = _animationProposal.has_value(),
+    });
 }
 
 - (void)finishPreparation:(BOOL)landed {
     if (!_prepareTimer) return;
     [_prepareTimer invalidate];
     _prepareTimer = nil;
+    _animationProposal.reset();
     _awaitingSourcePresentation = NO;
     _mountedOffset.reset();
     _unroundedMountY.reset();
-    if (_motion == Motion::None) {
+    if (!_motionLink) {
         _sourceAnchor.reset();
         _coastMountedSinceStep = NO;
     }
@@ -460,7 +445,6 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
     [self finishPreparation:NO];
     [_motionLink invalidate];
     _motionLink = nil;
-    _motion = Motion::None;
     _coastMountedSinceStep = NO;
     _coastResizeDeadline = 0;
     _sourceAnchor.reset();
@@ -617,7 +601,7 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
 }
 
 - (BOOL)deferMomentumEnd {
-    if (!_takingOverCoast && _motion != Motion::Coast) return NO;
+    if (!_takingOverCoast && !_motionLink) return NO;
     _deferredMomentumEnd = YES;
     return YES;
 }
@@ -684,70 +668,37 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
     return fabs(scroll.contentOffset.y - y) <= coverageTolerance;
 }
 
-- (void)startMotion:(Motion)motion {
+- (void)startCoast {
     UIScrollView *scroll = _scroll;
-    _motion = motion;
     [self captureGeometry:scroll];
     _motionLink = [CADisplayLink displayLinkWithTarget:self selector:@selector(stepMotion:)];
     [_motionLink addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
 }
 
-- (BOOL)startCoveredScrollToTop:(UIScrollView *)scroll {
-    if (_motion == Motion::ToTop) return YES;
-    CGFloat top = -scroll.adjustedContentInset.top;
-    CGFloat y = scroll.contentOffset.y;
-    if (_mounting || scroll.tracking || scroll.pagingEnabled || y <= top ||
-        y != clampOffset(scroll, y) || ![self hasCurrentScroll:scroll]) return NO;
-    auto coverage = coverageInScrollView(_owner);
-    if (!coversViewport(coverage, scroll, y)) return NO;
-
-    if (scroll.decelerating) {
-        if (@available(iOS 17.4, *)) {
-            [scroll stopScrollingAndZooming];
-        } else {
-            return NO;
-        }
-    }
-
-    [self cancelMotion];
-    [self startMotion:Motion::ToTop];
-    CGFloat first = firstTopStep(coverage, scroll, top, y);
-    if (first < y) [self finishMotionStep:[self applyCoveredOffset:first]];
-    return YES;
-}
-
 - (void)finishMotionStep:(BOOL)landed {
-    if (_motion == Motion::None) return;
+    if (!_motionLink) return;
     if (!landed) {
         [self cancelMotion];
         return;
     }
     UIScrollView *scroll = _scroll;
     _sourceOffset = scroll.contentOffset;
-    if (_motion == Motion::ToTop) {
-        if (scroll.contentOffset.y <= -scroll.adjustedContentInset.top) {
-            [self cancelMotion];
-            id<UIScrollViewDelegate> delegate = (id<UIScrollViewDelegate>)_owner.scrollViewDelegateSplitter;
-            [delegate scrollViewDidScrollToTop:scroll];
-        }
-    } else {
-        _velocity = _stepVelocity;
-        if ((!_coastMustReachEnd && fabs(_velocity) <= minimumCoastVelocity) ||
-            sameOffsetPixel(scroll, scroll.contentOffset.y, _coastEnd)) {
-            [self cancelMotion];
-        }
+    _velocity = _stepVelocity;
+    if ((!_coastMustReachEnd && fabs(_velocity) <= minimumCoastVelocity) ||
+        sameOffsetPixel(scroll, scroll.contentOffset.y, _coastEnd)) {
+        [self cancelMotion];
     }
 }
 
 - (void)captureCoastAnchor:(const Coverage &)coverage scroll:(UIScrollView *)scroll {
-    _sourceAnchor = _motion == Motion::Coast && !_coastMustReachEnd && !scroll.pagingEnabled
+    _sourceAnchor = _motionLink && !_coastMustReachEnd && !scroll.pagingEnabled
         ? rowAtOffset(coverage, scroll.contentOffset.y) : std::nullopt;
     _sourceContentHeight = scroll.contentSize.height;
     _unroundedMountY.reset();
 }
 
 - (std::optional<CGFloat>)coveredLanding:(const Coverage &)coverage scroll:(UIScrollView *)scroll target:(CGFloat)target {
-    if (_motion == Motion::Coast && !_coastMustReachEnd && !scroll.pagingEnabled) {
+    if (_motionLink && !_coastMustReachEnd && !scroll.pagingEnabled) {
         return coveredCoastOffset(coverage, scroll, scroll.contentOffset.y, target);
     }
     if (coversViewport(coverage, scroll, target)) return target;
@@ -756,7 +707,7 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
 
 - (void)advanceCoveredCoastPrefix:(const Coverage &)coverage scroll:(UIScrollView *)scroll first:(BOOL)first {
     NSTimer *timer = _prepareTimer;
-    if (!timer || _motion != Motion::Coast || _coastMustReachEnd || scroll.pagingEnabled ||
+    if (!timer || !_motionLink || _coastMustReachEnd || scroll.pagingEnabled ||
         ![self hasOriginalGeometry:scroll]) return;
     const CGFloat y = scroll.contentOffset.y;
     // Leave room for one more frame of motion if the rows still have not mounted.
@@ -788,7 +739,7 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
     const CGFloat end = clampOffset(scroll, _coastEnd + delta);
     if ((end - offset.y) * _velocity <= 0) return std::nullopt;
 
-    const BOOL pendingTakeover = _motion == Motion::None;
+    const BOOL pendingTakeover = !_motionLink;
     if (pendingTakeover && (!scroll.decelerating || scroll.tracking || scroll.panGestureRecognizer.numberOfTouches)) {
         return std::nullopt;
     }
@@ -807,7 +758,7 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
             fabs(row.end - _sourceAnchor->end - delta) <= pixel * (1 + 1.0 / 1024);
         if (translated || resized) return row;
 
-        if (_motion != Motion::Coast) continue;
+        if (!_motionLink) continue;
         std::optional<double> unroundedDelta;
         if (_unroundedMountY) unroundedDelta = *_unroundedMountY - _sourceOffset.y;
         if (legendlist::matchesCoastTranslation(_sourceAnchor->y, _sourceAnchor->end, row.y, row.end, delta,
@@ -846,7 +797,7 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
     const BOOL mountCorrection = _mountedOffset && CGPointEqualToPoint(*_mountedOffset, scroll.contentOffset) &&
         _sourceOffset.x == scroll.contentOffset.x && CGSizeEqualToSize(_viewportSize, scroll.bounds.size) &&
         UIEdgeInsetsEqualToEdgeInsets(_insets, scroll.adjustedContentInset);
-    if (_motion != Motion::Coast || _coastMustReachEnd || (![self hasOriginalGeometry:scroll] && !mountCorrection) ||
+    if (!_motionLink || _coastMustReachEnd || (![self hasOriginalGeometry:scroll] && !mountCorrection) ||
         !legendlist::waitForCoastLayout(_coastResizeDeadline, CACurrentMediaTime(), coastResizeWait)) {
         [self cancelMotion];
     }
@@ -915,23 +866,15 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
     }
 
     CGFloat stride = CGRectGetHeight(scroll.bounds) * motionViewportFraction;
-    CGFloat target;
-    if (_motion == Motion::ToTop) {
-        CGFloat top = -scroll.adjustedContentInset.top;
-        target = MAX(top, y - MIN(stride, MAX(24, (y - top) / 12)));
-    } else {
-        const CGFloat decay = -log(scroll.decelerationRate);
-        const CGFloat milliseconds = 1000 * (link.targetTimestamp - link.timestamp);
-        // Only a landed step spends momentum time. A slower mount cannot enlarge the next step.
-        const CGFloat remaining = _coastEnd - y;
-        const CGFloat distance = MIN(stride, fabs(_velocity) * -expm1(-decay * milliseconds) / decay);
-        const CGFloat step = MIN(fabs(remaining), _coastMustReachEnd ? MAX(distance, 24) : distance);
-        _stepVelocity = copysign(MAX(0, fabs(_velocity) - step * decay), remaining);
-        target = y + copysign(step, remaining);
-    }
-    target = clampOffset(scroll, target);
-    const BOOL snapping = _motion == Motion::Coast && _coastMustReachEnd;
-    if (snapping ? sameOffsetPixel(scroll, target, y) : fabs(target - y) < .01) {
+    const CGFloat decay = -log(scroll.decelerationRate);
+    const CGFloat milliseconds = 1000 * (link.targetTimestamp - link.timestamp);
+    // Only a landed step spends momentum time. A slower mount cannot enlarge the next step.
+    const CGFloat remaining = _coastEnd - y;
+    const CGFloat distance = MIN(stride, fabs(_velocity) * -expm1(-decay * milliseconds) / decay);
+    const CGFloat step = MIN(fabs(remaining), _coastMustReachEnd ? MAX(distance, 24) : distance);
+    _stepVelocity = copysign(MAX(0, fabs(_velocity) - step * decay), remaining);
+    const CGFloat target = clampOffset(scroll, y + copysign(step, remaining));
+    if (_coastMustReachEnd ? sameOffsetPixel(scroll, target, y) : fabs(target - y) < .01) {
         [self cancelMotion];
         return;
     }
@@ -970,7 +913,7 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
             preparedDistance * remaining > 0 && fabs(preparedDistance) <= fabs(remaining) :
             fabs(_velocity) > minimumCoastVelocity && preparedDistance * _velocity > 0 &&
                 (_coastEnd - _target) * _velocity > 0;
-        if (_motion == Motion::None && scroll.decelerating && !scroll.tracking && !scroll.pagingEnabled &&
+        if (!_motionLink && scroll.decelerating && !scroll.tracking && !scroll.pagingEnabled &&
             canContinue && (_coastMustReachEnd ? y == clampOffset(scroll, y) : isWithinScrollBounds(scroll, y))) {
             // A mount can temporarily uncover the held position. Stopping UIKit here would
             // cancel both coasts before the next mount can restore coverage.
@@ -987,7 +930,7 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
                 _velocity = legendlist::coastTakeoverVelocity(_velocity, remaining, decay, _coastMustReachEnd);
                 _stepVelocity = copysign(MAX(0, fabs(_velocity) - fabs(preparedDistance) * decay), remaining);
                 _deferredMomentumEnd = YES;
-                [self startMotion:Motion::Coast];
+                [self startCoast];
             } else if (_deferredMomentumEnd) {
                 [self cancelMotion];
             }
@@ -1009,14 +952,19 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
             [self awaitCoastLayout];
             return;
         }
-        if (_motion != Motion::None) return;
+        if (_motionLink) return;
+    }
+    // UIKit may finish between mounts. A late commit must land the last proposal,
+    // never a skipped frame from the middle of the animation.
+    if (_animationProposal && !isAnimatedScroll(scroll)) {
+        [self retargetPreparation:clampOffset(scroll, *_animationProposal)];
     }
     if (_target != clampOffset(scroll, _target)) {
         [self cancelMotion];
         return;
     }
 
-    const BOOL couldTakeOver = _motion == Motion::None;
+    const BOOL couldTakeOver = !_motionLink;
     [self takeOverCoast:scroll];
     if (_prepareTimer != timer || ![self hasOriginalGeometry:scroll]) return;
 
@@ -1028,7 +976,7 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
     auto coverage = coverageInScrollView(_owner);
     if ([self waitForCoastResize:coverage scroll:scroll]) return;
     if (!coversViewport(coverage, scroll, _sourceOffset.y)) {
-        if (_motion != Motion::None) [self awaitCoastLayout];
+        if (_motionLink) [self awaitCoastLayout];
         return;
     }
     _coastResizeDeadline = 0;
@@ -1036,7 +984,7 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
         CADisplayLink *link = _motionLink;
         BOOL landed = [self applyCoveredOffset:*offset];
         if (_prepareTimer != timer) return;
-        if (landed && _motion == Motion::Coast && !_coastMustReachEnd) {
+        if (landed && _motionLink && !_coastMustReachEnd) {
             const CGFloat spent = fabs(scroll.contentOffset.y - _sourceOffset.y);
             _stepVelocity = copysign(MAX(0, fabs(_velocity) + spent * log(scroll.decelerationRate)), _velocity);
         }
@@ -1051,7 +999,7 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
 - (void)applyInteractiveOffset:(CGPoint)offset withSetter:(void (^)(void))setter {
     UIScrollView *scroll = _scroll;
     if (_applyingOffset || _mounting || _takingOverCoast || usesNativeSnapMotion(scroll) ||
-        (!scroll.dragging && !scroll.decelerating) ||
+        (!scroll.dragging && !scroll.decelerating && !isAnimatedScroll(scroll)) ||
         !std::isfinite(offset.y) || offset.x != scroll.contentOffset.x || ![self hasCurrentScroll:scroll]) {
         NSTimer *timer = _prepareTimer;
         CADisplayLink *link = _motionLink;
@@ -1063,7 +1011,7 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
         setter();
         if (mounted && _motionLink == link && _prepareTimer == timer) {
             const CGPoint actual = scroll.contentOffset;
-            if (_motion == Motion::Coast) {
+            if (_motionLink) {
                 if (CGPointEqualToPoint(before, actual)) return;
                 // The outer setter can wrap a bounds write. Continue from the evidence before it ran.
                 auto unroundedBefore = previousUnroundedY;
@@ -1086,11 +1034,15 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
         return;
     }
 
+    // UIKit can start an animation without calling setContentOffset:animated:.
+    // Release any held fling before accepting the first animation frame.
+    if ((_motionLink || (_prepareTimer && !_animationProposal)) && isAnimatedScroll(scroll)) [self cancelMotion];
+
     const CGFloat y = scroll.contentOffset.y;
     const BOOL decelerating = scroll.decelerating;
     const BOOL pagingCoast = decelerating && scroll.pagingEnabled;
     const BOOL customCoast = decelerating && !pagingCoast;
-    if (customCoast && _motion == Motion::None && _sourceAnchor && _coastMountedSinceStep &&
+    if (customCoast && !_motionLink && _sourceAnchor && _coastMountedSinceStep &&
         _prepareTimer && _scheduledAdvanceTimer == _prepareTimer &&
         !scroll.tracking && !scroll.panGestureRecognizer.numberOfTouches) {
         // RN's scroll observer may run after ours. Keep this hold until queued advance
@@ -1136,7 +1088,13 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
         }
         [self finishPreparation:fabs(scroll.contentOffset.y - proposed) <= coverageTolerance];
     } else if (_prepareTimer) {
-        [self retargetPreparation:clampOffset(scroll, proposed)];
+        // Keep one frame pinned while UIKit advances its clock. Retargeting
+        // on every tick can starve a render that takes longer than one frame.
+        if (_animationProposal && isAnimatedScroll(scroll)) {
+            _animationProposal = proposed;
+        } else {
+            [self retargetPreparation:clampOffset(scroll, proposed)];
+        }
     } else {
         if (!_hasCoveredViewport && !coversViewport(coverage, scroll, y)) {
             setter();
@@ -1150,11 +1108,12 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
         }
         if (@available(iOS 17.4, *)) {
             // Fabric can correct the offset before the first takeover.
-            if (customCoast && _motion == Motion::None && !_coastMustReachEnd &&
+            if (customCoast && !_motionLink && !_coastMustReachEnd &&
                 fabs(_velocity) > minimumCoastVelocity && isWithinScrollBounds(scroll, y)) {
                 _sourceAnchor = rowAtOffset(coverage, y);
             }
         }
+        if (isAnimatedScroll(scroll)) _animationProposal = proposed;
         [self beginPreparation:clampOffset(scroll, target)];
         if (customCoast) {
             _limitCoastStep = YES;

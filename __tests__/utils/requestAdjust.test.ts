@@ -81,6 +81,24 @@ describe("requestAdjust", () => {
         globalThis.clearTimeout = originalClearTimeout;
     });
 
+    it("keeps the native animation's offset stable while measuring prepared rows", () => {
+        mockState.scrollPreparation = {
+            animated: true,
+            destination: 0,
+            generation: mockState.dataChangeEpoch,
+            holdEnd: false,
+            release: () => {},
+            source: 100,
+        };
+        requestAdjust(mockCtx, 50, "item-size");
+        expect(mockState.scroll).toBe(100);
+        expect(scrollAdjustHandlerCalls).toEqual([]);
+        requestAdjust(mockCtx, 30, "data");
+        mockState.scrollPreparation.animated = false;
+        requestAdjust(mockCtx, 50, "item-size");
+        expect(scrollAdjustHandlerCalls).toEqual([30, 50]);
+    });
+
     describe("threshold behavior", () => {
         it("should ignore small position differences (<=0.1)", () => {
             requestAdjust(mockCtx, 0.05);

@@ -46,7 +46,7 @@ export function Controller({
         : createElement(NativeController, {
               generation,
               onPrepare: ({ nativeEvent }) => {
-                  if (nativeEvent.active) onPrepare(nativeEvent.offset, nativeEvent.currentOffset);
+                  if (nativeEvent.active) onPrepare(nativeEvent.offset, nativeEvent.currentOffset, nativeEvent.animated);
                   else onPrepare(null, nativeEvent.landed ? nativeEvent.currentOffset : undefined);
               },
               onScrollbarDrag: ({ nativeEvent }) => onScrollbarDrag?.(nativeEvent.dragging),

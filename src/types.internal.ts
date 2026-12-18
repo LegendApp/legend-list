@@ -317,6 +317,7 @@ export interface InternalState {
     synchronousScrollActive?: boolean;
     scrollbarDragging?: boolean;
     scrollPreparation?: {
+        animated?: boolean;
         source: number;
         destination: number;
         generation: number;

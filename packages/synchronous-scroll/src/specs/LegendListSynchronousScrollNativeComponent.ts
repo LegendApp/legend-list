@@ -5,6 +5,7 @@ type PrepareEvent = Readonly<{
     landed: boolean;
     offset: CodegenTypes.Double;
     currentOffset: CodegenTypes.Double;
+    animated?: boolean;
 }>;
 
 export interface NativeProps extends ViewProps {

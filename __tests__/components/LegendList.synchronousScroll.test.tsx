@@ -435,11 +435,13 @@ it.each([
     "reverse",
     "explicit",
     "ios",
+    "ios animated",
+    "ios animated cancel",
     "disabled",
     "disable while held",
 ] as const)("handles end follow during synchronous preparation (%s)", (scenario) => {
     const os = Platform.OS;
-    Platform.OS = scenario === "ios" ? "ios" : "macos";
+    Platform.OS = scenario.startsWith("ios") ? "ios" : "macos";
     const clock = installFakeClock();
     const listRef = React.createRef<LegendListRef>();
     let controller: SynchronousScrollControllerProps;
@@ -493,7 +495,7 @@ it.each([
         scrollTo.mockClear();
         const queued = scenario.startsWith("queued");
         if (queued) measure();
-        if (scenario !== "disabled") act(() => controller.onPrepare(2000, 4800));
+        if (scenario !== "disabled") act(() => controller.onPrepare(2000, 4800, scenario.startsWith("ios animated")));
         if (scenario === "shift cancel") {
             // Native clamps the source when the tail shrinks during preparation.
             act(() => listRef.current!.setItemSize("99", { height: 30, width: 300 }));

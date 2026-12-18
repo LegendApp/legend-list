@@ -160,6 +160,27 @@ describe.each(["web", "ios", "android"] as const)("end anchoring across a late v
         expect(scrollTo).not.toHaveBeenCalled();
     });
 
+    it.skipIf(platform !== "ios")("does not pull a native scroll back to the initial end during preparation", () => {
+        const { ctx, scrollTo } = setup(0);
+        ctx.state.scrollLength -= 56;
+        expect(schedulePreservedEndAnchorCorrection(ctx)).toBe(true);
+        ctx.state.scrollPreparation = {
+            animated: true,
+            destination: 0,
+            generation: ctx.state.dataChangeEpoch,
+            holdEnd: false,
+            release: () => {},
+            source: 400,
+        };
+        flushFrame();
+        expect(scrollTo).not.toHaveBeenCalled();
+        expect(schedulePreservedEndAnchorCorrection(ctx)).toBe(false);
+        ctx.state.scrollPreparation = undefined;
+        expect(schedulePreservedEndAnchorCorrection(ctx)).toBe(true);
+        flushFrame();
+        expect(scrollTo).toHaveBeenCalledTimes(1);
+    });
+
     it("lets active end maintenance own the correction", () => {
         const { ctx, scrollTo } = setup(0);
         ctx.state.scrollLength -= 56;

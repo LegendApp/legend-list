@@ -25,7 +25,9 @@ function preservesOffsetTarget(ctx: StateContext, source: ScrollAdjustmentSource
         )
             return true;
     }
-    return source === "item-size" && target && target.index === undefined && !target.isScrollToEnd;
+    if (source !== "item-size") return false;
+    if (!Platform.isWeb && state.scrollPreparation?.animated && !target) return true;
+    return target && target.index === undefined && !target.isScrollToEnd;
 }
 
 export function requestAdjust(ctx: StateContext, positionDiff: number, reason?: ScrollAdjustmentSource | "prepend") {

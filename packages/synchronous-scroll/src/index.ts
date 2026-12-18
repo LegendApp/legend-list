@@ -5,7 +5,7 @@ export interface SynchronousScrollControllerProps {
     resolveScrollTagRef?: { current: (() => void) | null };
     scrollViewRef: RefObject<unknown>;
     onScrollbarDrag?: (dragging: boolean) => void;
-    onPrepare: (offset: number | null, currentOffset?: number) => void;
+    onPrepare: (offset: number | null, currentOffset?: number, animated?: boolean) => void;
     generation?: number;
 }
 

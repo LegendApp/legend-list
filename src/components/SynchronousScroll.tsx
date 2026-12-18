@@ -60,7 +60,7 @@ export function SynchronousScroll({
             // A pending landing or cancellation already owns the next refresh.
             if (!dragging && !state.scrollPreparation) refresh();
         }
-        function onPrepare(offset: number | null, currentOffset?: number) {
+        function onPrepare(offset: number | null, currentOffset?: number, animated?: boolean) {
             if (!binding.active || state.isUnmounted || state.dataChangeEpoch !== generation) return;
             const current = state.scrollPreparation;
             if (offset === null) {
@@ -78,10 +78,11 @@ export function SynchronousScroll({
                 return;
             }
             const source = currentOffset ?? state.scroll;
-            // A macOS scrollbar jump can leave the end without a drag event.
-            const holdEnd = Platform.OS === "macos" && !!state.props.maintainScrollAtEnd && offset < source - 1;
+            // A native animation or scrollbar jump can leave the end without a drag event.
+            const holdEnd =
+                (animated || Platform.OS === "macos") && !!state.props.maintainScrollAtEnd && offset < source - 1;
             if (!holdEnd) finish();
-            const preparation = { destination: offset, generation, holdEnd, release, source };
+            const preparation = { animated, destination: offset, generation, holdEnd, release, source };
             state.scrollPreparation = preparation;
             state.scheduledWork.timeout(
                 () => {
