@@ -14,8 +14,10 @@ export function setContainerLayoutBaseline(element: HTMLElement, size: Container
 
 // Measures the layout border box, as ResizeObserver reports it. getBoundingClientRect also applies
 // ancestor transforms, such as a dialog scaling in, which item positions must not include.
-export function measureContainerLayoutSize(element: HTMLElement): ContainerLayoutSize {
+export function measureContainerLayoutSize(element: HTMLElement): ContainerLayoutSize | undefined {
     const rect = element.getBoundingClientRect();
+    // Hidden or detached elements have no client rects. An empty row still has a box.
+    if (rect.width === 0 && rect.height === 0 && element.getClientRects().length === 0) return undefined;
     // offsetWidth/offsetHeight round the layout box; a larger difference means a transform.
     if (Math.abs(rect.width - element.offsetWidth) >= 1 || Math.abs(rect.height - element.offsetHeight) >= 1) {
         const style = getComputedStyle(element);

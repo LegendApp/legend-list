@@ -86,9 +86,9 @@ export function processContainerLayout({ containerId, ctx, rectangle, ref, state
             if (state.itemKey === currentItemKey) {
                 const element = ref.current as unknown as HTMLElement | null;
                 if (element) {
-                    layout = measureContainerLayoutSize(element);
-                    // The row can become hidden while its shrink measurement is pending.
-                    if (layout.width === 0 && layout.height === 0) return;
+                    const measured = measureContainerLayoutSize(element);
+                    if (!measured) return;
+                    layout = measured;
                 }
                 applyLayout();
             }

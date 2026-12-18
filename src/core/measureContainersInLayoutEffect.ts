@@ -23,8 +23,7 @@ export function measureContainersInLayoutEffect(
         if (itemKey !== undefined && element && isContainerItemCurrent(ctx, containerId, itemKey)) {
             const generation = ctx.state.containerItemGenerations[containerId] ?? 0;
             const size = measureContainerLayoutSize(element);
-            // A hidden or detached row has no layout box. Keep its last measured size.
-            if (size.width === 0 && size.height === 0) continue;
+            if (!size) continue;
             // ResizeObserver uses this same border-box baseline to recognize the
             // subsequent observer delivery as confirmation rather than a new change.
             setContainerLayoutBaseline(element, size);
