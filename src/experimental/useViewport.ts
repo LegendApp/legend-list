@@ -259,11 +259,11 @@ export function useViewport<T>(
             scrollInset: owned || inverted || ios === undefined ? inset : 0,
         };
     }
-    function layout(bounds = offsets(), anchorOffset = 0) {
+    function layout(bounds = offsets(), anchorOffset = 0, current = props) {
         return {
             height: box.height,
             inputs: {
-                ...props,
+                ...current,
                 anchorOffset,
                 cross: box.cross,
                 data,
@@ -359,7 +359,7 @@ export function useViewport<T>(
             if (box.height > 0)
                 publish(
                     viewport.update({
-                        ...layout(edges, controls.anchorOffset),
+                        ...layout(edges, controls.anchorOffset, controls.props),
                         suppressFollow:
                             box.collapsed || (controls.suppressFollow && viewport.inputs?.scrollInset !== scrollInset),
                     }),
@@ -387,7 +387,6 @@ export function useViewport<T>(
         props.rtl,
         props.columnWrapperStyle,
         props.dataKey,
-        props.alwaysRender,
         props.stickyHeaderIndices,
         props.stickyHeaderConfig,
         props.alignItemsAtEnd,
@@ -418,6 +417,12 @@ export function useViewport<T>(
         props.numColumns,
         props.overrideItemLayout,
     ]);
+    React.useLayoutEffect(() => {
+        const pin = props.alwaysRender;
+        if (!viewport.inputs || viewport.inputs.alwaysRender === pin) return;
+        if (viewport.pinsFit(pin)) viewport.inputs.alwaysRender = pin;
+        else box.layout?.();
+    }, [box, viewport, props.alwaysRender]);
     React.useLayoutEffect(() => {
         if (!dataSource || !height) return;
         return dataSource.subscribe((edit) => publish(viewport.mutate(dataSource, edit)));

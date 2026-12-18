@@ -18,7 +18,7 @@ import {
     useSyncLayout,
 } from "@/experimental/react-native";
 import { type Handle, useViewport } from "@/experimental/useViewport";
-import type { SynchronousScrollControllerProps } from "@/types.base";
+import type { AlwaysRenderConfig, SynchronousScrollControllerProps } from "@/types.base";
 import { expect, jest, test } from "bun:test";
 import { act } from "../helpers/testingLibrary";
 import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
@@ -1389,6 +1389,83 @@ for (const mode of ["array", "collection"]) {
         }
     });
 }
+
+test("pinning a mounted row after a short reversal keeps the window and its measurements", () => {
+    const data = Array.from({ length: 2000 }, (_, i) => i);
+    const keyExtractor = jest.fn((i: number) => "b" + i);
+    const props = {
+        data,
+        drawDistance: 100,
+        estimatedItemSize: 50,
+        keyExtractor,
+        recycleItems: true,
+        renderItem: () => null,
+    };
+    const write = jest.fn();
+    let host!: ReturnType<typeof useViewport<number>>;
+    function Probe({ pins, distance = 100 }: { pins?: AlwaysRenderConfig; distance?: number }) {
+        const result = useViewport(
+            { ...props, alwaysRender: pins, drawDistance: distance },
+            null,
+            write,
+            "macos",
+            undefined,
+            0,
+            0,
+            undefined,
+            { ios: false },
+        );
+        React.useLayoutEffect(() => {
+            host = result;
+        });
+        return null;
+    }
+    let tree!: ReactTestRenderer;
+    const indices = () => host.frame.rows.map((r) => r.index);
+    try {
+        act(() => {
+            tree = TestRenderer.create(<Probe />);
+        });
+        act(() => host.resize(200, 320));
+        act(() => host.observe(50030));
+        const before = host.frame;
+        act(() => host.observe(50010));
+        expect(host.frame).toBe(before);
+        expect(indices()[0]).toBe(999);
+        keyExtractor.mockClear();
+        act(() => tree.update(<Probe pins={{ keys: ["b1002"] }} />));
+        expect(host.frame).toBe(before);
+        expect(keyExtractor).not.toHaveBeenCalled();
+        act(() => tree.update(<Probe pins={{ indices: [1002] }} />));
+        expect(host.frame).toBe(before);
+        act(() => tree.update(<Probe />));
+        expect(host.frame).toBe(before);
+        expect(write).not.toHaveBeenCalled();
+
+        act(() => tree.update(<Probe pins={{ keys: ["b1002"] }} />));
+        act(() => host.resize(230, 320));
+        act(() => host.observe(51000));
+        expect(indices()).toContain(1002);
+        act(() => tree.update(<Probe pins={{ bottom: 1, indices: [80], top: 1 }} />));
+        expect(indices()).not.toContain(1002);
+        expect(indices()).toEqual(expect.arrayContaining([0, 80, 1999]));
+        const retained = host.frame;
+        act(() => tree.update(<Probe pins={{ indices: [0, 80], keys: ["b80", "b1999"] }} />));
+        expect(host.frame).toBe(retained);
+        act(() => tree.update(<Probe pins={{ keys: ["b80"] }} />));
+        expect(indices()).toContain(80);
+        expect(indices()).not.toContain(0);
+        expect(indices()).not.toContain(1999);
+        act(() => tree.update(<Probe />));
+        for (const i of [0, 80, 1999]) expect(indices()).not.toContain(i);
+        act(() => host.resize(200, 320));
+        expect(indices()).not.toContain(1002);
+        act(() => tree.update(<Probe distance={0} pins={{ keys: ["b1021"] }} />));
+        expect(indices()).toEqual([1020, 1021, 1022, 1023]);
+    } finally {
+        act(() => tree?.unmount());
+    }
+});
 
 test("limits macOS scrollbar preparation to the two visible windows and restores overscan after release", () => {
     const system = Platform.OS;

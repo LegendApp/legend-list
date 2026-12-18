@@ -145,6 +145,13 @@ class StickyHeaders {
     }
 }
 
+function eachPin(pin: AlwaysRenderConfig, length: number, include: (id: number | string) => void) {
+    for (let i = 0; i < Math.min(pin.top ?? 0, length); i++) include(i);
+    for (let i = 0; i < Math.min(pin.bottom ?? 0, length); i++) include(length - 1 - i);
+    pin.indices?.forEach(include);
+    pin.keys?.forEach(include);
+}
+
 export class Viewport<T> {
     inputs!: ListInputs<T>;
     private revision?: number;
@@ -774,6 +781,22 @@ export class Viewport<T> {
         return this.frame;
     }
 
+    // Pin-only rows follow the regular window and sticky headers. Keep the frame if
+    // every requested row is mounted and every extra row still has a reason to stay.
+    private extraPins = 0;
+    pinsFit(pin?: AlwaysRenderConfig) {
+        if (!pin) return !this.extraPins;
+        const { rows } = this.frame;
+        const wanted = new Set<number | string>();
+        eachPin(pin, this.geometry.length, (id) => wanted.add(id));
+        for (let i = 0; i < rows.length; i++) {
+            const byIndex = wanted.delete(rows[i].index);
+            const byKey = wanted.delete(rows[i].key);
+            if (!byIndex && !byKey && i >= rows.length - this.extraPins) return false;
+        }
+        return !wanted.size;
+    }
+
     scrollWithin(offset: number, observed = false) {
         const { rows, total } = this.frame;
         const distance = this.inputs.drawDistance ?? 250;
@@ -978,6 +1001,7 @@ export class Viewport<T> {
         const previousSticky = this.activeStickyIndex;
         this.activeStickyIndex = -1;
         const mounted = pin || headers ? new Set(rows.map((row) => row.index)) : undefined;
+        this.extraPins = 0;
         if (mounted) {
             const include = (i: number | undefined) => {
                 if (i === undefined || !Number.isInteger(i) || i < 0 || i >= store.length || mounted.has(i)) return;
@@ -1004,10 +1028,11 @@ export class Viewport<T> {
                 }
             }
             const current = this.activeStickyIndex;
-            for (let i = 0; i < Math.min(pin?.top ?? 0, store.length); i++) include(i);
-            for (let i = 0; i < Math.min(pin?.bottom ?? 0, store.length); i++) include(store.length - 1 - i);
-            pin?.indices?.forEach(include);
-            pin?.keys?.forEach((key) => include(store.index(key)));
+            if (pin) {
+                const base = rows.length;
+                eachPin(pin, store.length, (id) => include(typeof id === "string" ? store.index(id) : id));
+                this.extraPins = rows.length - base;
+            }
             if (current >= 0 && !this.nativeSticky) {
                 const i = rows.findIndex((entry) => entry.index === current);
                 const line = this.scroll + (stickyHeaderConfig?.offset ?? 0) - this.leading;
