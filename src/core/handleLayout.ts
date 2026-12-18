@@ -1,9 +1,12 @@
 import { calculateItemsInView } from "@/core/calculateItemsInView";
 import { doInitialAllocateContainers } from "@/core/doInitialAllocateContainers";
 import { doMaintainScrollAtEnd } from "@/core/doMaintainScrollAtEnd";
+import { getObservedScrollOffset } from "@/core/observedScroll";
 import { scrollToIndex } from "@/core/scrollToIndex";
 import { updateContentMetricsState } from "@/core/updateContentMetricsState";
+import { updateScroll } from "@/core/updateScroll";
 import { getWindowSize } from "@/platform/getWindowSize";
+import { Platform } from "@/platform/Platform";
 import type { LayoutRectangle } from "@/platform/scrollview-types";
 import { type StateContext, set$ } from "@/state/state";
 import { checkThresholds } from "@/utils/checkThresholds";
@@ -107,6 +110,33 @@ export function handleLayout(
                     state.props.horizontal ? "width" : "height"
                 } is 0. You may need to set a style or \`flex: \` for the list, because children are absolutely positioned.`,
             );
+        }
+    }
+    // Suspense can disconnect the web scroll listener before it delivers an offset.
+    // Reconcile on visible layout, even if the viewport dimensions did not change.
+    if (
+        Platform.OS === "web" &&
+        measuredLength > 0 &&
+        !state.props.hasExternalScroll &&
+        state.scrollProcessingEnabled &&
+        state.didFinishInitialScroll &&
+        !state.scrollingTo &&
+        !state.isDragging &&
+        !state.maintainingScrollAtEnd &&
+        !state.pendingMaintainScrollAtEnd &&
+        !state.pendingNativeMVCPAdjust &&
+        !state.ignoreScrollFromMVCP &&
+        state.refScroller.current?.getCurrentScrollOffset
+    ) {
+        const observed = getObservedScrollOffset(ctx);
+        const lastCalculated = state.scrollLastCalculate;
+        if (
+            Number.isFinite(observed) &&
+            (Math.abs(observed - state.scroll) > 1 ||
+                (lastCalculated !== undefined && Math.abs(observed - lastCalculated) > 2))
+        ) {
+            state.scrollPending = state.lastNativeScroll = observed;
+            updateScroll(ctx, observed, true, { fromLayoutClamp: true, markHasScrolled: false });
         }
     }
     setCanRender(true);
