@@ -142,13 +142,16 @@ export class Events<T> {
         }
         return () => {
             this.observers.delete(observer);
-            const { onViewableItemsChanged, viewabilityConfigCallbackPairs } = this.controls.props;
-            if (!this.observers.size && !onViewableItemsChanged && !viewabilityConfigCallbackPairs) {
-                clearTimeout(this.timer);
-                this.amounts = undefined;
-                this.groups.clear();
-            }
+            this.clearIfUnused();
         };
+    }
+    private clearIfUnused() {
+        const p = this.controls.props;
+        if (this.observers.size || p.onViewableItemsChanged || p.viewabilityConfigCallbackPairs) return false;
+        clearTimeout(this.timer);
+        this.amounts = undefined;
+        this.groups.clear();
+        return true;
     }
     private timer?: ReturnType<typeof setTimeout>;
     private idle?: ReturnType<typeof setTimeout>;
@@ -164,7 +167,7 @@ export class Events<T> {
         if (next !== c.mode) {
             clearTimeout(this.idle);
             c.mode = next;
-            for (const update of c.watchers) update();
+            c.notify();
             c.props.experimental_adaptiveRender?.onChange?.(next, reason);
         }
     }
@@ -214,7 +217,7 @@ export class Events<T> {
         const anchor = p.anchoredEndSpace;
         if (anchor) {
             const i = anchor.anchorIndex;
-            const key = i >= 0 && i < g.length ? g.key(i, g.item(i)) : undefined;
+            const key = i >= 0 && i < g.length ? g.key(i) : undefined;
             const changed = v.space !== this.space;
             if (changed && (v.spaceReady || (this.space !== undefined && key !== undefined))) {
                 anchor.onSizeChanged?.(v.space);
@@ -236,14 +239,10 @@ export class Events<T> {
     }
     relativeOffset?: () => number;
     visibility = () => {
+        if (this.clearIfUnused()) return;
         clearTimeout(this.timer);
         const c = this.controls;
         const { view: v, props: p } = c;
-        if (!p.onViewableItemsChanged && !p.viewabilityConfigCallbackPairs && !this.observers.size) {
-            this.groups.clear();
-            this.amounts = undefined;
-            return;
-        }
         const previous = this.groups;
         this.groups = new Map();
         const now = performance.now();

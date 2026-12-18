@@ -136,7 +136,9 @@ export class Geometry<T> {
         if (!inputs.dataSource && !inputs.keyExtractor) return String(index);
         const known = this.keys.get(index);
         if (known !== undefined) return known;
-        const key = inputs.dataSource ? inputs.dataSource.getKey(index) : inputs.keyExtractor!(item!, index);
+        const key = inputs.dataSource
+            ? inputs.dataSource.getKey(index)
+            : inputs.keyExtractor!(item === undefined ? inputs.data![index] : item, index);
         // Key lookups are disposable. Only measurements must survive a long scroll.
         if (remember) {
             if (this.keys.size >= limit) this.keys.clear();
@@ -185,14 +187,11 @@ export class Geometry<T> {
             if (index < 0 || (this.inputs!.getFixedItemSize && this.resolve(index))) return;
             this.measure(index, previous.paused?.get(prior) ?? previous.size(prior), key);
         };
-        const readKey = (i: number, remember = false) => this.key(i, source ? undefined : this.item(i), remember);
-        const matches = (key: string, i: number) => i >= 0 && i < this.length && readKey(i, true) === key;
-
         // Without an edit log, try unchanged and shifted positions before a single shared scan.
         let missing: Map<string, number> | undefined;
         const locate = (key: string, prior: number) => {
-            if (matches(key, prior)) return prior;
-            if (shift && matches(key, prior + shift)) return prior + shift;
+            const index = this.matchIndex(key, prior, shift, true);
+            if (index !== undefined) return index;
             missing ??= new Map();
             missing.set(key, -1);
         };
@@ -206,7 +205,7 @@ export class Geometry<T> {
                     this.inputs?.maintainScrollAtEnd &&
                     prior === this.length - 1 &&
                     !this.inputs.getFixedItemSize &&
-                    matches(key, prior) &&
+                    this.has(prior, key, true) &&
                     previous.size(prior) > 0
                 )
                     this.guess(prior, previous.size(prior));
@@ -217,7 +216,7 @@ export class Geometry<T> {
         let direct: { index: number; prior: number } | undefined;
         for (const { key, index: prior } of anchors) {
             const index = relocate ? relocate(prior, "anchor") : locate(key, prior);
-            if (index !== undefined && (!relocate || matches(key, index))) {
+            if (index !== undefined && (!relocate || this.has(index, key, true))) {
                 direct = { index, prior };
                 break;
             }
@@ -225,7 +224,7 @@ export class Geometry<T> {
         if (!missing) return direct;
         let remaining = missing.size;
         for (let i = 0; remaining && i < this.length; i++) {
-            const key = readKey(i);
+            const key = this.key(i);
             if (missing.get(key) !== -1) continue;
             missing.set(key, i);
             remaining--;
@@ -375,12 +374,13 @@ export class Geometry<T> {
         found.set(key, index);
         return index < 0 ? undefined : index;
     }
-    private has(index: number, key: string) {
-        return (
-            index >= 0 &&
-            index < this.length &&
-            this.key(index, this.inputs!.dataSource ? undefined : this.item(index)) === key
-        );
+    private has(index: number, key: string, remember = false) {
+        return index >= 0 && index < this.length && this.key(index, undefined, remember) === key;
+    }
+    // Try the old index and a possible prepend before scanning for the key.
+    matchIndex(key: string, prior: number, shift: number, remember = false) {
+        if (this.has(prior, key, remember)) return prior;
+        if (shift && this.has(prior + shift, key, remember)) return prior + shift;
     }
     // Remembered keys usually survive an edit at their relocated, unchanged or shifted index.
     inherit(previous: Geometry<T>, shift: number, relocate?: CollectionChange["relocate"]) {
@@ -388,8 +388,8 @@ export class Geometry<T> {
         this.found = new Map();
         for (const [key, prior] of found) {
             if (prior < 0) continue;
-            const index = relocate ? relocate(prior, "anchor") : this.has(prior, key) ? prior : prior + shift;
-            if (this.has(index, key)) this.found.set(key, index);
+            const index = relocate ? relocate(prior, "anchor") : this.matchIndex(key, prior, shift);
+            if (index !== undefined && (!relocate || this.has(index, key))) this.found.set(key, index);
         }
     }
 

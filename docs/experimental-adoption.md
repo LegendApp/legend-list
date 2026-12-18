@@ -295,12 +295,31 @@ The [bundle check](../example-web/tests/experimental-bundle.mjs) measures the na
 | With refresh fix and proposed scroll margin | 24,645 | 25,573 | 26,986 | 27,942 |
 | Rewrite `889c4f296` including fractional boundaries | 24,655 | 25,583 | 26,997 | 27,952 |
 | Rewrite `d6c839def` with indexed storage support | 24,655 | 25,906 | 27,071 | 28,362 |
+| Rewrite `51eb5157e` before the second audit | 24,908 | 26,166 | 27,346 | 28,628 |
+| Shared key probes and listener cleanup | 24,856 | 26,111 | 27,284 | 28,565 |
 
 At `d6c839def`, the list alone is 64% smaller on web and 59% smaller on native than either reference. Importing `useDataSource` adds 1,251 and 1,291 bytes respectively. The graph check confirms that consumers using arrays omit the data source module. The only runtime code imported from the existing core by the list alone is `packRows`.
 
 Run `node example-web/tests/experimental-bundle.mjs --breakdown` to inspect the graph. Shared code accounts for roughly four fifths of the minified bytes. The largest components are the viewport (19.6 kB), the platform list (12.7–13.1 kB), scroll controls (10.7 kB) and geometry (9.9 kB). Splitting the controls by platform would require changing how they coordinate scroll requests and measurements. The web integrations add about 0.5 kB compressed and keep one list entry usable from all three wrappers.
 
 A prototype replacing the default React scroll handler with the custom host's DOM listener saved nine compressed bytes. It risked losing React event batching on legacy roots. The prototype was discarded. Both measurement paths also serve distinct use cases, observer delivery and synchronous reads. No runtime edits resulted from this review. The combined checkout passed the full suite (5,653 passed, eight skipped).
+
+#### Second audit after the Markdown fixes
+
+Keep the shared scroll controller and the existing feature set. Since `d6c839def` the list has grown by 201 bytes on web and 213 on native after cleanup. It remains 64% smaller on web and 58% smaller on native than `005fa3f1`.
+
+Geometry now checks unchanged and shifted keys for position listeners, cached lookups and measured rows. Key-only checks use the indexed source’s `getKey` directly. In a 10,000-row list, a prepend moved the watched key from index 9,999 to 10,001. The old listener loaded both distant rows. The new listener loaded neither and reported the same position. Controls also owns listener dispatch, compares references before scanning arrays and shares one viewability cleanup path through Events.
+
+| Discarded prototype against `51eb5157e` | Web gzip change | Native gzip change | Tradeoff |
+| --- | ---: | ---: | --- |
+| Remove the slot measurement flag | −25 B | −55 B | Adds a mounted-row scan to recycled commits with nothing to measure. |
+| Subclass the scroll controller for native | −463 B | +192 B | Adds five shared hooks and splits cancellation between classes. |
+| Move only native scroll acknowledgements into standalone functions | −335 B | +8 B | Exposes the controller’s private timers and completion state. |
+| Strip native window and acknowledgement paths with a compile-time flag | −977 B | +2 B | Adds platform checks throughout shared code and a separate build configuration. |
+
+The last two were size probes only. In separate builds with individual features stubbed out, viewability and public state with listeners each accounted for roughly 1 kB compressed. Paging accounted for about 0.5 kB, and the remount cache and anchored end space each cost about 0.3 kB. These estimates overlap and exclude the cost of any replacement. No single feature explains the gap to 22 kB web or 24 kB native. Keep the data source optional through its existing entry.
+
+The full suite passed (5,664 tests, eight skipped). Chrome 159 matched all 372 checkpoints against `005fa3f1` for both source and package and confirmed zero distant row loads on the prepend. All 32 browser fixtures mounted and the package passed 24 seeded layouts of 24 steps each. On the iPhone 17e simulator with iOS 26.5, the Hermes Release fixture ran 16 uneven-height jumps each for the rewrite and `4c50ed9ef`, split between arrays and collections. Both aligned within one physical pixel at 500 ms and 2.5 s with no gaps, overlaps or ordering errors. This was a correctness run. No new frame-time or memory measurements were taken.
 
 ### 6. Verdict
 

@@ -24,7 +24,7 @@ export class Controls<T> {
     growCross(size: number) {
         if (!this.inferCross || size <= this.intrinsic) return;
         this.intrinsic = size;
-        for (const watch of this.watchers) watch();
+        this.notify();
         this.refresh();
     }
     interacted = false;
@@ -132,7 +132,10 @@ export class Controls<T> {
         return true;
     }
     webAnimating = false;
-    watchers = new Set<() => void>();
+    private watchers = new Set<() => void>();
+    notify() {
+        for (const watch of this.watchers) watch();
+    }
     private lastTime = 0;
     velocitySinceCommit(delta: number, now = performance.now()) {
         return delta / Math.max(1, now - this.lastTime);
@@ -160,17 +163,18 @@ export class Controls<T> {
             if (!seeded) {
                 seeded = true;
                 last = value;
-            } else if (
+                return;
+            }
+            if (Object.is(last, value)) return;
+            if (
                 Array.isArray(last) &&
                 Array.isArray(value) &&
                 last.length === value.length &&
                 last.every((v, i) => v === value[i])
             )
                 return;
-            else if (!Object.is(last, value)) {
-                last = value;
-                callback(value);
-            }
+            last = value;
+            callback(value);
         };
         this.watchers.add(update);
         return () => {
@@ -210,7 +214,7 @@ export class Controls<T> {
             } else void this.move(auto);
         }
         this.events.commit();
-        for (const watch of this.watchers) watch();
+        this.notify();
     }
     cancel = () => {
         this.pendingKey = undefined;
@@ -244,7 +248,7 @@ export class Controls<T> {
         this.abandonJump();
         this.view.deferred = undefined;
         this.view.intent = false;
-        for (const watch of this.watchers) watch();
+        this.notify();
     };
     gesture = (release = true) => {
         if (release) this.interrupt();
@@ -324,23 +328,21 @@ export class Controls<T> {
     };
     // Resolve a key again only after a data change. Probe its old and shifted index before scanning.
     private locate(key: string) {
-        let cache: { generation: number; geometry: object; length: number; index?: number } | undefined;
+        let geometry: typeof this.view.geometry | undefined;
+        let generation: number;
+        let length = 0;
+        let index: number | undefined;
         return () => {
             const v = this.view;
             const g = v.geometry;
-            if (cache?.generation !== v.generation || cache.geometry !== g) {
-                const prior = cache?.index;
-                const shift = g.length - (cache?.length ?? g.length);
-                const matches = (i: number) => i >= 0 && i < g.length && g.key(i, g.item(i)) === key;
-                const index =
-                    prior !== undefined && matches(prior)
-                        ? prior
-                        : prior !== undefined && shift && matches(prior + shift)
-                          ? prior + shift
-                          : g.index(key);
-                cache = { generation: v.generation, geometry: g, index, length: g.length };
+            if (generation !== v.generation || geometry !== g) {
+                if (index !== undefined) index = g.matchIndex(key, index, g.length - length);
+                index ??= g.index(key);
+                geometry = g;
+                generation = v.generation;
+                length = g.length;
             }
-            return cache.index === undefined ? undefined : v.positionAtIndex(cache.index);
+            return index === undefined ? undefined : v.positionAtIndex(index);
         };
     }
     private snap?: { key: unknown[]; value?: number[] };
@@ -466,7 +468,7 @@ export class Controls<T> {
             const g = v.geometry;
             const i = key === undefined ? v.start : g.index(key);
             if (i === undefined || i < 0 || i >= g.length) return;
-            const anchor = { key: key ?? g.key(i, g.item(i)), offset: v.scroll - v.leading - g.offset(i) };
+            const anchor = { key: key ?? g.key(i), offset: v.scroll - v.leading - g.offset(i) };
             if (hold && !(this.props.maintainScrollAtEnd && this.state().isAtEnd))
                 v.held = { index: i, key: anchor.key };
             return anchor;

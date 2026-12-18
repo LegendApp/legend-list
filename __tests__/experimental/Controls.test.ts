@@ -82,6 +82,33 @@ test.each([false, true])("resolves a position listener's key only after data cha
     for (const fn of stop) fn();
 });
 
+test("a position listener follows a distant key without loading its row", () => {
+    let added = 0;
+    const loaded: number[] = [];
+    const source = createDataSource({
+        getIndex: (key) => Number(key) + added,
+        getItem(index) {
+            if (index > 9000) loaded.push(index);
+            return index - added;
+        },
+        getKey: (index) => String(index - added),
+        getLength: () => 10000 + added,
+    });
+    const { controls, view } = setup({ dataSource: source });
+    const detach = source.subscribe((edit) => {
+        view.mutate(source, edit);
+        controls.commit();
+    });
+    const positions: number[] = [];
+    const stop = controls.ref.getState().listenToPosition("9999", (y) => positions.push(y));
+    added = 2;
+    source.applyChanges([{ deleteCount: 0, index: 0, insertCount: added, type: "splice" }]);
+    expect(positions).toEqual([500050]);
+    expect(loaded).toEqual([]);
+    stop();
+    detach();
+});
+
 test("a position callback can edit the collection and later listeners see the new layout", () => {
     const source = createDataSource([0, 1, 2, 3, 4], { keyExtractor: String });
     const { controls, view } = setup({ dataSource: source, estimatedItemSize: 50 });
