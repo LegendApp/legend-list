@@ -96,6 +96,11 @@ export type SectionListProps<ItemT, SectionT extends SectionBase<ItemT> = Sectio
     keyExtractor?: (item: ItemT, index: number) => string;
     stickySectionHeadersEnabled?: boolean;
     onViewableItemsChanged?: SectionListOnViewableItemsChanged<ItemT, SectionT>;
+    /**
+     * Internal: the list component to render, used by integrations such as AnimatedLegendSectionList.
+     * @internal
+     */
+    ListComponentInternal?: React.ComponentType<any>;
 };
 
 /**
@@ -183,8 +188,10 @@ export const SectionList = typedMemo(
             onViewableItemsChanged,
             getFixedItemSize,
             horizontal,
+            ListComponentInternal,
             ...restProps
         } = props;
+        const ListComponent: React.ComponentType<any> = ListComponentInternal ?? LegendList;
 
         const legendListRef = React.useRef<LegendListRef>(null);
 
@@ -328,13 +335,13 @@ export const SectionList = typedMemo(
         );
 
         return (
-            <LegendList
+            <ListComponent
                 {...restProps}
                 columnWrapperStyle={undefined}
                 data={data}
                 getFixedItemSize={getFixedItemSize ? handleGetFixedItemSize : undefined}
-                getItemType={(item) => item.kind}
-                keyExtractor={(item) => item.key}
+                getItemType={(item: SectionListFlatItem<ItemT, SectionT>) => item.kind}
+                keyExtractor={(item: SectionListFlatItem<ItemT, SectionT>) => item.key}
                 numColumns={1}
                 onViewableItemsChanged={handleViewableItemsChanged}
                 ref={legendListRef}

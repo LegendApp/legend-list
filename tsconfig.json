@@ -53,6 +53,9 @@
             ],
             "@legendapp/list/reanimated": [
                 "./src/integrations/reanimated"
+            ],
+            "@legendapp/list/section-list": [
+                "./src/section-list"
             ]
         },
         "resolveJsonModule": true,

@@ -9,6 +9,7 @@ const external = [
     "@legendapp/list",
     "@legendapp/list/animated",
     "@legendapp/list/reanimated",
+    "@legendapp/list/section-list",
 ];
 
 const webEntryPoints: Record<string, string> = {

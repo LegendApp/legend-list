@@ -1,6 +1,13 @@
 import * as React from "react";
 import { type ComponentProps, useCallback } from "react";
-import { type LayoutChangeEvent, type ScrollViewProps, type StyleProp, View, type ViewStyle } from "react-native";
+import {
+    type LayoutChangeEvent,
+    type ScrollViewProps,
+    type SectionBase,
+    type StyleProp,
+    View,
+    type ViewStyle,
+} from "react-native";
 import Reanimated, {
     type SharedValue,
     useAnimatedRef,
@@ -16,6 +23,7 @@ import {
     type LegendListRef,
     type StickyHeaderConfig,
 } from "@legendapp/list/react-native";
+import { SectionList, type SectionListProps, type SectionListRef } from "@legendapp/list/section-list";
 
 const {
     POSITION_OUT_OF_VIEW,
@@ -503,4 +511,33 @@ const AnimatedLegendList = typedMemo(
     }),
 ) as AnimatedLegendListDefinition;
 
-export { AnimatedLegendList, type AnimatedLegendListProps };
+type AnimatedLegendSectionListProps<ItemT, SectionT extends SectionBase<ItemT> = SectionBase<ItemT>> = Omit<
+    SectionListProps<ItemT, SectionT>,
+    "ListComponentInternal" | "refScrollView"
+> &
+    Pick<
+        AnimatedLegendListPropsBase<unknown>,
+        "animatedProps" | "itemLayoutAnimation" | "refScrollView" | "sharedValues"
+    >;
+
+type AnimatedLegendSectionListDefinition = <ItemT, SectionT extends SectionBase<ItemT> = SectionBase<ItemT>>(
+    props: AnimatedLegendSectionListProps<ItemT, SectionT> & { ref?: React.Ref<SectionListRef> },
+) => React.ReactElement | null;
+
+// SectionList that renders AnimatedLegendList instead of LegendList
+const AnimatedLegendSectionList = typedMemo(
+    // biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
+    React.forwardRef(function AnimatedLegendSectionList(
+        props: AnimatedLegendSectionListProps<any, any>,
+        ref: React.Ref<SectionListRef>,
+    ) {
+        return <SectionList {...(props as any)} ListComponentInternal={AnimatedLegendList} ref={ref} />;
+    }),
+) as AnimatedLegendSectionListDefinition;
+
+export {
+    AnimatedLegendList,
+    type AnimatedLegendListProps,
+    AnimatedLegendSectionList,
+    type AnimatedLegendSectionListProps,
+};
