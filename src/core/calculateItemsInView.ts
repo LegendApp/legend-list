@@ -114,7 +114,7 @@ function reconcileLayoutStorePinnedIndices(
         }
     };
     prepareSticky(currentStickyIdx, true);
-    // Destination sizes can move the landing point. Only the current pair is active.
+    // Destination sizes can move the landing point. Keep the source header active until native moves.
     if (destinationStickyIdx !== currentStickyIdx) prepareSticky(destinationStickyIdx, false);
     if (didChange) syncLayoutStoreState(ctx);
     return didChange;
@@ -586,8 +586,17 @@ export function calculateItemsInView(
                     getCurrentTargetOffset(ctx, target),
                 );
                 state.scrollTargetPinnedRange = layout?.findIndexRangeAtOffsets(start, end);
-                if (target.animated && state.props.getFixedItemSize && stickyHeaderIndicesArr.length) {
+                if (
+                    target.animated &&
+                    stickyHeaderIndicesArr.length &&
+                    (target.approachOffset !== undefined || state.props.getFixedItemSize)
+                ) {
                     destinationStickyIdx = findCurrentStickyIndex(layout, stickyHeaderIndicesArr, itemOffset, sorted);
+                    // Native jumps here before the first scroll event. The pinned header can
+                    // start above this window, even when every visible row is already mounted.
+                    if (target.approachOffset !== undefined && destinationStickyIdx >= 0) {
+                        pinRows(stickyHeaderIndicesArr[destinationStickyIdx]);
+                    }
                 }
             }
             if (

@@ -82,6 +82,7 @@ async function mountStickyList({
     sparse = false,
     shiftedEnd = false,
     uniform = false,
+    estimated = false,
     showImmediately = false,
     manualEcho = false,
 } = {}) {
@@ -148,7 +149,7 @@ async function mountStickyList({
             drawDistance={sparse ? 250 : crossing ? 40 : undefined}
             estimatedItemSize={itemSize}
             estimatedListSize={showImmediately ? { height: 200, width: 300 } : undefined}
-            getFixedItemSize={(row) => row.size}
+            getFixedItemSize={estimated ? undefined : (row) => row.size}
             horizontal={horizontal}
             keyExtractor={keyExtractor}
             maintainVisibleContentPosition={shiftedEnd ? { data: false, size: false } : undefined}
@@ -1709,6 +1710,28 @@ describe("native sticky headers copy the settled offset into the JS value", () =
             list.unmount();
         }
     });
+
+    for (const platform of ["android", "ios"] as const) {
+        it.each([false, true])(
+            `mounts the approach header before a long animation on ${platform} (estimated %p)`,
+            async (estimated) => {
+                Platform.OS = platform;
+                const list = await mountStickyList({ estimated, manualEcho: true, sparse: true, uniform: estimated });
+                try {
+                    act(() => {
+                        void list.ref.current!.scrollToOffset({ animated: true, offset: 10100 });
+                    });
+                    await flushFrames();
+                    expect(list.writes).toEqual([9200, 10100]);
+                    expect(list.mountedAtDispatch(0)).toBe(true);
+                    expect(list.mountedAtDispatch(80)).toBe(true);
+                    expect(list.headers).toEqual([0]);
+                } finally {
+                    list.unmount();
+                }
+            },
+        );
+    }
 
     it("clears an Android native animation request on teardown", async () => {
         Platform.OS = "android";
