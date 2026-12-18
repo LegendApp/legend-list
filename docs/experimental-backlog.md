@@ -30,4 +30,8 @@ Heap drops during append became more frequent after the scroll began measuring a
 
 In the [uneven chat gesture test](experimental-adoption.md#ios-scroll-coverage), the second drag started during momentum from the first. In two of four rewrite trials, one on each native adapter, the app received two consecutive `onMomentumScrollEnd` callbacks after the second drag. The other two trials and all four synchronous trials received one. With a pause between swipes every drag had its own momentum-end callback.
 
-The two affected trials ended with a content-size and offset correction. The top visible row moved less than 0.3 pt on screen during each correction. The probe recorded event order without timestamps, so it cannot attribute the callbacks to those corrections. The rewrite forwards each native callback once. If a consumer performs duplicate work on reversal, trace the native scroll delegate, host callbacks and scroll writes together before considering any change to event handling.
+A follow-up iOS Fabric trace reproduced two duplicate callbacks in twelve rewrite trials. In both cases the list wrote a nonanimated offset correction while momentum settled. Fabric emitted one end event for the gesture and a second at the corrected offset. Synchronous used native content anchoring for the same adjustment.
+
+Commit `ea6d23cce` filters a matching correction after momentum closes. On the same iOS Release simulator, zero of twelve rewrite trials delivered duplicates after the fix. In two of those trials the native pair still arrived and the app received one callback. Each set of four synchronous trials also had zero duplicates. The [coverage checks](experimental-adoption.md#ios-scroll-coverage) passed throughout.
+
+The filter also runs on Android, where the event sequence needs verification. A correction that produces no event can leave its offset recorded until another drag or write. Include a caller animation ending at that offset in future checks.

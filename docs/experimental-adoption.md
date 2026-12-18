@@ -121,6 +121,20 @@ Five synchronous runs had one UI interval over 25 ms around 330 ms into the swip
 
 Process footprint was sampled every 50 ms against the preceding 700 ms median. The paired difference in growth ranged from −3.03 to +1.68 MiB. Individual processes sometimes released hundreds of MiB during settling, so retained memory remains unresolved. The native bounds of 343 nonsticky rows sampled before the swipe, after it and on return agreed with the reported layout within 0.17 pt. The two recordings had no nearly uniform horizontal band over 16 pt across the chat viewport in 580 captured frames. Capture gaps reached half a second. This check cannot rule out brief blanks.
 
+#### What changed the JS p95 in App A
+
+The JS probe clocks the interval between successive `requestAnimationFrame` callbacks. This version of React Native schedules those callbacks through its timer manager. Each two-second sample had about 110 intervals, so the sixth longest set p95. A higher p95 can coexist with fewer very long stalls.
+
+In the original six pairs, the rewrite called `renderItem` separately for messages 91 and 90 on every swipe. Across those twelve intervals, the median gap was 41.1 ms. The first list render started a median 17.2 ms after the preceding callback, leaving 24.0 ms to the next callback. On synchronous, five of six swipes called `renderItem` for 91, 111 and 91 in a single interval. That concentrated work in fewer, longer bursts. Eight of the rewrite's 43 early intervals over 25 ms immediately followed 91 or 90 and contained no list render. Synchronous had no such early intervals. The rewrite also reached message 84 in four swipes and synchronous in none. Excluding only intervals with that message reduces the rewrite's median p95 from 35.09 to 33.32 ms. This is a sensitivity check, since a change in distance can affect the rest of the swipe too.
+
+Four additional pairs on the original builds traced Fabric and list scroll events. In two rewrite launches the first scroll handler for message 91 started 1.31 and 16.62 ms into the interval. Fabric took 22.47 and 22.50 ms respectively, yet the JS callbacks were 26.00 and 41.26 ms apart. Across the four pairs, median time inside Fabric's `performWorkOnRoot` was 348 ms on synchronous and 308 ms on the rewrite. Time inside the list scroll handler was 19.6 and 15.6 ms respectively. Nested calls count once per category. Those elapsed times include other components and omit uninstrumented JS work. The extra tracing and timer changed the sampling conditions, so the traced p95 values are excluded from the comparison.
+
+With the extra probes removed, six fresh pairs compared `ea6d23cce` (including the momentum fix) to the same synchronous package. JS p95 was lower on the rewrite in five pairs. Its median was 30.13 ms against 32.36 ms. Across the six swipes there were still more JS intervals over 25 ms (67 versus 63), fewer over 50 ms (2 versus 8), and fewer UI intervals over 25 ms (0 versus 6). React time was lower in every pair (median 95.25 versus 105.6 ms). All launches passed the same header, return and position checks across 343 nonsticky row samples. The rewrite reached 84 twice. It settled on 92, one row farther than synchronous. The first sampled movement came 0–18 ms later in the paired launches. A UI sample per refresh cannot establish native input latency.
+
+The repeat still showed separate renders for 91 and 90. Nine of the twelve intervals started list rendering after at least 14 ms and three started earlier. Median times from render start to the next callback were similar (24.14 and 23.52 ms). The callback intervals themselves were 41.93 and 25.52 ms. Which side of a callback the scroll arrives on matters. These results do not isolate an effect of the momentum fix.
+
+The three longest rewrite intervals across both batches (79–92 ms) coincided with process footprint drops of 259–336 MiB. The samples cannot establish a GC cause. Keep these stalls separate from the more frequent 40 ms intervals. Before tuning the list, repeat with a Release client and capture runtime pauses alongside the scroll and commit timeline.
+
 #### iOS uneven chat jumps
 
 The [functional check](../benchmarks/independent/README.md#measured-chat-jumps) at `6c6c068a0` with the proposed scroll margin (`f98eae9c`) missed the last jump to row 1200 three times in four attempts on each of the iPhone 17e and Air simulators. The promise resolved with 1199 on top and 1200 still 125 pt down after 2.5 s. A fractional estimate made the prefix search select 1199 at the exact start of 1200. Measuring 1199 at 350 pt against its 224.889 pt estimate moved 1200 by the difference. Commit `e3d00f705` tolerates rounding at this boundary. The same failure reproduced before the fix on iPhone 17 and cleared in all four attempts after it.
@@ -135,6 +149,8 @@ A separate Hermes Release run on Dev (iOS 26.5 simulator) used the same list mod
 
 Alignment and CPU improved in all 20 pairs. The first event arrived later in 19 pairs. All 352 jumps across both builds, including warm-up and separate coverage runs, resolved and landed within one pixel without final gaps, overlap or order errors.
 
+A separate Release trace of 24 rewrite and eight synchronous jumps to row 6000 showed where the first event waits. The rewrite issued the scroll command after rendering destination rows. Median time from request to write was 1.44 ms and from write to first event was 4.66 ms, including native mounting. Synchronous issued the command immediately. First event medians were 6.37 and 5.22 ms respectively. The simulator used an ordinary slot, so treat these as diagnostic timings. Keep the current ordering to avoid scrolling into rows that have yet to mount.
+
 During the coverage runs, measuring all mounted rows once per frame detected a single gap sample on 34 of 80 rewrite jumps and 17 of 80 synchronous jumps after warm-up. The native measurement and the display can sample different parts of a commit. Two separate 32-jump recordings with a moving marker and contrasting empty background showed no exposed list background in the captured jumps. The Dev recording included one rewrite and four synchronous measurement misses. The recordings averaged 60 fps with capture intervals up to 67 ms. They cannot rule out a transient blank between samples.
 
 #### iOS scroll coverage
@@ -147,7 +163,7 @@ After the fractional boundary fix, a second test on the same iPhone 17e simulato
 
 A separate gesture test used 10,000 variable-height messages in an array. Each of the two hosts ran the rewrite and synchronous twice. Starting near row 6000, each trial swiped up and then down with time to settle in between. Across 16 swipes the largest measured seam was 0.08 pt. The rows stayed in order, each swipe produced one drag and one momentum sequence, and the reported first row matched UIKit after every pair.
 
-With only 100 ms between opposite swipes, all eight trials reversed during momentum and settled on row 5998. Coverage, ordering and reported first rows still matched. Two of four rewrite trials delivered consecutive momentum-end callbacks after the reversal, compared with zero of four synchronous trials. Both lists forward native events. The [callback difference](experimental-backlog.md#ios-momentum-after-a-reversal) needs a native event trace if callers depend on the count.
+With only 100 ms between opposite swipes, all eight trials reversed during momentum and settled on row 5998. Coverage, ordering and reported first rows still matched. Two of four rewrite trials delivered consecutive momentum-end callbacks after the reversal, compared with zero of four synchronous trials. The [follow-up trace](experimental-backlog.md#ios-momentum-after-a-reversal) identified the extra event from a correction write. After the fix, none of twelve rewrite trials delivered a duplicate.
 
 The earlier uniform-row follow-up used the two native adapters in four comparison blocks. The original timing host used a different native build. With either adapter the rewrite's first event generally came later for measured arrays and collections, and earlier for fixed arrays. CPU was lower. These checks ran without exclusive timing capacity, sometimes under high host load. Treat them as functional checks. All 40 pairs passed the boundary checks.
 
@@ -274,7 +290,7 @@ A prototype replacing the default React scroll handler with the custom host's DO
 
 **Native priorities**
 
-1. Check whether the extra JS intervals over 25 ms in App A persist in Release. The [uneven chat jumps](#ios-uneven-chat-jumps) now land correctly. Investigate any visible blanks with a capture that identifies presented frames.
+1. Repeat the [App A JS timing check](#what-changed-the-js-p95-in-app-a) in Release with runtime pause tracing. The [uneven chat jumps](#ios-uneven-chat-jumps) now land correctly. Investigate any visible blanks with a capture that identifies presented frames.
 2. Before Android rollout, resolve any remaining nested scroll misses and repeat the Release memory workloads in balanced blocks on a stable device. Follow native heap PSS and allocated bytes through a longer idle interval after collection.
 3. Before changing defaults, close the [integration and accessibility gaps](experimental-parity.md), including native RTL, recycled Reanimated transitions and screen readers. Document the collection migration, the four removed listener fields, missing-key timing and native-only momentum behavior for callers.
 
