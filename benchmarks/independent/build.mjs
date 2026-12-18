@@ -19,11 +19,11 @@ export const production = {
     target: "es2020",
     define: { __DEV__: "false", "process.env.NODE_ENV": '"production"' },
 };
-export function reference() {
+export function reference(commit = base) {
     const directory = mkdtempSync(join(realpathSync(tmpdir()), "list-perf-"));
     const dispose = () => rmSync(directory, { recursive: true, force: true });
     try {
-        const input = execFileSync("git", ["archive", base, "src", "tsconfig.json"], { maxBuffer: 5000000 });
+        const input = execFileSync("git", ["archive", commit, "src", "tsconfig.json"], { maxBuffer: 5000000 });
         execFileSync("tar", ["-xf", "-", "-C", directory], { input });
         return { directory, dispose };
     } catch (error) {

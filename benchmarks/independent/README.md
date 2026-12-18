@@ -90,6 +90,23 @@ METRIC=commit node benchmarks/independent/compare.mjs /tmp/mac.log /tmp/android.
 JSON_OUTPUT=1 node benchmarks/independent/compare.mjs /tmp/mac.log /tmp/android.log /tmp/list-browser.json
 ```
 
+### Measured chat jumps
+
+Use a separate Fabric Release build for the [uneven-height check](./nativeUneven.tsx). Generate the modules with `node benchmarks/independent/native.mjs /path/to/fixture --uneven`. This mode compares against synchronous `4c50ed9ef`. The timing, layout and memory modes still use `005fa3f1`.
+
+Keep the same list and adapter imports as above. Register the component returned by the fixture.
+
+```js
+import { nativeUneven } from "./perf-fixture";
+
+const App = nativeUneven({ adapter: synchronousScroll, base, rewrite });
+AppRegistry.registerComponent("Fixture", () => App);
+```
+
+Each fresh mount jumps to rows 6000, 80, 8200 and 1200 in 10,000 messages with wrapped text, quotes and media. The default two rounds reverse the order of the builds and exercise arrays and collections. Expect `DONE functional 2 rounds failures=0` and eight result records, covering 16 jumps per build.
+
+The fixture reads the target's position relative to the list with `measureInWindow`. It allows four seconds for alignment within one physical pixel for 250 ms. After alignment or timeout it checks again at 500 and 2500 ms. The result labels record each check as `[delayMs, targetY, firstVisibleId]`. A resolved promise and continuous coverage can both hide a wrong landing. Check the actual first row, alignment, order, gaps, overlaps and drift before collecting timings in a separate build.
+
 ## Seeded layout checks
 
 The [shared runner](./layout.ts) replays the same generated updates, height changes, keyboard transitions and navigation steps on web and native. Each step compares the reported scroll position to the physical offset and checks visible row identity, order, height and coverage. A failure records the seed, the operation prefix and a second measurement 25 frames later.
