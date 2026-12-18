@@ -280,16 +280,12 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
         contentExtentComponentInternal,
         hasItemLayoutAnimationInternal,
         nativeAnimatedScrollViewInternal,
-        onProgrammaticMomentumInternal,
         positionComponentInternal,
         ...restProps
     } = rest as typeof rest &
         Pick<
             InternalState["props"],
-            | "contentExtentComponentInternal"
-            | "hasItemLayoutAnimationInternal"
-            | "onProgrammaticMomentumInternal"
-            | "positionComponentInternal"
+            "contentExtentComponentInternal" | "hasItemLayoutAnimationInternal" | "positionComponentInternal"
         > & { anchoredEndSpaceOwnerInternal?: AnchoredEndSpaceOwner; nativeAnimatedScrollViewInternal?: boolean };
     const anchoredEndSpaceOwner = anchoredEndSpaceOwnerInternal ?? "list";
 
@@ -557,7 +553,6 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
         onMetricsChange,
         onMomentumScrollBegin,
         onMomentumScrollEnd,
-        onProgrammaticMomentumInternal,
         onReady,
         onScroll: throttleScrollFn,
         onScrollBeginDrag,

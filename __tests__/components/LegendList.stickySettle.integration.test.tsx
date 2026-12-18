@@ -1546,33 +1546,27 @@ describe("native sticky headers copy the settled offset into the JS value", () =
                 expect(list.writes).toEqual([]);
                 void list.ref.current!.scrollToOffset({ animated: true, offset }).then(() => settled.push(offset));
             });
-            expect(list.writes).toEqual([]);
             expect([state.scroll, state.scrollPending, state.startNoBuffer]).toEqual([0, 0, 0]);
             expect(state.containerItemKeys.has("0")).toBe(true);
-            let previous = 0;
-            for (let frame = 0; frame < 60 && previous !== offset; frame++) {
-                const count = list.commands.length;
-                await act(async () => clock.tick());
-                if (list.commands.length === count) continue;
-                const [y, animated] = list.commands[count];
-                expect(animated).toBe(false);
-                expect(y).toBeGreaterThan(previous);
-                expect(y - previous).toBeLessThanOrEqual(900);
-                expect(list.mountedAtDispatch(state.startNoBuffer!)).toBe(true);
-                if (!previous) expect(settled).toEqual([10000]);
-                list.scroll(y);
-                previous = y;
-            }
-            expect(previous).toBe(offset);
-            expect(list.writes.filter((y) => y === offset)).toHaveLength(1);
+            await act(async () => clock.advance(64));
+            expect(list.commands).toEqual(
+                offset === 100
+                    ? [[100, true]]
+                    : [
+                          [9200, false],
+                          [10100, true],
+                      ],
+            );
+            expect(settled).toEqual([10000]);
+            if (offset > 100) list.scroll(9200);
+            list.beginMomentum(offset === 100 ? 0 : 9200);
+            list.scroll(offset);
+            list.endMomentum(offset);
             await act(async () => clock.advance(64));
             expect(settled).toEqual([10000, offset]);
-            expect(list.indicatorStarts).toEqual([]);
-            expect(list.fadingEdgeLength).toBeUndefined();
-            expect(list.headers).toEqual(offset === 100 ? [0] : [0, 50, 80]);
-            expect(list.observations).toEqual(list.writes);
+            expect(list.headers).toEqual(offset === 100 ? [0] : [0, 80]);
             expect(list.momentum).toEqual([
-                ["begin", list.writes[0]],
+                ["begin", offset === 100 ? 0 : 9200],
                 ["end", offset],
             ]);
             expect(state.scroll).toBe(offset);
@@ -1664,11 +1658,8 @@ describe("native sticky headers copy the settled offset into the JS value", () =
             expect(list.writes[0]).toBe(10000);
             list.scroll(10000);
             await flushFrames();
-            const frames = list.writes.slice(1);
-            expect(frames.length).toBeGreaterThan(1);
-            expect(frames.every((y, i) => y > (frames[i - 1] ?? 10000) && y <= 10100)).toBe(true);
-            expect(frames.at(-1)).toBe(10100);
-            list.scroll(...frames);
+            expect(list.commands.slice(1)).toEqual([[10100, true]]);
+            list.scroll(10100);
             await flushFrames();
             expect(list.headers).toEqual([0, 80]);
             expect(list.context().state.scrollingTo).toBeUndefined();
@@ -1676,70 +1667,6 @@ describe("native sticky headers copy the settled offset into the JS value", () =
             list.unmount();
         }
     });
-
-    it.each([
-        { fallback: false, offsets: [500.19], order: "during read" },
-        { fallback: false, offsets: [500.19], order: "before" },
-        { fallback: false, offsets: [500.19], order: "after" },
-        { fallback: false, offsets: [500.19, 500.75], order: "after" },
-        { fallback: false, offsets: [500.19, 330], order: "after" },
-        { fallback: true, offsets: [500.19], order: "after" },
-        { fallback: true, offsets: [500.19, 330], order: "after" },
-    ])(
-        "keeps the sticky landing when an Android step echoes ($order, offsets $offsets, fallback $fallback)",
-        async ({ order, offsets, fallback }) => {
-            Platform.OS = "android";
-            if (fallback) delete proto.__onAnimatedValueUpdateReceived;
-            const list = await mountStickyList({ manualEcho: true, sparse: true });
-            const clock = installFakeClock();
-            try {
-                const ref = list.ref.current!;
-                act(() => {
-                    void ref.scrollToIndex({ animated: true, index: 20 });
-                });
-                for (let i = 0; i < 10 && list.writes.length < 2; i++) await act(async () => clock.tick());
-                const [first, second] = list.writes;
-                expect(second).toBeGreaterThan(first);
-                list.scroll(first);
-                const live = list.translation(0);
-                const echo = second + 0.02;
-                const held = order === "during read" ? holdProjections(list) : undefined;
-                act(() => {
-                    void ref.scrollToOffset({ animated: false, offset: 500 });
-                });
-                if (held) {
-                    expect(list.writes).toEqual([first, second]);
-                    list.scroll(echo);
-                    expect(list.jsSettled()).toEqual([]);
-                    act(held.commits.shift()!);
-                }
-                expect(list.writes).toEqual([first, second, 500]);
-                expect(list.atDispatch(0)).toBe(live);
-
-                const receipts = order === "after" ? [...offsets, echo] : [echo, ...offsets];
-                act(() => list.scroll(...(held ? offsets : receipts)));
-                expect(list.observations).toEqual([first, ...receipts]);
-                const accepted = offsets.at(-1)!;
-                const { state } = list.context();
-                expect(state.scroll).toBe(accepted);
-                if (!fallback) {
-                    // A custom scroller may repeat the rejected event during cancellation.
-                    state.refScroller.current!.getCurrentScrollOffset = () => receipts.at(-1)!;
-                    expect(list.jsSettled()).toEqual([offsets[0]]);
-                }
-                expect(list.nativeWrites()).toEqual([]);
-                await act(async () => clock.advance(240));
-                expect(state.scrollingTo).toBeUndefined();
-                expect([state.scroll, state.scrollPending]).toEqual([accepted, accepted]);
-                expect(list.settled().at(-1)).toBe(accepted);
-                expect(list.nativeWrites()).toEqual(fallback ? [accepted] : []);
-                expect(list.writes).toEqual([first, second, 500]);
-            } finally {
-                clock.restore();
-                list.unmount();
-            }
-        },
-    );
 
     it.each(["cancel", "replace", "drag"])("ends Android momentum on %s at the last observed point", async (action) => {
         Platform.OS = "android";
@@ -1752,8 +1679,13 @@ describe("native sticky headers copy the settled offset into the JS value", () =
             });
             await act(async () => clock.advance(64));
             expect(list.momentum).toEqual([]);
-            const [first, second] = list.writes;
-            expect(second).toBeGreaterThan(first);
+            expect(list.commands).toEqual([
+                [9100, false],
+                [10000, true],
+            ]);
+            const first = 9100,
+                second = 9420;
+            list.beginMomentum(first);
             list.scroll(first, second);
             expect(list.momentum).toEqual([["begin", first]]);
             act(() => {
@@ -1761,6 +1693,8 @@ describe("native sticky headers copy the settled offset into the JS value", () =
                 if (action === "replace") void list.ref.current!.scrollToOffset({ animated: false, offset: 0 });
             });
             if (action === "drag") list.beginDrag(second);
+            list.endMomentum(second);
+            await act(async () => clock.advance(1000));
             await promise;
             expect(list.momentum).toEqual([
                 ["begin", first],
@@ -1776,7 +1710,7 @@ describe("native sticky headers copy the settled offset into the JS value", () =
         }
     });
 
-    it("stops a paced Android animation on teardown", async () => {
+    it("clears an Android native animation request on teardown", async () => {
         Platform.OS = "android";
         const list = await mountStickyList({ manualEcho: true, sparse: true });
         let request!: Promise<void>;
@@ -1785,13 +1719,14 @@ describe("native sticky headers copy the settled offset into the JS value", () =
         });
         await flushFrames();
         const writes = list.writes;
+        list.beginMomentum(writes[0]);
         list.scroll(writes[0]);
         list.unmount();
         await request;
         expect(list.momentum).toEqual([["begin", writes[0]]]);
         await flushFrames();
         expect(writes[0]).toBeGreaterThan(0);
-        expect(writes.at(-1)).toBeLessThan(10100);
+        expect(writes).toEqual([9200, 10100]);
         expect(list.writes).toEqual(writes);
     });
 

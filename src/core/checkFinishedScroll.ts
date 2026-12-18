@@ -116,21 +116,10 @@ function checkFinishedScrollFrame(ctx: StateContext, settled = false) {
     if (!target || (!Platform.isWeb && target.sourceViewport)) return;
     const { aligned, indexed, issued, moved, offset } = getLanding(ctx, target);
     const animated = target.animated && !target.isInitialScroll;
-    if (
-        !Platform.isWeb &&
-        moved &&
-        target.androidMotion &&
-        Math.abs(scrollPending - issued) < 1 &&
-        !scheduledWork.has(WorkKey.platformScrollCompletion)
-    ) {
-        // The final paced step itself can measure another row. Correct without a new fling.
-        retryScroll(ctx, target, offset);
-        return;
-    }
     if (animated && moved) {
         if (!Platform.isWeb && target.isScrollToEnd && (target.viewOffset ?? 0) > 0 && offset < issued) {
             // Redirect a shrinking end before native stops at the old offset.
-            if (!target.androidMotion && !aligned) {
+            if (!aligned) {
                 scheduledWork.cancel(WorkKey.checkFinishedScrollFallback);
                 checkFinishedScrollFallback(ctx);
                 retryScroll(ctx, target, offset, true);
@@ -161,7 +150,6 @@ function retryScroll(ctx: StateContext, target: InternalScrollTarget, offset: nu
     if (!Platform.isWeb) {
         // The resolved offset already includes every queued adjustment.
         ctx.state.initialMountAdjusts = undefined;
-        if (target.androidMotion) target.androidMotion.issued = offset;
     }
     if (!target.isInitialScroll) target.targetOffset = offset;
     ctx.state.refScroller.current?.scrollTo({ animated, ...getNativeScrollPoint(ctx, offset) });
@@ -269,12 +257,10 @@ export function checkFinishedScrollFallback(ctx: StateContext) {
         const retry =
             !Platform.isWeb &&
             !exhausted &&
-            (target.androidMotion
-                ? scheduledWork.has(WorkKey.platformScrollCompletion) || moved
-                : nativeRequest &&
-                  !aligned &&
-                  (isEndAlignedLastItemTarget(ctx, target) ||
-                      (indexed && (moved || (Platform.OS === "ios" && !target.animated)))));
+            nativeRequest &&
+            !aligned &&
+            (isEndAlignedLastItemTarget(ctx, target) ||
+                (indexed && (moved || (Platform.OS === "ios" && !target.animated))));
         // Fabric can drop an instant jump during the destination commit. The first
         // native receipt releases the source viewport, even if the offset was clamped.
         const retryJump =
@@ -284,9 +270,7 @@ export function checkFinishedScrollFallback(ctx: StateContext) {
             target.sourceViewport?.jump &&
             !state.scrollRequest?.waiting;
         if (retry || retryJump) {
-            // A stalled paced scroll can land in its pinned window without another fling.
-            if (target.androidMotion) scheduledWork.cancel(WorkKey.platformScrollCompletion);
-            const animated = !!target.animated && !target.androidMotion;
+            const animated = !!target.animated;
             retryScroll(ctx, target, offset, animated);
             return schedule(animated ? USER_MOMENTUM_STALL_TIMEOUT_MS : 100);
         }

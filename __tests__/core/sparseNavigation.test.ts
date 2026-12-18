@@ -408,64 +408,39 @@ it("releases the iOS approach on cancellation and keeps short reverse travel loc
     expectCoverage(sizes, data, 19205);
 });
 
-// Drive only physical observations. Before each write the current and incoming
-// viewports must both have assigned rows, even if Android coalesces two events.
-function driveAndroidMotion(
-    clock: ReturnType<typeof installFakeClock>,
-    writes: number[],
-    sizes: number[],
-    rows: number[],
-    end: number,
-) {
-    let previous = ctx.state.scroll;
-    const direction = Math.sign(end - previous);
-    let count = 0;
-    for (let i = 0; i < 90 && previous !== end; i++) {
-        if (writes.length === count) clock.tick();
-        if (writes.length === count) continue;
-        expect(writes.length).toBe(count + 1);
-        const y = writes[count++];
-        expect((y - previous) * direction).toBeGreaterThan(0);
-        expect(Math.abs(y - previous)).toBeLessThanOrEqual(451);
-        expectAssigned(sizes, rows, previous);
-        expectAssigned(sizes, rows, y);
-        expect(ctx.state.containerItemKeys.size).toBeLessThan(40);
-        if (count % 2 === 0 || y === end) sendScroll(y);
-        previous = y;
-    }
-    expect(count).toBeGreaterThan(6);
-    expect(previous).toBe(end);
-    clock.advance(64);
-    expect(writes).toHaveLength(count);
-    expectCoverage(sizes, rows, end);
-}
-
-for (const offset of [1799, 1800, 1801, 10000]) {
-    it(`preserves the Android path through ${offset} points around the six-viewport boundary`, () => {
+for (const offset of [1199, 1200, 1201, 1800, 10000]) {
+    it(`hands Android travel of ${offset} points to native at the four-viewport boundary`, () => {
         useNativeScroll("android");
         const clock = installFakeClock();
         const data = Array.from({ length: 200 }, (_, i) => i);
         const sizes = data.map(() => 100);
         const { ref, scrollTo } = setup({ data, drawDistance: 250, getFixedItemSize: () => 100 });
-        const writes: number[] = [];
-        scrollTo.mockImplementation(({ y }) => writes.push(y));
         try {
             calculateItemsInView(ctx);
             reissueClampedNativeEndScroll(ctx, 20000);
-            void ref.scrollToOffset({ animated: true, offset });
-            measureContainersInLayoutEffect(ctx, getContainerLayoutEffectScope(ctx));
-            clock.tick();
-            if (offset <= 1800) {
-                expect(scrollTo.mock.calls.map(([p]) => [p.animated, p.y])).toEqual([[true, offset]]);
-                expectAssigned(sizes, data, 0);
-                expectAssigned(sizes, data, offset);
-                expect(ctx.state.containerItemKeys.has("12")).toBe(false);
-            } else {
-                driveAndroidMotion(clock, writes, sizes, data, offset);
-                writes.length = 0;
-                void ref.scrollToOffset({ animated: true, offset: 0 });
-                measureContainersInLayoutEffect(ctx, getContainerLayoutEffectScope(ctx));
-                driveAndroidMotion(clock, writes, sizes, data, 0);
+            for (const end of [offset, 0]) {
+                const origin = offset - end;
+                const start = offset > 1200 ? end + Math.sign(origin - end) * 900 : origin;
+                scrollTo.mockClear();
+                void ref.scrollToOffset({ animated: true, offset: end });
+                commitApproach(clock);
+                expect(scrollTo.mock.calls.map(([p]) => [p.animated, p.y])).toEqual(
+                    start === origin
+                        ? [[true, end]]
+                        : [
+                              [false, start],
+                              [true, end],
+                          ],
+                );
+                expectAssigned(sizes, data, origin);
+                if (start !== origin) {
+                    expectAssigned(sizes, data, start);
+                    sendScroll(start);
+                }
+                for (let i = 1; i <= 15; i++) advanceFrame(sizes, data, start + ((end - start) * i) / 15);
+                clock.advance(64);
+                expectCoverage(sizes, data, end);
+                expect(scrollTo.mock.calls.length).toBe(start === origin ? 1 : 2);
             }
         } finally {
             clock.restore();
@@ -473,7 +448,7 @@ for (const offset of [1799, 1800, 1801, 10000]) {
     });
 }
 
-it("stays within the lead until timeout then sends the pinned Android destination once", async () => {
+it("settles a silent Android animation without issuing intermediate frames", async () => {
     useNativeScroll("android");
     const clock = installFakeClock();
     const now = spyOn(Date, "now").mockImplementation(() => clock.now);
@@ -486,9 +461,10 @@ it("stays within the lead until timeout then sends the pinned Android destinatio
         clock.advance(3000);
         expect(ctx.state.scrollingTo).toBeUndefined();
         expect(ctx.state.scheduledWork.has(WorkKey.platformScrollCompletion)).toBe(false);
-        expect(scrollTo.mock.calls.length).toBeGreaterThan(0);
-        expect(scrollTo.mock.calls.slice(0, -1).every(([p]) => p.y <= 901)).toBe(true);
-        expect(scrollTo.mock.calls.at(-1)![0]).toEqual({ animated: false, x: 0, y: 10000 });
+        expect(scrollTo.mock.calls.map(([p]) => [p.animated, p.y])).toEqual([
+            [false, 9100],
+            [true, 10000],
+        ]);
         await pending;
     } finally {
         now.mockRestore();
@@ -518,9 +494,8 @@ it("lands a short sticky Android motion once with pixel-rounded reports", async 
         const pending = ref.scrollToOffset({ animated: true, offset: 7.25 });
         clock.advance(500);
         await pending;
-        expect(pixels.length).toBeGreaterThan(1);
-        expect(pixels.at(-1)).toBe(19);
-        expect(pixels.every((pixel, i) => pixel > (pixels[i - 1] ?? 0))).toBe(true);
+        expect(pixels).toEqual([19]);
+        expect(scrollTo.mock.calls[0][0].animated).toBe(true);
         expect(ctx.state.scheduledWork.has(WorkKey.platformScrollCompletion)).toBe(false);
     } finally {
         clock.restore();
@@ -563,10 +538,13 @@ for (const [animated, tallIndex, viewOffset] of [
             reissueClampedNativeEndScroll(ctx, 20400);
             const writes: number[] = [];
             scrollTo.mockImplementation(({ y }) => writes.push(y));
-            clock.tick();
+            commitApproach(clock);
             if (animated) {
-                driveAndroidMotion(clock, writes, sizes, data, end);
-                expect(seen.some((index) => index > 70 && index < 130)).toBe(true);
+                expect(writes).toEqual([end - 900, end]);
+                expectAssigned(sizes, data, end - 900);
+                sendScroll(end - 900);
+                for (let i = 1; i <= 15; i++) advanceFrame(sizes, data, end - 900 + i * 60);
+                expect(seen.some((index) => index > 70 && index < 130)).toBe(false);
             } else {
                 expect(scrollTo.mock.calls.map(([p]) => [p.animated, p.y])).toEqual([[false, end]]);
                 expectAssigned(sizes, data, 0);
@@ -886,7 +864,7 @@ for (const [from, platform] of [
             getKey: (i: number) => String(rows[i]),
             getRevision: () => revision,
         };
-        const { ref, scrollTo } = setup({
+        const { ref } = setup({
             dataSource,
             drawDistance: 250,
             maintainVisibleContentPosition: { data: true, size: true },
@@ -896,22 +874,10 @@ for (const [from, platform] of [
         const android = platform === "android";
         const clock = android || platform === "ios" ? installFakeClock() : undefined;
         restoreClock = clock?.restore;
-        const writes: number[] = [];
-        if (android) {
-            reissueClampedNativeEndScroll(ctx, rows.length * 100);
-            scrollTo.mockImplementation(({ y }) => writes.push(y));
-        }
+        if (android) reissueClampedNativeEndScroll(ctx, rows.length * 100);
         void ref.scrollToIndex({ animated: true, index: 100 });
         const sizes = rows.map(() => 100);
-        if (clock && android) {
-            measureContainersInLayoutEffect(ctx, getContainerLayoutEffectScope(ctx));
-            clock.advance(32);
-            expect(writes).toHaveLength(1);
-            expect(writes[0]).toBeGreaterThan(0);
-            expect(writes[0]).toBeLessThan(300);
-            expectAssigned(sizes, rows, writes[0]);
-            sendScroll(writes.shift()!);
-        } else if (clock) {
+        if (clock) {
             commitApproach(clock);
             sendScroll(9100);
             advanceFrame(sizes, rows, approachFrames(indexFrames)[0]);
@@ -943,10 +909,8 @@ for (const [from, platform] of [
         expect(ctx.state.scrollTargetPinnedRange).toEqual({ end: start + 3, start });
         expect(ctx.state.containerItemKeys.size).toBeLessThan(20);
         for (let i = start; i < start + 3; i++) expect(ctx.state.containerItemKeys.has(String(rows[i]))).toBe(true);
-        if (platform === "ios") {
+        if (clock) {
             for (const offset of approachFrames(indexFrames).slice(1)) advanceFrame(sizes, rows, offset);
-        } else if (clock) {
-            driveAndroidMotion(clock, writes, sizes, rows, 10000);
         } else {
             ctx.state.scroll = ctx.state.scrollPending = 10000;
         }

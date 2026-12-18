@@ -1,4 +1,3 @@
-import { isAtTargetPixel } from "@/core/clampScrollOffset";
 import { WorkKey } from "@/core/ScheduledWork";
 import { Platform } from "@/platform/Platform";
 import { type StateContext, set$ } from "@/state/state";
@@ -16,30 +15,6 @@ export function replaceScrollTarget(state: InternalState, next?: InternalState["
     if (!Platform.isWeb) {
         scheduledWork.cancel(WorkKey.preparedScroll);
         scrollingTo?.sourceViewport?.jump?.restore();
-        if (scrollingTo?.androidMotion) {
-            const { event, issued } = scrollingTo.androidMotion;
-            scrollingTo.androidMotion = undefined;
-            // Finish releasing the request before a handler can scroll again.
-            if (event && (state.props.onMomentumScrollEnd || state.props.onProgrammaticMomentumInternal)) {
-                // A worklet can interrupt after the view moved but before JS got the scroll event.
-                const pending =
-                    issued !== undefined && !isAtTargetPixel(state, state.lastNativeScroll ?? state.scroll, issued);
-                queueMicrotask(() => {
-                    if (state.isUnmounted) return;
-                    const { onMomentumScrollEnd, onProgrammaticMomentumInternal } = state.props;
-                    const nativeEvent = onProgrammaticMomentumInternal?.(
-                        "onMomentumScrollEnd",
-                        event.nativeEvent,
-                        pending && !!onMomentumScrollEnd,
-                    );
-                    onMomentumScrollEnd?.(
-                        nativeEvent
-                            ? Object.assign(Object.create(Object.getPrototypeOf(event)), event, { nativeEvent })
-                            : event,
-                    );
-                });
-            }
-        }
     }
     if (next) {
         if (!Platform.isWeb) next.sourceViewport = scrollingTo?.sourceViewport;

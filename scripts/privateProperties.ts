@@ -130,7 +130,6 @@ type ScrollKey =
     | keyof NonNullable<InitialScroll["completion"]>;
 
 const scrollFields = [
-    "androidMotion",
     "awaitingCommit",
     "clampToContentContainerMinSize",
     "isInitialScroll",

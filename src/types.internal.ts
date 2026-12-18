@@ -86,7 +86,6 @@ export interface ScrollRequest {
     waiting?: boolean;
     pendingEnd?: () => void;
     stopAnimation?: boolean;
-    motionOrigin?: number;
     supersededOffsets?: { min: number; max: number; origin: number };
 }
 
@@ -120,13 +119,6 @@ type ScrollViewport = { offset: number; stickyIndex: number };
 
 export type InternalScrollTarget = ScrollTarget & {
     deferJumpBuffer?: boolean;
-    androidMotion?: {
-        frames: number;
-        lead: number;
-        from?: number;
-        issued?: number;
-        event?: NativeSyntheticEvent<NativeScrollEvent>;
-    };
     endRetry?: { size?: number; offset: number };
     approachOffset?: number;
     rejectedNativeOffset?: number;
@@ -426,11 +418,6 @@ export interface InternalState {
         onReady: LegendListPropsInternal["onReady"];
         onMomentumScrollBegin: LegendListPropsInternal["onMomentumScrollBegin"];
         onMomentumScrollEnd: LegendListPropsInternal["onMomentumScrollEnd"];
-        onProgrammaticMomentumInternal?: (
-            name: "onMomentumScrollBegin" | "onMomentumScrollEnd",
-            event: NativeScrollEvent,
-            readOffset?: boolean,
-        ) => NativeScrollEvent | undefined;
         onMetricsChange: LegendListPropsInternal["onMetricsChange"];
         onUserScroll: LegendListPropsInternal["onUserScroll"];
         onScroll: LegendListPropsInternal["onScroll"];

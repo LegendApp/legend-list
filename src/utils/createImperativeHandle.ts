@@ -111,11 +111,7 @@ export function createImperativeHandle(
         if (state.scrollRequest !== request) return;
         // Android's native animator can overwrite an instant scrollTo. Wait for
         // momentum alongside layout, including a queued begin on a same-turn replacement.
-        const waitForFling =
-            !Platform.isWeb &&
-            request.stopAnimation &&
-            state.androidContentSize !== undefined &&
-            request.motionOrigin === undefined;
+        const waitForFling = !Platform.isWeb && request.stopAnimation && state.androidContentSize !== undefined;
         if (!waitForFling && !isSettlingAfterDataChange() && (!isReady || isReady())) {
             dispatchScrollRequest(ctx, request, run);
             return;

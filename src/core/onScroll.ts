@@ -1,4 +1,3 @@
-import { ANDROID_MOTION_LEAD_VIEWPORTS } from "@/constants";
 import { interruptUserScroll } from "@/core/cancelScroll";
 import { checkFinishedScroll, getCurrentTargetOffset } from "@/core/checkFinishedScroll";
 import { clampScrollOffset } from "@/core/clampScrollOffset";
@@ -261,12 +260,6 @@ export function onScroll(ctx: StateContext, event: NativeSyntheticEvent<NativeSc
         state.scrollTargetPinnedRange = undefined;
         state.scrollForNextCalculateItemsInView = undefined;
     }
-    const motion = target?.androidMotion;
-    if (motion?.from !== undefined && motion.from === state.scroll && newScroll !== state.scroll) {
-        // Only expand the coalesced-write budget once Android starts moving.
-        motion.lead = ANDROID_MOTION_LEAD_VIEWPORTS * state.scrollLength + 1;
-        state.scrollForNextCalculateItemsInView = undefined;
-    }
     if (target?.sourceViewport) {
         // Keep the same viewport through repeated native echoes. Each echo
         // can reschedule the frame that confirms completion.
@@ -299,26 +292,6 @@ export function onScroll(ctx: StateContext, event: NativeSyntheticEvent<NativeSc
         checkFinishedScroll(ctx);
     }
 
-    // Frame commands have no native fling. Forward the first real movement
-    // and keep the last event for completion or interruption.
-    if (
-        notify &&
-        motion?.from !== undefined &&
-        state.scrollingTo === target &&
-        (state.props.onMomentumScrollBegin ||
-            state.props.onMomentumScrollEnd ||
-            state.props.onProgrammaticMomentumInternal) &&
-        (motion.event || Math.abs(newScroll - motion.from) > 0.5)
-    ) {
-        const first = !motion.event;
-        // The deferred callback needs the original synthetic event, including its prototype.
-        event.persist?.();
-        motion.event = event;
-        if (first) {
-            state.props.onProgrammaticMomentumInternal?.("onMomentumScrollBegin", event.nativeEvent);
-            state.props.onMomentumScrollBegin?.(event as any);
-        }
-    }
     if (notify && state.props.onScroll) {
         if (shouldDeferPublicOnScroll(state)) {
             state.deferredPublicOnScrollEvent = cloneScrollEvent(event);

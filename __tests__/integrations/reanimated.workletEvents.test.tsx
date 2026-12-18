@@ -58,18 +58,6 @@ const registerLegendListModuleMock = () =>
         LegendList: LegendListMock,
     }));
 
-function deferUIWorklets() {
-    const deliveries: (() => void)[] = [];
-    registerReanimatedModuleMock({
-        createAnimatedComponent: createAnimatedComponentMock,
-        runOnUI:
-            (worklet: (...args: any[]) => void) =>
-            (...args: any[]) =>
-                deliveries.push(() => worklet(...args)),
-    });
-    return deliveries;
-}
-
 beforeEach(() => {
     lastLegendListProps = undefined;
     legendListRenders = 0;
@@ -78,163 +66,40 @@ beforeEach(() => {
 });
 
 describe("AnimatedLegendList worklet event handlers", () => {
-    it.each([
-        ["remove", "before"],
-        ["replace", "before"],
-        ["attach", "layout"],
-        ["remove", "layout"],
-        ["replace", "layout"],
-        ["remove", "after"],
-        ["replace", "after"],
-    ])("preserves Android momentum when callers %s the offset (movement %s)", async (mode, phase) => {
-        const originalPlatform = Platform.OS;
-        Platform.OS = "android";
-        let renderer: any;
+    it.each(["android", "ios"] as const)("leaves momentum delivery to native worklets on %s", async (os) => {
+        const original = Platform.OS;
+        Platform.OS = os;
         try {
-            const deliveries = deferUIWorklets();
             const { AnimatedLegendList } = await import("../../src/integrations/reanimated?worklet-offset-handoff");
-            const worklet = mock(() => {});
             const props = {
                 data: ["a"],
-                onScroll: { workletEventHandler: { eventNames: ["onScroll", "onMomentumScrollEnd"], worklet } } as any,
+                onScroll: {
+                    workletEventHandler: { eventNames: ["onScroll", "onMomentumScrollBegin", "onMomentumScrollEnd"] },
+                } as any,
                 renderItem: () => null,
             };
-            const supplied = mode === "attach" ? undefined : { value: -1 };
-            const next = mode === "remove" ? undefined : { value: -2 };
-            function Parent({ changed }: { changed: boolean }) {
-                const target = changed ? next : supplied;
-                React.useLayoutEffect(() => {
-                    // The old native subscription is still live until passive effects run.
-                    if (changed && phase === "layout") tracker.value = 100;
-                }, [changed]);
-                return <AnimatedLegendList {...props} sharedValues={target && { scrollOffset: target as any }} />;
+            let renderer: any;
+            for (const scrollOffset of [{ value: -1 }, { value: -2 }, undefined]) {
+                act(() => {
+                    const element = (
+                        <AnimatedLegendList
+                            {...props}
+                            sharedValues={scrollOffset && { scrollOffset: scrollOffset as any }}
+                        />
+                    );
+                    if (renderer) renderer.update(element);
+                    else renderer = TestRenderer.create(element);
+                });
+                expect(lastLegendListProps.onMomentumScrollBegin).toBeUndefined();
+                expect(lastLegendListProps.onMomentumScrollEnd).toBeUndefined();
+                expect(lastLegendListProps.renderScrollComponent({ ref: null }).props.scrollOffset).toBe(scrollOffset);
+                if (scrollOffset) expect(scrollOffset.value).toBe(21.714);
             }
-            act(() => {
-                renderer = TestRenderer.create(<Parent changed={false} />);
-            });
-            const tracker: { value: number } = lastLegendListProps.renderScrollComponent({ ref: null }).props
-                .scrollOffset;
-            if (supplied) expect(supplied.value).toBe(21.714);
-            // JS is behind the UI when the target changes.
-            tracker.value = phase === "layout" ? 95 : 100;
-            act(() => {
-                renderer.update(<Parent changed />);
-            });
-            const active = lastLegendListProps.renderScrollComponent({ ref: null }).props.scrollOffset;
-            // A native movement can beat the next queued batch of worklets.
-            if (phase === "after") active.value = 0;
-            lastLegendListProps.onProgrammaticMomentumInternal("onMomentumScrollEnd", {
-                contentOffset: { x: 0, y: 21.714 },
-            });
-            for (const deliver of deliveries) deliver();
-            const expected = phase === "after" ? 0 : 100;
-            expect(worklet).toHaveBeenCalledWith({
-                contentOffset: { x: 0, y: expected },
-                eventName: "onMomentumScrollEnd",
-            });
-            if (next) expect(next.value).toBe(expected);
-            if (supplied) expect(supplied.value).toBe(phase === "layout" ? 95 : 100);
+            act(() => renderer.unmount());
         } finally {
-            act(() => renderer?.unmount());
-            Platform.OS = originalPlatform;
+            Platform.OS = original;
         }
     });
-
-    it.each([false, true])(
-        "uses the latest UI offset when Android momentum delivery lags (horizontal %s)",
-        async (horizontal) => {
-            const originalPlatform = Platform.OS;
-            Platform.OS = "android";
-            try {
-                const deliveries = deferUIWorklets();
-                const { AnimatedLegendList } = await import("../../src/integrations/reanimated?worklet-events-android");
-                const onMomentumScrollEnd = mock(() => {});
-                const handler = { eventNames: ["onScroll", "onMomentumScrollEnd"], worklet: mock(() => {}) };
-                const shared = { value: 21.714 };
-                act(() => {
-                    TestRenderer.create(
-                        <AnimatedLegendList
-                            data={["a"]}
-                            horizontal={horizontal}
-                            onMomentumScrollEnd={onMomentumScrollEnd}
-                            onScroll={{ workletEventHandler: handler } as any}
-                            renderItem={() => null}
-                            sharedValues={horizontal ? { scrollOffset: shared as any } : undefined}
-                        />,
-                    );
-                });
-                expect(legendListRenders).toBe(1);
-                expect(lastLegendListProps.onMomentumScrollEnd).toBe(onMomentumScrollEnd);
-                const dispatch = lastLegendListProps.onProgrammaticMomentumInternal;
-                const contentOffset = (value: number) => (horizontal ? { x: value, y: 0 } : { x: 0, y: value });
-                const event = { contentOffset: contentOffset(21.714), zoomScale: 1 };
-                dispatch("onMomentumScrollBegin", event);
-                expect(deliveries).toHaveLength(0);
-                handler.worklet = mock(() => {});
-                dispatch("onMomentumScrollEnd", event);
-                const offset = lastLegendListProps.renderScrollComponent({ ref: null }).props.scrollOffset;
-                expect(offset).toBeDefined();
-                if (horizontal) expect(shared.value).toBe(offset.value);
-                offset.value = 86.476;
-                if (horizontal) expect(shared.value).toBe(86.476);
-                expect(deliveries).toHaveLength(1);
-                deliveries[0]();
-                expect(handler.worklet).toHaveBeenCalledWith({
-                    ...event,
-                    contentOffset: contentOffset(86.476),
-                    eventName: "onMomentumScrollEnd",
-                });
-                const interrupted = dispatch("onMomentumScrollEnd", event, true);
-                expect(interrupted).toEqual({ ...event, contentOffset: contentOffset(86.476) });
-                expect(dispatch("onMomentumScrollEnd", interrupted, true)).toBeUndefined();
-                expect(event.contentOffset).toEqual(contentOffset(21.714));
-                expect(onMomentumScrollEnd).not.toHaveBeenCalled();
-            } finally {
-                Platform.OS = originalPlatform;
-            }
-        },
-    );
-
-    it.each(["scroll", "begin", "none"])(
-        "only tracks Android interruptions for JS when the UI observes motion (worklet %s)",
-        async (mode) => {
-            const originalPlatform = Platform.OS;
-            Platform.OS = "android";
-            try {
-                const deliveries = deferUIWorklets();
-                const { AnimatedLegendList } = await import("../../src/integrations/reanimated?worklet-events-android");
-                const eventNames = mode === "begin" ? ["onScroll", "onMomentumScrollBegin"] : ["onScroll"];
-                const handler = { eventNames, worklet: mock(() => {}) };
-                act(() => {
-                    TestRenderer.create(
-                        <AnimatedLegendList
-                            data={["a"]}
-                            onMomentumScrollEnd={() => {}}
-                            onScroll={mode === "none" ? () => {} : ({ workletEventHandler: handler } as any)}
-                            renderItem={() => null}
-                        />,
-                    );
-                });
-                const offset = lastLegendListProps.renderScrollComponent({ ref: null }).props.scrollOffset;
-                if (mode === "none") {
-                    expect(offset).toBeUndefined();
-                    expect(lastLegendListProps.onProgrammaticMomentumInternal).toBeUndefined();
-                    return;
-                }
-                expect(offset).toBeDefined();
-                offset.value = 86.476;
-                const end = lastLegendListProps.onProgrammaticMomentumInternal(
-                    "onMomentumScrollEnd",
-                    { contentOffset: { x: 0, y: 21.714 } },
-                    true,
-                );
-                expect(end?.contentOffset).toEqual({ x: 0, y: 86.476 });
-                expect(deliveries).toHaveLength(0);
-            } finally {
-                Platform.OS = originalPlatform;
-            }
-        },
-    );
 
     it("does not forward Reanimated's placeholder listeners for native worklet handlers to LegendList", async () => {
         const { AnimatedLegendList } = await import("../../src/integrations/reanimated?worklet-events-native");
@@ -278,6 +143,5 @@ describe("AnimatedLegendList worklet event handlers", () => {
         });
 
         expect(lastLegendListProps.onScroll).toBe(listener);
-        expect(lastLegendListProps.onProgrammaticMomentumInternal).toBeUndefined();
     });
 });

@@ -196,8 +196,6 @@ export function reconcileActiveScrollTarget(ctx: StateContext) {
         else cancelScroll(ctx);
     } else if (index !== undefined && index !== target.index) {
         target.index = index;
-        // The last frame still owns its native receipt and any final correction.
-        if (!Platform.isWeb && target.androidMotion?.from !== undefined) return true;
         state.scheduledWork.microtask(() => {
             if (state.scrollingTo !== target) return;
             scrollTo(ctx, {

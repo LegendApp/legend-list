@@ -47,17 +47,10 @@ export class Viewport {
         this.read(offset);
         // A jump to the start of an animation is not a velocity sample.
         const direction = !Platform.isWeb && target?.animated ? getIssuedOffset(target) - offset : speed;
-        const biasDirection = target?.androidMotion ? speed : direction;
-        if (biasDirection) state.scrollBufferDirection = biasDirection > 0 ? 1 : -1;
+        if (direction) state.scrollBufferDirection = direction > 0 ? 1 : -1;
         const bias = getRenderBufferMultiplier(state, this.scroll, distance);
         let before = distance * (2 - bias);
         let after = distance * bias;
-        if (!Platform.isWeb && target?.androidMotion) {
-            // The Android driver bounds its writes to this range between scroll events.
-            const lead = Math.min(target.androidMotion.lead, Math.abs(direction));
-            if (direction > 0) after = Math.max(distance * 1.5, lead);
-            if (direction < 0) before = Math.max(distance * 1.5, lead);
-        }
         const shift = project ? Math.max(-1, Math.min(1, speed / 4)) * Math.max(0, Math.min(before, after)) : 0;
         if (!Platform.isWeb && state.synchronousScrollActive && shift && !state.scrollPreparation) {
             const lead = Math.min(Math.abs(speed) * 80, length * 1.5);

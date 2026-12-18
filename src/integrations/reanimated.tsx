@@ -3,21 +3,13 @@ import { type ComponentProps, useCallback } from "react";
 import {
     Animated,
     type LayoutChangeEvent,
-    type NativeScrollEvent,
     Platform,
     type ScrollViewProps,
     type StyleProp,
     type View,
     type ViewStyle,
 } from "react-native";
-import Reanimated, {
-    executeOnUIRuntimeSync,
-    makeMutable,
-    runOnUI,
-    type SharedValue,
-    useAnimatedRef,
-    useScrollViewOffset,
-} from "react-native-reanimated";
+import Reanimated, { type SharedValue, useAnimatedRef, useScrollViewOffset } from "react-native-reanimated";
 
 import {
     internal,
@@ -209,10 +201,8 @@ type LegendListForwardedRefProps<ItemT> = (
     workletEventNamesInternal?: string;
 };
 
-type MomentumEventName = "onMomentumScrollBegin" | "onMomentumScrollEnd";
 type ScrollWorkletHandler = {
     eventNames: string[];
-    worklet: (event: NativeScrollEvent & { eventName: MomentumEventName }) => void;
 };
 
 // Reanimated registers native worklet event handlers on the scroll view and passes an empty listener
@@ -222,16 +212,12 @@ function useWorkletEventProps(
     legendList: LegendListRef | null,
 ) {
     const names: string[] = [];
-    let begin: ScrollWorkletHandler | undefined;
-    let end: ScrollWorkletHandler | undefined;
     for (const key in props) {
         const handler = (props[key] as { workletEventHandler?: ScrollWorkletHandler } | null | undefined)
             ?.workletEventHandler;
         // Web handlers carry JS listeners, which LegendList must still receive.
         if (handler && !("listeners" in handler)) {
             for (const name of handler.eventNames.length > 0 ? handler.eventNames : [key]) {
-                if (name === "onMomentumScrollBegin") begin = handler;
-                if (name === "onMomentumScrollEnd") end = handler;
                 // A JS handler passed under the same name can win over the placeholder; leave it alone.
                 if (typeof props[name] !== "function") {
                     names.push(name);
@@ -239,63 +225,13 @@ function useWorkletEventProps(
             }
         }
     }
-    // Paced Android commands have no native momentum events. The UI may have
-    // already scrolled further than the latest receipt available to JS.
-    const jsEndTracksUI =
-        typeof props.onMomentumScrollEnd === "function" &&
-        (!!props.sharedValues?.scrollOffset || names.includes("onScroll"));
-    const paced = Platform.OS === "android" && !!(begin || end || jsEndTracksUI);
-    // useScrollViewOffset subscribes in a passive effect. Keep its target stable
-    // so a scroll during a caller's layout effect cannot go to a retired value.
-    const owned = React.useMemo(() => (paced ? { scrollOffset: makeMutable(0) } : undefined), [paced]);
-    const supplied = props.sharedValues?.scrollOffset;
-    const offset = owned?.scrollOffset ?? supplied;
+    const offset = props.sharedValues?.scrollOffset;
     React.useLayoutEffect(() => {
         if (legendList && offset) setSharedValueValue(offset, legendList.getState().scroll);
     }, [legendList, offset]);
 
-    React.useLayoutEffect(() => {
-        if (!legendList || !owned || !supplied) return;
-        const current = owned.scrollOffset;
-        executeOnUIRuntimeSync(() => {
-            "worklet";
-            supplied.value = current.value;
-            current.addListener(0, (value) => {
-                supplied.value = value;
-            });
-        })();
-        return () => {
-            executeOnUIRuntimeSync(() => {
-                "worklet";
-                current.removeListener(0);
-            })();
-        };
-    }, [legendList, owned, supplied]);
-
-    const horizontal = !!props.horizontal;
-    const onProgrammaticMomentumInternal = React.useMemo(() => {
-        if (!offset || !paced) return;
-        return (eventName: MomentumEventName, event: NativeScrollEvent, readOffset?: boolean) => {
-            const worklet = (eventName === "onMomentumScrollBegin" ? begin : end)?.worklet;
-            const axis = horizontal ? "x" : "y";
-            if (worklet) {
-                runOnUI((receipt: NativeScrollEvent) => {
-                    "worklet";
-                    const contentOffset = { ...receipt.contentOffset, [axis]: offset.value };
-                    worklet({ ...receipt, contentOffset, eventName });
-                })(event);
-            }
-            if (readOffset) {
-                const value = offset.value;
-                if (value !== event.contentOffset[axis]) {
-                    return { ...event, contentOffset: { ...event.contentOffset, [axis]: value } };
-                }
-            }
-        };
-    }, [begin, end, horizontal, offset, paced]);
     return {
-        onProgrammaticMomentumInternal,
-        sharedValues: owned ?? props.sharedValues,
+        sharedValues: props.sharedValues,
         workletEventNamesInternal: names.length > 0 ? names.join(",") : undefined,
     };
 }
