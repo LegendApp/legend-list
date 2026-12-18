@@ -129,6 +129,42 @@ describe("experimental viewport", () => {
         }
     });
 
+    test("keeps a covered window with pinned rows, but never counts the gap up to a pin", () => {
+        const v = new Viewport<number>();
+        v.drawLimit = Infinity;
+        v.update({
+            height: 200,
+            inputs: {
+                ...inputs,
+                alwaysRender: { indices: [0, 99] },
+                drawDistance: 100,
+                native: true,
+                recycleItems: true,
+            },
+        });
+        const before = v.update({ observed: 1000 });
+        expect(before.rows.map((r) => r.index)).toEqual([19, 20, 21, 22, 23, 24, 25, 26, 0, 99]);
+        expect(v.update({ observed: 1050 })).toBe(before);
+        expect(v.scroll).toBe(1050);
+        const after = v.update({ observed: 1130 });
+        expect(after).not.toBe(before);
+        expect(after.rows.map((r) => r.index)).toEqual([21, 22, 23, 24, 25, 26, 27, 28, 29, 0, 99]);
+        const reversed = v.update({ observed: 1090 });
+        expect(reversed.rows[0].index).toBe(18);
+        expect(reversed.rows.slice(-2).map((r) => r.index)).toEqual([0, 99]);
+    });
+
+    test("checks the contiguous end with pins even when the buffer is disabled", () => {
+        const v = new Viewport<number>();
+        v.update({
+            height: 200,
+            inputs: { ...inputs, alwaysRender: { indices: [99] }, drawDistance: 0, native: true },
+        });
+        const frame = v.update({ observed: 5 });
+        expect(v.update({ observed: 6 })).toBe(frame);
+        expect(v.update({ observed: 55 }).rows.map((r) => r.index)).toEqual([1, 2, 3, 4, 5, 99]);
+    });
+
     test("reuses a native sticky frame until the header or buffered rows change", () => {
         const v = new Viewport<number>();
         v.drawLimit = Infinity;

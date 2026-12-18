@@ -452,9 +452,13 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             if (!requested) measuredExtra.current = viewport.inputs?.extraData;
             let collecting = true;
             let hostVisible: boolean | undefined;
+            function apply(batch: [Row<T>, number][]) {
+                const next = viewport.update({ frame: shown, measurements: batch });
+                if (next !== shown) publish(next);
+            }
             function record(row: Row<T>, value: number) {
                 if (collecting) measurements.push([row, value]);
-                else publish(viewport.update({ frame: shown, measurements: [[row, value]] }));
+                else apply([[row, value]]);
             }
             function empty(row: Row<T>) {
                 // Fabric reports every descendant of a hidden tab as 0×0. A visible horizontal row can also be empty.
@@ -494,7 +498,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             collecting = false;
             pending.clear();
             if (!requested) attached.current.clear();
-            if (measurements.length) publish(viewport.update({ frame: shown, measurements }));
+            if (measurements.length) apply(measurements);
         },
         [publish, viewport, h, rowEpsilon, controls, pending, slots],
     );

@@ -611,12 +611,12 @@ export class Viewport<T> {
             }
             const pin = this.pin;
             if (this.scrollWithin(offset, true)) return this.frame;
-            if (!this.split && !pin && !this.inputs.alwaysRender && (!this.headers || this.hostSticky)) {
+            if (!this.split && !pin && (!this.headers || this.hostSticky)) {
                 // Native transforms or CSS move the header between section changes. Pinned
                 // and retained rows can sit outside the contiguous draw window.
                 const { headers } = this;
                 const rows = this.frame.rows;
-                const last = headers ? headers.last : rows[rows.length - 1];
+                const last = headers ? headers.last : rows[rows.length - 1 - this.extraPins];
                 const { top, bottom } = this.bounds(offset - this.leading);
                 if (
                     last &&
@@ -813,12 +813,12 @@ export class Viewport<T> {
         const step = Math.abs(offset - this.scroll);
         if (
             !this.inputs.native ||
-            !rows.length ||
+            rows.length === this.extraPins ||
             this.split ||
             step >= distance ||
             (observed && (this.drawLimit !== Infinity || (this.inputs.numColumns ?? 1) > 1)) ||
             this.inputs.stickyHeaderIndices?.length ||
-            this.inputs.alwaysRender ||
+            (!observed && this.inputs.alwaysRender) ||
             this.pin ||
             this.landing ||
             this.fling ||
@@ -829,10 +829,13 @@ export class Viewport<T> {
         )
             return false;
         const first = rows[0],
-            last = rows[rows.length - 1];
+            last = rows[rows.length - 1 - this.extraPins];
         const top = offset - this.leading;
         // A native draw can advance another step before the replacement rows commit.
-        const margin = observed ? Math.max(distance / 2, step) : Math.min(distance, this.drawLimit ?? Infinity) / 2;
+        // Pinned windows do not retain adjacent rows, so keep the full margin ahead.
+        const margin = observed
+            ? Math.max(this.inputs.alwaysRender ? distance : distance / 2, step)
+            : Math.min(distance, this.drawLimit ?? Infinity) / 2;
         if (
             top < first.top + (offset < this.scroll ? margin : 0) ||
             top + this.height + (offset > this.scroll ? margin : 0) > last.top + this.geometry.size(last.index)

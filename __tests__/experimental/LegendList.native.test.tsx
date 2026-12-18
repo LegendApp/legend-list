@@ -2088,6 +2088,56 @@ test("moves the recycled host without rebuilding its children and reveals measur
     }
 });
 
+test("a late layout event that measures the cached height does not commit another frame", async () => {
+    const ref = React.createRef<Handle>();
+    let tree!: ReactTestRenderer;
+    let commits = 0;
+    let height = 50;
+    const measure = jest.fn((read: (...values: number[]) => void) => read(0, 0, 320, height));
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <React.Profiler id="measure" onRender={() => commits++}>
+                    <LegendList
+                        data={[0, 1, 2]}
+                        estimatedItemSize={48}
+                        keyExtractor={String}
+                        recycleItems
+                        ref={ref}
+                        renderItem={() => null}
+                        synchronous={{ getController: () => () => null }}
+                    />
+                </React.Profiler>,
+            );
+        });
+        act(() =>
+            tree.root.findByType(ScrollView).props.onLayout({ nativeEvent: { layout: { height: 200, width: 320 } } }),
+        );
+        const row = () =>
+            tree.root.find((node) => node.type === View && node.props.nativeID === "legend-list-sync-row:0").props;
+        row().ref({ measure });
+        const layout = async (reported: number) => {
+            await act(async () => {
+                row().onLayout({ nativeEvent: { layout: { height: reported, width: 320 } } });
+                await Promise.resolve();
+            });
+        };
+        await layout(50);
+        expect(ref.current!.getState().sizeAtIndex(0)).toBe(50);
+        measure.mockClear();
+        commits = 0;
+        await layout(55);
+        expect(measure).toHaveBeenCalled();
+        expect(commits).toBe(0);
+        height = 55;
+        await layout(55);
+        expect(ref.current!.getState().positionAtIndex(1)).toBe(55);
+        expect(commits).toBeGreaterThan(0);
+    } finally {
+        act(() => tree?.unmount());
+    }
+});
+
 test("preserves a row resize queued in the same native event batch as a scroll", async () => {
     const ref = React.createRef<Handle>();
     let tree!: ReactTestRenderer;
