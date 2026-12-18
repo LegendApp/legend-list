@@ -337,6 +337,41 @@ The distance threshold preserved both endpoints but failed an existing real-reve
 
 Synchronous uses geometry reported by the native event. In a separate viewport test, checking the model total missed a delayed native resize and suppressed a real reversal while the resize was pending. Comparing successive native content sizes handled both sequences and preserved immediate reversals at stable sizes. That variant still needs real scrolling, coverage and jump checks. None of these prototypes changed the product. The first-pass results do not explain the entire repeated-scroll memory gap. Physical wheel and trackpad input remain untested.
 
+#### Reusing released Markdown rows
+
+The rewrite reuses a row's mounted content if an incoming row of the same type needs its slot in the same update. Otherwise it clears the slot, which unmounts the subtree. Markdown distinguishes block types, heading levels and nesting depths, so compatible rows often arrive in different updates. Synchronous can reuse mounted content across those updates.
+
+One experiment retained more nearby rows while a paragraph was pinned. This only reduced assignments to empty slots by 9% (589 to 534) in cycles 3–5. A second experiment kept released content mounted in the existing pool and preferred a spare of the same type. Neither included the direction change above.
+
+The instrumented comparison below uses cycles 4–5. In cycle 3 the reuse build received fewer scroll events. In the last two cycles the app received 1,196 and 1,195 events, measured 438 rows in each build and completed 706 Fabric commits in each. Both traversed 108 blocks each way.
+
+| Counter across the last two cycles | Rewrite | Reuse by type |
+| --- | ---: | ---: |
+| Assignments to empty slots | 395 | 0 |
+| Item renders | 438 | 408 |
+| Native row wrapper renders | 438 | 834 |
+| Fabric node creations | 3,555 | 0 |
+| React fiber unmounts | 11,455 | 0 |
+| Cumulative JS allocations including probes (MiB) | 78.0 | 63.0 |
+
+The extra 396 wrapper renders came from marking released rows inactive. The reduction in allocations came with almost as many item renders. The larger difference was whether the renderer rebuilt each subtree. Fabric continued to clone nodes for updates in both builds.
+
+Two separate Release pairs on Big used the same builds without JS probes in opposite orders. Each used a fresh profile and identical scrollbar inputs. Both builds reached the same block and offset after each leg of cycles 3–5 and saved byte-identical documents. Two earlier pairs with concurrent device activity are excluded.
+
+| Metric (pairs 1 / 2) | Rewrite | Reuse by type |
+| --- | ---: | ---: |
+| Idle footprint after cycle 5 (MiB) | 125.8 / 129.1 | 113.4 / 113.9 |
+| Lifetime peak at cycle 5 (MiB) | 227.1 / 226.8 | 211.8 / 212.3 |
+| Process instructions per round trip (billions) | 24.70 / 24.63 | 20.57 / 20.56 |
+| Main thread instructions (billions) | 16.42 / 16.29 | 12.89 / 12.86 |
+| JS thread instructions (billions) | 6.74 / 6.78 | 6.08 / 6.09 |
+| JS thread CPU time (ms) | 1,055 / 1,092 | 1,170 / 1,131 |
+| Process CPU time (ms) | 4,936 / 5,166 | 4,863 / 4,893 |
+
+Instructions and CPU time are means per round trip across cycles 3–5, including settling. Most instruction savings came from the main thread. JS spent more time on efficiency cores (57% / 59% against 34% / 50%). This is consistent with fewer instructions taking longer. JS CPU time increased in both orders. These runs establish no speedup in visible scrolling. Idle memory kept growing in both builds. The earlier synchronous runs used different scroll endpoints, so a direct comparison is still needed.
+
+The prototype passed 276 of 277 experimental tests. It kept header 0 mounted after a rapid sequence of jumps had settled. The accessibility probe found 14 text rows at each repeated endpoint against 5–8 on the rewrite. A production version should exclude inactive rows from focus, accessibility and measurement, clear obsolete content after jumps and edits, and avoid rendering the full row wrapper just to deactivate it. Moving a row far away depends on a position signal that sticky, horizontal and custom hosts do not all use. Web handling remains untested. No runtime change was applied.
+
 #### Indexed source editor trial
 
 Legend Apps QA commit `6f9ae51e` keeps compact runs of line IDs in `SourceLineDataSource`. It passes the indexed factory handle to LegendList and reports edits through `applyChanges`. A layout invalidation advances the list revision independently of the native edit revision. Reverse lookup searches an index of runs. A test appended a million lines to a million-line document, invalidated heights, edited near the start and found the last ID without reading any rows. A second test checked the lookup against an array across 10,000 random edits.
