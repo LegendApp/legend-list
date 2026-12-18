@@ -869,6 +869,11 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
     return NO;
 }
 
+// Preparation can also advance from a mount or timer between display ticks.
+- (BOOL)coastLayoutExpired {
+    return _coastResizeDeadline && CACurrentMediaTime() >= _coastResizeDeadline;
+}
+
 - (void)stepMotion:(CADisplayLink *)link {
     if (_mounting || _motionLink != link) return;
     UIScrollView *scroll = _scroll;
@@ -877,7 +882,7 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
         return;
     }
     // Back-to-back retargets can return before the coverage checks below.
-    if (_coastResizeDeadline && CACurrentMediaTime() >= _coastResizeDeadline) {
+    if ([self coastLayoutExpired]) {
         [self cancelMotion];
         return;
     }
@@ -944,7 +949,8 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
             [self finishMotionStep:landed];
         }
     } else if (retargeted) {
-        // Leave an uncovered step for the next display tick.
+        // The source is covered again. Only the next landing needs to wait a tick.
+        _coastResizeDeadline = 0;
         return;
     } else if (coversViewport(coverage, scroll, y)) {
         _coastResizeDeadline = 0;
@@ -993,7 +999,7 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
     UIScrollView *scroll = _scroll;
     NSTimer *timer = _prepareTimer;
     if (_mounting || _applyingOffset || !timer) return;
-    if (![self hasCurrentScroll:scroll] || (scroll.tracking && !scroll.dragging) ||
+    if ([self coastLayoutExpired] || ![self hasCurrentScroll:scroll] || (scroll.tracking && !scroll.dragging) ||
         scroll.panGestureRecognizer.state == UIGestureRecognizerStateCancelled) {
         [self cancelMotion];
         return;
