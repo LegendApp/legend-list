@@ -23,6 +23,7 @@
     },
     "dependencies": {
         "@expo/vector-icons": "^15.0.3",
+        "@legendapp/list-synchronous-scroll": "0.1.0",
         "@legendapp/motion": "^2.4.0",
         "@legendapp/state": "^3.0.0-beta.19",
         "@shopify/flash-list": "~2.3.2",

@@ -6,6 +6,7 @@
       "name": "list-test",
       "dependencies": {
         "@expo/vector-icons": "^15.0.3",
+        "@legendapp/list-synchronous-scroll": "0.1.0",
         "@legendapp/motion": "^2.4.0",
         "@legendapp/state": "^3.0.0-beta.19",
         "@shopify/flash-list": "~2.3.2",
@@ -395,6 +396,8 @@
     "@jridgewell/sourcemap-codec": ["@jridgewell/sourcemap-codec@1.6.0", "", {}, "sha512-T7jf+5zgsZHwNJ4lvQ7/aezbyk0nNX+zJVWpmHA7VYsEx7a7qr5Rg5IbtJFqkgze5Y2sruq1RUY8Q837Od7iFw=="],
 
     "@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.31", "", { "dependencies": { "@jridgewell/resolve-uri": "^3.1.0", "@jridgewell/sourcemap-codec": "^1.4.14" } }, "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw=="],
+
+    "@legendapp/list-synchronous-scroll": ["@legendapp/list-synchronous-scroll@0.1.0", "", { "peerDependencies": { "react": ">=19", "react-native": ">=0.81.5" }, "optionalPeers": ["react-native"] }, "sha512-4v52rYE2S0UjBolPDk36+G6RB+NJTZasIPTbfcjOl7CeIBS9XnRxKyOzMSb8BAidoxzNg3sOVQXai0bHF0UW6w=="],
 
     "@legendapp/motion": ["@legendapp/motion@2.4.0", "", { "dependencies": { "@legendapp/tools": "2.0.1" }, "peerDependencies": { "nativewind": "*", "react": ">=16", "react-native": "*" } }, "sha512-AAYpRLGvxGD5hIGl9sVHyoUufr66zoH82PuxYcKiPSMdCBI3jwZFWh6CuHjV1leRKVIRk2py1rSvIVabG8eqcw=="],
 

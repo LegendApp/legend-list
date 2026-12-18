@@ -24,6 +24,7 @@ import { SectionedDirectoryExample } from "~/screens/examples/SectionedDirectory
 import { TranslucentChatExample } from "~/screens/examples/TranslucentChatExample";
 import { VideoFeedExample } from "~/screens/examples/VideoFeedExample";
 import { VisibilityExample } from "~/screens/examples/VisibilityExample";
+import { WeekendTrip } from "~/screens/examples/WeekendTrip";
 import AccurateScrollToFixture from "~/screens/fixtures/accurate-scrollto";
 import AccurateScrollTo2Fixture from "~/screens/fixtures/accurate-scrollto-2";
 import AccurateScrollToHugeFixture from "~/screens/fixtures/accurate-scrollto-huge";
@@ -133,6 +134,14 @@ export const EXAMPLE_ROUTES: ExampleRouteDefinition[] = [
         slug: example.slug,
         title: example.title,
     })),
+    {
+        component: WeekendTrip,
+        description: "Open 10,000 messages and compare regular and synchronous scrolling.",
+        group: "Messaging",
+        kind: "example",
+        slug: "weekend-trip",
+        title: "Weekend Trip",
+    },
     {
         component: TranslucentChatExample,
         description:

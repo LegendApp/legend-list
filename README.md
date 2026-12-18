@@ -137,6 +137,8 @@ This path keeps ordinary mount, distant jumps, and precise edits proportional to
 
 ### Synchronous scroll (experimental)
 
+[Try synchronous scrolling in Legend List 4](SYNCHRONOUS.md) for a walkthrough and the 10,000-message chat example.
+
 Synchronous scrolling is optional. To enable it, install the exact adapter version listed in the List release’s optional peer dependencies and rebuild your native app. For example, to check the version for the next release, run `npm view @legendapp/list@next peerDependencies`. See the [companion setup](https://www.npmjs.com/package/@legendapp/list-synchronous-scroll) for platform requirements.
 
 ```tsx
