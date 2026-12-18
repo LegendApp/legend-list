@@ -14,6 +14,8 @@ export type SynchronousScrollControllerProps = {
 
 export type SynchronousScrollAdapter = {
     getController(): React.ComponentType<SynchronousScrollControllerProps> | undefined;
+    /** @internal Pin sticky rows directly on the scroll host when supported. */
+    getStickyHeader?(): React.ComponentType<any> | undefined;
     /** @internal Identify an opted-in scroll host while preserving its user-provided ID. */
     getScrollViewNativeID?(nativeID: string | undefined): string | undefined;
 };

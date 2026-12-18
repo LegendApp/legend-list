@@ -9,7 +9,7 @@ import { describe, expect, it, mock } from "bun:test";
 import { PositionView, PositionViewSticky } from "../../src/components/PositionView.native";
 import { syncLayoutStoreStructure } from "../../src/core/layoutStoreLifecycle";
 import { updateItemSizes } from "../../src/core/updateItemSizes";
-import { type StateContext, StateProvider, set$, useStateContext } from "../../src/state/state";
+import { ContainerStyleContext, type StateContext, StateProvider, set$, useStateContext } from "../../src/state/state";
 import { createMockState } from "../__mocks__/createMockState";
 import { setLayoutValue } from "../helpers/layoutStore";
 import { act, render } from "../helpers/testingLibrary";
@@ -213,6 +213,46 @@ describe("PositionView.native", () => {
         } finally {
             unmount();
             Platform.OS = previous;
+        }
+    });
+
+    it("keeps a native sticky header inline and updates its pin range without an Animated transform", () => {
+        const interpolate = mock();
+        const { toJSON, unmount } = render(
+            <StateProvider>
+                <ContainerStyleContext.Provider value={{ StickyHeader: View } as any}>
+                    <StickyHarness
+                        animatedScrollY={{ interpolate }}
+                        currentSize={50}
+                        index={1}
+                        itemKey="header-1"
+                        nextStickyPosition={300}
+                        position={100.5}
+                        stickyHeaderIndices={[1, 5]}
+                    />
+                </ContainerStyleContext.Provider>
+            </StateProvider>,
+        );
+        try {
+            expect(toJSON().props).toMatchObject({
+                nativeID: "legend-list-sync-row:1:100.5",
+                pointerEvents: "box-none",
+                stickyLimit: 149.5,
+                stickyStart: 100.5,
+            });
+            expect(flattenStyle(toJSON().props.style).top).toBe(100.5);
+            act(() => {
+                set$(currentCtx!, "containerPosition7", 125);
+                set$(currentCtx!, Signal.alignItemsAtEndPadding, 20);
+                set$(currentCtx!, Signal.stylePaddingTop, 5);
+                set$(currentCtx!, "headerSize", 10);
+            });
+            expect(toJSON().props).toMatchObject({ stickyLimit: 125, stickyStart: 160 });
+            expect(flattenStyle(toJSON().props.style).top).toBe(125);
+            expect(flattenStyle(toJSON().props.style).transform).toBeUndefined();
+            expect(interpolate).not.toHaveBeenCalled();
+        } finally {
+            unmount();
         }
     });
 

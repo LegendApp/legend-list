@@ -22,4 +22,16 @@ export const synchronousScroll: SynchronousScrollAdapter = {
         if (Platform.OS !== "android") return nativeID;
         return nativeID === undefined ? "legend-list-sync-scroll:v1:none" : `legend-list-sync-scroll:v1:id:${nativeID}`;
     },
+    getStickyHeader() {
+        const { Platform, UIManager } = require("react-native") as typeof import("react-native");
+        if (Platform.OS !== "ios") return undefined;
+        try {
+            if (!UIManager.hasViewManagerConfig("LegendListStickyHeader")) return undefined;
+        } catch {
+            return undefined;
+        }
+        return (
+            require("./specs/LegendListStickyHeaderNativeComponent") as typeof import("./specs/LegendListStickyHeaderNativeComponent")
+        ).default;
+    },
 };

@@ -11,6 +11,8 @@ export interface SynchronousScrollControllerProps {
 
 export interface SynchronousScrollAdapter {
     getController(): ComponentType<SynchronousScrollControllerProps> | undefined;
+    /** @internal Pin sticky rows directly on the scroll host when supported. */
+    getStickyHeader?(): ComponentType<any> | undefined;
     /** @internal Identify an opted-in scroll host while preserving its user-provided ID. */
     getScrollViewNativeID?(nativeID: string | undefined): string | undefined;
 }

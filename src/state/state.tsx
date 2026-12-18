@@ -135,7 +135,12 @@ type ContainerStyle = Pick<StateContext, "columnWrapperStyle" | "animatedScrollY
         | "rtl"
         | "showImmediately"
         | "stickyHeaderIndicesSet"
-    > & { anchoredEndSpace: boolean; numColumns: number; synchronous: boolean };
+    > & {
+        anchoredEndSpace: boolean;
+        numColumns: number;
+        StickyHeader?: React.ComponentType<any>;
+        synchronous: boolean;
+    };
 export const ContainerStyleContext = /* @__PURE__ */ React.createContext<ContainerStyle | undefined>(undefined);
 const SIGNAL_NAMES_SEPARATOR = "\0";
 type NonEmptySignalNames = readonly [ListenerType, ...ListenerType[]];

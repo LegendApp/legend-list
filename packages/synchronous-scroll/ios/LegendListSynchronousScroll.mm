@@ -64,7 +64,7 @@ void collectCoverage(UIView *view, UIScrollView *scroll, CGRect clip, Coverage &
         NSString *index = [identifier substringFromIndex:prefix.length];
         const NSRange separator = [index rangeOfString:@":"];
         if (separator.location != NSNotFound) {
-            // Sticky wrappers are laid out at y=0 and translated by the scroll event.
+            // A pinned header can be far from its inline row.
             // The marker carries the committed position in the row layer.
             const CGRect bounds = view.bounds;
             const CGFloat x = view.layer.position.x - CGRectGetWidth(bounds) * view.layer.anchorPoint.x;

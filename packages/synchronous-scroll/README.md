@@ -41,7 +41,9 @@ This partial movement applies to momentum without paging or snapping. UIKit
 still selects and settles pages. React Native snap intervals and offsets use
 ordinary scrolling on iOS versions below 17.4.
 
-Sticky rows count at their natural position in the list.
+Sticky rows count at their natural position in the list. On iOS, a native
+header view pins each row using the scroll view’s current offset. Rebuild the
+app after updating the adapter. Older clients keep using Animated headers.
 Layouts with gaps, padding, headers, or footers can limit where the controller
 can verify viewport coverage.
 

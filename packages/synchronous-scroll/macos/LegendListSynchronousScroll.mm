@@ -17,6 +17,16 @@
 
 using namespace facebook::react;
 
+// The generated Apple component provider registers both views. macOS uses Animated for pinning.
+@interface LegendListStickyHeader : RCTViewComponentView
+@end
+
+@implementation LegendListStickyHeader
++ (ComponentDescriptorProvider)componentDescriptorProvider {
+    return concreteComponentDescriptorProvider<LegendListStickyHeaderComponentDescriptor>();
+}
+@end
+
 @interface LegendListSynchronousScroll : RCTViewComponentView <RCTMountingTransactionObserving>
 - (BOOL)holdScrollToPoint:(NSPoint)point inClip:(NSClipView *)clip;
 @end

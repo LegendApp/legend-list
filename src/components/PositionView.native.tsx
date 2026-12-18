@@ -7,7 +7,7 @@ import { POSITION_OUT_OF_VIEW } from "@/constants";
 import { getNativeScrollPoint } from "@/core/doScrollParams";
 import { Signal } from "@/state/Signal";
 import * as slotSignal from "@/state/slotSignals";
-import { useArr$, useStateContext } from "@/state/state";
+import { ContainerStyleContext, useArr$, useStateContext } from "@/state/state";
 import type { StickyHeaderConfig } from "@/types.base";
 import { typedMemo } from "@/types.internal";
 import { getComponent } from "@/utils/getComponent";
@@ -108,13 +108,14 @@ const PositionViewSticky = /* @__PURE__ */ typedMemo(function PositionViewSticky
         } else if (itemIndex === origin?.stickyIndex) projectedOffset = origin.offset;
     }
 
+    const StickyHeader = React.useContext(ContainerStyleContext)?.StickyHeader;
+    const stickyStart =
+        position + headerSize + stylePaddingTop + alignItemsAtEndPadding - (stickyHeaderConfig?.offset ?? 0);
     const previous = React.useRef<{ at: (scroll: number) => number; horizontal: boolean; shift: number } | undefined>(
         undefined,
     );
     const motion = React.useMemo(() => {
-        if (animatedScrollY) {
-            const stickyConfigOffset = stickyHeaderConfig?.offset ?? 0;
-            const stickyStart = position + headerSize + stylePaddingTop + alignItemsAtEndPadding - stickyConfigOffset;
+        if (animatedScrollY && !StickyHeader) {
             const at = (scroll: number) =>
                 Math.min(pushLimit ?? Infinity, position + Math.max(0, scroll - stickyStart));
             let nextStickyPosition: number | ReturnType<Animated.Value["interpolate"]>;
@@ -161,18 +162,7 @@ const PositionViewSticky = /* @__PURE__ */ typedMemo(function PositionViewSticky
                 transform,
             };
         }
-    }, [
-        alignItemsAtEndPadding,
-        animatedScrollY,
-        ctx,
-        headerSize,
-        horizontal,
-        position,
-        projectedOffset,
-        pushLimit,
-        stylePaddingTop,
-        stickyHeaderConfig?.offset,
-    ]);
+    }, [StickyHeader, stickyStart, animatedScrollY, ctx, horizontal, position, projectedOffset, pushLimit]);
 
     React.useLayoutEffect(() => {
         previous.current = motion?.geometry;
@@ -200,6 +190,29 @@ const PositionViewSticky = /* @__PURE__ */ typedMemo(function PositionViewSticky
             </View>
         );
     }, [stickyHeaderConfig?.backdropComponent]);
+
+    if (StickyHeader) {
+        return (
+            <StickyHeader
+                {...rest}
+                nativeID={nativeID ? `${nativeID}:${position}` : undefined}
+                pointerEvents="box-none"
+                ref={refView}
+                stickyLimit={
+                    position === POSITION_OUT_OF_VIEW
+                        ? 0
+                        : pushLimit === undefined
+                          ? Number.MAX_SAFE_INTEGER
+                          : pushLimit - position
+                }
+                stickyStart={stickyStart}
+                style={[style, { top: position, zIndex: itemIndex + 1000 }]}
+            >
+                {renderStickyHeaderBackdrop}
+                {children}
+            </StickyHeader>
+        );
+    }
 
     return (
         <Animated.View

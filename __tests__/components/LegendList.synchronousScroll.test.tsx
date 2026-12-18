@@ -173,6 +173,25 @@ it.each(["ios", "android", "macos", "windows"] as const)("lets the native adapte
     }
 });
 
+it("only resolves native sticky headers for an active controller with sticky rows", () => {
+    const getStickyHeader = mock(() => undefined);
+    const adapter = { getController: () => () => null, getStickyHeader };
+    const unavailable = { getController: () => undefined, getStickyHeader };
+    const list = (synchronous: typeof adapter | typeof unavailable, indices?: number[]) => (
+        <LegendList data={[1, 2]} renderItem={() => null} stickyHeaderIndices={indices} synchronous={synchronous} />
+    );
+    const rendered = render(list(unavailable, [0]));
+    try {
+        rendered.rerender(list(adapter));
+        expect(getStickyHeader).not.toHaveBeenCalled();
+        rendered.rerender(list(adapter, [0]));
+        rendered.rerender(list(adapter, [1]));
+        expect(getStickyHeader).toHaveBeenCalledTimes(1);
+    } finally {
+        rendered.unmount();
+    }
+});
+
 it("passes the native scroll identity through the adapter only when its controller is available", () => {
     const os = Platform.OS;
     Platform.OS = "android";

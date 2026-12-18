@@ -392,6 +392,11 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
     const adapter = !Platform.isWeb && !horizontal && numColumnsProp === 1 ? synchronous : undefined;
     const controller = useScrollController(adapter);
     const Controller = controller?.Controller;
+    const needsStickyHeader = !!Controller && !!stickyHeaderIndicesProp?.length;
+    const StickyHeader = useMemo(
+        () => (needsStickyHeader ? adapter?.getStickyHeader?.() : undefined),
+        [needsStickyHeader, adapter],
+    );
     const combinedRef = useCombinedRef(refScroller, refScrollView);
     const stickyHeaderIndices = stickyHeaderIndicesProp;
     const contentInsetEndAdjustmentResolved = Platform.isWeb ? contentInsetEndAdjustment : undefined;
@@ -1015,7 +1020,7 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
     );
 
     const { animatedScrollY, ...scrollHandler } = useStickyScrollHandler(
-        stickyHeaderIndices,
+        StickyHeader ? undefined : stickyHeaderIndices,
         horizontal,
         ctx,
         fns.onScroll,
@@ -1035,6 +1040,7 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
             numColumns: numColumnsProp,
             positionComponentInternal,
             rtl,
+            StickyHeader,
             showImmediately: nextProps.showImmediately,
             stickyHeaderIndicesSet: nextProps.stickyHeaderIndicesSet,
             synchronous: !!Controller,
@@ -1054,6 +1060,7 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
             rtl,
             nextProps.showImmediately,
             nextProps.stickyHeaderIndicesSet,
+            StickyHeader,
             !!Controller,
         ],
     );
