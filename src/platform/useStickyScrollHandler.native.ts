@@ -110,8 +110,21 @@ export function useStickyScrollHandler(
             __onAnimatedValueUpdateReceived?: (offset: number) => void;
         };
         let pendingOffset: number | undefined;
+        // Animated derives a new header's first transform from its JS value, even
+        // when the native driver owns scrolling. Only refresh that copy when a
+        // header renders. Programmatic jumps own their projected offsets.
+        let needsCopy = false;
+        if (value.__onAnimatedValueUpdateReceived) {
+            ctx.prepareStickyCommit = () => {
+                if (needsCopy && pendingOffset !== undefined && !ctx.state.scrollingTo) {
+                    value.__onAnimatedValueUpdateReceived?.(pendingOffset);
+                    needsCopy = false;
+                }
+            };
+        }
         ctx.onStickyScroll = (offset) => {
             pendingOffset = offset;
+            needsCopy = true;
             const target = viewRef.current?.getScrollableNode();
             if (target != null && target !== targetRef.current) {
                 // A stable handle can hide a native view swap. Supply the offset missed by the binding.
@@ -136,6 +149,7 @@ export function useStickyScrollHandler(
             else scheduledWork.timeout(settle, USER_MOMENTUM_WAIT_TIMEOUT_MS, WorkKey.stickySettle);
         });
         return () => {
+            ctx.prepareStickyCommit = undefined;
             ctx.syncStickyOffset = undefined;
             unlisten();
             scheduledWork.cancel(WorkKey.stickySettle);

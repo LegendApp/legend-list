@@ -114,6 +114,7 @@ const PositionViewSticky = /* @__PURE__ */ typedMemo(function PositionViewSticky
     const previous = React.useRef<{ at: (scroll: number) => number; horizontal: boolean; shift: number } | undefined>(
         undefined,
     );
+    if (animatedScrollY && !StickyHeader) ctx.prepareStickyCommit?.();
     const motion = React.useMemo(() => {
         if (animatedScrollY && !StickyHeader) {
             const at = (scroll: number) =>

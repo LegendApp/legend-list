@@ -394,6 +394,26 @@ describe("native sticky headers copy the settled offset into the JS value", () =
         },
     );
 
+    it("mounts an inline date at its own position during a reverse fling", async () => {
+        const list = await mountStickyList({ sparse: true, uniform: true });
+        try {
+            list.beginDrag(0);
+            list.scroll(16000);
+            list.endDrag(16000);
+            await waitForSettle();
+            expect(list.mounted(50)).toBe(false);
+            list.beginDrag(16000);
+            list.scroll(4800);
+            const curve = list.translation(50);
+            const [start, limit] = curve.outputRange;
+            expect(Math.min(limit, Math.max(start, curve.initialValue))).toBe(5000);
+            expect(list.nativeWrites()).toEqual([]);
+            expect(list.addListener).not.toHaveBeenCalled();
+        } finally {
+            list.unmount();
+        }
+    });
+
     it("copies the final offset once when a drag ends without momentum", async () => {
         const list = await mountStickyList();
         try {
