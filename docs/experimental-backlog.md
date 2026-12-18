@@ -24,6 +24,14 @@ In isolated macOS Release copies of Markdown at Legend Apps `3990de35`, edit blo
 
 In the longer sequence, visit the end, jump back to the middle, edit B1180 and move the caret into B1181. The top visible block stayed within half a point of its starting position. Text above B1181 wrapped as the window narrowed, moving B1181 from 787 to 837 points. Widening and restoring returned it to 787 with the caret at character 207. The long run preceded the guard that limits the change to single-column lists. Both runs used the original app source. Physical trackpad momentum and thumb dragging remain unverified.
 
+The indexed Markdown trial at Legend Apps `58aa0290` selected six characters at offset 144 in B1202. Across the same widths the paragraph moved 192 → 481 → 306 → 306 pt before the fix and 192 → 217 → 192 → 192 pt with `381a8d422`. Synchronous moved 193 → 192 → 193 → 193 pt. The rewrite held the first visible block within 0.1 pt while text above the selection wrapped. The selection survived, typing replaced it and Enter moved focus to the new block.
+
+## Markdown caret after two jumps
+
+In the same Release document, set the scrollbar to 0.50062 and then 0.50032. Click 60 pt from the left and 10 pt from the top of B1202. Synchronous puts the caret at character 7. The rewrite puts it at 140, the paragraph end. Typing ten characters advances it to 150. A single jump to 0.5 followed by the same relative click gives 7 and then 17 on the rewrite.
+
+The failure followed the rewrite JavaScript when swapping the two bundles between native executables. It also occurred with the original Markdown source. Waiting longer, rounding recycled positions and disabling recycling each failed to correct the click. Check the initial pointer conversion and any selection changes during editor activation before changing list behavior.
+
 ## Measured row appends on web
 
 At `8cb88c8bd`, twelve single-item appends to a 100,000-row array after a measured scroll used an extra 18.7 ms of paired process CPU against `005fa3f1` and 25.5 ms against `4c50ed9ef`. Each append waits for two animation frames and checks the anchor. Across 120 operations per arm in each comparison the median was 33.3 ms and the maximum was at most 35.4 ms. This bounds the observed delay in this fixture only. The collection path had no corresponding CPU penalty.

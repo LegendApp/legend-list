@@ -55,7 +55,7 @@ The latter two failures also reproduced with candidate JavaScript and the refere
 
 The full suite passed 5,638 tests with 8 skipped. Lint, project type checks with complete dependencies, the experimental build, browser comparisons from source and package, and 32 fixtures passed. The three fixes added 100 gzip bytes to the native list and 89 to web, bringing them to 26,693 and 23,884 bytes respectively.
 
-**Resize follow-up.** Replacing measured heights with a single estimate during a width change could move the active paragraph or unmount it. The [focused resize check](experimental-backlog.md#markdown-resize) now keeps the same selection and restores the same position in the Release editor. This check isolated list layout using Markdown's existing source.
+**Resize follow-up.** Replacing measured heights with a single estimate during a width change could move the active paragraph or unmount it. The [focused resize check](experimental-backlog.md#markdown-resize) now keeps the same selection and restores the same position in the Release editor. The [indexed source trial](#indexed-markdown-trial) repeated the resize with the new handle and uncovered a separate caret placement problem.
 
 ### 3. Performance
 
@@ -220,6 +220,14 @@ Repeat these checks when changing each app.
 - **Markdown.** Remove an empty block just before the active editor, then split the active block. Keep its original key and mounted input through both changes. Test indexed and fallback storage. Confirm the caret, focus and selection survive in the app.
 - **Source editor.** Start with a million lines, append a million as a single run, invalidate a range of heights and edit near the start. Check the line count and IDs without expanding the runs. Keep native document revisions separate from list revisions because layout changes also advance the latter.
 
+#### Indexed Markdown trial
+
+Legend Apps `58aa0290` in an isolated checkout uses the indexed factory for both the lazy document adapter and the fallback ID array. Markdown owns storage and forwards each edit through `applyChanges`. The factory owns subscriptions and revisions. A test with 100,000 simulated blocks resolved the final key with one ID read and one reverse lookup.
+
+The trial used the experimental package throughout the app bundle. The vendored package lacks this overload. Explicit React type imports in `8cf381191` restored contextual typing for inline list callbacks. Markdown type-checked against the built package and all 574 editor tests passed. The whole Legend Apps workspace still reported 98 diagnostics outside Markdown, including other hand-written sources.
+
+In the 2,401-block macOS Release document, the return jump from 99.5% to 50% worked, as did editing at the end. With `381a8d422`, the [resize check](experimental-backlog.md#markdown-resize) restored the selected paragraph exactly. A separate [click after two jumps](experimental-backlog.md#markdown-caret-after-two-jumps) inserted text at the wrong offset. This also happened before switching Markdown to the factory.
+
 #### Interpreting the inventory
 
 The [feature inventory](experimental-parity.md) distinguishes a matching API from behavior demonstrated in a running app. Two details affect which changes count as regressions.
@@ -302,7 +310,7 @@ A prototype replacing the default React scroll handler with the custom host's DO
 | --- | --- | --- |
 | Array-backed web feeds and grids | Trial behind a reversible entry selection. Prefer an existing screen with real variable-height rows. | Compare initial content, rapid scrolling, distant jumps, append and prepend on the same data. Require correct visible rows and stable anchors. Include instant `scrollToEnd` followed by an append with end following disabled. |
 | App A and other native lists | Continue side-by-side QA. Keep the current app dependency. | Repeat the [App A first swipe](#app-a-first-swipe-on-ios) in Release if the Debug JS tail matters to adoption. Repeat Android compatibility checks before rollout. |
-| Markdown and other lazy readers | Retain the synchronous entry. | Demonstrate a type-safe migration preserving lazy reads, first paint and memory. Repeat the [focused resize](experimental-backlog.md#markdown-resize) with the migrated source and test physical scrolling. |
+| Markdown and other lazy readers | Retain the synchronous entry. | Resolve the [misplaced caret](experimental-backlog.md#markdown-caret-after-two-jumps), measure first paint and memory, and test physical scrolling. Trial the source editor separately. |
 
 **Native priorities**
 
