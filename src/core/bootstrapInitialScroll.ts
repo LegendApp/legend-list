@@ -1,6 +1,7 @@
 import { doScrollTo } from "@/core/doScrollTo";
 import { getEndAlignedViewOffset, isEndOfContentTarget } from "@/core/endOfContentTarget";
 import { clearPreservedInitialScrollTarget, finishInitialScroll } from "@/core/finishInitialScroll";
+import { getItemSpaceOffset } from "@/core/getStartOffsetAdjustment";
 import {
     advanceCurrentInitialScrollSession,
     dispatchInitialScroll,
@@ -732,7 +733,8 @@ export function evaluateBootstrapInitialScroll(ctx: StateContext) {
             const id = state.idCache[index] ?? getId(state, index);
             return state.sizes.get(id) ?? getItemSize(ctx, id, index, data[index]);
         },
-        offset: resolvedOffset,
+        // Row positions are counted from below the header and top padding, so bring the scroll offset into that space
+        offset: getItemSpaceOffset(ctx, resolvedOffset),
         positions: state.positions,
         scrollLength: state.scrollLength,
         startIndex:
