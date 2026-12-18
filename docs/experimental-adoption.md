@@ -98,6 +98,29 @@ The higher process memory warrants a controlled comparison. At the end of prepen
 
 Rechecking the same 12 warm launches per arm against `4c50ed9ef`, median PSS was 10.7 MiB higher at idle. Across the three forced collections the difference stayed at 4.6 MiB while both processes released about 4 MiB between consecutive readings. At the last sample, the rewrite reported 25.56 MiB of native allocations and 5.17 MiB of Java heap in use, compared with 26.34 and 5.21 MiB on synchronous. The smaller live heaps leave that PSS difference unexplained. The sequence supports collection timing as a contributor to in-chat memory. It does not establish a settled footprint or identify which pages stayed resident. The timed device slot was busy for both attempts at isolating chat from the feed on `8ad597610`. Memory categories, coverage and frame intervals on that build remain unverified.
 
+#### App A first swipe on iOS
+
+Six alternating pairs compared synchronous `4c50ed9ef` with rewrite `407de0e54` in App A. The same iOS 26.5 simulator ran the same installed Fabric Debug client. Each fresh launch opened the 112-entry chat, focused the composer and swiped from (266, 224) to (266, 448). All runs started on message index 103 with header 102, reached header 41 and returned to the end with header 102. Both packages were built from clean archives. The React Native entry hashes start with `aa0225ba` and `04755061`. The app probes were identical except for the build label. The list code had no instrumentation. The chat uses the keyboard wrapper without requesting the optional synchronous adapter.
+
+Medians per launch over the first two seconds from JS touch handling, excluding a separate recorded launch of each build.
+
+| Metric | Synchronous | Rewrite |
+| --- | ---: | ---: |
+| First shared offset change over 1 pt, ms | 39 | 39 |
+| UI callback interval p95, ms | 16.67 | 16.67 |
+| Longest UI interval, ms | 34.46 | 16.67 |
+| JS callback interval p95, ms | 32.09 | 35.09 |
+| Longest JS interval, ms | 67.84 | 45.99 |
+| React time in the list subtree, ms | 106.25 | 96.75 |
+| Calls to render an item | 16 | 14 |
+| Peak process footprint above pre-swipe median, MiB | 14.14 | 13.72 |
+
+The rewrite spent 6.2–15.5 ms less in React in every pair. Its reported offset changed about 50 pt farther, including any content corrections. It settled with row 92 first in five runs and 93 in one. Synchronous settled on 93 each time. The same input did different amounts of work. Sampling the shared value once per UI frame cannot resolve small differences in native input latency or explain the separate programmatic jump results.
+
+Five synchronous runs had one UI interval over 25 ms around 330 ms into the swipe. The rewrite had none. JS had 79 intervals over 25 ms on the rewrite and 67 on synchronous, including 43 and 32 respectively in the first half-second. Only two rewrite intervals exceeded 50 ms, compared with eight on synchronous. Across paired launches the JS p95 difference ranged from −0.84 to +7.30 ms. These are callback intervals in Debug. They do not establish a production frame-rate win.
+
+Process footprint was sampled every 50 ms against the preceding 700 ms median. The paired difference in growth ranged from −3.03 to +1.68 MiB. Individual processes sometimes released hundreds of MiB during settling, so retained memory remains unresolved. The native bounds of 343 nonsticky rows sampled before the swipe, after it and on return agreed with the reported layout within 0.17 pt. The two recordings had no nearly uniform horizontal band over 16 pt across the chat viewport in 580 captured frames. Capture gaps reached half a second. This check cannot rule out brief blanks.
+
 #### iOS uneven chat jumps
 
 The [functional check](../benchmarks/independent/README.md#measured-chat-jumps) at `6c6c068a0` with the proposed scroll margin (`f98eae9c`) missed the last jump to row 1200 three times in four attempts on each of the iPhone 17e and Air simulators. The promise resolved with 1199 on top and 1200 still 125 pt down after 2.5 s. A fractional estimate made the prefix search select 1199 at the exact start of 1200. Measuring 1199 at 350 pt against its 224.889 pt estimate moved 1200 by the difference. Commit `e3d00f705` tolerates rounding at this boundary. The same failure reproduced before the fix on iPhone 17 and cleared in all four attempts after it.
@@ -246,13 +269,13 @@ A prototype replacing the default React scroll handler with the custom host's DO
 | Consumer | Recommendation | Evidence needed to expand |
 | --- | --- | --- |
 | Array-backed web feeds and grids | Trial behind a reversible entry selection. Prefer an existing screen with real variable-height rows. | Compare initial content, rapid scrolling, distant jumps, append and prepend on the same data. Require correct visible rows and stable anchors. Include instant `scrollToEnd` followed by an append with end following disabled. |
-| App A and other native lists | Continue side-by-side QA. Keep the current app dependency. | Compare fresh iOS App A launches using reproducible builds. Repeat Android compatibility checks before rollout. |
+| App A and other native lists | Continue side-by-side QA. Keep the current app dependency. | Repeat the [App A first swipe](#app-a-first-swipe-on-ios) in Release if the Debug JS tail matters to adoption. Repeat Android compatibility checks before rollout. |
 | Markdown and other lazy readers | Retain the synchronous entry. | Demonstrate a type-safe migration preserving lazy reads, first paint and memory. Repeat the [focused resize](experimental-backlog.md#markdown-resize) on the same block and test physical scrolling. |
 
 **Native priorities**
 
-1. Check observed coverage and first movement in App A with real chat content. The [uneven chat jumps](#ios-uneven-chat-jumps) now land correctly. Investigate any visible blanks with a capture that identifies presented frames.
+1. Check whether the extra JS intervals over 25 ms in App A persist in Release. The [uneven chat jumps](#ios-uneven-chat-jumps) now land correctly. Investigate any visible blanks with a capture that identifies presented frames.
 2. Before Android rollout, resolve any remaining nested scroll misses and repeat the Release memory workloads in balanced blocks on a stable device. Follow native heap PSS and allocated bytes through a longer idle interval after collection.
 3. Before changing defaults, close the [integration and accessibility gaps](experimental-parity.md), including native RTL, recycled Reanimated transitions and screen readers. Document the collection migration, the four removed listener fields, missing-key timing and native-only momentum behavior for callers.
 
-The Android results come from different revisions and the App A timing comparison lacked clean matched runs. A faster jump, fewer React renders or a passing test count alone cannot answer the remaining frame-time and memory questions. Keep the trial opt-in until the relevant screen passes the checks above.
+The Android results come from different revisions and the matched App A timings cover one Debug conversation. A faster jump, fewer React renders or a passing test count alone cannot answer the remaining frame-time and memory questions. Keep the trial opt-in until the relevant screen passes the checks above.
