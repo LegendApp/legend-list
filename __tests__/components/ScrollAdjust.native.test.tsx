@@ -1,66 +1,95 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, mock, spyOn } from "bun:test";
 import "../setup";
 
 import { ScrollAdjust } from "@/components/ScrollAdjust";
-import { StateProvider, useStateContext } from "@/state/state";
+import { PixelRatio } from "@/platform/PixelRatio";
+import { Platform } from "@/platform/Platform";
+import { StateProvider, set$, useStateContext } from "@/state/state";
 import { createMockState } from "../__mocks__/createMockState";
-import { render } from "../helpers/testingLibrary";
-
-function Setup({ horizontal }: { horizontal: boolean }) {
-    const ctx = useStateContext();
-    ctx.state = createMockState({ props: { horizontal } });
-    ctx.values.set("scrollAdjust", 50);
-    ctx.values.set("scrollAdjustUserOffset", 25);
-    return <ScrollAdjust />;
-}
+import { act, render } from "../helpers/testingLibrary";
 
 describe("ScrollAdjust native axis", () => {
-    it("uses top for vertical lists", () => {
-        const { toJSON, unmount } = render(
-            <StateProvider>
-                <Setup horizontal={false} />
-            </StateProvider>,
-        );
-
-        const style = (toJSON() as any)?.props?.style;
-        expect(style?.top).toBe(1_000_075);
-        expect(style?.left).toBe(0);
-
-        unmount();
-    });
-
-    it("keeps fractional adjustments when native layout stores the position as a 32-bit float", () => {
-        function FractionalSetup() {
-            const ctx = useStateContext();
-            ctx.state = createMockState({ props: { horizontal: false } });
-            ctx.values.set("scrollAdjust", -131.9);
-            ctx.values.set("scrollAdjustUserOffset", 0);
+    it.each([
+        ["iOS Fabric 3x", "ios", true, 3, [2, 0, 4, 0]],
+        ["iOS Fabric 2x", "ios", true, 2, [2, 0, 4, 0]],
+        ["iOS Paper", "ios", false, 3, [2, -1, 4, 0]],
+        ["Android", "android", true, 2.625, [2, -1, 4, 0]],
+    ] as const)("keeps the anchor on accepted pixel boundaries on %s", (_, platform, fabric, scale, expected) => {
+        spyOn(PixelRatio, "get").mockReturnValue(scale);
+        mock.module("@/constants-platform", () => ({ IsNewArchitecture: fabric }));
+        Platform.OS = platform;
+        let ctx: ReturnType<typeof useStateContext>;
+        function Setup({ horizontal }: { horizontal: boolean }) {
+            ctx = useStateContext();
+            ctx.state = createMockState({ props: { horizontal } });
+            ctx.values.set("scrollAdjust", -25);
+            ctx.values.set("scrollAdjustUserOffset", 25);
             return <ScrollAdjust />;
         }
-        const { toJSON, unmount } = render(
-            <StateProvider>
-                <FractionalSetup />
-            </StateProvider>,
-        );
-
-        // Native layout rounds the position to float32, so the anchor must stay close to the requested adjustment.
-        const top = (toJSON() as any)?.props?.style?.top;
-        expect(Math.abs(Math.fround(top) - top)).toBeLessThan(0.05);
-
-        unmount();
+        for (const horizontal of [false, true]) {
+            const { toJSON, unmount } = render(
+                <StateProvider>
+                    <Setup horizontal={horizontal} />
+                </StateProvider>,
+            );
+            const axis = horizontal ? "translateX" : "translateY";
+            const style = () => toJSON().props.style;
+            expect(style().left).toBe(horizontal ? 10_000_000 : 0);
+            expect(style().top).toBe(horizontal ? 0 : 10_000_000);
+            // Fabric can skip the first commit and compare the second directly with zero.
+            for (const [index, pixels] of [2, -1, 4.2, 0].entries()) {
+                act(() => {
+                    set$(ctx, "scrollAdjust", -25 + pixels / scale);
+                });
+                expect(style().transform[0][axis] * scale).toBeCloseTo(expected[index]);
+            }
+            unmount();
+        }
     });
 
-    it("uses left for horizontal lists", () => {
-        const { toJSON, unmount } = render(
+    it("keeps distinct iOS Fabric positions more than half a point apart after float32 conversion", () => {
+        Platform.OS = "ios";
+        let ctx: ReturnType<typeof useStateContext>;
+        function Setup() {
+            ctx = useStateContext();
+            ctx.state = createMockState();
+            return <ScrollAdjust />;
+        }
+        const { toJSON } = render(
             <StateProvider>
-                <Setup horizontal />
+                <Setup />
             </StateProvider>,
         );
+        for (const sign of [1, -1]) {
+            let previous = 0;
+            for (const delta of [-2 / 3, 0, 2 / 3, 4 / 3, 2]) {
+                const requested = sign * (2 ** 21 + delta);
+                act(() => {
+                    set$(ctx, "scrollAdjust", requested);
+                });
+                const position = Math.fround(toJSON().props.style.transform[0].translateY);
+                expect(Math.abs(position - requested)).toBeLessThanOrEqual(0.5);
+                if (position !== previous) expect(Math.abs(position - previous)).toBeGreaterThan(0.5);
+                previous = position;
+            }
+        }
+    });
 
-        const style = (toJSON() as any)?.props?.style;
-        expect(style?.left).toBe(1_000_075);
-        expect(style?.top).toBe(0);
-
-        unmount();
+    it("keeps the adjustment in layout on macOS", () => {
+        Object.assign(Platform, { OS: "macos" });
+        function Setup() {
+            const ctx = useStateContext();
+            ctx.state = createMockState();
+            ctx.values.set("scrollAdjust", -131.9);
+            return <ScrollAdjust />;
+        }
+        const { toJSON } = render(
+            <StateProvider>
+                <Setup />
+            </StateProvider>,
+        );
+        const style = toJSON().props.style;
+        expect(style.top).toBe(10_000_000 - 131.9);
+        expect(style.transform).toBeUndefined();
     });
 });

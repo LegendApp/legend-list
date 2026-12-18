@@ -13,7 +13,6 @@ export function normalizeMaintainVisibleContentPosition(
             anchor: value.anchor,
             autoscrollToTopThreshold: value.autoscrollToTopThreshold,
             data: value.data ?? false,
-            nativeAnchorRange: value.nativeAnchorRange,
             shouldRestorePosition: value.shouldRestorePosition,
             size: value.size ?? true,
         };
