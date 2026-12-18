@@ -432,7 +432,24 @@ Reusing a covered window had the largest effect. In pair 2 it cut JS instruction
 
 All six launches edited and split B1804 and saved identical documents. The repeat trips traversed B1178–B1286 and the settled content hashes matched. In pair 3 both covered about 44,750 pt per trip, with endpoints within 10 pt. The first downward leg still cost 152 million process instructions per block on the prototype against 138 million on synchronous. It traversed 84 blocks on both builds but ended three blocks apart. Both had repeat legs around 45 visible updates per second. These scrollbar tests establish neither a frame-rate improvement nor coverage during physical gestures.
 
-The changes remain experimental patches outside the runtime. All 281 experimental tests passed on each variant. Before adopting them, check pinned rows crossing the window during reversals, changes to the set of pins, jumps with disjoint windows, focus and presented frames on real scroll input. A far pin must never count as coverage of the gap before it.
+#### Markdown first scroll with pinned window reuse
+
+The rewrite at `beff4e438` keeps a covered window when Markdown pins the active paragraph. It excludes rows appended solely for pins from the coverage check and keeps one draw distance ahead on observed native scrolls. A late measurement that returns the same frame no longer schedules a commit. A real size change still does. Tests cover a reversal with pins at both ends, zero draw distance and a stale layout notification followed by a real change. The native list grew by 26 gzip bytes and web by 4.
+
+Two macOS Release pairs on Big used the same editor, fixture, indexed source and native executable as the prototype comparison with synchronous `23b0deea9`. Both first downward passes sent 301 scrollbar positions over five seconds and crossed 84 blocks. The rewrite went from B1194 to B1278 and synchronous from B1197 to B1281. Both preserved the edit and saved identical documents.
+
+| Launch order | JS instructions per block, millions | Main thread instructions per block, millions | Process CPU, ms | Visible changes/s |
+| --- | ---: | ---: | ---: | ---: |
+| 1 · Synchronous | 40.7 | 88.9 | 2,591 | 59.4 |
+| 1 · Rewrite | 33.9 | 87.5 | 2,397 | 59.3 |
+| 2 · Rewrite | 36.5 | 108.2 | 2,462 | 58.9 |
+| 2 · Synchronous | 38.7 | 87.5 | 2,697 | 58.6 |
+
+JS work fell in both pairs. The first-pass process instruction gap changed sign. Launching the identical rewrite twice produced 145 and 152 million process instructions per block with nearly identical CPU time. The AX scrollbar call p95 was higher on the rewrite in both comparisons, but varied by 7 ms on the identical build. The first pair's return leg captured 51 vs 59 visible changes/s and the reverse pair captured about 59 on both. These runs leave physical input latency and frame delivery open.
+
+A first visit still costs more than a repeat. In the earlier prototype trace 83 of 114 height reads filled missing sizes and the list rendered 83 times as the total changed. On pass three all 109 reads matched cached heights and the list never rendered. Fabric completed 160 updates in each implementation on first entry, then 58 on the prototype and 92 on synchronous on pass three. In the integrated build the five-trip comparison used 3.35 vs 4.15 billion JS instructions per repeat trip over trips 3–5. Idle footprint after trip five was 108.7 vs 109.7 MiB in that pair.
+
+A separate native profile found more main-thread samples under React Native's attributed text drawing on both the first and second passes. This is a lead for tracing redraws per paragraph. It does not establish which views caused the extra work or explain the variable first-pass main-thread cost.
 
 #### App A Release with mounted row reuse
 
@@ -569,11 +586,11 @@ The full suite passed (5,664 tests, eight skipped). Chrome 159 matched all 372 c
 | --- | --- | --- |
 | Array-backed web feeds and grids | Trial behind a reversible entry selection. Prefer an existing screen with real variable-height rows. | Compare initial content, rapid scrolling, distant jumps, append and prepend on the same data. Require correct visible rows and stable anchors. Include instant `scrollToEnd` followed by an append with end following disabled. |
 | App A and other native lists | Continue side-by-side QA. Keep the current app dependency. | Check whether the [first reported movement](#app-a-release-with-mounted-row-reuse) difference affects visible motion on hardware. Repeat Android compatibility checks before rollout. |
-| Markdown and other lazy readers | Retain the synchronous entry. | Include the [editor fix](experimental-backlog.md#markdown-caret-after-two-jumps), verify [pinned window reuse](#why-the-rewrite-did-more-js-work-in-markdown) with physical scrolling and repeat the memory checks. Repeat the [Legend Code trial](#indexed-source-editor-trial) in Release with syntax highlighting. |
+| Markdown and other lazy readers | Retain the synchronous entry. | Include the [editor fix](experimental-backlog.md#markdown-caret-after-two-jumps), verify [pinned window reuse](#markdown-first-scroll-with-pinned-window-reuse) with physical scrolling and repeat the memory checks. Repeat the [Legend Code trial](#indexed-source-editor-trial) in Release with syntax highlighting. |
 
 **Native priorities**
 
-1. Validate the [Markdown window reuse prototype](#why-the-rewrite-did-more-js-work-in-markdown) before adoption. The earlier [App A JS p95 gap](#what-changed-the-js-p95-in-app-a) was small in the Release comparison. The [uneven chat jumps](#ios-uneven-chat-jumps) now land correctly. Investigate any visible blanks with a capture that identifies presented frames.
+1. Check [Markdown window reuse](#markdown-first-scroll-with-pinned-window-reuse) under physical scrolling and trace native paragraph redraws before adoption. The earlier [App A JS p95 gap](#what-changed-the-js-p95-in-app-a) was small in the Release comparison. The [uneven chat jumps](#ios-uneven-chat-jumps) now land correctly. Investigate any visible blanks with a capture that identifies presented frames.
 2. Before Android rollout, resolve any remaining nested scroll misses and repeat the Release memory workloads in balanced blocks on a stable device. Follow native heap PSS and allocated bytes through a longer idle interval after collection.
 3. Before changing defaults, close the [integration and accessibility gaps](experimental-parity.md), including software keyboard lift, system RTL and screen readers. Document the collection migration, the four removed listener fields, missing-key timing and native-only momentum behavior for callers.
 
