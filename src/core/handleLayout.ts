@@ -5,7 +5,7 @@ import { scrollToIndex } from "@/core/scrollToIndex";
 import { updateContentMetricsState } from "@/core/updateContentMetricsState";
 import { getWindowSize } from "@/platform/getWindowSize";
 import type { LayoutRectangle } from "@/platform/scrollview-types";
-import { type StateContext, set$ } from "@/state/state";
+import { peek$, type StateContext, set$ } from "@/state/state";
 import { checkThresholds } from "@/utils/checkThresholds";
 import { IS_DEV } from "@/utils/devEnvironment";
 import { warnDevOnce } from "@/utils/helpers";
@@ -98,6 +98,15 @@ export function handleLayout(
                 ? (state.props.stylePaddingTop || 0) + (state.props.stylePaddingBottom || 0)
                 : (state.props.stylePaddingLeft || 0) + (state.props.stylePaddingRight || 0);
             state.needsOtherAxisSize = otherAxisSize - crossAxisPadding < 10;
+
+            // The floor derived from item sizes only grows, so drop it once the list has its own,
+            // narrower cross size. Otherwise rows keep the old width after the list shrinks.
+            // The 1px tolerance keeps a list whose size comes from the floor itself (equal up to
+            // float rounding) from clearing it.
+            const otherAxisFloor = peek$(ctx, "otherAxisSize");
+            if (!state.needsOtherAxisSize && otherAxisFloor && otherAxisSize < otherAxisFloor - 1) {
+                set$(ctx, "otherAxisSize", 0);
+            }
         }
 
         if (IS_DEV && measuredLength === 0) {
