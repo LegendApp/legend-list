@@ -73,7 +73,9 @@ The [native fixtures](../benchmarks/independent/README.md#native) ran on isolate
 
 **iOS 26.5.** Each reference ran in two blocks of ten alternating pairs with the rewrite. Both strict blocks against `4c50ed9ef` passed. The original `005fa3f1` failed to show row 100 within 650 ms on both strict attempts. The comparison against that version continued with the missing-row check bypassed for the reference only. Treat those timings separately.
 
-The candidate used less median CPU during scrolling and fixed-height jumps. For four nonanimated index jumps, variable-height and collection rows took an extra 12.8–14.1 ms in paired request-to-event time against `4c50ed9ef`. Fixed-height jumps were faster. The four-jump sequence with prescribed settling frames was about 233 ms on both. No landing check failed in the timed blocks. Variable-height and collection jumps showed no corresponding slowdown against `005fa3f1`. The newer reference defers overscan work around jumps (`373e962b7`). Its contribution to the difference has not been isolated.
+The candidate used less median CPU during scrolling and fixed-size array jumps. All three [timed modes](../benchmarks/independent/README.md#native) rendered uniform 48-point rows. The measured array omitted the fixed-size callback. The collection and fixed-size array supplied it.
+
+For the measured array and collection, the four nonanimated index jumps took an extra 12.8–14.1 ms in paired request-to-target-event time against `4c50ed9ef`. The same sequence with prescribed settling frames took about 233 ms on both. No landing check failed in the timed blocks. Neither mode showed a corresponding slowdown against `005fa3f1`. The fixed-size array was faster on the rewrite. The newer reference defers overscan work around jumps (`373e962b7`). Its contribution to the difference has not been isolated. The timed runs leave performance with uneven heights open.
 
 **Android 15.** Each build ran in 12 separate processes in balanced order. The two first launches after emulator boot both used the original reference. The fixture scanned a 50,000-row rich-text feed four times, jumped eight times and then ran a 10,000-message chat with 240 prepends and eight streaming messages. The following values are medians, including those two cold starts.
 
@@ -117,7 +119,7 @@ Ten alternating production Chrome pairs per reference passed every boundary and 
 
 The named list export measures 24,044 gzip bytes on web and 26,860 on native. Adding the collection brings those to 24,956 and 27,803 bytes. The test suite passed 5,646 tests with eight skipped. Lint and the source, types and web example type checks passed.
 
-Performance testing is complete with gaps. The Android memory difference, draw intervals and rare feed gap remain open. The native Release results above predate both the bounded cache and the change to zero sums. The [Android follow-up](#android-release-follow-up) covers distant fixed jumps and a partial memory rerun. The iOS variable-height seek cost against newer synchronous also remains. These results support further trials without establishing general performance parity.
+Performance testing is complete with gaps. The Android memory difference, draw intervals and rare feed gap remain open. The native Release results above predate both the bounded cache and the change to zero sums. The [Android follow-up](#android-release-follow-up) covers distant fixed jumps and a partial memory rerun. The earlier iOS request-to-event difference needs a retest against newer synchronous. These results support further trials without establishing general performance parity.
 
 ### 4. Feature parity
 
@@ -213,13 +215,14 @@ A prototype replacing the default React scroll handler with the custom host's DO
 | Consumer | Recommendation | Evidence needed to expand |
 | --- | --- | --- |
 | Array-backed web feeds and grids | Trial behind a reversible entry selection. Prefer an existing screen with real variable-height rows. | Compare initial content, rapid scrolling, distant jumps, append and prepend on the same data. Require correct visible rows and stable anchors. Include instant `scrollToEnd` followed by an append with end following disabled. |
-| App A and other native lists | Continue side-by-side QA. Keep the current app dependency. | Resolve the intermittent Android nested scroll gap. Repeat the matched chat and feed tests below. Compare fresh App A launches using reproducible builds. |
+| App A and other native lists | Continue side-by-side QA. Keep the current app dependency. | Check iOS coverage and seek latency, then compare fresh App A launches using reproducible builds. Repeat Android compatibility checks before rollout. |
 | Markdown and other lazy readers | Retain the synchronous entry. | Demonstrate a type-safe migration preserving lazy reads, first paint and memory. Repeat the [focused resize](experimental-backlog.md#markdown-resize) on the same block and test physical scrolling. |
 
-**First native checks, in order**
+**Native priorities**
 
-1. Trace the [Android walk](#android-release-follow-up) with the requested scroll position, committed row bounds and uncovered pixels at each draw. Compare nested and plain rows with the synchronous adapter enabled and disabled. Require continuous coverage before accepting the margin change.
-2. Repeat the Android Release memory workloads in balanced blocks on a stable emulator. Follow native heap PSS and allocated bytes through a longer idle interval after collection. Repeat iOS variable-height seeks against `4c50ed9ef` and check time to first visible movement separately from settling.
-3. Before changing defaults, close the [integration and accessibility gaps](experimental-parity.md), including native RTL, recycled Reanimated transitions and screen readers. Document the collection migration, the four removed listener fields, missing-key timing and native-only momentum behavior for callers.
+1. On iOS, replay the [nested list walk](#android-release-follow-up) with and without the proposed scroll margin. Compare intermediate coverage and settled positions with synchronous. Include plain rows to isolate the effect of nesting.
+2. Repeat the iOS jump comparison against `4c50ed9ef`. Separate uniform rows from genuinely uneven measured rows, and first movement from settled alignment. Follow up in App A with real chat content.
+3. Before Android rollout, resolve any remaining nested scroll misses and repeat the Release memory workloads in balanced blocks on a stable device. Follow native heap PSS and allocated bytes through a longer idle interval after collection.
+4. Before changing defaults, close the [integration and accessibility gaps](experimental-parity.md), including native RTL, recycled Reanimated transitions and screen readers. Document the collection migration, the four removed listener fields, missing-key timing and native-only momentum behavior for callers.
 
 The Android results come from different revisions and the App A timing comparison lacked clean matched runs. A faster jump, fewer React renders or a passing test count alone cannot answer the remaining frame-time and memory questions. Keep the trial opt-in until the relevant screen passes the checks above.

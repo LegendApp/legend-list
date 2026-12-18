@@ -75,6 +75,10 @@ For a focused startup comparison pass `mountOnly: true` to `nativeBenchmark`. Us
 
 On Android, the replacement checks interrupt a running animation in each direction after observing movement. They wait for every pending promise and verify the physical offset, row position and active header. The candidate must also keep its header at the configured inset.
 
+All three timed modes in [native.tsx](native.tsx) render uniform rows at `itemSize`. The `fixed` and `collection` modes supply `getFixedItemSize`. The `dynamic` mode omits it so the list must measure the rows. The mixed heights in the startup checks do not carry into the timed stages.
+
+For each seek, the event timer stops at the first scroll event within one point of `index * itemSize`. The elapsed timer includes the scroll promises, deliberate frame waits and position checks. Neither measures when a person first sees the target. For uneven rows, check the requested row's position relative to the native viewport. Unmeasured rows above the target can change the estimated absolute offset even when the row lands correctly.
+
 Before timing, both lists exercise startup, animation, mixed heights, sticky handoffs, rapid replacement jumps, clipped anchors, late measurement, readiness and trimming. The timed lists have 10,000 rows. They mount, seek to four distant targets, issue 20 consecutive two-row moves, issue another 20 moves spaced by at least three frame ticks and prepend eight pairs. The fixture checks rendered row positions against the native viewport and reported scroll. A boundary count records an adjacent starting index within one physical pixel of the expected edge. The macOS pacing tick is a 16 ms timer. Mount timing starts at a frame boundary. The raw log also records the interval from setting the list input to attaching the eighth row ref. Use the commit metric for this interval. It excludes the wait for the next frame and does not measure presentation on screen. Device snapshots omit this metric.
 
 Save the complete reporting stream through the final `PASS` line. The reporter also accepts raw device snapshots that retain all sample labels.
