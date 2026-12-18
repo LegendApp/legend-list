@@ -35,6 +35,13 @@ export function CollectionContracts({ rows }: { rows: Row[] }) {
     return (
         <>
             <Web data={rows} renderItem={({ item }) => item.id} />
+            <Native
+                data={rows}
+                renderItem={({ item }) => {
+                    // @ts-expect-error An array row has an id, not an arbitrary shape.
+                    return item.missing;
+                }}
+            />
             <Web
                 dataSource={empty}
                 renderItem={({ item, dataSource }) => {
@@ -44,6 +51,11 @@ export function CollectionContracts({ rows }: { rows: Row[] }) {
             />
             <Native
                 dataSource={indexed}
+                onScroll={(event) => {
+                    event.nativeEvent.contentOffset.y.toFixed();
+                    // @ts-expect-error Scroll offsets are numbers.
+                    event.nativeEvent.contentOffset.y.toUpperCase();
+                }}
                 renderItem={({ item, dataSource }) => {
                     const same: IndexedDataSource<Row> = dataSource;
                     return same && item?.id;

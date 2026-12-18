@@ -1,3 +1,5 @@
+import type * as React from "react";
+
 import type { DataSource, IndexedDataSource, ListDataSource } from "@legendapp/list/data-source";
 import type {
     LegendListProps,
