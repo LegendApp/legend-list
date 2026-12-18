@@ -320,6 +320,23 @@ A separate diagnostic pair ran the rewrite first and repeated the five cycles, t
 
 The process footprint still differed by 14.5 MiB after collection (124.0 against 109.5 MiB). The allocator’s small-object pages accounted for 14.44 MiB of the gap, unchanged through collection. The practical cost is higher process memory during repeated scrolling, even though the snapshots show no excess in allocated native bytes after collection. This diagnostic does not establish a leak or identify the allocation sites.
 
+#### Markdown scroll direction and row churn
+
+On the first downward scrollbar pass, the rewrite changed its buffer direction 90 times in 385 published frames. Among 45 observed steps with a decreasing offset, 44 followed a change in estimated content height. In all 44, the fraction of the scrollable range still increased. For example, when height shrank 162 pt near the middle, the offset fell 11 pt even though the scrollbar advanced the equivalent of 70 pt. Flipping the buffer bias discarded rows that the next step needed again.
+
+Two disposable experiments tested the cause on the same Release workload. Instruction counts came from builds without JS probes, measured in both orders against the rewrite.
+
+| Downward scroll | Blocks traversed | Process instructions per block (millions) | JS thread instructions per block (millions) |
+| --- | ---: | ---: | ---: |
+| Synchronous control (one run) | 84 | 139 | 41 |
+| Rewrite control (four runs) | 88 | 188–195 | 66–67 |
+| Delay reversal by half the draw distance | 88 | 158–160 | 53 |
+| Hold direction when the model total changes | 86 | 158–163 | 54 |
+
+The distance threshold preserved both endpoints but failed an existing real-reversal test. Holding direction on changes to the model total passed the existing tests but shifted the preceding jump by four blocks. In a separate instrumented pair, this reduced downward row renders from 268 to 132, Fabric node creations from 1,845 to 1,053 and cumulative JS allocations from 40.9 to 28.7 MiB. These counts include probe overhead. Upward scrolling showed no consistent instruction savings.
+
+Synchronous uses geometry reported by the native event. In a separate viewport test, checking the model total missed a delayed native resize and suppressed a real reversal while the resize was pending. Comparing successive native content sizes handled both sequences and preserved immediate reversals at stable sizes. That variant still needs real scrolling, coverage and jump checks. None of these prototypes changed the product. The first-pass results do not explain the entire repeated-scroll memory gap. Physical wheel and trackpad input remain untested.
+
 #### Indexed source editor trial
 
 Legend Apps QA commit `6f9ae51e` keeps compact runs of line IDs in `SourceLineDataSource`. It passes the indexed factory handle to LegendList and reports edits through `applyChanges`. A layout invalidation advances the list revision independently of the native edit revision. Reverse lookup searches an index of runs. A test appended a million lines to a million-line document, invalidated heights, edited near the start and found the last ID without reading any rows. A second test checked the lookup against an array across 10,000 random edits.
