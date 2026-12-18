@@ -272,6 +272,7 @@ interface LegendListSpecificProps<ItemT, TItemType extends string | undefined> {
      * - size (default: true) stabilizes during size/layout changes while scrolling.
      * - data (default: false) stabilizes when the data array changes.
      * - shouldRestorePosition can opt out specific items from data-change anchoring.
+     * - anchor picks the visible item that stays in place: the first with "start" or the last with "end".
      * - autoscrollToTopThreshold animates to the start after anchoring near the start.
      * - undefined (default) enables scroll stabilization but skips data-change anchoring.
      * - true enables both JS behaviors; false disables both.
@@ -442,9 +443,9 @@ interface LegendListSpecificProps<ItemT, TItemType extends string | undefined> {
 
     /**
      * Opt-in: mounts items on the first commit on Fabric and web using `estimatedListSize`
-     * or the window size instead of waiting for layout. Best used with known item sizes.
-     * Wrong size estimates or an initial scroll target can shift the first frame once the
-     * measured viewport corrects the range.
+     * or the window size instead of waiting for layout. When data arrives in a mounted
+     * empty list with stable layout, the visible rows mount in the same commit as the data.
+     * Best used with known item sizes. Measurements can still change the visible range.
      * @default false
      */
     showImmediately?: boolean;
@@ -513,6 +514,12 @@ export type LegendListPropsBase<
     (DataModeProps<ItemT, TItemType> | ChildrenModeProps);
 
 export interface MaintainVisibleContentPositionConfig<ItemT = any> {
+    /**
+     * Which visible item stays in place when sizes or data change. "start" keeps the first visible item in place
+     * and "end" keeps the last. Defaults to "end" for lists with both alignItemsAtEnd and maintainScrollAtEnd,
+     * and "start" otherwise.
+     */
+    anchor?: "start" | "end";
     /**
      * After anchoring, animates to the start if the pre-adjustment offset was at or within this threshold.
      * Use with `data: true` to animate after prepending rows.

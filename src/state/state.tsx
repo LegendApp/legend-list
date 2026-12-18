@@ -187,14 +187,19 @@ export interface StateContext {
     viewRefs: Map<number, React.RefObject<LooseView | null>>;
 }
 
-const ContextState = React.createContext<StateContext | null>(null);
+interface ListContext {
+    live: StateContext;
+    render: StateContext;
+}
+
+export const ContextState = React.createContext<ListContext | null>(null);
 const SIGNAL_NAMES_SEPARATOR = "\0";
 type NonEmptySignalNames = readonly [ListenerType, ...ListenerType[]];
 
 let contextNum = 0;
 
-export function StateProvider({ children }: { children: React.ReactNode }) {
-    const [value] = React.useState<StateContext>(() => ({
+function createStateContext(): StateContext {
+    return {
         animatedScrollY: createAnimatedValue(0),
         columnWrapperStyle: undefined,
         containerLayoutTriggers: new Map<number, () => void>(),
@@ -226,62 +231,55 @@ export function StateProvider({ children }: { children: React.ReactNode }) {
             ["scrollAdjustPending", 0],
         ]),
         viewRefs: new Map<number, React.RefObject<LooseView | null>>(),
-    }));
-    return <ContextState.Provider value={value}>{children}</ContextState.Provider>;
+    };
+}
+
+export function useListState() {
+    const [value] = React.useState(() => {
+        const live = createStateContext();
+        return { context: { live, render: live }, isEmpty: false };
+    });
+    return value;
+}
+
+export function StateProvider({ children }: { children: React.ReactNode }) {
+    return <ContextState.Provider value={useListState().context}>{children}</ContextState.Provider>;
 }
 
 export function useStateContext() {
+    return useListContext().live;
+}
+
+export function useListContext() {
     return React.useContext(ContextState)!;
 }
 
-function createSelectorFunctionsArr(ctx: StateContext | null, signalNames: readonly ListenerType[]) {
-    if (!ctx) {
-        const emptyValues: any[] = [];
-        return {
-            get: () => emptyValues,
-            subscribe: () => () => {},
-        };
-    }
-
+function createSignalSnapshot(context: ListContext | null, signalNames: readonly ListenerType[]) {
     let lastValues: any[] = [];
-    let lastSignalValues: any[] = [];
 
-    return {
-        get: () => {
-            const currentValues: any[] = [];
-            let hasChanged = false;
+    if (!context) return () => lastValues;
 
-            for (let i = 0; i < signalNames.length; i++) {
-                const value = peek$(ctx, signalNames[i]);
-                currentValues.push(value);
+    return () => {
+        const currentValues: any[] = [];
+        let hasChanged = false;
 
-                // Check if this value has changed from last time
-                if (value !== lastSignalValues[i]) {
-                    hasChanged = true;
-                }
+        const renderCtx = context.render;
+        for (let i = 0; i < signalNames.length; i++) {
+            const value = peek$(renderCtx, signalNames[i]);
+            currentValues.push(value);
+
+            // Check if this value has changed from last time
+            if (value !== lastValues[i]) {
+                hasChanged = true;
             }
+        }
 
-            // Update our cached signal values regardless
-            lastSignalValues = currentValues;
+        // Only create a new array reference if something changed
+        if (hasChanged) {
+            lastValues = currentValues;
+        }
 
-            // Only create a new array reference if something changed
-            if (hasChanged) {
-                lastValues = currentValues;
-            }
-
-            return lastValues;
-        },
-        subscribe: (cb: (value: any) => void) => {
-            const listeners: (() => void)[] = [];
-            for (const signalName of signalNames) {
-                listeners.push(listen$(ctx, signalName, cb));
-            }
-            return () => {
-                for (const listener of listeners) {
-                    listener();
-                }
-            };
-        },
+        return lastValues;
     };
 }
 
@@ -462,11 +460,22 @@ export function useArr$<
 ];
 export function useArr$<T extends ListenerType>(signalNames: readonly [T, ...T[]]): ListenerTypeValueMap[T][] {
     const ctx = React.useContext(ContextState);
+    const live = ctx?.live;
     const signalNamesKey = getSignalNamesKey(signalNames);
-    const { subscribe, get } = React.useMemo(
-        () => createSelectorFunctionsArr(ctx, getSignalNamesFromKey(signalNamesKey)),
-        [ctx, signalNamesKey],
-    );
+    const { names, subscribe } = React.useMemo(() => {
+        const selection = getSignalNamesFromKey(signalNamesKey);
+        return {
+            names: selection,
+            subscribe: (cb: () => void) => {
+                const listeners = live ? selection.map((name) => listen$(live, name, cb)) : [];
+                return () => {
+                    for (const listener of listeners) listener();
+                };
+            },
+        };
+    }, [live, signalNamesKey]);
+    // The getter follows the render alias, whose old snapshots read live state after publication.
+    const get = React.useMemo(() => createSignalSnapshot(ctx, names), [ctx, names]);
     const value = useSyncExternalStore(subscribe, get, get);
 
     return value;
@@ -476,8 +485,15 @@ export function useSelector$<T extends ListenerType, T2>(
     selector: (value: ListenerTypeValueMap[T]) => T2,
 ): T2 {
     const ctx = React.useContext(ContextState);
-    const { subscribe, get } = React.useMemo(() => createSelectorFunctionsArr(ctx, [signalName]), [ctx, signalName]);
-    const getSelectedValue = React.useCallback(() => selector(get()[0]), [get, selector]);
+    const live = ctx?.live;
+    const subscribe = React.useCallback(
+        (cb: () => void) => (live ? listen$(live, signalName, cb) : () => {}),
+        [live, signalName],
+    );
+    const getSelectedValue = React.useCallback(
+        () => selector(ctx ? peek$(ctx.render, signalName) : (undefined as ListenerTypeValueMap[T])),
+        [ctx, selector, signalName],
+    );
 
     // Return a selected value based on the signal name, so it only re-renders when the selected value changes
     const value = useSyncExternalStore(subscribe, getSelectedValue, getSelectedValue);

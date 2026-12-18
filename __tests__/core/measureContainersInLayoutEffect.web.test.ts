@@ -453,4 +453,54 @@ describe("measureContainersInLayoutEffect web", () => {
         expect(getContainerLayoutBaseline(element)).toEqual({ height: 50, width: 400 });
         calculateSpy.mockRestore();
     });
+
+    it("preserves hidden rows and measures both populated and empty boxes when shown", async () => {
+        const { measureContainersInLayoutEffect } = await import(
+            "../../src/core/measureContainersInLayoutEffect.ts?web-zero-size"
+        );
+        const calculateSpy = spyOn(calculateItemsInViewModule, "calculateItemsInView").mockImplementation(() => {});
+        const ctx = createMockContext(
+            { containerItemKey0: "item_0", containerItemKey1: "item_1", otherAxisSize: 400, readyToRender: true },
+            {
+                didContainersLayout: true,
+                endBuffered: 1,
+                indexByKey: new Map([
+                    ["item_0", 0],
+                    ["item_1", 1],
+                ]),
+                props: { data: [{ id: "item_0" }, { id: "item_1" }], estimatedItemSize: 100 },
+                sizes: new Map([["item_0", 180]]),
+                sizesKnown: new Map([["item_0", 180]]),
+                startBuffered: 0,
+            },
+        );
+        let hidden = true;
+        const row = (height: number, width: number) =>
+            ({
+                getBoundingClientRect: () => (hidden ? { height: 0, width: 0 } : { height, width }),
+                getClientRects: () => (hidden ? [] : [{}]),
+            }) as HTMLElement;
+        const measured = row(140, 400);
+        const fresh = row(0, 0);
+        ctx.state.containerItemKeys.set("item_0", 0);
+        ctx.state.containerItemKeys.set("item_1", 1);
+        ctx.viewRefs.set(0, { current: measured } as any);
+        ctx.viewRefs.set(1, { current: fresh } as any);
+
+        measureContainersInLayoutEffect(ctx);
+
+        expect(ctx.state.sizesKnown.get("item_0")).toBe(180);
+        expect(ctx.state.sizesKnown.has("item_1")).toBe(false);
+        expect(getContainerLayoutBaseline(measured)).toBeUndefined();
+        expect(getContainerLayoutBaseline(fresh)).toBeUndefined();
+        expect(calculateSpy).not.toHaveBeenCalled();
+
+        hidden = false;
+        measureContainersInLayoutEffect(ctx);
+
+        expect(ctx.state.sizesKnown.get("item_0")).toBe(140);
+        expect(ctx.state.sizesKnown.get("item_1")).toBe(0);
+        expect(getContainerLayoutBaseline(fresh)).toEqual({ height: 0, width: 0 });
+        calculateSpy.mockRestore();
+    });
 });

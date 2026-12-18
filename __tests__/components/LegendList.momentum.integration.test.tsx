@@ -185,6 +185,30 @@ describe.each([false, true])("native end following during momentum (screen reade
             clock = undefined;
         });
 
+        it.each([false, true])("defers growth after finger release (momentum begins: %s)", async (begins) => {
+            const list = await mountFollowingList();
+            try {
+                list.beginDrag();
+                list.scroll(690);
+                list.endDrag();
+                await list.append();
+                await advanceTime(99);
+                expect(list.writes).toEqual([]);
+
+                // A flick takes over the pending release before its 100ms timeout.
+                if (begins) list.beginMomentum();
+                await advanceTime(50);
+                if (begins) {
+                    expect(list.writes).toEqual([]);
+                    list.endMomentum();
+                }
+                await flushFrames();
+                expect(list.writes.map(({ y }) => y)).toEqual([750]);
+            } finally {
+                list.unmount();
+            }
+        });
+
         it.each([690, 500])("recovers dropped momentum-end across Suspense at offset %s", async (offset) => {
             const list = await mountFollowingList();
             try {
@@ -787,35 +811,6 @@ describe.each([false, true])("native end following during momentum (screen reade
         list.scroll(690);
         list.endMomentum();
         await flushFrames();
-        expect(list.writes.map(({ y }) => y)).toEqual([750]);
-        list.unmount();
-    });
-
-    it("suspends following from finger release until a flick begins", async () => {
-        const list = await mountFollowingList();
-        list.beginDrag();
-        list.scroll(690);
-        list.endDrag();
-        // Rows arrive before the native momentum-begin event. The release must
-        // already be treated as user momentum, not as an idle end follow.
-        await list.append();
-        expect(list.writes).toEqual([]);
-        list.unmount();
-    });
-
-    it("resumes following when momentum never arrives after a release", async () => {
-        const list = await mountFollowingList();
-        list.beginDrag();
-        list.scroll(690);
-        list.endDrag();
-        await list.append();
-        expect(list.writes).toEqual([]);
-        // Native can drop or never emit the momentum pair (for example a
-        // stationary release on iOS, or a release at a clamped edge), so the
-        // safety timeout must resume the deferred follow.
-        await act(async () => {
-            await new Promise((resolve) => setTimeout(resolve, 150));
-        });
         expect(list.writes.map(({ y }) => y)).toEqual([750]);
         list.unmount();
     });

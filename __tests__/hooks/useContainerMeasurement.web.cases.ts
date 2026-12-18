@@ -249,4 +249,38 @@ describe("useContainerMeasurement web", () => {
         expect(calculateSpy).toHaveBeenCalledTimes(1);
         calculateSpy.mockRestore();
     });
+
+    it("confirms a shrink to an empty box only when the row has layout", () => {
+        const frames: FrameRequestCallback[] = [];
+        globalThis.requestAnimationFrame = (callback) => frames.push(callback);
+        const calculateSpy = spyOn(calculateItemsInViewModule, "calculateItemsInView").mockImplementation(() => {});
+        const ctx = createContext();
+        ctx.state.sizesKnown.set("item_0", 200);
+        const state = createMeasurementState("item_0", 200);
+        let hidden = true;
+        const element = {
+            getBoundingClientRect: () => ({ height: 0, width: 0 }),
+            getClientRects: () => (hidden ? [] : [{}]),
+        } as HTMLElement;
+        const shrink = () =>
+            processContainerLayout({
+                containerId: 0,
+                ctx,
+                rectangle: { height: 150, width: 400, x: 0, y: 0 },
+                ref: { current: element } as any,
+                state,
+            });
+
+        shrink();
+        frames[0](0);
+        expect(ctx.state.sizesKnown.get("item_0")).toBe(200);
+        expect(state.lastSize.height).toBe(200);
+        expect(calculateSpy).not.toHaveBeenCalled();
+
+        hidden = false;
+        shrink();
+        frames[1](16);
+        expect(ctx.state.sizesKnown.get("item_0")).toBe(0);
+        calculateSpy.mockRestore();
+    });
 });

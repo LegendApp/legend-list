@@ -17,7 +17,7 @@ const LIST_SUBPATH_IMPORT_REGEX = /@legendapp\/list\/(animated|react-native|rean
 const INTEGRATION_REPACKAGED_CORE_PATTERNS = [
     {
         reason: "inlined state module",
-        regex: /src\/state\/state\.tsx|function\s+useArr\$\s*\(|function\s+createSelectorFunctionsArr\s*\(/,
+        regex: /src\/state\/state\.tsx|function\s+useArr\$\s*\(|function\s+createSignalSnapshot\s*\(/,
     },
     {
         reason: "inlined LegendList component module",

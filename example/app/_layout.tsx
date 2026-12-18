@@ -1,7 +1,6 @@
-import { Stack } from "expo-router";
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 
-import { DarkTheme, DefaultTheme, ThemeProvider } from "@react-navigation/native";
 import "react-native-reanimated";
 
 import { LogBox } from "react-native";

@@ -116,7 +116,7 @@ describe("Container clearCaches measurement", () => {
             );
         });
 
-        expect(getRenderedItem).toHaveBeenCalledWith("a", 7, expect.any(Function));
+        expect(getRenderedItem).toHaveBeenCalledWith("a", 7, expect.any(Function), expect.any(Object));
 
         await act(async () => {
             renderer!.unmount();

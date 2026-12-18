@@ -8,7 +8,7 @@ import type { ContainersProps } from "@/components/Containers";
 import { IsNewArchitecture } from "@/constants-platform";
 import { useFreshDataTransitionVisibility } from "@/hooks/useFreshDataTransitionVisibility";
 import { useValue$ } from "@/hooks/useValue$";
-import { useArr$, useStateContext } from "@/state/state";
+import { useArr$, useListContext } from "@/state/state";
 import { typedMemo } from "@/types.internal";
 import { hasActiveInitialScroll } from "@/utils/hasActiveInitialScroll";
 
@@ -38,7 +38,8 @@ const ContainersLayer = typedMemo(function ContainersLayer({
     horizontal,
     renderRows,
 }: ContainersLayerProps) {
-    const ctx = useStateContext();
+    const { live, render: ctx } = useListContext();
+    const isPrepared = ctx !== live;
     const columnWrapperStyle = ctx.columnWrapperStyle;
     const animatedSize = useValue$("totalSize");
     const minSize = useCommittedMinSize();
@@ -53,7 +54,7 @@ const ContainersLayer = typedMemo(function ContainersLayer({
     ]);
     const showEstimatedItems = !!ctx.state.hasEstimatedInitialLayout && !hasActiveInitialScroll(ctx.state);
     const canShowItems = !!readyToRender || showEstimatedItems;
-    const isVisible = useFreshDataTransitionVisibility(canShowItems, freshDataTransitionEpoch);
+    const isVisible = useFreshDataTransitionVisibility(canShowItems, freshDataTransitionEpoch, isPrepared);
 
     const style: Animated.WithAnimatedValue<ViewStyle> = horizontal
         ? {

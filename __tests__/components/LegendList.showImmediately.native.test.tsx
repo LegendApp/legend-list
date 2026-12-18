@@ -1,12 +1,17 @@
 import { expect, it, spyOn } from "bun:test";
 import "../setup";
 
+import { cloneElement, createRef, Suspense, useLayoutEffect } from "react";
 import { Animated } from "react-native";
 
 import * as platformScroll from "../../src/core/doScrollTo";
 import { doScrollTo as doNativeScrollTo } from "../../src/core/doScrollTo.native";
-import { listen$, peek$ } from "../../src/state/state";
-import { act } from "../helpers/testRenderer";
+import { updateItemSizes } from "../../src/core/updateItemSizes";
+import type { LooseScrollViewProps } from "../../src/platform/scrollview-types";
+import { listen$, peek$, useStateContext } from "../../src/state/state";
+import type { LegendListRef } from "../../src/types.base";
+import TestRenderer, { act, type ReactTestRenderer } from "../helpers/testRenderer";
+import { installFakeClock } from "../helpers/webScrollHarness";
 import { Empty, mountList, positions } from "./LegendList.showImmediately.cases";
 
 it("mounts visible fixed rows at their final positions before Fabric layout", async () => {
@@ -125,6 +130,137 @@ it("renders a disjoint fling viewport and its sticky header before draw-distance
         list.unmount();
         if (originalInterpolate) animations.interpolate = originalInterpolate;
         else Reflect.deleteProperty(animations, "interpolate");
+    }
+});
+
+it.each([true, false])(
+    "emits one sticky callback after committed layout (measured before fill: %s)",
+    async (measured) => {
+        const callbacks: string[] = [];
+        const list = await mountList("ios", {
+            data: [],
+            onFirstVisibleItemChanged: () => callbacks.push("first"),
+            onLoad: () => callbacks.push("load"),
+            onReady: () => callbacks.push("ready"),
+            onStickyHeaderChange: ({ index, item }) => callbacks.push(`sticky:${index}:${item}`),
+            onViewableItemsChanged: ({ viewableItems }) => {
+                if (viewableItems.length) callbacks.push("viewable");
+            },
+            stickyHeaderIndices: [0],
+        });
+        const animations = Animated.Value.prototype;
+        const originalInterpolate = animations.interpolate;
+        try {
+            animations.interpolate = ((config: unknown) => config) as typeof originalInterpolate;
+            list.mount();
+            if (measured) list.layout(150);
+            list.rerender({ data: ["r0", "r1", "r2", "r3"] });
+            expect(list.ref.current!.getState().activeStickyIndex).toBe(0);
+            if (!measured) {
+                expect(callbacks).toEqual([]);
+                list.layout(150);
+            }
+            list.tick();
+            expect(callbacks).toEqual(["first", "load", "ready", "viewable", "sticky:0:r0"]);
+        } finally {
+            list.unmount();
+            if (originalInterpolate) animations.interpolate = originalInterpolate;
+            else Reflect.deleteProperty(animations, "interpolate");
+        }
+    },
+);
+
+it.each([true, false])(
+    "preserves bootstrap sticky callback suppression (measured before fill: %s)",
+    async (measured) => {
+        const sticky: number[] = [];
+        const list = await mountList("ios", {
+            data: [],
+            initialScrollIndex: 8,
+            onStickyHeaderChange: ({ index }) => sticky.push(index),
+            stickyHeaderIndices: [0, 4],
+        });
+        const animations = Animated.Value.prototype;
+        const originalInterpolate = animations.interpolate;
+        try {
+            animations.interpolate = ((config: unknown) => config) as typeof originalInterpolate;
+            list.mount();
+            if (measured) list.layout(150);
+            list.rerender({ data: Array.from({ length: 30 }, (_, i) => `r${i}`) });
+            if (!measured) list.layout(150);
+            for (let tick = 0; tick < 15; tick++) list.tick();
+
+            expect(list.offset()).toBe(400);
+            expect(list.ref.current!.getState().activeStickyIndex).toBe(4);
+            expect(sticky).toEqual([]);
+        } finally {
+            list.unmount();
+            if (originalInterpolate) animations.interpolate = originalInterpolate;
+            else Reflect.deleteProperty(animations, "interpolate");
+        }
+    },
+);
+
+it("does not replay prepared fill notifications when Suspense reveals the same list", async () => {
+    const { LegendList } = await import("../../src/components/LegendList?show-immediately");
+    const clock = installFakeClock();
+    const ref = createRef<LegendListRef>();
+    const position: number[] = [];
+    const size: number[] = [];
+    const viewport = { height: 150, width: 250, x: 0, y: 0 };
+    let scrollProps: LooseScrollViewProps;
+    const filled = (
+        <LegendList
+            data={Array.from({ length: 30 }, (_, index) => `r${index}`)}
+            drawDistance={0}
+            estimatedListSize={viewport}
+            getFixedItemSize={() => 50}
+            keyExtractor={(item) => item}
+            recycleItems={false}
+            ref={ref}
+            renderItem={({ item }) => <div data-row={item} />}
+            renderScrollComponent={(props) => {
+                scrollProps = props;
+                return <>{props.children}</>;
+            }}
+            showImmediately
+        />
+    );
+    const empty = cloneElement(filled, { data: [] });
+    const pending = new Promise<never>(() => {});
+    function Gate() {
+        throw pending;
+    }
+    const app = (list: typeof filled, hide = false) => (
+        <Suspense fallback={<div data-fallback />}>
+            {list}
+            {hide && <Gate />}
+        </Suspense>
+    );
+    let renderer: ReactTestRenderer | undefined;
+    const unsubscribes: (() => void)[] = [];
+    try {
+        act(() => {
+            renderer = TestRenderer.create(app(empty));
+        });
+        act(() => scrollProps.onLayout!({ nativeEvent: { layout: viewport } }));
+        const state = ref.current!.getState();
+        unsubscribes.push(state.listenToPosition("r1", (value) => position.push(value)));
+        unsubscribes.push(state.listen("totalSize", (value) => size.push(value)));
+        act(() => renderer!.update(app(filled)));
+        expect(position).toEqual([50]);
+        expect(size).toEqual([1500]);
+
+        act(() => renderer!.update(app(filled, true)));
+        expect(ref.current).toBeNull();
+        act(() => renderer!.update(app(filled)));
+        expect(ref.current).not.toBeNull();
+        expect(position).toEqual([50]);
+        expect(size).toEqual([1500]);
+    } finally {
+        for (const unsubscribe of unsubscribes) unsubscribe();
+        act(() => renderer?.unmount());
+        clock.restore();
     }
 });
 
@@ -473,6 +609,92 @@ it("mounts an empty component, then allocates arriving data before Fabric layout
         expect(list.rows()).toEqual(positions(0, 2, 50));
         list.layout(150);
         expect(list.rows()).toEqual(positions(0, 2, 50));
+    } finally {
+        list.unmount();
+    }
+});
+
+it.each([true, false])(
+    "keeps a retained estimated fill visible while rows measure (explicit keys: %s)",
+    async (keyed) => {
+        const nextData = ["new-0", "new-1", "new-2", "new-3"];
+        const effects: Array<{
+            committedData: boolean;
+            extraData: unknown;
+            knownSize: number | undefined;
+            nextPosition: number | undefined;
+        }> = [];
+        function Row({ item, extraData }: { item: string; extraData: unknown }) {
+            const ctx = useStateContext();
+            useLayoutEffect(() => {
+                if (item === nextData[0]) {
+                    effects.push({
+                        committedData: ctx.state.props.data === nextData,
+                        extraData: peek$(ctx, "extraData"),
+                        knownSize: ctx.state.sizesKnown.get("0"),
+                        nextPosition: ctx.state.positions[1],
+                    });
+                }
+            }, [ctx, item]);
+            return <div data-extra={extraData} data-row={item} />;
+        }
+
+        const list = await mountList("ios", {
+            data: ["0", "1", "2", "3"],
+            estimatedItemSize: 50,
+            getFixedItemSize: undefined,
+            keyExtractor: keyed ? (item) => item.replace("new-", "") : undefined,
+            ListEmptyComponent: Empty,
+            maintainVisibleContentPosition: false,
+            renderItem: ({ item, extraData }) => <Row extraData={extraData} item={item} />,
+        });
+        try {
+            list.mount();
+            list.layout(150);
+            list.measureRows(() => 80);
+            list.rerender({ data: [], extraData: "empty" });
+            list.rerender({ data: nextData, dataKey: "next", extraData: "incoming" });
+            expect(effects).toEqual([
+                { committedData: true, extraData: "incoming", knownSize: keyed ? 80 : undefined, nextPosition: 80 },
+            ]);
+            expect(list.nativeContentStyle()?.opacity).toBe(1);
+
+            list.measureRows(() => 60);
+            expect(list.ref.current?.getState().positionAtIndex(1)).toBe(60);
+            expect(list.nativeContentStyle()?.opacity).toBe(1);
+        } finally {
+            list.unmount();
+        }
+    },
+);
+
+it("recalculates a retained fill when its first row measures during commit", async () => {
+    function Row({ item }: { item: string }) {
+        const ctx = useStateContext();
+        useLayoutEffect(() => {
+            if (item === "new-0") {
+                updateItemSizes(ctx, { itemKey: item, size: { height: 125, width: 250 } });
+            }
+        }, [ctx, item]);
+        return <div data-row={item} />;
+    }
+
+    const list = await mountList("ios", {
+        data: ["old-0", "old-1", "old-2", "old-3"],
+        estimatedItemSize: 50,
+        getFixedItemSize: undefined,
+        ListEmptyComponent: Empty,
+        maintainVisibleContentPosition: false,
+        renderItem: ({ item }) => <Row item={item} />,
+    });
+    try {
+        list.mount();
+        list.layout(150);
+        list.rerender({ data: [] });
+        list.rerender({ data: ["new-0", "new-1", "new-2", "new-3"] });
+
+        expect(list.ref.current?.getState().positionAtIndex(1)).toBe(125);
+        expect(list.renderedRange()).toEqual([0, 1]);
     } finally {
         list.unmount();
     }
