@@ -176,6 +176,42 @@ describe("native sticky headers copy the settled offset into the JS value", () =
         }
     });
 
+    it("copies the last idle offset correction after a pinned header resizes", async () => {
+        const list = await mountStickyList();
+        try {
+            list.beginDrag(0);
+            list.scroll(200);
+            list.endDrag(200);
+            await waitForSettle();
+
+            // Maintaining visible content can adjust the offset without another gesture.
+            list.scroll(260, 320);
+            expect(list.jsSettled()).toEqual([200]);
+            await waitForSettle();
+            expect(list.jsSettled()).toEqual([200, 320]);
+            expect(list.stickySettles()).toBe(2);
+            expect(list.nativeWrites()).toEqual([]);
+        } finally {
+            list.unmount();
+        }
+    });
+
+    it("cancels a pending idle correction when a drag starts", async () => {
+        const list = await mountStickyList();
+        try {
+            list.scroll(120);
+            list.beginDrag(120);
+            list.scroll(200);
+            await waitForSettle();
+            expect(list.settled()).toEqual([]);
+            list.endDrag(200);
+            await waitForSettle();
+            expect(list.jsSettled()).toEqual([200]);
+        } finally {
+            list.unmount();
+        }
+    });
+
     it("copies the momentum end offset after a fling", async () => {
         const list = await mountStickyList();
         try {
@@ -282,6 +318,17 @@ describe("native sticky headers copy the settled offset into the JS value", () =
         } finally {
             list.unmount();
         }
+    });
+
+    it("ignores pending and late idle corrections after unmount", async () => {
+        const list = await mountStickyList();
+        list.scroll(120);
+        // The custom scroller echoes this offset on the next frame, after cleanup.
+        list.ref.current!.getNativeScrollRef().scrollTo({ y: 250 });
+        list.unmount();
+        await waitForSettle();
+        expect(list.settled()).toEqual([]);
+        expect(list.stickySettles()).toBe(0);
     });
 
     it("writes nothing after unmounting mid-scroll", async () => {
