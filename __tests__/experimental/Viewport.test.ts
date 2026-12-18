@@ -890,6 +890,34 @@ test("preserves the last surviving row as forward scrolling and prewarm discover
     expect(v.shift).toBe(100);
 });
 
+test.each([170, -170])("keeps the next native draw covered during steady %i point steps", (step) => {
+    const v = new Viewport<number>();
+    v.drawLimit = Infinity;
+    const height = 600;
+    v.update({
+        height,
+        inputs: {
+            ...inputs,
+            drawDistance: 250,
+            estimatedItemSize: 150,
+            getFixedItemSize: () => 150,
+            initialScrollAtEnd: step < 0,
+            native: true,
+            recycleItems: true,
+            synchronous: true,
+        },
+    });
+    const start = v.scroll;
+    for (let i = 1; i <= 40; i++) {
+        // Native can move again before JS commits a new set of rows.
+        const observed = start + step * i;
+        const { rows } = v.frame;
+        expect(rows[0].top).toBeLessThanOrEqual(observed);
+        expect(rows[rows.length - 1].top + 150).toBeGreaterThanOrEqual(observed + height);
+        v.update({ observed });
+    }
+});
+
 test("keeps an index target on top when the row above it measures taller", () => {
     const v = new Viewport<number>();
     v.update({

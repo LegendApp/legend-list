@@ -770,15 +770,15 @@ export class Viewport<T> {
         return this.frame;
     }
 
-    // Keep at least half a draw distance ahead before moving the native window.
     scrollWithin(offset: number, observed = false) {
         const { rows, total } = this.frame;
         const distance = this.inputs.drawDistance ?? 250;
+        const step = Math.abs(offset - this.scroll);
         if (
             !this.inputs.native ||
             !rows.length ||
             this.split ||
-            Math.abs(offset - this.scroll) >= distance ||
+            step >= distance ||
             (observed && (this.drawLimit !== Infinity || (this.inputs.numColumns ?? 1) > 1)) ||
             this.inputs.stickyHeaderIndices?.length ||
             this.inputs.alwaysRender ||
@@ -794,7 +794,8 @@ export class Viewport<T> {
         const first = rows[0],
             last = rows[rows.length - 1];
         const top = offset - this.leading;
-        const margin = Math.min(distance, this.drawLimit ?? Infinity) / 2;
+        // A native draw can advance another step before the replacement rows commit.
+        const margin = observed ? Math.max(distance / 2, step) : Math.min(distance, this.drawLimit ?? Infinity) / 2;
         if (
             top < first.top + (offset < this.scroll ? margin : 0) ||
             top + this.height + (offset > this.scroll ? margin : 0) > last.top + this.geometry.size(last.index)
@@ -802,7 +803,7 @@ export class Viewport<T> {
             return false;
         // A delayed measurement above the reused window still needs native compensation.
         this.overlap = this.geometry.at(top + (this.inputs.anchorOffset ?? 0));
-        if (!observed && Math.abs(offset - this.scroll) >= 1) this.forward = offset > this.scroll;
+        if (!observed && step >= 1) this.forward = offset > this.scroll;
         this.scroll = offset;
         if (!observed)
             this.intent = this.inputs.maintainScrollAtEnd && total - offset - this.height <= 1 ? true : undefined;
