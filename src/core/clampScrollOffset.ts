@@ -1,3 +1,4 @@
+import { MVCP_POSITION_EPSILON } from "@/constants";
 import { Platform } from "@/platform/Platform";
 import { getContentSize } from "@/state/getContentSize";
 import type { StateContext } from "@/state/state";
@@ -14,6 +15,21 @@ export function getContentInsetTop(ctx: StateContext) {
 
 export function getScrollRangeEnd(ctx: StateContext, contentSize = getContentSize(ctx)) {
     return Math.max(0 - getContentInsetTop(ctx), contentSize - ctx.state.scrollLength);
+}
+
+// Sync JS to the native clamp and apply only the remaining anchor movement.
+export function getAdjustAfterShrinkClamp(ctx: StateContext, positionDiff: number) {
+    const state = ctx.state;
+
+    const maxScroll = getScrollRangeEnd(ctx);
+    if (state.scroll <= maxScroll + MVCP_POSITION_EPSILON) {
+        return positionDiff;
+    }
+
+    const targetScroll = Math.max(-getContentInsetTop(ctx), Math.min(state.scroll + positionDiff, maxScroll));
+    state.scroll = maxScroll;
+    state.scrollPending = maxScroll;
+    return targetScroll - maxScroll;
 }
 
 export function clampScrollOffset(ctx: StateContext, offset: number, scrollTarget?: Partial<ScrollTarget>) {

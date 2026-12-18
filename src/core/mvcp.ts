@@ -1,6 +1,7 @@
+import { MVCP_POSITION_EPSILON } from "@/constants";
 import { IsNewArchitecture } from "@/constants-platform";
 import { getViewPositionOffset } from "@/core/calculateOffsetWithOffsetPosition";
-import { getContentInsetTop, getScrollRangeEnd } from "@/core/clampScrollOffset";
+import { getAdjustAfterShrinkClamp, getContentInsetTop, getScrollRangeEnd } from "@/core/clampScrollOffset";
 import { hasNativeScrollToStart } from "@/core/nativeScrollToStart";
 import { getObservedScrollOffset } from "@/core/observedScroll";
 import { shouldMaintainScrollAtEndOnDataChange } from "@/core/shouldMaintainScrollAtEndOnDataChange";
@@ -14,7 +15,6 @@ import { getItemSize } from "@/utils/getItemSize";
 import { requestAdjust } from "@/utils/requestAdjust";
 
 // Web MVCP can keep a short-lived anchor lock while layout settles across consecutive frames.
-const MVCP_POSITION_EPSILON = 0.1;
 const MVCP_ANCHOR_LOCK_TTL_MS = 300;
 const MVCP_ANCHOR_LOCK_QUIET_PASSES_TO_RELEASE = 2;
 const NATIVE_END_CLAMP_EPSILON = 1;
@@ -505,14 +505,7 @@ export function prepareMVCP(
             }
 
             if (Platform.OS === "android" && !dataChanged && scrollTarget === undefined) {
-                const maxScroll = getScrollRangeEnd(ctx);
-                if (state.scroll > maxScroll + MVCP_POSITION_EPSILON) {
-                    // Android clamps shrinking content before native MVCP applies the anchor delta.
-                    const targetScroll = Math.max(0, Math.min(state.scroll + positionDiff, maxScroll));
-                    state.scroll = maxScroll;
-                    state.scrollPending = maxScroll;
-                    positionDiff = targetScroll - maxScroll;
-                }
+                positionDiff = getAdjustAfterShrinkClamp(ctx, positionDiff);
             }
 
             if (

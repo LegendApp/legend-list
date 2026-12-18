@@ -1,12 +1,12 @@
+import { MVCP_POSITION_EPSILON } from "@/constants";
+import { getAdjustAfterShrinkClamp, getContentInsetTop, getScrollRangeEnd } from "@/core/clampScrollOffset";
 import { Platform } from "@/platform/Platform";
 import { peek$, type StateContext, set$ } from "@/state/state";
 import type { Insets } from "@/types.base";
 import { checkThresholds } from "@/utils/checkThresholds";
 import { requestAdjust } from "@/utils/requestAdjust";
 import { maybeUpdateAnchoredEndSpace } from "./updateAnchoredEndSpace";
-import { updateContentMetricsState } from "./updateContentMetricsState";
-
-const SCROLL_ADJUST_EPSILON = 0.1;
+import { getAlignItemsAtEndPadding, updateContentMetricsState } from "./updateContentMetricsState";
 
 function setContentLengthSignal(ctx: StateContext, signalName: "footerSize" | "headerSize", size: number) {
     const didChange = peek$(ctx, signalName) !== size;
@@ -19,20 +19,25 @@ function setContentLengthSignal(ctx: StateContext, signalName: "footerSize" | "h
     return didChange;
 }
 
-function shouldAdjustForHeaderSizeChange(ctx: StateContext, previousHeaderSize: number, nextHeaderSize: number) {
+function shouldAdjustForHeaderSizeChange(ctx: StateContext, previousHeaderSize: number, diff: number, padding: number) {
     const { didContainersLayout, didFinishInitialScroll, props, scroll, scrollingTo } = ctx.state;
-    const sizeDiff = nextHeaderSize - previousHeaderSize;
     const leadingPadding = props.horizontal ? props.stylePaddingLeft : props.stylePaddingTop;
-    const previousHeaderEnd = (leadingPadding || 0) + previousHeaderSize;
+    let previousHeaderEnd = (leadingPadding || 0) + previousHeaderSize;
+    if (Platform.OS !== "web") {
+        // Flex-end positions the header itself. Only compensate layouts with a known header position.
+        if (props.alignItemsAtEnd && !props.alignItemsAtEndPaddingEnabled) return false;
+        const start = -getContentInsetTop(ctx);
+        if (previousHeaderSize === 0 && padding > 0) previousHeaderEnd = start;
+        else if (scroll <= start + MVCP_POSITION_EPSILON) return false;
+    }
 
     return (
-        Platform.OS === "web" &&
         props.maintainVisibleContentPosition.size &&
         didContainersLayout &&
         didFinishInitialScroll &&
         !scrollingTo &&
-        scroll >= previousHeaderEnd - SCROLL_ADJUST_EPSILON &&
-        Math.abs(sizeDiff) > SCROLL_ADJUST_EPSILON
+        scroll >= previousHeaderEnd - MVCP_POSITION_EPSILON &&
+        Math.abs(diff) > MVCP_POSITION_EPSILON
     );
 }
 
@@ -40,17 +45,27 @@ export function setHeaderSize(ctx: StateContext, size: number) {
     const { state } = ctx;
     const previousHeaderSize = peek$(ctx, "headerSize") || 0;
     const didChange = previousHeaderSize !== size;
-    const hasMeasuredOrEstimatedHeaderBaseline = state.didMeasureHeader || previousHeaderSize > SCROLL_ADJUST_EPSILON;
+    const hasBaseline = state.didMeasureHeader || previousHeaderSize > MVCP_POSITION_EPSILON;
 
     if (didChange) {
+        const previousPadding = Platform.OS === "web" ? 0 : getAlignItemsAtEndPadding(ctx);
         set$(ctx, "headerSize", size);
         updateContentMetricsState(ctx);
 
-        // Do not compensate the initial measurement from no known header.
-        // If a zero/estimated header was already recorded, this layout change
-        // is a real content shift above the viewport and should preserve MVCP.
-        if (hasMeasuredOrEstimatedHeaderBaseline && shouldAdjustForHeaderSizeChange(ctx, previousHeaderSize, size)) {
-            requestAdjust(ctx, size - previousHeaderSize);
+        // Native MVCP anchors to an absolute view that doesn't move with the header.
+        const diff = size - previousHeaderSize;
+        if (hasBaseline && shouldAdjustForHeaderSizeChange(ctx, previousHeaderSize, diff, previousPadding)) {
+            if (Platform.OS === "web") {
+                requestAdjust(ctx, diff);
+            } else {
+                // Animated end-follow can defer applying the new padding.
+                const shift = diff + getAlignItemsAtEndPadding(ctx) - previousPadding;
+                const adjustment =
+                    shift < 0
+                        ? getAdjustAfterShrinkClamp(ctx, shift)
+                        : Math.min(shift, Math.max(0, getScrollRangeEnd(ctx) - state.scroll));
+                requestAdjust(ctx, adjustment, "item-size");
+            }
         }
     }
 
