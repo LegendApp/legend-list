@@ -526,6 +526,7 @@ describe("updateContentMetrics", () => {
                     didContainersLayout: true,
                     didFinishInitialScroll: true,
                     didMeasureHeader: true,
+                    isMomentumScrolling: true,
                     props: {
                         data: [1],
                         maintainVisibleContentPosition: { data: false, size: true },
@@ -539,51 +540,91 @@ describe("updateContentMetrics", () => {
             try {
                 setHeaderSize(ctx, 120);
 
-                expect(requestAdjustSpy).toHaveBeenCalledWith(ctx, 60);
+                expect(requestAdjustSpy).toHaveBeenCalledWith(ctx, 60, "item-size");
+                expect(ctx.state.ignoreScrollFromMVCP).toBeUndefined();
             } finally {
                 requestAdjustSpy.mockRestore();
                 Platform.OS = prevPlatform;
             }
         });
-    }
-
-    it("syncs the Android clamp before compensating a header that shrinks near the end", () => {
-        const prevPlatform = Platform.OS;
-        Platform.OS = "android";
-        const requestAdjustSpy = spyOn(requestAdjustModule, "requestAdjust");
-        const ctx = createMockContext(
-            {
-                headerSize: 300,
-                readyToRender: true,
-                totalSize: 700,
-            },
-            {
-                didContainersLayout: true,
-                didFinishInitialScroll: true,
-                didMeasureHeader: true,
-                lastLayout: { height: 500, width: 300, x: 0, y: 0 },
-                props: {
-                    data: [1],
-                    maintainVisibleContentPosition: { data: false, size: true },
+        it(`syncs the native clamp before compensating a header that shrinks near the end (${os})`, () => {
+            const prevPlatform = Platform.OS;
+            Platform.OS = os;
+            const requestAdjustSpy = spyOn(requestAdjustModule, "requestAdjust");
+            const ctx = createMockContext(
+                {
+                    headerSize: 300,
+                    readyToRender: true,
+                    totalSize: 700,
                 },
-                scroll: 450,
-                scrollLength: 500,
-                totalSize: 700,
-            },
-        );
+                {
+                    didContainersLayout: true,
+                    didFinishInitialScroll: true,
+                    didMeasureHeader: true,
+                    lastLayout: { height: 500, width: 300, x: 0, y: 0 },
+                    props: {
+                        data: [1],
+                        maintainVisibleContentPosition: { data: false, size: true },
+                    },
+                    scroll: 450,
+                    scrollLength: 500,
+                    totalSize: 700,
+                },
+            );
 
-        try {
-            setHeaderSize(ctx, 100);
+            try {
+                setHeaderSize(ctx, 100);
 
-            // The header and rows fill 1000 points. The 200-point shrink leaves 800, so Android clamps the offset to 300 before the
-            // adjustment lands. Only the remaining 50 points are adjusted, which ends at the kept position, 250.
-            expect(requestAdjustSpy).toHaveBeenCalledWith(ctx, -50);
-            expect(ctx.state.scroll).toBe(250);
-        } finally {
-            requestAdjustSpy.mockRestore();
-            Platform.OS = prevPlatform;
+                // The header and rows fill 1000 points. The 200-point shrink leaves 800, so native clamps the offset to 300 before the
+                // adjustment lands. Only the remaining 50 points are adjusted, which ends at the kept position, 250.
+                expect(requestAdjustSpy).toHaveBeenCalledWith(ctx, -50, "item-size");
+                expect(ctx.state.scroll).toBe(250);
+            } finally {
+                requestAdjustSpy.mockRestore();
+                Platform.OS = prevPlatform;
+            }
+        });
+
+        for (const [rows, height, expected, animated = false, stylePaddingTop = 0] of [
+            [300, 60, 0],
+            [300, 240, 40],
+            [300, 60, 0, true],
+            [300, 240, 40, true],
+            [300, 240, 60, false, 20],
+            [1000, 60, 0],
+        ] as const) {
+            it(`preserves end-aligned rows on header growth (${os}, ${rows}, ${height}, ${animated}, ${stylePaddingTop})`, () => {
+                const previous = Platform.OS;
+                Platform.OS = os;
+                try {
+                    const ctx = createMockContext(
+                        { readyToRender: true, stylePaddingTop, totalSize: rows },
+                        {
+                            didContainersLayout: true,
+                            didFinishInitialScroll: true,
+                            isWithinMaintainScrollAtEndThreshold: animated,
+                            props: {
+                                alignItemsAtEnd: true,
+                                alignItemsAtEndPaddingEnabled: true,
+                                data: [1],
+                                maintainScrollAtEnd: animated && { animated },
+                                maintainVisibleContentPosition: { data: false, size: true },
+                                stylePaddingTop,
+                            },
+                            scroll: 0,
+                            scrollLength: 500,
+                        },
+                    );
+                    updateContentMetricsState(ctx);
+                    setHeaderSize(ctx, 0);
+                    setHeaderSize(ctx, height);
+                    expect(ctx.state.scroll).toBe(expected);
+                } finally {
+                    Platform.OS = previous;
+                }
+            });
         }
-    });
+    }
 
     it("does not compensate the initial web MVCP header measurement", () => {
         const prevPlatform = Platform.OS;

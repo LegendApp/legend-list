@@ -1,7 +1,7 @@
 import { MVCP_POSITION_EPSILON } from "@/constants";
 import { IsNewArchitecture } from "@/constants-platform";
 import { getViewPositionOffset } from "@/core/calculateOffsetWithOffsetPosition";
-import { getAdjustAfterAndroidShrinkClamp, getContentInsetTop, getScrollRangeEnd } from "@/core/clampScrollOffset";
+import { getAdjustAfterShrinkClamp, getContentInsetTop, getScrollRangeEnd } from "@/core/clampScrollOffset";
 import { hasNativeScrollToStart } from "@/core/nativeScrollToStart";
 import { getObservedScrollOffset } from "@/core/observedScroll";
 import { shouldMaintainScrollAtEndOnDataChange } from "@/core/shouldMaintainScrollAtEndOnDataChange";
@@ -504,8 +504,8 @@ export function prepareMVCP(
                 positionDiff = endOffset - state.scroll;
             }
 
-            if (!dataChanged && scrollTarget === undefined) {
-                positionDiff = getAdjustAfterAndroidShrinkClamp(ctx, positionDiff);
+            if (Platform.OS === "android" && !dataChanged && scrollTarget === undefined) {
+                positionDiff = getAdjustAfterShrinkClamp(ctx, positionDiff);
             }
 
             if (

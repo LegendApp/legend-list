@@ -17,22 +17,16 @@ export function getScrollRangeEnd(ctx: StateContext, contentSize = getContentSiz
     return Math.max(0 - getContentInsetTop(ctx), contentSize - ctx.state.scrollLength);
 }
 
-/**
- * Android clamps the scroll offset when content shrinks, before native MVCP applies an anchor move. Syncs the JS
- * scroll state to that clamp and returns the part of the adjustment the clamp did not already apply.
- */
-export function getAdjustAfterAndroidShrinkClamp(ctx: StateContext, positionDiff: number) {
+// Sync JS to the native clamp and apply only the remaining anchor movement.
+export function getAdjustAfterShrinkClamp(ctx: StateContext, positionDiff: number) {
     const state = ctx.state;
-    if (Platform.OS !== "android") {
-        return positionDiff;
-    }
 
     const maxScroll = getScrollRangeEnd(ctx);
     if (state.scroll <= maxScroll + MVCP_POSITION_EPSILON) {
         return positionDiff;
     }
 
-    const targetScroll = Math.max(0, Math.min(state.scroll + positionDiff, maxScroll));
+    const targetScroll = Math.max(-getContentInsetTop(ctx), Math.min(state.scroll + positionDiff, maxScroll));
     state.scroll = maxScroll;
     state.scrollPending = maxScroll;
     return targetScroll - maxScroll;
