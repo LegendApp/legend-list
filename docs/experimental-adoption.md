@@ -295,7 +295,30 @@ For diagnosis only, the runner invoked React Native’s memory warning handler a
 | Dirty pages in Hermes segments after collection | 14.1 / 14.1 | 14.0 / 13.9 |
 | Process footprint after collection | 85.7 / 85.6 | 87.3 / 92.2 |
 
-The excess in allocated native bytes disappeared after collection. For example, the rewrite had 8,971 / 9,853 fewer AppKit color objects after collection, compared with 87 fewer in each synchronous run. Those colors account for less than 1 MiB per run. The snapshots do not identify the JavaScript owners or measure the total allocation rate. The remaining footprint difference was in dirty allocator pages, consistent with fragmentation. The Hermes figures measure pages in use rather than individual live JavaScript objects. These runs establish a short-term footprint cost and leave longer-term growth under natural collection open.
+The excess in allocated native bytes disappeared after collection. For example, the rewrite had 8,971 / 9,853 fewer AppKit color objects after collection, compared with 87 fewer in each synchronous run. Those colors account for less than 1 MiB per run. The snapshots do not identify the JavaScript owners or measure the total allocation rate. The remaining footprint difference was in dirty allocator pages, consistent with fragmentation. The Hermes figures measure pages in use rather than individual live JavaScript objects.
+
+#### Repeated Markdown scrolling
+
+Two more pairs in opposite orders repeated the same five-second down and five-second up scrollbar movements five times in each process. Each reading followed at least 5.5 seconds of visible quiet. The driver saved the same document in all four runs and requested no collections.
+
+| Idle footprint (MiB) | Synchronous, pairs 1 / 2 | Rewrite, pairs 1 / 2 | Difference, pairs 1 / 2 |
+| --- | ---: | ---: | ---: |
+| Before scrolling | 75.4 / 76.6 | 73.3 / 75.6 | −2.1 / −1.0 |
+| Cycle 1 | 88.8 / 90.1 | 97.4 / 98.3 | +8.6 / +8.2 |
+| Cycle 2 | 94.7 / 92.2 | 106.0 / 106.4 | +11.3 / +14.2 |
+| Cycle 3 | 96.7 / 97.4 | 110.9 / 110.6 | +14.2 / +13.2 |
+| Cycle 4 | 102.0 / 102.9 | 119.1 / 118.9 | +17.1 / +16.0 |
+| Cycle 5 | 107.2 / 107.8 | 127.0 / 128.3 | +19.8 / +20.5 |
+
+Both grew across repeated visits to the same blocks. The gap widened by about 3 MiB per cycle after the first. Resident pages in the Hermes reservation accounted for only 3.1 / 3.4 MiB of the final difference. These counters cannot establish when garbage collection ran or whether the gap eventually levels off.
+
+Cycles 3–5 covered B1178 to B1286 and back in both builds, 108 blocks each way with 301 inputs per leg. Earlier cycles differed in starting or ending block. The final offsets differed by about 200–240 pt across builds. In all six matched cycles the rewrite used more JS thread time, averaging 1,001 ms against 906 ms including settling. Frame-based travel estimates were 2.4% greater on the rewrite. Normalizing by those estimates reduced the difference from 10.5% to 7.8%.
+
+Process CPU time rose 4.6% while process instructions rose 32%. The rewrite executed 2.82–2.86 hardware cycles per nanosecond of CPU time against 2.17–2.22 on synchronous. This explains why time alone understates the extra work. The counters cover the whole app and do not identify which code executed the instructions.
+
+A separate diagnostic pair ran the rewrite first and repeated the five cycles, then saved and collected once through the same memory warning handler. The debugger attached only after the workload. Before collection the rewrite had 62.1 MiB of native allocations against 51.4 MiB. After collection the totals converged to 37.4 and 37.7 MiB. Dirty pages in Hermes segments also converged to 22.5 and 22.6 MiB.
+
+The process footprint still differed by 14.5 MiB after collection (124.0 against 109.5 MiB). The allocator’s small-object pages accounted for 14.44 MiB of the gap, unchanged through collection. The practical cost is higher process memory during repeated scrolling, even though the snapshots show no excess in allocated native bytes after collection. This diagnostic does not establish a leak or identify the allocation sites.
 
 #### Indexed source editor trial
 
