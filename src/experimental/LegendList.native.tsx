@@ -107,7 +107,7 @@ function PlacedView<T>({
             signal.move = undefined;
         };
     }, [signal]);
-    if (top === PARKED) return <View {...props} {...parked} style={{ ...props.style, top: PARKED }} />;
+    if (top === PARKED) return <View {...props} {...parked} style={{ ...props.style, opacity: 0, top: -1e6 }} />;
     const y = origin + top;
     const offset = rounding ? Math.round(y * rounding) / rounding : y;
     return (

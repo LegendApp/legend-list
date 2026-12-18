@@ -3149,7 +3149,9 @@ function parkingList() {
     const renderItem = ({ item }: { item: number }) => <Cell item={item} />;
     const getItemType = (item: number) => (item % 10 === 2 ? "b" : "a");
     const synchronous = { getController: () => () => null };
-    const list = (props: { data?: number[]; getItemType?: (item: number) => string } = {}) => (
+    const list = (
+        props: { alignItemsAtEnd?: boolean; data?: number[]; getItemType?: (item: number) => string } = {},
+    ) => (
         <LegendList
             data={data}
             drawDistance={0}
@@ -3192,6 +3194,18 @@ function parkingList() {
     };
     return { cell, cells, close: () => act(() => tree.unmount()), list, log, renders, scroll, tree };
 }
+
+test("keeps a row active exactly one million points from the end", () => {
+    const list = parkingList();
+    try {
+        const data = Array.from({ length: 20000 }, (_, i) => i);
+        act(() => list.tree.update(list.list({ alignItemsAtEnd: true, data })));
+        expect(list.cell(0)!.row.nativeID).toBe("legend-list-sync-row:0");
+        expect(list.cell(0)!.row.style.marginTop).toBe(-1e6);
+    } finally {
+        list.close();
+    }
+});
 
 test("keeps a released native row mounted and inactive until a compatible row arrives in a later update", () => {
     const list = parkingList();

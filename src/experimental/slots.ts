@@ -12,8 +12,8 @@ export type Signal<T> = {
     // The renderer that last showed this released row. Its host keeps the content mounted offscreen.
     parked?: Render<T>;
 };
-// The host moves a parked row here and hides it from layout callbacks, accessibility and touches.
-export const PARKED = -1e6;
+// Every finite negative offset is a valid row position in an end-aligned list.
+export const PARKED = -Infinity;
 type Render<T> = (row: Row<T>) => React.ReactElement;
 
 type SlotProps<T> = { signal: Signal<T>; render: Render<T> };
