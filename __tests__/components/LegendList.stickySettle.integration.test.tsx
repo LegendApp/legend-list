@@ -36,13 +36,28 @@ async function flushFrames() {
     }
 }
 
+// Keep live-binding identity checks on the underlying interpolation even when
+// the same curve is read from more than one render.
+const contentCurves = new WeakMap<object, { base: number; curve: object }>();
 function translations(rendered: Pick<ReturnType<typeof render>, "toJSON">) {
     const result = new Map<string, { outputRange: number[]; value: unknown; initialValue: number }>();
     function visit(node: any, translateY?: any) {
         if (typeof node === "string") result.set(node, translateY);
         else {
-            const transform = StyleSheet.flatten(node.props?.style)?.transform;
-            for (const child of node.children ?? []) visit(child, transform?.[0]?.translateY ?? translateY);
+            const { top = 0, transform } = StyleSheet.flatten(node.props?.style) ?? {};
+            const curve = transform?.[0]?.translateY;
+            const base = top + (transform?.[1]?.translateY ?? 0);
+            // Existing checks cover the pinning portion in content coordinates.
+            let next = curve;
+            if (curve?.outputRange) {
+                const cached = contentCurves.get(curve);
+                if (cached?.base === base) next = cached.curve;
+                else {
+                    next = { ...curve, outputRange: curve.outputRange.slice(0, 2).map((y: number) => y + base) };
+                    contentCurves.set(curve, { base, curve: next });
+                }
+            }
+            for (const child of node.children ?? []) visit(child, next ?? translateY);
         }
     }
     for (const root of [rendered.toJSON()].flat()) visit(root);

@@ -5,9 +5,10 @@ import { GridCellStyle } from "@/components/GridCellStyle.native";
 import { getStickyPushLimit } from "@/components/stickyPositionUtils";
 import { POSITION_OUT_OF_VIEW } from "@/constants";
 import { getNativeScrollPoint } from "@/core/doScrollParams";
+import { getLayoutSize } from "@/core/layoutAccessors";
 import { Signal } from "@/state/Signal";
 import * as slotSignal from "@/state/slotSignals";
-import { ContainerStyleContext, useArr$, useStateContext } from "@/state/state";
+import { ContainerStyleContext, peek$, useArr$, useStateContext } from "@/state/state";
 import type { StickyHeaderConfig } from "@/types.base";
 import { typedMemo } from "@/types.internal";
 import { getComponent } from "@/utils/getComponent";
@@ -111,14 +112,29 @@ const PositionViewSticky = /* @__PURE__ */ typedMemo(function PositionViewSticky
     const StickyHeader = React.useContext(ContainerStyleContext)?.StickyHeader;
     const stickyStart =
         position + headerSize + stylePaddingTop + alignItemsAtEndPadding - (stickyHeaderConfig?.offset ?? 0);
-    const previous = React.useRef<{ at: (scroll: number) => number; horizontal: boolean; shift: number } | undefined>(
-        undefined,
-    );
+    const size = getLayoutSize(ctx, itemIndex);
+    const previous = React.useRef<
+        | {
+              at: (scroll: number) => number;
+              start: number;
+              end: number;
+              key: string | undefined;
+              horizontal: boolean;
+              shift: number;
+          }
+        | undefined
+    >(undefined);
     if (animatedScrollY && !StickyHeader) ctx.prepareStickyCommit?.();
     const motion = React.useMemo(() => {
         if (animatedScrollY && !StickyHeader) {
-            const at = (scroll: number) =>
-                Math.min(pushLimit ?? Infinity, position + Math.max(0, scroll - stickyStart));
+            const limit = (pushLimit ?? Infinity) - position;
+            const offscreen = stickyStart + limit + (size ?? 0) + Math.max(0, stickyHeaderConfig?.offset ?? 0);
+            const at = (scroll: number) => {
+                const translation = Math.min(limit, Math.max(0, scroll - stickyStart));
+                return limit > 0 && size && scroll > offscreen
+                    ? translation * Math.max(0, offscreen + 1 - scroll)
+                    : translation;
+            };
             let nextStickyPosition: number | ReturnType<Animated.Value["interpolate"]>;
 
             if (projectedOffset !== undefined) {
@@ -127,43 +143,65 @@ const PositionViewSticky = /* @__PURE__ */ typedMemo(function PositionViewSticky
                 const fixed = at(scroll);
                 nextStickyPosition = animatedScrollY.interpolate({ inputRange: [0, 1], outputRange: [fixed, fixed] });
             } else if (pushLimit !== undefined && pushLimit <= position) {
-                nextStickyPosition = pushLimit;
+                nextStickyPosition = pushLimit - position;
+            } else if (pushLimit !== undefined && size && size > 0) {
+                const pin = pushLimit - position;
+
+                nextStickyPosition = animatedScrollY.interpolate({
+                    extrapolate: "clamp",
+                    inputRange: [stickyStart, stickyStart + pin, offscreen, offscreen + 1],
+                    outputRange: [0, pin, pin, 0],
+                });
             } else {
                 nextStickyPosition = animatedScrollY.interpolate({
                     extrapolateLeft: "clamp",
                     extrapolateRight: pushLimit === undefined ? "extend" : "clamp",
                     inputRange: [stickyStart, stickyStart + (pushLimit === undefined ? 5000 : pushLimit - position)],
-                    outputRange: [position, pushLimit ?? position + 5000],
+                    outputRange: [0, pushLimit === undefined ? 5000 : pushLimit - position],
                 });
             }
 
-            // Fabric can keep the old native transform until the next scroll. Move
-            // a stationary header in layout with its rows and offset the new curve
-            // by the same amount so both transforms agree at the current offset.
+            // Fabric can keep the old native transform until the next scroll. Keep
+            // both curves aligned during measurement. In motion this only works
+            // inside their shared pinned range, where both have the same slope.
             const { lastNativeScroll, isDragging, isMomentumScrolling, scrollingTo } = ctx.state;
-            const prior = previous.current?.horizontal === horizontal ? previous.current : undefined;
-            let shift = prior?.shift ?? 0;
-            if (
-                prior &&
-                position !== POSITION_OUT_OF_VIEW &&
-                lastNativeScroll !== undefined &&
-                !isDragging &&
-                !isMomentumScrolling &&
-                !scrollingTo
-            ) {
+            const prior =
+                previous.current && previous.current.horizontal === horizontal && previous.current.key === itemKey
+                    ? previous.current
+                    : undefined;
+            const moving = isDragging || isMomentumScrolling;
+            let shift = moving ? 0 : (prior?.shift ?? 0);
+            if (prior && position !== POSITION_OUT_OF_VIEW && lastNativeScroll !== undefined && !scrollingTo) {
                 const scroll = horizontal ? getNativeScrollPoint(ctx, lastNativeScroll, true).x : lastNativeScroll;
-                shift += at(scroll) - prior.at(scroll);
+                const pinned =
+                    scroll >= Math.max(prior.start, stickyStart) && scroll < Math.min(prior.end, stickyStart + limit);
+                if (!moving || pinned) shift = prior.shift + at(scroll) - prior.at(scroll);
             }
             const transform = [horizontal ? { translateX: nextStickyPosition } : { translateY: nextStickyPosition }];
-            const layout = shift ? (horizontal ? { left: shift } : { top: shift }) : undefined;
+            const layout = horizontal ? { left: position + shift } : { top: position + shift };
             if (shift) transform.push(horizontal ? { translateX: -shift } : { translateY: -shift });
             return {
-                geometry: position !== POSITION_OUT_OF_VIEW ? { at, horizontal, shift } : undefined,
+                geometry:
+                    position !== POSITION_OUT_OF_VIEW
+                        ? { at, end: stickyStart + limit, horizontal, key: itemKey, shift, start: stickyStart }
+                        : undefined,
                 layout,
                 transform,
             };
         }
-    }, [StickyHeader, stickyStart, animatedScrollY, ctx, horizontal, position, projectedOffset, pushLimit]);
+    }, [
+        StickyHeader,
+        stickyStart,
+        animatedScrollY,
+        ctx,
+        horizontal,
+        position,
+        itemKey,
+        projectedOffset,
+        pushLimit,
+        size,
+        stickyHeaderConfig?.offset,
+    ]);
 
     React.useLayoutEffect(() => {
         previous.current = motion?.geometry;
@@ -215,8 +253,27 @@ const PositionViewSticky = /* @__PURE__ */ typedMemo(function PositionViewSticky
         );
     }
 
+    // During a gesture Fabric can commit a stale JS transform over the native
+    // animation. Leave the row inline until the native driver pins it.
+    const gesture = peek$(ctx, "isScrollActive") && !ctx.state.scrollingTo && projectedOffset === undefined;
+    const nativeProps = gesture
+        ? {
+              passthroughAnimatedPropExplicitValues: {
+                  style: {
+                      transform: motion?.geometry?.shift
+                          ? [
+                                horizontal
+                                    ? { translateX: -motion.geometry.shift }
+                                    : { translateY: -motion.geometry.shift },
+                            ]
+                          : [],
+                  },
+              },
+          }
+        : undefined;
     return (
         <Animated.View
+            {...nativeProps}
             nativeID={nativeID ? `${nativeID}:${position}` : nativeID}
             pointerEvents="box-none"
             ref={refView}

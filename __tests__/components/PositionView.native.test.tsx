@@ -256,6 +256,48 @@ describe("PositionView.native", () => {
         }
     });
 
+    it("keeps a measured header pinned while Fabric still uses the previous animation", () => {
+        const { toJSON, unmount } = render(
+            <StateProvider>
+                <StickyHarness
+                    animatedScrollY={{ interpolate: mock((config: any) => config) }}
+                    currentSize={40}
+                    index={1}
+                    itemKey="date"
+                    nextStickyPosition={14000}
+                    position={12116}
+                    stickyHeaderIndices={[1, 5]}
+                />
+            </StateProvider>,
+        );
+        try {
+            const style = () => flattenStyle(toJSON().props.style);
+            const old = style();
+            act(() => {
+                currentCtx!.state.isMomentumScrolling = true;
+                currentCtx!.state.lastNativeScroll = 12420;
+                set$(currentCtx!, "containerPosition7", 12412);
+            });
+            const updated = style();
+            // The next native event arrives before the new interpolation connects.
+            const pinnedAt = (curve: any) =>
+                updated.top +
+                12716 -
+                curve.transform[0].translateY.inputRange[0] +
+                (curve.transform[1]?.translateY ?? 0);
+            expect(pinnedAt(old)).toBe(12716);
+            expect(pinnedAt(updated)).toBe(12716);
+            expect(updated.top + updated.transform[1].translateY).toBe(12412);
+            act(() => {
+                set$(currentCtx!, "containerPosition7", 13000);
+            });
+            expect(style().top).toBe(13000);
+            expect(style().transform).toHaveLength(1);
+        } finally {
+            unmount();
+        }
+    });
+
     it("pushes a tall sticky header out when the next sticky header arrives", () => {
         const interpolate = mock((config: any) => config);
         const animatedScrollY = { interpolate };
@@ -274,16 +316,16 @@ describe("PositionView.native", () => {
         );
 
         const expectedInterpolation = {
-            extrapolateLeft: "clamp",
-            extrapolateRight: "clamp",
-            inputRange: [100, 180],
-            outputRange: [100, 180],
+            extrapolate: "clamp",
+            inputRange: [100, 180, 300, 301],
+            outputRange: [0, 80, 80, 0],
         };
 
         expect(interpolate).toHaveBeenCalledTimes(1);
         expect(interpolate).toHaveBeenCalledWith(expectedInterpolation);
 
         const flattenedStyle = flattenStyle((toJSON() as any)?.props?.style);
+        expect(flattenedStyle?.top).toBe(100);
         expect(flattenedStyle?.transform).toEqual([{ translateY: expectedInterpolation }]);
 
         unmount();
@@ -316,12 +358,13 @@ describe("PositionView.native", () => {
             set$(ctx, Signal.stylePaddingTop, 5);
             set$(ctx, Signal.alignItemsAtEndPadding, 150);
         });
-        expect(translation().inputRange).toEqual([195, 215]);
-        expect(translation().outputRange).toEqual([30, 50]);
+        expect(translation().inputRange).toEqual([195, 215, 335, 336]);
+        expect(flattenStyle(toJSON().props.style)[horizontal ? "left" : "top"]).toBe(30);
+        expect(translation().outputRange).toEqual([0, 20, 20, 0]);
         act(() => set$(ctx, Signal.alignItemsAtEndPadding, 50));
-        expect(translation().inputRange).toEqual([95, 115]);
+        expect(translation().inputRange).toEqual([95, 115, 235, 236]);
         act(() => set$(ctx, Signal.alignItemsAtEndPadding, 0));
-        expect(translation().inputRange).toEqual([45, 65]);
+        expect(translation().inputRange).toEqual([45, 65, 185, 186]);
         expect(toJSON().props.pointerEvents).toBe("box-none");
         expect(toJSON().children[0].props.onTouchEnd).toBe(onTouchEnd);
         unmount();
@@ -346,16 +389,16 @@ describe("PositionView.native", () => {
         );
 
         const expectedInterpolation = {
-            extrapolateLeft: "clamp",
-            extrapolateRight: "clamp",
-            inputRange: [100, 180],
-            outputRange: [100, 180],
+            extrapolate: "clamp",
+            inputRange: [100, 180, 300, 301],
+            outputRange: [0, 80, 80, 0],
         };
 
         expect(interpolate).toHaveBeenCalledWith(expectedInterpolation);
 
         const flattenedStyle = flattenStyle((toJSON() as any)?.props?.style);
         expect(flattenedStyle?.zIndex).toBe(1002);
+        expect(flattenedStyle?.top).toBe(100);
         expect(flattenedStyle?.transform).toEqual([{ translateY: expectedInterpolation }]);
 
         unmount();
