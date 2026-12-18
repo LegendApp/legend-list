@@ -44,7 +44,7 @@ The nine hooks are `useAdaptiveRender`, `useAdaptiveRenderChange`, `useIsLastIte
 
 ## Intended changes needing migration
 
-- **Factory-created data sources.** The [type tests](../__tests__/experimental/collection.types.tsx) accept both handles from `createDataSource` and `useDataSource` and reject hand-written sources. A mutable collection starts empty or copies an initial array. An [indexed handle](data-source.md#storage-you-already-own) reads existing storage on demand, supports unloaded rows with `getKey` and accepts edits through `applyChanges`. The runtime still accepts the older read and subscribe interface. The [isolated Markdown trial](experimental-adoption.md#indexed-markdown-trial) wraps existing storage. The source editor still needs a trial. See the [consumer migration checks](experimental-adoption.md#consumer-migration).
+- **Factory-created data sources.** The [type tests](../__tests__/experimental/collection.types.tsx) accept both handles from `createDataSource` and `useDataSource` and reject hand-written sources. A mutable collection starts empty or copies an initial array. An [indexed handle](data-source.md#storage-you-already-own) reads existing storage on demand, supports unloaded rows with `getKey` and accepts edits through `applyChanges`. The runtime still accepts the older read and subscribe interface. The [Markdown](experimental-adoption.md#indexed-markdown-trial) and [source editor](experimental-adoption.md#indexed-source-editor-trial) trials each preserved the editor’s existing storage. See the [consumer migration checks](experimental-adoption.md#consumer-migration).
 - **Fewer `listen` signals.** `ViewportState` omits `lastItemKeys`, `lastPositionUpdate`, `numContainers` and `numContainersPooled`. JavaScript callers get no error. `Controls.signal` falls through to a state field that does not exist, so these signals always read `undefined`. No consumer was found using them.
 - **Native momentum only.** The candidate's native `internal.nativeMomentum` turns off the Reanimated wrapper's synthetic Android momentum pacing (`reanimated.tsx:247`). The platform reports momentum for programmatic scrolls, matching Jay's decision against synthetic momentum and a custom animation engine. [LegendList.native.test.tsx](../__tests__/experimental/LegendList.native.test.tsx) checks that only native Android momentum events are forwarded. The Android Release fixture recorded one begin/end pair for an animated jump.
 - **`scrollToKey` timing.** The candidate looks the key up at the next list commit and resolves without scrolling if the key is missing ([Controls.ts](../src/experimental/Controls.ts)). The reference can wait for readiness across commits. Its internal unreachable result also settles the promise without scrolling.
@@ -85,7 +85,7 @@ Chrome means the [browser comparison](../example-web/tests/experimental-list.mjs
 ## Suggested next steps
 
 1. Run the web wrappers through Metro or Expo web, including Reanimated worklet scroll handlers.
-2. Trial the indexed handle in the source editor. Verify large document startup and memory before switching entries.
+2. Repeat the [million-line Legend Code trial](experimental-adoption.md#indexed-source-editor-trial) in Release to compare startup and memory before switching entries.
 3. Warn in development about the removed `listen` signals.
 4. Match the reference's key target filter and left scrollbar gutter detection in web input handling.
 5. Recheck Android nested scroll coverage and verify software keyboard dismissal on iOS Release.

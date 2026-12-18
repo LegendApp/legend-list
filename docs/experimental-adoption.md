@@ -18,7 +18,7 @@ Complete each phase and record the evidence before moving on. Mark unavailable c
 ## Follow-up trials
 
 - [x] Catch up with synchronous through `1db0c83c4` and cover hidden rows on web.
-- [ ] Exercise the indexed factory in Legend Code with a million-line document, including distant jumps, edits and memory.
+- [x] Exercise the indexed factory in [Legend Code](#indexed-source-editor-trial) with a million-line document, including distant jumps, edits and memory sampling.
 - [x] Check recycled layout animations, sticky headers, horizontal RTL and composer insets in iOS Release.
 - [x] Verify end following as the keyboard opens in the real App A Release chat.
 - [ ] Check software keyboard dismissal in iOS Release.
@@ -263,6 +263,21 @@ The trial used the experimental package throughout the app bundle. The vendored 
 
 In the 2,401-block macOS Release document, the return jump from 99.5% to 50% worked, as did editing at the end. With `381a8d422`, the [resize check](experimental-backlog.md#markdown-resize) restored the selected paragraph exactly. The [click after two jumps](experimental-backlog.md#markdown-caret-after-two-jumps) also landed correctly after Legend Apps `e66f38a5` preserved the click relative to the block while mounting the editor.
 
+#### Indexed source editor trial
+
+Legend Apps QA commit `6f9ae51e` keeps compact runs of line IDs in `SourceLineDataSource`. It passes the indexed factory handle to LegendList and reports edits through `applyChanges`. A layout invalidation advances the list revision independently of the native edit revision. Reverse lookup searches an index of runs. A test appended a million lines to a million-line document, invalidated heights, edited near the start and found the last ID without reading any rows. A second test checked the lookup against an array across 10,000 random edits.
+
+On macOS, Legend Code opened a 58 MB plain-text file with a million lines and every seventh line wrapping. Both the rewrite at `93e68bdf3` and the vendored synchronous build with the previous editor at `e66f38a5` showed correct text, wrapping and numbering during jumps to the middle and end, a split at line 999,990, an insertion near the top and wheel scrolling. Returning to the middle showed the original line 500,000 at 500,001 on both builds. Syntax highlighting and physical input remain unchecked. Code did not use the synchronous scroll adapter.
+
+| App memory in MB, one run per build | After open | At end | After edits and jumps | Final |
+| --- | ---: | ---: | ---: | ---: |
+| Synchronous | 394 | 413 | 427 | 438 |
+| Rewrite | 412 | 415 | 442 | 454 |
+
+These snapshots justify repeating the memory check in Release. Both runs used production JavaScript on the same Debug native app with debugger probes. The wheel helper missed the shared focus lock, so exclude the burst from timing comparisons. Code's Release configuration excluded three modules required by its production bundle (`spark-desktop-links`, `spark-drag-drop` and `react-native-worklets`).
+
+The experimental package passed 58 source-editor tests and 38 Code tests. A separate `LegendListRowIndex` test searches bundle text and failed with both packages. The source-editor files type-checked. The remaining two diagnostics in the targeted check concern the hand-written `SnapshotDataSource` and its use in a Code viewer test. The vendored package lacks the indexed overload. Keep this migration isolated until the package is available to consumers.
+
 #### Interpreting the inventory
 
 The [feature inventory](experimental-parity.md) distinguishes a matching API from behavior demonstrated in a running app. Two details affect which changes count as regressions.
@@ -365,7 +380,7 @@ The full suite passed (5,664 tests, eight skipped). Chrome 159 matched all 372 c
 | --- | --- | --- |
 | Array-backed web feeds and grids | Trial behind a reversible entry selection. Prefer an existing screen with real variable-height rows. | Compare initial content, rapid scrolling, distant jumps, append and prepend on the same data. Require correct visible rows and stable anchors. Include instant `scrollToEnd` followed by an append with end following disabled. |
 | App A and other native lists | Continue side-by-side QA. Keep the current app dependency. | Repeat the [App A first swipe](#app-a-first-swipe-on-ios) in Release if the Debug JS tail matters to adoption. Repeat Android compatibility checks before rollout. |
-| Markdown and other lazy readers | Retain the synchronous entry. | Include the [editor fix](experimental-backlog.md#markdown-caret-after-two-jumps), measure first paint and memory, and test physical scrolling. Trial the source editor separately. |
+| Markdown and other lazy readers | Retain the synchronous entry. | Include the [editor fix](experimental-backlog.md#markdown-caret-after-two-jumps), measure first paint and memory, and test physical scrolling. Repeat the [Legend Code trial](#indexed-source-editor-trial) in Release with syntax highlighting. |
 
 **Native priorities**
 
