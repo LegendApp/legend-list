@@ -226,7 +226,7 @@ Legend Apps `58aa0290` in an isolated checkout uses the indexed factory for both
 
 The trial used the experimental package throughout the app bundle. The vendored package lacks this overload. Explicit React type imports in `8cf381191` restored contextual typing for inline list callbacks. Markdown type-checked against the built package and all 574 editor tests passed. The whole Legend Apps workspace still reported 98 diagnostics outside Markdown, including other hand-written sources.
 
-In the 2,401-block macOS Release document, the return jump from 99.5% to 50% worked, as did editing at the end. With `381a8d422`, the [resize check](experimental-backlog.md#markdown-resize) restored the selected paragraph exactly. A separate [click after two jumps](experimental-backlog.md#markdown-caret-after-two-jumps) inserted text at the wrong offset. This also happened before switching Markdown to the factory.
+In the 2,401-block macOS Release document, the return jump from 99.5% to 50% worked, as did editing at the end. With `381a8d422`, the [resize check](experimental-backlog.md#markdown-resize) restored the selected paragraph exactly. The [click after two jumps](experimental-backlog.md#markdown-caret-after-two-jumps) also landed correctly after Legend Apps `e66f38a5` preserved the click relative to the block while mounting the editor.
 
 #### Interpreting the inventory
 
@@ -310,7 +310,7 @@ A prototype replacing the default React scroll handler with the custom host's DO
 | --- | --- | --- |
 | Array-backed web feeds and grids | Trial behind a reversible entry selection. Prefer an existing screen with real variable-height rows. | Compare initial content, rapid scrolling, distant jumps, append and prepend on the same data. Require correct visible rows and stable anchors. Include instant `scrollToEnd` followed by an append with end following disabled. |
 | App A and other native lists | Continue side-by-side QA. Keep the current app dependency. | Repeat the [App A first swipe](#app-a-first-swipe-on-ios) in Release if the Debug JS tail matters to adoption. Repeat Android compatibility checks before rollout. |
-| Markdown and other lazy readers | Retain the synchronous entry. | Resolve the [misplaced caret](experimental-backlog.md#markdown-caret-after-two-jumps), measure first paint and memory, and test physical scrolling. Trial the source editor separately. |
+| Markdown and other lazy readers | Retain the synchronous entry. | Include the [editor fix](experimental-backlog.md#markdown-caret-after-two-jumps), measure first paint and memory, and test physical scrolling. Trial the source editor separately. |
 
 **Native priorities**
 

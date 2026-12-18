@@ -60,7 +60,7 @@ Chrome means the [browser comparison](../example-web/tests/experimental-list.mjs
 | Grid: `numColumns`, spans, `columnWrapperStyle`, gaps | Tested equivalence in Chrome | Unit tests. An iOS prototype run placed index 1,500 the same as the reference | The iOS run predates the hybrid renderer |
 | Sticky headers and `onStickyHeaderChange` | Tested equivalence in Chrome | App A iOS Debug matched the reference sticky sections | Sticky headers inside Reanimated are untested |
 | Initial position: index, offset, end, `estimatedListSize`, `showImmediately` | Tested equivalence in Chrome, including aligned seeks and late data | iOS and Android Release fixtures opened at 1,500. App A opened at its end | [Android fixed jumps passed](experimental-adoption.md#android-release-follow-up). iOS results predate the geometry change |
-| Data edits, `maintainVisibleContentPosition`, `dataKey`, `dataVersion`, `extraData` | Tested equivalence in Chrome: 16 array and 24 collection cases in Strict Mode | `DataSource`, `KeyLookup` and `Viewport` tests plus Release collection fixtures | Markdown [resize](experimental-backlog.md#markdown-resize) restores the selection. A [click after two jumps](experimental-backlog.md#markdown-caret-after-two-jumps) can misplace the caret. |
+| Data edits, `maintainVisibleContentPosition`, `dataKey`, `dataVersion`, `extraData` | Tested equivalence in Chrome: 16 array and 24 collection cases in Strict Mode | `DataSource`, `KeyLookup` and `Viewport` tests plus Release collection fixtures | Markdown [resize](experimental-backlog.md#markdown-resize) restores the selection. The [click after two jumps](experimental-backlog.md#markdown-caret-after-two-jumps) passed with the native editor fix. |
 | End following, `anchoredEndSpace`, `alignItemsAtEnd` | Tested equivalence in Chrome, including 10 chat cases | App A iOS incoming messages. Android keyboard wrappers matched | iOS Reanimated and keyboard development client crashed before loading JavaScript |
 | Edge events, viewability, dwell, `recordInteraction` | Tested equivalence in Chrome: 46 edge, 26 paging and 13 dwell checks | `Policies` and `Signals` tests. The macOS app paged a short list | `viewabilityConfigCallbackPairs` has unit tests only |
 | Imperative ref methods | Tested equivalence in Chrome for scroll, cancel and Home during resize | Release fixtures covered key lookup, scroll into view, animated jumps and cache resets | `flashScrollIndicators`, `setScrollProcessingEnabled` and `setVisibleContentAnchorOffset` have unit tests only |
@@ -85,7 +85,7 @@ Chrome means the [browser comparison](../example-web/tests/experimental-list.mjs
 ## Suggested next steps
 
 1. Run the web wrappers through Metro or Expo web, including Reanimated worklet scroll handlers.
-2. Fix Markdown caret placement and trial the indexed handle in the source editor. Verify large document startup and memory before switching entries.
+2. Trial the indexed handle in the source editor. Verify large document startup and memory before switching entries.
 3. Warn in development about the removed `listen` signals.
 4. Match the reference's key target filter and left scrollbar gutter detection in web input handling.
 5. Trace the remaining Android nested scroll gap and cover `contentInsetEndAdjustment` and recycled Reanimated `itemLayoutAnimation`.

@@ -28,9 +28,11 @@ The indexed Markdown trial at Legend Apps `58aa0290` selected six characters at 
 
 ## Markdown caret after two jumps
 
-In the same Release document, set the scrollbar to 0.50062 and then 0.50032. Click 60 pt from the left and 10 pt from the top of B1202. Synchronous puts the caret at character 7. The rewrite puts it at 140, the paragraph end. Typing ten characters advances it to 150. A single jump to 0.5 followed by the same relative click gives 7 and then 17 on the rewrite.
+In the same Release document, set the scrollbar to 0.50062 and then 0.50032. Click 60 pt from the left and 10 pt from the top of B1202. Synchronous puts the caret at character 7. With the original native editor, the rewrite placed it at 140, the paragraph end. Typing ten characters advances it to 150. A single jump to 0.5 followed by the same relative click gives 7 and then 17 on the rewrite.
 
-The failure followed the rewrite JavaScript when swapping the two bundles between native executables. It also occurred with the original Markdown source. Waiting longer, rounding recycled positions and disabling recycling each failed to correct the click. Check the initial pointer conversion and any selection changes during editor activation before changing list behavior.
+The failure followed the rewrite JavaScript when swapping the two bundles between native executables. It also occurred with the original Markdown source. Waiting longer, rounding recycled positions and disabling recycling each failed to correct the click. The JavaScript trace showed that pinning B1202 after the short reverse scroll brought three more blocks into the buffer. Their heights were 144, 58 and 58 pt against an estimate of 274.625 pt each. During editor activation the row moved up 564 pt before the scroll view corrected its offset. Converting the original window point at that moment clamped the click to the bottom of the paragraph.
+
+Legend Apps `e66f38a5` saves the point in block coordinates at mouse-down. The isolated macOS Release editor with the same JavaScript bundle still measured the three rows and now placed the caret at 7, then 17 after typing. The traced and uninstrumented runs agreed. A deliberate click at the end still produced 140. The selection survived resizing, and the typed text and split appeared in the correct place. The AppKit lifecycle test covers both a caret and a word selection when the row moves before the input mounts.
 
 ## Measured row appends on web
 
