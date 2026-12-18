@@ -282,6 +282,21 @@ In all four runs, focusing B1804 left the scroll position and the next block fix
 
 Both builds presented 59.5–59.8 visible updates per second. Scroll CPU includes the settling interval and groups threads whose names contain JavaScript, Hermes or JSI. Instruction rates use the process counters nearest 0.5 and 4.5 seconds after input began. The extra work persists during continuous motion. The process counters include native work, and footprint alone cannot distinguish live objects from reserved memory. The runs also differed in setup before editing. Synchronous needed five extra scrollbar adjustments to reach the same paragraph.
 
+#### Markdown memory diagnostics
+
+Two separate pairs repeated the Release workload above with heap and VM snapshots. Before continuous scrolling, allocated native bytes were slightly lower on the rewrite. By the end of the return scroll its footprint was 9.7 / 9.0 MiB higher. The gap remained 9.3 / 8.5 MiB after saving and ten extra seconds idle. Both apps briefly incurred about 85 MiB of graphics memory during input, which drained before these readings.
+
+For diagnosis only, the runner invoked React Native’s memory warning handler after the idle checkpoint. All four app logs confirmed that Hermes ran a collection. All four documents matched the timed runs byte for byte.
+
+| Measurement (MiB) | Synchronous, pairs 1 / 2 | Rewrite, pairs 1 / 2 |
+| --- | ---: | ---: |
+| Native bytes allocated before collection | 36.0 / 35.6 | 40.1 / 41.6 |
+| Native bytes allocated after collection | 31.5 / 31.6 | 31.2 / 31.4 |
+| Dirty pages in Hermes segments after collection | 14.1 / 14.1 | 14.0 / 13.9 |
+| Process footprint after collection | 85.7 / 85.6 | 87.3 / 92.2 |
+
+The excess in allocated native bytes disappeared after collection. For example, the rewrite had 8,971 / 9,853 fewer AppKit color objects after collection, compared with 87 fewer in each synchronous run. Those colors account for less than 1 MiB per run. The snapshots do not identify the JavaScript owners or measure the total allocation rate. The remaining footprint difference was in dirty allocator pages, consistent with fragmentation. The Hermes figures measure pages in use rather than individual live JavaScript objects. These runs establish a short-term footprint cost and leave longer-term growth under natural collection open.
+
 #### Indexed source editor trial
 
 Legend Apps QA commit `6f9ae51e` keeps compact runs of line IDs in `SourceLineDataSource`. It passes the indexed factory handle to LegendList and reports edits through `applyChanges`. A layout invalidation advances the list revision independently of the native edit revision. Reverse lookup searches an index of runs. A test appended a million lines to a million-line document, invalidated heights, edited near the start and found the last ID without reading any rows. A second test checked the lookup against an array across 10,000 random edits.
