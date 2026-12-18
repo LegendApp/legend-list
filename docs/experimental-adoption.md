@@ -22,7 +22,8 @@ Complete each phase and record the evidence before moving on. Mark unavailable c
 - [x] Check recycled layout animations, sticky headers, horizontal RTL and composer insets in iOS Release.
 - [x] Verify end following as the keyboard opens in the real App A Release chat.
 - [ ] Check software keyboard dismissal in iOS Release.
-- [ ] Compare the updated versions in Release with their actual native adapters and in App A chat.
+- [x] Compare mounted row reuse in [Markdown](#mounted-row-reuse-and-scroll-direction-in-the-rewrite) and [App A Release](#app-a-release-with-mounted-row-reuse).
+- [ ] Compare the updated versions in Release with their own native adapters enabled on iOS.
 - [ ] Expand trials on isolated app copies. Finish Android coverage and memory checks before changing defaults.
 
 ### Synchronous carryover
@@ -339,7 +340,7 @@ Synchronous uses geometry reported by the native event. In a separate viewport t
 
 #### Reusing released Markdown rows
 
-The rewrite reuses a row's mounted content if an incoming row of the same type needs its slot in the same update. Otherwise it clears the slot, which unmounts the subtree. Markdown distinguishes block types, heading levels and nesting depths, so compatible rows often arrive in different updates. Synchronous can reuse mounted content across those updates.
+Before the change below, the rewrite reused a row's mounted content if an incoming row of the same type needs its slot in the same update. Otherwise it cleared the slot and unmounted the subtree. Markdown distinguishes block types, heading levels and nesting depths, so compatible rows often arrive in different updates. Synchronous can reuse mounted content across those updates.
 
 One experiment retained more nearby rows while a paragraph was pinned. This only reduced assignments to empty slots by 9% (589 to 534) in cycles 3–5. A second experiment kept released content mounted in the existing pool and preferred a spare of the same type. Neither included the direction change above.
 
@@ -371,6 +372,52 @@ Two separate Release pairs on Big used the same builds without JS probes in oppo
 Instructions and CPU time are means per round trip across cycles 3–5, including settling. Most instruction savings came from the main thread. JS spent more time on efficiency cores (57% / 59% against 34% / 50%). This is consistent with fewer instructions taking longer. JS CPU time increased in both orders. These runs establish no speedup in visible scrolling. Idle memory kept growing in both builds. The earlier synchronous runs used different scroll endpoints, so a direct comparison is still needed.
 
 The prototype passed 276 of 277 experimental tests. It kept header 0 mounted after a rapid sequence of jumps had settled. The accessibility probe found 14 text rows at each repeated endpoint against 5–8 on the rewrite. A production version should exclude inactive rows from focus, accessibility and measurement, clear obsolete content after jumps and edits, and avoid rendering the full row wrapper just to deactivate it. Moving a row far away depends on a position signal that sticky, horizontal and custom hosts do not all use. Web handling remains untested. No runtime change was applied.
+
+#### Mounted row reuse and scroll direction in the rewrite
+
+The updated native list (`40e31a6c9`) keeps ordinary recycled vertical rows mounted in their existing slots after they leave the buffer. It prefers a compatible slot released in the same update, then one of the same type released earlier. It does not grow the pool to keep a copy. A test tracks one component instance across items 2, 12 and 22 and verifies that moving back to its previous position requires no additional cell render. Horizontal rows, sticky headers, custom position views and web rows still release their content.
+
+A released host loses its measurement registration, layout handler, synchronous ID and pointer events. It moves out of view and requests that the platform hide its descendants from accessibility. A data generation or renderer change discards released content. End-relative offsets can have any finite negative value, including −1,000,000 pt, so the inactive marker stays separate from the coordinates sent to native.
+
+On a scroll event that reports a change in content extent, the viewport keeps its current buffer direction. This avoids reversing the buffer when the scrollbar fraction advances but a shorter document moves the offset backwards. A genuine reversal at stable size still takes effect immediately. One coinciding with a resize can take an extra event.
+
+The comparison uses synchronous `23b0deea9`, the prior rewrite at `5239a25e1` and the updated rewrite at `40e31a6c9`. All three macOS Release apps use the same native executable verified after stripping signatures, indexed data source, editor and adapter. Among 1,204 modules, only the list differed. The shared adapter predates a change to iOS sticky headers. Each run starts with a clean profile, edits and splits B1804 in the 2,401-block document and scrolls five round trips using 301 accessibility scrollbar steps per leg. This does not measure trackpad input.
+
+Two clean pairs ran in opposite orders on Big. All four saved byte-identical documents. The editor kept the focused paragraph within 0.15 pt of its starting position through typing, including the height change. After warm-up each leg traversed 108 blocks between B1178 and B1286. The builds ended on the same blocks and showed the same sequence of text markers, with offsets differing by 70–82 pt within the endpoint blocks. The first down pass crossed 84 blocks in synchronous and 86 in the rewrite, so first-pass work is normalized by block count. Repeated costs are means per round trip over cycles 3–5.
+
+| Metric | Synchronous first | Rewrite second | Rewrite first | Synchronous second |
+| --- | ---: | ---: | ---: | ---: |
+| First down pass, million process instructions per block | 140.8 | 150.0 | 146.8 | 141.0 |
+| Process instructions per round trip, billions | 19.01 | 21.05 | 20.65 | 19.06 |
+| Main thread instructions, billions | 13.52 | 13.33 | 12.94 | 13.38 |
+| JS thread instructions, billions | 4.10 | 6.09 | 6.09 | 4.15 |
+| JS thread CPU time, ms | 954 | 1,197 | 1,237 | 1,002 |
+| Process CPU time, ms | 5,098 | 5,106 | 5,439 | 5,228 |
+| Idle footprint after cycle 5, MiB | 107.1 | 117.6 | 118.6 | 111.1 |
+| Lifetime peak after cycle 5, MiB | 205.0 | 216.1 | 215.3 | 209.0 |
+
+Main thread work is close. The rewrite still executes 47–49% more JS instructions and 8–11% more process instructions per repeated trip. Both apps grew in memory over five cycles. The rewrite ended 7.5–10.5 MiB higher. These are process footprints, including uncollected objects and allocator pages. This run cannot distinguish the two. Some legs showed fewer than 55 visible updates per second in both implementations, including two at 46 on the rewrite. These samples establish no frame-rate win.
+
+The accessibility probe counted 14–15 text and code rows at the repeated endpoints in the rewrite and 19 in synchronous. The probe counts offscreen elements too. Keyboard traversal and screen-reader exclusion of individual released controls remain unverified. Three additional pairs flagged for concurrent device use are excluded.
+
+One additional clean pair directly compared the two rewrites, updated first. First downward process instructions fell from 194.0 to 150.1 million per block (88 and 86 blocks). Repeated round trips fell from 24.20 to 21.28 billion process instructions, including 6.74 to 6.11 billion on the JS thread and 15.98 to 13.57 billion on the main thread. JS CPU went from 1,160 to 1,107 ms. Both reached B1178 and B1286, at different offsets inside those blocks. Before scrolling the old and updated builds occupied 71.5 and 76.2 MiB. After five round trips they occupied 121.0 and 119.0 MiB. Peak footprints were 222.4 and 217.6 MiB. This single pair shows a smaller footprint difference than the disposable prototype. It includes both changes, so it cannot attribute the savings to either change alone.
+
+#### App A Release with mounted row reuse
+
+Six alternating pairs on Big’s iPhone Air simulator (iOS 26.5) used the same App A Release executable and app sources. Each fresh launch opened the 112-row fixture with the keyboard focused, swiped 224 pt, then returned to the end. App A uses its keyboard-aware list without the optional synchronous adapter. The two-second window starts at the JS touch callback. Launch order was synchronous, rewrite, rewrite, synchronous, repeated three times. Two separate recorded launches are excluded from these medians.
+
+| Median over six launches | Synchronous `23b0deea9` | Rewrite `40e31a6c9` |
+| --- | ---: | ---: |
+| UI frame interval p95 (ms) | 16.67 | 16.67 |
+| JS frame interval p95 (ms) | 16.76 | 16.84 |
+| First reported offset change (ms) | 31 | 48 |
+| Maximum travel (pt) | 793.0 | 809.7 |
+| Item render calls | 7 | 8 |
+| Peak footprint increase during swipe (MiB) | 2.21 | 1.81 |
+
+All twelve launches switched from sticky header 104 to 41 and back to 104. Both arms returned to rows 106–111. Two rewrite swipes exposed row 96 above 97–105. The other ten ended at 97–105. At the sampled positions, no gap appeared in the reported layout and native row boxes agreed to within 0.34 pt. The first change of more than 1 pt in the UI worklet's shared scroll offset was a frame later on the rewrite in four pairs and within 1 ms in two. This does not measure the first visible pixel of motion. The travel differences, small sample and simulator limit conclusions about latency, rendering cost and memory.
+
+The recorded passes had 286 and 294 frames at 30 fps. The largest uniform horizontal band measured 23 pt on both, with at most 8 pt at the top and 0 pt at the bottom. The check cannot detect textured gaps or frames the recorder missed.
 
 #### Indexed source editor trial
 
@@ -457,6 +504,7 @@ The [bundle check](../example-web/tests/experimental-bundle.mjs) measures the na
 | Rewrite `51eb5157e` before the second audit | 24,908 | 26,166 | 27,346 | 28,628 |
 | Shared key probes and listener cleanup | 24,856 | 26,111 | 27,284 | 28,565 |
 | Synchronous carryover and hidden rows `d6975356b` | 24,951 | 26,210 | 27,373 | 28,651 |
+| Mounted native row reuse and direction handling `40e31a6c9` | 25,267 | 26,526 | 27,758 | 29,031 |
 
 At `d6c839def`, the list alone is 64% smaller on web and 59% smaller on native than either reference. Importing `useDataSource` adds 1,251 and 1,291 bytes respectively. The graph check confirms that consumers using arrays omit the data source module. The only runtime code imported from the existing core by the list alone is `packRows`.
 
@@ -488,13 +536,13 @@ The full suite passed (5,664 tests, eight skipped). Chrome 159 matched all 372 c
 | Consumer | Recommendation | Evidence needed to expand |
 | --- | --- | --- |
 | Array-backed web feeds and grids | Trial behind a reversible entry selection. Prefer an existing screen with real variable-height rows. | Compare initial content, rapid scrolling, distant jumps, append and prepend on the same data. Require correct visible rows and stable anchors. Include instant `scrollToEnd` followed by an append with end following disabled. |
-| App A and other native lists | Continue side-by-side QA. Keep the current app dependency. | Repeat the [App A first swipe](#app-a-first-swipe-on-ios) in Release if the Debug JS tail matters to adoption. Repeat Android compatibility checks before rollout. |
-| Markdown and other lazy readers | Retain the synchronous entry. | Include the [editor fix](experimental-backlog.md#markdown-caret-after-two-jumps), measure first paint and memory, and test physical scrolling. Repeat the [Legend Code trial](#indexed-source-editor-trial) in Release with syntax highlighting. |
+| App A and other native lists | Continue side-by-side QA. Keep the current app dependency. | Check whether the [first reported movement](#app-a-release-with-mounted-row-reuse) difference affects visible motion on hardware. Repeat Android compatibility checks before rollout. |
+| Markdown and other lazy readers | Retain the synchronous entry. | Include the [editor fix](experimental-backlog.md#markdown-caret-after-two-jumps), investigate the remaining JS and memory costs on repeated passes, and test physical scrolling. Repeat the [Legend Code trial](#indexed-source-editor-trial) in Release with syntax highlighting. |
 
 **Native priorities**
 
-1. Repeat the [App A JS timing check](#what-changed-the-js-p95-in-app-a) in Release with runtime pause tracing. The [uneven chat jumps](#ios-uneven-chat-jumps) now land correctly. Investigate any visible blanks with a capture that identifies presented frames.
+1. Profile JS work during repeated Markdown scrolling. The earlier [App A JS p95 gap](#what-changed-the-js-p95-in-app-a) was small in the Release comparison. The [uneven chat jumps](#ios-uneven-chat-jumps) now land correctly. Investigate any visible blanks with a capture that identifies presented frames.
 2. Before Android rollout, resolve any remaining nested scroll misses and repeat the Release memory workloads in balanced blocks on a stable device. Follow native heap PSS and allocated bytes through a longer idle interval after collection.
 3. Before changing defaults, close the [integration and accessibility gaps](experimental-parity.md), including software keyboard lift, system RTL and screen readers. Document the collection migration, the four removed listener fields, missing-key timing and native-only momentum behavior for callers.
 
-The Android results come from different revisions and the matched App A timings cover one Debug conversation. A faster jump, fewer React renders or a passing test count alone cannot answer the remaining frame-time and memory questions. Keep the trial opt-in until the relevant screen passes the checks above.
+The Android results come from different revisions and the matched App A timings cover one conversation in Debug and Release. A faster jump, fewer React renders or a passing test count alone cannot answer the remaining frame-time and memory questions. Keep the trial opt-in until the relevant screen passes the checks above.
