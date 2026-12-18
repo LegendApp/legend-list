@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "bun:test";
+import { beforeEach, describe, expect, it, spyOn } from "bun:test";
 import "../setup"; // Import global test setup
 
 import { Platform } from "@/platform/Platform";
@@ -29,6 +29,7 @@ describe("findAvailableContainers", () => {
     beforeEach(() => {
         ctx = createMockContext();
         mockState = {
+            containerItemGenerations: [],
             containerItemMetadata: new Map(),
             indexByKey: new Map(),
             props: {
@@ -384,6 +385,40 @@ describe("findAvailableContainers", () => {
     });
 
     describe("when creating new containers", () => {
+        for (const recycleItems of [false, true]) {
+            it(`uses a free normal slot for the first sticky item (recycling: ${recycleItems})`, () => {
+                ctx.values.set("numContainers", 3);
+                ctx.values.set("numContainersPooled", 3);
+                ctx.values.set("containerItemKey0", "active");
+                mockState.indexByKey.set("active", 0);
+                mockState.props.recycleItems = recycleItems;
+                mockState.props.stickyHeaderIndicesSet = new Set([2]);
+
+                const warn = spyOn(console, "warn").mockImplementation(() => {});
+                try {
+                    const allocations = findAvailableContainers(ctx, [1, 2], 0, 2, []);
+
+                    expect(warn).not.toHaveBeenCalled();
+                    expect(containerIndices(allocations)).toEqual([1, 2]);
+                    expect(mockState.stickyContainerPool).toEqual(new Set([2]));
+                } finally {
+                    warn.mockRestore();
+                }
+            });
+        }
+
+        it("keeps a previously assigned empty normal slot out of the sticky pool", () => {
+            ctx.values.set("numContainers", 1);
+            ctx.values.set("numContainersPooled", 2);
+            mockState.containerItemGenerations[0] = 1;
+            mockState.props.stickyHeaderIndicesSet = new Set([2]);
+
+            const allocations = findAvailableContainers(ctx, [2], 0, 2, []);
+
+            expect(containerIndices(allocations)).toEqual([1]);
+            expect(mockState.stickyContainerPool).toEqual(new Set([1]));
+        });
+
         it("should create new containers when needed", () => {
             ctx.values.set("numContainers", 2);
             ctx.values.set("numContainersPooled", 10); // Prevent warning in __DEV__

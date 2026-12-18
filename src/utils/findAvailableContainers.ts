@@ -25,8 +25,8 @@ interface RequestedContainer {
 
 // Allocate the whole request batch together rather than greedily assigning each item.
 // This lets every request claim an exact-type container before earlier requests can
-// consume those containers through untyped or cross-type reuse. Normal and sticky
-// pools stay separate, and only requests that cannot reuse a candidate grow the pool.
+// consume those containers through untyped or cross-type reuse. Assigned normal and
+// sticky slots stay separate. Sticky requests can take never-used normal slots as a fallback.
 export function findAvailableContainers(
     ctx: StateContext,
     needNewContainers: number[],
@@ -121,6 +121,9 @@ export function findAvailableContainers(
             itemIndex: request.itemIndex,
             itemType: request.itemType,
         };
+        if (request.isSticky) {
+            stickyContainerPool.add(containerIndex);
+        }
         if (pendingRemovalSet?.delete(containerIndex)) {
             pendingRemovalChanged = true;
         }
@@ -171,6 +174,19 @@ export function findAvailableContainers(
     assignFromPool(normalRequests, normalCandidates, true);
     assignFromPool(stickyRequests, stickyCandidates, false);
 
+    if (stickyRequests.some(({ order }) => !allocations[order])) {
+        // The normal requests have already taken their slots. Only promote a slot that
+        // has never held a row, rather than moving a recycled row tree into the sticky pool.
+        const unusedNormalCandidates = normalCandidates.filter(
+            ({ containerIndex }) =>
+                state.containerItemGenerations[containerIndex] === undefined &&
+                !containerItemMetadata.has(containerIndex) &&
+                !pendingRemovalSet?.has(containerIndex) &&
+                peek$(ctx, `containerItemKey${containerIndex}`) === undefined,
+        );
+        assignMatching(stickyRequests, unusedNormalCandidates, () => true);
+    }
+
     // Reusable capacity is exhausted at this point. Growing beyond the preallocated
     // budget is valid when no eligible candidate remains, such as during concurrent
     // active/protected demand or a sticky type mismatch. The development warning below
@@ -180,11 +196,7 @@ export function findAvailableContainers(
             continue;
         }
 
-        const containerIndex = nextNewContainerIndex++;
-        if (request.isSticky) {
-            stickyContainerPool.add(containerIndex);
-        }
-        assign(request, containerIndex);
+        assign(request, nextNewContainerIndex++);
     }
 
     // Selection above preserves distance preference and reserves exact-type slots.
