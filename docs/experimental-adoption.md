@@ -117,7 +117,7 @@ Ten alternating production Chrome pairs per reference passed every boundary and 
 
 The named list export measures 24,044 gzip bytes on web and 26,860 on native. Adding the collection brings those to 24,956 and 27,803 bytes. The test suite passed 5,646 tests with eight skipped. Lint and the source, types and web example type checks passed.
 
-Performance testing is complete with gaps. The Android memory difference, draw intervals and rare feed gap remain open. The native Release results above predate both the bounded cache and the change to zero sums. Native distant fixed jumps need a rerun on the final implementation. The iOS variable-height seek cost against newer synchronous also remains. These results support further trials without establishing general performance parity.
+Performance testing is complete with gaps. The Android memory difference, draw intervals and rare feed gap remain open. The native Release results above predate both the bounded cache and the change to zero sums. The [Android follow-up](#android-release-follow-up) covers distant fixed jumps and a partial memory rerun. The iOS variable-height seek cost against newer synchronous also remains. These results support further trials without establishing general performance parity.
 
 ### 4. Feature parity
 
@@ -170,7 +170,23 @@ The same walk through the viewport calculation with no child lists predicts 20 a
 
 **Pull to refresh.** All builds fired the callback. With 60 dp of top padding and a 20 dp indicator offset, both references supplied 80 dp to the refresh control. The rewrite supplied 20 dp, placing the spinner 60 dp too high. This affected both custom and built-in controls with either source of padding. The corrected props include top padding from both styles and preserve a custom control's own offset.
 
-The four regression cases fail on `8cb88c8bd` and pass with the proposed changes. Android stopped responding before the diagnostic run. The on-device checks of the new window timing and spinner placement are outstanding. Exclude the interrupted refresh sequence and the subsequent launch from the results. The inventory is complete. The two device regressions still need confirmation before adoption.
+**Android 15 Release retest.** The fixture used the same native host with three JS builds. The candidate included the refresh fix at `e5e00a982` and a local change to the observed scroll margin. The controls were synchronous `4c50ed9ef` and the earlier rewrite `8cb88c8bd`. The functional run excluded the first launch after boot and the interrupted session. The four regression cases fail on the earlier rewrite and pass with the combined changes.
+
+- The candidate fired all 12 refresh callbacks across three launches. Both controls received 80 dp with either padding source. All 12 screenshots placed the indicator at 106–142 dp from the list top, matching the earlier reference screenshots. The earlier rewrite still supplied 20 dp in both launches.
+- All 28 real flings, both axes of the settled position checks and all horizontal steps passed. The earlier rewrite missed two vertical draws in each of two runs, up to 52 px. Synchronous missed zero of 82 draws. With the proposed margin, the first candidate walk missed one of 40 draws by 131 px and the next two walks missed none. The aggregate counters cannot identify the step or show whether the gap reached the display. Keep the margin change experimental until a per-step trace explains the miss.
+
+**Feed and chat memory.** A separate timed run used the same candidate and synchronous modules. Nine warm processes finished before the emulator stalled. Exclude the cold process, the process with 20-second memory reads and the failed launch. The table shows median process PSS in MiB after unmount and three forced collections. Counts are independent processes per build. The two chat-only rows use the same processes.
+
+| Workload | Synchronous | Candidate | Processes, sync / candidate |
+| --- | ---: | ---: | ---: |
+| Feed then chat | 84.7 | 90.5 | 1 / 2 |
+| Feed, collect, then chat | 77.5 | 75.7 | 2 / 2 |
+| Chat only, first pass | 72.3 | 68.2 | 1 / 1 |
+| Chat only, second pass | 68.7 | 65.2 | 1 / 1 |
+
+After feed then chat, the candidate used 9.7 MiB more at idle and 5.9 MiB more after collection. Android attributed a 6.3 MiB difference to native heap PSS. Allocated native memory was about 23.9 MiB in both builds, with 12 MiB Hermes heaps and slightly less live JS in the rewrite. The result is consistent with native heap pages remaining resident after allocations are freed. These samples cannot establish the cause or how long those pages stay resident. The forced collections are diagnostic only.
+
+The feed scans had no gaps over two pixels in 3,204 candidate draws and 2,403 synchronous draws. The separate jump stage still had misses in both builds. Across the four passes per process, the median of the draw interval p95s was 20.7 ms for the candidate and 19.7 ms for synchronous. The corresponding frame duration figures were 19.6 and 19.9 ms. Each figure takes the median within a process first, then across processes. The sample fell short of the planned three processes per build per workload.
 
 ### 5. Simplification
 
@@ -182,13 +198,13 @@ The [bundle check](../example-web/tests/experimental-bundle.mjs) measures the na
 | Synchronous `4c50ed9ef` | 68,822 | — | 65,353 | — |
 | Rewrite `934cdc0d4` | 24,592 | 25,522 | 26,860 | 27,803 |
 | With instant web end fix | 24,633 | 25,561 | 26,902 | 27,846 |
-| Including proposed Android fixes | 24,645 | 25,573 | 26,986 | 27,942 |
+| With refresh fix and proposed scroll margin | 24,645 | 25,573 | 26,986 | 27,942 |
 
-Including the pending native fixes, the list alone is 64% smaller on web and 59% smaller on native than either reference. The collection adds 928 and 956 bytes respectively. The graph check confirms that consumers using arrays omit the collection. The only runtime code imported from the existing core by the list alone is `packRows`.
+With both native changes, the list alone is 64% smaller on web and 59% smaller on native than either reference. The collection adds 928 and 956 bytes respectively. The graph check confirms that consumers using arrays omit the collection. The only runtime code imported from the existing core by the list alone is `packRows`.
 
 Run `node example-web/tests/experimental-bundle.mjs --breakdown` to inspect the graph. Shared code accounts for roughly four fifths of the minified bytes. The largest components are the viewport (19.6 kB), the platform list (12.7–13.1 kB), scroll controls (10.7 kB) and geometry (9.9 kB). Splitting the controls by platform would require changing how they coordinate scroll requests and measurements. The web integrations add about 0.5 kB compressed and keep one list entry usable from all three wrappers.
 
-A prototype replacing the default React scroll handler with the custom host's DOM listener saved nine compressed bytes. It risked losing React event batching on legacy roots. The prototype was discarded. Both measurement paths also serve distinct use cases, observer delivery and synchronous reads. No runtime edits resulted from this review. The combined checkout passed the full suite (5,653 passed, eight skipped). The two Android changes still await device verification.
+A prototype replacing the default React scroll handler with the custom host's DOM listener saved nine compressed bytes. It risked losing React event batching on legacy roots. The prototype was discarded. Both measurement paths also serve distinct use cases, observer delivery and synchronous reads. No runtime edits resulted from this review. The combined checkout passed the full suite (5,653 passed, eight skipped).
 
 ### 6. Verdict
 
@@ -197,13 +213,13 @@ A prototype replacing the default React scroll handler with the custom host's DO
 | Consumer | Recommendation | Evidence needed to expand |
 | --- | --- | --- |
 | Array-backed web feeds and grids | Trial behind a reversible entry selection. Prefer an existing screen with real variable-height rows. | Compare initial content, rapid scrolling, distant jumps, append and prepend on the same data. Require correct visible rows and stable anchors. Include instant `scrollToEnd` followed by an append with end following disabled. |
-| App A and other native lists | Continue side-by-side QA. Keep the current app dependency. | Confirm both Android corrections on the actual runtime. Repeat the matched chat and feed tests below. Compare fresh App A launches using reproducible builds. |
+| App A and other native lists | Continue side-by-side QA. Keep the current app dependency. | Resolve the intermittent Android nested scroll gap. Repeat the matched chat and feed tests below. Compare fresh App A launches using reproducible builds. |
 | Markdown and other lazy readers | Retain the synchronous entry. | Demonstrate a type-safe migration preserving lazy reads, first paint and memory. Repeat the [focused resize](experimental-backlog.md#markdown-resize) on the same block and test physical scrolling. |
 
 **First native checks, in order**
 
-1. Repeat the [Android walk and refresh tests](#android-release-follow-up) on the combined build. Look at the intermediate draws, including steps 16 and 23, and the spinner with each padding source and refresh control. Require continuous coverage and the reference's 80 dp offset.
-2. On Android Release compare the feed followed by chat, chat alone twice, and collection between workloads. Record memory categories through a settled idle period, the interval between draws and any uncovered pixels. The earlier 4.6 MiB process difference survived the last sample even though live heaps were lower. Determine whether it persists or grows. Repeat iOS variable-height seeks against `4c50ed9ef` and check time to first visible movement separately from settling.
+1. Trace the [Android walk](#android-release-follow-up) with the requested scroll position, committed row bounds and uncovered pixels at each draw. Compare nested and plain rows with the synchronous adapter enabled and disabled. Require continuous coverage before accepting the margin change.
+2. Repeat the Android Release memory workloads in balanced blocks on a stable emulator. Follow native heap PSS and allocated bytes through a longer idle interval after collection. Repeat iOS variable-height seeks against `4c50ed9ef` and check time to first visible movement separately from settling.
 3. Before changing defaults, close the [integration and accessibility gaps](experimental-parity.md), including native RTL, recycled Reanimated transitions and screen readers. Document the collection migration, the four removed listener fields, missing-key timing and native-only momentum behavior for callers.
 
 The Android results come from different revisions and the App A timing comparison lacked clean matched runs. A faster jump, fewer React renders or a passing test count alone cannot answer the remaining frame-time and memory questions. Keep the trial opt-in until the relevant screen passes the checks above.

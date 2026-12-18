@@ -68,7 +68,7 @@ Chrome means the [browser comparison](../example-web/tests/experimental-list.mjs
 | Row hooks | `useIsLastItem` and recycling hooks in the fixture runner | Unit tests for recycling, `useSyncLayout` sizes on macOS, and the viewability exit token | `useRecyclingEffect` has no native test |
 | Window, element and shared scroll owners, nested input | Tested equivalence in Chrome | Nested horizontal lists on Android | [Android flings passed, programmatic steps exposed gaps](experimental-adoption.md#android-release-follow-up) |
 | `synchronous` controller | Not applicable | iOS, Android and macOS Release fixtures | Physical scrollbar thumb input is unverified |
-| `refreshing`, `onRefresh`, `progressViewOffset` | Not applicable | Android gestures fired both controls | [Padding offset regression](experimental-adoption.md#android-release-follow-up) requires a device retest |
+| `refreshing`, `onRefresh`, `progressViewOffset` | Not applicable | [Android Release verified both controls, padding sources and indicator placement](experimental-adoption.md#android-release-follow-up) | iOS refresh behavior unverified |
 | `contentInsetEndAdjustment`, `itemsAreEqual`, `onItemSizeChanged`, `snapToIndices` | `snapToIndices` web path in `Controls` tests | Unit tests | No device run |
 | Accessibility | Neither implementation adds ARIA roles. See [input classification](#missing-or-regressed) | Unit tests cover screen reader toggles and independent motion bursts | No live VoiceOver or TalkBack run |
 | Test identity: synchronous row `nativeID`, `testID` | `data-testid` is unverified | Matches the reference's `legend-list-sync-row:` IDs | None |
@@ -88,4 +88,4 @@ Chrome means the [browser comparison](../example-web/tests/experimental-list.mjs
 2. Choose a runtime policy for sources other than the collection. Either keep the fallback until Markdown and the source editor migrate, or add a development diagnostic.
 3. Warn in development about the removed `listen` signals.
 4. Match the reference's key target filter and left scrollbar gutter detection in web input handling.
-5. Retest the Android fixes on a device and cover `contentInsetEndAdjustment` and recycled Reanimated `itemLayoutAnimation`.
+5. Trace the remaining Android nested scroll gap and cover `contentInsetEndAdjustment` and recycled Reanimated `itemLayoutAnimation`.
