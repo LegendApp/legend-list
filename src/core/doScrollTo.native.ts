@@ -11,6 +11,9 @@ export function doScrollTo(ctx: StateContext, params: DoScrollToParams) {
     const scroller = refScroller.current;
 
     if (!scroller) {
+        if (isInitialScroll) {
+            checkFinishedScrollFallback(ctx);
+        }
         return;
     }
 

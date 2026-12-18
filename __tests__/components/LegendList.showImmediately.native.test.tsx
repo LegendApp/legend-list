@@ -756,3 +756,46 @@ it("mounts tail rows before Fabric layout and corrects the end target", async ()
         list.unmount();
     }
 });
+
+it("reveals the last rows when the native scroll view is detached during initial placement", async () => {
+    const dispatch = spyOn(platformScroll, "doScrollTo")
+        .mockImplementation(doNativeScrollTo)
+        .mockImplementationOnce((ctx, params) => {
+            const { refScroller } = ctx.state;
+            const scroller = refScroller.current;
+            refScroller.current = null;
+            try {
+                doNativeScrollTo(ctx, params);
+            } finally {
+                refScroller.current = scroller;
+            }
+        });
+    const list = await mountList("android", {
+        alignItemsAtEnd: true,
+        estimatedItemSize: 50,
+        getFixedItemSize: undefined,
+        initialScrollAtEnd: true,
+        maintainScrollAtEnd: true,
+        maintainVisibleContentPosition: true,
+        showImmediately: false,
+    });
+    try {
+        list.mount();
+        list.layout(150);
+        list.measureRows(() => 50);
+        for (let frame = 0; frame < 4; frame++) list.tick();
+        expect(dispatch.mock.calls[0][1].isInitialScroll).toBe(true);
+        expect(list.scrollWrites).toEqual([]);
+        expect(list.nativeContentStyle()?.opacity).toBe(0);
+
+        for (let frame = 0; frame < 40 && !list.scrollWrites.length; frame++) list.tick();
+        expect(list.scrollWrites[0]).toBe(1350);
+        list.emitScroll(list.scrollWrites[0]);
+        list.tick();
+        expect(list.nativeContentStyle()?.opacity).toBe(1);
+        expect(list.rows()).toContainEqual(["29", 1450]);
+    } finally {
+        list.unmount();
+        dispatch.mockRestore();
+    }
+});
