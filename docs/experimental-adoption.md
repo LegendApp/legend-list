@@ -402,6 +402,38 @@ The accessibility probe counted 14–15 text and code rows at the repeated endpo
 
 One additional clean pair directly compared the two rewrites, updated first. First downward process instructions fell from 194.0 to 150.1 million per block (88 and 86 blocks). Repeated round trips fell from 24.20 to 21.28 billion process instructions, including 6.74 to 6.11 billion on the JS thread and 15.98 to 13.57 billion on the main thread. JS CPU went from 1,160 to 1,107 ms. Both reached B1178 and B1286, at different offsets inside those blocks. Before scrolling the old and updated builds occupied 71.5 and 76.2 MiB. After five round trips they occupied 121.0 and 119.0 MiB. Peak footprints were 222.4 and 217.6 MiB. This single pair shows a smaller footprint difference than the disposable prototype. It includes both changes, so it cannot attribute the savings to either change alone.
 
+#### Why the rewrite did more JS work in Markdown
+
+Markdown keeps the focused paragraph mounted with `alwaysRender`. A pinned row can sit far beyond the contiguous range, so the rewrite at `40e31a6c9` disabled both ways to keep the current frame. Every small scroll rebuilt the window and scheduled a React update. When measurements returned the existing sizes, the native list scheduled another update with the same frame.
+
+The counters below cover three complete repeat trips (cycles 3–5, 648 blocks). The rewrite produced 738 frames identical to the previous rows and republished 601 unchanged measurement batches. The other 1,062 commits reached Fabric. These include moving released rows out of view in one commit and assigning new content in another.
+
+| Release diagnostics | Scroll events | Markdown row renders | React commits | Fabric root completions |
+| --- | ---: | ---: | ---: | ---: |
+| Synchronous `23b0deea9` | 1,799 | 593 | 529 | 529 |
+| Rewrite | 1,800 | 614 | 2,401 | 1,062 |
+| Reuse identical ranges | 1,798 | 615 | 1,662 | 1,060 |
+| Reuse covered windows and skip unchanged measurement publications | 1,802 | 612 | 345 | 345 |
+
+The disposable prototypes excluded extra pinned rows from the trailing edge used to test coverage. The first reused a frame only for an unchanged range. The second also kept the mounted rows until less than one draw distance remained in the direction of travel. This lets multiple rows enter and leave in one update. The combined version also checked the result of the synchronous measurement batch before publishing it. It still measured 654 rows against 655 in the rewrite. All 1,457 reused frames in the combined diagnostic contained the expected visible indices. The prototype diagnostics overlapped unrelated device activity, so only counts are used from them.
+
+Separate uninstrumented Release pairs on Big used the same native host, editor, indexed source and five-trip workload as above. Each row below is a single launch. Instructions and JS thread CPU are means per 216-block round trip across cycles 3–5. The footprint is the idle process footprint after cycle 5.
+
+| Pair in launch order | JS instructions (billions) | Process instructions (billions) | JS CPU (ms) | Footprint (MiB) |
+| --- | ---: | ---: | ---: | ---: |
+| 1 · Rewrite | 6.22 | 21.49 | 1,233 | 120.0 |
+| 1 · Combined | 3.35 | 16.94 | 846 | 109.0 |
+| 2 · Reuse covered windows | 3.56 | 17.53 | 880 | 107.7 |
+| 2 · Reuse identical ranges | 5.53 | 20.52 | 1,163 | 119.3 |
+| 3 · Combined | 3.36 | 16.64 | 873 | 109.1 |
+| 3 · Synchronous | 4.01 | 17.36 | 1,041 | 107.0 |
+
+Reusing a covered window had the largest effect. In pair 2 it cut JS instructions 36% relative to the identical-range check. Pair 1 cut JS instructions 46% and process instructions 21% relative to the rewrite. The combined prototype ran second in pair 1 and first in pair 3. It finished 2.1 MiB above synchronous in pair 3, although memory grew in both apps. The isolated cost of the measurement check remains uncertain because the builds with and without it ran in different pairs.
+
+All six launches edited and split B1804 and saved identical documents. The repeat trips traversed B1178–B1286 and the settled content hashes matched. In pair 3 both covered about 44,750 pt per trip, with endpoints within 10 pt. The first downward leg still cost 152 million process instructions per block on the prototype against 138 million on synchronous. It traversed 84 blocks on both builds but ended three blocks apart. Both had repeat legs around 45 visible updates per second. These scrollbar tests establish neither a frame-rate improvement nor coverage during physical gestures.
+
+The changes remain experimental patches outside the runtime. All 281 experimental tests passed on each variant. Before adopting them, check pinned rows crossing the window during reversals, changes to the set of pins, jumps with disjoint windows, focus and presented frames on real scroll input. A far pin must never count as coverage of the gap before it.
+
 #### App A Release with mounted row reuse
 
 Six alternating pairs on Big’s iPhone Air simulator (iOS 26.5) used the same App A Release executable and app sources. Each fresh launch opened the 112-row fixture with the keyboard focused, swiped 224 pt, then returned to the end. App A uses its keyboard-aware list without the optional synchronous adapter. The two-second window starts at the JS touch callback. Launch order was synchronous, rewrite, rewrite, synchronous, repeated three times. Two separate recorded launches are excluded from these medians.
@@ -537,11 +569,11 @@ The full suite passed (5,664 tests, eight skipped). Chrome 159 matched all 372 c
 | --- | --- | --- |
 | Array-backed web feeds and grids | Trial behind a reversible entry selection. Prefer an existing screen with real variable-height rows. | Compare initial content, rapid scrolling, distant jumps, append and prepend on the same data. Require correct visible rows and stable anchors. Include instant `scrollToEnd` followed by an append with end following disabled. |
 | App A and other native lists | Continue side-by-side QA. Keep the current app dependency. | Check whether the [first reported movement](#app-a-release-with-mounted-row-reuse) difference affects visible motion on hardware. Repeat Android compatibility checks before rollout. |
-| Markdown and other lazy readers | Retain the synchronous entry. | Include the [editor fix](experimental-backlog.md#markdown-caret-after-two-jumps), investigate the remaining JS and memory costs on repeated passes, and test physical scrolling. Repeat the [Legend Code trial](#indexed-source-editor-trial) in Release with syntax highlighting. |
+| Markdown and other lazy readers | Retain the synchronous entry. | Include the [editor fix](experimental-backlog.md#markdown-caret-after-two-jumps), verify [pinned window reuse](#why-the-rewrite-did-more-js-work-in-markdown) with physical scrolling and repeat the memory checks. Repeat the [Legend Code trial](#indexed-source-editor-trial) in Release with syntax highlighting. |
 
 **Native priorities**
 
-1. Profile JS work during repeated Markdown scrolling. The earlier [App A JS p95 gap](#what-changed-the-js-p95-in-app-a) was small in the Release comparison. The [uneven chat jumps](#ios-uneven-chat-jumps) now land correctly. Investigate any visible blanks with a capture that identifies presented frames.
+1. Validate the [Markdown window reuse prototype](#why-the-rewrite-did-more-js-work-in-markdown) before adoption. The earlier [App A JS p95 gap](#what-changed-the-js-p95-in-app-a) was small in the Release comparison. The [uneven chat jumps](#ios-uneven-chat-jumps) now land correctly. Investigate any visible blanks with a capture that identifies presented frames.
 2. Before Android rollout, resolve any remaining nested scroll misses and repeat the Release memory workloads in balanced blocks on a stable device. Follow native heap PSS and allocated bytes through a longer idle interval after collection.
 3. Before changing defaults, close the [integration and accessibility gaps](experimental-parity.md), including software keyboard lift, system RTL and screen readers. Document the collection migration, the four removed listener fields, missing-key timing and native-only momentum behavior for callers.
 
