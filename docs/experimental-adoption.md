@@ -15,6 +15,22 @@ Complete each phase and record the evidence before moving on. Mark unavailable c
 - [x] **5. Simplification.** Review the complexity and measured bundle cost of the remaining differences. Remove redundant mechanisms where tests demonstrate equivalent behavior. Rerun affected checks and report final gzip sizes with and without the collection.
 - [x] **6. Verdict.** Recommend adoption, a limited trial or continued experimental status. Tie blockers to evidence, identify unverified risks, and specify what would change the recommendation.
 
+## Follow-up trials
+
+- [x] Catch up with synchronous through `1db0c83c4` and cover hidden rows on web.
+- [ ] Exercise the indexed factory in Legend Code with a million-line document, including distant jumps, edits and memory.
+- [ ] Check recycled layout animations, sticky headers, horizontal RTL and keyboard lift in iOS Release.
+- [ ] Compare the updated versions in Release with their actual native adapters and in App A chat.
+- [ ] Expand trials on isolated app copies. Finish Android coverage and memory checks before changing defaults.
+
+### Synchronous carryover
+
+At `e69c13511` the adapter sources match `1db0c83c4` on iOS, macOS and Android. iOS preserves the original coast deadline across corrections and preparation callbacks. macOS lets AppKit handle wheel events. Both native helper regressions passed. A Release iPhone 17e simulator on iOS 26.5 ran two rapid reversals per JS implementation with the updated iOS adapter. All four runs settled on row 5,998 with one momentum-end callback, no ordering errors and at most 0.08 pt of uncovered space. This test used the rewrite JS at `93e68bdf3` to isolate the adapter change. Physical macOS wheel input remains untested.
+
+At `7e7d60572` the rewrite keeps the prepared end window on iOS while the initial scroll is pending. It releases an inferred minimum when a parent shrinks, preserves it across one-point layout differences and widens the first fixed-row window sooner on eligible iOS mounts. The existing content layer already respects explicit dimensions.
+
+At `d6975356b` the web observer ignores zero-size reports with no layout box. Filtering only row entries still let the hidden host report zero width and clear every measurement. In Chrome 159 the row kept its 90 px measurement while hidden, measured 65 px after being shown and accepted zero when emptied in view. A recycled-slot test covers detached nodes. Both checks failed before the fix.
+
 ## Decision rules
 
 Spend up to 30 minutes investigating an individual issue. Continue beyond that only if it prevents the next phase. Interrupt the sequence for correctness failures, visible glitches, missing important features or reproducible user-facing performance regressions. Put other findings in the [backlog](experimental-backlog.md). Avoid speculative architecture changes. Measure bundle size after significant changes. Keep evidence for the affected workload separate from internal render counters.
@@ -297,6 +313,7 @@ The [bundle check](../example-web/tests/experimental-bundle.mjs) measures the na
 | Rewrite `d6c839def` with indexed storage support | 24,655 | 25,906 | 27,071 | 28,362 |
 | Rewrite `51eb5157e` before the second audit | 24,908 | 26,166 | 27,346 | 28,628 |
 | Shared key probes and listener cleanup | 24,856 | 26,111 | 27,284 | 28,565 |
+| Synchronous carryover and hidden rows `d6975356b` | 24,951 | 26,210 | 27,373 | 28,651 |
 
 At `d6c839def`, the list alone is 64% smaller on web and 59% smaller on native than either reference. Importing `useDataSource` adds 1,251 and 1,291 bytes respectively. The graph check confirms that consumers using arrays omit the data source module. The only runtime code imported from the existing core by the list alone is `packRows`.
 
