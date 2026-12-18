@@ -255,9 +255,11 @@ export function calculateItemsInView(
               initialScroll?.kind === "end" && !didDataChange
                 ? getScrollRangeEnd(ctx)
                 : (bootstrapInitialScrollState?.scroll ?? state.scroll)
-            : !queuedInitialLayout && hasActiveInitialScroll(state) && initialScroll
-              ? // Before the initial layout settles, keep viewport math anchored to the
-                // current initial-scroll target instead of transient native adjustments.
+            : hasActiveInitialScroll(state) &&
+                initialScroll &&
+                (!queuedInitialLayout || state.scrollingTo?.isInitialScroll)
+              ? // The list stays hidden until the initial scroll lands. Until then, render
+                // its target: rows measured at a transient native offset would move it.
                 resolveInitialScrollOffset(ctx, initialScroll)
               : state.scroll;
 
