@@ -11,11 +11,13 @@ export function CollectionContracts({ rows }: { rows: Row[] }) {
     // Item and key types are inferred from storage reads.
     const indexed = useDataSource({ getItem: (i: number) => rows[i], getKey: String, getLength: () => rows.length });
     const keyed = createDataSource({
-        getItem: (i: number) => rows.at(i),
+        getItem: (i: number) => rows[i],
         getLength: () => 0,
         keyExtractor: (r) => r.id,
     });
     const _inferred: IndexedDataSource<Row> = keyed;
+    // @ts-expect-error Unloaded rows need keys independent of their contents.
+    createDataSource<Row>({ getItem: (i) => rows.at(i), getLength: () => rows.length, keyExtractor: (r) => r.id });
     // @ts-expect-error Indexed storage changes are described, not performed through array edits.
     indexed.append(rows[0]);
     // @ts-expect-error Collections apply their own edits.
@@ -24,7 +26,7 @@ export function CollectionContracts({ rows }: { rows: Row[] }) {
     createDataSource({ getItem: (i: number) => rows[i], getKey: String, getLength: () => 0, keyExtractor: String });
     // @ts-expect-error Storage reads are required.
     createDataSource<Row>({ getKey: String });
-    // @ts-expect-error Only a collection owns the edit stream required by the viewport.
+    // @ts-expect-error Only factory handles own the edit stream required by the viewport.
     const _invalid = <Web dataSource={readable} renderItem={() => null} />;
     // @ts-expect-error A source and an array cannot both own the rows.
     const _mixed = <Native data={rows} dataSource={source} renderItem={() => null} />;

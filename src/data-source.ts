@@ -11,14 +11,12 @@ interface Options<T> {
 /** Reads rows from storage the caller owns. Indexes and lengths must match the last `applyChanges`. */
 export type IndexedOptions<T> = {
     getLength(): number;
-    /** Returns `undefined` for a row that is not loaded yet. */
-    getItem(index: number): T | undefined;
     /** Optional reverse lookup. Without it, key lookups scan the keys. */
     getIndex?(key: string): number | undefined;
 } & (
-    | { keyExtractor: (item: T) => string; getKey?: never }
+    | { getItem(index: number): T; keyExtractor: (item: T) => string; getKey?: never }
     /** Keys rows without loading them. */
-    | { getKey: (index: number) => string; keyExtractor?: never }
+    | { getItem(index: number): T | undefined; getKey: (index: number) => string; keyExtractor?: never }
 );
 
 const inRange = (index: number, count: number, length: number) =>
@@ -194,19 +192,19 @@ class Indexed<T> extends Source<T> {
     }
 
     getItem(index: number): T | undefined {
-        return index >= 0 && index < this.length ? this.storage.getItem(index) : undefined;
+        return inRange(index, 1, this.length) ? this.storage.getItem(index) : undefined;
     }
 
     getKey(index: number) {
         checkRange(index, 1, this.length);
         const storage = this.storage;
-        return storage.getKey ? storage.getKey(index) : storage.keyExtractor(storage.getItem(index)!);
+        return storage.getKey ? storage.getKey(index) : storage.keyExtractor(storage.getItem(index));
     }
 
     getIndex(key: string) {
         if (this.storage.getIndex) {
             const index = this.storage.getIndex(key)!;
-            return index >= 0 && index < this.length ? index : undefined;
+            return inRange(index, 1, this.length) ? index : undefined;
         }
         for (let i = 0; i < this.length; i++) if (this.getKey(i) === key) return i;
         return undefined;

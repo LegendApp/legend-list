@@ -312,10 +312,9 @@ test("an options-only collection starts empty and supports every edit", () => {
 function blockStore(length: number) {
     const ids = Array.from({ length }, (_, i) => `b${i}`);
     const loaded = new Map<string, { id: string; text: string }>();
-    const counts = { items: 0, keys: 0, lookups: 0 };
+    const counts = { items: 0 };
     const source = createDataSource({
         getIndex: (key: string) => {
-            counts.lookups++;
             const index = ids.indexOf(key);
             return index < 0 ? undefined : index;
         },
@@ -325,37 +324,58 @@ function blockStore(length: number) {
             if (!loaded.has(id)) loaded.set(id, { id, text: "" });
             return loaded.get(id);
         },
-        getKey: (index: number) => {
-            counts.keys++;
-            return ids[index];
-        },
+        getKey: (index: number) => ids[index],
         getLength: () => ids.length,
     });
     return { counts, ids, loaded, source };
 }
 
-test("an indexed source reads only what a million-row list renders and bounds every read", () => {
-    const { counts, ids, source } = blockStore(1_000_000);
-    const typed: { id: string; text: string } | undefined = source.getItem(0);
-    expect(typed?.id).toBe("b0");
-    const viewport = new Viewport<{ id: string; text: string }>();
-    viewport.update({ height: 200, inputs: { dataSource: source, drawDistance: 0, estimatedItemSize: 50 } });
+test("a million logical rows need no backing array, even for a pinned unloaded key", () => {
+    let length = 1_000_000;
+    let reads = 0;
+    let lookups = 0;
+    const last = length - 1;
+    const source = createDataSource({
+        getIndex(key) {
+            lookups++;
+            return Number(key);
+        },
+        getItem(index) {
+            reads++;
+            return index === last ? undefined : { id: String(index) };
+        },
+        getKey(index) {
+            reads++;
+            return String(index);
+        },
+        getLength: () => length,
+    });
+    expect(reads).toBe(0);
+    const viewport = new Viewport<{ id: string }>();
+    viewport.update({
+        height: 200,
+        inputs: { alwaysRender: { keys: [String(last)] }, dataSource: source, drawDistance: 0, estimatedItemSize: 50 },
+    });
     viewport.update({ target: { index: 600_000 } });
-    expect(viewport.frame.rows[0].key).toBe("b600000");
-    expect(counts.items + counts.keys).toBeLessThan(100);
-    expect(source.getLength()).toBe(1_000_000);
+    expect(viewport.frame.rows[0].item?.id).toBe("600000");
+    const pinned = viewport.frame.rows.find((row) => row.key === String(last));
+    expect(pinned?.index).toBe(last);
+    expect(pinned?.item).toBeUndefined();
+    expect(lookups).toBeGreaterThan(0);
+    expect(reads).toBeLessThan(100);
+    const before = reads;
     expect(source.getItem(-1)).toBeUndefined();
-    expect(source.getItem(1_000_000)).toBeUndefined();
-    expect(() => source.getKey(1_000_000)).toThrow(RangeError);
-    ids.push("late");
-    // Storage edits become visible only through applyChanges.
+    expect(source.getItem(0.5)).toBeUndefined();
+    expect(source.getIndex("0.5")).toBeUndefined();
+    expect(() => source.getKey(length)).toThrow(RangeError);
+    length++;
     expect(source.getLength()).toBe(1_000_000);
     expect(source.getItem(1_000_000)).toBeUndefined();
-    expect(source.getIndex("late")).toBeUndefined();
-    expect(counts.lookups).toBe(1);
+    expect(source.getIndex("1000000")).toBeUndefined();
+    expect(reads).toBe(before);
     source.applyChanges([{ deleteCount: 0, index: 1_000_000, insertCount: 1, type: "splice" }]);
-    expect(source.getIndex("late")).toBe(1_000_000);
-    expect(source.getKey(1_000_000)).toBe("late");
+    expect(source.getIndex("1000000")).toBe(1_000_000);
+    expect(source.getKey(1_000_000)).toBe("1000000");
 });
 
 test("indexed changes publish one checked batch, and a mismatch resets before throwing", () => {
