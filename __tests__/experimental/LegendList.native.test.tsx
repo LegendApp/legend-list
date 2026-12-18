@@ -3131,3 +3131,139 @@ test("ignores Android rounding at distant offsets without swallowing a real resi
         Object.assign(Platform, { OS: os });
     }
 });
+
+function parkingList() {
+    const log: string[] = [];
+    const renders: number[] = [];
+    let instances = 0;
+    const Cell = ({ item }: { item: number }) => {
+        const [id] = React.useState(() => ++instances);
+        renders.push(item);
+        React.useEffect(() => {
+            log.push(`mount ${id}`);
+            return () => void log.push(`unmount ${id}`);
+        }, [id]);
+        return <View testID={`cell ${item} ${id}`} />;
+    };
+    const data = Array.from({ length: 40 }, (_, i) => i);
+    const renderItem = ({ item }: { item: number }) => <Cell item={item} />;
+    const getItemType = (item: number) => (item % 10 === 2 ? "b" : "a");
+    const synchronous = { getController: () => () => null };
+    const list = (props: { data?: number[]; getItemType?: (item: number) => string } = {}) => (
+        <LegendList
+            data={data}
+            drawDistance={0}
+            estimatedItemSize={50}
+            getItemType={getItemType}
+            keyExtractor={String}
+            recycleItems
+            renderItem={renderItem}
+            synchronous={synchronous}
+            {...props}
+        />
+    );
+    let tree!: ReactTestRenderer;
+    act(() => {
+        tree = TestRenderer.create(list());
+    });
+    const host = () => tree.root.findByType(ScrollView);
+    act(() => host().props.onLayout({ nativeEvent: { layout: { height: 200, width: 320 } } }));
+    const cells = () =>
+        tree.root
+            .findAll((node) => node.type === View && /^cell /.test(node.props.testID))
+            .map((node) => {
+                const [, item, id] = node.props.testID.split(" ").map(Number);
+                let row = node.parent;
+                while (row && !(row.type === View && row.props.style?.position === "absolute")) row = row.parent;
+                return { id, item, row: row!.props };
+            });
+    const cell = (item: number) => cells().find((entry) => entry.item === item);
+    const scroll = (from: number, to: number) => {
+        for (let y = from; from < to ? y <= to : y >= to; y += from < to ? 50 : -50)
+            act(() =>
+                host().props.onScroll({
+                    nativeEvent: {
+                        contentOffset: { x: 0, y },
+                        contentSize: { height: 2000, width: 320 },
+                        layoutMeasurement: { height: 200, width: 320 },
+                    },
+                }),
+            );
+    };
+    return { cell, cells, close: () => act(() => tree.unmount()), list, log, renders, scroll, tree };
+}
+
+test("keeps a released native row mounted and inactive until a compatible row arrives in a later update", () => {
+    const list = parkingList();
+    try {
+        const first = list.cell(2)!;
+        expect(first.row.nativeID).toBe("legend-list-sync-row:2");
+        expect(typeof first.row.onLayout).toBe("function");
+        expect(typeof first.row.ref).toBe("function");
+        list.scroll(0, 250);
+        // Releasing the row moves only its host. The cell does not render again.
+        const parked = list.cell(2)!;
+        expect(parked.id).toBe(first.id);
+        expect(list.renders.filter((item) => item === 2)).toHaveLength(1);
+        expect(parked.row).toMatchObject({
+            accessibilityElementsHidden: true,
+            importantForAccessibility: "no-hide-descendants",
+            pointerEvents: "none",
+        });
+        expect(parked.row.style.top).toBe(-1e6);
+        for (const prop of ["nativeID", "onLayout", "ref"]) expect(parked.row[prop]).toBeUndefined();
+        expect(list.cells().filter((entry) => entry.row.style.top !== -1e6).length).toBeLessThan(7);
+        // Row 12 enters several updates later and rebinds the same mounted subtree.
+        list.scroll(250, 500);
+        const reused = list.cell(12)!;
+        expect(reused.id).toBe(first.id);
+        expect(list.cell(2)).toBeUndefined();
+        expect(reused.row.nativeID).toBe("legend-list-sync-row:12");
+        expect(reused.row.style.top).toBe(600);
+        expect(reused.row.accessibilityElementsHidden).toBeUndefined();
+        expect(reused.row.pointerEvents).toBeUndefined();
+        expect(typeof reused.row.ref).toBe("function");
+        list.scroll(500, 1000);
+        expect(list.cell(22)!.id).toBe(first.id);
+        // Rows of the common type pair up within each update and never remount either.
+        expect(list.log.filter((entry) => entry.startsWith("unmount"))).toEqual([]);
+        // Returning to the parked row restores its host without rendering the cell.
+        list.scroll(1000, 1200);
+        expect(list.cell(22)!.row.style.top).toBe(-1e6);
+        const renders = list.renders.filter((item) => item === 22).length;
+        list.scroll(1200, 1100);
+        const restored = list.cell(22)!;
+        expect(restored.id).toBe(first.id);
+        expect(restored.row.style.top).toBe(1100);
+        expect(restored.row.nativeID).toBe("legend-list-sync-row:22");
+        expect(list.renders.filter((item) => item === 22)).toHaveLength(renders);
+        expect(list.log.filter((entry) => entry.startsWith("unmount"))).toEqual([]);
+    } finally {
+        list.close();
+    }
+});
+
+test("drops parked native rows on a data reset and when their key shows elsewhere", () => {
+    const list = parkingList();
+    try {
+        const first = list.cell(2)!;
+        list.scroll(0, 250);
+        expect(list.cell(2)!.row.style.top).toBe(-1e6);
+        // The item now pairs with a released row of the common type. Its parked copy must not stay mounted.
+        act(() => list.tree.update(list.list({ getItemType: () => "a" })));
+        list.scroll(250, 0);
+        expect(list.cells().filter((entry) => entry.item === 2)).toHaveLength(1);
+        expect(list.cell(2)!.row.style.top).toBe(100);
+        expect(list.log).toContain(`unmount ${first.id}`);
+        act(() => list.tree.update(list.list()));
+        list.scroll(0, 300);
+        expect(list.cell(2)!.row.style.top).toBe(-1e6);
+        const replaced = list.cell(2)!.id;
+        act(() => list.tree.update(list.list({ data: Array.from({ length: 40 }, (_, i) => i + 100) })));
+        expect(list.cell(2)).toBeUndefined();
+        expect(list.log).toContain(`unmount ${replaced}`);
+        expect(list.cells().every((entry) => entry.item >= 100 && entry.row.style.top !== -1e6)).toBe(true);
+    } finally {
+        list.close();
+    }
+});

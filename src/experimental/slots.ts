@@ -9,7 +9,11 @@ export type Signal<T> = {
     epoch?: number;
     layout?: false | number;
     notify?: (row: Row<T> | undefined) => void;
+    // The renderer that last showed this released row. Its host keeps the content mounted offscreen.
+    parked?: Render<T>;
 };
+// The host moves a parked row here and hides it from layout callbacks, accessibility and touches.
+export const PARKED = -1e6;
 type Render<T> = (row: Row<T>) => React.ReactElement;
 
 type SlotProps<T> = { signal: Signal<T>; render: Render<T> };
@@ -24,7 +28,7 @@ const Slot = React.memo(function RenderSlot<T>({ signal, render }: SlotProps<T>)
             signal.notify = undefined;
         };
     }, [signal]);
-    if (!row) return null;
+    if (!row || (signal.parked && signal.parked !== render)) return null;
     // If the renderer changes, include moves delivered directly to the host.
     const current = signal.row;
     return render(signal.move && current && unchanged(row, current) ? current : row);
@@ -50,8 +54,11 @@ export class Slots<T> {
     readonly signals: Signal<T>[] = [];
     needsMeasurement = false;
     grow?: (size: number) => void;
+    render?: Render<T>;
     private epoch = 0;
     private rows?: Row<T>[];
+    private generation?: number;
+    private parked = new Map<string, Signal<T>>();
 
     constructor(private view?: Viewport<T>) {}
 
@@ -63,9 +70,19 @@ export class Slots<T> {
         const count = signals.length;
         const epoch = ++this.epoch;
         const origin = this.view?.inputs?.alignItemsAtEnd ? frame.total : 0;
+        // A data reset can change what a parked row would show.
+        const stale = frame.generation !== this.generation;
+        this.generation = frame.generation;
         for (const row of frame.rows) {
             while (signals.length <= row.slot) signals.push({});
             const signal = signals[row.slot];
+            if (signal.parked) {
+                this.parked.delete(signal.row!.key);
+                signal.parked = undefined;
+            }
+            // An item shows in one place. Its parked copy elsewhere would duplicate the key.
+            const twin = this.parked.get(row.key);
+            if (twin) this.clear(twin);
             const prior = signal.row;
             signal.epoch = epoch;
             signal.row = row;
@@ -101,17 +118,38 @@ export class Slots<T> {
         }
         if (signals.length > count) this.grow?.(signals.length);
         for (const signal of signals) {
-            if (signal.row && signal.epoch !== epoch) {
-                signal.row = undefined;
-                signal.notify?.(undefined);
+            const row = signal.row;
+            if (!row || signal.epoch === epoch || (signal.parked && !stale)) continue;
+            // Only an ordinary native row can rebind its released content in place.
+            if (stale || !signal.move || !this.render || row.sticky) this.clear(signal);
+            else {
+                signal.parked = this.render;
+                this.parked.set(row.key, signal);
+                signal.top = PARKED;
+                signal.move(PARKED);
             }
         }
+    }
+
+    private clear(signal: Signal<T>) {
+        if (signal.parked) this.parked.delete(signal.row!.key);
+        signal.parked = signal.row = undefined;
+        signal.notify?.(undefined);
+    }
+
+    // Parked content belongs to the renderer that released it, including its hosts and sticky headers.
+    discard() {
+        for (const signal of this.parked.values()) this.clear(signal);
     }
 }
 
 // A larger pool mounts its new slots without rendering the list.
 const Pool = React.memo(function RenderPool<T>({ slots, render }: { slots: Slots<T>; render: Render<T> }) {
     const [size, grow] = React.useState(slots.signals.length);
+    React.useLayoutEffect(() => {
+        slots.render = render;
+        slots.discard();
+    }, [slots, render]);
     React.useLayoutEffect(() => {
         slots.grow = grow;
         grow(slots.signals.length);

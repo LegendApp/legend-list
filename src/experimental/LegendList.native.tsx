@@ -19,7 +19,7 @@ import type { Controls } from "./Controls";
 import { nativeMotion } from "./nativeMotion";
 import { stickyTranslation, useNativeSticky } from "./nativeSticky";
 import { Position, type PositionComponent } from "./Position.native";
-import { type Signal, useRows } from "./slots";
+import { PARKED, type Signal, useRows } from "./slots";
 
 export { internal } from "./Position.native";
 
@@ -107,6 +107,7 @@ function PlacedView<T>({
             signal.move = undefined;
         };
     }, [signal]);
+    if (top === PARKED) return <View {...props} {...parked} style={{ ...props.style, top: PARKED }} />;
     const y = origin + top;
     const offset = rounding ? Math.round(y * rounding) / rounding : y;
     return (
@@ -117,6 +118,15 @@ function PlacedView<T>({
         />
     );
 }
+
+// A released row keeps its content mounted but leaves measurement, synchronous lookup, accessibility and touches.
+const parked = {
+    accessibilityElementsHidden: true,
+    importantForAccessibility: "no-hide-descendants",
+    nativeID: undefined,
+    onLayout: undefined,
+    pointerEvents: "none",
+} as const;
 
 const NativeRow = React.memo(function RenderNativeRow<T>(props: NativeProps<T>) {
     const {

@@ -191,7 +191,8 @@ export class Viewport<T> {
         return this.inputs?.synchronous === "macos" && p && p.landing === undefined && p.destination < p.source - 1;
     }
     private allocated = 0;
-    private spare: number[] = [];
+    // Released slots by the type they last rendered. A native host can keep that content mounted.
+    private spare = new Map<string | undefined, number[]>();
     get startsAtEnd() {
         const initial = this.inputs?.initialScrollIndex;
         return this.inputs?.initialScrollAtEnd || (typeof initial === "object" && initial?.viewPosition === 1);
@@ -1095,12 +1096,25 @@ export class Viewport<T> {
         if (recycle && forward) for (const slots of free.values()) slots.reverse();
         for (let i = 0; i < rows.length; i++) {
             const row = rows[forward ? i : rows.length - 1 - i];
-            if (row.slot < 0) row.slot = free.get(row.type)?.pop() ?? this.spare.pop() ?? next++;
+            if (row.slot < 0) row.slot = free.get(row.type)?.pop() ?? this.takeSpare(row.type) ?? next++;
         }
-        for (const unused of free.values()) this.spare.push(...unused);
+        for (const [type, unused] of free) {
+            const spare = this.spare.get(type);
+            if (spare) spare.push(...unused);
+            else if (unused.length) this.spare.set(type, unused);
+        }
         this.allocated = next;
         this.frame = { generation: this.generation, rows, total };
         return this.frame;
+    }
+
+    // Prefer a released slot of the same type. Types without spares are dropped, so a miss is cheap.
+    private takeSpare(type: string | undefined) {
+        const key = this.spare.has(type) ? type : this.spare.keys().next().value;
+        const spare = this.spare.get(key);
+        const slot = spare?.pop();
+        if (spare && !spare.length) this.spare.delete(key);
+        return slot;
     }
 }
 
