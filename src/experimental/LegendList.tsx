@@ -362,6 +362,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             for (const entry of entries) {
                 const row = sizes.cells.get(entry.target);
                 const size = entry.contentRect[axis];
+                // A hidden host would also invalidate every cached row by reporting a zero cross size.
+                if (size === 0 && !entry.target.getClientRects().length) continue;
                 if (row) {
                     if (stale) {
                         // Reobserve after commit. This notification belongs to the old DOM.

@@ -160,6 +160,14 @@ test("keeps a single observer and measures a recycled element even when its heig
         });
         expect(bindings).toEqual([]);
         expect(ref.current!.getState().elementAtIndex(4)).toBe(recycled);
+        // A detached slot can still have a pending delivery. Reuse its size until it has a box again.
+        let attached = false;
+        Object.assign(children[2]!, { getClientRects: () => (attached ? [{}] : []) });
+        act(() => measures([children[2]], 0));
+        expect(ref.current!.getState().sizeAtIndex(2)).toBe(90);
+        attached = true;
+        act(() => measures([children[2]], 0));
+        expect(ref.current!.getState().sizeAtIndex(2)).toBe(0);
     } finally {
         act(() => tree?.unmount());
         if (descriptor) Object.defineProperty(globalThis, "ResizeObserver", descriptor);

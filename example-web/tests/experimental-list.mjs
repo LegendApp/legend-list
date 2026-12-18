@@ -864,6 +864,25 @@ async function runPolicies(browser, reference) {
                 await settle();
                 checks.push(["resized", kind, await page.evaluate(() => window.measureRead())]);
             }
+            if (kind === "basic") {
+                const size = () => page.evaluate(() => window.measureRead()[2][1][0]);
+                await page.evaluate(() => {
+                    document.querySelector("main").style.display = "none";
+                    document.querySelector("[data-metric]").style.height = "65px";
+                });
+                await settle();
+                assert.equal(await size(), 90, "a hidden row keeps its last measured height");
+                await page.evaluate(() => {
+                    document.querySelector("main").style.display = "";
+                });
+                await settle();
+                assert.equal(await size(), 65, "a restored row reports its new height");
+                await page.evaluate(() => {
+                    document.querySelector("[data-metric]").style.height = "0px";
+                });
+                await settle();
+                assert.equal(await size(), 0, "a visible empty row has a real zero height");
+            }
         }
         for (const kind of ["none", "both", "zero", "short"]) {
             await page.evaluate((kind) => window.edgeFlags(kind), kind);
