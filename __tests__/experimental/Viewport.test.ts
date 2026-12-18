@@ -82,6 +82,53 @@ describe("experimental viewport", () => {
         expect(v.startBuffered).toBe(23);
     });
 
+    test("holds the buffer direction across a native content resize but follows genuine reversals", () => {
+        // A shrinking row lowers the offset while the scrollbar fraction still advances.
+        const cases = [
+            { first: 23, name: "immediate resize", steps: [[1218, "new"]] },
+            {
+                first: 23,
+                name: "delayed resize",
+                steps: [
+                    [1230, "old"],
+                    [1221, "new"],
+                ],
+            },
+            {
+                first: 21,
+                name: "reversal after resize",
+                steps: [
+                    [1230, "new"],
+                    [1221, "new"],
+                ],
+            },
+            { first: 21, name: "reversal before resize", steps: [[1221, "old"]] },
+        ] as const;
+        for (const { name, steps, first } of cases) {
+            const v = new Viewport<number>();
+            v.drawLimit = Infinity;
+            v.update({
+                height: 200,
+                inputs: {
+                    ...inputs,
+                    alwaysRender: { keys: ["0"] },
+                    drawDistance: 100,
+                    native: true,
+                    recycleItems: true,
+                },
+            });
+            const old = v.frame.total;
+            const frame = v.update({ nativeSize: old, observed: 1225 });
+            const current = v.update({ frame, measurements: [[frame.rows.find((r) => r.index === 30)!, 10]] }).total;
+            expect([old, current]).toEqual([5000, 4960]);
+            expect(v.startBuffered).toBe(23);
+            for (const [observed, size] of steps) v.update({ nativeSize: size === "old" ? old : current, observed });
+            expect({ name, start: v.startBuffered }).toEqual({ name, start: first });
+            v.update({ nativeSize: current, observed: 1216 });
+            expect({ name, start: v.startBuffered }).toEqual({ name, start: 21 });
+        }
+    });
+
     test("reuses a native sticky frame until the header or buffered rows change", () => {
         const v = new Viewport<number>();
         v.drawLimit = Infinity;

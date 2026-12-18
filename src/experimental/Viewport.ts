@@ -178,6 +178,7 @@ export class Viewport<T> {
     height = 0;
     private dragGeneration?: number;
     private forward?: boolean;
+    private nativeSize?: number;
     private overlap?: number;
     shift = 0;
     // A mounted host supplies a directional overscan budget and widens it after paint.
@@ -593,7 +594,15 @@ export class Viewport<T> {
             const delta = offset - this.scroll;
             const previousOffset = this.deferred?.observed ?? this.scroll;
             if (this.deferred) this.deferred.observed = offset;
-            if (Math.abs(delta) >= (this.inputs.native ? 1 : 0.001) && delta * (offset - previousOffset) > 0)
+            // A new native content size can move an unchanged scrollbar fraction across the last offset.
+            const size = change.nativeSize;
+            const resized = size !== undefined && this.nativeSize !== undefined && size !== this.nativeSize;
+            if (size !== undefined) this.nativeSize = size;
+            if (
+                (!resized || this.forward === undefined) &&
+                Math.abs(delta) >= (this.inputs.native ? 1 : 0.001) &&
+                delta * (offset - previousOffset) > 0
+            )
                 this.forward = delta > 0;
             if (!this.deferred) {
                 if (offset > this.scroll && oldEnd - offset <= 1) this.intent = mode ? true : undefined;
