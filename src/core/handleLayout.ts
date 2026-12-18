@@ -92,16 +92,17 @@ export function handleLayout(
 
         if (state) {
             // If the measured cross-axis space only contains padding, derive the other axis from item size.
-            // 10 is just a magic number to account for border/outline or rounding errors.
+            const crossAxisTolerance = 10; // Allow for borders and rounding on both measurement and recovery.
             const crossAxisPadding = state.props.horizontal
                 ? (state.props.stylePaddingTop || 0) + (state.props.stylePaddingBottom || 0)
                 : (state.props.stylePaddingLeft || 0) + (state.props.stylePaddingRight || 0);
             const availableSize = otherAxisSize - crossAxisPadding;
-            state.needsOtherAxisSize = availableSize < 10;
+            state.needsOtherAxisSize = availableSize < crossAxisTolerance;
             const itemSize = peek$(ctx, "otherAxisSize");
             // Horizontal native rows also use this measurement as their height. Release it on growth,
             // but keep the list's own automatic size (including layouts with padding).
-            const staleSize = itemSize > availableSize || (state.props.horizontal && itemSize < availableSize);
+            const staleSize =
+                itemSize > availableSize || (state.props.horizontal && availableSize - itemSize >= crossAxisTolerance);
             if (!state.needsOtherAxisSize && staleSize && otherAxisSize !== itemSize) {
                 set$(ctx, "otherAxisSize", undefined);
             }

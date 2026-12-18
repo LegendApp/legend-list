@@ -398,6 +398,18 @@ describe("handleLayout", () => {
     });
 
     describe("other axis size management", () => {
+        it("keeps an automatic horizontal height with a one-pixel border on each side", () => {
+            mockState.props.horizontal = true;
+            mockState.props.data = ["row"];
+            mockState.indexByKey.set("item_0", 0);
+            mockLayout.height = 2;
+            handleLayout(mockCtx, mockLayout, setCanRender);
+            updateItemSizes(mockCtx, { itemKey: "item_0", size: { height: 100, width: 100 } });
+            mockLayout.height = 102;
+            handleLayout(mockCtx, mockLayout, setCanRender);
+            expect(mockCtx.values.get("otherAxisSize")).toBe(100);
+        });
+
         it("releases a collapsed horizontal row height when its parent grows", () => {
             mockState.props.horizontal = true;
             mockState.props.numColumns = 2;
