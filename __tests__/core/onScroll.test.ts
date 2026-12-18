@@ -126,6 +126,7 @@ describe("onScroll", () => {
         });
 
         it("normalizes negative horizontal offsets in RTL mode", () => {
+            Platform.OS = "android";
             mockState.props.horizontal = true;
             I18nManager.isRTL = true;
             mockState.scrollLength = 500;
@@ -140,6 +141,7 @@ describe("onScroll", () => {
         });
 
         it("uses the rtl prop override when global I18nManager is false", () => {
+            Platform.OS = "android";
             mockState.props.horizontal = true;
             mockState.props.rtl = true;
             mockState.scrollLength = 500;
@@ -162,6 +164,25 @@ describe("onScroll", () => {
 
             expect(mockState.scroll).toBe(-60);
             expect(mockState.horizontalRTLScrollType).toBeUndefined();
+        });
+
+        it("keeps the inverted convention after an iOS bounce past the RTL end", () => {
+            mockState.props.horizontal = true;
+            I18nManager.isRTL = true;
+            mockState.scrollLength = 500;
+            mockScrollEvent.nativeEvent.contentSize.width = 1400;
+            mockScrollEvent.nativeEvent.contentOffset.x = -120;
+
+            onScroll(mockCtx, mockScrollEvent);
+
+            expect(mockState.scroll).toBe(900);
+            expect(mockState.horizontalRTLScrollType).toBe("inverted");
+
+            mockScrollEvent.nativeEvent.contentOffset.x = 300;
+
+            onScroll(mockCtx, mockScrollEvent);
+
+            expect(mockState.scroll).toBe(600);
         });
 
         it("detects inverted horizontal offsets in RTL mode", () => {
