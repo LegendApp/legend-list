@@ -53,18 +53,13 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                 goal = v.scroll;
             }
             ticks++;
+            const end = v.inputs.initialScrollAtEnd && v.intent;
             // Fabric can drop the first end write while mounting the chat's content view.
-            if (
-                android &&
-                v.inputs.initialScrollAtEnd &&
-                v.intent &&
-                goal > 0 &&
-                controls.observed === undefined &&
-                fits(goal)
-            )
-                send(goal);
+            if (android && end && goal > 0 && controls.observed === undefined && fits(goal)) send(goal);
             const seeded = seed === goal && ticks >= 2 && controls.observed === undefined;
-            if (!v.landing?.initial || !v.scroll || seeded || Date.now() - start >= 450) reveal?.();
+            // iOS can drop a followed end write and report the top inset before a retry lands.
+            const landing = v.landing?.initial || (end && !android);
+            if (!landing || !v.scroll || seeded || Date.now() - start >= 450) reveal?.();
             else {
                 if (android && ticks === 3) send(Math.max(0, goal - 1));
                 if (ticks === 4) send(goal);

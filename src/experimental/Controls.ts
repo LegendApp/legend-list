@@ -27,6 +27,13 @@ export class Controls<T> {
         this.notify();
         this.refresh();
     }
+    fitCross(available: number) {
+        this.inferCross = available < 10;
+        // Keep the list's own automatic size, but don't let a stale minimum hold a narrowed viewport.
+        if (this.inferCross || this.intrinsic <= available + 1) return;
+        this.intrinsic = 0;
+        this.notify();
+    }
     interacted = false;
     enabled = true;
     active = false;

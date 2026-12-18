@@ -619,6 +619,77 @@ test("keeps the pending initial chat offset through a resize and stale native sc
     }
 });
 
+test("keeps a followed initial end hidden on its window while iOS drops the write and reports the top", () => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: "ios" });
+    const clock = installFakeClock();
+    const ref = React.createRef<Handle>();
+    const rendered = new Set<number>();
+    const writes: number[] = [];
+    let surface!: ScrollViewProps;
+    const Host = React.forwardRef((props: ScrollViewProps, forwarded) => {
+        surface = props;
+        React.useImperativeHandle(forwarded, () => ({ scrollTo: ({ y }: { y: number }) => writes.push(y) }));
+        return <View>{props.children}</View>;
+    });
+    let tree!: ReactTestRenderer;
+    const scroll = (y: number, top = 0) =>
+        act(() =>
+            surface.onScroll!({
+                nativeEvent: {
+                    contentInset: { bottom: 0, left: 0, right: 0, top },
+                    contentOffset: { x: 0, y },
+                    contentSize: { height: ref.current!.getState().contentLength, width: 300 },
+                    layoutMeasurement: { height: 700, width: 300 },
+                },
+            } as never),
+        );
+    const frames = (n: number) => {
+        for (let i = 0; i < n; i++) act(() => clock.advance(16));
+    };
+    const layer = () => tree.root.find((v) => v.type === View && v.props.style?.direction === "ltr").props.style;
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    alignItemsAtEnd
+                    data={Array.from({ length: 190 }, (_, i) => i)}
+                    estimatedItemSize={180}
+                    initialScrollAtEnd
+                    keyExtractor={String}
+                    maintainScrollAtEnd
+                    maintainVisibleContentPosition
+                    ref={ref}
+                    renderItem={({ index }) => {
+                        rendered.add(index);
+                        return null;
+                    }}
+                    renderScrollComponent={(props) => <Host {...props} />}
+                />,
+            );
+        });
+        act(() => surface.onLayout!({ nativeEvent: { layout: { height: 700, width: 300 } } } as never));
+        frames(6);
+        const end = ref.current!.getState().scroll;
+        expect(writes).toContain(end);
+        // A keyboard inset retries the end. Native, still at the top, reports the top inset first.
+        act(() => ref.current!.reportContentInset({ bottom: 106 }));
+        scroll(106, 106);
+        frames(4);
+        expect(layer().opacity).toBe(0);
+        expect(ref.current!.getState().scroll).toBe(end + 106);
+        // The retry lands.
+        scroll(end + 106, 106);
+        expect(layer().opacity).toBe(1);
+        expect(ref.current!.getState().scroll).toBe(end + 106);
+        expect(Math.min(...rendered)).toBeGreaterThan(180);
+    } finally {
+        act(() => tree?.unmount());
+        clock.restore();
+        Object.assign(Platform, { OS: system });
+    }
+});
+
 test.each([690, 400])("retains a released gesture at %i through Suspense until native motion settles", (offset) => {
     const clock = installFakeClock();
     const list = motionList();
@@ -1655,6 +1726,59 @@ test.each([0, 32])("sizes a horizontal list from its children with %i points of 
     }
 });
 
+test.each([
+    [false, 0],
+    [true, 0],
+    [false, 70],
+    [true, 70],
+])(
+    "releases a measured cross size when the parent narrows the list (horizontal %p, padding %i)",
+    (horizontal, padding) => {
+        let tree!: ReactTestRenderer;
+        const ref = React.createRef<Handle>();
+        const cross = horizontal ? "height" : "width";
+        const min = horizontal ? "minHeight" : "minWidth";
+        try {
+            act(() => {
+                tree = TestRenderer.create(
+                    <LegendList
+                        contentContainerStyle={
+                            horizontal ? { paddingVertical: padding } : { paddingHorizontal: padding }
+                        }
+                        data={[1, 2]}
+                        estimatedItemSize={50}
+                        horizontal={horizontal}
+                        ref={ref}
+                        renderItem={() => null}
+                    />,
+                );
+            });
+            const host = tree.root.findByType(ScrollView);
+            const sizes: number[] = [];
+            const stop = ref.current!.getState().listen("otherAxisSize", (value) => sizes.push(value));
+            const layout = (size: number) => ({ nativeEvent: { layout: { height: 200, width: 150, [cross]: size } } });
+            const minimum = () => host.findAllByType(View).find((v) => v.props.style?.[min])?.props.style[min];
+            act(() => host.props.onLayout(layout(2 * padding)));
+            const rows = host.findAllByType(View).filter((v) => v.props.style?.position === "absolute");
+            act(() => rows[0]!.props.onLayout(layout(320)));
+            expect(minimum()).toBe(320);
+            // The list's own automatic size keeps the measured minimum.
+            act(() => host.props.onLayout(layout(320 + 2 * padding)));
+            expect(minimum()).toBe(320);
+            // Including a one-point border on each side.
+            act(() => host.props.onLayout(layout(322 + 2 * padding)));
+            expect(minimum()).toBe(320);
+            // A narrower parent must not leave rows overflowing a stale minimum.
+            act(() => host.props.onLayout(layout(200 + 2 * padding)));
+            expect(minimum()).toBeUndefined();
+            expect(sizes).toEqual([320, 0]);
+            stop();
+        } finally {
+            act(() => tree?.unmount());
+        }
+    },
+);
+
 test("exposes the custom scroll component and its animation target separately", () => {
     const ref = React.createRef<Handle>();
     const surface = React.createRef<any>();
@@ -1770,6 +1894,50 @@ test.each([false, true])("widens the initial render window in steps (synchronous
         clock.restore();
     }
 });
+
+test.each([true, false])(
+    "widens fixed iOS rows after the first paint only on immediate mount (%p)",
+    (showImmediately) => {
+        const system = Platform.OS;
+        Object.assign(Platform, { OS: "ios" });
+        const clock = installFakeClock();
+        const ref = React.createRef<Handle>();
+        let tree!: ReactTestRenderer;
+        try {
+            act(() => {
+                tree = TestRenderer.create(
+                    <LegendList
+                        data={Array.from({ length: 100 }, (_, i) => i)}
+                        drawDistance={300}
+                        estimatedItemSize={50}
+                        estimatedListSize={{ height: 150, width: 320 }}
+                        getFixedItemSize={() => 50}
+                        ref={ref}
+                        renderItem={() => null}
+                        showImmediately={showImmediately}
+                    />,
+                );
+            });
+            act(() =>
+                tree.root
+                    .findByType(ScrollView)
+                    .props.onLayout({ nativeEvent: { layout: { height: 150, width: 320 } } }),
+            );
+            const buffered = () => ref.current!.getState().endBuffered;
+            act(() => clock.advance(15));
+            const first = buffered();
+            act(() => clock.advance(1));
+            if (showImmediately) expect(buffered()).toBeGreaterThan(first);
+            else expect(buffered()).toBe(first);
+            act(() => clock.advance(84));
+            expect(buffered()).toBeGreaterThan(first);
+        } finally {
+            act(() => tree?.unmount());
+            clock.restore();
+            Object.assign(Platform, { OS: system });
+        }
+    },
+);
 
 test("separates native edge proximity from delivery and retries once per drag", () => {
     const calls: number[] = [];

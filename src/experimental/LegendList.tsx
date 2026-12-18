@@ -337,7 +337,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         const target = owner ?? node;
         const measure = () => {
             const cross = h ? node.clientHeight : node.clientWidth;
-            controls.inferCross = cross - padding < 10;
+            controls.fitCross(cross - padding);
             resize(
                 useWindowScroll
                     ? h

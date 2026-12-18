@@ -511,7 +511,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const layout = React.useCallback(
         (width: number, height: number) => {
             const cross = h ? height : width;
-            controls.inferCross = cross - padding < 10;
+            controls.fitCross(cross - padding);
             resize(h ? width : height, cross);
         },
         [controls, h, padding, resize],
