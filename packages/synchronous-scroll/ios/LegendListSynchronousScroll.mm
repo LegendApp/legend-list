@@ -828,7 +828,7 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
     _sourceAnchor = anchor;
     _mountedOffset.reset();
     _unroundedMountY.reset();
-    _coastResizeDeadline = 0;
+    // A translated anchor alone does not establish coverage of the whole viewport.
     _sourceOffset = offset;
     _sourceContentHeight = scroll.contentSize.height;
     _coastEnd = clampOffset(scroll, _coastEnd + delta);
@@ -873,6 +873,11 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
     if (_mounting || _motionLink != link) return;
     UIScrollView *scroll = _scroll;
     if (![self hasCurrentScroll:scroll] || scroll.tracking || scroll.panGestureRecognizer.numberOfTouches) {
+        [self cancelMotion];
+        return;
+    }
+    // Back-to-back retargets can return before the coverage checks below.
+    if (_coastResizeDeadline && CACurrentMediaTime() >= _coastResizeDeadline) {
         [self cancelMotion];
         return;
     }
@@ -942,6 +947,7 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
         // Leave an uncovered step for the next display tick.
         return;
     } else if (coversViewport(coverage, scroll, y)) {
+        _coastResizeDeadline = 0;
         [self beginPreparation:target];
         if (_motionLink == link) [self advanceCoveredCoastPrefix:coverage scroll:scroll first:YES];
     } else {
