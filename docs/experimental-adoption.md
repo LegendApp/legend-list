@@ -102,7 +102,7 @@ Rechecking the same 12 warm launches per arm against `4c50ed9ef`, median PSS was
 
 The [functional check](../benchmarks/independent/README.md#measured-chat-jumps) at `6c6c068a0` with the proposed scroll margin (`f98eae9c`) missed the last jump to row 1200 three times in four attempts on each of the iPhone 17e and Air simulators. The promise resolved with 1199 on top and 1200 still 125 pt down after 2.5 s. A fractional estimate made the prefix search select 1199 at the exact start of 1200. Measuring 1199 at 350 pt against its 224.889 pt estimate moved 1200 by the difference. Commit `e3d00f705` tolerates rounding at this boundary. The same failure reproduced before the fix on iPhone 17 and cleared in all four attempts after it.
 
-A separate Hermes Release run on Dev (iOS 26.5 simulator) used the same list modules as the successful functional check, rewrite `8866f2ab` including the uncommitted scroll margin and synchronous `4c50ed9ef` (`ea4ff579`). Both used the same adapter and 10,000 messages. The collection came from the same helper in both builds. Each round mounted a fresh list and jumped to 6000, 80, 8200 and 1200. The table gives medians of **four-jump sums** over ten alternating pairs per data mode, excluding warm-up. The first event is the first reported offset change over 1 pt. Alignment starts at the first frame with the target within one physical pixel of the top for 250 ms. CPU covers the observation period including this stability check.
+A separate Hermes Release run on Dev (iOS 26.5 simulator) used the same list modules as the successful functional check, rewrite `8866f2ab` including the uncommitted scroll margin and synchronous `4c50ed9ef` (`ea4ff579`). Both used the same prebuilt native host and 10,000 messages. This timed comparison has yet to be repeated with each version’s own native adapter. The collection came from the same helper in both builds. Each round mounted a fresh list and jumped to 6000, 80, 8200 and 1200. The table gives medians of **four-jump sums** over ten alternating pairs per data mode, excluding warm-up. The first event is the first reported offset change over 1 pt. Alignment starts at the first frame with the target within one physical pixel of the top for 250 ms. CPU covers the observation period including this stability check.
 
 | Four jumps, ms | Array sync | Array rewrite | Collection sync | Collection rewrite |
 | --- | ---: | ---: | ---: | ---: |
@@ -113,6 +113,20 @@ A separate Hermes Release run on Dev (iOS 26.5 simulator) used the same list mod
 Alignment and CPU improved in all 20 pairs. The first event arrived later in 19 pairs. All 352 jumps across both builds, including warm-up and separate coverage runs, resolved and landed within one pixel without final gaps, overlap or order errors.
 
 During the coverage runs, measuring all mounted rows once per frame detected a single gap sample on 34 of 80 rewrite jumps and 17 of 80 synchronous jumps after warm-up. The native measurement and the display can sample different parts of a commit. Two separate 32-jump recordings with a moving marker and contrasting empty background showed no exposed list background in the captured jumps. The Dev recording included one rewrite and four synchronous measurement misses. The recordings averaged 60 fps with capture intervals up to 67 ms. They cannot rule out a transient blank between samples.
+
+#### iOS scroll coverage
+
+A 600 pt viewport scrolled by 170 pt per frame for 40 steps through 150 pt rows. Each test ran with plain rows and with horizontal lists inside the rows, with the outer synchronous adapter enabled and disabled. Both iOS 26.5 Release hosts used the same JS bundle. One had the rewrite's native adapter, the other the adapter from synchronous `4c50ed9ef`.
+
+With 250 pt of draw distance the rewrite could reuse the mounted rows with only 125 pt remaining. UIKit could then apply the next 170 pt step before new rows mounted. In 120 walks the rewrite left a 20 pt gap at step 16 and a 10 pt gap at step 23 every time. Most disappeared before the next display refresh. One recording showed the 10 pt band while the replacement rows were late. The change in `889c4f296` requires enough room for another observed step in the same direction before reusing a window. It preserves the draw distance. The changed version and synchronous each covered all 120 walks.
+
+After the fractional boundary fix, a second test on the same iPhone 17e simulator compared `0f9e34eda` with and without the margin change and synchronous. All 48 walks reached each step and landed at 6800 pt with row 45 first. Without the change, all 16 walks had both gaps in committed UIKit states. The changed rewrite and synchronous each had zero gaps across 16 walks. No inner lists lost coverage. The minimum trailing buffer for the rewrite went from −20 to +10 pt. A sudden increase in speed can still outrun this buffer.
+
+A separate gesture test used 10,000 variable-height messages in an array. Each of the two hosts ran the rewrite and synchronous twice. Starting near row 6000, each trial swiped up and then down with time to settle in between. Across 16 swipes the largest measured seam was 0.08 pt. The rows stayed in order, each swipe produced one drag and one momentum sequence, and the reported first row matched UIKit after every pair.
+
+With only 100 ms between opposite swipes, all eight trials reversed during momentum and settled on row 5998. Coverage, ordering and reported first rows still matched. Two of four rewrite trials delivered consecutive momentum-end callbacks after the reversal, compared with zero of four synchronous trials. Both lists forward native events. The [callback difference](experimental-backlog.md#ios-momentum-after-a-reversal) needs a native event trace if callers depend on the count.
+
+The earlier uniform-row follow-up used the two native adapters in four comparison blocks. The original timing host used a different native build. With either adapter the rewrite's first event generally came later for measured arrays and collections, and earlier for fixed arrays. CPU was lower. These checks ran without exclusive timing capacity, sometimes under high host load. Treat them as functional checks. All 40 pairs passed the boundary checks.
 
 #### Bounded key lookup and matched Chrome runs
 
@@ -191,7 +205,7 @@ The same walk through the viewport calculation with no child lists predicts 20 a
 **Android 15 Release retest.** The fixture used the same native host with three JS builds. The candidate included the refresh fix at `e5e00a982` and a local change to the observed scroll margin. The controls were synchronous `4c50ed9ef` and the earlier rewrite `8cb88c8bd`. The functional run excluded the first launch after boot and the interrupted session. The four regression cases fail on the earlier rewrite and pass with the combined changes.
 
 - The candidate fired all 12 refresh callbacks across three launches. Both controls received 80 dp with either padding source. All 12 screenshots placed the indicator at 106–142 dp from the list top, matching the earlier reference screenshots. The earlier rewrite still supplied 20 dp in both launches.
-- All 28 real flings, both axes of the settled position checks and all horizontal steps passed. The earlier rewrite missed two vertical draws in each of two runs, up to 52 px. Synchronous missed zero of 82 draws. With the proposed margin, the first candidate walk missed one of 40 draws by 131 px and the next two walks missed none. The aggregate counters cannot identify the step or show whether the gap reached the display. Keep the margin change experimental until a per-step trace explains the miss.
+- All 28 real flings, both axes of the settled position checks and all horizontal steps passed. The earlier rewrite missed two vertical draws in each of two runs, up to 52 px. Synchronous missed zero of 82 draws. With the proposed margin, the first candidate walk missed one of 40 draws by 131 px and the next two walks missed none. The aggregate counters cannot identify the step or show whether the gap reached the display. The [iOS replay](#ios-scroll-coverage) confirms the margin fix on that platform. The Android miss still needs a per-step trace before rollout.
 
 **Feed and chat memory.** A separate timed run used the same candidate and synchronous modules. Nine warm processes finished before the emulator stalled. Exclude the cold process, the process with 20-second memory reads and the failed launch. The table shows median process PSS in MiB after unmount and three forced collections. Counts are independent processes per build. The two chat-only rows use the same processes.
 
@@ -217,8 +231,9 @@ The [bundle check](../example-web/tests/experimental-bundle.mjs) measures the na
 | Rewrite `934cdc0d4` | 24,592 | 25,522 | 26,860 | 27,803 |
 | With instant web end fix | 24,633 | 25,561 | 26,902 | 27,846 |
 | With refresh fix and proposed scroll margin | 24,645 | 25,573 | 26,986 | 27,942 |
+| Rewrite `889c4f296` including fractional boundaries | 24,655 | 25,583 | 26,997 | 27,952 |
 
-With both native changes, the list alone is 64% smaller on web and 59% smaller on native than either reference. The collection adds 928 and 956 bytes respectively. The graph check confirms that consumers using arrays omit the collection. The only runtime code imported from the existing core by the list alone is `packRows`.
+At `889c4f296`, the list alone is 64% smaller on web and 59% smaller on native than either reference. The collection adds 928 and 955 bytes respectively. The graph check confirms that consumers using arrays omit the collection. The only runtime code imported from the existing core by the list alone is `packRows`.
 
 Run `node example-web/tests/experimental-bundle.mjs --breakdown` to inspect the graph. Shared code accounts for roughly four fifths of the minified bytes. The largest components are the viewport (19.6 kB), the platform list (12.7–13.1 kB), scroll controls (10.7 kB) and geometry (9.9 kB). Splitting the controls by platform would require changing how they coordinate scroll requests and measurements. The web integrations add about 0.5 kB compressed and keep one list entry usable from all three wrappers.
 
@@ -231,14 +246,13 @@ A prototype replacing the default React scroll handler with the custom host's DO
 | Consumer | Recommendation | Evidence needed to expand |
 | --- | --- | --- |
 | Array-backed web feeds and grids | Trial behind a reversible entry selection. Prefer an existing screen with real variable-height rows. | Compare initial content, rapid scrolling, distant jumps, append and prepend on the same data. Require correct visible rows and stable anchors. Include instant `scrollToEnd` followed by an append with end following disabled. |
-| App A and other native lists | Continue side-by-side QA. Keep the current app dependency. | Check iOS coverage and seek latency, then compare fresh App A launches using reproducible builds. Repeat Android compatibility checks before rollout. |
+| App A and other native lists | Continue side-by-side QA. Keep the current app dependency. | Compare fresh iOS App A launches using reproducible builds. Repeat Android compatibility checks before rollout. |
 | Markdown and other lazy readers | Retain the synchronous entry. | Demonstrate a type-safe migration preserving lazy reads, first paint and memory. Repeat the [focused resize](experimental-backlog.md#markdown-resize) on the same block and test physical scrolling. |
 
 **Native priorities**
 
-1. On iOS, replay the [nested list walk](#android-release-follow-up) with and without the proposed scroll margin. Compare intermediate coverage and settled positions with synchronous. Include plain rows to isolate the effect of nesting.
-2. Check observed coverage and first movement in App A with real chat content. The [uneven chat jumps](#ios-uneven-chat-jumps) now land correctly. Investigate any visible blanks with a capture that identifies presented frames.
-3. Before Android rollout, resolve any remaining nested scroll misses and repeat the Release memory workloads in balanced blocks on a stable device. Follow native heap PSS and allocated bytes through a longer idle interval after collection.
-4. Before changing defaults, close the [integration and accessibility gaps](experimental-parity.md), including native RTL, recycled Reanimated transitions and screen readers. Document the collection migration, the four removed listener fields, missing-key timing and native-only momentum behavior for callers.
+1. Check observed coverage and first movement in App A with real chat content. The [uneven chat jumps](#ios-uneven-chat-jumps) now land correctly. Investigate any visible blanks with a capture that identifies presented frames.
+2. Before Android rollout, resolve any remaining nested scroll misses and repeat the Release memory workloads in balanced blocks on a stable device. Follow native heap PSS and allocated bytes through a longer idle interval after collection.
+3. Before changing defaults, close the [integration and accessibility gaps](experimental-parity.md), including native RTL, recycled Reanimated transitions and screen readers. Document the collection migration, the four removed listener fields, missing-key timing and native-only momentum behavior for callers.
 
 The Android results come from different revisions and the App A timing comparison lacked clean matched runs. A faster jump, fewer React renders or a passing test count alone cannot answer the remaining frame-time and memory questions. Keep the trial opt-in until the relevant screen passes the checks above.
