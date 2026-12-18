@@ -55,7 +55,7 @@ The latter two failures also reproduced with candidate JavaScript and the refere
 
 The full suite passed 5,638 tests with 8 skipped. Lint, project type checks with complete dependencies, the experimental build, browser comparisons from source and package, and 32 fixtures passed. The three fixes added 100 gzip bytes to the native list and 89 to web, bringing them to 26,693 and 23,884 bytes respectively.
 
-**Remaining gap.** [Resize drift](experimental-backlog.md#markdown-resize) still needs a comparison on the same focused block. The app pass establishes that the three blocking cases are fixed. It does not establish full editor parity.
+**Resize follow-up.** Replacing measured heights with a single estimate during a width change could move the active paragraph or unmount it. The [focused resize check](experimental-backlog.md#markdown-resize) now keeps the same selection and restores the same position in the Release editor. This check isolated list layout using Markdown's existing source.
 
 ### 3. Performance
 
@@ -302,7 +302,7 @@ A prototype replacing the default React scroll handler with the custom host's DO
 | --- | --- | --- |
 | Array-backed web feeds and grids | Trial behind a reversible entry selection. Prefer an existing screen with real variable-height rows. | Compare initial content, rapid scrolling, distant jumps, append and prepend on the same data. Require correct visible rows and stable anchors. Include instant `scrollToEnd` followed by an append with end following disabled. |
 | App A and other native lists | Continue side-by-side QA. Keep the current app dependency. | Repeat the [App A first swipe](#app-a-first-swipe-on-ios) in Release if the Debug JS tail matters to adoption. Repeat Android compatibility checks before rollout. |
-| Markdown and other lazy readers | Retain the synchronous entry. | Demonstrate a type-safe migration preserving lazy reads, first paint and memory. Repeat the [focused resize](experimental-backlog.md#markdown-resize) on the same block and test physical scrolling. |
+| Markdown and other lazy readers | Retain the synchronous entry. | Demonstrate a type-safe migration preserving lazy reads, first paint and memory. Repeat the [focused resize](experimental-backlog.md#markdown-resize) with the migrated source and test physical scrolling. |
 
 **Native priorities**
 

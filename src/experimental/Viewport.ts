@@ -347,9 +347,9 @@ export class Viewport<T> {
         const before = this.inputs;
         const refilling =
             !previous.length && previous.hasMeasurements && previous.sampled && next.estimateFromRows === "visible";
-        const repacked =
+        const resized = !!before?.cross && before.cross !== next.cross;
+        const layoutChanged =
             (replaced && !(refilling && next.keyExtractor)) ||
-            (before?.cross !== next.cross && !!before?.cross) ||
             next.horizontal !== before?.horizontal ||
             next.columnWrapperStyle !== before?.columnWrapperStyle ||
             next.numColumns !== before?.numColumns ||
@@ -370,15 +370,18 @@ export class Viewport<T> {
         this.inputs = next;
         if (
             !structural &&
-            !repacked &&
+            !layoutChanged &&
+            (!resized || (!next.getFixedItemSize && (next.numColumns ?? 1) === 1)) &&
             (!next.getFixedItemSize || next.extraData === before.extraData) &&
             next.keyExtractor === before.keyExtractor &&
             next.getFixedItemSize === before.getFixedItemSize &&
             next.getItemType === before.getItemType &&
             next.estimatedItemSize === before.estimatedItemSize &&
             next.estimateFromRows === before.estimateFromRows
-        )
+        ) {
+            if (resized) previous.reflow(next);
             return;
+        }
 
         // New callback identities may refresh sizes without invalidating native preparation.
         if (structural) {
@@ -420,6 +423,7 @@ export class Viewport<T> {
 
         const oldLength = previous.length;
         const appendOnly = edit?.operations.every((op) => op.type === "splice" && op.index >= oldLength);
+        const repacked = resized || layoutChanged;
         const reused = !repacked && previous.reuse(next, appendOnly);
         const store = reused
             ? previous

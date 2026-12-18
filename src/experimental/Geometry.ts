@@ -82,6 +82,14 @@ export class Geometry<T> {
         return this.measured.size > 0;
     }
 
+    // Keep positions stable through reflow. Each row must be measured again at the new width.
+    reflow(next: ListInputs<T>) {
+        this.inputs = next;
+        this.hints ??= new Set();
+        for (const index of this.measured.values()) this.hints.add(index);
+        this.measured.clear();
+    }
+
     // The tree already contains the ancestors needed by later rows up to capacity.
     reuse(next: ListInputs<T>, appendOnly = false) {
         const before = this.inputs;

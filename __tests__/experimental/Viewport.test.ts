@@ -292,6 +292,62 @@ describe("experimental viewport", () => {
         expect(next.rows).toHaveLength(5);
     });
 
+    test("holds the first visible block while a width change invalidates measured heights", () => {
+        const dataSource = createDataSource({ getItem: Number, getKey: String, getLength: () => 2401 });
+        const list = new Viewport<number>();
+        const resize = (cross: number) =>
+            list.update({ height: 916, inputs: { cross, dataSource, estimatedItemSize: 275, synchronous: "macos" } });
+        const measure = (height: number) => {
+            const frame = list.frame;
+            list.update({ frame, measurements: [[frame.rows.find((row) => row.index === 1198)!, height]] });
+        };
+        resize(986);
+        list.update({ observed: 1199 * 275 + 27 });
+        measure(149);
+        expect(list.geometry.offset(1199) - list.scroll).toBe(-27);
+        for (const [width, height] of [
+            [626, 174],
+            [1486, 149],
+            [986, 149],
+        ]) {
+            const scroll = list.scroll;
+            resize(width);
+            expect(list.scroll).toBe(scroll);
+            expect(list.geometry.known(1198)).toBeUndefined();
+            expect(list.geometry.offset(1199) - list.scroll).toBe(-27);
+            measure(height);
+            expect(list.geometry.known(1198)).toBe(height);
+            expect(list.geometry.offset(1199) - list.scroll).toBe(-27);
+        }
+    });
+
+    test("keeps a tall paragraph mounted deep inside it until remeasured", () => {
+        for (const size of [true, false]) {
+            const list = new Viewport<number>();
+            const resize = (cross: number) =>
+                list.update({
+                    height: 180,
+                    inputs: {
+                        ...inputs,
+                        cross,
+                        drawDistance: 0,
+                        maintainVisibleContentPosition: { data: !size, size },
+                    },
+                });
+            resize(640);
+            const frame = list.update({ observed: 500 });
+            list.update({ frame, measurements: [[frame.rows[0], 800]] });
+            list.update({ observed: 1100 });
+            expect(list.start).toBe(10);
+            const reflow = resize(320);
+            expect(reflow.rows[0].index).toBe(10);
+            expect(list.geometry.known(10)).toBeUndefined();
+            list.update({ frame: reflow, measurements: [[reflow.rows[0], 1200]] });
+            expect(list.start).toBe(10);
+            expect(list.scroll).toBe(1100);
+        }
+    });
+
     test("preserves the pixel inside a key through resize, prepend and removal", () => {
         const viewport = setup();
         const frame = viewport.update({ observed: 517 });
@@ -360,11 +416,13 @@ describe("experimental viewport", () => {
 
     test("packs spans, follows the tallest cell, and invalidates its height when column widths change", () => {
         const viewport = new Viewport<number>();
+        let span = 3;
         const grid = {
             ...inputs,
+            cross: 640,
             numColumns: 4,
             overrideItemLayout(layout: { span?: number }, item: number) {
-                if (item === 0) layout.span = 3;
+                if (item === 0) layout.span = span;
             },
         };
         const frame = viewport.update({ height: 200, inputs: grid });
@@ -379,6 +437,10 @@ describe("experimental viewport", () => {
             ],
         });
         expect(viewport.positionAtIndex(2)).toBe(90);
+        span = 4;
+        const narrow = viewport.update({ height: 200, inputs: { ...grid, cross: 320 } });
+        expect(narrow.rows[0]!.width).toBe("100%");
+        expect(viewport.positionAtIndex(1)).toBe(50);
         const changed = viewport.update({ height: 200, inputs: { ...inputs, numColumns: 2 } });
         expect(changed.rows[0]!.width).toBe("50%");
         expect(viewport.positionAtIndex(2)).toBe(50);

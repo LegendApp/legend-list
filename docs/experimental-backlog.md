@@ -18,7 +18,11 @@ Investigate these together when addressing pagination on both implementations. R
 
 After editing and selecting text in the full Release scenario at `ca359ed1c`, narrowing, widening and restoring the window moved the focused block up about 192 points. It stayed visible. Synchronous restored the original position, but the two lists had landed on different blocks after a separate jump to 100% and back. In the isolated resize the candidate moved 25 points on narrowing and returned exactly on restore.
 
-The investigation reached its 30-minute limit. Before recommending general editor adoption, repeat with the same named block, selection and window sizes. Check when the resize reaches the list independently of the next accessibility action. Physical trackpad momentum and thumb dragging also remain unverified.
+When only the width changes in a measured single-column list, the viewport now keeps old heights as estimates and asks mounted rows for their new heights. This keeps the first visible row in place while wrapped text reflows. Fixed-size callbacks and grids still recompute their layouts. The [regression tests](../__tests__/experimental/Viewport.test.ts) cover a partially visible block, a paragraph much taller than the viewport and a responsive grid.
+
+In isolated macOS Release copies of Markdown at Legend Apps `3990de35`, edit block B1202 of the same 2,401-block document, select `-test` and resize the window through widths of 1,000, 640, 1,500 and 1,000 points. The synchronous list (`4c50ed9ef`) held the paragraph at 116 points. The rewrite at `20157e012` moved it from 117 to 142 and back to 117. Keeping the old heights as estimates held it at 117 throughout. Typing after restoring the window replaced the selection.
+
+In the longer sequence, visit the end, jump back to the middle, edit B1180 and move the caret into B1181. The top visible block stayed within half a point of its starting position. Text above B1181 wrapped as the window narrowed, moving B1181 from 787 to 837 points. Widening and restoring returned it to 787 with the caret at character 207. The long run preceded the guard that limits the change to single-column lists. Both runs used the original app source. Physical trackpad momentum and thumb dragging remain unverified.
 
 ## Measured row appends on web
 
