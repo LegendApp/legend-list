@@ -1,6 +1,6 @@
 # Mutation-aware data sources
 
-For an immutable array, keep passing `data={items}`. For frequent edits, use the optional collection export. It owns the data and tells each attached list exactly which items changed.
+For an immutable array, keep passing `data={items}`. For frequent edits, import `createDataSource` or `useDataSource` from `@legendapp/list/data-source`. Both can start empty, take an initial array or [read existing storage](#storage-you-already-own) on demand. Each attached list receives the edits in order.
 
 ```tsx
 import { useDataSource } from "@legendapp/list/data-source";
@@ -47,20 +47,24 @@ A synchronous batch publishes once, including completed edits if its callback th
 When rows live in another store, such as parsed Markdown blocks, pass reads instead of an array. Nothing is copied, and rows are read only when the list needs them. Use `getKey` to key rows that are not loaded yet. Otherwise pass `keyExtractor` and return every item from `getItem`. Add `getIndex` for fast `scrollToKey` and `alwaysRender.keys` lookups. Without it, lookups scan the keys. The hook captures these functions once, so read from a stable store.
 
 ```ts
-const blocks = useDataSource({
+import { createDataSource } from "@legendapp/list/data-source";
+
+const blocks = createDataSource({
     getLength: () => store.blockCount,
     getItem: (index) => store.blockAt(index), // undefined while unloaded
     getKey: (index) => store.idAt(index),
     getIndex: (id) => store.indexOf(id),
 });
 
-store.insertBlocks(10, parsed);
-blocks.applyChanges([{ type: "splice", index: 10, deleteCount: 0, insertCount: parsed.length }]);
-store.setText(index, text);
-blocks.applyChanges([{ type: "update", index, count: 1, layout: "preserve" }]);
+function insertBlocks(index: number, parsed: Block[]) {
+    store.insertBlocks(index, parsed);
+    blocks.applyChanges([{ type: "splice", index, deleteCount: 0, insertCount: parsed.length }]);
+}
 ```
 
-Change the store first, then describe the change with `applyChanges`. Operations use the same `splice`, `move`, `update` and `reset` shapes as list mutation batches, and each one uses the indexes left by the previous one. One call publishes one batch, and `batch` groups several calls. The handle reports the length from the last `applyChanges`. If the operations do not lead to the store's current length or leave its bounds, the handle publishes a `reset` so lists resynchronize, then throws a `RangeError`. Pass `[{ type: "reset" }]` when a precise description is unavailable.
+Pass `blocks` as the list’s `dataSource`. Change the store first, then describe the change with `applyChanges`. For an edit to an existing row, use `{ type: "update", index, count: 1, layout: "invalidate" }`. Use `"preserve"` when the edit cannot change the size.
+
+Operations use the same `splice`, `move`, `update` and `reset` shapes as list mutation batches, and each one uses the indexes left by the previous one. One call publishes one batch, and `batch` groups several calls. The handle reports the length from the last `applyChanges`. If the operations do not lead to the store's current length or leave its bounds, the handle publishes a `reset` so lists resynchronize, then throws a `RangeError`. Pass `[{ type: "reset" }]` when a precise description is unavailable.
 
 ## Moving from an array
 

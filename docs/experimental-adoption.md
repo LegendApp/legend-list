@@ -194,14 +194,14 @@ Performance testing is complete with gaps. The Android memory difference, draw i
 
 #### Consumer migration
 
-The [collection type](../src/experimental/collectionTypes.ts) requires the class returned by [`createDataSource` or `useDataSource`](../src/data-source.ts). Its private fields prevent an existing implementation of the synchronous read and subscribe interface from satisfying that type. This is intentional and [tested](../__tests__/experimental/collection.types.tsx). The working JavaScript swap in Markdown does not demonstrate a clean TypeScript upgrade.
+The [list types](../src/experimental/collectionTypes.ts) accept both handles from [`createDataSource` and `useDataSource`](../src/data-source.ts). For imperative edits, start empty with `{ keyExtractor }` or supply an initial array. For [indexed storage](data-source.md#storage-you-already-own), supply `getLength`, `getItem` and a stable key for each row. The factory manages revisions, subscriptions and batching. Existing hand-written sources still fail the [type check](../__tests__/experimental/collection.types.tsx) even if a JavaScript swap works.
 
 A source inventory at Legend Apps `3990de35` found 14 class declarations implementing the old contract, including a test example. This counts declarations, not affected screens. Two production callers illustrate the migration cost.
 
 - Markdown passes `MarkdownBlockDataSource` to the list. Its indexed mode reads block IDs from the document adapter on demand and can look up a block by ID without storing the whole document in JavaScript.
 - The source editor passes `SourceLineDataSource`. It can represent a run of lines by the first ID and a count, and split runs on edits.
 
-The collection copies an initial array. Before migrating either caller, check memory and first paint with a large document. Keep the existing entry point available for these consumers until they have a tested migration that preserves lazy reads. For App A's chat, the keyboard wrapper already receives an array via the `data` prop. That path needs no source conversion.
+Both editors can keep their existing storage. Pass `getKey` for rows whose contents are unloaded, then call `applyChanges` with ordered operations after each storage edit. Keep the synchronous entry available until first paint, memory and editing have been checked in the apps. For App A's chat, the keyboard wrapper already receives an array via the `data` prop. That path needs no source conversion.
 
 The native example app confirms this boundary. In an isolated copy at `412bb3595` with the pending native changes and complete example dependencies, `tsc:example` passed with the usual entry points. Pointing the two list aliases at `src/experimental` and the collection alias at `src/data-source.ts` produced four diagnostics. The [fixture source](../example/screens/fixtures/MutationDataSource.ts) has a different `splice` contract and the chat, grid and million-row Markdown fixtures pass that source to the list. No other diagnostics remained. Preserve the million-row fixture's lazy item creation when assessing any migration.
 
@@ -211,7 +211,11 @@ Use the editor's reverse lookup when pinning the active block or either end of a
 
 A viewport probe at `fa589bd51` used the Markdown and source editor classes from Legend Apps `dc51affd` with simulated native block access. Pinning the last of one million blocks by key took 1,000,005 block ID reads with the original Markdown interface. Exposing its existing reverse lookup took one such lookup and eight ID reads, including the mounted rows. These are access counts. Native lookup time and memory still need app measurements.
 
-Check each editor separately when changing the source.
+At `031614525` the same probe wrapped both editors with `createDataSource` and forwarded the operations from each storage change to `applyChanges`. Pinning the final block took eight ID reads and one reverse lookup. Deleting a preceding empty block and splitting the active block retained its slot with both Markdown storage modes. The source editor retained its compact runs through an append, a layout invalidation and an insertion, ending with 2,000,001 lines. The probe exercised the real TypeScript classes with simulated native reads. Neither app has switched entries.
+
+The [generated-row test](../__tests__/experimental/DataSource.test.ts) at `d6c839def` uses no backing array. It jumps to row 600,000 and pins the unloaded final row of a million with fewer than 100 key and item reads. A separate Chromium check of the built package used a dense ID array with lazy row contents. It counted 22 combined reads at mount and 44 cumulatively after jumping to row 300,000. The pinned key moved to the correct index after an insertion. Both indexed and array-backed collections showed a 24 px shift after the jump settled and occasional 2 px anchor changes after inserting above the viewport. Track those separately from storage migration.
+
+Repeat these checks when changing each app.
 
 - **Markdown.** Remove an empty block just before the active editor, then split the active block. Keep its original key and mounted input through both changes. Test indexed and fallback storage. Confirm the caret, focus and selection survive in the app.
 - **Source editor.** Start with a million lines, append a million as a single run, invalidate a range of heights and edit near the start. Check the line count and IDs without expanding the runs. Keep native document revisions separate from list revisions because layout changes also advance the latter.
@@ -272,9 +276,9 @@ The feed scans had no gaps over two pixels in 3,204 candidate draws and 2,403 sy
 
 ### 5. Simplification
 
-The [bundle check](../example-web/tests/experimental-bundle.mjs) measures the named `LegendList` export with React and the platform renderer external. The collection columns add `useDataSource` from its separate entry. All values are bytes compressed with Node 24.19.0 gzip level 9. The references use the older source API and have no equivalent collection export.
+The [bundle check](../example-web/tests/experimental-bundle.mjs) measures the named `LegendList` export with React and the platform renderer external. The source columns add `useDataSource` from its separate entry. All values are bytes compressed with Node 24.19.0 gzip level 9. The references use the older source API and have no equivalent collection export.
 
-| Revision | Web | Web + collection | Native | Native + collection |
+| Revision | Web | Web + source | Native | Native + source |
 | --- | ---: | ---: | ---: | ---: |
 | Original `005fa3f1` | 68,923 | — | 65,422 | — |
 | Synchronous `4c50ed9ef` | 68,822 | — | 65,353 | — |
@@ -282,8 +286,9 @@ The [bundle check](../example-web/tests/experimental-bundle.mjs) measures the na
 | With instant web end fix | 24,633 | 25,561 | 26,902 | 27,846 |
 | With refresh fix and proposed scroll margin | 24,645 | 25,573 | 26,986 | 27,942 |
 | Rewrite `889c4f296` including fractional boundaries | 24,655 | 25,583 | 26,997 | 27,952 |
+| Rewrite `d6c839def` with indexed storage support | 24,655 | 25,906 | 27,071 | 28,362 |
 
-At `889c4f296`, the list alone is 64% smaller on web and 59% smaller on native than either reference. The collection adds 928 and 955 bytes respectively. The graph check confirms that consumers using arrays omit the collection. The only runtime code imported from the existing core by the list alone is `packRows`.
+At `d6c839def`, the list alone is 64% smaller on web and 59% smaller on native than either reference. Importing `useDataSource` adds 1,251 and 1,291 bytes respectively. The graph check confirms that consumers using arrays omit the data source module. The only runtime code imported from the existing core by the list alone is `packRows`.
 
 Run `node example-web/tests/experimental-bundle.mjs --breakdown` to inspect the graph. Shared code accounts for roughly four fifths of the minified bytes. The largest components are the viewport (19.6 kB), the platform list (12.7–13.1 kB), scroll controls (10.7 kB) and geometry (9.9 kB). Splitting the controls by platform would require changing how they coordinate scroll requests and measurements. The web integrations add about 0.5 kB compressed and keep one list entry usable from all three wrappers.
 

@@ -27,7 +27,7 @@ Existing evidence in [experimental-viewport.md](experimental-viewport.md#verific
 | `react` | `LegendList`, `internal`, nine hooks, types | Same. `internal` comes from [Position.native.tsx](../src/experimental/Position.native.tsx) and is tree-shaken when unused |
 | `react-native` | `LegendList`, `internal`, nine hooks, types | Same. `internal` comes from [Position.native.tsx](../src/experimental/Position.native.tsx) and adds `nativeMomentum` |
 | `react-native.web`, the Metro alias | Re-exports `react` | Same |
-| `data-source` | Absent at both references | `createDataSource`, `useDataSource` and the `DataSource` type |
+| `data-source` | Absent at both references | `createDataSource`, `useDataSource` and the `DataSource`, `IndexedDataSource`, `ListDataSource` and `IndexedOptions` types |
 | `animated`, `reanimated`, `keyboard`, `keyboard-legacy`, `section-list` | Unchanged | Unchanged source. They bind to the candidate list through the external import |
 
 The nine hooks are `useAdaptiveRender`, `useAdaptiveRenderChange`, `useIsLastItem`, `useListScrollSize`, `useRecyclingEffect`, `useRecyclingState`, `useSyncLayout`, `useViewability` and `useViewabilityAmount`. All nine are implemented in [hooks.ts](../src/experimental/hooks.ts) on both platforms. Since `4c50ed9ef` the only non-experimental change to integration source is the `nativeMomentum` check in `src/integrations/reanimated.tsx:247`.
@@ -44,7 +44,7 @@ The nine hooks are `useAdaptiveRender`, `useAdaptiveRenderChange`, `useIsLastIte
 
 ## Intended changes needing migration
 
-- **Collection-only data source type.** `dataSource` accepts only the class from [data-source.ts](../src/data-source.ts). Private fields make it nominal, and [collection.types.tsx](../__tests__/experimental/collection.types.tsx) asserts that other implementations are rejected. Jay intends arrays plus the optional collection, without public custom sources. At runtime the candidate still duck-types any source. `Geometry.index` falls back to a linear key scan without `getIndex` (`Geometry.ts:363`), and an undefined `getItem` result is treated as an unloaded row (`Geometry.ts:419`). Markdown works through that undocumented fallback because it implements `getIndexForBlockId` rather than `getIndex`, and it cannot type-check. The collection copies its initial array and cannot represent unloaded rows. Lazy sources such as Markdown blocks and source editor runs would have to materialize their contents. See the [consumer migration](experimental-adoption.md#consumer-migration).
+- **Factory-created data sources.** The [type tests](../__tests__/experimental/collection.types.tsx) accept both handles from `createDataSource` and `useDataSource` and reject hand-written sources. A mutable collection starts empty or copies an initial array. An [indexed handle](data-source.md#storage-you-already-own) reads existing storage on demand, supports unloaded rows with `getKey` and accepts edits through `applyChanges`. The runtime still accepts the older read and subscribe interface. Markdown and the source editor need to wrap their storage for a typed upgrade. See the [consumer migration checks](experimental-adoption.md#consumer-migration).
 - **Fewer `listen` signals.** `ViewportState` omits `lastItemKeys`, `lastPositionUpdate`, `numContainers` and `numContainersPooled`. JavaScript callers get no error. `Controls.signal` falls through to a state field that does not exist, so these signals always read `undefined`. No consumer was found using them.
 - **Native momentum only.** The candidate's native `internal.nativeMomentum` turns off the Reanimated wrapper's synthetic Android momentum pacing (`reanimated.tsx:247`). The platform reports momentum for programmatic scrolls, matching Jay's decision against synthetic momentum and a custom animation engine. [LegendList.native.test.tsx](../__tests__/experimental/LegendList.native.test.tsx) checks that only native Android momentum events are forwarded. The Android Release fixture recorded one begin/end pair for an animated jump.
 - **`scrollToKey` timing.** The candidate looks the key up at the next list commit and resolves without scrolling if the key is missing ([Controls.ts](../src/experimental/Controls.ts)). The reference can wait for readiness across commits. Its internal unreachable result also settles the promise without scrolling.
@@ -85,7 +85,7 @@ Chrome means the [browser comparison](../example-web/tests/experimental-list.mjs
 ## Suggested next steps
 
 1. Run the web wrappers through Metro or Expo web, including Reanimated worklet scroll handlers.
-2. Choose a runtime policy for sources other than the collection. Either keep the fallback until Markdown and the source editor migrate, or add a development diagnostic.
+2. Trial the indexed handle in Markdown and the source editor. Verify large document startup, focus and selection before switching entries.
 3. Warn in development about the removed `listen` signals.
 4. Match the reference's key target filter and left scrollbar gutter detection in web input handling.
 5. Trace the remaining Android nested scroll gap and cover `contentInsetEndAdjustment` and recycled Reanimated `itemLayoutAnimation`.
