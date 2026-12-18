@@ -75,7 +75,7 @@ The [native fixtures](../benchmarks/independent/README.md#native) ran on isolate
 
 The candidate used less median CPU during scrolling and fixed-size array jumps. All three [timed modes](../benchmarks/independent/README.md#native) rendered uniform 48-point rows. The measured array omitted the fixed-size callback. The collection and fixed-size array supplied it.
 
-For the measured array and collection, the four nonanimated index jumps took an extra 12.8–14.1 ms in paired request-to-target-event time against `4c50ed9ef`. The same sequence with prescribed settling frames took about 233 ms on both. No landing check failed in the timed blocks. Neither mode showed a corresponding slowdown against `005fa3f1`. The fixed-size array was faster on the rewrite. The newer reference defers overscan work around jumps (`373e962b7`). Its contribution to the difference has not been isolated. The timed runs leave performance with uneven heights open.
+For the measured array and collection, the four nonanimated index jumps took an extra 12.8–14.1 ms in paired request-to-target-event time against `4c50ed9ef`. The same sequence with prescribed settling frames took about 233 ms on both. No landing check failed in the timed blocks. Neither mode showed a corresponding slowdown against `005fa3f1`. The fixed-size array was faster on the rewrite. The newer reference defers overscan work around jumps (`373e962b7`). Its contribution to the difference has not been isolated. For measured rows with different heights, see the [separate comparison](#ios-uneven-chat-jumps).
 
 **Android 15.** Each build ran in 12 separate processes in balanced order. The two first launches after emulator boot both used the original reference. The fixture scanned a 50,000-row rich-text feed four times, jumped eight times and then ran a 10,000-message chat with 240 prepends and eight streaming messages. The following values are medians, including those two cold starts.
 
@@ -98,6 +98,22 @@ The higher process memory warrants a controlled comparison. At the end of prepen
 
 Rechecking the same 12 warm launches per arm against `4c50ed9ef`, median PSS was 10.7 MiB higher at idle. Across the three forced collections the difference stayed at 4.6 MiB while both processes released about 4 MiB between consecutive readings. At the last sample, the rewrite reported 25.56 MiB of native allocations and 5.17 MiB of Java heap in use, compared with 26.34 and 5.21 MiB on synchronous. The smaller live heaps leave that PSS difference unexplained. The sequence supports collection timing as a contributor to in-chat memory. It does not establish a settled footprint or identify which pages stayed resident. The timed device slot was busy for both attempts at isolating chat from the feed on `8ad597610`. Memory categories, coverage and frame intervals on that build remain unverified.
 
+#### iOS uneven chat jumps
+
+The [functional check](../benchmarks/independent/README.md#measured-chat-jumps) at `6c6c068a0` with the proposed scroll margin (`f98eae9c`) missed the last jump to row 1200 three times in four attempts on each of the iPhone 17e and Air simulators. The promise resolved with 1199 on top and 1200 still 125 pt down after 2.5 s. A fractional estimate made the prefix search select 1199 at the exact start of 1200. Measuring 1199 at 350 pt against its 224.889 pt estimate moved 1200 by the difference. Commit `e3d00f705` tolerates rounding at this boundary. The same failure reproduced before the fix on iPhone 17 and cleared in all four attempts after it.
+
+A separate Hermes Release run on Dev (iOS 26.5 simulator) used the same list modules as the successful functional check, rewrite `8866f2ab` including the uncommitted scroll margin and synchronous `4c50ed9ef` (`ea4ff579`). Both used the same adapter and 10,000 messages. The collection came from the same helper in both builds. Each round mounted a fresh list and jumped to 6000, 80, 8200 and 1200. The table gives medians of **four-jump sums** over ten alternating pairs per data mode, excluding warm-up. The first event is the first reported offset change over 1 pt. Alignment starts at the first frame with the target within one physical pixel of the top for 250 ms. CPU covers the observation period including this stability check.
+
+| Four jumps, ms | Array sync | Array rewrite | Collection sync | Collection rewrite |
+| --- | ---: | ---: | ---: | ---: |
+| First scroll event | 51.0 | 59.1 | 52.2 | 65.9 |
+| Stable alignment | 417.9 | 83.6 | 417.7 | 99.9 |
+| Process CPU | 105.7 | 74.6 | 114.1 | 82.8 |
+
+Alignment and CPU improved in all 20 pairs. The first event arrived later in 19 pairs. All 352 jumps across both builds, including warm-up and separate coverage runs, resolved and landed within one pixel without final gaps, overlap or order errors.
+
+During the coverage runs, measuring all mounted rows once per frame detected a single gap sample on 34 of 80 rewrite jumps and 17 of 80 synchronous jumps after warm-up. The native measurement and the display can sample different parts of a commit. Two separate 32-jump recordings with a moving marker and contrasting empty background showed no exposed list background in the captured jumps. The Dev recording included one rewrite and four synchronous measurement misses. The recordings averaged 60 fps with capture intervals up to 67 ms. They cannot rule out a transient blank between samples.
+
 #### Bounded key lookup and matched Chrome runs
 
 At `8ad597610` default array keys resolve as canonical integer indices. Other keys use a cache of up to 128 requested results. The list checks retained indices against the current data and rechecks misses after edits. No public API changed. The minified named exports are 24,062 gzip bytes on web and 26,874 on native. With the collection they are 24,976 and 27,817 bytes.
@@ -119,7 +135,7 @@ Ten alternating production Chrome pairs per reference passed every boundary and 
 
 The named list export measures 24,044 gzip bytes on web and 26,860 on native. Adding the collection brings those to 24,956 and 27,803 bytes. The test suite passed 5,646 tests with eight skipped. Lint and the source, types and web example type checks passed.
 
-Performance testing is complete with gaps. The Android memory difference, draw intervals and rare feed gap remain open. The native Release results above predate both the bounded cache and the change to zero sums. The [Android follow-up](#android-release-follow-up) covers distant fixed jumps and a partial memory rerun. The earlier iOS request-to-event difference needs a retest against newer synchronous. These results support further trials without establishing general performance parity.
+Performance testing is complete with gaps. The Android memory difference, draw intervals and rare feed gap remain open. The original native Release baseline predates both the bounded cache and the change to zero sums. The [Android follow-up](#android-release-follow-up) covers distant fixed jumps and a partial memory rerun. The iOS first-event delay persists with uneven rows even though those jumps reach stable alignment sooner. These results support further trials without establishing general performance parity.
 
 ### 4. Feature parity
 
@@ -221,7 +237,7 @@ A prototype replacing the default React scroll handler with the custom host's DO
 **Native priorities**
 
 1. On iOS, replay the [nested list walk](#android-release-follow-up) with and without the proposed scroll margin. Compare intermediate coverage and settled positions with synchronous. Include plain rows to isolate the effect of nesting.
-2. Require correct [uneven chat jumps](../benchmarks/independent/README.md#measured-chat-jumps) before comparing latency against `4c50ed9ef`. On iOS 26.5 Release, both iPhone 17e and iPhone Air simulators reproduced the same three failures in the rewrite at `6c6c068a0` with the proposed scroll margin (module `f98eae9c`). After jumps to 6000, 80 and 8200, row 1200 stayed 125 pt below the top with 1199 first in one array run and both collection runs on each device. The promise resolved and the rows covered the viewport. Synchronous passed all 16 jumps per device. Once fixed, separate uniform rows from uneven measured rows, and first movement from settled alignment. Follow up in App A with real chat content.
+2. Check observed coverage and first movement in App A with real chat content. The [uneven chat jumps](#ios-uneven-chat-jumps) now land correctly. Investigate any visible blanks with a capture that identifies presented frames.
 3. Before Android rollout, resolve any remaining nested scroll misses and repeat the Release memory workloads in balanced blocks on a stable device. Follow native heap PSS and allocated bytes through a longer idle interval after collection.
 4. Before changing defaults, close the [integration and accessibility gaps](experimental-parity.md), including native RTL, recycled Reanimated transitions and screen readers. Document the collection migration, the four removed listener fields, missing-key timing and native-only momentum behavior for callers.
 
