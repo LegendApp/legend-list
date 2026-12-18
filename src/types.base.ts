@@ -515,18 +515,18 @@ export type LegendListPropsBase<
 
 export interface MaintainVisibleContentPositionConfig<ItemT = any> {
     /**
+     * Which visible item stays in place when sizes or data change. "start" keeps the first visible item in place
+     * and "end" keeps the last. Defaults to "end" for lists with both alignItemsAtEnd and maintainScrollAtEnd,
+     * and "start" otherwise.
+     */
+    anchor?: "start" | "end";
+    /**
      * After anchoring, animates to the start if the pre-adjustment offset was at or within this threshold.
      * Use with `data: true` to animate after prepending rows.
      */
     autoscrollToTopThreshold?: number;
     data?: boolean;
     size?: boolean;
-    /**
-     * Which visible item stays in place when sizes or data change. "start" keeps the first visible item in place
-     * and "end" keeps the last. Defaults to "end" for lists with both alignItemsAtEnd and maintainScrollAtEnd,
-     * and "start" otherwise.
-     */
-    anchor?: "start" | "end";
     shouldRestorePosition?: (item: ItemT, index: number, data: readonly ItemT[]) => boolean;
 }
 
