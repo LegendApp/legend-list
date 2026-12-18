@@ -118,3 +118,17 @@ test("resolving a long fixed prefix whose deviations cancel stays fast and exact
     }
     expect(geometry.total).toBe(tops[length]!);
 });
+
+test("a row owns its start offset when a fractional estimate rounds the search differently", () => {
+    const length = 10000;
+    const geometry = new Geometry({
+        data: Array.from({ length }, (_, i) => i),
+        estimatedItemSize: 224.889,
+        keyExtractor: String,
+    });
+    for (let i = 0; i < length; i += 97) geometry.measure(i, 54.666666 + (i % 5) * 40);
+    for (let i = 0; i < length; i++) {
+        expect(geometry.at(geometry.offset(i))).toBe(i);
+        expect(geometry.at(37.5 + geometry.offset(i) - 37.5)).toBe(i);
+    }
+});

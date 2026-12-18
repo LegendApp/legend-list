@@ -890,6 +890,35 @@ test("preserves the last surviving row as forward scrolling and prewarm discover
     expect(v.shift).toBe(100);
 });
 
+test("keeps an index target on top when the row above it measures taller", () => {
+    const v = new Viewport<number>();
+    v.update({
+        height: 600,
+        inputs: {
+            ...inputs,
+            data: Array.from({ length: 10000 }, (_, i) => i),
+            drawDistance: 250,
+            estimatedItemSize: 224.889,
+            native: true,
+            recycleItems: true,
+            synchronous: true,
+        },
+    });
+    // The summed row offset lands on a floating-point boundary that the search used to give to the row above.
+    const index = 1193;
+    v.update({ target: { index, viewPosition: 0 } });
+    expect(v.start).toBe(index);
+    const frame = v.frame;
+    const sizes = new Map([
+        [index - 2, 110],
+        [index - 1, 350],
+        [index, 74.666664],
+    ]);
+    v.update({ frame, measurements: frame.rows.map((row) => [row, sizes.get(row.index) ?? 54.666668]) });
+    expect(v.start).toBe(index);
+    expect(v.scroll).toBeCloseTo(v.leading + v.positionAtIndex(index), 6);
+});
+
 test.each(["observed", "imperative"])(
     "keeps the screen anchor when an overscan row measures after a buffered %s scroll",
     (kind) => {

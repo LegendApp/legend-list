@@ -517,11 +517,13 @@ export class Geometry<T> {
         if (y >= this.total) return this.length;
         let row = 0;
         let top = 0;
+        // offset() sums the same terms in another order. A row starting at y must own it.
+        const reach = y + Math.abs(y) * 2 ** -40;
         for (let step = 2 ** Math.floor(Math.log2(this.count)); step >= 1; step /= 2) {
             const next = row + step;
             if (next > this.count) continue;
             const bottom = top + step * (this.estimate + this.gap) + this.delta(next);
-            if (bottom <= y) {
+            if (bottom <= reach) {
                 row = next;
                 top = bottom;
             }
