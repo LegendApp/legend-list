@@ -43,6 +43,10 @@ type Props<T> = ListProps<T> &
         contentExtentComponentInternal?: React.ComponentType<React.PropsWithChildren<{ committedSize: number }>>;
     };
 
+function topPadding(style?: ViewStyle) {
+    return Number(style?.paddingTop ?? style?.paddingVertical ?? style?.padding) || 0;
+}
+
 function measureHost(host: ScrollView | null) {
     return host?.getNativeScrollRef?.() ?? (host as Partial<Pick<View, "measure">> | null);
 }
@@ -720,6 +724,9 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             )}
         </View>
     );
+    const refresh = props.refreshControl as React.ReactElement<{ progressViewOffset?: number }> | undefined;
+    const refreshPadding =
+        refresh || props.onRefresh ? topPadding(StyleSheet.flatten(props.style)) + topPadding(content) : 0;
     const scrollProps: ScrollViewProps & React.RefAttributes<ScrollView> = {
         ...hostProps(props),
         ...(props.animatedPropsInternal ? { animatedProps: props.animatedPropsInternal } : {}),
@@ -840,15 +847,21 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             props.onScrollToTop?.(event);
         },
         ref: host,
-        refreshControl:
-            props.refreshControl ??
-            (props.onRefresh ? (
-                <RefreshControl
-                    onRefresh={props.onRefresh}
-                    progressViewOffset={props.progressViewOffset}
-                    refreshing={!!props.refreshing}
-                />
-            ) : undefined),
+        refreshControl: refresh ? (
+            refreshPadding > 0 ? (
+                React.cloneElement(refresh, {
+                    progressViewOffset: (refresh.props.progressViewOffset ?? 0) + refreshPadding,
+                })
+            ) : (
+                refresh
+            )
+        ) : props.onRefresh ? (
+            <RefreshControl
+                onRefresh={props.onRefresh}
+                progressViewOffset={(props.progressViewOffset ?? 0) + refreshPadding}
+                refreshing={!!props.refreshing}
+            />
+        ) : undefined,
         removeClippedSubviews: false,
         scrollEventThrottle: 0,
         snapToOffsets: controls.snapOffsets(props.snapToIndices) ?? props.snapToOffsets,

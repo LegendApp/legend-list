@@ -1,5 +1,5 @@
 import * as React from "react";
-import { AccessibilityInfo, PixelRatio, Platform, ScrollView, View } from "react-native";
+import { AccessibilityInfo, PixelRatio, Platform, RefreshControl, ScrollView, View } from "react-native";
 
 import { createDataSource, type DataSource, useDataSource } from "@/data-source";
 import {
@@ -15,6 +15,40 @@ import { expect, jest, test } from "bun:test";
 import { act } from "../helpers/testingLibrary";
 import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
 import { installFakeClock } from "../helpers/webScrollHarness";
+
+test.each([false, true])("offsets the refresh indicator by both top paddings (custom control: %s)", (custom) => {
+    const onRefresh = jest.fn();
+    const control = custom ? <RefreshControl onRefresh={onRefresh} progressViewOffset={20} refreshing /> : undefined;
+    const list = (padded: boolean) => (
+        <LegendList
+            contentContainerStyle={padded ? { padding: 5, paddingVertical: 40 } : undefined}
+            data={[1]}
+            keyExtractor={String}
+            onRefresh={onRefresh}
+            progressViewOffset={custom ? 99 : 20}
+            recycleItems
+            refreshControl={control}
+            refreshing
+            renderItem={() => null}
+            style={padded ? [{ paddingVertical: 10 }, { paddingTop: 20 }] : undefined}
+        />
+    );
+    let tree!: ReactTestRenderer;
+    const refresh = () => tree.root.findByType(ScrollView).props.refreshControl;
+    try {
+        act(() => {
+            tree = TestRenderer.create(list(true));
+        });
+        expect(refresh().props.progressViewOffset).toBe(80);
+        expect(refresh().props.onRefresh).toBe(onRefresh);
+        expect(refresh().props.refreshing).toBe(true);
+        act(() => tree.update(list(false)));
+        expect(refresh().props.progressViewOffset).toBe(20);
+        if (custom) expect(refresh()).toBe(control);
+    } finally {
+        act(() => tree.unmount());
+    }
+});
 
 test("shares viewport hooks with custom hosts, headers and footers, and keeps separators in their row", () => {
     const latest = new Map<string, string>();
