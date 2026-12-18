@@ -263,6 +263,25 @@ The trial used the experimental package throughout the app bundle. The vendored 
 
 In the 2,401-block macOS Release document, the return jump from 99.5% to 50% worked, as did editing at the end. With `381a8d422`, the [resize check](experimental-backlog.md#markdown-resize) restored the selected paragraph exactly. The [click after two jumps](experimental-backlog.md#markdown-caret-after-two-jumps) also landed correctly after Legend Apps `e66f38a5` preserved the click relative to the block while mounting the editor.
 
+#### Markdown Release scrolling and editing
+
+Two pairs on the same 60 Hz Mac compared the rewrite at `b5caf66a5` with synchronous `9dec8f148` in opposite orders. Legend Apps `6f9ae51e` used the same Release executable, macOS adapter, indexed source and 2,401-block document in both builds. Each run opened a fresh copy, jumped through the document, edited and split block B1804, returned to the middle, scrolled for five seconds each way, resized and saved. The input stepped the accessibility scrollbar at 60 Hz. Physical wheel and trackpad behavior remain unverified.
+
+In all four runs, focusing B1804 left the scroll position and the next block fixed. The rewrite's focused text area changed from 225 to 226 pt on the 1× display. Both lists tolerate one physical pixel of variation in a measured row. The caret landed at offset 886 and advanced to 897 after typing. B1805 moved down 24 pt after typing and another 44 pt after the split in both lists. The four saved documents were byte-identical.
+
+| Measurement | Synchronous, pairs 1 / 2 | Rewrite, pairs 1 / 2 |
+| --- | ---: | ---: |
+| Blocks traversed down | 84 / 84 | 88 / 88 |
+| Blocks traversed up | 103 / 103 | 106 / 106 |
+| JS thread group CPU down (ms) | 605 / 486 | 636 / 635 |
+| JS thread group CPU up (ms) | 504 / 434 | 508 / 494 |
+| Process instructions per second down (billions) | 2.30 / 2.32 | 3.37 / 3.36 |
+| Process instructions per second up (billions) | 2.05 / 2.11 | 2.56 / 2.56 |
+| Final process footprint (MiB) | 92.7 / 93.3 | 100.8 / 100.5 |
+| Peak process footprint (MiB, rounded) | 189 / 189 | 197 / 198 |
+
+Both builds presented 59.5–59.8 visible updates per second. Scroll CPU includes the settling interval and groups threads whose names contain JavaScript, Hermes or JSI. Instruction rates use the process counters nearest 0.5 and 4.5 seconds after input began. The extra work persists during continuous motion. The process counters include native work, and footprint alone cannot distinguish live objects from reserved memory. The runs also differed in setup before editing. Synchronous needed five extra scrollbar adjustments to reach the same paragraph.
+
 #### Indexed source editor trial
 
 Legend Apps QA commit `6f9ae51e` keeps compact runs of line IDs in `SourceLineDataSource`. It passes the indexed factory handle to LegendList and reports edits through `applyChanges`. A layout invalidation advances the list revision independently of the native edit revision. Reverse lookup searches an index of runs. A test appended a million lines to a million-line document, invalidated heights, edited near the start and found the last ID without reading any rows. A second test checked the lookup against an array across 10,000 random edits.
