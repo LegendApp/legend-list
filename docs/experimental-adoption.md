@@ -19,7 +19,8 @@ Complete each phase and record the evidence before moving on. Mark unavailable c
 
 - [x] Catch up with synchronous through `1db0c83c4` and cover hidden rows on web.
 - [ ] Exercise the indexed factory in Legend Code with a million-line document, including distant jumps, edits and memory.
-- [ ] Check recycled layout animations, sticky headers, horizontal RTL and keyboard lift in iOS Release.
+- [x] Check recycled layout animations, sticky headers, horizontal RTL and composer insets in iOS Release.
+- [ ] Verify software keyboard lift and dismissal in iOS Release with a visible keyboard.
 - [ ] Compare the updated versions in Release with their actual native adapters and in App A chat.
 - [ ] Expand trials on isolated app copies. Finish Android coverage and memory checks before changing defaults.
 
@@ -29,7 +30,16 @@ At `e69c13511` the adapter sources match `1db0c83c4` on iOS, macOS and Android. 
 
 At `7e7d60572` the rewrite keeps the prepared end window on iOS while the initial scroll is pending. It releases an inferred minimum when a parent shrinks, preserves it across one-point layout differences and widens the first fixed-row window sooner on eligible iOS mounts. The existing content layer already respects explicit dimensions.
 
-At `d6975356b` the web observer ignores zero-size reports with no layout box. Filtering only row entries still let the hidden host report zero width and clear every measurement. In Chrome 159 the row kept its 90 px measurement while hidden, measured 65 px after being shown and accepted zero when emptied in view. A recycled-slot test covers detached nodes. Both checks failed before the fix.
+At `d6975356b` the web observer ignores zero-size reports with no layout box. Filtering only row entries still let the hidden host report zero width and clear every measurement. In Chrome 159 the row kept its 90 px measurement while hidden, measured 65 px after being shown and accepted zero when emptied in view. A recycled-slot test covers detached nodes. Both checks failed before the fix. The full suite passed 5,672 tests with 8 skipped. The source and packaged lists each matched 372 Chrome checkpoints against `005fa3f1`.
+
+### iOS wrapper checks
+
+A separate Release fixture compared the built rewrite at `d6975356b` with `1db0c83c4` on the same iPhone 17e simulator running iOS 26.5. It used React Native 0.86.3, Reanimated 4.7.1 and Keyboard Controller 1.23.0. These were functional checks.
+
+- **Recycling.** With 200 rows of 50 pt and a 380 ms linear transition, both recordings show rows 35 and 36 crossing during a swap. Both expose up to 23 pt of background on either side while the rows overlap. Neither recording shows that transition on a jump to row 165. After prepending two rows, item 165 stays at the top at index 167. Native measurements reported the final swap positions even during the visible animation.
+- **Sticky headers.** Both report headers 0, 30, 40 and 0 in order. When header 40 reaches 20 pt, header 30 is at −30 pt. Each pins at zero.
+- **Horizontal RTL.** With explicit `rtl`, row 0 starts at the right edge on the rewrite. Synchronous starts with an empty viewport and row 0 outside it. Both align row 33 and then row 3 on the right, with matching shared offsets. A system-wide RTL locale was not tested.
+- **Keyboard wrapper.** A 112 pt change in `contentInsetEndAdjustment` moved the last row from 500 to 388 pt and back on both builds. The input focused, but the simulator reported zero keyboard height. The composer check cannot establish software keyboard behavior.
 
 ## Decision rules
 
@@ -352,6 +362,6 @@ The full suite passed (5,664 tests, eight skipped). Chrome 159 matched all 372 c
 
 1. Repeat the [App A JS timing check](#what-changed-the-js-p95-in-app-a) in Release with runtime pause tracing. The [uneven chat jumps](#ios-uneven-chat-jumps) now land correctly. Investigate any visible blanks with a capture that identifies presented frames.
 2. Before Android rollout, resolve any remaining nested scroll misses and repeat the Release memory workloads in balanced blocks on a stable device. Follow native heap PSS and allocated bytes through a longer idle interval after collection.
-3. Before changing defaults, close the [integration and accessibility gaps](experimental-parity.md), including native RTL, recycled Reanimated transitions and screen readers. Document the collection migration, the four removed listener fields, missing-key timing and native-only momentum behavior for callers.
+3. Before changing defaults, close the [integration and accessibility gaps](experimental-parity.md), including software keyboard lift, system RTL and screen readers. Document the collection migration, the four removed listener fields, missing-key timing and native-only momentum behavior for callers.
 
 The Android results come from different revisions and the matched App A timings cover one Debug conversation. A faster jump, fewer React renders or a passing test count alone cannot answer the remaining frame-time and memory questions. Keep the trial opt-in until the relevant screen passes the checks above.
