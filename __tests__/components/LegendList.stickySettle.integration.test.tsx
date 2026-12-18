@@ -1845,7 +1845,14 @@ describe("native sticky headers copy the settled offset into the JS value", () =
                 void list.ref.current!.scrollToOffset({ animated: true, offset }).then(() => settled.push(offset));
             });
             await flushFrames();
-            expect(list.commands).toEqual([[offset, true]]);
+            expect(list.commands).toEqual(
+                offset === 100
+                    ? [[offset, true]]
+                    : [
+                          [9200, false],
+                          [offset, true],
+                      ],
+            );
             expect(list.headers).toEqual([0]);
             expect(settled).toEqual([10000]);
             expect(list.mounted(1)).toBe(true);

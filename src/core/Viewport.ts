@@ -1,4 +1,3 @@
-import { MAX_ANIMATED_SCROLL_VIEWPORTS } from "@/constants";
 import { getIssuedOffset } from "@/core/getCurrentTargetOffset";
 import { getItemSpaceOffset, getStartOffsetAdjustment } from "@/core/getStartOffsetAdjustment";
 import type { LayoutIndexRange, LayoutStore } from "@/core/LayoutStore";
@@ -22,7 +21,6 @@ import { isHorizontalRTL } from "@/utils/rtl";
 // anchor correction or clamped target can then move the same window repeatedly.
 export class Viewport {
     readonly inset: number;
-    readonly extra?: number;
     readonly projection: number;
     private readonly includeMinimum: boolean;
     private readonly before: number;
@@ -47,31 +45,18 @@ export class Viewport {
         this.total = this.contentSize();
         this.inset = getStartOffsetAdjustment(ctx);
         this.read(offset);
-        if (speed) state.scrollBufferDirection = speed > 0 ? 1 : -1;
+        // A jump to the start of an animation is not a velocity sample.
+        const direction = !Platform.isWeb && target?.animated ? getIssuedOffset(target) - offset : speed;
+        const biasDirection = target?.androidMotion ? speed : direction;
+        if (biasDirection) state.scrollBufferDirection = biasDirection > 0 ? 1 : -1;
         const bias = getRenderBufferMultiplier(state, this.scroll, distance);
         let before = distance * (2 - bias);
         let after = distance * bias;
-        if (!Platform.isWeb && target?.animated) {
-            const delta = getIssuedOffset(target) - offset;
-            const travel = Math.abs(delta);
-            const step = state.lastScrollDelta;
-            const limit = length * MAX_ANIMATED_SCROLL_VIEWPORTS;
-            const lead = target.androidMotion
-                ? Math.max(distance * 1.5, Math.min(target.androidMotion.lead, travel))
-                : distance * 1.5 + Math.min(step, travel, limit);
-            if (delta > 0) after = lead;
-            if (delta < 0) before = lead;
-            if (Platform.OS === "ios" && travel > lead) {
-                // Fabric can display this commit two events later. Cover the next
-                // two steps separately so a long jump never fills the intervening gap.
-                const acceleration = target.previousScrollDelta ? step - target.previousScrollDelta : length;
-                const ahead = step ? Math.min(2 * step + 3 * acceleration, travel, 2 * limit) : travel / 32;
-                if (ahead > lead && ahead <= 2 * limit) {
-                    if (delta > 0) before = distance / 2;
-                    else after = distance / 2;
-                    this.extra = this.scroll + (delta > 0 ? ahead - length : -ahead);
-                }
-            }
+        if (!Platform.isWeb && target?.androidMotion) {
+            // The Android driver bounds its writes to this range between scroll events.
+            const lead = Math.min(target.androidMotion.lead, Math.abs(direction));
+            if (direction > 0) after = Math.max(distance * 1.5, lead);
+            if (direction < 0) before = Math.max(distance * 1.5, lead);
         }
         const shift = project ? Math.max(-1, Math.min(1, speed / 4)) * Math.max(0, Math.min(before, after)) : 0;
         if (!Platform.isWeb && state.synchronousScrollActive && shift && !state.scrollPreparation) {

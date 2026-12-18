@@ -204,11 +204,6 @@ export function updateScroll(
     if (shouldUpdate) {
         state.scrollLastCalculate = state.scroll;
         state.ignoreScrollFromMVCPIgnored = false;
-        if (scrollingTo?.animated && options?.fromNativeScrollEvent) {
-            if (Platform.OS === "ios") scrollingTo.previousScrollDelta = state.lastScrollDelta;
-            state.lastScrollDelta = scrollDelta;
-        }
-
         // Use velocity to predict scroll position
         const runCalculateItems = () => {
             const calculateItemsParams: {

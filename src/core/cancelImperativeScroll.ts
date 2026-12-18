@@ -14,7 +14,7 @@ export function replaceScrollTarget(state: InternalState, next?: InternalState["
     scheduledWork.cancel(WorkKey.checkFinishedScrollFallback);
     scheduledWork.cancel(WorkKey.platformScrollCompletion);
     if (!Platform.isWeb) {
-        scheduledWork.cancel(WorkKey.androidScroll);
+        scheduledWork.cancel(WorkKey.preparedScroll);
         scrollingTo?.sourceViewport?.jump?.restore();
         if (scrollingTo?.androidMotion) {
             const { event, issued } = scrollingTo.androidMotion;

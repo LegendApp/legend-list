@@ -23,13 +23,15 @@ export function needsAndroidExtent(ctx: StateContext, offset: number) {
 
 // Fabric can report layout before mounting it, and Android executes view commands
 // before mount items. Check the current target after that frame's UI work.
-export function scheduleAndroidScroll(ctx: StateContext) {
+export function schedulePreparedScroll(ctx: StateContext) {
     const { scheduledWork } = ctx.state;
-    if (!scheduledWork.has(WorkKey.androidScroll)) return false;
+    if (!scheduledWork.has(WorkKey.preparedScroll)) return false;
     scheduledWork.frame(() => {
         const target = ctx.state.scrollingTo;
+        // A measured row can expose another row at the edge of the jump viewport.
+        if (target?.approachOffset !== undefined && ctx.pendingContainerIds !== undefined) return;
         if (target && !needsAndroidExtent(ctx, getCurrentTargetOffset(ctx, target))) {
-            scheduledWork.flush(WorkKey.androidScroll);
+            scheduledWork.flush(WorkKey.preparedScroll);
         }
     }, WorkKey.platformScrollCompletion);
     return true;

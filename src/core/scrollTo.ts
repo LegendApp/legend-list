@@ -40,10 +40,17 @@ export function findVisibleItemIndex(ctx: StateContext, viewportStart: number, v
 
 export function getScrollTargetViewport(ctx: StateContext, target: InternalScrollTarget, targetOffset: number) {
     // Index geometry already reflects pending adjustments. Absolute offsets are native coordinates.
-    const itemOffset = getItemSpaceOffset(ctx, targetOffset, target.index === undefined ? undefined : 0);
-    const approach = !Platform.isWeb ? (getScrollStart(ctx, targetOffset) ?? targetOffset) - targetOffset : 0;
-    const start = Math.max(0, itemOffset + Math.min(0, approach));
-    return { end: Math.max(start, itemOffset + ctx.state.scrollLength + Math.max(0, approach)), itemOffset, start };
+    const itemOffset = getItemSpaceOffset(
+        ctx,
+        target.approachOffset ?? targetOffset,
+        target.index === undefined ? undefined : 0,
+    );
+    const start = Math.max(0, itemOffset);
+    // Range lookup includes the bottom edge. Avoid mounting a whole extra
+    // row when the approach viewport ends exactly on a row boundary.
+    const bottom = itemOffset + ctx.state.scrollLength;
+    const end = target.approachOffset === undefined ? bottom : bottom - 0.001;
+    return { end: Math.max(start, end), itemOffset, start };
 }
 
 function pinScrollTargetRenderRange(ctx: StateContext, target: InternalScrollTarget, targetOffset: number) {
@@ -86,7 +93,6 @@ export function scrollTo(
 
     // Disable scroll adjust while scrolling so that it doesn't do extra work affecting the target offset
     state.scrollHistory.length = 0;
-    state.lastScrollDelta = 0;
 
     // A raw MVCP correction keeps the current owner.
     const target = noScrollingTo ? undefined : Object.assign(scrollTarget, { targetOffset: destination });
@@ -112,6 +118,7 @@ export function scrollTo(
                 target.targetOffset = getCurrentTargetOffset(ctx, target);
                 if (target !== state.scrollingTo) return;
             }
+            if (!Platform.isWeb && animated) target.approachOffset = getScrollStart(ctx, target.targetOffset);
         }
     }
     if (target && !isInitialScroll) prepareScroll(ctx, target, dispatchScroll);

@@ -1,3 +1,4 @@
+import { ANDROID_MOTION_LEAD_VIEWPORTS } from "@/constants";
 import { interruptUserScroll } from "@/core/cancelScroll";
 import { checkFinishedScroll, getCurrentTargetOffset } from "@/core/checkFinishedScroll";
 import { clampScrollOffset } from "@/core/clampScrollOffset";
@@ -251,6 +252,21 @@ export function onScroll(ctx: StateContext, event: NativeSyntheticEvent<NativeSc
         preparation.release(false);
         state.scrollForNextCalculateItemsInView = undefined;
     }
+    if (
+        target?.approachOffset !== undefined &&
+        newScroll !== state.scroll &&
+        !state.scheduledWork.has(WorkKey.preparedScroll)
+    ) {
+        target.approachOffset = undefined;
+        state.scrollTargetPinnedRange = undefined;
+        state.scrollForNextCalculateItemsInView = undefined;
+    }
+    const motion = target?.androidMotion;
+    if (motion?.from !== undefined && motion.from === state.scroll && newScroll !== state.scroll) {
+        // Only expand the coalesced-write budget once Android starts moving.
+        motion.lead = ANDROID_MOTION_LEAD_VIEWPORTS * state.scrollLength + 1;
+        state.scrollForNextCalculateItemsInView = undefined;
+    }
     if (target?.sourceViewport) {
         // Keep the same viewport through repeated native echoes. Each echo
         // can reschedule the frame that confirms completion.
@@ -285,7 +301,6 @@ export function onScroll(ctx: StateContext, event: NativeSyntheticEvent<NativeSc
 
     // Frame commands have no native fling. Forward the first real movement
     // and keep the last event for completion or interruption.
-    const motion = target?.androidMotion;
     if (
         notify &&
         motion?.from !== undefined &&

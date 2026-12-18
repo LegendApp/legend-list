@@ -1,14 +1,15 @@
-import { MAX_ANIMATED_SCROLL_VIEWPORTS, USER_MOMENTUM_STALL_TIMEOUT_MS } from "@/constants";
+import { ANDROID_MOTION_LEAD_VIEWPORTS, USER_MOMENTUM_STALL_TIMEOUT_MS } from "@/constants";
 import { checkFinishedScroll, checkFinishedScrollFallback } from "@/core/checkFinishedScroll";
 import {
     type DoScrollToParams,
     getNativeScrollPoint,
     needsAndroidExtent,
-    scheduleAndroidScroll,
+    schedulePreparedScroll,
 } from "@/core/doScrollParams";
 import { getCurrentTargetOffset } from "@/core/getCurrentTargetOffset";
 import { WorkKey } from "@/core/ScheduledWork";
 import { notifyStickyHeaderChange } from "@/core/stickyHeaders";
+import { Platform } from "@/platform/Platform";
 import { Signal } from "@/state/Signal";
 import { peek$, type StateContext, set$ } from "@/state/state";
 import type { InternalScrollTarget } from "@/types.internal";
@@ -17,29 +18,27 @@ import type { InternalScrollTarget } from "@/types.internal";
 // frames at peak cosine speed in the moving render window. Keep the bounded
 // final approach when traversal would require more than 1.5 s at 60 Hz.
 const MAX_MOTION_FRAMES = 90;
+const ANDROID_PACING_THRESHOLD = 6;
 const MIN_MOTION_FRAMES = 15;
-const MOTION_LEAD_VIEWPORTS = 3;
 
 function motionFrames(distance: number, length: number) {
-    return Math.max(MIN_MOTION_FRAMES, Math.ceil((Math.PI * distance) / (MOTION_LEAD_VIEWPORTS * length)));
+    return Math.max(MIN_MOTION_FRAMES, Math.ceil((Math.PI * distance) / (ANDROID_MOTION_LEAD_VIEWPORTS * length)));
 }
 
+// Only the starting viewport is mounted for the jump. The remaining
+// distance gives the native animation room to move in the requested direction.
+const APPROACH_VIEWPORTS = 3;
+
 export function getScrollStart(ctx: StateContext, offset: number) {
-    const { androidContentSize, scrollingTo, scrollLength } = ctx.state;
+    const { scrollLength, scroll, scrollRequest } = ctx.state;
+    const delta = offset - (scrollRequest?.motionOrigin ?? scroll);
+    if (scrollLength <= 0 || Math.abs(delta) <= (APPROACH_VIEWPORTS + 1) * scrollLength) return;
     if (
-        androidContentSize === undefined ||
-        !scrollingTo?.animated ||
-        scrollingTo.isInitialScroll ||
-        scrollingTo.androidMotion ||
-        scrollLength <= 0
+        Platform.OS !== "ios" &&
+        (Platform.OS !== "android" || motionFrames(Math.abs(delta), scrollLength) <= MAX_MOTION_FRAMES)
     )
         return;
-    const scroll = ctx.state.scrollRequest?.motionOrigin ?? ctx.state.scroll;
-    const distance = Math.abs(offset - scroll);
-    if (distance <= scrollLength) return;
-    if (distance <= MAX_ANIMATED_SCROLL_VIEWPORTS * scrollLength) return scroll;
-    if (motionFrames(distance, scrollLength) > MAX_MOTION_FRAMES)
-        return offset - Math.sign(offset - scroll) * scrollLength;
+    return offset - Math.sign(delta) * APPROACH_VIEWPORTS * scrollLength;
 }
 
 function captureSource(
@@ -62,7 +61,11 @@ export function prepareScroll(
 ) {
     const state = ctx.state;
     const android = state.androidContentSize !== undefined;
-    if (!android && (target.animated || Math.abs(target.targetOffset - state.scroll) < state.scrollLength)) {
+    if (
+        !android &&
+        target.approachOffset === undefined &&
+        (target.animated || Math.abs(target.targetOffset - state.scroll) < state.scrollLength)
+    ) {
         return dispatch(false);
     }
 
@@ -78,17 +81,21 @@ export function prepareScroll(
     const planMotion = () => {
         const distance = Math.abs(state.scroll - target.targetOffset);
         const length = state.scrollLength;
-        const long = length > 0 && distance > MAX_ANIMATED_SCROLL_VIEWPORTS * length;
+        const long = length > 0 && distance > ANDROID_PACING_THRESHOLD * length;
         target.androidMotion = undefined;
-        if (length > 0 && distance > 2 && (long || ctx.syncStickyOffset)) {
+        if (android && length > 0 && distance > 2 && (long || ctx.syncStickyOffset)) {
             const frames = motionFrames(distance, length);
             // Leave a point for pixel rounding on the return event.
             if (frames <= MAX_MOTION_FRAMES)
-                target.androidMotion = { frames, issued, lead: MOTION_LEAD_VIEWPORTS * length + 1 };
+                target.androidMotion = {
+                    frames,
+                    issued,
+                    lead: (issued === undefined ? 1 : ANDROID_MOTION_LEAD_VIEWPORTS) * length + 1,
+                };
         }
         return long;
     };
-    const long = target.animated && planMotion();
+    const long = target.approachOffset !== undefined || (target.animated && planMotion());
 
     // A native command can outrun the destination commit, or the source can
     // paint again before the command arrives. Keep both windows through dispatch.
@@ -128,8 +135,8 @@ export function prepareScroll(
     state.triggerCalculateItemsInView?.();
     if (state.scrollingTo !== target) return;
     // A custom scroller may omit the size event. Bound the wait like other native commands.
-    state.scheduledWork.timeout(send, USER_MOMENTUM_STALL_TIMEOUT_MS, WorkKey.androidScroll);
-    if (!waitForExtent && ctx.pendingContainerIds === undefined) scheduleAndroidScroll(ctx);
+    state.scheduledWork.timeout(send, USER_MOMENTUM_STALL_TIMEOUT_MS, WorkKey.preparedScroll);
+    if (!waitForExtent && ctx.pendingContainerIds === undefined) schedulePreparedScroll(ctx);
 }
 
 export function doScrollTo(ctx: StateContext, params: DoScrollToParams) {
@@ -213,7 +220,7 @@ export function doScrollTo(ctx: StateContext, params: DoScrollToParams) {
             checkFinishedScrollFallback(ctx);
             return;
         }
-        const start = getScrollStart(ctx, offset);
+        const start = target?.approachOffset;
         if (start !== undefined && start !== state.scroll) {
             scroller.scrollTo({ animated: false, ...getNativeScrollPoint(ctx, start, horizontal) });
             if (state.scrollingTo !== target) return;

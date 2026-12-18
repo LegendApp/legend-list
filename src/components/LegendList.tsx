@@ -462,7 +462,6 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
             isFirst: true,
             isStartReached: null,
             lastLayout: undefined,
-            lastScrollDelta: 0,
             loadStartTime: Date.now(),
             nativeContentInset: undefined,
             pendingDataComparison: undefined,

@@ -1,7 +1,7 @@
 import { USER_MOMENTUM_STALL_TIMEOUT_MS } from "@/constants";
 import { cancelScroll } from "@/core/cancelScroll";
 import { clampScrollOffset, isAtTargetPixel } from "@/core/clampScrollOffset";
-import { getNativeScrollPoint, scheduleAndroidScroll } from "@/core/doScrollParams";
+import { getNativeScrollPoint, schedulePreparedScroll } from "@/core/doScrollParams";
 import { finishScrollTo } from "@/core/finishScrollTo";
 import {
     getCurrentTargetOffset,
@@ -33,7 +33,7 @@ export function reissueClampedNativeEndScroll(ctx: StateContext, size?: number) 
     const target = state.scrollingTo;
     if (Platform.OS === "android" && size !== undefined) {
         state.androidContentSize = size;
-        if (scheduleAndroidScroll(ctx) || target?.sourceViewport?.awaitingCommit) return;
+        if (schedulePreparedScroll(ctx) || target?.sourceViewport?.awaitingCommit) return;
     }
     if (!target?.isScrollToEnd || target.animated) return;
     const retry = (waitForScroll: boolean) => {
@@ -209,7 +209,7 @@ export function checkFinishedScrollFallback(ctx: StateContext) {
     if (
         !target ||
         scheduledWork.has(WorkKey.checkFinishedScrollFallback) ||
-        (!Platform.isWeb && scheduledWork.has(WorkKey.androidScroll))
+        (!Platform.isWeb && scheduledWork.has(WorkKey.preparedScroll))
     ) {
         return;
     }

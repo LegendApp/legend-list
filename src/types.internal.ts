@@ -128,7 +128,7 @@ export type InternalScrollTarget = ScrollTarget & {
         event?: NativeSyntheticEvent<NativeScrollEvent>;
     };
     endRetry?: { size?: number; offset: number };
-    previousScrollDelta?: number;
+    approachOffset?: number;
     rejectedNativeOffset?: number;
     sourceViewport?: ScrollViewport & {
         keys: Set<string>;
@@ -282,7 +282,6 @@ export interface InternalState {
         direction: number;
     };
     lastScrollAdjustForHistory?: number;
-    lastScrollDelta: number;
     loadStartTime: number;
     pendingEndMeasurements?: Set<string>;
     isMomentumScrolling?: boolean;

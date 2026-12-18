@@ -76,7 +76,6 @@ const privateFields = [
     "lastNativeScroll",
     "lastNativeScrollTime",
     "lastScrollAdjustForHistory",
-    "lastScrollDelta",
     "layoutAdjustmentEpoch",
     "layoutDataChangeEpoch",
     "loadStartTime",

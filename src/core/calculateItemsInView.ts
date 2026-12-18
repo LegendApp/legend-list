@@ -211,7 +211,8 @@ export function calculateItemsInView(
         const drawDistance =
             jumpSource?.awaitingCommit ||
             jumpSource?.jump ||
-            (!Platform.isWeb && state.scrollingTo?.deferJumpBuffer) ||
+            (!Platform.isWeb &&
+                (state.scrollingTo?.deferJumpBuffer || state.scrollingTo?.approachOffset !== undefined)) ||
             preparingJump ||
             (macOS && state.scrollbarDragging)
                 ? 0
@@ -279,7 +280,6 @@ export function calculateItemsInView(
                 !state.pendingNativeMVCPAdjust &&
                 !!peek$(ctx, "readyToRender"),
         );
-        if (viewport.extra !== undefined) state.scrollForNextCalculateItemsInView = undefined;
         const sorted =
             !stickyHeaderIndicesArr.length ||
             (!stickyHeadersChanged && state.stickyScrollRange
@@ -447,17 +447,16 @@ export function calculateItemsInView(
         const source = indexedData.source && state.props.getFixedItemSize ? indexedData : undefined;
         const prepared: PreparedItems | undefined = source ? new Map() : undefined;
         const revision = source?.getRevision();
-        const prepareWindow = (start: number, end: number) => {
-            const { didChange, range: fixed } = materializeFixedLayoutStoreRangeAtOffsets(ctx, start, end, prepared);
+        const prepare = () => {
+            const { didChange, range: fixed } = materializeFixedLayoutStoreRangeAtOffsets(
+                ctx,
+                viewport.top,
+                viewport.bottom,
+                prepared,
+            );
             if (didChange) syncLayoutStoreState(ctx);
             return fixed && materializeLayoutStoreRange(ctx, fixed.start, fixed.end);
         };
-
-        const secondFrame =
-            viewport.extra !== undefined && !didReconcile
-                ? prepareWindow(viewport.extra, viewport.extra + 2 * scrollLength)
-                : undefined;
-        const prepare = () => prepareWindow(viewport.top, viewport.bottom);
         let range = prepare();
         syncLayoutStoreState(ctx);
 
@@ -576,7 +575,10 @@ export function calculateItemsInView(
             if (
                 target &&
                 !target.isInitialScroll &&
-                (target.index !== undefined || didDataChange || state.props.dataSource)
+                (target.approachOffset !== undefined ||
+                    target.index !== undefined ||
+                    didDataChange ||
+                    state.props.dataSource)
             ) {
                 const { start, end, itemOffset } = getScrollTargetViewport(
                     ctx,
@@ -607,7 +609,6 @@ export function calculateItemsInView(
         if (!range && state.scrollTargetPinnedRange) {
             pinRows(state.scrollTargetPinnedRange.start, state.scrollTargetPinnedRange.end);
         }
-        if (secondFrame) pinRows(secondFrame.start, secondFrame.end);
         const origin = !Platform.isWeb ? scrollingTo?.sourceViewport?.origin : undefined;
         if (origin) {
             const top = viewport.itemOffset(origin.offset);

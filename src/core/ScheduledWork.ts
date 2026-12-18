@@ -1,7 +1,7 @@
 // Named work shares a map with numeric timer handles. Keep its keys distinct.
 export enum WorkKey {
     adaptiveRender = "a",
-    androidScroll = "b",
+    preparedScroll = "b",
     alignItemsAtEndPaddingFallback = "c",
     appScrollRearm = "d",
     bootstrapMeasuredLayout = "e",
