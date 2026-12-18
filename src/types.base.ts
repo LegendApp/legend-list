@@ -272,6 +272,7 @@ interface LegendListSpecificProps<ItemT, TItemType extends string | undefined> {
      * - size (default: true) stabilizes during size/layout changes while scrolling.
      * - data (default: false) stabilizes when the data array changes.
      * - shouldRestorePosition can opt out specific items from data-change anchoring.
+     * - anchor picks the visible item that stays in place: the first with "start" or the last with "end".
      * - autoscrollToTopThreshold animates to the start after anchoring near the start.
      * - undefined (default) enables scroll stabilization but skips data-change anchoring.
      * - true enables both JS behaviors; false disables both.
@@ -513,6 +514,12 @@ export type LegendListPropsBase<
     (DataModeProps<ItemT, TItemType> | ChildrenModeProps);
 
 export interface MaintainVisibleContentPositionConfig<ItemT = any> {
+    /**
+     * Which visible item stays in place when sizes or data change. "start" keeps the first visible item in place
+     * and "end" keeps the last. Defaults to "end" for lists with both alignItemsAtEnd and maintainScrollAtEnd,
+     * and "start" otherwise.
+     */
+    anchor?: "start" | "end";
     /**
      * After anchoring, animates to the start if the pre-adjustment offset was at or within this threshold.
      * Use with `data: true` to animate after prepending rows.
