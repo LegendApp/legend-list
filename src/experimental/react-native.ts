@@ -1,3 +1,4 @@
+import type { DataSource, IndexedDataSource, ListDataSource } from "@legendapp/list/data-source";
 import type {
     LegendListProps,
     LegendListRef as Ref,
@@ -13,6 +14,7 @@ export type {
     LegendListDataSource,
     LegendListDataSourceModeProps,
     LegendListDataSourceRenderItemProps,
+    LegendListIndexedDataSource,
 } from "./collectionTypes";
 export * from "./LegendList.native";
 export type LegendListState = ViewportState<State>;
@@ -21,12 +23,17 @@ export type LegendListComponent = <T = any>(
     props: LegendListProps<T> & React.RefAttributes<LegendListRef>,
 ) => React.ReactElement | null;
 
-export type LegendListDataSourceProps<T = any, K extends string | undefined = string | undefined> = CollectionProps<
-    SourceProps<T, K>,
-    T,
-    K
->;
+export type LegendListDataSourceProps<
+    T = any,
+    K extends string | undefined = string | undefined,
+    S extends ListDataSource<T> = DataSource<T>,
+> = CollectionProps<SourceProps<T, K>, T, K, S>;
 export type LegendListDataSourceComponent = <T = any>(
     props: LegendListDataSourceProps<T> & React.RefAttributes<LegendListRef>,
 ) => React.ReactElement | null;
-export const LegendList = List as LegendListDataSourceComponent & LegendListComponent;
+export type LegendListIndexedDataSourceComponent = <T = any>(
+    props: LegendListDataSourceProps<T, string | undefined, IndexedDataSource<T>> & React.RefAttributes<LegendListRef>,
+) => React.ReactElement | null;
+export const LegendList = List as LegendListDataSourceComponent &
+    LegendListIndexedDataSourceComponent &
+    LegendListComponent;

@@ -1,6 +1,6 @@
 import * as React from "react";
 
-import type { DataSource } from "@legendapp/list/data-source";
+import type { ListDataSource } from "@legendapp/list/data-source";
 import type { LegendListPropsBase, LegendListRef } from "@/types.base";
 import { Controls } from "./Controls";
 import { Context } from "./hooks";
@@ -27,9 +27,9 @@ export type ListProps<T> = Common<T> &
           }
         | {
               data?: never;
-              dataSource: DataSource<T>;
+              dataSource: ListDataSource<T>;
               children?: never;
-              renderItem: (info: Info<T | undefined> & { dataSource: DataSource<T> }) => React.ReactNode;
+              renderItem: (info: Info<T | undefined> & { dataSource: ListDataSource<T> }) => React.ReactNode;
           }
         | { data?: never; dataSource?: never; children: React.ReactNode; renderItem?: never }
     );

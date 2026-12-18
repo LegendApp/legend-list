@@ -1,4 +1,4 @@
-import type { DataSource } from "@legendapp/list/data-source";
+import type { ListDataSource } from "@legendapp/list/data-source";
 import type {
     AlwaysRenderConfig,
     AnchoredEndSpaceConfig,
@@ -12,7 +12,7 @@ import { Geometry } from "./Geometry";
 
 export interface ListInputs<T> {
     data?: readonly T[];
-    dataSource?: DataSource<T>;
+    dataSource?: ListDataSource<T>;
     dataVersion?: React.Key;
     drawDistance?: number;
     synchronous?: boolean | "macos";
@@ -284,7 +284,7 @@ export class Viewport<T> {
     }
     positionAtIndex = (index: number) => this.geometry.offset(index);
 
-    mutate(source: DataSource<T>, edit: CollectionChange) {
+    mutate(source: ListDataSource<T>, edit: CollectionChange) {
         if (this.inputs?.dataSource !== source) return this.frame;
         if (this.revision !== edit.previousRevision) return this.update({ height: this.height, inputs: this.inputs });
         // Content edits from any source rerender retained rows in place and keep every measurement.

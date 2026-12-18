@@ -286,3 +286,148 @@ test("edits from a source without relocation details keep measurements and the v
     expect(viewport.geometry.known(0)).toBe(80);
     detach();
 });
+
+test("an options-only collection starts empty and supports every edit", () => {
+    type Line = { id: string; text: string };
+    const lines = createDataSource<Line>({ keyExtractor: (line) => line.id });
+    const batches: DataSourceMutationBatch[] = [];
+    lines.subscribe((batch) => batches.push(batch));
+    expect(lines.getLength()).toBe(0);
+    lines.batch(() => {
+        lines.append({ id: "b", text: "" });
+        lines.prepend([{ id: "a", text: "" }]);
+        lines.splice(2, 0, { id: "c", text: "" });
+    });
+    lines.move(0, 2);
+    lines.update(0, { id: "b", text: "edited" }, "preserve");
+    lines.remove(1);
+    expect(batches.map((batch) => batch.length)).toEqual([3, 3, 3, 2]);
+    expect(lines.getItem(0)).toEqual({ id: "b", text: "edited" });
+    expect(lines.getIndex("a")).toBe(1);
+    lines.replace([]);
+    expect(lines.getLength()).toBe(0);
+});
+
+// External rows created on first read, like parsed Markdown blocks.
+function blockStore(length: number) {
+    const ids = Array.from({ length }, (_, i) => `b${i}`);
+    const loaded = new Map<string, { id: string; text: string }>();
+    const counts = { items: 0, keys: 0, lookups: 0 };
+    const source = createDataSource({
+        getIndex: (key: string) => {
+            counts.lookups++;
+            const index = ids.indexOf(key);
+            return index < 0 ? undefined : index;
+        },
+        getItem(index: number) {
+            counts.items++;
+            const id = ids[index];
+            if (!loaded.has(id)) loaded.set(id, { id, text: "" });
+            return loaded.get(id);
+        },
+        getKey: (index: number) => {
+            counts.keys++;
+            return ids[index];
+        },
+        getLength: () => ids.length,
+    });
+    return { counts, ids, loaded, source };
+}
+
+test("an indexed source reads only what a million-row list renders and bounds every read", () => {
+    const { counts, ids, source } = blockStore(1_000_000);
+    const typed: { id: string; text: string } | undefined = source.getItem(0);
+    expect(typed?.id).toBe("b0");
+    const viewport = new Viewport<{ id: string; text: string }>();
+    viewport.update({ height: 200, inputs: { dataSource: source, drawDistance: 0, estimatedItemSize: 50 } });
+    viewport.update({ target: { index: 600_000 } });
+    expect(viewport.frame.rows[0].key).toBe("b600000");
+    expect(counts.items + counts.keys).toBeLessThan(100);
+    expect(source.getLength()).toBe(1_000_000);
+    expect(source.getItem(-1)).toBeUndefined();
+    expect(source.getItem(1_000_000)).toBeUndefined();
+    expect(() => source.getKey(1_000_000)).toThrow(RangeError);
+    ids.push("late");
+    // Storage edits become visible only through applyChanges.
+    expect(source.getLength()).toBe(1_000_000);
+    expect(source.getItem(1_000_000)).toBeUndefined();
+    expect(source.getIndex("late")).toBeUndefined();
+    expect(counts.lookups).toBe(1);
+    source.applyChanges([{ deleteCount: 0, index: 1_000_000, insertCount: 1, type: "splice" }]);
+    expect(source.getIndex("late")).toBe(1_000_000);
+    expect(source.getKey(1_000_000)).toBe("late");
+});
+
+test("indexed changes publish one checked batch, and a mismatch resets before throwing", () => {
+    const { ids, source } = blockStore(5);
+    const batches: DataSourceMutationBatch[] = [];
+    source.subscribe((batch) => batches.push(batch));
+    ids.splice(1, 1, "x", "y");
+    [ids[0], ids[3]] = [ids[3], ids[0]];
+    source.batch(() => {
+        source.applyChanges([{ deleteCount: 1, index: 1, insertCount: 2, type: "splice" }]);
+        source.applyChanges([
+            { count: 1, from: 0, to: 2, type: "move" },
+            { count: 2, index: 0, layout: "preserve", type: "update" },
+        ]);
+    });
+    expect(batches).toHaveLength(1);
+    expect(batches[0]).toMatchObject({ length: 6, previousLength: 5, previousRevision: 0, revision: 1 });
+    expect(batches[0].operations.map((op) => op.type)).toEqual(["splice", "move", "update"]);
+    source.applyChanges([]);
+    expect(batches).toHaveLength(1);
+
+    ids.pop();
+    expect(() => source.applyChanges([])).toThrow(RangeError);
+    expect(() => source.applyChanges([{ count: 1, index: 5, layout: "preserve", type: "update" }])).toThrow(RangeError);
+    expect(batches.slice(1).map((batch) => [batch.previousLength, batch.length, batch.operations])).toEqual([
+        [6, 5, [{ type: "reset" }]],
+        [5, 5, [{ type: "reset" }]],
+    ]);
+    ids.push("z");
+    source.applyChanges([{ type: "reset" }]);
+    expect(source.getLength()).toBe(6);
+
+    const keyed = createDataSource({
+        getItem: (i: number) => ids[i],
+        getLength: () => ids.length,
+        keyExtractor: String,
+    });
+    expect(keyed.getIndex("z")).toBe(5);
+    expect(keyed.getIndex("missing")).toBeUndefined();
+});
+
+test("Markdown-style edits keep measurements, the anchor and pinned blocks", () => {
+    const { counts, ids, loaded, source } = blockStore(1000);
+    const viewport = new Viewport<{ id: string; text: string }>();
+    const inputs = {
+        alwaysRender: { keys: ["b900"] },
+        dataSource: source,
+        drawDistance: 0,
+        estimatedItemSize: 50,
+        initialScrollOffset: 5005,
+        maintainVisibleContentPosition: true,
+    };
+    viewport.update({ height: 200, inputs });
+    const detach = source.subscribe((edit) => viewport.mutate(source, edit));
+    const frame = viewport.frame;
+    viewport.update({ frame, measurements: frame.rows.map((row) => [row, 60]) });
+    const visible = viewport.frame.rows.find((row) => row.key === "b101")!;
+    const offset = visible.top - viewport.scroll;
+    const total = viewport.frame.total;
+
+    loaded.set("b101", { id: "b101", text: "typed" });
+    counts.items = 0;
+    source.applyChanges([{ count: 1, index: 101, layout: "preserve", type: "update" }]);
+    expect(viewport.frame.rows.find((row) => row.key === "b101")?.item?.text).toBe("typed");
+    expect(viewport.frame.total).toBe(total);
+    expect(counts.items).toBe(1);
+
+    ids.splice(10, 0, "n1", "n2");
+    source.applyChanges([{ deleteCount: 0, index: 10, insertCount: 2, type: "splice" }]);
+    const moved = viewport.frame.rows.find((row) => row.key === "b101")!;
+    expect(moved.index).toBe(103);
+    expect(moved.top - viewport.scroll).toBe(offset);
+    expect(viewport.frame.rows.some((row) => row.key === "b900" && row.index === 902)).toBe(true);
+    detach();
+});

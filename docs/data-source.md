@@ -19,7 +19,7 @@ function Messages({ initial }: { initial: Message[] }) {
 }
 ```
 
-Use `createDataSource(initial, options)` outside React or to share the same collection between lists. Both factories shallow-copy the initial array. The hook keeps its original instance and key extractor across renders. Use stable, unique keys and call `replace` to load a new snapshot.
+Use `createDataSource(initial, options)` outside React or to share the same collection between lists. Both factories shallow-copy the initial array. Omit the array to start empty, as in `createDataSource<Message>({ keyExtractor })`. The hook keeps its original instance and key extractor across renders. Use stable, unique keys and call `replace` to load a new snapshot.
 
 ```ts
 messages.append(message);
@@ -41,6 +41,26 @@ messages.batch(() => {
 ```
 
 A synchronous batch publishes once, including completed edits if its callback throws. Each edit uses the indexes left by earlier edits. The collection uses an array, so prepending and moving items can still shift many elements. Key lookup by `getIndex` is linear. Lists receive precise edits without needing to rediscover them by scanning both snapshots.
+
+## Storage you already own
+
+When rows live in another store, such as parsed Markdown blocks, pass reads instead of an array. Nothing is copied, and rows are read only when the list needs them. Use `getKey` to key rows that are not loaded yet. Otherwise pass `keyExtractor` and return every item from `getItem`. Add `getIndex` for fast `scrollToKey` and `alwaysRender.keys` lookups. Without it, lookups scan the keys. The hook captures these functions once, so read from a stable store.
+
+```ts
+const blocks = useDataSource({
+    getLength: () => store.blockCount,
+    getItem: (index) => store.blockAt(index), // undefined while unloaded
+    getKey: (index) => store.idAt(index),
+    getIndex: (id) => store.indexOf(id),
+});
+
+store.insertBlocks(10, parsed);
+blocks.applyChanges([{ type: "splice", index: 10, deleteCount: 0, insertCount: parsed.length }]);
+store.setText(index, text);
+blocks.applyChanges([{ type: "update", index, count: 1, layout: "preserve" }]);
+```
+
+Change the store first, then describe the change with `applyChanges`. Operations use the same `splice`, `move`, `update` and `reset` shapes as list mutation batches, and each one uses the indexes left by the previous one. One call publishes one batch, and `batch` groups several calls. The handle reports the length from the last `applyChanges`. If the operations do not lead to the store's current length or leave its bounds, the handle publishes a `reset` so lists resynchronize, then throws a `RangeError`. Pass `[{ type: "reset" }]` when a precise description is unavailable.
 
 ## Moving from an array
 

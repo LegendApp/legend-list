@@ -8,40 +8,35 @@ interface Options<T> {
     keyExtractor: (item: T) => string;
 }
 
+/** Reads rows from storage the caller owns. Indexes and lengths must match the last `applyChanges`. */
+export type IndexedOptions<T> = {
+    getLength(): number;
+    /** Returns `undefined` for a row that is not loaded yet. */
+    getItem(index: number): T | undefined;
+    /** Optional reverse lookup. Without it, key lookups scan the keys. */
+    getIndex?(key: string): number | undefined;
+} & (
+    | { keyExtractor: (item: T) => string; getKey?: never }
+    /** Keys rows without loading them. */
+    | { getKey: (index: number) => string; keyExtractor?: never }
+);
+
+const inRange = (index: number, count: number, length: number) =>
+    Number.isInteger(index) && Number.isInteger(count) && index >= 0 && count >= 0 && index + count <= length;
+
 function checkRange(index: number, count: number, length: number) {
-    if (!Number.isInteger(index) || !Number.isInteger(count) || index < 0 || count < 0 || index + count > length) {
-        throw new RangeError("Invalid data source range");
-    }
+    if (!inRange(index, count, length)) throw new RangeError("Invalid data source range");
 }
 
-class Collection<T> implements LegendListDataSource<T> {
-    private items: T[];
+abstract class Source<T> implements LegendListDataSource<T> {
     private revision = 0;
     private readonly listeners = new Set<(batch: CollectionChange) => void>();
     private pending?: DataSourceOperation[];
-    private readonly key: Options<T>["keyExtractor"];
 
-    constructor(initial: readonly T[], options: Options<T>) {
-        this.items = initial.slice();
-        this.key = options.keyExtractor;
-    }
-
-    getLength() {
-        return this.items.length;
-    }
-
-    getItem(index: number): T | undefined {
-        return this.items[index];
-    }
-
-    getKey(index: number) {
-        return this.key(this.items[index]);
-    }
-
-    getIndex(key: string) {
-        const index = this.items.findIndex((item) => this.key(item) === key);
-        return index < 0 ? undefined : index;
-    }
+    abstract getLength(): number;
+    abstract getItem(index: number): T | undefined;
+    abstract getKey(index: number): string;
+    abstract getIndex(key: string): number | undefined;
 
     getRevision() {
         return this.revision;
@@ -57,7 +52,7 @@ class Collection<T> implements LegendListDataSource<T> {
     private publish(previousLength: number, operations: DataSourceOperation[]) {
         const previousRevision = this.revision++;
         const batch: CollectionChange = {
-            length: this.items.length,
+            length: this.getLength(),
             operations,
             previousLength,
             previousRevision,
@@ -82,7 +77,7 @@ class Collection<T> implements LegendListDataSource<T> {
         for (const listener of this.listeners) listener(batch);
     }
 
-    private record(operation: DataSourceOperation, previousLength = this.items.length) {
+    protected record(operation: DataSourceOperation, previousLength = this.getLength()) {
         if (!this.pending) this.publish(previousLength, [operation]);
         else if (operation.type === "reset") this.pending = [operation];
         else if (this.pending[0]?.type !== "reset") this.pending.push(operation);
@@ -94,7 +89,7 @@ class Collection<T> implements LegendListDataSource<T> {
             edit();
             return;
         }
-        const previousLength = this.items.length;
+        const previousLength = this.getLength();
         this.pending = [];
         try {
             edit();
@@ -103,6 +98,34 @@ class Collection<T> implements LegendListDataSource<T> {
             this.pending = undefined;
             if (operations.length) this.publish(previousLength, operations);
         }
+    }
+}
+
+class Collection<T> extends Source<T> {
+    private items: T[];
+    private readonly key: Options<T>["keyExtractor"];
+
+    constructor(initial: readonly T[], options: Options<T>) {
+        super();
+        this.items = initial.slice();
+        this.key = options.keyExtractor;
+    }
+
+    getLength() {
+        return this.items.length;
+    }
+
+    getItem(index: number): T | undefined {
+        return this.items[index];
+    }
+
+    getKey(index: number) {
+        return this.key(this.items[index]);
+    }
+
+    getIndex(key: string) {
+        const index = this.items.findIndex((item) => this.key(item) === key);
+        return index < 0 ? undefined : index;
     }
 
     append(item: T) {
@@ -155,13 +178,93 @@ class Collection<T> implements LegendListDataSource<T> {
     }
 }
 
-export type DataSource<T> = Collection<T>;
+class Indexed<T> extends Source<T> {
+    private length: number;
+    private readonly storage: IndexedOptions<T>;
 
-export function createDataSource<T>(initial: readonly T[], options: Options<T>): DataSource<T> {
-    return new Collection(initial, options);
+    constructor(storage: IndexedOptions<T>) {
+        super();
+        this.storage = storage;
+        this.length = storage.getLength();
+    }
+
+    /** The length as of the last `applyChanges`. */
+    getLength() {
+        return this.length;
+    }
+
+    getItem(index: number): T | undefined {
+        return index >= 0 && index < this.length ? this.storage.getItem(index) : undefined;
+    }
+
+    getKey(index: number) {
+        checkRange(index, 1, this.length);
+        const storage = this.storage;
+        return storage.getKey ? storage.getKey(index) : storage.keyExtractor(storage.getItem(index)!);
+    }
+
+    getIndex(key: string) {
+        if (this.storage.getIndex) {
+            const index = this.storage.getIndex(key)!;
+            return index >= 0 && index < this.length ? index : undefined;
+        }
+        for (let i = 0; i < this.length; i++) if (this.getKey(i) === key) return i;
+        return undefined;
+    }
+
+    /**
+     * Publishes edits after the storage has changed. Each operation's indexes refer to the result of the previous one.
+     * Operations that do not lead to the storage length publish a reset and then throw.
+     */
+    applyChanges(operations: readonly DataSourceOperation[]) {
+        const actual = this.storage.getLength();
+        let length = this.length;
+        let valid = true;
+        for (const op of operations) {
+            if (op.type === "reset") length = actual;
+            else if (op.type === "splice") {
+                valid &&= inRange(op.index, op.deleteCount, length) && inRange(0, op.insertCount, Infinity);
+                length += op.insertCount - op.deleteCount;
+            } else if (op.type === "move")
+                valid &&= inRange(op.from, op.count, length) && inRange(op.to, op.count, length);
+            else valid &&= inRange(op.index, op.count, length);
+        }
+        valid &&= length === actual;
+        this.batch(() => {
+            this.length = actual;
+            if (!valid) this.record({ type: "reset" });
+            else for (const op of operations) this.record(op);
+        });
+        if (!valid) throw new RangeError("Data source changes do not match its storage");
+    }
 }
 
-/** Initial items and key extraction are captured once. Use replace to load another snapshot. */
-export function useDataSource<T>(initial: readonly T[], options: Options<T>): DataSource<T> {
-    return React.useState(() => createDataSource(initial, options))[0];
+/** A mutable collection that owns its array. */
+export type DataSource<T> = Collection<T>;
+/** A handle over storage the caller owns. */
+export type IndexedDataSource<T> = Indexed<T>;
+/** Either data source handle, as accepted by the list's `dataSource` prop. */
+export type ListDataSource<T> = DataSource<T> | IndexedDataSource<T>;
+
+function create<T>(source: readonly T[] | Options<T> | IndexedOptions<T>, options?: Options<T>) {
+    return Array.isArray(source)
+        ? new Collection(source, options!)
+        : "getLength" in source
+          ? new Indexed(source)
+          : new Collection([], source as Options<T>);
+}
+
+export function createDataSource<T>(storage: IndexedOptions<T>): IndexedDataSource<T>;
+export function createDataSource<T>(options: Options<T>): DataSource<T>;
+export function createDataSource<T>(initial: readonly T[], options: Options<T>): DataSource<T>;
+export function createDataSource<T>(source: readonly T[] | Options<T> | IndexedOptions<T>, options?: Options<T>) {
+    return create(source, options);
+}
+
+/** The arguments are captured once. Use replace or applyChanges for later edits. */
+export function useDataSource<T>(storage: IndexedOptions<T>): IndexedDataSource<T>;
+export function useDataSource<T>(options: Options<T>): DataSource<T>;
+export function useDataSource<T>(initial: readonly T[], options: Options<T>): DataSource<T>;
+export function useDataSource<T>(source: readonly T[] | Options<T> | IndexedOptions<T>, options?: Options<T>) {
+    return React.useState(() => create(source, options))[0];
 }

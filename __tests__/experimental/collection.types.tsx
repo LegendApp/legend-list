@@ -1,4 +1,4 @@
-import { useDataSource } from "@legendapp/list/data-source";
+import { createDataSource, type IndexedDataSource, useDataSource } from "@legendapp/list/data-source";
 import { LegendList as Web } from "@legendapp/list/react";
 import { type LegendListDataSource, LegendList as Native } from "@legendapp/list/react-native";
 import type { LegendListDataSource as Readable } from "@/types.base";
@@ -7,6 +7,23 @@ type Row = { id: string };
 declare const readable: Readable<Row>;
 export function CollectionContracts({ rows }: { rows: Row[] }) {
     const source: LegendListDataSource<Row> = useDataSource(rows, { keyExtractor: (row) => row.id });
+    const empty = useDataSource<Row>({ keyExtractor: (row) => row.id });
+    // Item and key types are inferred from storage reads.
+    const indexed = useDataSource({ getItem: (i: number) => rows[i], getKey: String, getLength: () => rows.length });
+    const keyed = createDataSource({
+        getItem: (i: number) => rows.at(i),
+        getLength: () => 0,
+        keyExtractor: (r) => r.id,
+    });
+    const _inferred: IndexedDataSource<Row> = keyed;
+    // @ts-expect-error Indexed storage changes are described, not performed through array edits.
+    indexed.append(rows[0]);
+    // @ts-expect-error Collections apply their own edits.
+    empty.applyChanges([]);
+    // @ts-expect-error A key comes from either the item or the index, not both.
+    createDataSource({ getItem: (i: number) => rows[i], getKey: String, getLength: () => 0, keyExtractor: String });
+    // @ts-expect-error Storage reads are required.
+    createDataSource<Row>({ getKey: String });
     // @ts-expect-error Only a collection owns the edit stream required by the viewport.
     const _invalid = <Web dataSource={readable} renderItem={() => null} />;
     // @ts-expect-error A source and an array cannot both own the rows.
@@ -16,6 +33,20 @@ export function CollectionContracts({ rows }: { rows: Row[] }) {
     return (
         <>
             <Web data={rows} renderItem={({ item }) => item.id} />
+            <Web
+                dataSource={empty}
+                renderItem={({ item, dataSource }) => {
+                    const same: typeof empty = dataSource;
+                    return same && item?.id;
+                }}
+            />
+            <Native
+                dataSource={indexed}
+                renderItem={({ item, dataSource }) => {
+                    const same: IndexedDataSource<Row> = dataSource;
+                    return same && item?.id;
+                }}
+            />
             <Native
                 dataSource={source}
                 renderItem={({ item, dataSource }) => {
