@@ -984,7 +984,7 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
             if (_prepareTimer != timer) return;
             if (!scroll.decelerating && scroll.contentOffset.y == y) {
                 const CGFloat decay = -log(scroll.decelerationRate);
-                _velocity = copysign(MIN(fabs(_velocity), fabs(_coastEnd - y) * decay), _velocity);
+                _velocity = legendlist::coastTakeoverVelocity(_velocity, remaining, decay, _coastMustReachEnd);
                 _stepVelocity = copysign(MAX(0, fabs(_velocity) - fabs(preparedDistance) * decay), remaining);
                 _deferredMomentumEnd = YES;
                 [self startMotion:Motion::Coast];

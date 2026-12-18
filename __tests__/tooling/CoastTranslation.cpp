@@ -3,6 +3,18 @@
 
 int main() {
     using legendlist::matchesCoastTranslation;
+    using legendlist::coastTakeoverVelocity;
+    const double decay = -std::log(.998);
+    // UIKit projected 11,729 points left after a series of swipes at 10.682 pt/ms.
+    for (double sign : {-1., 1.}) {
+        const double velocity = sign * 10.682;
+        const double remaining = sign * 11729;
+        assert(std::abs(coastTakeoverVelocity(velocity, remaining, decay, false) / decay - remaining) < .001);
+        assert(coastTakeoverVelocity(velocity, remaining, decay, true) == velocity);
+        assert(coastTakeoverVelocity(velocity, sign * 250, decay, true) == sign * 250 * decay);
+        assert(coastTakeoverVelocity(velocity, sign * 250, decay, false) == sign * 250 * decay);
+    }
+
     double deadline = 0;
     assert(legendlist::waitForCoastLayout(deadline, 1, .12));
     assert(legendlist::waitForCoastLayout(deadline, 1.10, .12));
