@@ -205,6 +205,17 @@ The collection copies an initial array. Before migrating either caller, check me
 
 The native example app confirms this boundary. In an isolated copy at `412bb3595` with the pending native changes and complete example dependencies, `tsc:example` passed with the usual entry points. Pointing the two list aliases at `src/experimental` and the collection alias at `src/data-source.ts` produced four diagnostics. The [fixture source](../example/screens/fixtures/MutationDataSource.ts) has a different `splice` contract and the chat, grid and million-row Markdown fixtures pass that source to the list. No other diagnostics remained. Preserve the million-row fixture's lazy item creation when assessing any migration.
 
+#### Large document migration checks
+
+Use the editor's reverse lookup when pinning the active block or either end of a selection. Markdown exposes it as `getIndexForBlockId`. Pass it through as `getIndex` and convert the missing result from `-1` to `undefined`.
+
+A viewport probe at `fa589bd51` used the Markdown and source editor classes from Legend Apps `dc51affd` with simulated native block access. Pinning the last of one million blocks by key took 1,000,005 block ID reads with the original Markdown interface. Exposing its existing reverse lookup took one such lookup and eight ID reads, including the mounted rows. These are access counts. Native lookup time and memory still need app measurements.
+
+Check each editor separately when changing the source.
+
+- **Markdown.** Remove an empty block just before the active editor, then split the active block. Keep its original key and mounted input through both changes. Test indexed and fallback storage. Confirm the caret, focus and selection survive in the app.
+- **Source editor.** Start with a million lines, append a million as a single run, invalidate a range of heights and edit near the start. Check the line count and IDs without expanding the runs. Keep native document revisions separate from list revisions because layout changes also advance the latter.
+
 #### Interpreting the inventory
 
 The [feature inventory](experimental-parity.md) distinguishes a matching API from behavior demonstrated in a running app. Two details affect which changes count as regressions.
