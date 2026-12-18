@@ -1,3 +1,13 @@
+## 3.10.0
+
+- Feat: Set `maintainVisibleContentPosition.anchor` to `"start"` or `"end"` to keep the first or last visible item in place independently of whether the list follows the end. #597
+- Fix: Hidden or detached web lists keep their measured row sizes when data changes, preventing runaway rendering in hidden tabs. #559
+- Fix: On iOS and Android, fractional scroll adjustments keep rows aligned more precisely on long lists. #602
+- Fix: On native, visible rows stay in place when a header above the viewport resizes, including when the list shrinks near the end. #607
+- Fix: On iOS Safari, scroll corrections keep the visible row in place when older messages load or rows resize, though loading older messages can stop an active drag or fling. #636 #642
+- Fix: Lists with fixed row sizes no longer warn about inaccurate estimates when all newly requested rows have known sizes.
+- Perf: When `dataKey` changes, the list reuses spare rows and waits for the new rows to render before expanding the scroll buffer.
+
 ## 3.9.4
 
 - Perf: On web, lists sharing a scroll element or the window no longer mount extra rows when other content, including another list, sits above them.
