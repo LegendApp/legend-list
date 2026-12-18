@@ -398,6 +398,20 @@ describe("handleLayout", () => {
     });
 
     describe("other axis size management", () => {
+        it("releases a collapsed horizontal row height when its parent grows", () => {
+            mockState.props.horizontal = true;
+            mockState.props.numColumns = 2;
+            mockState.props.data = ["row"];
+            mockState.indexByKey.set("item_0", 0);
+            mockLayout.height = 6;
+            handleLayout(mockCtx, mockLayout, setCanRender);
+            updateItemSizes(mockCtx, { itemKey: "item_0", size: { height: 3, width: 100 } });
+            expect(mockCtx.values.get("otherAxisSize")).toBe(3);
+            mockLayout.height = 300;
+            handleLayout(mockCtx, mockLayout, setCanRender);
+            expect(mockCtx.values.get("otherAxisSize")).toBeUndefined();
+        });
+
         for (const horizontal of [false, true]) {
             const axis = horizontal ? "height" : "width";
             it(`releases the measured item ${axis} when the viewport constrains it again`, () => {

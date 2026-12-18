@@ -24,6 +24,21 @@ describe("ListComponent", () => {
         ).toEqual({ minWidth: 320 });
     });
 
+    for (const horizontal of [true, false]) {
+        it(`respects a caller-specified cross-axis size ${horizontal ? "height" : "width"}`, () => {
+            for (const size of [0, 5, "50%"] as const) {
+                expect(
+                    getAutoOtherAxisStyle({
+                        horizontal,
+                        needsOtherAxisSize: true,
+                        otherAxisSize: 100,
+                        style: horizontal ? { height: size } : { width: size },
+                    }),
+                ).toBeUndefined();
+            }
+        });
+    }
+
     it("does not return an override when cross-axis sizing is not needed", () => {
         expect(
             getAutoOtherAxisStyle({

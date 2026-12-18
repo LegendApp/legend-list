@@ -99,8 +99,10 @@ export function handleLayout(
             const availableSize = otherAxisSize - crossAxisPadding;
             state.needsOtherAxisSize = availableSize < 10;
             const itemSize = peek$(ctx, "otherAxisSize");
-            // Keep the list's own auto-sized layout, but don't let a stale minimum block a narrower viewport.
-            if (!state.needsOtherAxisSize && itemSize > availableSize && otherAxisSize !== itemSize) {
+            // Horizontal native rows also use this measurement as their height. Release it on growth,
+            // but keep the list's own automatic size (including layouts with padding).
+            const staleSize = itemSize > availableSize || (state.props.horizontal && itemSize < availableSize);
+            if (!state.needsOtherAxisSize && staleSize && otherAxisSize !== itemSize) {
                 set$(ctx, "otherAxisSize", undefined);
             }
         }

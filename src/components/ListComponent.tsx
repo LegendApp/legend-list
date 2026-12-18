@@ -159,6 +159,7 @@ export const ListComponent = /* @__PURE__ */ typedMemo(function ListComponent<It
         horizontal,
         needsOtherAxisSize: renderCtx.state.needsOtherAxisSize,
         otherAxisSize,
+        style,
     });
 
     const ScrollComponent = renderScrollComponent ? CustomScrollComponent : ListComponentScrollView;
