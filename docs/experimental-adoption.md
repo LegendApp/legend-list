@@ -20,7 +20,8 @@ Complete each phase and record the evidence before moving on. Mark unavailable c
 - [x] Catch up with synchronous through `1db0c83c4` and cover hidden rows on web.
 - [ ] Exercise the indexed factory in Legend Code with a million-line document, including distant jumps, edits and memory.
 - [x] Check recycled layout animations, sticky headers, horizontal RTL and composer insets in iOS Release.
-- [ ] Verify software keyboard lift and dismissal in iOS Release with a visible keyboard.
+- [x] Verify end following as the keyboard opens in the real App A Release chat.
+- [ ] Check software keyboard dismissal in iOS Release.
 - [ ] Compare the updated versions in Release with their actual native adapters and in App A chat.
 - [ ] Expand trials on isolated app copies. Finish Android coverage and memory checks before changing defaults.
 
@@ -123,6 +124,14 @@ The separate eight-jump sequence reached a full viewport with no measured row co
 The higher process memory warrants a controlled comparison. At the end of prepends all candidate runs had completed one full Hermes collection and all reference runs had completed two. By the last sample every build had completed five and reported a 12 MiB heap. Total JavaScript allocation was lower on the candidate. These snapshots cannot show peak memory or establish a leak. PSS values convert Android's KiB readings to MiB by dividing by 1,024.
 
 Rechecking the same 12 warm launches per arm against `4c50ed9ef`, median PSS was 10.7 MiB higher at idle. Across the three forced collections the difference stayed at 4.6 MiB while both processes released about 4 MiB between consecutive readings. At the last sample, the rewrite reported 25.56 MiB of native allocations and 5.17 MiB of Java heap in use, compared with 26.34 and 5.21 MiB on synchronous. The smaller live heaps leave that PSS difference unexplained. The sequence supports collection timing as a contributor to in-chat memory. It does not establish a settled footprint or identify which pages stayed resident. The timed device slot was busy for both attempts at isolating chat from the feed on `8ad597610`. Memory categories, coverage and frame intervals on that build remain unverified.
+
+#### App A Release first swipe
+
+On an iPhone Air simulator running iOS 26.5, App A used the same Hermes Release host with the package builds of synchronous `1db0c83c4` and rewrite `8248a0054`. The app uses `KeyboardAwareLegendList` with recycled rows and hidden unmeasured items. It does not pass the optional synchronous adapter. Both probes disabled read receipts. The app and list sources differ from the older Debug trial below.
+
+One functional pair and one separately recorded pair opened the same 112-entry chat, focused the composer, swiped 224 pt into history and returned to the end. In all four launches the final message moved from 553⅓ to 241⅓ pt relative to the host when the keyboard opened. It returned to 241⅓ pt after the swipe and return. Sticky headers were 102 on open, 104 on focus, 41 after swiping and 104 on return. Keyboard dismissal was outside this sequence.
+
+Synchronous settled 712 pt from the end with row 97 first. The rewrite settled 765–771 pt from the end with row 96 first. The extra distance affects comparisons of work per gesture. At focus, after the swipe and after returning, 86 visible nonsticky row checks had no layout gaps and at most ⅓ pt of native position or size error. Both recordings had a largest uniform horizontal band of 23 pt, with at most 8 pt at the top and none at the bottom. The 30 fps recordings cannot rule out shorter glitches. These runs checked behavior only.
 
 #### App A first swipe on iOS
 
