@@ -1,5 +1,5 @@
 import { interruptUserScroll } from "@/core/cancelScroll";
-import { checkFinishedScroll, getCurrentTargetOffset } from "@/core/checkFinishedScroll";
+import { checkFinishedScroll, getCurrentTargetOffset, isRoundedInitialEnd } from "@/core/checkFinishedScroll";
 import { clampScrollOffset } from "@/core/clampScrollOffset";
 import { armAppScrollRearm } from "@/core/finishMaintainScrollAtEnd";
 import { clearFinishedBootstrapInitialScrollTargetIfMovedAway } from "@/core/initialScrollAnchor";
@@ -20,7 +20,11 @@ import { toLogicalHorizontalOffset } from "@/utils/rtl";
 function trackInitialScrollNativeProgress(state: StateContext["state"], newScroll: number) {
     const completion = state.initialScroll?.completion;
     if (completion?.pendingOffset === undefined) return;
-    if (Math.abs(newScroll - completion.pendingOffset) <= 1) completion.pendingOffset = undefined;
+    if (
+        Math.abs(newScroll - completion.pendingOffset) <= 1 ||
+        isRoundedInitialEnd(state, state.scrollingTo, newScroll, completion.pendingOffset)
+    )
+        completion.pendingOffset = undefined;
     else state.hasScrolled = false;
 }
 

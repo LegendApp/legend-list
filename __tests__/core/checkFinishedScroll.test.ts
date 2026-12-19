@@ -7,6 +7,7 @@ import { interruptUserScroll } from "../../src/core/cancelScroll";
 import { checkFinishedScroll, checkFinishedScrollFallback } from "../../src/core/checkFinishedScroll";
 import { doScrollTo } from "../../src/core/doScrollTo.native";
 import { finishScrollTo } from "../../src/core/finishScrollTo";
+import { onScroll } from "../../src/core/onScroll";
 import { runScrollIfIdle, startScrollRequest } from "../../src/core/scrollRequestTracker";
 import { PixelRatio } from "../../src/platform/PixelRatio.native";
 import { Platform } from "../../src/platform/Platform";
@@ -1278,10 +1279,12 @@ describe("checkFinishedScrollFallback", () => {
             { totalSize },
             {
                 didContainersLayout: true,
-                hasScrolled: true,
-                lastNativeScroll: scroll,
-                nativeScrollGeometry: { content, length },
-                scroll,
+                initialScroll: {
+                    completion: { pendingOffset: totalSize - length },
+                    kind: "end",
+                    viewPosition: 1,
+                },
+                scroll: totalSize - length,
                 scrollingTo: {
                     animated: false,
                     isInitialScroll: true,
@@ -1290,10 +1293,16 @@ describe("checkFinishedScrollFallback", () => {
                     viewPosition: 1,
                 },
                 scrollLength: length,
-                scrollPending: scroll,
+                scrollPending: totalSize - length,
             },
         );
-        checkFinishedScroll(ctx);
+        onScroll(ctx, {
+            nativeEvent: {
+                contentOffset: { x: 0, y: scroll },
+                contentSize: { height: content, width: 400 },
+                layoutMeasurement: { height: length, width: 400 },
+            },
+        } as Parameters<typeof onScroll>[1]);
         expect(ctx.state.scrollingTo === undefined).toBe(landed);
     });
 
