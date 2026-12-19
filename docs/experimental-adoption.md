@@ -459,7 +459,35 @@ In a second Release pair, a temporary editor change omitted the marker when it h
 
 Two further pairs in opposite launch orders ran without the draw probe. Omitting the hidden marker reduced main-thread instructions per block on the first downward pass from 104.5 to 63.2 million and from 87.4 to 73.1 million. Both versions showed 59.3–59.4 visible changes/s. Across the round trip JS CPU rose 12–13% and process CPU fell 2.4% in one pair and stayed flat in the other. This isolates a source of main-thread work. Two pairs of scrollbar steps cannot establish an improvement in physical scroll smoothness.
 
-The first experiment to try in the editor is to keep the marker wrapper and omit the two labels while hidden. Check editing a heading, changing its level and converting it to a paragraph. Keep mounted row reuse in the list.
+#### Reusing native rows in place
+
+The rewrite now keeps ordinary recycled vertical native rows assigned at their actual positions until another row needs the slot. A returning key can use the existing view unchanged. A new row preferentially reuses a slot of the same type, taking the farthest eligible row first. Measurements above retained rows still move them. Edits and key changes revalidate their identity. Sticky headers, horizontal lists, custom position components and web lists keep their previous behavior.
+
+The macOS Release comparison used the same editor at `6f9ae51e`, including the hidden marker labels, with the same indexed source, executable and native adapter. The control was `5152d1eb1` and the in-place build was `3f81c2eea`. The synchronous reference came from a separate run of the same probe.
+
+| Native diagnostic | Previous rewrite | In place | Synchronous `23b0deea9` |
+| --- | ---: | ---: | ---: |
+| Row ID setter calls on the first 84 blocks down | 196 | 84 | 86 |
+| Heading label draws on that pass | 3,860 | 1,881 | 2,646 |
+| Row ID setter calls over ten short round trips | 240 | 60 | 41 |
+
+On short reversals the old rewrite removed 80 IDs, restored 80 and changed 80 directly. Every setter call on the new build was a direct reassignment. At the start of the reversals the rewrite held 15 assignments and synchronous held 19. The rewrite swapped three rows at each turn and synchronous usually swapped two. The rewrite kept fewer views mounted in this workload.
+
+Across 2,392 native hierarchy samples the new build had no duplicate IDs, ordering errors, gaps or overlaps beyond 1 pt. One sample in the old build had a 251 pt gap on the first return. These samples cannot establish what reached the display. The diagnostic run overlapped device activity, so its timing is excluded. The matched editor runs reached the same blocks and offsets and saved identical documents.
+
+Two Release pairs ran without tracing in opposite launch orders on Big. Both used 301 scrollbar steps each way. The first downward leg crossed 84 blocks and the return crossed 100. Two additional pairs were excluded for overlapping device activity.
+
+| First round trip | Previous rewrite | In place |
+| --- | ---: | ---: |
+| Process instructions, billions | 22.31 / 22.46 | 18.93 / 18.89 |
+| JS thread instructions, billions | 5.11 / 5.13 | 4.57 / 4.59 |
+| JS thread CPU, ms | 938 / 943 | 998 / 1,012 |
+| Process CPU, ms | 4,823 / 4,799 | 4,795 / 4,909 |
+| Idle footprint after return, MiB | 90.9 / 90.7 | 88.1 / 88.2 |
+
+Process instructions fell 20–21% on the first downward leg and 15–16% over the round trip. JS thread CPU time rose 6–7% even though JS instructions fell 10.5%. The share of JS instructions executed on this Mac’s faster cores fell from 56–57% to 22–34%. The thread also ran at lower mean clock rates on both core types. Visible changes stayed near 59/s. These pairs show less work and slightly lower memory use. They leave the effect on frame delivery open.
+
+The list-only gzip cost of this change is 442 bytes on native and 482 bytes on web. Both bundles include the shared viewport logic. Retained rows remain mounted with their original native IDs, accessibility and hit testing. This comparison covers macOS scrollbar stepping. It does not cover a screen reader, physical scrolling, iOS or Android.
 
 #### App A Release with mounted row reuse
 
