@@ -13,7 +13,7 @@ React still renders asynchronously. The tradeoff is that a heavy row can briefly
 These versions work together. The adapter is optional and has its own version number.
 
 ```sh
-npm install @legendapp/list@4.0.0-next.6 @legendapp/list-synchronous-scroll@0.1.0
+npm install @legendapp/list@4.0.0-next.7 @legendapp/list-synchronous-scroll@0.1.1
 ```
 
 Use React 19 or later and React Native 0.81.5 or later with Fabric enabled. Rebuild your native app after installation. For Expo, use a development build that includes the adapter.
