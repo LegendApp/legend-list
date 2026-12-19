@@ -143,3 +143,37 @@ test("Code jumps and inserts in a million lines stay sparse, including a distant
     expect(reads).toBeLessThan(1000);
     detach();
 });
+
+test("settings pages release their measurement pins without moving a short last page under the title bar", () => {
+    const sizes = [305, 880, 260, 590, 850, 750, 280, 90];
+    const last = sizes.length - 1;
+    const title = 52;
+    const height = 640;
+    const view = new Viewport<number>();
+    const inputs = {
+        anchoredEndSpace: { anchorIndex: last, anchorOffset: title },
+        data: sizes,
+        estimatedItemSize: 300,
+        insetEnd: 20,
+        insetStart: title,
+        native: true,
+    };
+    view.update({ height, inputs });
+    expect(view.frame.rows.some((row) => row.index === last)).toBe(false);
+    const frame = view.update({ height, inputs: { ...inputs, alwaysRender: { top: sizes.length } } });
+    expect(frame.rows).toHaveLength(sizes.length);
+    view.update({ frame, measurements: frame.rows.map((row) => [row, sizes[row.index]]) });
+    const select = (index: number) => {
+        view.update({ target: { index, viewOffset: title, viewPosition: 0 } });
+        const expected = sizes.slice(0, index).reduce((sum, h) => sum + h, 0);
+        expect(view.scroll).toBe(expected);
+        expect(view.positionAtIndex(index)).toBe(expected);
+    };
+    select(last);
+    const released = view.update({ height, inputs });
+    expect(released.rows.length).toBeLessThan(sizes.length);
+    expect(released.total - view.scroll).toBe(height);
+    expect(view.positionAtIndex(last) + title - view.scroll).toBe(title);
+    select(0);
+    select(last);
+});
