@@ -449,7 +449,17 @@ JS work fell in both pairs. The first-pass process instruction gap changed sign.
 
 A first visit still costs more than a repeat. In the earlier prototype trace 83 of 114 height reads filled missing sizes and the list rendered 83 times as the total changed. On pass three all 109 reads matched cached heights and the list never rendered. Fabric completed 160 updates in each implementation on first entry, then 58 on the prototype and 92 on synchronous on pass three. In the integrated build the five-trip comparison used 3.35 vs 4.15 billion JS instructions per repeat trip over trips 3–5. Idle footprint after trip five was 108.7 vs 109.7 MiB in that pair.
 
-A separate native profile found more main-thread samples under React Native's attributed text drawing on both the first and second passes. This is a lead for tracing redraws per paragraph. It does not establish which views caused the extra work or explain the variable first-pass main-thread cost.
+#### Markdown text redraws on macOS
+
+The attributed text samples came from Markdown’s heading edit marker. Each native editor row mounted two React Native text labels, an H and the heading level. When the row had no active heading, the level was empty and the marker had zero opacity. AppKit still called the labels’ drawing code during scrolling. This probe covers React Native paragraph views only. The native Markdown preview uses a separate renderer.
+
+On the first 84-block downward pass, the rewrite made 5,301 paragraph draw calls and synchronous made 2,641. Every string in both traces was H or empty. In the rewrite, 5,017 draws repeated the previous text, row assignment and row position. In 3,134 calls the row was parked at y = −1,000,000. The native stacks went through AppKit’s recursive backing-layer display path. The calls continued without a corresponding React Native paragraph update or direct display request on the text view.
+
+In a second Release pair, a temporary editor change omitted the marker when it had no heading level. The same rewrite went from 6,001 calls on the first downward pass to zero. It stayed at zero over two round trips. Both apps reached the same blocks and offsets and saved identical documents.
+
+Two further pairs in opposite launch orders ran without the draw probe. Omitting the hidden marker reduced main-thread instructions per block on the first downward pass from 104.5 to 63.2 million and from 87.4 to 73.1 million. Both versions showed 59.3–59.4 visible changes/s. Across the round trip JS CPU rose 12–13% and process CPU fell 2.4% in one pair and stayed flat in the other. This isolates a source of main-thread work. Two pairs of scrollbar steps cannot establish an improvement in physical scroll smoothness.
+
+The first experiment to try in the editor is to keep the marker wrapper and omit the two labels while hidden. Check editing a heading, changing its level and converting it to a paragraph. Keep mounted row reuse in the list.
 
 #### App A Release with mounted row reuse
 
@@ -590,7 +600,7 @@ The full suite passed (5,664 tests, eight skipped). Chrome 159 matched all 372 c
 
 **Native priorities**
 
-1. Check [Markdown window reuse](#markdown-first-scroll-with-pinned-window-reuse) under physical scrolling and trace native paragraph redraws before adoption. The earlier [App A JS p95 gap](#what-changed-the-js-p95-in-app-a) was small in the Release comparison. The [uneven chat jumps](#ios-uneven-chat-jumps) now land correctly. Investigate any visible blanks with a capture that identifies presented frames.
+1. Check [Markdown window reuse](#markdown-first-scroll-with-pinned-window-reuse) under physical scrolling. Verify [heading marker visibility](#markdown-text-redraws-on-macos) in the editor. The earlier [App A JS p95 gap](#what-changed-the-js-p95-in-app-a) was small in the Release comparison. The [uneven chat jumps](#ios-uneven-chat-jumps) now land correctly. Investigate any visible blanks with a capture that identifies presented frames.
 2. Before Android rollout, resolve any remaining nested scroll misses and repeat the Release memory workloads in balanced blocks on a stable device. Follow native heap PSS and allocated bytes through a longer idle interval after collection.
 3. Before changing defaults, close the [integration and accessibility gaps](experimental-parity.md), including software keyboard lift, system RTL and screen readers. Document the collection migration, the four removed listener fields, missing-key timing and native-only momentum behavior for callers.
 
