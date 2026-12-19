@@ -133,6 +133,7 @@ export function commitLayout(
             state.triggerCalculateItemsInView?.({
                 doMVCP: geometry,
                 forceFullItemPositions: geometry,
+                mvcpAdjustmentSource: refreshFixedSizes ? "item-size" : undefined,
                 refreshFixedSizes,
             });
         }

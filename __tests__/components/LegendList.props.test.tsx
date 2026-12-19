@@ -4143,6 +4143,40 @@ describe("LegendList props behavior", () => {
         rendered.unmount();
     });
 
+    it("does not apply a second anchor adjustment when fixed sizes shrink at the end", async () => {
+        const { LegendList } = await import("../../src/components/LegendList?fixed-end-shrink");
+        const data = ["a", "b", "c"];
+        const list = (firstSize: number) => (
+            <LegendList
+                data={data}
+                extraData={firstSize}
+                getFixedItemSize={(item) => (item === "a" ? firstSize : 100)}
+                keyExtractor={(item) => item}
+                maintainScrollAtEnd
+                maintainVisibleContentPosition
+                renderItem={() => null}
+            />
+        );
+        const rendered = render(list(200));
+        act(() => lastListProps.onLayout(layoutEvent));
+        await flushAsync();
+        const ctx = await getContextFromRender();
+        ctx.state.didContainersLayout = true;
+        ctx.state.didFinishInitialScroll = true;
+        ctx.state.scrollingTo = undefined;
+        ctx.state.idsInView = ["b", "c"];
+        ctx.state.scroll = ctx.state.scrollPending = 200;
+        set$(ctx, "isFollowingEnd", true);
+        requestAdjustCalls = [];
+
+        rendered.rerender(list(100));
+        await flushAsync();
+        expect(requestAdjustCalls).toEqual([]);
+        expect(ctx.state.scroll).toBe(100);
+        expect(ctx.state.scrollPending).toBe(100);
+        rendered.unmount();
+    });
+
     it("follows the end when extraData refreshes fixed sizes", async () => {
         const { LegendList } = await import("../../src/components/LegendList?fixed-end-refresh");
         const data = ["a", "b", "c"];
