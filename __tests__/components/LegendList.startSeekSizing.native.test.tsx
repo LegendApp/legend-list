@@ -14,7 +14,7 @@ import type { LegendListRef } from "../../src/types.base";
 import { act, render } from "../helpers/testingLibrary";
 import { installFakeClock } from "../helpers/webScrollHarness";
 
-it.each(["public", "native", "native inset", "prepend", "weighted"])("learns sizes for %s seeks", async (path) => {
+it.each(["public", "native", "native inset", "prepend", "explicit hint"])("learns sizes for %s seeks", async (path) => {
     const native = path !== "public";
     const { LegendList } = await import("../../src/components/LegendList");
     const viewport = 300;
@@ -111,7 +111,7 @@ it.each(["public", "native", "native inset", "prepend", "weighted"])("learns siz
             <LegendList
                 dataSource={source}
                 drawDistance={150}
-                estimatedItemSize={path === "weighted" ? 540 : undefined}
+                estimatedItemSize={path === "explicit hint" ? 540 : undefined}
                 getFixedItemSize={(item) => item.fixed}
                 getItemType={(item, index) => (item.type === "updated" ? (index === 2 ? "short" : "long") : item.type)}
                 maintainVisibleContentPosition
@@ -140,9 +140,9 @@ it.each(["public", "native", "native inset", "prepend", "weighted"])("learns siz
         await advance();
         expect(ctx.state.averageSizes).toEqual({ long: { avg: 800, num: 1 }, short: { avg: 60, num: 1 } });
         expect(ctx.state.didFullDrawDistancePrewarm).toBe(true);
-        if (path === "weighted") {
-            // Two measured rows (60 and 800) plus twenty samples at the explicit hint.
-            expect(store().getEstimatedSize()).toBe(530);
+        if (path === "explicit hint") {
+            // Keep the supplied hint for unseen rows while measuring both types exactly.
+            expect(store().getEstimatedSize()).toBe(540);
             expect(store().getSize(0)).toBe(60);
             expect(store().getSize(1)).toBe(800);
             return;

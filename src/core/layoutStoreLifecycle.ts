@@ -76,8 +76,7 @@ function canLearnEstimate(state: InternalState, average: number) {
     return !state.scrollLength || average <= 2 * state.scrollLength;
 }
 
-// A short first window can make a fling cross too many rows. Soften decreases
-// against the original hint, but let measurements correct an underestimate immediately.
+// Weight later decreases against the original hint so earlier samples are counted only once.
 function blendEstimate(ctx: StateContext, average: number, count: number) {
     if (!ctx.state.props.hasExplicitEstimate) return average;
     const hint = getLayoutStorePropEstimatedSize(ctx);
@@ -169,7 +168,10 @@ export function maybeFlushInitialLayoutStoreEstimate(
             const nextEstimate = totalMeasuredSize / measuredCount;
             store.didFlushInitialEstimate = true;
             store.pendingEstimateMeasurements = 0;
-            didFlush = flushLayoutStoreEstimate(ctx, nextEstimate, measuredCount, startNoBuffer, options);
+            // A few short rows at mount can make the first fling cross too many items.
+            if (!state.props.hasExplicitEstimate || nextEstimate >= getLayoutStorePropEstimatedSize(ctx)) {
+                didFlush = flushLayoutStoreEstimate(ctx, nextEstimate, measuredCount, startNoBuffer, options);
+            }
         }
     }
 

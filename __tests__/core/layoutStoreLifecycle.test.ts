@@ -746,7 +746,7 @@ describe("layout store lifecycle", () => {
         ctx.state.scheduledWork.dispose();
     });
 
-    it("weights the original explicit estimate on mount and at idle, counting only positive measurements", () => {
+    it("keeps an explicit estimate for short first rows and weights positive measurements at idle", () => {
         const timers = captureTimeouts();
         try {
             for (const numColumns of [1, 2]) {
@@ -762,8 +762,9 @@ describe("layout store lifecycle", () => {
                     ctx.state.sizesKnown.set(`item-${index}`, 48);
                     setLayoutStoreMeasuredSize(ctx, index, 48);
                 }
-                expect(maybeFlushInitialLayoutStoreEstimate(ctx)).toBe(true);
-                expect(store.getEstimatedSize()).toBe(98);
+                expect(maybeFlushInitialLayoutStoreEstimate(ctx)).toBe(false);
+                expect(store.getEstimatedSize()).toBe(108);
+                expect(store.getSize(0)).toBe(48);
                 for (let index = 4; index < 8; index++) {
                     setLayoutStoreMeasuredSize(ctx, index, index === 4 ? 48 : 0);
                 }
