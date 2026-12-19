@@ -928,7 +928,7 @@ export class Viewport<T> {
         const distance = inputs.drawDistance ?? 250;
         const step = Math.abs(offset - scroll);
         if (
-            !inputs.native ||
+            (!inputs.native && !inputs.horizontal) ||
             rows.length === this.extraPins ||
             this.split ||
             step >= distance ||
@@ -983,6 +983,12 @@ export class Viewport<T> {
             // Once the first rows paint, use each step's unused leading buffer at the end.
             if (top < 0 && drawLimit > 50 && requested > 50)
                 bottom = Math.max(bottom, height + 2 * buffer + (inputs.estimatedItemSize ?? 0) + 0.001);
+        }
+        if (!inputs.native && inputs.maintainScrollAtEnd && bottom > this.geometry.total)
+            top = Math.min(top, this.geometry.total - height - 2 * buffer);
+        if (!inputs.native && drawLimit === Infinity && this.forward !== undefined && !this.request && !this.landing) {
+            top = Math.min(top, offset - buffer * 1.5);
+            bottom = Math.max(bottom, offset + height + buffer);
         }
         // Without a preparation adapter UIKit can advance a full screen before Fabric commits.
         if (this.fling && inputs.ios && !inputs.synchronous && buffer) {

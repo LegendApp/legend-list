@@ -9,7 +9,7 @@ import { expect, test } from "bun:test";
 import { act } from "../helpers/testingLibrary";
 import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
 
-// The list reads rows from its content layer, the host's first child in a plain DOM host.
+// The content container owns the scroll extent. Its child holds the rows during a fast scroll.
 const mockNodes = (host: { firstElementChild: unknown }) => (element: { props: { className?: string } }) =>
     element.props.className?.startsWith("legend-list-content-container") ? host.firstElementChild : host;
 
@@ -26,7 +26,7 @@ test("synchronizes web scroll events and imperative jumps and releases observers
     }
     const host = Object.assign(new EventTarget(), {
         clientHeight: 200,
-        firstElementChild: { children: [] },
+        firstElementChild: { firstElementChild: { children: [] } },
         scrollTop: 0,
     });
     const ref = React.createRef<Handle>();
@@ -118,7 +118,7 @@ test("keeps a single observer and measures a recycled element even when its heig
     const host = Object.assign(new EventTarget(), {
         clientHeight: 200,
         clientWidth: 320,
-        firstElementChild: { children },
+        firstElementChild: { firstElementChild: { children } },
         scrollTop: 0,
     });
     const ref = React.createRef<Handle>();
@@ -195,7 +195,7 @@ test("reobserves a row resized while an edit to its content awaits commit", () =
     const host = Object.assign(new EventTarget(), {
         clientHeight: 200,
         clientWidth: 320,
-        firstElementChild: { children },
+        firstElementChild: { firstElementChild: { children } },
         scrollTop: 0,
     });
     const source = createDataSource(["a", "b", "c", "d", "e", "f"], { keyExtractor: String });
@@ -335,7 +335,7 @@ test.each([true, false])("reveals rows measured at exactly their estimate (recyc
     const host = Object.assign(new EventTarget(), {
         clientHeight: 240,
         clientWidth: 320,
-        firstElementChild: { children },
+        firstElementChild: { firstElementChild: { children } },
         scrollTop: 0,
     });
     const renders: number[] = [];
@@ -400,7 +400,7 @@ function countWebRenders(extra: Record<string, unknown>) {
     const host = Object.assign(new EventTarget(), {
         clientHeight: 200,
         clientWidth: 320,
-        firstElementChild: { children: [] },
+        firstElementChild: { firstElementChild: { children: [] } },
         getBoundingClientRect: () => ({ height: 10, left: 0, top: 0, width: 320 }),
         getClientRects: () => [],
         scrollTop: 0,
@@ -482,7 +482,7 @@ test("renders each separator after its leading item outside the last row", () =>
     const host = Object.assign(new EventTarget(), {
         clientHeight: 200,
         clientWidth: 320,
-        firstElementChild: { children: [] },
+        firstElementChild: { firstElementChild: { children: [] } },
         scrollTop: 0,
     });
     let tree!: ReactTestRenderer;
@@ -519,7 +519,7 @@ test("drives a wrapper's custom scroll host and position view through the DOM", 
     // React Native Web forwards its scrolling element decorated with getScrollableNode.
     const host = Object.assign(new EventTarget(), { clientHeight: 200, clientWidth: 320, scrollTop: 0 });
     const instance = Object.assign(host, { getScrollableNode: () => host });
-    const layer = { children: [] };
+    const layer = { firstElementChild: { children: [] } };
     const hostProps: Record<string, unknown>[] = [];
     const placed = new Map<number, readonly unknown[]>();
     const scrolls: number[] = [];
@@ -608,7 +608,7 @@ test("drives a wrapper's custom scroll host and position view through the DOM", 
 test("a 300-row feed sweep renders each row once and a reaction updates one row with separators", () => {
     const host = Object.assign(new EventTarget(), {
         clientHeight: 500,
-        firstElementChild: { children: [] },
+        firstElementChild: { firstElementChild: { children: [] } },
         scrollTop: 0,
     });
     const data = Array.from({ length: 300 }, (_, id) => ({ id, likes: 0 }));
@@ -681,7 +681,7 @@ test("measures a row appended at a followed end before it paints", () => {
     const host = Object.assign(new EventTarget(), {
         clientHeight: 200,
         clientWidth: 320,
-        firstElementChild: { children },
+        firstElementChild: { firstElementChild: { children } },
         scrollTop: 0,
     });
     const ref = React.createRef<Handle>();

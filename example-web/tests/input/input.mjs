@@ -334,6 +334,53 @@ for (const [name, cfg, keys] of [
     };
 }
 
+// Small deltas between the last large frames of a fast browser scroll must move
+// the rows even if the same physical elements still cover the whole viewport.
+scenarios["scroll-tail-tracks-offset"] = async (ctx) => {
+    await ctx.call("mount", { ...VERTICAL, fixed: true, min: 200, span: 1, estimate: 200 });
+    const offsets = [3000, 6010, 6032, 6042, 6054, 6051, 6029];
+    const log = await ctx.call("scrollSteps", offsets);
+    const failures = [];
+    for (const [i, sample] of log.entries()) {
+        const id = Math.floor(offsets[i] / 200);
+        const expected = 200 * id - offsets[i];
+        if (sample.offset !== offsets[i] || !Number.isFinite(sample.rows[id]) || Math.abs(sample.rows[id] - expected) > 1)
+            failures.push(`at ${sample.offset}px, row ${id} was at ${sample.rows[id]}px, expected ${expected}px`);
+    }
+    return { failures, log };
+};
+
+// Home/End belong to a nested widget. When the list itself has focus, respect reduced motion.
+scenarios["keyboard-owner"] = async (ctx) => {
+    const failures = [];
+    await ctx.page.emulateMedia({ reducedMotion: "reduce" });
+    await ctx.call("mount", { ...VERTICAL, fixed: true });
+    await ctx.page.evaluate(() => {
+        const row = document.querySelector('[data-row="1"]');
+        row.setAttribute("role", "listbox");
+        row.tabIndex = 0;
+        row.focus();
+        window.capturedEnd = false;
+        document.addEventListener("keydown", event => {
+            window.capturedEnd = event.defaultPrevented;
+            event.preventDefault();
+        }, { once: true });
+    });
+    await ctx.page.keyboard.press("End");
+    const afterWidget = await ctx.call("settle");
+    if (await ctx.page.evaluate(() => window.capturedEnd)) failures.push("the list consumed the widget's End key");
+    if (afterWidget.offset) failures.push(`the widget's End moved the list ${afterWidget.offset}px`);
+    const point = await centerOf(ctx.call, 0.9);
+    await ctx.page.mouse.click(point.x, point.y);
+    await ctx.call("start");
+    await ctx.page.keyboard.press("End");
+    const atEnd = await ctx.call("settle");
+    const log = await ctx.call("stop");
+    if (atEnd.gap > 1) failures.push(`End stopped ${atEnd.gap}px short`);
+    if (log.some(f => f.offset > 1 && f.gap > 1)) failures.push("animated End despite reduced motion");
+    return { failures, log };
+};
+
 // End and Home keys while the rows at each end are still measuring.
 scenarios["keys-end-home"] = async (ctx) => {
     const failures = [];

@@ -300,6 +300,15 @@ export const api = {
         if (cfg.focusable) host().tabIndex = 0;
         return settle();
     },
+    async scrollSteps(offsets: number[]) {
+        const samples = [];
+        for (const offset of offsets) {
+            host().scrollTop = offset;
+            await next();
+            samples.push(snapshot());
+        }
+        return samples;
+    },
     nativeSmooth(value: number) {
         marks.push(`native:${value}`);
         if (horizontal()) host().scrollTo({ behavior: "smooth", left: config.rtl ? -value : value });

@@ -203,7 +203,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             controls.drive = undefined;
         };
     }, [controls, v, publish]);
-    // Wheel, touch and pointer input. Other scrolling is a browser or script animation.
+    // Recent input distinguishes user scrolling from browser and script animations.
     const [input] = React.useState({ at: -Infinity, held: false });
     React.useLayoutEffect(() => {
         if (props.scrollEnabled === false) return;
@@ -260,7 +260,11 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     event.ctrlKey ||
                     event.altKey ||
                     event.metaKey ||
-                    (el instanceof HTMLElement && (el.isContentEditable || el.matches("input,textarea,select,button")))
+                    (el instanceof HTMLElement &&
+                        (el.isContentEditable ||
+                            el.closest?.(
+                                "input,textarea,select,button,a,summary,[role=button],[role=checkbox],[role=radio],[role=menu],[role=menuitem],[role=listbox],[role=combobox],[role=slider],[role=tab],[role=tree]",
+                            )))
                 )
                     return;
                 const { key } = event;
@@ -288,7 +292,19 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     controls.gesture();
                 return;
             }
-            if (delta && (controls.moving || (delta < 0 ? offset > 1 : offset < end - 1))) controls.gesture(delta < 0);
+            if (!delta || (!controls.moving && (delta < 0 ? offset <= 1 : offset >= end - 1))) return;
+            controls.gesture(delta < 0);
+            if (!(event instanceof KeyboardEvent)) return;
+            input.at = event.timeStamp;
+            if (event.key === "End" && v.intent === false) v.intent = undefined;
+            // Let the list track a distant target while the destination rows measure.
+            if (owner || h || event.shiftKey || (delta > 0 ? end - offset : offset) <= v.height) return;
+            if (event.key === "End" || event.key === "Home") {
+                event.preventDefault();
+                const animated = !globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+                if (delta > 0) void controls.ref.scrollToEnd({ animated });
+                else void controls.ref.scrollToOffset({ animated, offset: 0 });
+            }
         };
         const events = [
             "wheel",
@@ -301,7 +317,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             "pointerup",
             "pointercancel",
         ];
-        for (const name of events) target.addEventListener(name, handle, { passive: true });
+        for (const name of events) target.addEventListener(name, handle, { passive: name !== "keydown" });
         return () => {
             for (const name of events) target.removeEventListener(name, handle);
         };
@@ -326,7 +342,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         if (v.landing === endLanding.current && offset < end - 1) v.landing = undefined;
         // A scroll event for the last write can arrive while a newer anchor awaits commit.
         if (offset !== v.scroll && Math.abs(offset - hostOffset.current) >= 0.5) {
-            // Without wheel, touch or pointer input this is a smooth scrollTo or keyboard scroll.
+            // Without recent user input this may be a browser smooth scroll.
             // Writing a measurement correction would cancel it.
             clearTimeout(motion.current);
             v.browserMotion = !input.held && performance.now() - input.at > 300;
@@ -336,8 +352,9 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 }, 100);
             // A scrollbar jump can expose a completely blank viewport before React commits.
             // Fill the landing window now and defer extra rows until the jumps stop.
-            const jump = Math.abs(offset - v.scroll) > v.height;
-            if (jump || refill.current !== undefined) {
+            const distance = Math.abs(offset - v.scroll);
+            const jump = distance > v.height;
+            if (jump || refill.current !== undefined || (!owner && !h && distance > (v.height * 2) / 3)) {
                 // Rows reached by jumping to the end were positioned from estimates. Keep the
                 // end, not the first visible row, while they measure.
                 if (jump && offset >= end - 1 && !v.request)
@@ -352,7 +369,13 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     v.drawLimit = Infinity;
                     publish(v.update({ height: v.height, inputs: v.inputs, suppressFollow: true }));
                 }, 64);
+                const priorFrame = v.frame;
                 flushSync(() => observe(offset));
+                // A small step can reuse the entire row window without another React commit.
+                if (v.frame === priorFrame && !owner && !h) {
+                    const layerStyle = (layer.current!.firstElementChild as HTMLElement).style;
+                    if (layerStyle?.position === "sticky") layerStyle.transform = `translateY(${-v.scroll}px)`;
+                }
             } else observe(offset);
         } else if (owner) controls.events.visibility();
         if (!onScroll) return;
@@ -516,7 +539,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         const { observer, cells: previous } = sizes;
         if (!observer) return;
         const cells = new Map<Element, Row<T> | null>();
-        const children = layer.current!.children;
+        const children = layer.current!.firstElementChild!.children;
         v.elements.clear();
         // Bind measurements in committed DOM order, even if a newer frame has been requested.
         const ordered = slots ? ([] as Row<T>[]) : frame.rows;
@@ -556,11 +579,18 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         sizes.frame = frame;
         sizes.layout = v.frame === frame ? v.inputs : undefined;
         sizes.revision = revision;
-        // An append at a followed end can paint a gap before ResizeObserver delivers the new row.
-        if ((controls.webAnimating || (props.maintainScrollAtEnd && v.followingEnd)) && sizes.layout) {
+        // A remounted row can start shorter than its last measured height.
+        // Keep each fast frame and a followed tail covered before the browser paints.
+        const moving = v.fling || controls.webAnimating;
+        if ((moving || (props.maintainScrollAtEnd && v.followingEnd)) && sizes.layout) {
             const measurements: [Row<T>, number][] = [];
             for (const [node, row] of cells) {
-                if (row && !row.fixed && v.geometry.known(row.index) === undefined && node.getClientRects().length)
+                if (
+                    row &&
+                    !row.fixed &&
+                    (moving || v.geometry.known(row.index) === undefined) &&
+                    node.getClientRects().length
+                )
                     measurements.push([row, Number.parseFloat(getComputedStyle(node)[axis])]);
             }
             if (measurements.length) publish(v.update({ frame, measurements }));
@@ -616,6 +646,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             const style: React.CSSProperties = {
                 // Limit repaints to each recycled row. As with PositionView, this clips row overflow.
                 contain: "paint layout style",
+                willChange: !v.fling && !v.browserMotion ? "transform" : undefined,
                 ...position(v.leading + row.top),
                 ...column,
                 opacity: ready ? undefined : 0,
@@ -689,33 +720,44 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         position: "relative",
         ...(h ? { paddingInline: 0 } : { paddingBlock: 0 }),
     };
+    // A compositor scroll can outrun React by several screens. Keep the last complete
+    // window in view until its replacement commits. The outer layer still owns the full extent.
+    const fast = v.fling && !h && !owner;
     const children = (
         <div
             className={["legend-list-content-container", props.contentContainerClassName].filter(Boolean).join(" ")}
             ref={layer}
-            style={style}
+            style={fast ? { ...style, overflow: "clip" } : style}
         >
-            {rows}
-            {props.ListHeaderComponent && (
-                <div
-                    ref={header}
-                    style={{ ...position(insetStart), ...(props.ListHeaderComponentStyle as React.CSSProperties) }}
-                >
-                    {component(props.ListHeaderComponent)}
-                </div>
-            )}
-            {!v.geometry.length && component(props.ListEmptyComponent)}
-            {props.ListFooterComponent && (
-                <div
-                    ref={footer}
-                    style={{
-                        ...position(v.content - v.trailing - insetEnd - footerSize),
-                        ...(props.ListFooterComponentStyle as React.CSSProperties),
-                    }}
-                >
-                    {component(props.ListFooterComponent)}
-                </div>
-            )}
+            <div
+                style={
+                    fast
+                        ? { height: 1, position: "sticky", top: 0, transform: `translateY(${-v.scroll}px)` }
+                        : { display: "contents" }
+                }
+            >
+                {rows}
+                {props.ListHeaderComponent && (
+                    <div
+                        ref={header}
+                        style={{ ...position(insetStart), ...(props.ListHeaderComponentStyle as React.CSSProperties) }}
+                    >
+                        {component(props.ListHeaderComponent)}
+                    </div>
+                )}
+                {!v.geometry.length && component(props.ListEmptyComponent)}
+                {props.ListFooterComponent && (
+                    <div
+                        ref={footer}
+                        style={{
+                            ...position(v.content - v.trailing - insetEnd - footerSize),
+                            ...(props.ListFooterComponentStyle as React.CSSProperties),
+                        }}
+                    >
+                        {component(props.ListFooterComponent)}
+                    </div>
+                )}
+            </div>
         </div>
     );
     const snap = props.snapToIndices ? (h ? "x mandatory" : "y mandatory") : undefined;
@@ -752,6 +794,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             />
         ) : (
             <div
+                tabIndex={owner || props.scrollEnabled === false ? undefined : 0}
                 {...attributes}
                 className={indicator ? [props.className, indicator].filter(Boolean).join(" ") : props.className}
                 data-testid={props["data-testid"] ?? props.testID}

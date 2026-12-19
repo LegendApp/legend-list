@@ -2,7 +2,6 @@ import * as React from "react";
 
 import { type LegendListRef as Handle, LegendList } from "@/experimental/react";
 import { beforeAll, describe, expect, spyOn, test } from "bun:test";
-import { knownRegression } from "../helpers/knownRegression";
 import { act } from "../helpers/testingLibrary";
 import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
 import { installFakeClock } from "../helpers/webScrollHarness";
@@ -57,7 +56,7 @@ function withList(run: (driver: BrowserDriver) => void, columns = 1) {
     function mount() {
         const host = Object.assign(new Element(), {
             clientHeight: 500,
-            firstElementChild: { children: [] },
+            firstElementChild: { firstElementChild: { children: [] } },
             scrollTop: 0,
         });
         const ref = React.createRef<Handle>();
@@ -176,11 +175,30 @@ for (const gap of [0, 26, 50, 51]) {
             expect(sample.before).toBe(4500 - gap);
             expect(sample.gestures).toBe(2);
         });
-        (gap === 26 || gap === 50 ? knownRegression : test)("following respects the 50px threshold", () => {
+        test("following respects the 50px threshold", () => {
             expect(sample.after).toBe(gap <= 50 ? 4550 : sample.before);
         });
     });
 }
+test("Home and End drive the list across unmeasured screens and release on user input", () => {
+    withList((d) => {
+        d.key("End");
+        d.advance(400);
+        expect(d.offset()).toBe(4500);
+        d.key("Home");
+        d.advance(400);
+        expect(d.offset()).toBe(0);
+        d.key("End");
+        d.advance(80);
+        const before = d.offset();
+        expect(before).toBeGreaterThan(460);
+        d.key("PageUp");
+        d.scroll(before - 460);
+        d.advance(500);
+        expect(d.offset()).toBe(before - 460);
+    });
+});
+
 test("leaving the end deliberately wins even inside the threshold", () => {
     expect(appendAfterKey(26, false)).toEqual({ after: 4474, before: 4474, gestures: 1 });
 });
