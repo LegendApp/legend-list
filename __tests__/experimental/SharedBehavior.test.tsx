@@ -1,0 +1,282 @@
+import * as React from "react";
+import { Text } from "react-native";
+
+import type { LegendListRef, ViewToken } from "@/types.base";
+import { describe, expect, test } from "bun:test";
+import { createRecordingScrollHost, listImplementations, mountList } from "../helpers/sharedListHarness";
+import { act } from "../helpers/testingLibrary";
+
+// Public behavior that the original and the independent list must share. See docs/experimental-shared-tests.md.
+const rows = (length: number, prefix = "row") => Array.from({ length }, (_, i) => `${prefix}${i}`);
+const renderText = ({ item }: { item: string }) => <Text>{item}</Text>;
+const fixed = () => 50;
+
+describe.each(listImplementations)("$name list", ({ LegendList }) => {
+    const list = (props: Partial<React.ComponentProps<typeof LegendList>> & { data: readonly unknown[] }) => (
+        <LegendList
+            drawDistance={0}
+            estimatedItemSize={50}
+            getFixedItemSize={fixed}
+            keyExtractor={String}
+            recycleItems
+            renderItem={renderText as never}
+            {...(props as object)}
+        />
+    );
+
+    test("renders the rows in the viewport and not the far end of a long list", async () => {
+        const mounted = await mountList(list({ data: rows(200) }));
+        await mounted.layout();
+        try {
+            const texts = mounted.texts();
+            expect(texts).toEqual(expect.arrayContaining(rows(8)));
+            expect(texts).not.toContain("row199");
+            expect(texts.length).toBeLessThan(60);
+        } finally {
+            await mounted.unmount();
+        }
+    });
+
+    test("renders later rows after the user scrolls", async () => {
+        const mounted = await mountList(list({ data: rows(200) }));
+        await mounted.layout();
+        try {
+            await mounted.scroll(5000);
+            expect(mounted.texts()).toEqual(expect.arrayContaining(["row100", "row107"]));
+        } finally {
+            await mounted.unmount();
+        }
+    });
+
+    test("renders header, footer and empty components and swaps the empty component for rows", async () => {
+        const chrome = {
+            ListEmptyComponent: <Text>empty</Text>,
+            ListFooterComponent: <Text>footer</Text>,
+            ListHeaderComponent: () => <Text>header</Text>,
+        };
+        const mounted = await mountList(list({ data: [], ...chrome }));
+        await mounted.layout();
+        try {
+            expect(mounted.texts()).toEqual(expect.arrayContaining(["header", "empty", "footer"]));
+            await mounted.update(list({ data: rows(2), ...chrome }));
+            await mounted.flush();
+            const texts = mounted.texts();
+            expect(texts).toEqual(expect.arrayContaining(["header", "row0", "row1", "footer"]));
+            expect(texts).not.toContain("empty");
+        } finally {
+            await mounted.unmount();
+        }
+    });
+
+    test("renders separators between rows but not after the last row", async () => {
+        const Separator = ({ leadingItem }: { leadingItem: string }) => <Text>{`after-${leadingItem}`}</Text>;
+        const mounted = await mountList(list({ data: rows(3), ItemSeparatorComponent: Separator as never }));
+        await mounted.layout();
+        try {
+            const separators = mounted.texts().filter((text) => text.startsWith("after-"));
+            expect(separators.sort()).toEqual(["after-row0", "after-row1"]);
+        } finally {
+            await mounted.unmount();
+        }
+    });
+
+    test("shows appended rows and replaced row contents", async () => {
+        const mounted = await mountList(list({ data: rows(3) }));
+        await mounted.layout();
+        try {
+            await mounted.update(list({ data: rows(5) }));
+            await mounted.flush();
+            expect(mounted.texts()).toEqual(expect.arrayContaining(["row3", "row4"]));
+            await mounted.update(list({ data: rows(5, "next") }));
+            await mounted.flush();
+            expect(mounted.texts()).toEqual(expect.arrayContaining(rows(5, "next")));
+            expect(mounted.texts()).not.toContain("row0");
+        } finally {
+            await mounted.unmount();
+        }
+    });
+
+    test("rerenders rows when extraData changes", async () => {
+        const render = (suffix: string) =>
+            list({
+                data: rows(2),
+                extraData: suffix,
+                renderItem: (({ item, extraData }: { item: string; extraData: string }) => (
+                    <Text>{`${item}-${extraData}`}</Text>
+                )) as never,
+            });
+        const mounted = await mountList(render("a"));
+        await mounted.layout();
+        try {
+            expect(mounted.texts()).toEqual(expect.arrayContaining(["row0-a", "row1-a"]));
+            await mounted.update(render("b"));
+            await mounted.flush();
+            expect(mounted.texts()).toEqual(expect.arrayContaining(["row0-b", "row1-b"]));
+        } finally {
+            await mounted.unmount();
+        }
+    });
+
+    // Ported from __tests__/components/LegendList.keyExtractorCalls.test.tsx.
+    test("extracts each row's key once on initial load", async () => {
+        const calls = new Map<string, number>();
+        const keyExtractor = (item: string) => {
+            calls.set(item, (calls.get(item) ?? 0) + 1);
+            return item;
+        };
+        const mounted = await mountList(
+            list({
+                data: rows(1000),
+                drawDistance: 100,
+                getFixedItemSize: ((item: string) => (Number(item.slice(3)) % 3 === 0 ? 40 : undefined)) as never,
+                keyExtractor: keyExtractor as never,
+            }),
+            { rowHeight: 60 },
+        );
+        await mounted.layout();
+        try {
+            expect(calls.size).toBeGreaterThan(5);
+            expect([...calls].filter(([, count]) => count > 1)).toEqual([]);
+        } finally {
+            await mounted.unmount();
+        }
+    });
+
+    test("calls onEndReached once when the user scrolls near the end", async () => {
+        const reached: number[] = [];
+        const mounted = await mountList(
+            list({
+                data: rows(40),
+                onEndReached: ({ distanceFromEnd }: { distanceFromEnd: number }) => reached.push(distanceFromEnd),
+                onEndReachedThreshold: 0.5,
+            }),
+        );
+        await mounted.layout();
+        try {
+            expect(reached).toEqual([]);
+            await mounted.scroll(1500);
+            await mounted.scroll(1550);
+            expect(reached.length).toBe(1);
+        } finally {
+            await mounted.unmount();
+        }
+    });
+
+    // Ported from __tests__/components/LegendList.edgeLoop.test.tsx.
+    for (const edge of ["end", "start"] as const) {
+        test(`does not loop ${edge} callbacks when they rerender with a new data array and no new rows`, async () => {
+            let calls = 0;
+            function App() {
+                const [, setCount] = React.useState(0);
+                const onReached = () => {
+                    calls++;
+                    if (calls <= 30) setCount((value) => value + 1);
+                };
+                return list({
+                    data: ["0", "1"].slice(),
+                    onEndReached: edge === "end" ? onReached : undefined,
+                    onStartReached: edge === "start" ? onReached : undefined,
+                });
+            }
+            const mounted = await mountList(<App />, { height: 800 });
+            await mounted.layout();
+            try {
+                await mounted.flush(20);
+                expect(calls).toBe(1);
+            } finally {
+                await mounted.unmount();
+            }
+        });
+    }
+
+    test("reports the initially visible rows to onViewableItemsChanged", async () => {
+        const reports: string[][] = [];
+        const mounted = await mountList(
+            list({
+                data: rows(50),
+                onViewableItemsChanged: (({ viewableItems }: { viewableItems: ViewToken<string>[] }) =>
+                    reports.push(viewableItems.map((token) => token.key))) as never,
+                viewabilityConfig: { itemVisiblePercentThreshold: 50 },
+            }),
+        );
+        await mounted.layout();
+        try {
+            await mounted.flush(10);
+            expect(reports.at(-1)).toEqual(rows(8));
+        } finally {
+            await mounted.unmount();
+        }
+    });
+
+    test("scrolls the host to a row's offset through ref.scrollToIndex", async () => {
+        const ref = React.createRef<LegendListRef>();
+        const host = createRecordingScrollHost();
+        const mounted = await mountList(
+            list({ data: rows(100), ref, renderScrollComponent: host.renderScrollComponent } as never),
+        );
+        await mounted.layout();
+        try {
+            await act(async () => {
+                void ref.current!.scrollToIndex({ animated: false, index: 20 });
+            });
+            await mounted.flush(10);
+            expect(host.writes.map((options) => options.y)).toContain(1000);
+        } finally {
+            await mounted.unmount();
+        }
+    });
+
+    test("starts at initialScrollIndex", async () => {
+        const host = createRecordingScrollHost();
+        const mounted = await mountList(
+            list({
+                data: rows(100),
+                initialScrollIndex: 30,
+                renderScrollComponent: host.renderScrollComponent,
+            } as never),
+        );
+        await mounted.layout();
+        try {
+            await mounted.flush(10);
+            // Either list may land through the host's initial contentOffset or an imperative write.
+            const offsets = [mounted.host().props.contentOffset?.y, ...host.writes.map((options) => options.y)];
+            expect(offsets).toContain(1500);
+            expect(mounted.texts()).toContain("row30");
+        } finally {
+            await mounted.unmount();
+        }
+    });
+
+    test("lays rows out horizontally", async () => {
+        const mounted = await mountList(list({ data: rows(100), horizontal: true }));
+        await mounted.layout();
+        try {
+            const texts = mounted.texts();
+            expect(texts).toEqual(expect.arrayContaining(rows(6)));
+            expect(texts).not.toContain("row99");
+            expect(mounted.host().props.horizontal).toBe(true);
+            await mounted.scroll(2500, true);
+            expect(mounted.texts()).toContain("row52");
+        } finally {
+            await mounted.unmount();
+        }
+    });
+
+    test("forwards scroll events to onScroll", async () => {
+        const offsets: number[] = [];
+        const mounted = await mountList(
+            list({
+                data: rows(100),
+                onScroll: ((event: { nativeEvent: { contentOffset: { y: number } } }) =>
+                    offsets.push(event.nativeEvent.contentOffset.y)) as never,
+            }),
+        );
+        await mounted.layout();
+        try {
+            await mounted.scroll(120);
+            expect(offsets).toContain(120);
+        } finally {
+            await mounted.unmount();
+        }
+    });
+});
