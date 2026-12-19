@@ -37,13 +37,13 @@ These are deterministic geometry checks using representative heights. Use the ap
 
 The default Bun suite runs the [edit and recycling budgets](../__tests__/experimental/RegressionBudgets.test.tsx), [browser ownership tests](../__tests__/experimental/BrowserMotion.test.tsx), native animation checks and editor scenarios without launching a device. It checks work by counting calls, renders, mounts and scroll commands. Elapsed time and memory depend on the host and are reported separately.
 
-Run **`bun run test:experimental:regressions`** to enforce every expectation. Nine assertions initially fail on the rewrite.
+Run **`bun run test:experimental:regressions`** to enforce every expectation. Each case below now runs in the ordinary suite as well.
 
 - After a distant seek, a prepend, append or update must size at most four mounted windows in both a list and a two-column grid.
 - With a 50 px follow threshold, End landing 26 or 50 px short should still follow the next append. The 51 px control must stay put.
 - Reassigning an outer row must not show the previous parent's horizontal offset. An explicit `dataKey` is the passing control.
 
-In the normal suite each of these assertions runs as a [known failure](../__tests__/helpers/knownRegression.ts). Setup and sanity checks remain ordinary tests. Bun flags an unexpected pass. Change the individual assertion to a regular test in the same commit as its fix. Strict mode runs the same cases as ordinary tests and returns nonzero for any remaining failures.
+[Native velocity](../__tests__/experimental/NativeVelocity.test.tsx) uses controlled scroll offsets and timestamps. It separates native movement from layout corrections, covers delayed event delivery and checks that jumps and an idle pause clear the previous speed. Run the [native window checks](../scripts/experimental/native-window/README.md) as well to verify the actual draw range between events.
 
 ## Trusted browser input
 
@@ -54,7 +54,7 @@ bun run test:experimental:input --compare --out "$OUT"
 bun run test:experimental:input --only keys-after-jump,follow-end
 ```
 
-The [runner](../example-web/tests/input/input.mjs) exercises the independent entry by default. `--compare` adds the public entry from this checkout. Its 25 cases per entry include trusted wheel and keyboard events, interruption, RTL, focus recycling and following the end. It writes `input-results.json` and per-case frame logs. Any failed case returns nonzero. Compare movement with the plain scroller, and inspect painted blank edges separately from geometry. `--no-screencast` omits pixel checks. Single-frame misses can vary by run.
+The [runner](../example-web/tests/input/input.mjs) exercises the independent entry by default. `--compare` adds the public entry from this checkout. Its 27 cases per entry include trusted wheel and keyboard events, interruption, RTL, focus recycling, small scroll steps after fast movement, nested keyboard controls, reduced motion and following the end. It writes `input-results.json` and per-case frame logs. Any failed case returns nonzero. Compare movement with the plain scroller, and inspect painted blank edges separately from geometry. `--no-screencast` omits pixel checks. Single-frame misses can vary by run.
 
 Score full timing and 256-window memory captures with `node benchmarks/independent/check-work.mjs "$TIMING_JSON"` and `node benchmarks/independent/check-work.mjs "$MEMORY_JSON"`. These are separate from the edit limits.
 
@@ -129,7 +129,7 @@ The [app cases](../scripts/experimental/ios/appCases.js) run on both lists witho
 - **Chat** compares the same message before and after each prepend of 35 rows, with 0 or 10 pt top padding. The final check waits 1.5 seconds to catch drift that survives settling.
 - **Horizontal** checks the leading edge at indices 0, 157, 311 and 0, once from the left and once from the right.
 
-These checks deliberately exercise open regressions. They measure settled positions. Use the separate jump trace and a recording to check coverage during motion.
+These checks measure settled positions. Use the separate jump trace and a recording to check coverage during motion.
 
 ## Native startup and integrations
 
