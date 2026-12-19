@@ -1403,6 +1403,43 @@ test.each([false, true])(
     },
 );
 
+test("macOS keeps the end queued when the old scroll offset arrives during paragraph reflow", () => {
+    const view = new Viewport<number>();
+    const resize = (cross: number) =>
+        view.update({
+            height: 200,
+            inputs: {
+                ...inputs,
+                cross,
+                drawDistance: 300,
+                maintainScrollAtEnd: { on: { itemLayout: true, layout: true } },
+                maintainScrollAtEndThreshold: 0,
+                native: true,
+                synchronous: "macos",
+            },
+        });
+    resize(866);
+    view.update({ nativeSize: 5000, observed: 4800 });
+    const frame = resize(586);
+    const above = frame.rows.find((row) => row.index === 95)!;
+    const last = frame.rows.find((row) => row.index === 99)!;
+    view.update({
+        frame,
+        measurements: [
+            [above, 424],
+            [last, 497],
+        ],
+    });
+    expect(view.frame.total).toBe(5821);
+    expect(view.queuedEnd).toBe(true);
+    expect(view.scroll).toBe(4800);
+    view.update({ nativeSize: 5000, observed: 4800.14 });
+    expect(view.queuedEnd).toBe(true);
+    // A real reversal still cancels the pending move.
+    view.update({ nativeSize: 5821, observed: 4760 });
+    expect(view.queuedEnd).toBe(false);
+});
+
 test("a fixed-size shrink at the end follows the native clamp without a second anchor shift", () => {
     const view = new Viewport<number>();
     const data = [0, 1, 2];

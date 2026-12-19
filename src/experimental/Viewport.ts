@@ -619,11 +619,13 @@ export class Viewport<T> {
             }
             if (!previous.learn(start, end, this.height) && !changed) return this.frame;
             const keep = this.inputs.maintainVisibleContentPosition;
-            // AppKit jumps and native animations own the offset while destination rows measure.
+            // AppKit defers end following until the next frame. A second, top-row correction
+            // would make a late report of the old end look like a reversal.
             if (
                 !this.fling &&
                 !this.browserMotion &&
-                !(this.pin && (this.pin.animated || this.inputs.synchronous === "macos")) &&
+                !this.pin?.animated &&
+                !(this.inputs.synchronous === "macos" && (this.pin || follow)) &&
                 anchor < previous.length &&
                 (this.held || (keep !== false && (typeof keep !== "object" || keep.size !== false)))
             ) {
