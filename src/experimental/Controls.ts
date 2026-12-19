@@ -65,7 +65,17 @@ export class Controls<T> {
             this.events.dispose();
         };
     };
-    private pending?: () => void;
+    private waiting?: () => void;
+    // Called when an imperative scroll starts or ends, or row observers change.
+    sampling?: () => void;
+    private get pending() {
+        return this.waiting;
+    }
+    private set pending(done: (() => void) | undefined) {
+        const changed = !done !== !this.waiting;
+        this.waiting = done;
+        if (changed) this.sampling?.();
+    }
     pendingKey?: () => void;
     private animation?: number;
     nextFrame(callback: FrameRequestCallback) {

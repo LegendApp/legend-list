@@ -110,7 +110,18 @@ type Update<T> =
     | { target: Target }
     | { observed: number; nativeSize?: number }
     | { generation: number; dragging: boolean }
-    | { generation: number; prepare: number | null; currentOffset?: number; animated?: boolean };
+    | { generation: number; window: NativeSample; confirm?: boolean }
+    | {
+          generation: number;
+          prepare: number | null;
+          currentOffset?: number;
+          animated?: boolean;
+          window?: NativeSample;
+          confirm?: boolean;
+      };
+
+// Rows a native window needs around its confirmed offset, for a viewport of the given size.
+export type NativeSample = { offset: number; before: number; after: number; viewport: number };
 
 // A header pinned at `top` stops when its end reaches the following header.
 export function stickyTravel<T>(store: Geometry<T>, index: number, following: number, top: number) {
@@ -198,6 +209,8 @@ export class Viewport<T> {
     drawLimit?: number;
     // The synchronous controller pins both windows until the physical scroll arrives.
     private pin?: { source: number; destination: number; landing?: number; animated?: boolean };
+    // The last native window until a scroll sample, a jump or a change of coordinates.
+    private sample?: NativeSample & { generation: number };
     queuedEnd = false;
     get endHeld() {
         const p = this.pin;
@@ -629,16 +642,20 @@ export class Viewport<T> {
                 anchor < previous.length &&
                 (this.held || (keep !== false && (typeof keep !== "object" || keep.size !== false)))
             ) {
-                offset += previous.offset(anchor) - oldTop;
+                const moved = previous.offset(anchor) - oldTop;
+                offset += moved;
+                if (this.sample) this.sample.offset += moved;
                 restored = anchor;
             }
         } else if ("approach" in change || "target" in change) {
             this.initialOffset = undefined;
             this.pin = undefined;
+            this.sample = undefined;
             if (this.landing?.initial) this.landing = undefined;
             if ("approach" in change) this.approach = change.approach;
             else target = change.target;
         } else if ("observed" in change) {
+            this.sample = undefined;
             if (this.landing?.initial && Math.abs(change.observed - offset) > 1) this.landing = undefined;
             offset = change.observed;
             if (this.inputs.synchronous && offset !== this.scroll) this.drawLimit = Infinity;
@@ -725,12 +742,25 @@ export class Viewport<T> {
                 // A native seek can arrive before the first post-paint buffer expansion.
                 if (this.inputs.synchronous) this.drawLimit = Infinity;
                 this.pin = { animated: change.animated, destination: prepare, source: currentOffset ?? offset };
-            } else if (pin && currentOffset !== undefined && !reached(offset, pin.source, currentOffset)) {
+            } else if (
+                pin &&
+                currentOffset !== undefined &&
+                !change.window &&
+                !reached(offset, pin.source, currentOffset)
+            ) {
                 // The controller can acknowledge a landing before the host reports its scroll.
                 pin.landing = currentOffset;
             } else {
                 this.pin = undefined;
             }
+        } else if ("window" in change && (change.generation !== this.generation || this.pin || this.landing)) {
+            return this.frame;
+        }
+        if ("window" in change) {
+            // Without scroll events the controller's confirmed position is the host's position.
+            const sample = change.window;
+            this.sample = sample && { ...sample, generation: this.generation };
+            if (sample && change.confirm) offset = sample.offset;
         }
 
         const store = this.geometry;
@@ -792,7 +822,7 @@ export class Viewport<T> {
                 end,
                 inputs,
                 "measurements" in change && this.scroll === incoming,
-                "observed" in change && !target && this.scroll === incoming,
+                !target && ("observed" in change ? this.scroll === incoming : "window" in change),
             );
             inputs = undefined;
             if (revision === store.revision) {
@@ -903,7 +933,8 @@ export class Viewport<T> {
         return true;
     }
 
-    private bounds(offset: number) {
+    private bounds(offset: number, native?: NativeSample) {
+        if (native) return { bottom: offset + this.height + native.after, top: Math.max(0, offset - native.before) };
         const { inputs, height, drawLimit, pin } = this;
         const compact =
             inputs.synchronous === "macos" &&
@@ -938,7 +969,12 @@ export class Viewport<T> {
         measured: boolean,
         observed: boolean,
     ) {
-        const { scroll, height, jump, approach, inputs, leading } = this;
+        const { height, jump, approach, inputs, leading } = this;
+        let native = this.sample;
+        if (native && (native.generation !== this.generation || Math.abs(native.viewport - height) >= 1))
+            native = this.sample = undefined;
+        // Rows follow the native window. Observed motion and callbacks still use this.scroll.
+        const scroll = native?.offset ?? this.scroll;
         const edit = change?.edit;
         const { numColumns = 1, alwaysRender: pin, stickyHeaderIndices: sticky, stickyHeaderConfig } = inputs;
         const store = this.geometry;
@@ -1000,7 +1036,9 @@ export class Viewport<T> {
                 start === approach ||
                 (jump && (start !== scroll || (inputs.ios && start !== end && Math.abs(start - jump.origin) > height)));
             const at = Math.max(0, Math.min(start, end)) - leading;
-            const { top, bottom: limit } = projected ? { bottom: at + height, top: at } : this.bounds(at);
+            const { top, bottom: limit } = projected
+                ? { bottom: at + height, top: at }
+                : this.bounds(at, start === scroll ? native : undefined);
             let bottom = limit;
             // A taller measured row can push its neighbour just past the buffer.
             // Keep it for the next forward step without growing the window unboundedly.

@@ -14,7 +14,7 @@ import {
     type ViewStyle,
 } from "react-native";
 
-import type { SynchronousScrollAdapter } from "@/types.base";
+import type { SynchronousScrollAdapter, SynchronousScrollControllerProps } from "@/types.base";
 import type { Controls } from "./Controls";
 import { nativeMotion } from "./nativeMotion";
 import { type Pin, type StickyDriver, stickyShift, stickyTranslation, useNativeSticky } from "./nativeSticky";
@@ -34,6 +34,8 @@ import {
 } from "./useViewport";
 import { type Frame, type Row, stickyTravel } from "./Viewport";
 import { normalizeProps } from "./validation";
+
+type NativeWindow = Parameters<NonNullable<SynchronousScrollControllerProps["onWindow"]>>[0];
 
 type Props<T> = ListProps<T> &
     Omit<ScrollViewProps, keyof ListProps<T> | "children"> & {
@@ -417,10 +419,57 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     }, [motion, visible, generation > 0, initial, h]);
     React.useLayoutEffect(motion.mount, [motion]);
 
+    // Native windows replace JS scroll samples for choosing rows. Observers and imperative scrolls still need samples.
+    const distance = props.drawDistance ?? 250;
+    const nativeWindow = !!Controller && distance > 0 && (Platform.OS === "ios" || Platform.OS === "android");
+    const [sampled, setSampled] = React.useState(false);
+    React.useLayoutEffect(() => {
+        if (!nativeWindow) return;
+        const update = () => setSampled(controls.moving || controls.events.observing);
+        controls.sampling = update;
+        update();
+        return () => {
+            controls.sampling = undefined;
+        };
+    }, [controls, nativeWindow]);
+    const suppress =
+        nativeWindow &&
+        !sampled &&
+        !props.renderScrollComponent &&
+        !props.snapToIndices &&
+        !props.stickyHeaderIndices?.length &&
+        !props.viewabilityConfigCallbackPairs?.length &&
+        !props.automaticallyAdjustKeyboardInsets &&
+        ![
+            props.anchoredEndSpace,
+            props.animatedPropsInternal,
+            props.onScroll,
+            props.onUserScroll,
+            props.onMetricsChange,
+            props.onFirstVisibleItemChanged,
+            props.onViewableItemsChanged,
+            props.viewabilityConfig,
+            props.onStickyHeaderChange,
+            props.onStartReached,
+            props.onEndReached,
+            props.maintainScrollAtEnd,
+            props.experimental_adaptiveRender,
+        ].some(Boolean);
+    const windowDistance = nativeWindow ? distance : 0;
+    const windowing = React.useRef({ confirm: false, reach: 0 });
+    React.useLayoutEffect(() => {
+        windowing.current = { confirm: suppress, reach: windowDistance };
+    });
+
     const preparation = React.useMemo(() => {
         let timeout: ReturnType<typeof setTimeout>;
         let active = false;
         const release = () => publish(viewport.update({ generation, prepare: null }));
+        // Without scroll events a confirmed position also places the host.
+        const confirm = (offset: number) => {
+            controls.observed = offset;
+            hostOffset.current = viewport.scroll;
+        };
         return {
             attach() {
                 active = true;
@@ -434,12 +483,36 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             onPrepareScroll(prepare: number | null, currentOffset?: number, animated?: boolean) {
                 if (!active) return;
                 clearTimeout(timeout);
-                publish(viewport.update({ animated, currentOffset, generation, prepare }));
+                const { confirm: confirmed, reach } = windowing.current;
+                const record = !!reach && currentOffset !== undefined && !controls.moving;
+                const window = record
+                    ? { after: reach, before: reach, offset: currentOffset, viewport: viewport.height }
+                    : undefined;
+                publish(viewport.update({ animated, confirm: confirmed, currentOffset, generation, prepare, window }));
+                if (record && confirmed) confirm(currentOffset);
+                if (prepare === null && record) return;
                 // Native refreshes the pin during a stall. A lost acknowledgement must not retain both windows.
                 timeout = setTimeout(release, 500);
             },
             onScrollbarDrag(dragging: boolean) {
                 if (active) publish(viewport.update({ dragging, generation }));
+            },
+            onWindow(request: NativeWindow) {
+                const { confirm: confirmed, reach } = windowing.current;
+                const at = request.currentOffset;
+                if (!active || !reach || controls.moving || !Number.isFinite(at)) return;
+                const shown = viewport.frame;
+                // Keep the actual viewport as well as the requested buffer.
+                const step = request.offset - at;
+                const window = {
+                    after: Math.max(0, request.after + step),
+                    before: Math.max(0, request.before - step),
+                    offset: at,
+                    viewport: request.viewport,
+                };
+                const next = viewport.update({ confirm: confirmed, generation, window });
+                if (confirmed) confirm(at);
+                if (next !== shown) publish(next);
             },
             resolveScrollTagRef: { current: null as (() => void) | null },
         };
@@ -828,11 +901,15 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 {Extent ? <Extent committedSize={committedSize}>{layer}</Extent> : layer}
                 {Controller && generation > 0 && (
                     <Controller
+                        estimatedSize={props.estimatedItemSize}
                         generation={generation}
                         onPrepareScroll={preparation.onPrepareScroll}
                         onScrollbarDrag={preparation.onScrollbarDrag}
+                        onWindow={preparation.onWindow}
                         resolveScrollTagRef={preparation.resolveScrollTagRef}
                         scrollViewRef={host}
+                        suppressScrollEvents={suppress}
+                        windowDistance={windowDistance}
                     />
                 )}
                 {slots && !custom && <Commit frame={frame} run={run} same={same} stream={stream} />}
@@ -871,7 +948,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         onMomentumScrollEnd: (event) => {
             const raw = event?.nativeEvent?.contentOffset?.[h ? "x" : "y"];
             const value = controls.nativeOffset(raw);
-            if (viewport.deferred && Number.isFinite(value) && value !== controls.observed) observe(value);
+            if ((viewport.deferred || suppress) && Number.isFinite(value) && value !== controls.observed)
+                observe(value);
             motion.settle(value);
             sticky?.settle();
             const own =
@@ -954,6 +1032,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         scrollEventThrottle: 0,
         snapToOffsets: controls.snapOffsets(props.snapToIndices) ?? props.snapToOffsets,
     };
+    if (suppress) scrollProps.onScroll = undefined;
     return provide(
         props.renderScrollComponent ? (
             <CustomScroll options={scrollProps} render={props.renderScrollComponent} />

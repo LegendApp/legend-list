@@ -131,8 +131,12 @@ export class Events<T> {
     private groups = new Map<string, Group>();
     private observers = new Set<Observer>();
     private amounts?: Map<string, ViewAmountToken>;
+    get observing() {
+        return this.observers.size > 0;
+    }
     subscribe(observer: Observer) {
         this.observers.add(observer);
+        this.controls.sampling?.();
         const { id, key, notify } = observer;
         if (!this.amounts || (!id && !this.groups.has(this.controls.props.viewabilityConfig?.id ?? "")))
             this.visibility();
@@ -142,6 +146,7 @@ export class Events<T> {
         }
         return () => {
             this.observers.delete(observer);
+            this.controls.sampling?.();
             this.clearIfUnused();
         };
     }

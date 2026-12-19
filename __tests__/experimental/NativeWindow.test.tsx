@@ -1,0 +1,416 @@
+import * as React from "react";
+import { Platform, Text } from "react-native";
+
+import { useViewability as independentViewability } from "@/experimental/react-native";
+import { useViewability as originalViewability } from "@/react-native";
+import type { LegendListRef, SynchronousScrollControllerProps } from "@/types.react-native";
+import { describe, expect, mock, test } from "bun:test";
+import { listImplementations } from "../helpers/sharedListHarness";
+import { act } from "../helpers/testingLibrary";
+import TestRenderer, { type ReactTestInstance, type ReactTestRenderer } from "../helpers/testRenderer";
+
+// Native render windows and scroll delivery, driven through the same synchronous adapter on both lists.
+// The reference is the original list's SynchronousScroll at 8f7df3713.
+type Window = Parameters<NonNullable<SynchronousScrollControllerProps["onWindow"]>>[0];
+
+const HEIGHT = 400;
+const ROW = 50;
+const rows = (length: number) => Array.from({ length }, (_, i) => `row${i}`);
+const hooks = { independent: independentViewability, original: originalViewability };
+
+function window(currentOffset: number, offset = currentOffset, before = 100, after = 300): Window {
+    return { after, before, content: 200 * ROW, currentOffset, offset, speed: 2, viewport: HEIGHT };
+}
+
+describe.each(listImplementations)("$name list", ({ LegendList, name }) => {
+    const useViewability = hooks[name];
+
+    async function mount(
+        platform: "ios" | "android" | "macos",
+        props: Record<string, unknown> = {},
+        adapter?: { getController: () => React.ComponentType<SynchronousScrollControllerProps> | undefined },
+    ) {
+        const previous = Platform.OS;
+        Platform.OS = platform;
+        let controller: SynchronousScrollControllerProps | undefined;
+        function Controller(next: SynchronousScrollControllerProps) {
+            React.useLayoutEffect(() => {
+                controller = next;
+            });
+            return null;
+        }
+        const synchronous = adapter ?? { getController: () => Controller };
+        let size = ROW;
+        const ref = React.createRef<LegendListRef>();
+        const element = (next: Record<string, unknown>) => (
+            <LegendList
+                data={rows(200)}
+                drawDistance={250}
+                estimatedItemSize={ROW}
+                keyExtractor={String}
+                recycleItems
+                ref={ref}
+                renderItem={({ item }) => <Text>{item}</Text>}
+                synchronous={synchronous}
+                {...(next as object)}
+            />
+        );
+        let current = props;
+        let renderer!: ReactTestRenderer;
+        const consoleError = console.error;
+        console.error = (...args: unknown[]) => {
+            if (typeof args[0] === "string" && args[0].startsWith("react-test-renderer is deprecated")) return;
+            consoleError(...args);
+        };
+        try {
+            await act(async () => {
+                renderer = TestRenderer.create(element(props), {
+                    createNodeMock: () => ({
+                        measure: (callback: (...values: number[]) => void) => callback(0, 0, 320, size),
+                    }),
+                });
+            });
+        } finally {
+            console.error = consoleError;
+        }
+        const flush = (frames = 4) =>
+            act(async () => {
+                for (let i = 0; i < frames; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+            });
+        // The scroll host keeps its drag callbacks when JS scroll delivery is detached.
+        const host = (): ReactTestInstance => {
+            const hosts = renderer.root.findAll(
+                (node) =>
+                    typeof node.type === "string" &&
+                    typeof node.props.onLayout === "function" &&
+                    typeof node.props.onScrollEndDrag === "function",
+            );
+            return hosts[hosts.length - 1];
+        };
+        const layout = async (height = HEIGHT) => {
+            await act(async () =>
+                host().props.onLayout({ nativeEvent: { layout: { height, width: 320, x: 0, y: 0 } } }),
+            );
+            await flush();
+        };
+        const scroll = async (offset: number) => {
+            await act(async () =>
+                host().props.onScroll({
+                    nativeEvent: {
+                        contentInset: { bottom: 0, left: 0, right: 0, top: 0 },
+                        contentOffset: { x: 0, y: offset },
+                        contentSize: { height: 200 * ROW, width: 320 },
+                        layoutMeasurement: { height: HEIGHT, width: 320 },
+                    },
+                }),
+            );
+            await flush();
+        };
+        const mounted = () =>
+            renderer.root
+                .findAll(
+                    (node) => typeof node.type === "string" && /^legend-list-sync-row:\d+/.test(node.props.nativeID),
+                )
+                .map((node) => Number(node.props.nativeID.split(":")[1]))
+                .sort((a, b) => a - b);
+        const texts = () =>
+            renderer.root
+                .findAllByType(Text as never)
+                .map((node) => node.props.children)
+                .filter((value) => typeof value === "string");
+        await layout();
+        return {
+            get controller() {
+                return controller;
+            },
+            flush,
+            host,
+            layout,
+            // Late native layout reports the new size for every row it measures.
+            async measureRows(next: number, indices: number[]) {
+                size = next;
+                const row = (n: ReactTestInstance) =>
+                    indices.some((i) => n.props.nativeID === `legend-list-sync-row:${i}`);
+                await act(async () => {
+                    // The mocked View drops refs. Attach a measurable native view to each row.
+                    const view = {
+                        measure: (callback: (...values: number[]) => void) => callback(0, 0, 320, next),
+                    };
+                    for (const node of renderer.root.findAll(
+                        (n) => typeof n.type !== "string" && typeof n.props.ref === "function" && row(n),
+                    ))
+                        node.props.ref(view);
+                    for (const node of renderer.root.findAll(
+                        (n) => typeof n.type === "string" && typeof n.props.onLayout === "function" && row(n),
+                    ))
+                        node.props.onLayout({ nativeEvent: { layout: { height: next, width: 320, x: 0, y: 0 } } });
+                });
+                await flush();
+            },
+            mounted,
+            get props() {
+                return current;
+            },
+            ref,
+            renderer,
+            scroll,
+            texts,
+            async unmount() {
+                await act(async () => renderer.unmount());
+                Platform.OS = previous;
+            },
+            async update(next: Record<string, unknown>) {
+                current = next;
+                await act(async () => renderer.update(element(next)));
+                await flush();
+            },
+        };
+    }
+
+    describe.each(["ios", "android"] as const)("on %s", (platform) => {
+        test("requests native windows and detaches JS scroll delivery when nothing observes scrolling", async () => {
+            const list = await mount(platform);
+            try {
+                const c = list.controller!;
+                expect(c.windowDistance).toBe(250);
+                expect(c.estimatedSize).toBe(ROW);
+                expect(c.generation).toBeNumber();
+                expect(c.onWindow).toBeFunction();
+                expect(c.suppressScrollEvents).toBe(true);
+                expect(list.host().props.onScroll).toBeUndefined();
+            } finally {
+                await list.unmount();
+            }
+        });
+
+        test("restores scroll samples for each observer and keeps requesting windows", async () => {
+            const list = await mount(platform);
+            try {
+                for (const observer of [
+                    { onScroll: () => {} },
+                    { onEndReached: () => {} },
+                    { onStartReached: () => {} },
+                    { onViewableItemsChanged: () => {} },
+                    { onFirstVisibleItemChanged: () => {} },
+                    { onMetricsChange: () => {} },
+                    { onUserScroll: () => {} },
+                    { maintainScrollAtEnd: true },
+                    { onStickyHeaderChange: () => {} },
+                    { snapToIndices: [0, 10] },
+                    { automaticallyAdjustKeyboardInsets: true },
+                ]) {
+                    await list.update(observer);
+                    expect(list.controller!.windowDistance).toBe(250);
+                    expect(list.controller!.onWindow).toBeFunction();
+                    expect(list.controller!.suppressScrollEvents).toBe(false);
+                    expect(list.host().props.onScroll).toBeFunction();
+                }
+                await list.update({});
+                expect(list.controller!.suppressScrollEvents).toBe(true);
+                expect(list.host().props.onScroll).toBeUndefined();
+            } finally {
+                await list.unmount();
+            }
+        });
+
+        test("restores scroll samples while a row observer is mounted", async () => {
+            const tokens = mock(() => {});
+            function Observed({ item, observe }: { item: string; observe: boolean }) {
+                return observe ? <Watching item={item} /> : <Text>{item}</Text>;
+            }
+            function Watching({ item }: { item: string }) {
+                useViewability(tokens);
+                return <Text>{item}</Text>;
+            }
+            const renderItem =
+                (observe: boolean) =>
+                ({ item }: { item: string }) => <Observed item={item} observe={observe && item === "row1"} />;
+            const list = await mount(platform, { extraData: false, renderItem: renderItem(false) });
+            try {
+                expect(list.controller!.suppressScrollEvents).toBe(true);
+                await list.update({ extraData: true, renderItem: renderItem(true) });
+                expect(list.controller!.windowDistance).toBe(250);
+                expect(list.controller!.suppressScrollEvents).toBe(false);
+                expect(list.host().props.onScroll).toBeFunction();
+                await list.update({ extraData: false, renderItem: renderItem(false) });
+                expect(list.controller!.suppressScrollEvents).toBe(true);
+                expect(list.host().props.onScroll).toBeUndefined();
+            } finally {
+                await list.unmount();
+            }
+        });
+
+        test("restores scroll samples during an imperative jump and ignores windows until it lands", async () => {
+            const list = await mount(platform);
+            try {
+                const c = list.controller!;
+                expect(c.suppressScrollEvents).toBe(true);
+                await act(async () => {
+                    void list.ref.current!.scrollToOffset({ animated: true, offset: 3000 });
+                });
+                expect(list.controller!.suppressScrollEvents).toBe(false);
+                expect(list.host().props.onScroll).toBeFunction();
+                // A window sampled before the jump must not replace its destination.
+                await act(async () => list.controller!.onWindow!(window(8000)));
+                expect(list.mounted()).not.toContain(160);
+                await list.scroll(3000);
+                await list.flush(40);
+                expect(list.controller!.suppressScrollEvents).toBe(true);
+                expect(list.host().props.onScroll).toBeUndefined();
+            } finally {
+                await list.unmount();
+            }
+        });
+
+        test("prepares rows from a native window without reporting the proposed offset as motion", async () => {
+            const onScroll = mock(() => {});
+            const onViewableItemsChanged = mock(() => {});
+            const onFirstVisibleItemChanged = mock(() => {});
+            const list = await mount(platform, { onFirstVisibleItemChanged, onScroll, onViewableItemsChanged });
+            try {
+                await list.scroll(2950);
+                await list.flush(10);
+                const counts = () => [
+                    onScroll.mock.calls.length,
+                    onViewableItemsChanged.mock.calls.length,
+                    onFirstVisibleItemChanged.mock.calls.length,
+                ];
+                const before = counts();
+                expect(list.mounted()).not.toContain(80);
+                await act(async () => list.controller!.onWindow!(window(2950, 3500, 0)));
+                await list.flush(10);
+                const prepared = list.mounted();
+                // The proposed viewport and its buffers.
+                for (const index of [75, 80, 83]) expect(prepared).toContain(index);
+                expect(prepared).not.toContain(0);
+                expect(counts()).toEqual(before);
+                expect(list.ref.current!.getState().scroll).toBe(2950);
+            } finally {
+                await list.unmount();
+            }
+        });
+
+        test("prepares windows while scroll delivery is detached and retains the confirmed viewport", async () => {
+            const list = await mount(platform);
+            try {
+                await act(async () => list.controller!.onWindow!(window(5000, 5600)));
+                await list.flush();
+                const prepared = list.mounted();
+                for (const index of [110, 119, 125]) expect(prepared).toContain(index);
+                expect(prepared).not.toContain(10);
+                // The retained sample spans the actual viewport even when the step exceeds the leading buffer.
+                await list.measureRows(ROW + 10, prepared);
+                expect(list.ref.current!.getState().sizeAtIndex(115)).toBe(ROW + 10);
+                const retained = list.mounted();
+                expect(retained).toContain(100);
+                expect(retained).not.toContain(10);
+            } finally {
+                await list.unmount();
+            }
+        });
+
+        test("ignores windows from a replaced data generation", async () => {
+            const list = await mount(platform);
+            try {
+                const stale = list.controller!;
+                await list.update({ dataVersion: 1 });
+                expect(list.controller!.generation).not.toBe(stale.generation);
+                await act(async () => stale.onWindow!(window(5000)));
+                await list.flush();
+                expect(list.mounted()).not.toContain(100);
+                await act(async () => list.controller!.onWindow!(window(5000)));
+                await list.flush();
+                expect(list.mounted()).toContain(100);
+            } finally {
+                await list.unmount();
+            }
+        });
+
+        test("keeps a prepared window through late row measurements", async () => {
+            const list = await mount(platform);
+            try {
+                await act(async () => list.controller!.onWindow!(window(5000)));
+                await list.flush();
+                const prepared = list.mounted();
+                expect(prepared).toContain(100);
+                await list.measureRows(60, prepared);
+                expect(list.ref.current!.getState().sizeAtIndex(100)).toBe(60);
+                const measured = list.mounted();
+                expect(measured).not.toContain(0);
+                expect(Math.max(...measured)).toBeGreaterThan(100);
+            } finally {
+                await list.unmount();
+            }
+        });
+
+        test("discards a window sample once the viewport resizes", async () => {
+            // An observed position keeps the fallback the same on both lists.
+            const list = await mount(platform, { onScroll: () => {} });
+            try {
+                await act(async () => list.controller!.onWindow!(window(5000)));
+                await list.flush();
+                expect(list.mounted()).toContain(100);
+                await list.layout(HEIGHT + 200);
+                await list.measureRows(ROW, list.mounted());
+                // Without a valid sample the window returns to the last observed position.
+                expect(list.mounted()).toContain(0);
+                await act(async () => list.controller!.onWindow!({ ...window(5000), viewport: HEIGHT + 200 }));
+                await list.flush();
+                expect(list.mounted()).toContain(110);
+            } finally {
+                await list.unmount();
+            }
+        });
+
+        test("records the landing of a native jump as the confirmed position", async () => {
+            const list = await mount(platform);
+            try {
+                await act(async () => list.controller!.onPrepareScroll(4000, 0));
+                await list.flush();
+                expect(list.mounted()).toContain(80);
+                await act(async () => list.controller!.onPrepareScroll(null, 4000));
+                await list.flush(40);
+                const landed = list.mounted();
+                expect(landed).toContain(80);
+                expect(landed).not.toContain(0);
+            } finally {
+                await list.unmount();
+            }
+        });
+
+        test("falls back to JS scroll delivery without windows when the adapter has no controller", async () => {
+            const list = await mount(platform, {}, { getController: () => undefined });
+            try {
+                expect(list.controller).toBeUndefined();
+                expect(list.host().props.onScroll).toBeFunction();
+                await list.scroll(5000);
+                expect(list.mounted()).toEqual([]);
+                expect(list.texts()).toContain("row100");
+            } finally {
+                await list.unmount();
+            }
+        });
+
+        test("keeps JS scroll delivery without windows at zero draw distance", async () => {
+            const list = await mount(platform, { drawDistance: 0 });
+            try {
+                expect(list.controller!.windowDistance ?? 0).toBe(0);
+                expect(list.controller!.suppressScrollEvents ?? false).toBe(false);
+                expect(list.host().props.onScroll).toBeFunction();
+            } finally {
+                await list.unmount();
+            }
+        });
+    });
+
+    test("keeps macOS on JS scroll delivery without native windows", async () => {
+        const list = await mount("macos");
+        try {
+            expect(list.controller!.windowDistance ?? 0).toBe(0);
+            expect(list.controller!.suppressScrollEvents ?? false).toBe(false);
+            expect(list.host().props.onScroll).toBeFunction();
+        } finally {
+            await list.unmount();
+        }
+    });
+});

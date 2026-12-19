@@ -2343,6 +2343,8 @@ test("preserves a row resize queued in the same native event batch as a scroll",
                     drawDistance={45}
                     estimatedItemSize={50}
                     keyExtractor={String}
+                    // An observer keeps JS scroll samples flowing alongside native windows.
+                    onScroll={() => {}}
                     recycleItems
                     ref={ref}
                     renderItem={() => null}
@@ -3337,6 +3339,8 @@ test("ignores Android rounding at distant offsets without swallowing a real resi
                     drawDistance={100}
                     estimatedItemSize={50}
                     keyExtractor={String}
+                    // An observer keeps JS scroll samples flowing alongside native windows.
+                    onScroll={() => {}}
                     ref={ref}
                     renderItem={() => null}
                     synchronous={{ getController: () => () => null }}
