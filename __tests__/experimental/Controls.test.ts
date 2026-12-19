@@ -262,7 +262,7 @@ test("a position callback can edit the collection and later listeners see the ne
     detach();
 });
 
-test("state listeners read only their own field and keep unchanged snap offsets", () => {
+test("state listeners avoid snapshots and keep unchanged snap offsets", () => {
     const { controls, view, scroll } = setup({
         data: Array.from({ length: 100 }, (_, i) => i),
         snapToIndices: [0, 5, 10],
@@ -271,6 +271,7 @@ test("state listeners read only their own field and keep unchanged snap offsets"
         "activeStickyIndex",
         "isAtEnd",
         "isAtStart",
+        "isFollowingEnd",
         "isNearEnd",
         "isNearStart",
         "isWithinMaintainScrollAtEndThreshold",
@@ -314,4 +315,31 @@ test("state listeners read only their own field and keep unchanged snap offsets"
     expect(state.isAtStart).toBe(true);
     expect(snapshot().isAtStart).toBe(false);
     for (const stop of stops) stop();
+});
+
+test("end listeners match snapshots as a reader enters and leaves the follow threshold", () => {
+    const { controls, scroll } = setup({
+        data: Array.from({ length: 100 }, (_, i) => i),
+        getFixedItemSize: () => 50,
+        maintainScrollAtEnd: true,
+        maintainScrollAtEndThreshold: 0.1,
+        onEndReachedThreshold: 0.5,
+    });
+    const snapshot = controls.ref.getState;
+    const changes: Record<string, boolean[]> = {};
+    const stops = (["isAtEnd", "isFollowingEnd", "isNearEnd", "isWithinMaintainScrollAtEndThreshold"] as const).map(
+        (name) =>
+            snapshot().listen(name, (value) => {
+                expect(value).toBe(snapshot()[name]);
+                changes[name] = [...(changes[name] ?? []), value];
+            }),
+    );
+    for (const y of [4700, 4780, 4800, 4790, 4700, 4699]) scroll(y);
+    for (const stop of stops) stop();
+    expect(changes).toEqual({
+        isAtEnd: [true, false],
+        isFollowingEnd: [true, false],
+        isNearEnd: [true, false],
+        isWithinMaintainScrollAtEndThreshold: [true, false],
+    });
 });

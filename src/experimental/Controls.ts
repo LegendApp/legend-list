@@ -354,25 +354,24 @@ export class Controls<T> {
         this.snap = { key, value: same ? last.value : value };
         return this.snap.value;
     }
-    private signal(name: string): unknown {
+    // The listenable values that getState also returns.
+    private flags() {
         const v = this.view;
         const p = this.props;
-        const remaining = () => Math.max(0, v.frame.total - v.height - v.scroll);
+        const remaining = Math.max(0, v.frame.total - v.height - v.scroll);
+        return {
+            activeStickyIndex: v.jump ? (this.events.last?.sticky ?? v.activeStickyIndex) : v.activeStickyIndex,
+            isAtEnd: remaining <= 1,
+            isAtStart: v.scroll <= 1,
+            isFollowingEnd: !!v.intent,
+            isNearEnd: remaining <= v.height * (p.onEndReachedThreshold ?? 0.5),
+            isNearStart: v.scroll <= v.height * (p.onStartReachedThreshold ?? 0.5),
+            isWithinMaintainScrollAtEndThreshold: !!v.intent || v.nearEnd(),
+        };
+    }
+    private signal(name: string): unknown {
+        const v = this.view;
         switch (name) {
-            case "activeStickyIndex":
-                return v.jump ? (this.events.last?.sticky ?? v.activeStickyIndex) : v.activeStickyIndex;
-            case "isAtEnd":
-                return remaining() <= 1;
-            case "isAtStart":
-                return v.scroll <= 1;
-            case "isNearEnd":
-                return remaining() <= v.height * (p.onEndReachedThreshold ?? 0.5);
-            case "isNearStart":
-                return v.scroll <= v.height * (p.onStartReachedThreshold ?? 0.5);
-            case "isWithinMaintainScrollAtEndThreshold":
-                return v.intent || v.nearEnd();
-            case "isFollowingEnd":
-                return !!v.intent;
             case "totalSize":
                 return v.geometry.total;
             case "anchoredEndSpaceSize":
@@ -389,9 +388,9 @@ export class Controls<T> {
                 return this.snapOffsets(this.props.snapToIndices);
             case "adaptiveRender":
                 return this.mode;
-            default:
-                return this.state()[name as keyof LegendListState];
         }
+        const flags: Record<string, unknown> = this.flags();
+        return name in flags ? flags[name] : this.state()[name as keyof LegendListState];
     }
     mode: "normal" | "light" = "normal";
     state = (): LegendListState => {
@@ -405,9 +404,8 @@ export class Controls<T> {
         const physical = host?.getRawScrollOffset ? undefined : host?.getCurrentScrollOffset?.();
         const observed = Number.isFinite(physical) ? physical : (this.observed ?? scroll);
         const distanceFromEnd = Math.max(0, frame.total - height - scroll);
-        const signal = (name: string) => this.signal(name) as boolean;
         return {
-            activeStickyIndex: this.signal("activeStickyIndex") as number,
+            ...this.flags(),
             contentLength: frame.total,
             data: p.data ?? [],
             dataKey: p.dataKey,
@@ -417,14 +415,8 @@ export class Controls<T> {
             endBuffered,
             getAverageItemSizes: () => g.snapshot().averages,
             indexByKey: (key) => g.index(key),
-            isAtEnd: signal("isAtEnd"),
-            isAtStart: signal("isAtStart"),
             isEndReached: !!this.events.end?.reached,
-            isFollowingEnd: signal("isFollowingEnd"),
-            isNearEnd: signal("isNearEnd"),
-            isNearStart: signal("isNearStart"),
             isStartReached: !!this.events.start?.reached,
-            isWithinMaintainScrollAtEndThreshold: signal("isWithinMaintainScrollAtEndThreshold"),
             listen: <K extends import("@/state/state").LegendListListenerType>(
                 name: K,
                 callback: (value: import("@/state/state").ListenerTypeValueMap[K]) => void,
@@ -465,7 +457,7 @@ export class Controls<T> {
             const i = key === undefined ? v.start : g.index(key);
             if (i === undefined || i < 0 || i >= g.length) return;
             const anchor = { key: key ?? g.key(i), offset: v.scroll - v.leading - g.offset(i) };
-            if (hold && !(this.props.maintainScrollAtEnd && this.state().isAtEnd))
+            if (hold && !(this.props.maintainScrollAtEnd && this.flags().isAtEnd))
                 v.held = { index: i, key: anchor.key };
             return anchor;
         },
