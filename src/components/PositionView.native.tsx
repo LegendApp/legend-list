@@ -129,10 +129,11 @@ const PositionViewSticky = /* @__PURE__ */ typedMemo(function PositionViewSticky
     const motion = React.useMemo(() => {
         if (animatedScrollY && !StickyHeader) {
             const limit = (pushLimit ?? Infinity) - position;
-            const offscreen = stickyStart + limit + (size ?? 0) + Math.max(0, stickyHeaderConfig?.offset ?? 0);
+            const end = stickyStart + limit;
+            const offscreen = end + (size ?? 0) + Math.max(0, stickyHeaderConfig?.offset ?? 0);
             const at = (scroll: number) => {
                 const translation = Math.min(limit, Math.max(0, scroll - stickyStart));
-                return limit > 0 && size && scroll > offscreen
+                return limit > 0 && scroll > offscreen
                     ? translation * Math.max(0, offscreen + 1 - scroll)
                     : translation;
             };
@@ -143,22 +144,21 @@ const PositionViewSticky = /* @__PURE__ */ typedMemo(function PositionViewSticky
                 const scroll = horizontal ? getNativeScrollPoint(ctx, projectedOffset, true).x : projectedOffset;
                 const fixed = at(scroll);
                 nextStickyPosition = animatedScrollY.interpolate({ inputRange: [0, 1], outputRange: [fixed, fixed] });
-            } else if (pushLimit !== undefined && pushLimit <= position) {
-                nextStickyPosition = pushLimit - position;
-            } else if (pushLimit !== undefined && size && size > 0) {
-                const pin = pushLimit - position;
-
+            } else if (limit <= 0) {
+                nextStickyPosition = limit;
+            } else if (pushLimit !== undefined) {
+                // Release the translation only after the pushed header has left the viewport.
                 nextStickyPosition = animatedScrollY.interpolate({
                     extrapolate: "clamp",
-                    inputRange: [stickyStart, stickyStart + pin, offscreen, offscreen + 1],
-                    outputRange: [0, pin, pin, 0],
+                    inputRange: [stickyStart, end, offscreen, offscreen + 1],
+                    outputRange: [0, limit, limit, 0],
                 });
             } else {
                 nextStickyPosition = animatedScrollY.interpolate({
                     extrapolateLeft: "clamp",
-                    extrapolateRight: pushLimit === undefined ? "extend" : "clamp",
-                    inputRange: [stickyStart, stickyStart + (pushLimit === undefined ? 5000 : pushLimit - position)],
-                    outputRange: [0, pushLimit === undefined ? 5000 : pushLimit - position],
+                    extrapolateRight: "extend",
+                    inputRange: [stickyStart, stickyStart + 5000],
+                    outputRange: [0, 5000],
                 });
             }
 
@@ -174,8 +174,7 @@ const PositionViewSticky = /* @__PURE__ */ typedMemo(function PositionViewSticky
             let shift = moving ? 0 : (prior?.shift ?? 0);
             if (prior && position !== POSITION_OUT_OF_VIEW && lastNativeScroll !== undefined && !scrollingTo) {
                 const scroll = horizontal ? getNativeScrollPoint(ctx, lastNativeScroll, true).x : lastNativeScroll;
-                const pinned =
-                    scroll >= Math.max(prior.start, stickyStart) && scroll < Math.min(prior.end, stickyStart + limit);
+                const pinned = scroll >= Math.max(prior.start, stickyStart) && scroll < Math.min(prior.end, end);
                 if (!moving || pinned) shift = prior.shift + at(scroll) - prior.at(scroll);
             }
             const transform = [horizontal ? { translateX: nextStickyPosition } : { translateY: nextStickyPosition }];
@@ -184,7 +183,7 @@ const PositionViewSticky = /* @__PURE__ */ typedMemo(function PositionViewSticky
             return {
                 geometry:
                     position !== POSITION_OUT_OF_VIEW
-                        ? { at, end: stickyStart + limit, horizontal, key: itemKey, shift, start: stickyStart }
+                        ? { at, end, horizontal, key: itemKey, shift, start: stickyStart }
                         : undefined,
                 layout,
                 transform,
@@ -260,18 +259,11 @@ const PositionViewSticky = /* @__PURE__ */ typedMemo(function PositionViewSticky
         (peek$(ctx, "isScrollActive") || isAwaitingMomentum(ctx)) &&
         !ctx.state.scrollingTo &&
         projectedOffset === undefined;
+    // Omit the animated translation and retain only the layout correction.
     const nativeProps = gesture
         ? {
               passthroughAnimatedPropExplicitValues: {
-                  style: {
-                      transform: motion?.geometry?.shift
-                          ? [
-                                horizontal
-                                    ? { translateX: -motion.geometry.shift }
-                                    : { translateY: -motion.geometry.shift },
-                            ]
-                          : [],
-                  },
+                  style: { transform: motion?.geometry?.shift ? motion.transform.slice(1) : [] },
               },
           }
         : undefined;

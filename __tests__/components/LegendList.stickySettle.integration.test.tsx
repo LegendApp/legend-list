@@ -36,26 +36,22 @@ async function flushFrames() {
     }
 }
 
-// Keep live-binding identity checks on the underlying interpolation even when
-// the same curve is read from more than one render.
-const contentCurves = new WeakMap<object, { base: number; curve: object }>();
 function translations(rendered: Pick<ReturnType<typeof render>, "toJSON">) {
-    const result = new Map<string, { outputRange: number[]; value: unknown; initialValue: number }>();
+    const result = new Map<string, { binding: object; outputRange: number[]; value: unknown; initialValue: number }>();
     function visit(node: any, translateY?: any) {
         if (typeof node === "string") result.set(node, translateY);
         else {
             const { top = 0, transform } = StyleSheet.flatten(node.props?.style) ?? {};
             const curve = transform?.[0]?.translateY;
-            const base = top + (transform?.[1]?.translateY ?? 0);
-            // Existing checks cover the pinning portion in content coordinates.
+            // Compare the pin range in content coordinates and the live binding by identity.
             let next = curve;
             if (curve?.outputRange) {
-                const cached = contentCurves.get(curve);
-                if (cached?.base === base) next = cached.curve;
-                else {
-                    next = { ...curve, outputRange: curve.outputRange.slice(0, 2).map((y: number) => y + base) };
-                    contentCurves.set(curve, { base, curve: next });
-                }
+                const base = top + (transform[1]?.translateY ?? 0);
+                next = {
+                    ...curve,
+                    binding: curve,
+                    outputRange: curve.outputRange.slice(0, 2).map((y: number) => y + base),
+                };
             }
             for (const child of node.children ?? []) visit(child, next ?? translateY);
         }
@@ -1025,22 +1021,26 @@ describe("native sticky headers copy the settled offset into the JS value", () =
         const { jump, commits } = holdProjections(list);
         try {
             const live = list.translation(0);
-            expect(live.outputRange).toEqual([0, 4900]);
+            const expectLive = (current: typeof live | undefined) => {
+                expect(current?.binding).toBe(live.binding);
+                expect(current?.outputRange).toEqual([0, 4900]);
+            };
+            expectLive(live);
             for (const y of [4810, 0, 4950, 0]) {
                 const source = list.writes.at(-1) ?? 0;
                 const issued = list.writes;
                 jump(y);
                 expect(list.writes).toEqual(issued);
-                expect(list.translation(0)).toBe(live);
+                expectLive(list.translation(0));
                 if (source) list.scroll(source);
                 act(commits.shift()!);
                 expect(list.writes).toEqual([...issued, y]);
-                expect(list.atDispatch(0)).toBe(live);
+                expectLive(list.atDispatch(0));
                 for (const i of [1, 2, 49, 50]) expect(list.mountedAtDispatch(i)).toBe(true);
                 list.scroll(y);
                 await flushFrames();
                 expect(list.context().state.scrollingTo).toBeUndefined();
-                expect(list.translation(0)).toBe(live);
+                expectLive(list.translation(0));
             }
             expect(list.headers).toEqual([0]);
             expect(list.nativeWrites()).toEqual([]);
