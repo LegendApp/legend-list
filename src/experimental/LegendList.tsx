@@ -556,9 +556,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         sizes.frame = frame;
         sizes.layout = v.frame === frame ? v.inputs : undefined;
         sizes.revision = revision;
-        // A jump can replace the entire window between two ResizeObserver deliveries.
-        // Place newly mounted rows at their measured offsets before this frame paints.
-        if (controls.webAnimating && sizes.layout) {
+        // An append at a followed end can paint a gap before ResizeObserver delivers the new row.
+        if ((controls.webAnimating || (props.maintainScrollAtEnd && v.followingEnd)) && sizes.layout) {
             const measurements: [Row<T>, number][] = [];
             for (const [node, row] of cells) {
                 if (row && !row.fixed && v.geometry.known(row.index) === undefined && node.getClientRects().length)

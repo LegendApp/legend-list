@@ -660,3 +660,61 @@ test("a 300-row feed sweep renders each row once and a reaction updates one row 
         restore();
     }
 });
+
+test("measures a row appended at a followed end before it paints", () => {
+    const descriptors = ["ResizeObserver", "getComputedStyle"].map(
+        (name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const,
+    );
+    let measures!: (nodes: object[]) => void;
+    class Observer {
+        constructor(callback: (entries: unknown[]) => void) {
+            measures = (nodes) =>
+                callback(nodes.map((target) => ({ contentRect: { height: heights.get(target), width: 320 }, target })));
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+    }
+    // The appended row is shorter than its estimate.
+    const children = Array.from({ length: 6 }, () => ({ getClientRects: () => [{}] }));
+    const heights = new Map<object, number>(children.map((node, i) => [node, i < 4 ? 50 : 20]));
+    const host = Object.assign(new EventTarget(), {
+        clientHeight: 200,
+        clientWidth: 320,
+        firstElementChild: { children },
+        scrollTop: 0,
+    });
+    const ref = React.createRef<Handle>();
+    let tree!: ReactTestRenderer;
+    const list = (count: number) => (
+        <LegendList
+            data={Array.from({ length: count }, (_, i) => i)}
+            estimatedItemSize={50}
+            maintainScrollAtEnd
+            ref={ref}
+            renderItem={() => null}
+        />
+    );
+    Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: Observer });
+    Object.defineProperty(globalThis, "getComputedStyle", {
+        configurable: true,
+        value: (node: object) => ({ height: `${heights.get(node)}px` }),
+    });
+    try {
+        act(() => {
+            tree = TestRenderer.create(list(4), { createNodeMock: mockNodes(host) });
+        });
+        act(() => measures(children.slice(0, 4)));
+        expect(host.scrollTop).toBe(0);
+        // No ResizeObserver delivery follows the append. The committed end must already use the real size.
+        act(() => tree.update(list(5)));
+        expect(ref.current!.getState().sizeAtIndex(4)).toBe(20);
+        expect(host.scrollTop).toBe(20);
+    } finally {
+        act(() => tree?.unmount());
+        for (const [name, descriptor] of descriptors) {
+            if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+            else Reflect.deleteProperty(globalThis, name);
+        }
+    }
+});

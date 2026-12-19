@@ -386,11 +386,15 @@ export class Viewport<T> {
         return this.update({ edit: { ...edit, relocate }, height: this.height, inputs: this.inputs });
     }
 
+    get followingEnd() {
+        return !!this.deferred || (this.intent ?? this.nearEnd());
+    }
+
     // Decide against the old layout. Only the position changes once new sizes are known.
     private shouldFollow(change: LayoutChange<T>, mode: ListInputs<T>["maintainScrollAtEnd"]) {
         if (this.fling || this.approach !== undefined || this.request || !this.inputs) return false;
         if ("measurements" in change && this.endWrite) return true;
-        if (!mode || (!this.deferred && !(this.intent ?? this.nearEnd()))) return false;
+        if (!mode || !this.followingEnd) return false;
         const on = typeof mode === "object" && mode.on;
         if ("measurements" in change) return !on || !!on.itemLayout;
         if (change.suppressFollow || change.inputs.dataKey !== this.inputs.dataKey) return false;
