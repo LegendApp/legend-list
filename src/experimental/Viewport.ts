@@ -190,6 +190,8 @@ export class Viewport<T> {
         return sent?.at(sent.at(-1) === this.scroll ? -2 : -1);
     }
     approach?: Approach;
+    // The last direct native step between consecutive observed samples.
+    private stride = 0;
     fling = false;
     // A browser smooth scroll is in progress on web. A scroll write would cancel it.
     browserMotion = false;
@@ -555,6 +557,7 @@ export class Viewport<T> {
             if ("target" in change) this.request = change.target;
             return this.frame;
         }
+        if (!("observed" in change) && !("measurements" in change)) this.stride = 0;
         const previous = this.geometry;
         const oldEnd = Math.max(0, this.frame.total - this.height);
         const mode = ("inputs" in change ? change.inputs : this.inputs)?.maintainScrollAtEnd;
@@ -679,6 +682,13 @@ export class Viewport<T> {
             // During a drag, native events can lag an anchor correction. Only switch the
             // buffer direction when the native and layout deltas agree.
             const delta = offset - this.scroll;
+            // Android can draw the next direct scroll before this sample's rows mount.
+            const { ios, synchronous, drawDistance = 250 } = this.inputs;
+            const step = Math.abs(delta);
+            this.stride =
+                synchronous === true && !ios && !this.fling && !this.pin && !this.jump && step < drawDistance
+                    ? step
+                    : 0;
             const previousOffset = this.deferred?.observed ?? this.scroll;
             if (this.deferred) this.deferred.observed = offset;
             // A new native content size can move an unchanged scrollbar fraction across the last offset.
@@ -940,7 +950,7 @@ export class Viewport<T> {
         // A native draw can advance another step before the replacement rows commit.
         // Pinned windows do not retain adjacent rows, so keep the full margin ahead.
         const margin = observed
-            ? Math.max(inputs.alwaysRender ? distance : distance / 2, step)
+            ? Math.max(inputs.alwaysRender ? distance : distance / 2, step + this.stride)
             : Math.min(distance, drawLimit ?? Infinity) / 2;
         if (
             top < first.top + (offset < scroll ? margin : 0) ||
@@ -968,6 +978,8 @@ export class Viewport<T> {
             const bias = (this.forward ?? offset < Math.max(50, buffer)) ? buffer / 2 : -buffer / 2;
             top += bias;
             bottom += bias;
+            if (this.forward) bottom += this.stride;
+            else top -= this.stride;
             // Once the first rows paint, use each step's unused leading buffer at the end.
             if (top < 0 && drawLimit > 50 && requested > 50)
                 bottom = Math.max(bottom, height + 2 * buffer + (inputs.estimatedItemSize ?? 0) + 0.001);
