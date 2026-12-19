@@ -70,6 +70,9 @@ export function requestAdjust(ctx: StateContext, positionDiff: number, reason?: 
         const readyToRender = peek$(ctx, "readyToRender");
 
         if (readyToRender) {
+            if (!Platform.isWeb && source === "item-size" && (state.isDragging || state.isMomentumScrolling)) {
+                state.itemSizeAdjustForHistory = (state.itemSizeAdjustForHistory ?? 0) + scrollCorrection;
+            }
             doit();
 
             // Item-size MVCP corrections preserve the native coordinate space and can arrive during

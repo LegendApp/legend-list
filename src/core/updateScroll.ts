@@ -60,6 +60,7 @@ export function updateScroll(
         preparingIndex?: boolean;
         nativeGeometryChanged?: boolean;
         nativeGeometryKeepsVelocity?: boolean;
+        canRebaseVelocity?: boolean;
         nativeTimestamp?: number;
         previousNativeScroll?: number;
     },
@@ -77,7 +78,32 @@ export function updateScroll(
     const adjustChanged =
         lastScrollAdjustForHistory !== undefined && Math.abs(adjust - lastScrollAdjustForHistory) > 0.1;
 
-    const resetVelocity = adjustChanged || (options?.nativeGeometryChanged && !options.nativeGeometryKeepsVelocity);
+    let resetVelocity = adjustChanged || (options?.nativeGeometryChanged && !options.nativeGeometryKeepsVelocity);
+    let adjustmentEcho = false;
+    const measured = state.itemSizeAdjustForHistory;
+    if (!Platform.isWeb && measured !== undefined) {
+        state.itemSizeAdjustForHistory = undefined;
+        if (
+            adjustChanged &&
+            options?.canRebaseVelocity &&
+            options.previousNativeScroll !== undefined &&
+            !scrollingTo &&
+            !state.pendingNativeMVCPAdjust &&
+            !ignoreScrollFromMVCP &&
+            (state.isDragging || state.isMomentumScrolling) &&
+            Math.abs(adjust - lastScrollAdjustForHistory - measured) < 0.1
+        ) {
+            const delta = newScroll - options.previousNativeScroll;
+            const motion = delta - measured;
+            // A correction alone translates the history without advancing its clock. A combined
+            // event is usable only if subtracting the correction cannot reverse its direction.
+            adjustmentEcho = Math.abs(motion) <= 1 && delta !== 0;
+            if (adjustmentEcho || delta * motion > 0) {
+                for (const sample of scrollHistory) sample.scroll += adjustmentEcho ? delta : measured;
+                resetVelocity = false;
+            }
+        }
+    }
     if (resetVelocity) {
         scrollHistory.length = 0;
     }
@@ -87,7 +113,12 @@ export function updateScroll(
 
     state.lastScrollAdjustForHistory = adjust;
 
-    if (!resetVelocity && scrollingTo === undefined && !(scrollHistory.length === 0 && newScroll === state.scroll)) {
+    if (
+        !resetVelocity &&
+        !adjustmentEcho &&
+        scrollingTo === undefined &&
+        !(scrollHistory.length === 0 && newScroll === state.scroll)
+    ) {
         // Events queued behind a JS stall can arrive in the same millisecond. Map their native
         // timestamps to the clock used for velocity expiry, recalibrating after a clock reset.
         const emitted = options?.nativeTimestamp;
@@ -98,6 +129,10 @@ export function updateScroll(
                 state.nativeEventClockOffset = currentTime - emitted;
             } else {
                 time = emitted + offset;
+                // Fabric can report layout and motion a fraction of a millisecond apart.
+                // Use the last position in that frame instead of dividing by the tiny interval.
+                const previous = scrollHistory[scrollHistory.length - 1];
+                if (previous && time >= previous.time && time - previous.time < 4) scrollHistory.pop();
             }
         }
         scrollHistory.push({ scroll: newScroll, time });

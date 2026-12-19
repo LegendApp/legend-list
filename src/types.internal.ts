@@ -277,6 +277,7 @@ export interface InternalState {
         direction: number;
     };
     lastScrollAdjustForHistory?: number;
+    itemSizeAdjustForHistory?: number;
     loadStartTime: number;
     pendingEndMeasurements?: Set<string>;
     isMomentumScrolling?: boolean;

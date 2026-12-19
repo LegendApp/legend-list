@@ -115,6 +115,7 @@ export function onScroll(ctx: StateContext, event: NativeSyntheticEvent<NativeSc
 
     let nativeGeometryChanged = insetChanged;
     let contentResizedOnly = false;
+    let canRebaseVelocity = false;
     const nativeScreenReaderEnabled = !Platform.isWeb && isScreenReaderEnabled();
     if (!Platform.isWeb) {
         const axis = state.props.horizontal ? "width" : "height";
@@ -122,6 +123,11 @@ export function onScroll(ctx: StateContext, event: NativeSyntheticEvent<NativeSc
         const length = event.nativeEvent.layoutMeasurement?.[axis];
         if (content !== undefined && length !== undefined) {
             const previousGeometry = state.nativeScrollGeometry;
+            canRebaseVelocity =
+                !insetChanged &&
+                previousGeometry?.length === length &&
+                newScroll > 1 &&
+                newScroll < content - length - 1;
             if (!previousGeometry || content !== previousGeometry.content || length !== previousGeometry.length) {
                 nativeGeometryChanged ||= !!previousGeometry;
                 const anchoring = state.props.maintainVisibleContentPosition;
@@ -311,6 +317,7 @@ export function onScroll(ctx: StateContext, event: NativeSyntheticEvent<NativeSc
     // Every pass this event runs anchors on rows rendered before it, not on rows a nested pass just placed.
     state.scrollInputRange = { endBuffered: state.endBuffered, startBuffered: state.startBuffered };
     updateScroll(ctx, newScroll, insetChanged, {
+        canRebaseVelocity,
         fromNativeScrollEvent: true,
         nativeGeometryChanged,
         nativeGeometryKeepsVelocity: contentResizedOnly,

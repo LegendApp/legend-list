@@ -4,12 +4,14 @@ import "../setup";
 
 import { calculateItemsInView } from "@/core/calculateItemsInView";
 import { onScroll } from "@/core/onScroll";
+import { ScrollAdjustHandler } from "@/core/ScrollAdjustHandler";
 import { updateItemSizesBatch } from "@/core/updateItemSizes";
 import { updateScroll } from "@/core/updateScroll";
 import { Platform } from "@/platform/Platform";
 import type { StateContext } from "@/state/state";
 import { getScrollVelocity } from "@/utils/getScrollVelocity";
 import { normalizeMaintainVisibleContentPosition } from "@/utils/normalizeMaintainVisibleContentPosition";
+import { requestAdjust } from "@/utils/requestAdjust";
 import { createMockContext } from "../__mocks__/createMockContext";
 
 describe("native geometry velocity", () => {
@@ -62,6 +64,71 @@ describe("native geometry velocity", () => {
         expect(sample(4042)).toBeCloseTo(1);
         now += 16;
     }
+
+    function startAnchoredFling() {
+        ctx.values.set("readyToRender", true);
+        ctx.state.scrollAdjustHandler = new ScrollAdjustHandler(ctx);
+        ctx.state.isMomentumScrolling = true;
+        startMotion(true);
+    }
+
+    it("keeps only the fling component when a native event also applies measured row sizes", () => {
+        startAnchoredFling();
+        for (let i = 1; i <= 6; i++) {
+            requestAdjust(ctx, 10, "item-size");
+            requestAdjust(ctx, 30, "item-size");
+            expect(sample(4042 + i * 56, 10000 + i * 37)).toBeCloseTo(1);
+            expect(ctx.state.scroll).toBe(4042 + i * 56);
+            now += 16;
+        }
+    });
+
+    it("ignores a rounded adjustment echo for velocity without ignoring the scroll", () => {
+        startAnchoredFling();
+        const samples = ctx.state.scrollHistory.length;
+        requestAdjust(ctx, -60.25, "item-size");
+        expect(sample(3982, 9940)).toBeCloseTo(1);
+        expect(ctx.state.scroll).toBe(3982);
+        expect(ctx.state.scrollHistory).toHaveLength(samples);
+        now += 16;
+        expect(sample(4014, 9940)).toBeCloseTo(1);
+    });
+
+    it("preserves an upward drag when a size correction and movement arrive together", () => {
+        startAnchoredFling();
+        ctx.state.isDragging = true;
+        ctx.state.isMomentumScrolling = false;
+        requestAdjust(ctx, 40, "item-size");
+        expect(sample(4002, 10040)).toBeCloseTo(-5);
+    });
+
+    it.each([
+        [4042, 10040, 700, 0],
+        [4052, 10040, 700, 0],
+        [4098, 10040, 600, 0],
+        [4098, 10040, 700, 10],
+        [4000, 4700, 700, 0],
+    ])("rejects stale, ambiguous, resized or clamped events at %i (%i, %i, %i)", (offset, content, length, inset) => {
+        startAnchoredFling();
+        requestAdjust(ctx, 40, "item-size");
+        expect(sample(offset, content, undefined, length, inset)).toBe(0);
+    });
+
+    it("does not attribute a mixed data and size correction to momentum", () => {
+        startAnchoredFling();
+        requestAdjust(ctx, 10, "data");
+        requestAdjust(ctx, 30, "item-size");
+        expect(sample(4098, 10040)).toBe(0);
+    });
+
+    it("combines near-simultaneous native layout and motion reports into one velocity sample", () => {
+        ctx.state.scrollHistory = [];
+        sample(4026, 10000, 25000);
+        now += 16;
+        sample(4026, 10020, 25016);
+        expect(sample(4346, 10020, 25016.1)).toBeCloseTo(320 / 16.1);
+        expect(ctx.state.scroll).toBe(4346);
+    });
 
     it("keeps measuring real motion through content-only resizes and refreshes the range", () => {
         startMotion();
