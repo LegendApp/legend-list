@@ -20,6 +20,7 @@ export function dispatchInitialScroll(
     ctx: StateContext,
     params: {
         forceScroll: boolean;
+        measuredInitialEnd?: boolean;
         resolvedOffset: number;
         target: InternalInitialScrollTarget;
         waitForCompletionFrame?: boolean;
@@ -39,6 +40,7 @@ export function dispatchInitialScroll(
         isInitialScroll: true,
         itemSize,
         kind: target.kind === "end" ? "end" : undefined,
+        measuredInitialEnd: params.measuredInitialEnd,
         offset: resolvedOffset,
         precomputedWithViewOffset: true,
         viewOffset: target.viewOffset,

@@ -135,6 +135,7 @@ export type InternalScrollTarget = ScrollTarget & {
     /** Offset the latest landing retry started from, used to stop when the scroll makes no progress. */
     landingRetryFrom?: number;
     kind?: "end";
+    measuredInitialEnd?: boolean;
     waitForInitialScrollCompletionFrame?: boolean;
 };
 

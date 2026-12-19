@@ -240,7 +240,7 @@ export function evaluateBootstrapInitialScroll(ctx: StateContext) {
                 Platform.OS !== "android" &&
                 Math.abs(bootstrap.seedContentOffset - resolvedOffset) <= 1 &&
                 Math.abs(getObservedScrollOffset(ctx, state.scrollPending) - resolvedOffset) <= 1;
-            settleBootstrap(ctx, resolvedOffset, !landed);
+            settleBootstrap(ctx, resolvedOffset, !landed, initialScroll.kind === "end");
             return;
         }
     }
@@ -248,7 +248,7 @@ export function evaluateBootstrapInitialScroll(ctx: StateContext) {
     ensureBootstrapInitialScrollFrameTicker(ctx);
 }
 
-function settleBootstrap(ctx: StateContext, resolvedOffset: number, dispatch: boolean) {
+function settleBootstrap(ctx: StateContext, resolvedOffset: number, dispatch: boolean, measuredInitialEnd = false) {
     const { state } = ctx;
     const target = state.initialScroll!;
     state.scheduledWork.cancel(WorkKey.initialScrollFrame);
@@ -256,6 +256,7 @@ function settleBootstrap(ctx: StateContext, resolvedOffset: number, dispatch: bo
     if (dispatch) {
         dispatchInitialScroll(ctx, {
             forceScroll: true,
+            measuredInitialEnd,
             resolvedOffset,
             target,
             waitForCompletionFrame: Platform.isWeb,

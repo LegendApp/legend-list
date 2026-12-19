@@ -1266,6 +1266,47 @@ describe("checkFinishedScrollFallback", () => {
         expect(ctx.state.didFinishInitialScroll).toBe(true);
     });
 
+    it.each(["stable", "moved", "pending", "unmeasured", "short", "stale", "adjusting"] as const)(
+        "checks the measured iOS end before the next frame (%s)",
+        async (scenario) => {
+            Platform.OS = "ios";
+            globalThis.requestAnimationFrame = () => 1;
+            const ctx = createMockContext(
+                { totalSize: 1000 },
+                {
+                    didContainersLayout: true,
+                    didFinishInitialScroll: false,
+                    initialMountAdjusts: scenario === "adjusting" ? [() => {}] : undefined,
+                    initialScroll: { completion: { pendingOffset: 700 }, kind: "end", viewPosition: 1 },
+                    pendingEndMeasurements: scenario === "pending" ? new Set(["last"]) : undefined,
+                    scroll: 700,
+                    scrollingTo: {
+                        animated: false,
+                        isInitialScroll: true,
+                        kind: "end",
+                        measuredInitialEnd: scenario !== "unmeasured",
+                        offset: 700,
+                        viewPosition: 1,
+                    },
+                    scrollLength: 300,
+                    scrollPending: 700,
+                },
+            );
+            onScroll(ctx, {
+                nativeEvent: {
+                    contentOffset: { x: 0, y: scenario === "short" ? 600 : 700 },
+                    contentSize: { height: scenario === "stale" ? 1200 : 1000, width: 400 },
+                    layoutMeasurement: { height: 300, width: 400 },
+                },
+            } as Parameters<typeof onScroll>[1]);
+            expect(ctx.state.didFinishInitialScroll).toBe(false);
+            // A measurement can still move the end in the scroll callback.
+            if (scenario === "moved") ctx.state.totalSize = 1100;
+            await Promise.resolve();
+            expect(ctx.state.didFinishInitialScroll).toBe(scenario === "stable");
+        },
+    );
+
     it.each([
         [19524500, 19524501.00002, true],
         [19524510, 19524501.00002, false],

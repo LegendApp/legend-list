@@ -128,6 +128,31 @@ export function checkFinishedScroll(ctx: StateContext, options?: { onlyIfAligned
         Math.abs(ctx.state.scrollPending - getIssuedOffset(target)) >= 2
     )
         return;
+    // Two bootstrap passes agreed on the visible rows. Recheck after the scroll handler, while
+    // letting a replacement request cancel this check just like the normal frame.
+    if (target.measuredInitialEnd && Platform.OS === "ios" && ctx.state.hasScrolled) {
+        scheduledWork.microtask(() => {
+            const state = ctx.state;
+            const geometry = state.nativeScrollGeometry;
+            if (
+                state.didContainersLayout &&
+                !state.initialScroll?.bootstrap &&
+                !scheduledWork.has(WorkKey.initialScrollLayout) &&
+                geometry &&
+                Math.abs(state.scrollPending + geometry.length - geometry.content) < 1 &&
+                state.lastNativeScroll === state.scrollPending &&
+                !state.pendingEndMeasurements?.size &&
+                !state.initialMountAdjusts?.length &&
+                !state.pendingNativeMVCPAdjust &&
+                Math.abs(getCurrentTargetOffset(ctx, target) - getIssuedOffset(target)) <= 1
+            ) {
+                checkFinishedScrollFrame(ctx);
+            } else {
+                scheduledWork.frame(() => checkFinishedScrollFrame(ctx), WorkKey.checkFinishedScrollFrame);
+            }
+        }, WorkKey.checkFinishedScrollFrame);
+        return;
+    }
     // Measurements and adjustments in this frame can still move the destination.
     scheduledWork.frame(() => checkFinishedScrollFrame(ctx), WorkKey.checkFinishedScrollFrame);
 }
