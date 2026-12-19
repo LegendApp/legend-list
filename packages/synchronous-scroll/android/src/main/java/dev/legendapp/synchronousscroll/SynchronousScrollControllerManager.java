@@ -43,6 +43,6 @@ public final class SynchronousScrollControllerManager extends SimpleViewManager<
     @Override
     public Map<String, Object> getExportedCustomDirectEventTypeConstants() {
         return Collections.singletonMap(SynchronousScrollController.EVENTS_NAME,
-                Collections.singletonMap("registrationName", "onPrepare"));
+                Collections.singletonMap("registrationName", "onPrepareScroll"));
     }
 }

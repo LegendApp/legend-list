@@ -143,10 +143,10 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
     return self;
 }
 
-- (void)emitPrepare:(BOOL)active landed:(BOOL)landed {
+- (void)emitPrepareScroll:(BOOL)active landed:(BOOL)landed {
     if (!_eventEmitter) return;
     auto &emitter = static_cast<const LegendListSynchronousScrollEventEmitter &>(*_eventEmitter);
-    emitter.onPrepare({
+    emitter.onPrepareScroll({
         .active = active,
         .landed = landed,
         .offset = NSMinY(_targetViewport),
@@ -168,7 +168,7 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
         _wheelMonitor = nil;
     }
     if (_source.scroller) _release.landed = landed;
-    [self emitPrepare:NO landed:landed];
+    [self emitPrepareScroll:NO landed:landed];
 
     // Submit after mounting unwinds. A newer landing supersedes any pending flush.
     if (landed && _source.scroller && _thumbDrag.active) {
@@ -343,7 +343,7 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
         using Timeout = legendlist::PendingMount::Timeout;
         switch (_mount.scrollbarTimeout()) {
             case Timeout::Retry:
-                [self emitPrepare:YES landed:NO];
+                [self emitPrepareScroll:YES landed:NO];
                 break;
             case Timeout::WaitForPaint:
                 break;
@@ -489,7 +489,7 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
             }];
         }
     }
-    [self emitPrepare:YES landed:NO];
+    [self emitPrepareScroll:YES landed:NO];
     return YES;
 }
 

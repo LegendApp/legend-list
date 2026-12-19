@@ -9,7 +9,7 @@ export type SynchronousScrollControllerProps = {
     resolveScrollTagRef?: { current: (() => void) | null };
     scrollViewRef: React.RefObject<unknown>;
     onScrollbarDrag?: (dragging: boolean) => void;
-    onPrepare: (offset: number | null, currentOffset?: number, animated?: boolean) => void;
+    onPrepareScroll: (offset: number | null, currentOffset?: number, animated?: boolean) => void;
 };
 
 export type SynchronousScrollAdapter = {

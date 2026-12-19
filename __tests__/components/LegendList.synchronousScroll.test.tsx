@@ -56,7 +56,7 @@ it("retries on the next frame if the host is still unavailable in the parent lay
     try {
         const list = render(
             <NativeController
-                onPrepare={() => {}}
+                onPrepareScroll={() => {}}
                 resolveScrollTagRef={resolveScrollTagRef}
                 scrollViewRef={scrollViewRef}
             />,
@@ -140,7 +140,7 @@ it("keeps the active preparation across a suspended replacement until the data c
             renderer = TestRenderer.create(app(0));
         });
         const original = committed!;
-        act(() => original.onPrepare(1000, 0));
+        act(() => original.onPrepareScroll(1000, 0));
         const preparation = ctx!.state.scrollPreparation;
         expect(preparation?.destination).toBe(1000);
         act(() => React.startTransition(() => renderer!.update(app(1, true))));
@@ -150,9 +150,9 @@ it("keeps the active preparation across a suspended replacement until the data c
         act(() => renderer!.update(app(1)));
         expect(committed!.generation).toBe(original.generation! + 1);
         expect(ctx!.state.scrollPreparation).toBeUndefined();
-        act(() => original.onPrepare(1200, 0));
+        act(() => original.onPrepareScroll(1200, 0));
         expect(ctx!.state.scrollPreparation).toBeUndefined();
-        act(() => committed.onPrepare(1300, 0));
+        act(() => committed.onPrepareScroll(1300, 0));
         expect(ctx!.state.scrollPreparation?.destination).toBe(1300);
     } finally {
         act(() => renderer?.unmount());
@@ -326,11 +326,11 @@ it.each([
 
         if (platform === "macos") {
             expect(ctx!.state.endBuffered).toBeGreaterThan(ctx!.state.endNoBuffer!);
-            act(() => controller!.onPrepare(50, 0));
+            act(() => controller!.onPrepareScroll(50, 0));
             expect(ctx!.state.endBuffered).toBeGreaterThan(ctx!.state.endNoBuffer!);
         }
         if (platform === "macos") act(() => controller!.onScrollbarDrag!(true));
-        act(() => controller!.onPrepare(2000, 0));
+        act(() => controller!.onPrepareScroll(2000, 0));
         expect(ctx!.state.endBuffered).toBe(ctx!.state.endNoBuffer);
         expect(row(0)).toBeTruthy();
         expect(row(39)).toBeFalsy();
@@ -345,18 +345,18 @@ it.each([
         act(() => set$(ctx!, `containerPosition${slot}`, 2050));
         expect(renderBody).toHaveBeenCalledTimes(1);
         // An upward coast can uncover a fraction of the row before a boundary.
-        act(() => controller!.onPrepare(1999.6, 0));
+        act(() => controller!.onPrepareScroll(1999.6, 0));
         expect(row(39)).toBeTruthy();
         expect(ctx!.state.containerItemKeys.get(key)).toBe(slot);
         expect(ctx!.state.containerSlots[slot].generation).toBe(generation);
         expect(renderBody).toHaveBeenCalledTimes(1);
         expect(row(43)).toBeTruthy();
 
-        act(() => controller!.onPrepare(1500, 0));
+        act(() => controller!.onPrepareScroll(1500, 0));
         expect(row(0)).toBeTruthy();
         expect(row(30)).toBeTruthy();
         expect(row(40)).toBeFalsy();
-        act(() => controller!.onPrepare(2000, pagingEnabled ? 0 : 1850));
+        act(() => controller!.onPrepareScroll(2000, pagingEnabled ? 0 : 1850));
         if (!pagingEnabled) {
             // Native can advance partway while the rest of the destination is mounting.
             scrollTo(1925);
@@ -364,7 +364,7 @@ it.each([
             expect(row(37)).toBeTruthy();
             expect(row(43)).toBeTruthy();
         }
-        act(() => controller!.onPrepare(null, 2000));
+        act(() => controller!.onPrepareScroll(null, 2000));
         expect(row(43)).toBeTruthy();
         expect(row(40)).toBeTruthy();
         scrollTo(2050);
@@ -380,17 +380,17 @@ it.each([
         }
         expect(row(99)).toBeTruthy();
 
-        act(() => controller!.onPrepare(3000, 2050));
+        act(() => controller!.onPrepareScroll(3000, 2050));
         if (platform === "macos") act(() => controller!.onScrollbarDrag!(false));
         expect(row(60)).toBeTruthy();
         expect(ctx!.state.endBuffered).toBe(ctx!.state.endNoBuffer);
-        act(() => controller!.onPrepare(null));
+        act(() => controller!.onPrepareScroll(null));
         if (platform === "macos") expect(ctx!.state.endBuffered).toBeGreaterThan(ctx!.state.endNoBuffer!);
         expect(ctx!.state.scrollPreparation).toBeUndefined();
         expect([...ctx!.state.props.alwaysRenderIndicesSet]).toEqual([99]);
 
-        act(() => controller!.onPrepare(3000, 2050));
-        act(() => controller!.onPrepare(null, 3000));
+        act(() => controller!.onPrepareScroll(3000, 2050));
+        act(() => controller!.onPrepareScroll(null, 3000));
         expect(row(60)).toBeTruthy();
         act(() => clock.advance(550));
         expect(ctx!.state.scrollPreparation).toBeUndefined();
@@ -398,7 +398,7 @@ it.each([
 
         const previous = controller!;
         const previousGeneration = previous.generation;
-        act(() => controller!.onPrepare(3000, 2050));
+        act(() => controller!.onPrepareScroll(3000, 2050));
         if (mode === "array") {
             rendered.rerender(list(true, 1));
         } else {
@@ -408,25 +408,25 @@ it.each([
         expect(ctx!.state.scrollPreparation).toBeUndefined();
         expect([...ctx!.state.props.alwaysRenderIndicesSet]).toEqual([99]);
 
-        act(() => previous.onPrepare(2000, 0));
+        act(() => previous.onPrepareScroll(2000, 0));
         expect(ctx!.state.scrollPreparation).toBeUndefined();
         const replaced = controller!;
         rendered.rerender(list(true, 1, { getController: () => (props) => Controller(props) }));
         expect(controller!.generation).toBe(replaced.generation);
-        act(() => replaced.onPrepare(2000, 0));
+        act(() => replaced.onPrepareScroll(2000, 0));
         expect(ctx!.state.scrollPreparation).toBeUndefined();
 
         // Reusing a component type must not revive the listener from its previous mount.
         rendered.rerender(list(true, 1));
-        act(() => replaced.onPrepare(2000, 0));
+        act(() => replaced.onPrepareScroll(2000, 0));
         expect(ctx!.state.scrollPreparation).toBeUndefined();
 
         const detached = controller!;
-        act(() => detached.onPrepare(1000, 0));
+        act(() => detached.onPrepareScroll(1000, 0));
         expect(row(20)).toBeTruthy();
         expect(ctx!.state.scheduledWork.has(WorkKey.scrollPreparation)).toBe(true);
         rendered.rerender(list(false, 1));
-        act(() => detached.onPrepare(2000, 0));
+        act(() => detached.onPrepareScroll(2000, 0));
         expect(ctx!.state.scheduledWork.has(WorkKey.scrollPreparation)).toBe(false);
         expect(ctx!.state.scrollPreparation).toBeUndefined();
         expect(mounted("legend-list-sync-row-layer")).toBe(false);
@@ -514,7 +514,8 @@ it.each([
         scrollTo.mockClear();
         const queued = scenario.startsWith("queued");
         if (queued) measure();
-        if (scenario !== "disabled") act(() => controller.onPrepare(2000, 4800, scenario.startsWith("ios animated")));
+        if (scenario !== "disabled")
+            act(() => controller.onPrepareScroll(2000, 4800, scenario.startsWith("ios animated")));
         if (scenario === "shift cancel") {
             // Native clamps the source when the tail shrinks during preparation.
             act(() => listRef.current!.setItemSize("99", { height: 30, width: 300 }));
@@ -524,9 +525,9 @@ it.each([
         if (scenario.startsWith("tail resize")) {
             scroll(4820);
             const cancelled = scenario === "tail resize cancel";
-            if (cancelled) act(() => controller.onPrepare(null));
+            if (cancelled) act(() => controller.onPrepareScroll(null));
             act(() => clock.advance(32));
-            if (!cancelled) act(() => controller.onPrepare(null, 2004));
+            if (!cancelled) act(() => controller.onPrepareScroll(null, 2004));
             scroll(2004);
             act(() => clock.advance(80));
             if (cancelled) expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ y: 4820 }));
@@ -555,10 +556,10 @@ it.each([
             expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ y: 4820 }));
             return;
         }
-        if (scenario === "reverse") act(() => controller.onPrepare(4820, 4780));
+        if (scenario === "reverse") act(() => controller.onPrepareScroll(4820, 4780));
         const cancel = scenario.endsWith("cancel");
         const landing = scenario === "reverse" ? 4790 : scenario === "noop" ? 4800 : 2000;
-        act(() => controller.onPrepare(null, cancel ? undefined : landing));
+        act(() => controller.onPrepareScroll(null, cancel ? undefined : landing));
         // The macOS deadline now reports the applied offset before a delayed scroll sample.
         if (scenario === "fallback delayed") act(() => clock.advance(16));
         if (scenario === "fallback later") act(() => clock.advance(80));

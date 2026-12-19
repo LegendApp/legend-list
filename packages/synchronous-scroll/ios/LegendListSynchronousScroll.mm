@@ -387,10 +387,10 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
     return self;
 }
 
-- (void)emitPrepare:(BOOL)active landed:(BOOL)landed {
+- (void)emitPrepareScroll:(BOOL)active landed:(BOOL)landed {
     if (!_eventEmitter) return;
     auto &emitter = static_cast<const LegendListSynchronousScrollEventEmitter &>(*_eventEmitter);
-    emitter.onPrepare({
+    emitter.onPrepareScroll({
         .active = active,
         .landed = landed,
         .offset = _target,
@@ -411,7 +411,7 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
         _sourceAnchor.reset();
         _coastMountedSinceStep = NO;
     }
-    [self emitPrepare:NO landed:landed];
+    [self emitPrepareScroll:NO landed:landed];
 }
 
 - (void)cancelMotion {
@@ -619,17 +619,17 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
         } else if (!controller->_mounting) {
             [controller advancePreparation];
             // The JS pin has a watchdog. Refresh it only while the same step is still held.
-            if (controller->_prepareTimer == timer) [controller emitPrepare:YES landed:NO];
+            if (controller->_prepareTimer == timer) [controller emitPrepareScroll:YES landed:NO];
         }
     }];
     [NSRunLoop.mainRunLoop addTimer:_prepareTimer forMode:NSRunLoopCommonModes];
-    [self emitPrepare:YES landed:NO];
+    [self emitPrepareScroll:YES landed:NO];
 }
 
 - (void)retargetPreparation:(CGFloat)target {
     if (_target == target) return;
     _target = target;
-    [self emitPrepare:YES landed:NO];
+    [self emitPrepareScroll:YES landed:NO];
 }
 
 - (BOOL)applyCoveredOffset:(CGFloat)y {

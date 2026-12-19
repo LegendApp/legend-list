@@ -1,6 +1,6 @@
 import { type CodegenTypes, codegenNativeComponent, type ViewProps } from "react-native";
 
-type PrepareEvent = Readonly<{
+type PrepareScrollEvent = Readonly<{
     active: boolean;
     landed: boolean;
     offset: CodegenTypes.Double;
@@ -12,7 +12,7 @@ export interface NativeProps extends ViewProps {
     scrollTag: CodegenTypes.Int32;
     generation?: CodegenTypes.Double;
     onScrollbarDrag?: CodegenTypes.DirectEventHandler<Readonly<{ dragging: boolean }>>;
-    onPrepare?: CodegenTypes.DirectEventHandler<PrepareEvent>;
+    onPrepareScroll?: CodegenTypes.DirectEventHandler<PrepareScrollEvent>;
 }
 
 export default codegenNativeComponent<NativeProps>("LegendListSynchronousScroll");

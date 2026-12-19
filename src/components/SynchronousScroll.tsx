@@ -36,7 +36,7 @@ export function SynchronousScroll({
         if (generation !== state.dataChangeEpoch) setGeneration(state.dataChangeEpoch);
     });
     const listener = React.useMemo(() => {
-        const binding = { active: true, Controller, onPrepare, onScrollbarDrag };
+        const binding = { active: true, Controller, onPrepareScroll, onScrollbarDrag };
         const refresh = () => {
             state.scrollForNextCalculateItemsInView = undefined;
             state.triggerCalculateItemsInView?.();
@@ -60,7 +60,7 @@ export function SynchronousScroll({
             // A pending landing or cancellation already owns the next refresh.
             if (!dragging && !state.scrollPreparation) refresh();
         }
-        function onPrepare(offset: number | null, currentOffset?: number, animated?: boolean) {
+        function onPrepareScroll(offset: number | null, currentOffset?: number, animated?: boolean) {
             if (!binding.active || state.isUnmounted || state.dataChangeEpoch !== generation) return;
             const current = state.scrollPreparation;
             if (offset === null) {
@@ -105,7 +105,7 @@ export function SynchronousScroll({
             const current = state.scrollPreparation;
             if (current?.generation === generation) {
                 if (state.isUnmounted || state.dataChangeEpoch !== generation) current.release(false);
-                else listener.onPrepare(null);
+                else listener.onPrepareScroll(null);
             }
             state.synchronousScrollActive = false;
             listener.active = false;
@@ -115,7 +115,7 @@ export function SynchronousScroll({
     return (
         <listener.Controller
             generation={generation}
-            onPrepare={listener.onPrepare}
+            onPrepareScroll={listener.onPrepareScroll}
             onScrollbarDrag={listener.onScrollbarDrag}
             resolveScrollTagRef={resolveScrollTagRef}
             scrollViewRef={state.refScroller}

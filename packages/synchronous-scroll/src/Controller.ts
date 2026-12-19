@@ -14,7 +14,7 @@ const styles = StyleSheet.create({
 
 export function Controller({
     generation,
-    onPrepare,
+    onPrepareScroll,
     onScrollbarDrag,
     resolveScrollTagRef,
     scrollViewRef,
@@ -45,9 +45,10 @@ export function Controller({
         ? null
         : createElement(NativeController, {
               generation,
-              onPrepare: ({ nativeEvent }) => {
-                  if (nativeEvent.active) onPrepare(nativeEvent.offset, nativeEvent.currentOffset, nativeEvent.animated);
-                  else onPrepare(null, nativeEvent.landed ? nativeEvent.currentOffset : undefined);
+              onPrepareScroll: ({ nativeEvent }) => {
+                  if (nativeEvent.active)
+                      onPrepareScroll(nativeEvent.offset, nativeEvent.currentOffset, nativeEvent.animated);
+                  else onPrepareScroll(null, nativeEvent.landed ? nativeEvent.currentOffset : undefined);
               },
               onScrollbarDrag: ({ nativeEvent }) => onScrollbarDrag?.(nativeEvent.dragging),
               pointerEvents: "none",

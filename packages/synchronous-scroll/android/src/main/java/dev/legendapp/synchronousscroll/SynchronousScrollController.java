@@ -18,7 +18,7 @@ import java.util.Comparator;
 import java.util.List;
 
 final class SynchronousScrollController extends View {
-    static final String EVENTS_NAME = "topPrepare";
+    static final String EVENTS_NAME = "topPrepareScroll";
     private static final String ROW_PREFIX = "legend-list-sync-row:";
     private static final int COVERAGE_TOLERANCE = 1;
 
@@ -176,13 +176,13 @@ final class SynchronousScrollController extends View {
         data.putBoolean("landed", landed);
         data.putDouble("offset", target / (double) density);
         data.putDouble("currentOffset", current / (double) density);
-        dispatcher.dispatchEvent(new PrepareEvent(UIManagerHelper.getSurfaceId(this), getId(), data));
+        dispatcher.dispatchEvent(new PrepareScrollEvent(UIManagerHelper.getSurfaceId(this), getId(), data));
     }
 
-    private static final class PrepareEvent extends Event<PrepareEvent> {
+    private static final class PrepareScrollEvent extends Event<PrepareScrollEvent> {
         private final WritableMap data;
 
-        PrepareEvent(int surfaceId, int viewTag, WritableMap data) {
+        PrepareScrollEvent(int surfaceId, int viewTag, WritableMap data) {
             super(surfaceId, viewTag);
             this.data = data;
         }
