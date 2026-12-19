@@ -239,6 +239,32 @@ describe("doInitialAllocateContainers", () => {
             expect(numPooled).toBeGreaterThanOrEqual(numContainers);
         });
 
+        it("uses the full draw distance for slots but only the capped distance for active rows", () => {
+            mockState.props.data = Array.from({ length: 100 }, (_, id) => ({ id }));
+            mockState.props.drawDistance = 1_000;
+            mockState.props.estimatedItemSize = 72;
+            mockState.scrollLength = 600;
+
+            doInitialAllocateContainers(mockCtx);
+
+            expect(mockCtx.values.get("numContainers")).toBe(10);
+            expect(mockCtx.values.get("numContainersPooled")).toBe(45);
+        });
+
+        it("includes columns and row gaps in both window estimates", () => {
+            mockState.props.data = Array.from({ length: 100 }, (_, id) => ({ id }));
+            mockState.props.drawDistance = 1_200;
+            mockState.props.estimatedItemSize = 90;
+            mockState.props.numColumns = 2;
+            mockState.scrollLength = 600;
+            mockCtx.scrollAxisGap = 10;
+
+            doInitialAllocateContainers(mockCtx);
+
+            expect(mockCtx.values.get("numContainers")).toBe(14);
+            expect(mockCtx.values.get("numContainersPooled")).toBe(72);
+        });
+
         it("caps initial spare containers for large active windows", () => {
             mockState.props.data = Array.from({ length: 1_000 }, (_, id) => ({ id }));
             mockState.props.estimatedItemSize = 100;

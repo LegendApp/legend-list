@@ -3,6 +3,14 @@ import { describe, expect, it } from "bun:test";
 
 describe("containerPool", () => {
     describe("getInitialContainerPoolSize", () => {
+        it("only raises the original target for larger render windows within the existing caps", () => {
+            expect(getInitialContainerPoolSize(100, 10, 28)).toBe(32);
+            expect(getInitialContainerPoolSize(100, 15, 28)).toBe(45);
+            expect(getInitialContainerPoolSize(100, 10, 42)).toBe(42);
+            expect(getInitialContainerPoolSize(15, 10, 42)).toBe(15);
+            expect(getInitialContainerPoolSize(100_000, 10, 10_002)).toBe(74);
+        });
+
         it("returns 0 when there is no data or no active containers", () => {
             expect(getInitialContainerPoolSize(0, 10)).toBe(0);
             expect(getInitialContainerPoolSize(10, 0)).toBe(0);

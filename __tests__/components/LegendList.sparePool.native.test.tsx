@@ -13,8 +13,8 @@ afterEach(() => {
     Platform.OS = originalOS;
 });
 
-it("pools only the containers in use until the post-paint widen adds the spare", async () => {
-    Platform.OS = "ios";
+it.each(["ios", "android"] as const)("keeps the pool stable while widening on %s", async (os) => {
+    Platform.OS = os;
     const clock = installFakeClock();
     let ctx!: ReturnType<typeof useStateContext>;
     let rowsThisCommit = 0;
@@ -63,6 +63,7 @@ it("pools only the containers in use until the post-paint widen adds the spare",
         >
             <LegendList
                 data={Array.from({ length: 60 }, (_, i) => `${prefix}${i}`)}
+                drawDistance={250}
                 estimatedItemSize={estimatedItemSize}
                 estimatedListSize={{ height: 852, width: 390 }}
                 keyExtractor={(item: string) => item}
@@ -77,25 +78,34 @@ it("pools only the containers in use until the post-paint widen adds the spare",
         act(() => {
             r = render(el("a", 64));
         });
-        // The first rows mount in the same commits as before, without 30 spare slots beside them.
+        // Empty slots must not mount any extra item content.
+        const pooled = 15 * 3;
         expect(commits.slice(0, 2)).toEqual([
-            { pooled: 15, rows: 0, used: 15 },
-            { pooled: 15, rows: 15, used: 15 },
+            { pooled, rows: 0, used: 15 },
+            { pooled, rows: 15, used: 15 },
         ]);
 
-        // A data commit before the widen mounts only the slots its range needs.
+        // A data change before expansion can use the reserved slots.
         act(() => {
-            r!.rerender(el("b", 32));
+            r!.rerender(el("b", 56));
         });
         const used = peek$(ctx, "numContainers");
         expect(used).toBeGreaterThan(15);
-        expect(peek$(ctx, "numContainersPooled")).toBe(used);
+        expect(peek$(ctx, "numContainersPooled")).toBe(pooled);
 
-        // The post-paint widen adds the spare slots.
+        const before = commits.length;
         act(() => {
             clock.advance(200);
         });
-        expect(peek$(ctx, "numContainersPooled")).toBe(60);
+        expect(commits.slice(before).some((commit) => commit.rows > 0)).toBe(true);
+        expect(commits.every((commit) => commit.pooled === pooled)).toBe(true);
+
+        // Smaller rows can still exhaust the reserve after expansion.
+        act(() => {
+            r!.rerender(el("c", 24));
+        });
+        expect(peek$(ctx, "numContainers")).toBeGreaterThan(pooled);
+        expect(peek$(ctx, "numContainersPooled")).toBeGreaterThanOrEqual(peek$(ctx, "numContainers"));
     } finally {
         r?.unmount();
         clock.restore();

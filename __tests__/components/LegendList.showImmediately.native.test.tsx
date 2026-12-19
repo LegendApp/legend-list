@@ -161,20 +161,98 @@ it("allows a larger buffer after a dataKey reset cancels prewarming at a small d
     }
 });
 
-it("reuses spare containers and grows the pool when shorter rows need more slots", async () => {
-    const list = await mountList("ios", { ...searchResults("a"), drawDistance: 300, showImmediately: false });
+it.each([
+    { horizontal: false, length: 600, numColumns: 2, size: 250 },
+    { horizontal: true, length: 300, numColumns: 1, size: 200 },
+])(
+    "reserves complete rows through the inclusive prewarm boundary %o",
+    async ({ horizontal, length, numColumns, size }) => {
+        const list = await mountList("ios", {
+            drawDistance: 250,
+            estimatedItemSize: size,
+            estimatedListSize: horizontal ? { height: 250, width: length } : { height: length, width: 250 },
+            getFixedItemSize: () => size,
+            horizontal,
+            numColumns,
+            showImmediately: false,
+        });
+        try {
+            list.mount();
+            list.layout(length);
+            const pooled = peek$(list.context(), "numContainersPooled");
+            expect(list.rows().length).toBeLessThan(6 * numColumns);
+            list.tick(100);
+            list.tick(16);
+            expect(list.rows()).toHaveLength(6 * numColumns);
+            expect(peek$(list.context(), "numContainersPooled")).toBe(pooled);
+        } finally {
+            list.unmount();
+        }
+    },
+);
+
+it.each([
+    { drawDistance: 50, estimatedItemSize: undefined, partial: false },
+    { drawDistance: 250, estimatedItemSize: undefined, partial: false },
+    { drawDistance: 250, estimatedItemSize: undefined, partial: true },
+    { drawDistance: 250, estimatedItemSize: 100, partial: false },
+])(
+    "keeps the reserve when measuring rows with the default estimate %j",
+    async ({ drawDistance, estimatedItemSize, partial }) => {
+        const list = await mountList("ios", {
+            ...searchResults("a"),
+            drawDistance,
+            estimatedItemSize,
+            estimatedListSize: { height: 800, width: 250 },
+            getFixedItemSize: partial ? (_item, index) => (index === 0 ? 50 : undefined) : undefined,
+            showImmediately: false,
+        });
+        const warn = spyOn(console, "warn");
+        try {
+            list.mount();
+            list.layout(800);
+            const pooled = peek$(list.context(), "numContainersPooled");
+            for (let i = 0; i < 3; i++) list.measureRows(() => 50);
+            expect(list.rows().length).toBeGreaterThanOrEqual(16);
+            list.tick(100);
+            list.measureRows(() => 50);
+            expect(peek$(list.context(), "numContainersPooled")).toBe(pooled);
+            if (drawDistance === 250) {
+                expect(list.rows().length).toBeGreaterThan(25);
+            }
+            expect(warn).not.toHaveBeenCalledWith(expect.stringContaining("estimatedItemSize"), expect.anything());
+        } finally {
+            warn.mockRestore();
+            list.unmount();
+        }
+    },
+);
+
+// At 50 points per row, these windows use 31, 32 and 34 slots including the prewarm endpoint.
+it.each([
+    { drawDistance: 525, spare: 1 },
+    { drawDistance: 550, spare: 0 },
+    { drawDistance: 600, spare: 0 },
+])("reuses the pool across resets and grows it for shorter rows %j", async ({ drawDistance, spare }) => {
+    const list = await mountList("ios", {
+        ...searchResults("a"),
+        drawDistance,
+        estimatedItemSize: 300,
+        showImmediately: false,
+    });
     const warn = spyOn(console, "warn");
     const prewarm = () => {
         list.tick(100);
-        for (let frame = 0; frame < 3; frame++) list.tick();
+        for (let frame = 0; frame < 8; frame++) list.tick();
     };
     try {
         list.mount();
         list.layout(150);
-        prewarm();
         const pooled = peek$(list.context(), "numContainersPooled");
+        prewarm();
+        expect(peek$(list.context(), "numContainersPooled")).toBe(pooled);
         const populated = list.rows().length;
-        expect(pooled).toBeGreaterThan(peek$(list.context(), "numContainers"));
+        expect(pooled - peek$(list.context(), "numContainers")).toBe(spare);
         list.rerender(searchResults("b"));
         expect(list.rows().length).toBeLessThan(populated);
         prewarm();

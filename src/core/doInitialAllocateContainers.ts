@@ -3,7 +3,9 @@ import { IsNewArchitecture } from "@/constants-platform";
 import { calculateItemsInView } from "@/core/calculateItemsInView";
 import { peek$, type StateContext, set$ } from "@/state/state";
 import { getInitialContainerPoolSize } from "@/utils/containerPool";
-import { getEffectiveDrawDistance, isSparePoolPending } from "@/utils/getEffectiveDrawDistance";
+import { getEffectiveDrawDistance, INITIAL_DRAW_DISTANCE } from "@/utils/getEffectiveDrawDistance";
+
+const WINDOW_RESERVE_MULTIPLIER = 1.2;
 
 export function doInitialAllocateContainers(ctx: StateContext): boolean | undefined {
     if (!allocateInitialContainerPool(ctx)) return;
@@ -28,9 +30,8 @@ export function allocateInitialContainerPool(ctx: StateContext) {
     const state = ctx.state;
     const {
         scrollLength,
-        props: { data, getFixedItemSize, getItemType, numColumns, estimatedItemSize },
+        props: { data, drawDistance, getFixedItemSize, getItemType, numColumns, estimatedItemSize },
     } = state;
-    const drawDistance = getEffectiveDrawDistance(ctx);
 
     const hasContainers = peek$(ctx, "numContainers");
 
@@ -50,10 +51,19 @@ export function allocateInitialContainerPool(ctx: StateContext) {
         } else {
             averageItemSize = estimatedItemSize! + ctx.scrollAxisGap;
         }
-        const numContainers = Math.max(
-            1,
-            Math.ceil(((scrollLength + drawDistance * 2) / averageItemSize!) * numColumns),
-        );
+        const countForDistance = (distance: number) =>
+            Math.max(1, Math.ceil(((scrollLength + distance * 2) / averageItemSize) * numColumns));
+        const numContainers = countForDistance(getEffectiveDrawDistance(ctx));
+        let windowTarget = 0;
+        if (drawDistance > INITIAL_DRAW_DISTANCE) {
+            // Top prewarming includes the entire row starting at the buffered endpoint.
+            const end = scrollLength + drawDistance * 2 + (estimatedItemSize ?? 0);
+            const prewarmCount = (Math.floor(end / averageItemSize) + 1) * numColumns;
+            windowTarget = Math.max(
+                prewarmCount,
+                Math.ceil(countForDistance(drawDistance) * WINDOW_RESERVE_MULTIPLIER),
+            );
+        }
 
         for (let i = 0; i < numContainers; i++) {
             set$(ctx, `containerPosition${i}`, POSITION_OUT_OF_VIEW);
@@ -62,11 +72,7 @@ export function allocateInitialContainerPool(ctx: StateContext) {
         }
 
         set$(ctx, "numContainers", numContainers);
-        set$(
-            ctx,
-            "numContainersPooled",
-            isSparePoolPending(state) ? numContainers : getInitialContainerPoolSize(data.length, numContainers),
-        );
+        set$(ctx, "numContainersPooled", getInitialContainerPoolSize(data.length, numContainers, windowTarget));
 
         return true;
     }

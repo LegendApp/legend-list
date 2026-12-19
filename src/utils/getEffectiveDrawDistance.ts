@@ -1,6 +1,4 @@
-import { peek$, type StateContext, set$ } from "@/state/state";
-import type { InternalState } from "@/types.internal";
-import { getInitialContainerPoolSize } from "@/utils/containerPool";
+import { peek$, type StateContext } from "@/state/state";
 import { hasActiveInitialScroll } from "@/utils/hasActiveInitialScroll";
 import { toLogicalHorizontalOffset } from "@/utils/rtl";
 
@@ -28,11 +26,6 @@ export function getEffectiveDrawDistance(ctx: StateContext, mode?: DrawDistanceM
         : Math.min(drawDistance, ctx.state.drawDistanceLimit ?? drawDistance);
 }
 
-// Defer new spare capacity until the first post-paint widen.
-export function isSparePoolPending(state: InternalState) {
-    return !state.didFullDrawDistancePrewarm && state.props.drawDistance > INITIAL_DRAW_DISTANCE;
-}
-
 export function scheduleFullDrawDistancePrewarm(ctx: StateContext) {
     const { state } = ctx;
     if (state.props.drawDistance <= INITIAL_DRAW_DISTANCE || state.scheduledWork.has("fullDrawDistancePrewarm")) {
@@ -53,13 +46,6 @@ export function scheduleFullDrawDistancePrewarm(ctx: StateContext) {
                 state.scroll = state.scrollPending = state.props.horizontal
                     ? toLogicalHorizontalOffset(state, offset, state.totalSize)
                     : offset;
-            }
-        }
-        // A fresh dataset can inherit spare slots from the previous full render window.
-        if (isSparePoolPending(state) && peek$(ctx, "numContainersPooled") <= peek$(ctx, "numContainers")) {
-            const pooled = getInitialContainerPoolSize(state.props.data.length, peek$(ctx, "numContainers"));
-            if (pooled > peek$(ctx, "numContainersPooled")) {
-                set$(ctx, "numContainersPooled", pooled);
             }
         }
         state.didFullDrawDistancePrewarm = peek$(ctx, "readyToRender");
