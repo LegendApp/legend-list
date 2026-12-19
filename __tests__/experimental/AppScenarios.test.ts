@@ -47,6 +47,42 @@ test("App A chat keeps the reader's message through paging and follows streaming
     detach();
 });
 
+test("Chat History preserves wheel travel and the first visible turn while the reply grows", () => {
+    const inputs = {
+        alignItemsAtEnd: true,
+        data: Array.from({ length: 120 }, (_, i) => i + 1),
+        drawDistance: 250,
+        estimatedItemSize: 120,
+        initialScrollAtEnd: true,
+        keyExtractor: String,
+        maintainScrollAtEnd: true,
+        maintainVisibleContentPosition: true,
+        native: true,
+        recycleItems: true,
+        synchronous: "macos" as const,
+    };
+    for (const steps of [1, 4]) {
+        const view = new Viewport<number>();
+        view.update({ height: 480, inputs });
+        const leading = () => {
+            const row = view.frame.rows.find((r) => r.top + view.geometry.size(r.index) > view.scroll)!;
+            return [row.item, row.top - view.scroll];
+        };
+        expect(leading()).toEqual([117, 0]);
+        for (let i = 0; i < steps; i++) view.update({ observed: view.scroll - 960 / steps });
+        expect(leading()).toEqual([109, 0]);
+        view.update({ target: { end: true } });
+        view.update({ observed: view.scroll - 120 });
+        const before = leading();
+        expect(before).toEqual([116, 0]);
+        const tail = view.frame.rows.find((r) => r.item === 120)!;
+        view.update({ frame: view.frame, measurements: [[tail, 192]] });
+        expect(leading()).toEqual(before);
+        view.update({ target: { end: true } });
+        expect(view.scroll + view.height).toBe(view.frame.total);
+    }
+});
+
 test("Markdown focus, typing and splitting keep the paragraph still and only publish changed content", () => {
     const blocks = Array.from({ length: 2401 }, (_, i) => ({ id: String(i), text: "paragraph" }));
     const source = createDataSource({
