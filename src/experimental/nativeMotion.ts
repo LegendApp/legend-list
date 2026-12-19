@@ -211,22 +211,37 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             }
             controls.nextFrame(check);
         }
-        // Commit one screen near the destination without moving the source or its active header.
-        // A late measurement can move the starting window before Fabric mounts it.
+        // Android restarts its animator on every scrollTo. Lay out the three-screen glide
+        // and its leading buffer before moving, so those measurements cannot change the target.
+        let waits = 0;
         function prepare(to: number) {
             const delta = to - v.scroll;
-            const start = Math.abs(delta) > 4 * v.height ? to - Math.sign(delta) * 3 * v.height : undefined;
-            if (start !== undefined && start !== v.approach && Date.now() - since < 500) {
-                controls.startMotion = () => controls.nextFrame(() => prepare(destination()));
-                controls.publish(v.update({ approach: start }));
-                return;
-            }
-            if (start !== undefined && start === v.approach) {
+            if (Math.abs(delta) > 4 * v.height && Date.now() - since < 500) {
+                const start = to - Math.sign(delta) * 3 * v.height;
+                const glide = android && !("offset" in target);
+                const top = glide ? Math.max(0, Math.min(start, to) - 1.5 * (v.inputs.drawDistance ?? 250)) : start;
+                const bottom = (glide ? Math.max(start, to) : start) + v.height;
+                const prepared = v.approach;
+                if (prepared?.start !== start || prepared.top > top || prepared.bottom < bottom) {
+                    controls.startMotion = () => controls.nextFrame(() => prepare(destination()));
+                    controls.publish(v.update({ approach: { bottom, start, top } }));
+                    return;
+                }
+                if (glide && waits++ < 6) {
+                    const g = v.geometry;
+                    const end = Math.min(g.length - 1, g.at(Math.max(0, bottom - v.leading)));
+                    for (let i = g.at(Math.max(0, top - v.leading)); i <= end; i++) {
+                        if (g.known(i) === undefined) {
+                            controls.nextFrame(() => prepare(destination()));
+                            return;
+                        }
+                    }
+                }
                 controls.host?.current?.scrollTo({
                     [horizontal ? "x" : "y"]: controls.nativeOffset(start),
                     animated: false,
                 });
-                if (v.approach !== start) return;
+                if (v.approach !== prepared) return;
             }
             controls.nextFrame(check);
             issue(to);

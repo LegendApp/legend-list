@@ -103,9 +103,11 @@ type LayoutChange<T> =
     | InputChange<T>
     | { frame: Frame<T>; measurements: [Pick<Row<T>, "key" | "fixed" | "index">, number][] };
 
+type Approach = { start: number; top: number; bottom: number };
+
 type Update<T> =
     | LayoutChange<T>
-    | { approach: number }
+    | { approach: Approach }
     | { refreshJump: true }
     | { target: Target }
     | { observed: number; nativeSize?: number }
@@ -187,7 +189,7 @@ export class Viewport<T> {
         const sent = this.jump?.sent;
         return sent?.at(sent.at(-1) === this.scroll ? -2 : -1);
     }
-    approach?: number;
+    approach?: Approach;
     fling = false;
     // A browser smooth scroll is in progress on web. A scroll write would cancel it.
     browserMotion = false;
@@ -986,7 +988,8 @@ export class Viewport<T> {
         measured: boolean,
         observed: boolean,
     ) {
-        const { height, jump, approach, inputs, leading } = this;
+        const { height, jump, inputs, leading } = this;
+        const approach = this.approach?.start;
         let native = this.sample;
         if (native && (native.generation !== this.generation || Math.abs(native.viewport - height) >= 1))
             native = this.sample = undefined;
@@ -1050,12 +1053,14 @@ export class Viewport<T> {
             // Resolve the end buffer before iOS acknowledges the jump. Discovering a shorter
             // prefix on the next commit can otherwise move the native scroll away from the end.
             const projected =
-                start === approach ||
-                (jump && (start !== scroll || (inputs.ios && start !== end && Math.abs(start - jump.origin) > height)));
+                jump && (start !== scroll || (inputs.ios && start !== end && Math.abs(start - jump.origin) > height));
             const at = Math.max(0, Math.min(start, end)) - leading;
-            const { top, bottom: limit } = projected
-                ? { bottom: at + height, top: at }
-                : this.bounds(at, start === scroll ? native : undefined);
+            const { top, bottom: limit } =
+                start === this.approach?.start
+                    ? { bottom: this.approach.bottom - leading, top: this.approach.top - leading }
+                    : projected
+                      ? { bottom: at + height, top: at }
+                      : this.bounds(at, start === scroll ? native : undefined);
             let bottom = limit;
             // A taller measured row can push its neighbour just past the buffer.
             // Keep it for the next forward step without growing the window unboundedly.
