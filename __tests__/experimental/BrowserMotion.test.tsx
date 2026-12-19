@@ -10,6 +10,7 @@ interface BrowserDriver {
     advance(ms: number): void;
     command(): void;
     count(): number;
+    endCalls(): number;
     key(key: string, prevented?: boolean): void;
     offset(): number;
     scroll(y: number): void;
@@ -61,6 +62,7 @@ function withList(run: (driver: BrowserDriver) => void, columns = 1) {
         });
         const ref = React.createRef<Handle>();
         let gestures = 0;
+        let pages = 0;
         const app = (count: number) => (
             <LegendList
                 data={Array.from({ length: count }, (_, i) => i)}
@@ -69,6 +71,9 @@ function withList(run: (driver: BrowserDriver) => void, columns = 1) {
                 maintainScrollAtEnd
                 maintainScrollAtEndThreshold={0.1}
                 numColumns={columns}
+                onEndReached={() => {
+                    pages++;
+                }}
                 onUserScroll={() => gestures++}
                 recycleItems
                 ref={ref}
@@ -89,6 +94,7 @@ function withList(run: (driver: BrowserDriver) => void, columns = 1) {
                     void ref.current!.scrollToIndex({ animated: true, index: 80 });
                 }),
             count: () => gestures,
+            endCalls: () => pages,
             key: (key: string, prevented = false) =>
                 act(() => {
                     const event = new Key(key, [host]);
@@ -231,4 +237,31 @@ test("a media grid scrollbar jump stays at the measured end after the last rows 
         d.advance(500);
         expect(d.offset()).toBe(1500);
     }, 2);
+});
+
+test("End requests the next page exactly once after the list finishes its own animation", () => {
+    withList((d) => {
+        d.key("End");
+        d.advance(100);
+        expect(d.endCalls()).toBe(0);
+        d.advance(1000);
+        expect(d.offset()).toBe(4500);
+        d.advance(1000);
+        expect(d.endCalls()).toBe(1);
+        d.scroll(4500);
+        d.advance(500);
+        expect(d.endCalls()).toBe(1);
+    });
+});
+
+test("reversing a keyboard jump before it settles cancels the deferred page request", () => {
+    withList((d) => {
+        d.key("End");
+        d.advance(300);
+        expect(d.offset()).toBe(4500);
+        d.key("Home");
+        d.advance(1200);
+        expect(d.offset()).toBe(0);
+        expect(d.endCalls()).toBe(0);
+    });
 });

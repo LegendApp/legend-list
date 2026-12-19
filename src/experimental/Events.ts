@@ -48,7 +48,7 @@ export class Events<T> {
         if (last?.fromData) last.fromData = false;
         else if (!last?.pending) this[edge] = undefined;
     }
-    private edges() {
+    edges() {
         const { props: p, view: v, moving } = this.controls;
         if (v.jump) this.prepared = false;
         const data = p.dataSource ?? p.data;

@@ -17,6 +17,7 @@ export type Config = {
     pageRtl?: boolean; // dir="rtl" on the document only
     follow?: boolean; // maintainScrollAtEnd + initialScrollAtEnd
     focusable?: boolean; // tabIndex=0 on the scroller, so a click on a row focuses it
+    paginate?: boolean;
     recycle?: boolean;
     controls?: "button" | "input";
     size: number; // viewport extent along the scroll axis
@@ -34,6 +35,10 @@ const lateGrowth = (id: number) => (hash(id) % 3 === 0 ? 20 + (hash(id >> 1) % 4
 
 let config: Config;
 let data: Item[] = [];
+let pageRequests = 0;
+function loadNextPage() {
+    if (++pageRequests <= 2) api.append(config.count);
+}
 const ref = React.createRef<any>();
 const shell = document.querySelector("main")!;
 const root = createRoot(shell.querySelector("#list")!);
@@ -86,6 +91,7 @@ function render() {
             initialScrollAtEnd={config.follow || undefined}
             keyExtractor={(item: Item) => String(item.id)}
             maintainScrollAtEnd={config.follow || undefined}
+            onEndReached={config.paginate ? loadNextPage : undefined}
             recycleItems={!!config.recycle}
             ref={ref}
             renderItem={({ item }: { item: Item }) => <Row item={item} key={item.id} />}
@@ -292,6 +298,7 @@ export const api = {
         root.render(null);
         await next();
         config = cfg;
+        pageRequests = 0;
         document.documentElement.dir = cfg.pageRtl ? "rtl" : "ltr";
         (shell.querySelector("#list") as HTMLElement).dir = cfg.rtl ? "rtl" : "ltr";
         data = Array.from({ length: cfg.count }, (_, id) => ({ id, rev: 0 }));
@@ -305,6 +312,7 @@ export const api = {
         if (horizontal()) host().scrollTo({ behavior: "smooth", left: config.rtl ? -value : value });
         else host().scrollTo({ behavior: "smooth", top: value });
     },
+    pages: () => pageRequests,
     rect: () => box().toJSON(),
     async scrollSteps(offsets: number[]) {
         const samples = [];

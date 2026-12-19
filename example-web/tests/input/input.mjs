@@ -381,6 +381,34 @@ scenarios["keyboard-owner"] = async (ctx) => {
     return { failures, log };
 };
 
+// End should reveal the last loaded row and request the next page. Loading it shouldn't
+// send the reader to the bottom of that new page or consume the next End key.
+scenarios["keys-load-page"] = async (ctx) => {
+    const failures = [];
+    const cfg = { ...VERTICAL, count: 50, estimate: 96, paginate: true, recycle: true };
+    await ctx.call("mount", cfg);
+    const { x, y } = await centerOf(ctx.call, 0.5);
+    await ctx.page.mouse.click(x, y);
+    await ctx.call("start");
+    const pages = [];
+    for (const expected of [1, 2]) {
+        await ctx.page.keyboard.press("End");
+        await ctx.page.waitForTimeout(800);
+        const page = await ctx.call("settle");
+        const requests = await ctx.call("pages");
+        pages.push({ ...brief(page), requests });
+        if (requests !== expected) failures.push(`End #${expected} sent ${requests} requests in total`);
+        const row = cfg.count * expected - 1;
+        if (page.rows[row] === undefined) failures.push(`End #${expected} lost row ${row}`);
+        if (page.gap < cfg.size) failures.push(`End #${expected} did not leave a page below the viewport`);
+    }
+    const log = await ctx.call("stop");
+    const faults = frameFaults(log);
+    if (faults.blank) failures.push(`${faults.blank} blank frames`);
+    if (faults.page) failures.push(`page scrolled ${faults.page}px`);
+    return { failures, pages, faults, log };
+};
+
 // End and Home keys while the rows at each end are still measuring.
 scenarios["keys-end-home"] = async (ctx) => {
     const failures = [];

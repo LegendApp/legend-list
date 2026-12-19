@@ -97,7 +97,12 @@ export class Controls<T> {
     hold() {
         clearTimeout(this.timeout);
         const left = (this.view.landing?.expires ?? 0) - performance.now();
-        this.timeout = setTimeout(this.cancel, Math.max(0, Math.min(160, left)));
+        const delay = Math.max(0, Math.min(160, left));
+        this.timeout = setTimeout(() => {
+            this.cancel();
+            // The last commit deferred edge callbacks during motion. No new scroll event is guaranteed.
+            if (!this.detached) this.events.edges();
+        }, delay);
     }
     resolve = () => {
         this.pending?.();
