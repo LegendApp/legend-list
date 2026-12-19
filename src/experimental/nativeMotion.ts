@@ -339,14 +339,29 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                 if (Math.abs(y - v.scroll) < 1) v.nativeEnd = true;
                 else if (v.nativeEnd && Math.abs(y + v.height - event.nativeEvent.contentSize?.[axis]) < 1) return true;
             }
+            const e = event.nativeEvent;
             if (reveal) {
-                if (Math.abs(y - v.scroll) >= 1) return true;
+                const distance = Math.abs(y - v.scroll);
+                if (distance >= 1) {
+                    // Fabric rounds to two-point steps above 2^24. Confirm the physical end
+                    // before revealing, and keep the logical end for subsequent appends.
+                    if (
+                        v.inputs.ios &&
+                        v.inputs.initialScrollAtEnd &&
+                        v.scroll >= 2 ** 24 &&
+                        distance < 2 &&
+                        Math.abs(y + e.layoutMeasurement[axis] - e.contentSize[axis]) < 1
+                    ) {
+                        clearWrite();
+                        reveal();
+                    }
+                    return true;
+                }
                 reveal();
             }
             if (v.jump?.waitingForSize) return true;
             if (fling) reported = Date.now();
             if ((unmountedOffset !== undefined || v.endWrite) && Math.abs(y - v.scroll) < 1) clearWrite();
-            const e = event.nativeEvent;
             if (delay) wait(delay);
             if (!reader || controls.active || controls.moving || (v.landing && performance.now() < v.landing.expires)) {
                 sample = undefined;

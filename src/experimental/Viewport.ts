@@ -933,8 +933,9 @@ export class Viewport<T> {
         measured: boolean,
         observed: boolean,
     ) {
+        const { scroll, height, jump, approach, inputs, leading } = this;
         const edit = change?.edit;
-        const { numColumns = 1, alwaysRender: pin, stickyHeaderIndices: sticky, stickyHeaderConfig } = this.inputs;
+        const { numColumns = 1, alwaysRender: pin, stickyHeaderIndices: sticky, stickyHeaderConfig } = inputs;
         const store = this.geometry;
         const rows: Row<T>[] = [];
         // Scrolling and measurement keep the item and its slot. Sticky rows can change role in place.
@@ -967,17 +968,17 @@ export class Viewport<T> {
         else if (this.headers?.source !== sticky || this.headers.length !== store.length)
             this.headers = new StickyHeaders(sticky, store.length);
         const headers = this.headers;
-        const windows = [this.scroll];
-        if (this.approach !== undefined) windows.push(this.approach);
+        const windows = [scroll];
+        if (approach !== undefined) windows.push(approach);
         else if (this.pin) windows.push(this.pin.source, this.pin.destination);
-        else if (this.jump) {
+        else if (jump) {
             const last = this.previousJump;
-            windows.push(this.jump.origin);
-            if (last !== undefined && last !== this.jump.origin && last !== this.scroll) windows.push(last);
+            windows.push(jump.origin);
+            if (last !== undefined && last !== jump.origin && last !== scroll) windows.push(last);
         }
         const retainAdjacent =
-            (this.inputs.native
-                ? reuse && this.inputs.recycleItems
+            (inputs.native
+                ? reuse && inputs.recycleItems
                 : !headers && (reuse || edit?.operations.every((op) => op.type === "update"))) &&
             numColumns === 1 &&
             !pin &&
@@ -991,18 +992,16 @@ export class Viewport<T> {
             // Resolve the end buffer before iOS acknowledges the jump. Discovering a shorter
             // prefix on the next commit can otherwise move the native scroll away from the end.
             const projected =
-                start === this.approach ||
-                (this.jump &&
-                    (start !== this.scroll ||
-                        (this.inputs.ios && start !== end && Math.abs(start - this.jump.origin) > this.height)));
-            const at = Math.max(0, Math.min(start, end)) - this.leading;
-            const { top, bottom: limit } = projected ? { bottom: at + this.height, top: at } : this.bounds(at);
+                start === approach ||
+                (jump && (start !== scroll || (inputs.ios && start !== end && Math.abs(start - jump.origin) > height)));
+            const at = Math.max(0, Math.min(start, end)) - leading;
+            const { top, bottom: limit } = projected ? { bottom: at + height, top: at } : this.bounds(at);
             let bottom = limit;
             // A taller measured row can push its neighbour just past the buffer.
             // Keep it for the next forward step without growing the window unboundedly.
             if (
                 measured &&
-                this.inputs.native &&
+                inputs.native &&
                 this.forward &&
                 windows.length === 1 &&
                 !pin &&
@@ -1010,14 +1009,14 @@ export class Viewport<T> {
                 this.frame.rows.length
             ) {
                 const last = store.offset(this.frame.rows.at(-1)!.index);
-                if (last >= bottom && last - bottom < (this.inputs.drawDistance ?? 250) / 2) bottom = last + 0.001;
+                if (last >= bottom && last - bottom < (inputs.drawDistance ?? 250) / 2) bottom = last + 0.001;
             }
             let first = store.at(top);
             // The first measurement of an appended message can pull this row back into the buffer.
             if (
                 edit &&
-                this.inputs.maintainScrollAtEnd &&
-                this.scroll === end &&
+                inputs.maintainScrollAtEnd &&
+                scroll === end &&
                 !pin &&
                 !headers &&
                 first > 0 &&
@@ -1027,7 +1026,7 @@ export class Viewport<T> {
                 edit.operations.every((op) => op.type === "splice" && op.index >= edit.previousLength)
             )
                 first--;
-            if (start === this.scroll) {
+            if (start === scroll) {
                 this.startBuffered = first < store.length ? first : -1;
                 this.endBuffered =
                     first < store.length
@@ -1061,13 +1060,13 @@ export class Viewport<T> {
                 // The preceding header may have a different height from its estimate.
                 // Resolve the pair even when a fling skipped the entire section.
                 for (const y of windows) {
-                    if (!this.jump && y !== this.scroll && y !== this.approach) continue;
-                    const pos = headers.at(store, y - this.leading);
+                    if (!jump && y !== scroll && y !== approach) continue;
+                    const pos = headers.at(store, y - leading);
                     if (pos < 0) continue;
                     const current = headers.indices[pos];
-                    if (y !== this.approach) include(headers.indices[pos - 1]);
+                    if (y !== approach) include(headers.indices[pos - 1]);
                     include(current);
-                    if (y === this.scroll) {
+                    if (y === scroll) {
                         this.activeStickyIndex = current;
                         const next = headers.indices[pos + 1];
                         if (!this.nativeSticky && next !== undefined) nextTop = store.offset(next);
@@ -1082,7 +1081,7 @@ export class Viewport<T> {
             }
             if (current >= 0 && !this.nativeSticky) {
                 const i = rows.findIndex((entry) => entry.index === current);
-                const line = this.scroll + (stickyHeaderConfig?.offset ?? 0) - this.leading;
+                const line = scroll + (stickyHeaderConfig?.offset ?? 0) - leading;
                 const top = this.hostSticky ? rows[i].top : Math.min(line, nextTop - store.size(current));
                 rows[i] = { ...rows[i], sticky: true, top };
             }
@@ -1090,9 +1089,9 @@ export class Viewport<T> {
         // Keep adjacent rows in spare slots. An animated scroll can also keep its
         // source as it mounts the destination, bounded to one buffered viewport.
         if (retainAdjacent && first !== undefined && available.size) {
-            const start = Math.min(this.scroll - this.leading, store.total - this.height);
-            const distance = this.inputs.drawDistance ?? 250;
-            const limit = distance > 0 ? this.height + 2 * distance : 0;
+            const start = Math.min(scroll - leading, store.total - height);
+            const distance = inputs.drawDistance ?? 250;
+            const limit = distance > 0 ? height + 2 * distance : 0;
             const capacity = this.fling ? Math.max(this.allocated, rows.length * 2) : this.allocated;
             for (const step of forward ? [-1, 1] : [1, -1]) {
                 let index = step < 0 ? first : through;
@@ -1103,7 +1102,7 @@ export class Viewport<T> {
                     if (mounted?.has(index)) continue;
                     if (index < 0 || index >= store.length || !available.has(reuse ? index : store.key(index))) break;
                     const top = store.offset(index);
-                    if (top < start - limit || top >= start + this.height + limit) break;
+                    if (top < start - limit || top >= start + height + limit) break;
                     append(index, top, 0, 1);
                 }
                 if (step < 0) rows.reverse();
@@ -1127,10 +1126,7 @@ export class Viewport<T> {
 
         // Native vertical rows keep their content where it was until another row claims the slot.
         const keep =
-            !!this.inputs.native &&
-            !!this.inputs.recycleItems &&
-            !this.inputs.horizontal &&
-            !this.inputs.positionComponentInternal;
+            !!inputs.native && !!inputs.recycleItems && !inputs.horizontal && !inputs.positionComponentInternal;
         const free = new Map<string | undefined, number[]>();
         const pool: Pool<T> = { leaving: new Set() };
         for (const row of available.values()) {

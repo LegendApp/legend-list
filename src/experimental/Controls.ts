@@ -205,17 +205,18 @@ export class Controls<T> {
         };
     }
     commit() {
+        const { view } = this;
         // Keep resolving an end request while Android mounts its destination.
-        if (this.view.jump?.waitingForSize) return;
-        this.view.request = undefined;
+        if (view.jump?.waitingForSize) return;
+        view.request = undefined;
         const now = performance.now();
-        const offset = this.view.scroll;
+        const offset = view.scroll;
         // A command moves the baseline for the next gesture without contributing a velocity sample.
         if (this.lastTime && !this.moving) this.velocity = this.velocitySinceCommit(offset - this.lastOffset, now);
         this.lastTime = now;
         this.lastOffset = offset;
-        if (!this.view.jump) this.resume();
-        if (this.pending && this.view.landing) {
+        if (!view.jump) this.resume();
+        if (this.pending && view.landing) {
             // Release an instant jump once its rows are measured and native reports the last write,
             // before a later append can move it.
             if (this.awaitingOffset === undefined) {
@@ -223,15 +224,15 @@ export class Controls<T> {
                 else this.hold();
             }
         } else if (this.pending && this.animation === undefined && this.timeout === undefined) this.cancel();
-        const auto = this.view.animate;
-        this.view.animate = undefined;
+        const auto = view.animate;
+        view.animate = undefined;
         if (auto && !this.webAnimating) {
             if (this.pending) this.cancel();
             const native = this.host?.current;
             if ("end" in auto && native?.scrollTo && !native.getRawScrollOffset) {
                 native.scrollTo({
                     animated: true,
-                    [this.props.horizontal ? "x" : "y"]: this.nativeOffset(this.view.destination(auto)),
+                    [this.props.horizontal ? "x" : "y"]: this.nativeOffset(view.destination(auto)),
                 });
             } else void this.move(auto);
         }
@@ -239,19 +240,20 @@ export class Controls<T> {
         this.notify();
     }
     cancel = () => {
+        const { view } = this;
         this.pendingKey = undefined;
         this.cancelWrite?.();
         if (this.animation !== undefined) cancelAnimationFrame(this.animation);
         this.animation = undefined;
         this.clearWait();
         this.startMotion = undefined;
-        this.view.jump = undefined;
-        this.view.request = this.view.landing = undefined;
-        this.view.animate = undefined;
+        view.jump = undefined;
+        view.request = view.landing = undefined;
+        view.animate = undefined;
         this.resolve();
         this.webAnimating = false;
-        this.view.fling = false;
-        this.view.approach = undefined;
+        view.fling = false;
+        view.approach = undefined;
     };
     private finishJump = () => {
         const release = this.view.jump;

@@ -58,3 +58,36 @@ test("sticky header slots publish measurement readiness when items are hidden un
     expect(measure(3, 50)).toEqual([3]);
     expect(measure(0, 50)).toEqual([0]);
 });
+
+test.each([true, false])("reserves empty slots before widening only on iOS (ios=%p)", (ios) => {
+    const view = new Viewport<string>();
+    view.drawLimit = 50;
+    const slots = new Slots(view);
+    const growth: number[] = [];
+    slots.grow = (size) => growth.push(size);
+    const render = (prefix: string, estimatedItemSize: number) => {
+        slots.assign(
+            view.update({
+                height: 852,
+                inputs: {
+                    data: Array.from({ length: 60 }, (_, i) => prefix + i),
+                    estimatedItemSize,
+                    ios,
+                    keyExtractor: String,
+                    native: true,
+                    recycleItems: true,
+                },
+            }),
+        );
+        return slots.signals.filter((s) => s.row).length;
+    };
+    // Same initial viewport, replacement data and draw distance as the synchronous spare pool case.
+    expect(render("a", 64)).toBe(15);
+    expect(growth).toEqual([ios ? 45 : 15]);
+    const used = render("b", 32);
+    expect(used).toBeGreaterThan(15);
+    view.drawLimit = Infinity;
+    const widened = render("b", 32);
+    expect(widened).toBeGreaterThan(used);
+    expect(growth).toEqual(ios ? [45] : [15, used, widened]);
+});

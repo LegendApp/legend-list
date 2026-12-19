@@ -673,6 +673,60 @@ test("keeps the pending initial chat offset through a resize and stale native sc
     }
 });
 
+test.each([
+    [19524500, 19524501.00002, true],
+    [19524510, 19524501.00002, false],
+    [19524500, 19524504, false],
+    [24500, 24501.00002, false],
+] as const)("checks a rounded initial iOS end at native height %p against %p", (content, total, landed) => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: "ios" });
+    const clock = installFakeClock();
+    const ref = React.createRef<Handle>();
+    let tree!: ReactTestRenderer;
+    const height = 661 + 1 / 3;
+    const count = 100;
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    data={Array.from({ length: count }, (_, i) => i)}
+                    estimatedItemSize={total / count}
+                    initialScrollAtEnd
+                    maintainScrollAtEnd
+                    ref={ref}
+                    renderItem={() => null}
+                />,
+            );
+        });
+        const host = tree.root.findByType(ScrollView);
+        act(() => host.props.onLayout({ nativeEvent: { layout: { height, width: 300 } } }));
+        const layer = () => tree.root.find((v) => v.type === View && v.props.style?.direction === "ltr").props.style;
+        expect(layer().opacity).toBe(0);
+        const target = ref.current!.getState().scroll;
+        expect(target).toBeCloseTo(total - height);
+        const scroll = (y: number) =>
+            act(() =>
+                host.props.onScroll({
+                    nativeEvent: {
+                        contentOffset: { x: 0, y },
+                        contentSize: { height: content, width: 300 },
+                        layoutMeasurement: { height, width: 300 },
+                    },
+                }),
+            );
+        scroll((content < 100000 ? 24500 : 19524500) - height);
+        expect(layer().opacity).toBe(Number(landed));
+        expect(ref.current!.getState().scroll).toBe(target);
+        scroll(target);
+        expect(layer().opacity).toBe(1);
+    } finally {
+        act(() => tree?.unmount());
+        clock.restore();
+        Object.assign(Platform, { OS: system });
+    }
+});
+
 test("keeps a followed initial end hidden on its window while iOS drops the write and reports the top", () => {
     const system = Platform.OS;
     Object.assign(Platform, { OS: "ios" });

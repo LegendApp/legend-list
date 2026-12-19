@@ -62,7 +62,8 @@ export class Slots<T> {
         const signals = this.signals;
         const count = signals.length;
         const epoch = ++this.epoch;
-        const origin = this.view?.inputs?.alignItemsAtEnd ? frame.total : 0;
+        const view = this.view;
+        const origin = view?.inputs?.alignItemsAtEnd ? frame.total : 0;
         for (const row of frame.rows) {
             while (signals.length <= row.slot) signals.push({});
             const signal = signals[row.slot];
@@ -71,7 +72,6 @@ export class Slots<T> {
             signal.row = row;
             // A measurement can reveal this cell or move the point where the next
             // header pushes this one, even when its item and position are unchanged.
-            const view = this.view;
             const unknown = view && !row.fixed && view.geometry.known(row.index) === undefined;
             if (unknown) this.needsMeasurement = true;
             // Web headers pin with CSS. Only native rows need their push boundary.
@@ -99,10 +99,22 @@ export class Slots<T> {
             if (changed || !prior || (moved && !signal.move) || !unchanged(prior, row))
                 signal.notify?.(prior === row ? { ...row } : row);
         }
+        // Reserve empty iOS slots before the first draw-distance expansion. No item renders until assigned.
+        if (
+            !count &&
+            signals.length &&
+            view?.inputs.ios &&
+            view.drawLimit === 50 &&
+            (view.inputs.drawDistance ?? 250) > 50
+        ) {
+            const used = signals.length;
+            const capacity = Math.min(view.geometry.length, Math.max(32, Math.min(3 * used, used + 64)));
+            while (signals.length < capacity) signals.push({});
+        }
         if (signals.length > count) this.grow?.(signals.length);
         // A released native row stays mounted at its own position until the viewport reclaims its slot.
         // Only an ordinary native row moves without rendering. Every other one empties its slot.
-        const released = this.view?.released;
+        const released = view?.released;
         for (let slot = 0; slot < signals.length; slot++) {
             const signal = signals[slot];
             const row = signal.row;
