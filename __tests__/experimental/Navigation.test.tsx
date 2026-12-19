@@ -849,6 +849,25 @@ test("keeps the physical window and the two newest destinations during rapid jum
     }
 });
 
+// The installed bun-types predate test.failing. Remove the marker when interrupted jumps
+// protect the latest native screen.
+const failing = (test as typeof test & { failing: typeof test }).failing;
+
+failing("a third instant jump covers the screen native just reported", () => {
+    const list = stickyJumps();
+    try {
+        list.move(10000);
+        list.move(16000);
+        list.scroll(10000);
+        list.move(6000);
+
+        // The 300 pt screen at 10000 intersects rows 96 through 99 until native moves again.
+        expect(list.mounted()).toEqual(expect.arrayContaining([96, 97, 98, 99]));
+    } finally {
+        list.close();
+    }
+});
+
 test("publishes the winning sticky header only once React commits a batch", () => {
     const list = stickyJumps();
     try {
