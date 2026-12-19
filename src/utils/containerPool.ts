@@ -1,18 +1,6 @@
-const MIN_INITIAL_CONTAINER_POOL_SIZE = 32;
-const MAX_INITIAL_SPARE_CONTAINERS = 64;
-const AUTOMATIC_INITIAL_POOL_MULTIPLIER = 3;
-
-export function getInitialContainerPoolSize(dataLength: number, numContainers: number, windowTarget = 0) {
-    if (dataLength <= 0 || numContainers <= 0) {
-        return 0;
-    }
-
-    const target = Math.max(
-        MIN_INITIAL_CONTAINER_POOL_SIZE,
-        numContainers * AUTOMATIC_INITIAL_POOL_MULTIPLIER,
-        windowTarget,
-    );
-    return Math.max(numContainers, Math.min(dataLength, numContainers + MAX_INITIAL_SPARE_CONTAINERS, target));
+export function getInitialContainerPoolSize(dataLength: number, numContainers: number, fullWindowCount: number) {
+    // Leave room for partial rows and estimate error without mounting extra item content.
+    return Math.max(numContainers, Math.min(dataLength, Math.ceil(fullWindowCount * 1.2)));
 }
 
 export function getExpandedContainerPoolSize(dataLength: number, numContainers: number) {

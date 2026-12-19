@@ -3,7 +3,6 @@ import { type ContainerAllocation, createContainerAllocation, type PreparedItems
 import { Platform } from "@/platform/Platform";
 import * as slotSignal from "@/state/slotSignals";
 import { peek$, type StateContext } from "@/state/state";
-import { isSparePoolPending } from "@/utils/getEffectiveDrawDistance";
 
 // A group is a list of compatible requests and the physical slots reserved for
 // them. Keep the input order for publication, but pair rows in React child order.
@@ -115,7 +114,7 @@ export function findAvailableContainers(
     };
     pair(normal);
     if (sticky) pair(sticky);
-    if (devChecks && !isSparePoolPending(state)) {
+    if (devChecks) {
         const pooled = peek$(ctx, "numContainersPooled") ?? Infinity;
         if (next > pooled) devChecks.poolExhausted(numContainers, pooled, allocations.length, next);
     }

@@ -243,19 +243,19 @@ describe("doInitialAllocateContainers", () => {
 
         it("uses the full draw distance for slots but only the capped distance for active rows", () => {
             mockState.props.data = Array.from({ length: 100 }, (_, id) => ({ id }));
-            mockState.props.drawDistance = 1_000;
+            mockState.props.drawDistance = 500;
             mockState.props.estimatedItemSize = 72;
             mockState.scrollLength = 600;
 
             doInitialAllocateContainers(mockCtx);
 
             expect(mockCtx.values.get("numContainers")).toBe(10);
-            expect(mockCtx.values.get("numContainersPooled")).toBe(45);
+            expect(mockCtx.values.get("numContainersPooled")).toBe(28);
         });
 
         it("includes columns and row gaps in both window estimates", () => {
             mockState.props.data = Array.from({ length: 100 }, (_, id) => ({ id }));
-            mockState.props.drawDistance = 1_200;
+            mockState.props.drawDistance = 250;
             mockState.props.estimatedItemSize = 90;
             mockState.props.numColumns = 2;
             mockState.scrollLength = 600;
@@ -264,10 +264,10 @@ describe("doInitialAllocateContainers", () => {
             doInitialAllocateContainers(mockCtx);
 
             expect(mockCtx.values.get("numContainers")).toBe(14);
-            expect(mockCtx.values.get("numContainersPooled")).toBe(72);
+            expect(mockCtx.values.get("numContainersPooled")).toBe(27);
         });
 
-        it("caps initial spare containers for large active windows", () => {
+        it("reserves 20 percent for a large window with zero draw distance", () => {
             mockState.props.data = Array.from({ length: 1_000 }, (_, id) => ({ id }));
             mockState.props.estimatedItemSize = 100;
             mockState.props.drawDistance = 0;
@@ -276,7 +276,7 @@ describe("doInitialAllocateContainers", () => {
             doInitialAllocateContainers(mockCtx);
 
             expect(mockCtx.values.get("numContainers")).toBe(80);
-            expect(mockCtx.values.get("numContainersPooled")).toBe(144);
+            expect(mockCtx.values.get("numContainersPooled")).toBe(96);
         });
     });
 

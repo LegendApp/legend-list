@@ -10,7 +10,6 @@ import * as slotSignal from "@/state/slotSignals";
 import { type DeferredListeners, peek$, type StateContext, set$ } from "@/state/state";
 import { getExpandedContainerPoolSize } from "@/utils/containerPool";
 import { findAvailableContainers } from "@/utils/findAvailableContainers";
-import { isSparePoolPending } from "@/utils/getEffectiveDrawDistance";
 import { getId } from "@/utils/getId";
 import { resolveFixedItemSize } from "@/utils/layoutMeasurement";
 import { isHorizontalRTL } from "@/utils/rtl";
@@ -176,13 +175,7 @@ export function reconcileContainers(ctx: StateContext, range: ContainerRange) {
             if (numContainers !== prevNumContainers) {
                 set$(ctx, "numContainers", numContainers);
                 if (numContainers > peek$(ctx, "numContainersPooled")) {
-                    set$(
-                        ctx,
-                        "numContainersPooled",
-                        isSparePoolPending(state)
-                            ? numContainers
-                            : getExpandedContainerPoolSize(dataLength, numContainers),
-                    );
+                    set$(ctx, "numContainersPooled", getExpandedContainerPoolSize(dataLength, numContainers));
                 }
             }
         }

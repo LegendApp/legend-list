@@ -6,7 +6,7 @@ import { syncLayoutStoreState } from "@/core/layoutStoreLifecycle";
 import * as slotSignal from "@/state/slotSignals";
 import { peek$, type StateContext, set$ } from "@/state/state";
 import { getInitialContainerPoolSize } from "@/utils/containerPool";
-import { getEffectiveDrawDistance, isSparePoolPending } from "@/utils/getEffectiveDrawDistance";
+import { getEffectiveDrawDistance } from "@/utils/getEffectiveDrawDistance";
 
 export function doInitialAllocateContainers(ctx: StateContext): boolean | undefined {
     if (!allocateInitialContainerPool(ctx)) return;
@@ -34,7 +34,6 @@ export function allocateInitialContainerPool(ctx: StateContext) {
         props: { getFixedItemSize, numColumns, estimatedItemSize },
     } = state;
     const dataLength = getDataLength(state);
-    const drawDistance = getEffectiveDrawDistance(ctx);
 
     const hasContainers = peek$(ctx, "numContainers");
 
@@ -51,10 +50,10 @@ export function allocateInitialContainerPool(ctx: StateContext) {
         if (!(averageItemSize > 0)) {
             averageItemSize = (estimatedItemSize! > 0 ? estimatedItemSize! : 100) + ctx.scrollAxisGap;
         }
-        const numContainers = Math.max(
-            1,
-            Math.ceil(((scrollLength + drawDistance * 2) / averageItemSize!) * numColumns),
-        );
+        const countForDistance = (distance: number) =>
+            Math.max(1, Math.ceil(((scrollLength + distance * 2) / averageItemSize) * numColumns));
+        const numContainers = countForDistance(getEffectiveDrawDistance(ctx));
+        const fullWindowCount = countForDistance(state.props.drawDistance);
 
         for (let i = 0; i < numContainers; i++) {
             set$(ctx, slotSignal.position(i), POSITION_OUT_OF_VIEW);
@@ -63,11 +62,7 @@ export function allocateInitialContainerPool(ctx: StateContext) {
         }
 
         set$(ctx, "numContainers", numContainers);
-        set$(
-            ctx,
-            "numContainersPooled",
-            isSparePoolPending(state) ? numContainers : getInitialContainerPoolSize(dataLength, numContainers),
-        );
+        set$(ctx, "numContainersPooled", getInitialContainerPoolSize(dataLength, numContainers, fullWindowCount));
 
         if (state.lastLayout || state.hasEstimatedInitialLayout) {
             if (state.initialScroll && !state.hasEstimatedInitialLayout) {

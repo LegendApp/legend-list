@@ -1,9 +1,7 @@
-import { getDataLength } from "@/core/IndexedData";
 import { WorkKey } from "@/core/ScheduledWork";
 import { Platform } from "@/platform/Platform";
-import { peek$, type StateContext, set$ } from "@/state/state";
+import { peek$, type StateContext } from "@/state/state";
 import type { InternalState } from "@/types.internal";
-import { getInitialContainerPoolSize } from "@/utils/containerPool";
 import { hasActiveInitialScroll } from "@/utils/hasActiveInitialScroll";
 import { toLogicalHorizontalOffset } from "@/utils/rtl";
 
@@ -29,14 +27,6 @@ export function getEffectiveDrawDistance(ctx: StateContext, mode?: DrawDistanceM
     return needsFullInitialDrawDistance
         ? drawDistance
         : Math.min(drawDistance, ctx.state.drawDistanceLimit ?? drawDistance);
-}
-
-// On iOS, reserve empty slots up front so widening can assign rows without
-// rebuilding the container array. Unassigned slots render no item content.
-export function isSparePoolPending(state: InternalState) {
-    return (
-        Platform.OS !== "ios" && !state.didFullDrawDistancePrewarm && state.props.drawDistance > INITIAL_DRAW_DISTANCE
-    );
 }
 
 // Only an instant jump parks the limit at zero. A new gesture or animation
@@ -71,12 +61,6 @@ export function scheduleFullDrawDistancePrewarm(ctx: StateContext, afterJump = f
                 state.scroll = state.scrollPending = state.props.horizontal
                     ? toLogicalHorizontalOffset(state, offset, state.totalSize)
                     : offset;
-            }
-        }
-        if (isSparePoolPending(state)) {
-            const pooled = getInitialContainerPoolSize(getDataLength(state), peek$(ctx, "numContainers"));
-            if (pooled > peek$(ctx, "numContainersPooled")) {
-                set$(ctx, "numContainersPooled", pooled);
             }
         }
         state.didFullDrawDistancePrewarm = peek$(ctx, "readyToRender");
