@@ -1,6 +1,7 @@
 import { PrefixLayoutStore } from "@/core/PrefixLayoutStore";
 import { RowLayoutStore } from "@/core/RowLayoutStore";
 import { Geometry } from "@/experimental/Geometry";
+import { Viewport } from "@/experimental/Viewport";
 import { expect, test } from "bun:test";
 
 for (const [columns, packed] of [
@@ -167,3 +168,208 @@ test("resized array hints follow their keys but still require fresh measurements
     expect(next.offset(1)).toBe(60);
     expect(next.known(0)).toBe(60);
 });
+
+type Row = { id: number; extra: number };
+type Sizer = (item: Row, index: number, type: string) => number | undefined;
+const byIndex: Sizer = (item, i, type) => 40 + (i % 3) * 10 + item.extra + (type === "tall" ? 7 : 0);
+const byId: Sizer = ({ id, extra }) => (id & 1 ? 60 : 40) + extra;
+
+// Sum the current callback over every row, as a fresh list would place them.
+function exact(data: Row[], size: Sizer, columns: number, type?: (item: Row, i: number) => string) {
+    const offsets = [0];
+    let row = 0;
+    for (let i = 0; i < data.length; i++) {
+        row = Math.max(row, size(data[i], i, type?.(data[i], i) ?? "")!);
+        if ((i + 1) % columns && i < data.length - 1) continue;
+        for (let k = 0; k < columns; k++) offsets.push(offsets[offsets.length - 1]! + (k ? 0 : row));
+        row = 0;
+    }
+    return (i: number) => (i >= data.length ? offsets.at(-1)! : offsets[Math.floor(i / columns) * columns]!);
+}
+
+const edits: Record<string, (data: Row[]) => Row[]> = {
+    append: (data) => [...data, { extra: 0, id: data.length }],
+    "append and update before the anchor": (data) => {
+        const next = [...data, { extra: 0, id: data.length }];
+        next[7] = { ...next[7]!, extra: 30 };
+        return next;
+    },
+    // An odd count moves every grid row and changes each id parity.
+    prepend: (data) => [{ extra: 12, id: -3 }, { extra: 0, id: -2 }, { extra: 0, id: -1 }, ...data],
+    "remove from the head": (data) => data.slice(3),
+    "replace every row": (data) => data.map((row) => ({ ...row, extra: 5 })),
+    "swap two rows before the anchor": (data) => {
+        const next = data.slice();
+        [next[5], next[6]] = [next[6]!, next[5]!];
+        return next;
+    },
+    "update near and far rows": (data) => {
+        const next = data.slice();
+        for (const i of [3, 240, 241, 5240]) next[i] = { ...next[i]!, extra: 25 };
+        return next;
+    },
+};
+const changes: Record<string, (inputs: Record<string, unknown>) => Record<string, unknown>> = {
+    "a new size callback": (inputs) => ({
+        ...inputs,
+        getFixedItemSize: (item: Row, i: number) => 30 + (i % 2) * 20 + item.extra,
+    }),
+    "a new type callback": (inputs) => ({ ...inputs, getItemType: (_: Row, i: number) => (i % 5 ? "" : "tall") }),
+    "new keys": (inputs) => ({ ...inputs, keyExtractor: (item: Row) => `k${item.id}` }),
+    "same callbacks": (inputs) => inputs,
+};
+
+for (const columns of [1, 2]) {
+    for (const [sizer, size] of Object.entries({ byId, byIndex })) {
+        for (const [label, edit] of Object.entries(edits)) {
+            for (const [change, adjust] of Object.entries(changes)) {
+                test(`fixed ${sizer} offsets after a far seek and ${label} with ${change} in ${columns} column(s)`, () => {
+                    const data = Array.from({ length: 10000 }, (_, id) => ({ extra: 0, id }));
+                    const inputs = {
+                        data,
+                        estimatedItemSize: 50,
+                        getFixedItemSize: size,
+                        getItemType: (_: Row, i: number) => (i % 7 ? "" : "tall"),
+                        keyExtractor: (item: Row) => String(item.id),
+                        maintainVisibleContentPosition: true,
+                        numColumns: columns,
+                    };
+                    const view = new Viewport<Row>();
+                    view.update({ height: 500, inputs });
+                    view.update({ target: { index: 9500 } });
+                    view.update({ target: { index: 240 } });
+                    const next = adjust({ ...inputs, data: edit(data) }) as typeof inputs;
+                    view.update({ height: 500, inputs: next });
+                    const offset = exact(next.data, next.getFixedItemSize, columns, next.getItemType);
+                    const g = view.geometry;
+                    // Rows below a prepend keep provisional sizes until a seek checks them.
+                    if (label === "prepend") view.update({ target: { index: 9499 } });
+                    for (const i of [0, 1, 2, 5, 6, 8, 239, 240, 241, 242, 243, 5241, 9000, 9499]) {
+                        expect(g.offset(i)).toBe(offset(i));
+                    }
+                    expect(g.offset(view.start)).toBe(offset(view.start));
+                    view.update({ target: { index: next.data.length - 1 } });
+                    expect(g.total).toBe(offset(next.data.length));
+                });
+            }
+        }
+    }
+}
+
+test("an unchanged fixed row keeps its size without calling the callback after an append", () => {
+    const data = Array.from({ length: 100_000 }, (_, id) => ({ extra: 0, id }));
+    let calls = 0;
+    const inputs = {
+        data,
+        estimatedItemSize: 50,
+        getFixedItemSize: (item: Row, i: number) => {
+            calls++;
+            return byIndex(item, i, "");
+        },
+        keyExtractor: (item: Row) => String(item.id),
+    };
+    const view = new Viewport<Row>();
+    view.update({ height: 500, inputs });
+    view.update({ target: { index: 95_000 } });
+    const next = [...data, { extra: 0, id: -1 }];
+    next[94_990] = { extra: 9, id: 94_990 };
+    calls = 0;
+    view.update({ height: 500, inputs: { ...inputs, data: next } });
+    expect(calls).toBeLessThan(200);
+    const offset = exact(next, byIndex, 1);
+    expect(view.geometry.offset(95_000)).toBe(offset(95_000));
+    expect(view.geometry.offset(94_990)).toBe(offset(94_990));
+});
+
+test("an in-place payload change with a new data version recomputes every fixed row", () => {
+    const data = Array.from({ length: 1000 }, (_, id) => ({ extra: 0, id }));
+    const inputs = { data, dataVersion: 1, estimatedItemSize: 50, getFixedItemSize: byId };
+    const view = new Viewport<Row>();
+    view.update({ height: 500, inputs });
+    view.update({ target: { index: 900 } });
+    const next = data.slice();
+    next[10]!.extra = 40;
+    next.push({ extra: 0, id: 1000 });
+    view.update({ height: 500, inputs: { ...inputs, data: next, dataVersion: 2 } });
+    expect(view.geometry.offset(900)).toBe(exact(next, byId, 1)(900));
+});
+
+test("an extraData change recomputes fixed rows whose callback reads it", () => {
+    const data = Array.from({ length: 1000 }, (_, id) => ({ extra: 0, id }));
+    const theme = { pad: 0 };
+    const inputs = {
+        data,
+        estimatedItemSize: 50,
+        extraData: 1,
+        getFixedItemSize: (item: Row, i: number) => byIndex(item, i, "")! + theme.pad,
+    };
+    const view = new Viewport<Row>();
+    view.update({ height: 500, inputs });
+    view.update({ target: { index: 900 } });
+    theme.pad = 3;
+    const next = [...data, { extra: 0, id: 1000 }];
+    view.update({ height: 500, inputs: { ...inputs, data: next, extraData: 2 } });
+    expect(view.geometry.offset(900)).toBe(exact(next, (item, i) => byIndex(item, i, "")! + 3, 1)(900));
+});
+
+for (const columns of [1, 2]) {
+    test(`growing a full fixed tree updates the new root and the last grid row in ${columns} column(s)`, () => {
+        let calls = 0;
+        const g = new Viewport<number>();
+        const data = Array.from({ length: 8192 * columns - (columns - 1) }, (_, i) => i);
+        const inputs = {
+            data,
+            estimatedItemSize: 50,
+            getFixedItemSize: (n: number) => {
+                calls++;
+                return n % 2 === 0 ? 30 : 70;
+            },
+            numColumns: columns,
+        };
+        g.update({ height: 300, inputs });
+        g.update({ target: { index: data.length - 1 } });
+        calls = 0;
+        g.update({ height: 300, inputs: { ...inputs, data: data.concat(data.length, data.length + 1) } });
+        g.update({ target: { index: data.length + 1 } });
+        expect(calls).toBeLessThan(100);
+        expect(g.geometry.offset(8192 * columns)).toBe(8192 * (columns === 2 ? 70 : 50));
+        expect(g.geometry.total).toBe(columns === 2 ? 8192 * 70 + 30 : 8192 * 50 + 100);
+    });
+    for (const count of [1, 301])
+        test(`fixed seeks stay exact after prepending ${count} items to ${columns} column(s)`, () => {
+            let calls = 0;
+            const g = new Viewport<number>();
+            const data = Array.from({ length: 5000 }, (_, i) => i);
+            const inputs = {
+                data,
+                estimatedItemSize: 50,
+                getFixedItemSize: (n: number, i: number) => {
+                    calls++;
+                    return n % 31 === 2 ? 0 : (n % 4) * 10 + (i % 3) * 7 + 30;
+                },
+                keyExtractor: String,
+                maintainVisibleContentPosition: true,
+                numColumns: columns,
+            };
+            g.update({ height: 300, inputs });
+            g.update({ target: { index: 4444 } });
+            g.update({ target: { index: 342 } });
+            const next = { ...inputs, data: [...Array.from({ length: count }, (_, i) => 5004 + i), ...data] };
+            const anchor = g.frame.rows.find((row) => row.index === 342)!;
+            const before = anchor.top - g.scroll;
+            calls = 0;
+            g.update({ height: 300, inputs: next });
+            expect(calls).toBeLessThanOrEqual(g.frame.rows.length * 4);
+            expect(g.frame.rows.find((row) => row.key === anchor.key)!.top - g.scroll).toBe(before);
+            for (const { index } of g.frame.rows)
+                expect(g.geometry.known(index)).toBe(next.getFixedItemSize(next.data[index]!, index));
+            expect(g.start).toBe(342 + count - ((342 + count) % columns));
+            const fresh = new Viewport<number>();
+            fresh.update({ height: 300, inputs: next });
+            fresh.update({ target: { index: 4250 } });
+            g.update({ target: { index: 4250 } });
+            expect(g.scroll).toBe(fresh.scroll);
+            expect(g.start).toBe(fresh.start);
+            expect(g.geometry.known(20)).toBe(next.getFixedItemSize(next.data[20]!, 20));
+        });
+}

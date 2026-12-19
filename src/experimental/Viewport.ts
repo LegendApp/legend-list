@@ -544,8 +544,10 @@ export class Viewport<T> {
             )
                 this.animate = { offset: 0 };
         } else this.held = undefined;
+        const position = anchor && { index: anchor.index, prior: previous.offset(anchor.prior) };
+        if (typeof reused === "function") reused();
         this.geometry = store;
-        return anchor;
+        return position;
     }
 
     update(change: Update<T>) {
@@ -590,7 +592,7 @@ export class Viewport<T> {
             const anchor = this.applyData(next, replaced, change.edit);
             if (anchor) {
                 restored = anchor.index;
-                offset += this.geometry.offset(anchor.index) - previous.offset(anchor.prior);
+                offset += this.geometry.offset(anchor.index) - anchor.prior;
             }
             if (!target && (!previous.length || replaced) && this.geometry.length) {
                 const initial = next.initialScrollIndex;

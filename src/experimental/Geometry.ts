@@ -18,7 +18,7 @@ export class Geometry<T> {
     private readonly packing?: PackedRows;
     private readonly gap: number;
     private count: number;
-    private readonly capacity: number;
+    private capacity: number;
     private readonly columns: number;
     estimate: number;
     private readonly counts?: Map<number, number>;
@@ -32,6 +32,8 @@ export class Geometry<T> {
     private variable?: Set<number>;
     private hints?: Set<number>;
     private prefix = 0;
+    // A prepend can change an index-dependent size. Keep the offsets as estimates until checked.
+    private confirmed?: Set<number>;
     revision = 0;
 
     constructor(private inputs?: ListInputs<T>) {
@@ -96,34 +98,90 @@ export class Geometry<T> {
         const before = this.inputs;
         const data = next.data;
         const length = data?.length ?? next.dataSource?.getLength() ?? 0;
-        if (!before || !this.length || this.columns !== 1 || length < this.length || length > this.capacity)
-            return false;
+        const count = Math.ceil(length / this.columns);
+        if (!before || !this.length || length < this.length) return false;
+        let changed: number[] | undefined;
         if (data && before.data) {
+            const prior = before.data;
             if (
-                data === before.data ||
+                data === prior ||
                 this.hints?.size ||
-                next.getFixedItemSize ||
-                before.getFixedItemSize ||
+                next.getFixedItemSize !== before.getFixedItemSize ||
                 next.keyExtractor !== before.keyExtractor ||
                 next.dataVersion !== before.dataVersion ||
                 next.estimatedItemSize !== before.estimatedItemSize ||
                 next.estimateFromRows !== before.estimateFromRows
             )
                 return false;
-            for (const [key, index] of this.measured) {
+            if (next.getFixedItemSize) {
                 if (
-                    before.data[index] !== data[index] &&
-                    next.keyExtractor &&
-                    next.keyExtractor(data[index], index) !== key
+                    this.packing ||
+                    this.variable ||
+                    this.measured.size ||
+                    !this.estimate ||
+                    next.extraData !== before.extraData ||
+                    next.getItemType !== before.getItemType
                 )
                     return false;
+                const shift = length - this.length;
+                if (shift && prior.every((item, i) => data[i + shift] === item)) {
+                    this.confirmed = new Set();
+                    this.prefix = 0;
+                } else {
+                    // After a distant seek a contiguous array scan is cheaper than visiting every cached entry.
+                    const sparse = this.sizes.size * 4 < prior.length ? this.sizes.keys() : undefined;
+                    const entries = sparse ? this.sizes.size : prior.length;
+                    for (let i = 0; i < entries; i++) {
+                        const index = sparse ? sparse.next().value! : i;
+                        if (prior[index] === data[index] || !this.sizes.has(index)) continue;
+                        changed ??= [];
+                        changed.push(index);
+                        if (changed.length > requested) return false;
+                    }
+                }
+            } else {
+                if (this.columns !== 1) return false;
+                for (const [key, index] of this.measured) {
+                    if (
+                        prior[index] !== data[index] &&
+                        next.keyExtractor &&
+                        next.keyExtractor(data[index], index) !== key
+                    )
+                        return false;
+                }
             }
             this.keys.clear();
-        } else if (!appendOnly || next !== before) return false;
-        this.total += (length - this.length) * (this.estimate + this.gap);
-        this.count = this.length = length;
+        } else if (!appendOnly || next !== before || this.columns !== 1) return false;
+        // A new Fenwick root covers the entire old tree.
+        while (count > this.capacity) {
+            this.deltas.set(this.capacity * 2, this.deltas.get(this.capacity) ?? 0);
+            this.counts?.set(this.capacity * 2, this.counts.get(this.capacity) ?? 0);
+            this.capacity *= 2;
+        }
+        // An incomplete last row can grow when a new cell joins it.
+        if (length > this.length && this.length % this.columns) {
+            const growth = this.estimate - this.height(this.count - 1);
+            if (growth > 0) {
+                this.add(this.count - 1, growth);
+                this.total += growth;
+            }
+        }
+        this.total += (count - this.count) * (this.estimate + this.gap);
+        this.count = count;
+        this.length = length;
         this.inputs = next;
-        return true;
+        if (!changed) return true;
+        // Refresh the affected tree nodes after the caller reads the old anchor offset.
+        return () => {
+            for (const index of changed) {
+                const size = this.fixedSize(index, this.item(index));
+                if (size !== undefined) this.measure(index, size);
+                else {
+                    this.hints ??= new Set();
+                    this.hints.add(index);
+                }
+            }
+        };
     }
 
     item(index: number) {
@@ -152,7 +210,7 @@ export class Geometry<T> {
         const sizes = new Map<string, number>();
         const averages: Record<string, { count: number; average: number }> = Object.create(null);
         for (const [index, size] of this.sizes) {
-            if (this.hints?.has(index)) continue;
+            if (this.known(index) === undefined) continue;
             const item = this.item(index);
             sizes.set(this.key(index, item), size);
             if (!size || (this.inputs?.getFixedItemSize && !this.variable?.has(index))) continue;
@@ -354,7 +412,9 @@ export class Geometry<T> {
         }
     }
     known(index: number) {
-        return this.hints?.has(index) ? undefined : this.sizes.get(index);
+        return this.hints?.has(index) || (this.confirmed && !this.confirmed.has(index))
+            ? undefined
+            : this.sizes.get(index);
     }
 
     // Only requested keys are remembered, and a remembered index is checked before use. A miss
@@ -434,7 +494,7 @@ export class Geometry<T> {
     }
     resolve(index: number, item?: T, type?: string) {
         if (!this.inputs?.getFixedItemSize || this.variable?.has(index)) return false;
-        if (this.sizes.has(index)) return true;
+        if (this.known(index) !== undefined) return true;
         if (item === undefined) item = this.item(index);
         if (this.inputs.dataSource && item === undefined) return false;
         const size = this.fixedSize(index, item, type);
@@ -452,6 +512,10 @@ export class Geometry<T> {
         if (index < 0 || index >= this.length || !Number.isFinite(size) || size < 0) return false;
         if (key !== undefined) this.measured.set(key, index);
         this.hints?.delete(index);
+        if (this.confirmed) {
+            this.confirmed.add(index);
+            if (this.confirmed.size === this.sizes.size && this.sizes.has(index)) this.confirmed = undefined;
+        }
         const known = this.sizes.get(index);
         if (known === size) return false;
         const row = this.row(index);

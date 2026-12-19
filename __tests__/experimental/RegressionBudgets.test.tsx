@@ -4,7 +4,6 @@ import { ScrollView, Text } from "react-native";
 import { LegendList, type LegendListRef } from "@/experimental/react-native";
 import { Viewport } from "@/experimental/Viewport";
 import { beforeAll, describe, expect, test } from "bun:test";
-import { knownRegression } from "../helpers/knownRegression";
 import { act } from "../helpers/testingLibrary";
 import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
 import { installFakeClock } from "../helpers/webScrollHarness";
@@ -55,7 +54,7 @@ for (const columns of [1, 2]) {
                 expect(result.first).toEqual({ id: 240, revision: edit === "update" ? 1 : 0 });
                 expect(result.scroll).toBe((edit === "prepend" ? 242 : 240) * (columns === 1 ? 50 : 30));
             });
-            knownRegression("sizes at most four windows", () => {
+            test("sizes at most four windows", () => {
                 expect(result.calls).toBeLessThanOrEqual(4 * result.mounted);
             });
         });
