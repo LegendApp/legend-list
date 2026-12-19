@@ -132,3 +132,38 @@ test("a row owns its start offset when a fractional estimate rounds the search d
         expect(geometry.at(37.5 + geometry.offset(i) - 37.5)).toBe(i);
     }
 });
+
+test("refresh resolves sparse fixed positions with the current callback without reading a distant prefix", () => {
+    const data = new Array<number>(1_000_000);
+    const fixed = { data, estimatedItemSize: 50, getFixedItemSize: () => 25 };
+    const old = new Geometry(fixed);
+    old.resolve(300);
+    old.resolve(800_000);
+    const reads: number[] = [];
+    const next = new Geometry({
+        ...fixed,
+        getFixedItemSize: (_item, i) => {
+            reads.push(i);
+            return i === 300 ? 40 : 60;
+        },
+    });
+    next.reconcile(old, [], 0, true);
+    expect(next.offset(800_000)).toBe(800_000 * 50 - 10);
+    expect(next.total).toBe(50_000_000);
+    expect(reads).toEqual([300, 800_000]);
+});
+
+test("resized array hints follow their keys but still require fresh measurements", () => {
+    const inputs = { cross: 400, data: [1, 2, 3], estimatedItemSize: 50, keyExtractor: String };
+    const old = new Geometry(inputs);
+    old.measure(1, 80, "2");
+    old.reflow({ ...inputs, cross: 300 });
+    const next = new Geometry({ ...inputs, cross: 300, data: [2, 3, 1] });
+    next.reconcile(old, [], 0, true);
+    expect(next.offset(1)).toBe(80);
+    expect(next.known(0)).toBeUndefined();
+    expect(next.snapshot().sizes.size).toBe(0);
+    next.measure(0, 60, "2");
+    expect(next.offset(1)).toBe(60);
+    expect(next.known(0)).toBe(60);
+});

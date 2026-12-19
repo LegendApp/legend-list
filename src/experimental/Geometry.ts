@@ -87,7 +87,8 @@ export class Geometry<T> {
         this.inputs = next;
         this.hints ??= new Set();
         for (const index of this.measured.values()) this.hints.add(index);
-        this.measured.clear();
+        // Keep array keys so the next refresh can relocate these provisional heights.
+        if (next.dataSource) this.measured.clear();
     }
 
     // The tree already contains the ancestors needed by later rows up to capacity.
@@ -180,12 +181,17 @@ export class Geometry<T> {
                 this.paused = previous.paused ?? new Map();
                 if (!previous.paused)
                     for (const index of this.measured.values()) this.paused.set(index, previous.size(index));
+                this.hints = previous.hints;
             }
             return;
         }
         const retain = (key: string, prior: number, index: number) => {
             if (index < 0 || (this.inputs!.getFixedItemSize && this.resolve(index))) return;
             this.measure(index, previous.paused?.get(prior) ?? previous.size(prior), key);
+            if (previous.hints?.has(prior)) {
+                this.hints ??= new Set();
+                this.hints.add(index);
+            }
         };
         // Without an edit log, try unchanged and shifted positions before a single shared scan.
         let missing: Map<string, number> | undefined;
@@ -197,6 +203,12 @@ export class Geometry<T> {
         };
         if (carry) {
             if (relocate) this.carry(previous, relocate);
+            else if (!source && this.inputs?.getFixedItemSize && previous.inputs?.getFixedItemSize) {
+                // Recompute only the fixed rows already contributing to the old offsets.
+                for (const i of previous.sizes.keys()) {
+                    if (i < this.length && !previous.variable?.has(i)) this.resolve(i);
+                }
+            }
             for (const [key, prior] of previous.measured) {
                 const index = relocate ? relocate(prior, "size") : locate(key, prior);
                 // Reuse a streaming tail's height only as a hint. It still needs a fresh measurement.
