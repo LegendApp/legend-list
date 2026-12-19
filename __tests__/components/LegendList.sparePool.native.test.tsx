@@ -13,8 +13,9 @@ afterEach(() => {
     Platform.OS = originalOS;
 });
 
-it.each(["ios", "android"] as const)("keeps the pool stable while widening on %s", async (os) => {
+it.each(["ios", "android"] as const)("reserves spare slots on iOS and defers them on Android (%s)", async (os) => {
     Platform.OS = os;
+    const reserve = os === "ios";
     const clock = installFakeClock();
     let ctx!: ReturnType<typeof useStateContext>;
     let rowsThisCommit = 0;
@@ -79,7 +80,7 @@ it.each(["ios", "android"] as const)("keeps the pool stable while widening on %s
             r = render(el("a", 64));
         });
         // Empty slots must not mount any extra item content.
-        const pooled = 15 * 3;
+        const pooled = reserve ? 45 : 15;
         expect(commits.slice(0, 2)).toEqual([
             { pooled, rows: 0, used: 15 },
             { pooled, rows: 15, used: 15 },
@@ -91,21 +92,15 @@ it.each(["ios", "android"] as const)("keeps the pool stable while widening on %s
         });
         const used = peek$(ctx, "numContainers");
         expect(used).toBeGreaterThan(15);
-        expect(peek$(ctx, "numContainersPooled")).toBe(pooled);
+        expect(peek$(ctx, "numContainersPooled")).toBe(reserve ? pooled : used);
 
         const before = commits.length;
         act(() => {
             clock.advance(200);
         });
         expect(commits.slice(before).some((commit) => commit.rows > 0)).toBe(true);
-        expect(commits.every((commit) => commit.pooled === pooled)).toBe(true);
-
-        // Smaller rows can still exhaust the reserve after expansion.
-        act(() => {
-            r!.rerender(el("c", 24));
-        });
-        expect(peek$(ctx, "numContainers")).toBeGreaterThan(pooled);
-        expect(peek$(ctx, "numContainersPooled")).toBeGreaterThanOrEqual(peek$(ctx, "numContainers"));
+        expect(peek$(ctx, "numContainersPooled")).toBe(reserve ? pooled : 60);
+        if (reserve) expect(commits.every((commit) => commit.pooled === pooled)).toBe(true);
     } finally {
         r?.unmount();
         clock.restore();

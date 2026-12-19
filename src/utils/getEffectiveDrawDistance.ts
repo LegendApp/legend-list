@@ -31,9 +31,12 @@ export function getEffectiveDrawDistance(ctx: StateContext, mode?: DrawDistanceM
         : Math.min(drawDistance, ctx.state.drawDistanceLimit ?? drawDistance);
 }
 
-// Until the first post-paint widen runs, the pool holds only the containers in use; the widen adds the spare.
+// On iOS, reserve empty slots up front so widening can assign rows without
+// rebuilding the container array. Unassigned slots render no item content.
 export function isSparePoolPending(state: InternalState) {
-    return !state.didFullDrawDistancePrewarm && state.props.drawDistance > INITIAL_DRAW_DISTANCE;
+    return (
+        Platform.OS !== "ios" && !state.didFullDrawDistancePrewarm && state.props.drawDistance > INITIAL_DRAW_DISTANCE
+    );
 }
 
 // Only an instant jump parks the limit at zero. A new gesture or animation
