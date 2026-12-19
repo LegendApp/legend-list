@@ -1067,10 +1067,11 @@ export class Viewport<T> {
             windows.push(jump.origin);
             if (last !== undefined && last !== jump.origin && last !== scroll) windows.push(last);
         }
+        // Pages can arrive before the web buffer expands again after a large scroll step.
         const retainAdjacent =
             (inputs.native
                 ? reuse && inputs.recycleItems
-                : !headers && (reuse || edit?.operations.every((op) => op.type === "update"))) &&
+                : !headers && (reuse || (edit ? edit.operations.every((op) => op.type === "update") : this.fling))) &&
             numColumns === 1 &&
             !pin &&
             !this.split &&

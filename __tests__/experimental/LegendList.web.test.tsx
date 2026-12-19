@@ -8,6 +8,7 @@ import { type Row, Viewport } from "@/experimental/Viewport";
 import { expect, test } from "bun:test";
 import { act } from "../helpers/testingLibrary";
 import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
+import { installFakeClock } from "../helpers/webScrollHarness";
 
 // The content container owns the scroll extent. Its child holds the rows during a fast scroll.
 const mockNodes = (host: { firstElementChild: unknown }) => (element: { props: { className?: string } }) =>
@@ -658,6 +659,60 @@ test("a 300-row feed sweep renders each row once and a reaction updates one row 
     } finally {
         act(() => tree?.unmount());
         restore();
+    }
+});
+
+test("a page appended during a large browser scroll step keeps the rows behind the viewport mounted", () => {
+    const host = Object.assign(new EventTarget(), {
+        clientHeight: 500,
+        firstElementChild: { firstElementChild: { children: [] } },
+        scrollTop: 0,
+    });
+    const items = Array.from({ length: 60 }, (_, id) => ({ id }));
+    const calls: number[] = [];
+    const renderItem = ({ item }: { item: (typeof items)[number] }) => {
+        calls.push(item.id);
+        return <span>{item.id}</span>;
+    };
+    const keyExtractor = (item: (typeof items)[number]) => String(item.id);
+    const size = () => 50;
+    const Feed = () => {
+        const [pages, setPages] = React.useState(1);
+        const more = React.useCallback(() => setPages((n) => Math.min(n + 1, 3)), []);
+        return (
+            <LegendList
+                data={React.useMemo(() => items.slice(0, pages * 20), [pages])}
+                estimatedItemSize={50}
+                getFixedItemSize={size}
+                keyExtractor={keyExtractor}
+                onEndReached={more}
+                onEndReachedThreshold={0.5}
+                recycleItems
+                renderItem={renderItem}
+            />
+        );
+    };
+    const clock = installFakeClock();
+    const settle = () => act(() => clock.advance(120));
+    let tree!: ReactTestRenderer;
+    const restore = installObserver();
+    try {
+        act(() => {
+            tree = TestRenderer.create(<Feed />, { createNodeMock: mockNodes(host) });
+        });
+        settle();
+        // Each step is more than two thirds of the viewport, like a page-down or a wheel flick.
+        for (let y = 400; y < 3000; y += 400) {
+            host.scrollTop = y;
+            act(() => tree.root.findAllByType("div")[0]!.props.onScroll({ currentTarget: host }));
+            settle();
+        }
+        expect(tree.root.findAllByType("span").map((row) => row.props.children)).toContain(59);
+        expect(calls.filter((id, i) => calls.indexOf(id) !== i)).toEqual([]);
+    } finally {
+        act(() => tree?.unmount());
+        restore();
+        clock.restore();
     }
 });
 
