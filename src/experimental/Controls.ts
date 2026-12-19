@@ -286,7 +286,7 @@ export class Controls<T> {
     // A data change can move the destination before it measures. Keep landing on its key.
     private follow(target: Target): Target {
         const g = this.view.geometry;
-        const keep = this.view.inputs.maintainVisibleContentPosition;
+        const keep = this.view.inputs?.maintainVisibleContentPosition;
         if (!("index" in target) || !g.length || keep === false || (typeof keep === "object" && keep.data === false))
             return target;
         const length = g.length;
