@@ -109,6 +109,27 @@ function setup(onStartReached?: () => void) {
     };
 }
 
+test("an animated command clears velocity until the user takes over", () => {
+    const clock = installFakeClock();
+    const host = setup();
+    try {
+        host.layout();
+        host.scroll(200);
+        expect(host.list.getState().scrollVelocity).toBeGreaterThan(0);
+        act(() => {
+            void host.list.scrollToOffset({ animated: true, offset: 600 });
+        });
+        expect(host.list.getState().scrollVelocity).toBe(0);
+        host.scroll(400);
+        expect(host.list.getState()).toMatchObject({ scroll: 400, scrollVelocity: 0 });
+        host.dragTo(300);
+        expect(host.list.getState().scrollVelocity).toBeLessThan(0);
+    } finally {
+        host.unmount();
+        clock.restore();
+    }
+});
+
 test("uses the latest committed data when appending and scrolling to the end in the same batch", async () => {
     const clock = installFakeClock();
     const host = setup();

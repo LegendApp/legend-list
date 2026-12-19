@@ -206,7 +206,8 @@ export class Controls<T> {
         this.view.request = undefined;
         const now = performance.now();
         const offset = this.view.scroll;
-        if (this.lastTime) this.velocity = this.velocitySinceCommit(offset - this.lastOffset, now);
+        // A command moves the baseline for the next gesture without contributing a velocity sample.
+        if (this.lastTime && !this.moving) this.velocity = this.velocitySinceCommit(offset - this.lastOffset, now);
         this.lastTime = now;
         this.lastOffset = offset;
         if (!this.view.jump) this.resume();
@@ -307,6 +308,7 @@ export class Controls<T> {
         const interrupted = view.jump;
         if (animated && interrupted) this.abandonJump(interrupted.sent.at(-1));
         else this.cancel();
+        this.velocity = 0;
         view.deferred = undefined;
         view.intent = undefined;
         view.held = undefined;

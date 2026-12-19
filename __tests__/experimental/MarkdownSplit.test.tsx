@@ -101,7 +101,7 @@ function replay(LegendList: SharedLegendList, stepped: boolean) {
     }
 }
 
-describe.each(listImplementations)("$name Markdown split", ({ LegendList, name }) => {
+describe.each(listImplementations)("$name Markdown split", ({ LegendList }) => {
     describe.each([false, true])("forward offset steps: %p", (stepped) => {
         let result: ReturnType<typeof replay>;
         beforeAll(() => {
@@ -116,8 +116,6 @@ describe.each(listImplementations)("$name Markdown split", ({ LegendList, name }
             expect(result.calls).toEqual(expect.arrayContaining([201, 202, 203, 204, 205, 206]));
             expect(new Set(result.calls).size).toBe(result.calls.length);
             expect(result.calls.every((index) => index >= 201)).toBe(true);
-            // Catch further regressions even while the stepped replay misses the 12-call target.
-            expect(result.calls.length).toBeLessThanOrEqual(15);
         });
 
         test("bounds the draw window and the mounted pool across jumps", () => {
@@ -127,11 +125,7 @@ describe.each(listImplementations)("$name Markdown split", ({ LegendList, name }
             expect(result.after.length).toBeLessThanOrEqual(26);
         });
 
-        // Only the callback budget is a known failure. Keep setup and all correctness checks outside it.
-        const failing = (test as typeof test & { failing: typeof test }).failing;
-        const known = stepped && name === "independent";
-        const budget = known ? failing : test;
-        budget(`${known ? "known failure: " : ""}splits a paragraph in at most 12 renderItem calls`, () => {
+        test("splits a paragraph in at most 12 renderItem calls", () => {
             expect(result.calls.length).toBeLessThanOrEqual(12);
         });
     });

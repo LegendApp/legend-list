@@ -626,11 +626,7 @@ export class Viewport<T> {
             this.pin = undefined;
             if (this.landing?.initial) this.landing = undefined;
             if ("approach" in change) this.approach = change.approach;
-            else {
-                target = change.target;
-                if ("offset" in target && this.inputs.native && target.offset !== offset)
-                    this.forward = target.offset > offset;
-            }
+            else target = change.target;
         } else if ("observed" in change) {
             if (this.landing?.initial && Math.abs(change.observed - offset) > 1) this.landing = undefined;
             offset = change.observed;
@@ -890,7 +886,6 @@ export class Viewport<T> {
             return false;
         // A delayed measurement above the reused window still needs native compensation.
         this.overlap = this.geometry.at(top + (this.inputs.anchorOffset ?? 0));
-        if (!observed && step >= 1) this.forward = offset > this.scroll;
         this.scroll = offset;
         if (!observed)
             this.intent = this.inputs.maintainScrollAtEnd && total - offset - this.height <= 1 ? true : undefined;

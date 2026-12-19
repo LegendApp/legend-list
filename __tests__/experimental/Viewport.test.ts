@@ -151,6 +151,16 @@ describe("experimental viewport", () => {
         expect(v.startBuffered).toBe(23);
     });
 
+    test("an offset jump inside the mounted window preserves the last drag direction", () => {
+        const v = new Viewport<number>();
+        v.drawLimit = Infinity;
+        v.update({ height: 200, inputs: { ...inputs, drawDistance: 100, native: true } });
+        v.update({ observed: 1225 });
+        expect(v.scrollWithin(1215)).toBe(true);
+        v.update({ target: { index: 40 } });
+        expect(v.startBuffered).toBe(39);
+    });
+
     test("holds the buffer direction across a native content resize but follows genuine reversals", () => {
         // A shrinking row lowers the offset while the scrollbar fraction still advances.
         const cases = [
