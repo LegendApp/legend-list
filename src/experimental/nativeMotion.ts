@@ -101,6 +101,9 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         retry = unmountedOffset = undefined;
         v.endWrite = false;
     }
+    function scrollTo(offset: number, animated = false) {
+        controls.host?.current?.scrollTo({ [horizontal ? "x" : "y"]: controls.nativeOffset(offset), animated });
+    }
     function send(y: number) {
         if (v.jump?.waitingForSize) {
             v.jump.waitingForSize = false;
@@ -109,7 +112,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         const projected =
             Platform.OS === "ios" && !controls.active && v.jump && Math.abs(y - v.jump.origin) >= v.height;
         expectOffset(controls, y, projected ? send : undefined);
-        controls.host?.current?.scrollTo({ [horizontal ? "x" : "y"]: controls.nativeOffset(y), animated: false });
+        scrollTo(y);
     }
     // Keep a measured start hidden until the native scroll view reaches the corrected offset.
     let reveal: (() => void) | undefined;
@@ -242,10 +245,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             elapsed = 0;
             reported = since = Date.now();
             fling = true;
-            controls.host?.current?.scrollTo({
-                [horizontal ? "x" : "y"]: controls.nativeOffset(to),
-                animated: true,
-            });
+            scrollTo(to, true);
         }
         function check(time: number) {
             elapsed += prior ? time - prior : 16;
@@ -308,10 +308,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                         }
                     }
                 }
-                controls.host?.current?.scrollTo({
-                    [horizontal ? "x" : "y"]: controls.nativeOffset(start),
-                    animated: false,
-                });
+                scrollTo(start);
                 if (v.approach !== prepared) return;
             }
             controls.nextFrame(check);
@@ -412,6 +409,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             if (v.deferred) wait(100);
         },
         scroll(y: number, event: ScrollEvent) {
+            const distance = Math.abs(y - v.scroll);
             if (
                 android &&
                 v.inputs?.dataSource &&
@@ -422,12 +420,11 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             ) {
                 // Only shift an end position that actually reached the host. A receipt for an
                 // earlier extent can arrive after the next streaming update has committed.
-                if (Math.abs(y - v.scroll) < 1) v.nativeEnd = true;
+                if (distance < 1) v.nativeEnd = true;
                 else if (v.nativeEnd && Math.abs(y + v.height - event.nativeEvent.contentSize?.[axis]) < 1) return true;
             }
             const e = event.nativeEvent;
             if (reveal) {
-                const distance = Math.abs(y - v.scroll);
                 if (distance >= 1) {
                     // Fabric rounds to two-point steps above 2^24. Confirm the physical end
                     // before revealing, and keep the logical end for subsequent appends.
@@ -447,7 +444,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             }
             if (v.jump?.waitingForSize) return true;
             if (fling) reported = Date.now();
-            if ((unmountedOffset !== undefined || v.endWrite) && Math.abs(y - v.scroll) < 1) clearWrite();
+            if ((unmountedOffset !== undefined || v.endWrite) && distance < 1) clearWrite();
             if (delay) wait(delay);
             if (!reader || controls.active || controls.moving || (v.landing && performance.now() < v.landing.expires)) {
                 sample = undefined;

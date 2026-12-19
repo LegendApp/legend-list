@@ -306,9 +306,16 @@ export class Viewport<T> {
         return inset ? -inset : 0;
     }
     get extent() {
-        const { header = 0, footer = 0, insetStart = 0, insetEnd = 0, alignItemsAtEnd } = this.inputs ?? {};
+        const {
+            header = 0,
+            footer = 0,
+            insetStart = 0,
+            insetEnd = 0,
+            alignItemsAtEnd,
+            minimum = 0,
+            outside = 0,
+        } = this.inputs ?? {};
         const total = this.geometry.total + header + footer + insetStart + insetEnd + this.trailing;
-        const { minimum = 0, outside = 0 } = this.inputs ?? {};
         const pad = alignItemsAtEnd ? Math.max(0, this.height - total - outside) : 0;
         this.leading = header + insetStart + pad;
         this.content = total + pad;
@@ -553,32 +560,35 @@ export class Viewport<T> {
     }
 
     update(change: Update<T>) {
-        if (!this.inputs && !("inputs" in change)) {
+        const input = "inputs" in change ? change : undefined;
+        if (!this.inputs && !input) {
             if ("target" in change) this.request = change.target;
             return this.frame;
         }
-        if (!("observed" in change) && !("measurements" in change)) this.stride = 0;
+        const measured = "measurements" in change ? change : undefined;
+        const observed = "observed" in change ? change : undefined;
+        const layout = input ?? measured;
+        if (!observed && !measured) this.stride = 0;
         const previous = this.geometry;
         const oldEnd = Math.max(0, this.frame.total - this.height);
-        const mode = ("inputs" in change ? change.inputs : this.inputs)?.maintainScrollAtEnd;
-        const layout = "inputs" in change || "measurements" in change;
-        const follow = layout && this.shouldFollow(change, mode);
+        const mode = (input?.inputs ?? this.inputs)?.maintainScrollAtEnd;
+        const follow = !!layout && this.shouldFollow(layout, mode);
         if (!mode || "target" in change) this.queuedEnd = false;
         const priorLeading = this.leading;
-        const incoming = "observed" in change ? change.observed : this.scroll;
+        const incoming = observed ? observed.observed : this.scroll;
         let offset = this.scroll;
         let restored: number | undefined;
         let target = this.request;
-        if (!("measurements" in change)) this.overlap = undefined;
+        if (!measured) this.overlap = undefined;
 
-        if ("inputs" in change) {
-            const next = change.inputs;
+        if (input) {
+            const next = input.inputs;
             const before = this.inputs;
             const replaced = !!before && next.dataKey !== before.dataKey;
             if (
                 this.landing?.initial &&
                 !next.initialScrollAtEnd &&
-                (next.data !== before?.data || next.dataVersion !== before?.dataVersion || change.edit)
+                (next.data !== before?.data || next.dataVersion !== before?.dataVersion || input.edit)
             )
                 this.landing = undefined;
             if (replaced) {
@@ -591,8 +601,8 @@ export class Viewport<T> {
                 this.held = undefined;
                 offset = 0;
             }
-            this.height = change.height;
-            const anchor = this.applyData(next, replaced, change.edit);
+            this.height = input.height;
+            const anchor = this.applyData(next, replaced, input.edit);
             if (anchor) {
                 restored = anchor.index;
                 offset += this.geometry.offset(anchor.index) - anchor.prior;
@@ -614,8 +624,8 @@ export class Viewport<T> {
                 if (target && !("offset" in target) && ("index" in target || !next.maintainScrollAtEnd))
                     this.landing = { expires: performance.now() + 2000, initial: true, target };
             }
-        } else if ("measurements" in change) {
-            if (change.frame !== this.frame) return this.frame;
+        } else if (measured) {
+            if (measured.frame !== this.frame) return this.frame;
             const anchor =
                 this.held?.index ??
                 this.overlap ??
@@ -627,7 +637,7 @@ export class Viewport<T> {
             // A row touching only the trailing edge can be outside the mounted range at zero overscan.
             if (end > start && !this.frame.rows.some((row) => row.index === end)) end--;
             let changed = false;
-            for (const [row, size] of change.measurements) {
+            for (const [row, size] of measured.measurements) {
                 if (row.fixed || !Number.isFinite(size) || size < 0) continue;
                 const known = previous.known(row.index);
                 if (
@@ -672,10 +682,10 @@ export class Viewport<T> {
             if (this.landing?.initial) this.landing = undefined;
             if ("approach" in change) this.approach = change.approach;
             else target = change.target;
-        } else if ("observed" in change) {
+        } else if (observed) {
             this.sample = undefined;
-            if (this.landing?.initial && Math.abs(change.observed - offset) > 1) this.landing = undefined;
-            offset = change.observed;
+            if (this.landing?.initial && Math.abs(observed.observed - offset) > 1) this.landing = undefined;
+            offset = observed.observed;
             if (this.inputs.synchronous && offset !== this.scroll) this.drawLimit = Infinity;
             if (!this.endHeld && offset < this.scroll - 1) this.queuedEnd = false;
             if (this.fling) this.approach = undefined;
@@ -692,7 +702,7 @@ export class Viewport<T> {
             const previousOffset = this.deferred?.observed ?? this.scroll;
             if (this.deferred) this.deferred.observed = offset;
             // A new native content size can move an unchanged scrollbar fraction across the last offset.
-            const size = change.nativeSize;
+            const size = observed.nativeSize;
             const resized = size !== undefined && this.nativeSize !== undefined && size !== this.nativeSize;
             if (size !== undefined) this.nativeSize = size;
             if (
@@ -797,7 +807,7 @@ export class Viewport<T> {
         const store = this.geometry;
         if (layout) this.resolveSpace();
         const total = this.extent;
-        if ("inputs" in change && this.scroll > 0 && previous.length && this.scroll >= priorLeading && !target)
+        if (input && this.scroll > 0 && previous.length && this.scroll >= priorLeading && !target)
             offset += this.leading - priorLeading;
         if (layout && this.landing && !(this.landing.initial && this.pin?.animated)) {
             if (performance.now() < this.landing.expires) target ??= this.landing.target;
@@ -813,9 +823,7 @@ export class Viewport<T> {
             store.hasMeasurements &&
             Math.abs(offset - this.minOffset) <= 1 &&
             ((target && this.scroll > this.minOffset + 1) ||
-                ("observed" in change &&
-                    this.scroll - offset > this.height &&
-                    Math.abs((change.nativeSize ?? 0) - total) < 0.5))
+                (observed && this.scroll - offset > this.height && Math.abs((observed.nativeSize ?? 0) - total) < 0.5))
         )
             store.fill(0, this.bounds(offset - this.leading).bottom);
         let anchorEnd = false;
@@ -833,10 +841,10 @@ export class Viewport<T> {
                 target = endTarget;
                 // Android clamps a shrinking extent itself. Grow the anchor in the same
                 // Fabric commit as the rows instead of waiting for onContentSizeChange.
-                anchorEnd = this.nativeEnd && end > incoming && ("measurements" in change || !!change.edit);
+                anchorEnd = this.nativeEnd && end > incoming && (!!measured || !!input?.edit);
             }
         }
-        let inputs = "inputs" in change ? change : undefined;
+        let inputs = input;
         // A fixed-size callback can move the end while discovering rows in this window.
         for (;;) {
             const extent = store.revision ? this.extent : total;
@@ -852,8 +860,8 @@ export class Viewport<T> {
                 extent,
                 end,
                 inputs,
-                "measurements" in change && this.scroll === incoming,
-                !target && ("observed" in change ? this.scroll === incoming : "window" in change),
+                !!measured && this.scroll === incoming,
+                !target && (observed ? this.scroll === incoming : "window" in change),
             );
             inputs = undefined;
             if (revision === store.revision) {
@@ -876,7 +884,9 @@ export class Viewport<T> {
 
     destination(target: Target) {
         const store = this.geometry;
-        if (target && "index" in target && store.length) {
+        if ("offset" in target) return target.offset;
+        if ("end" in target) return Math.max(this.minOffset, this.frame.total - this.height) - (target.viewOffset ?? 0);
+        if (store.length) {
             const index = Math.max(0, Math.min(Math.trunc(target.index), store.length - 1));
             store.resolveTarget(index, this.landing?.initial);
             const space = this.height - store.size(index);
@@ -893,12 +903,8 @@ export class Viewport<T> {
                     ? -(this.inputs.insetEnd ?? 0) - (this.inputs.footer ?? 0)
                     : 0;
             return this.leading + store.offset(index) - alignment * space - (target.viewOffset ?? implicitOffset);
-        } else if (target && "offset" in target) {
-            return target.offset;
         }
-        return "end" in target
-            ? Math.max(this.minOffset, this.frame.total - this.height) - (target.viewOffset ?? 0)
-            : 0;
+        return 0;
     }
 
     refresh() {

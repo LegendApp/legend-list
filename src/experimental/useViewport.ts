@@ -560,15 +560,7 @@ export function useViewport<T>(
         },
         [cellData, dataKey, dataVersion, controls, owner, renderItem],
     );
-    React.useLayoutEffect(() => {
-        const ref = props.refScrollView;
-        if (typeof ref === "function") ref(host?.current);
-        else if (ref) ref.current = host?.current;
-        return () => {
-            if (typeof ref === "function") ref(null);
-            else if (ref) ref.current = null;
-        };
-    }, [host, props.refScrollView]);
+    React.useImperativeHandle(props.refScrollView, () => host?.current, [host]);
     return {
         adjustment,
         cell,
