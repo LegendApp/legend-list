@@ -693,12 +693,14 @@ export class Viewport<T> {
             // buffer direction when the native and layout deltas agree.
             const delta = offset - this.scroll;
             // Android can draw the next direct scroll before this sample's rows mount.
-            const { ios, synchronous, drawDistance = 250 } = this.inputs;
+            const { ios, native, synchronous, drawDistance = 250 } = this.inputs;
             const step = Math.abs(delta);
-            this.stride =
-                synchronous === true && !ios && !this.fling && !this.pin && !this.jump && step < drawDistance
-                    ? step
-                    : 0;
+            // The fallback also needs two steps once they exceed the half-buffer
+            // margin. Pinned windows keep the full margin and sticky windows bypass it.
+            const ahead =
+                synchronous === true ||
+                (native && !synchronous && !this.headers && !this.inputs.alwaysRender && step > drawDistance / 4);
+            this.stride = ahead && !ios && !this.fling && !this.pin && !this.jump && step < drawDistance ? step : 0;
             const previousOffset = this.deferred?.observed ?? this.scroll;
             if (this.deferred) this.deferred.observed = offset;
             // A new native content size can move an unchanged scrollbar fraction across the last offset.
