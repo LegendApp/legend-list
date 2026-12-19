@@ -2,7 +2,7 @@ import type { ListLayout } from "../src/core/LayoutStore";
 import type { WorkKey } from "../src/core/ScheduledWork";
 import type { Signal } from "../src/state/Signal";
 import type { StateContext } from "../src/state/state";
-import type { LegendListRef, LegendListState } from "../src/types.base";
+import type { LegendListRef, LegendListState, SynchronousScrollControllerProps } from "../src/types.base";
 import type { InternalScrollTarget, InternalState, ScrollRequest } from "../src/types.internal";
 import type { LegendListProps as NativeProps } from "../src/types.react-native";
 import type { LegendListProps as WebProps } from "../src/types.web";
@@ -12,6 +12,7 @@ type Keys<T> = T extends unknown ? keyof T : never;
 type Reserved =
     | keyof LegendListState
     | keyof LegendListRef
+    | keyof SynchronousScrollControllerProps
     | Keys<NativeProps>
     | Keys<WebProps>
     | keyof typeof WorkKey
@@ -163,7 +164,6 @@ const contextFields = [
 const storeFields = [
     "appliedAdjust",
     "assertIndex",
-    "estimatedSize",
     "getRowCount",
     "getRowEndIndex",
     "getRowStartIndex",
