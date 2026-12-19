@@ -138,7 +138,8 @@ Use the iOS prerequisites above. Build the startup variant into a fresh folder w
 The [integration entry](../scripts/experimental/ios/integrations.jsx) needs a separate React Native host with module name `main`, BootSplash, Reanimated, keyboard-controller and a software keyboard. Install the candidate as `@legendapp/list`. Provide a sibling `control/index.js` exporting `AnimatedLegendList` and `KeyboardAwareLegendList` from the reference package's `reanimated` and `keyboard` entries. Resolve that module against its own reference installation. Verify both packages in the bundle.
 
 - Save the DONE accessibility snapshot as `integration.snap`. It contains the animated reuse, sticky, horizontal and keyboard results.
-- Select Test sync and Test rewrite in turn. Pull to refresh and save the settled snapshot as `sync-refresh.snap` or `exp-refresh.snap`, then jump and save `sync-jump.snap` or `exp-jump.snap`.
+- Select Test plain, Test sync and Test rewrite in turn. The plain scroll view controls for the gesture and host. Require one completed refresh in each. Save the settled snapshots as `{plain,sync,exp}-refresh.snap`, then jump to row 120 and save `{plain,sync,exp}-jump.snap`. Require exactly the eight accessible rows beginning at 0 and 120 respectively.
+- With the fixture installed as `dev.legend.list.integrations` and an open session, set `BOUND` to the bound command and run `bash scripts/experimental/ios/run-wrappers.sh "$OUT" ltr`. Repeat with `rtl` in a fresh folder. The runner records both directions and saves full snapshots.
 - For system RTL, record the automated run on a 402 × 874 pt simulator as `rtl.mp4`. The pixels can disagree with the reported row coordinates. The scorer uses ffmpeg to check them.
 
 Run `python3 scripts/experimental/ios/score.py "$CAPTURE_DIR"` for either fixture or both. A missing required sample or a failed check returns nonzero.

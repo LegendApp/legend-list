@@ -64,6 +64,7 @@ def score(folder):
                     check(all(near(r[k],v) for k,v in [('pin',0),('push',-30),('next',20),('newpin',0)]),label+' pin')
                 if mode == 'rtl':
                     check(near(r['initial'][4],0),label+' initial leading edge')
+        for arm in ('plain','sync','exp'):
             for stage,first in [('refresh',0),('jump',120)]:
                 path=folder/f'{arm}-{stage}.snap'
                 if not path.exists():

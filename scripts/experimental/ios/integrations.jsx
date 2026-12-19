@@ -7,6 +7,8 @@ import {
   View,
   Text,
   Pressable,
+  RefreshControl,
+  ScrollView,
   TextInput,
   Keyboard,
 } from "react-native";
@@ -242,6 +244,13 @@ function Test({ arm, mode, finish }) {
     </View>
   );
 }
+function Entry({ item }) {
+  return (
+    <View accessible accessibilityLabel={"Entry " + item} style={{ height: 50 }}>
+      <Text>Entry {item}</Text>
+    </View>
+  );
+}
 function Manual({ arm }) {
   const List = (arm === "sync" ? sync : exp).AnimatedLegendList;
   const [count, setCount] = useState(0),
@@ -264,7 +273,9 @@ function Manual({ arm }) {
       </Text>
       <Pressable
         onPress={() =>
-          list.current.scrollToIndex({ index: 120, animated: false })
+          arm === "plain"
+            ? list.current.scrollTo({ y: 120 * 50, animated: false })
+            : list.current.scrollToIndex({ index: 120, animated: false })
         }
         accessibilityRole="button"
         accessibilityLabel="Show row 120"
@@ -273,26 +284,27 @@ function Manual({ arm }) {
         <Text>Show row 120</Text>
       </Pressable>
       <View style={{ height: 400 }}>
-        <List
-          ref={list}
-          data={base}
-          keyExtractor={key}
-          recycleItems
-          estimatedItemSize={50}
-          getFixedItemSize={size}
-          style={{ flex: 1 }}
-          refreshing={pending}
-          onRefresh={refresh}
-          renderItem={({ item }) => (
-            <View
-              accessible
-              accessibilityLabel={"Entry " + item}
-              style={{ height: 50 }}
-            >
-              <Text>Entry {item}</Text>
-            </View>
-          )}
-        />
+        {arm === "plain" ? (
+          <ScrollView
+            ref={list}
+            refreshControl={<RefreshControl refreshing={pending} onRefresh={refresh} />}
+          >
+            {base.map((item) => <Entry key={item} item={item} />)}
+          </ScrollView>
+        ) : (
+          <List
+            ref={list}
+            data={base}
+            keyExtractor={key}
+            recycleItems
+            estimatedItemSize={50}
+            getFixedItemSize={size}
+            style={{ flex: 1 }}
+            refreshing={pending}
+            onRefresh={refresh}
+            renderItem={Entry}
+          />
+        )}
       </View>
     </View>
   );
@@ -348,7 +360,10 @@ function App() {
                 " RTL " +
                 String(I18nManager.isRTL)}
             </Text>
-            <Action label="Test sync" action={() => select("sync")} />
+            <View style={{ flexDirection: "row", justifyContent: "space-around" }}>
+              <Action label="Test plain" action={() => select("plain")} />
+              <Action label="Test sync" action={() => select("sync")} />
+            </View>
             <Action label="Test rewrite" action={() => select("exp")} />
             {arm ? (
               <Manual key={arm} arm={arm} />
