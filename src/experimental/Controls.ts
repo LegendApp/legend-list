@@ -78,8 +78,20 @@ export class Controls<T> {
     }
     private arrived() {
         this.clearWait();
+        // A late measurement retargets the landing and writes again before it releases.
+        if (this.view.landing && !this.measured) return this.hold();
+        this.view.landing = undefined;
         if (this.pending) this.nextFrame(this.finishJump);
         else this.finishJump();
+    }
+    private get measured() {
+        const v = this.view;
+        return v.frame.rows.every((row) => row.fixed || v.geometry.known(row.index) !== undefined);
+    }
+    private hold() {
+        clearTimeout(this.timeout);
+        const left = (this.view.landing?.expires ?? 0) - performance.now();
+        this.timeout = setTimeout(this.cancel, Math.max(0, Math.min(160, left)));
     }
     private get seekingStart() {
         return this.view.jump && this.awaitingOffset === 0 && this.props.onStartReached;
@@ -90,7 +102,7 @@ export class Controls<T> {
     };
     // A native scroll command can be acknowledged a frame or more after React committed its destination.
     expectOffset(offset: number, retry?: (value: number) => void) {
-        if (!this.pending || this.animation !== undefined || this.view.landing) return;
+        if (!this.pending || this.animation !== undefined) return;
         const sent = this.view.jump?.sent;
         if (sent) {
             if (sent.length >= 32) sent.shift();
@@ -199,14 +211,12 @@ export class Controls<T> {
         this.lastOffset = offset;
         if (!this.view.jump) this.resume();
         if (this.pending && this.view.landing) {
-            clearTimeout(this.timeout);
-            // Release an instant jump as soon as its rows are measured, before a later append can move it.
-            if (
-                !this.webAnimating &&
-                this.view.frame.rows.every((row) => row.fixed || this.view.geometry.known(row.index) !== undefined)
-            )
-                this.cancel();
-            else this.timeout = setTimeout(this.cancel, Math.max(0, Math.min(160, this.view.landing.expires - now)));
+            // Release an instant jump once its rows are measured and native reports the last write,
+            // before a later append can move it.
+            if (this.awaitingOffset === undefined) {
+                if (!this.webAnimating && this.measured) this.cancel();
+                else this.hold();
+            }
         } else if (this.pending && this.animation === undefined && this.timeout === undefined) this.cancel();
         const auto = this.view.animate;
         this.view.animate = undefined;
@@ -265,16 +275,27 @@ export class Controls<T> {
         this.props.onUserScroll?.();
     };
     land(target: Target) {
-        // ResizeObserver can measure the destination after the first scroll write.
-        const settle = this.webAnimating
-            ? !("offset" in target) && !this.view.inputs.getFixedItemSize
-            : "end" in target && this.view.inputs?.native === false;
-        if (settle) {
-            this.view.landing = { expires: performance.now() + 1000, target };
+        // Rows above or at the destination can measure after the first scroll write.
+        if (!("offset" in target) && !(this.webAnimating && this.view.inputs.getFixedItemSize)) {
+            this.view.landing = { expires: performance.now() + 1000, target: this.follow(target) };
         }
         this.animation = undefined;
         this.view.request = target;
         this.publish(this.view.update({ target }));
+    }
+    // A data change can move the destination before it measures. Keep landing on its key.
+    private follow(target: Target): Target {
+        const g = this.view.geometry;
+        if (!("index" in target) || !g.length) return target;
+        const at = Math.max(0, Math.min(Math.trunc(target.index), g.length - 1));
+        const key = g.key(at);
+        const view = this.view;
+        return {
+            ...target,
+            get index() {
+                return view.geometry.index(key) ?? at;
+            },
+        };
     }
     private move(target: Target, animated = true) {
         if (this.detached) return Promise.resolve();

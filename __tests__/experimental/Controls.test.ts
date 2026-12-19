@@ -35,6 +35,98 @@ test("an instant web end jump releases on the final measurement before another r
     expect(view.frame.total - view.height).toBeGreaterThan(landed);
 });
 
+function measureRows(controls: Controls<number>, view: Viewport<number>, size: (index: number) => number) {
+    for (let pass = 0; pass < 10; pass++) {
+        const rows = view.frame.rows.filter((row) => !row.fixed && view.geometry.known(row.index) === undefined);
+        if (!rows.length) return;
+        controls.publish(view.update({ frame: view.frame, measurements: rows.map((row) => [row, size(row.index)]) }));
+    }
+    throw new Error("Rows did not settle in ten measurement passes");
+}
+const screenTop = (view: Viewport<number>, index: number) => view.positionAtIndex(index) + view.leading - view.scroll;
+const centered = (view: Viewport<number>, index: number, size: number) =>
+    screenTop(view, index) - (view.height - size) / 2;
+
+test.each([false, true])(
+    "a replacing instant jump lands on its own row after late measurements (native %p)",
+    async (native) => {
+        const data = Array.from({ length: 400 }, (_, i) => i);
+        const { controls, view } = setup({ data, keyExtractor: String, native });
+        const first = controls.ref.scrollToIndex({ animated: false, index: 300, viewPosition: 0.5 });
+        const second = controls.ref.scrollToIndex({ animated: false, index: 200, viewPosition: 0.5 });
+        await first;
+        expect(controls.moving).toBe(true);
+        measureRows(controls, view, (i) => (i === 199 || i === 200 ? 110 : 50));
+        await second;
+        expect(controls.moving).toBe(false);
+        expect(view.landing).toBeUndefined();
+        expect(centered(view, 200, 110)).toBe(0);
+    },
+);
+
+test.each([false, true])(
+    "a reader's scroll ends an instant jump before its destination measures (native %p)",
+    async (native) => {
+        const data = Array.from({ length: 400 }, (_, i) => i);
+        const { controls, scroll, view } = setup({ data, keyExtractor: String, native });
+        const done = controls.ref.scrollToIndex({ animated: false, index: 200, viewPosition: 0.5 });
+        controls.gesture();
+        await done;
+        scroll(view.scroll - 120);
+        const anchor = view.start;
+        const y = screenTop(view, anchor);
+        measureRows(controls, view, (i) => (i === 199 || i === 200 ? 110 : 60));
+        expect(view.landing).toBeUndefined();
+        expect(screenTop(view, anchor)).toBe(y);
+        expect(Math.abs(centered(view, 200, 110))).toBeGreaterThan(50);
+    },
+);
+
+test("an instant jump follows its row when data arrives before the row measures", async () => {
+    const data = Array.from({ length: 400 }, (_, i) => i);
+    const { apply, controls, view } = setup({ data, keyExtractor: String, native: false });
+    const done = controls.ref.scrollToIndex({ animated: false, index: 200, viewPosition: 0.5 });
+    apply({ ...view.inputs, data: [-5, -4, -3, -2, -1, ...data] });
+    measureRows(controls, view, (i) => (i === 205 ? 110 : 50));
+    await done;
+    expect(centered(view, 205, 110)).toBe(0);
+});
+
+test("a native jump acknowledged before its destination measures writes the corrected offset before releasing", async () => {
+    const view = new Viewport<number>();
+    const writes: number[] = [];
+    const controls = new Controls(view, () => {
+        if (controls.moving && view.scroll !== writes.at(-1)) {
+            writes.push(view.scroll);
+            controls.expectOffset(view.scroll);
+        }
+        controls.commit();
+    });
+    controls.host = { current: { scrollTo() {} } };
+    controls.nativeWrite = () => {};
+    const props = {
+        data: Array.from({ length: 400 }, (_, i) => i),
+        estimatedItemSize: 50,
+        keyExtractor: String,
+        native: true,
+        renderItem: () => null,
+    };
+    controls.props = props as unknown as ListProps<number>;
+    view.update({ height: 300, inputs: props });
+    controls.commit();
+    const done = controls.ref.scrollToIndex({ animated: false, index: 200, viewPosition: 0.5 });
+    expect(writes).toHaveLength(1);
+    expect(controls.acknowledge(writes[0]!, 0.5)).toBe(true);
+    expect(controls.moving).toBe(true);
+    measureRows(controls, view, (i) => (i === 199 ? 110 : 50));
+    expect(writes.at(-1)).toBe(writes[0]! + 60);
+    // The receipt for the estimated destination arrives late and must not redirect the landing.
+    expect(controls.acknowledge(writes[0]!, 0.5)).toBe(true);
+    expect(controls.acknowledge(writes.at(-1)!, 0.5)).toBe(true);
+    await done;
+    expect(centered(view, 200, 50)).toBe(0);
+});
+
 test.each([false, true])("resolves a position listener's key only after data changes (collection %p)", (collection) => {
     let reads = 0;
     const keyExtractor = (item: number) => {
