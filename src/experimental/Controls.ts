@@ -284,7 +284,8 @@ export class Controls<T> {
                 view.height &&
                 this.nativeWrite &&
                 this.host?.current?.scrollTo &&
-                !view.inputs.synchronous
+                // Fabric can draw Android's destination before the controller receives the command.
+                (!view.inputs.synchronous || (view.inputs.synchronous === true && !view.inputs.ios))
             ) {
                 view.jump = interrupted ?? { origin: this.observed ?? view.scroll, sent: [] };
             }

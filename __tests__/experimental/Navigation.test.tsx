@@ -750,7 +750,7 @@ test("keeps RTL sticky headers and snap offsets in the host's coordinates as the
     }
 });
 
-function stickyJumps() {
+function stickyJumps(controller = false) {
     const clock = installFakeClock();
     const ref = React.createRef<LegendListRef>();
     const headers: number[] = [];
@@ -780,6 +780,7 @@ function stickyJumps() {
                 renderItem={({ item }) => <Text>{String(item)}</Text>}
                 renderScrollComponent={(props) => <Host {...props} />}
                 stickyHeaderIndices={[0, 50, 80, 150]}
+                synchronous={controller ? { getController: () => () => null } : undefined}
             />,
         );
     });
@@ -826,6 +827,28 @@ test("discovers the skipped sticky predecessor before pinning a short header aft
         expect(list.writes).toEqual([]);
     } finally {
         list.close();
+    }
+});
+
+test("keeps Android's source screen painted until the controller applies an instant index jump", () => {
+    const os = Platform.OS;
+    Object.assign(Platform, { OS: "android" });
+    const list = stickyJumps(true);
+    try {
+        list.scroll(3000);
+        expect(list.mounted()).toEqual(expect.arrayContaining([30, 31, 32]));
+        act(() => {
+            void list.ref.current!.scrollToIndex({ animated: false, index: 151 });
+        });
+        // Fabric can draw the newly assigned slots before the scroll command arrives.
+        expect(list.writes.at(-1)).toBe(15440);
+        expect(list.mounted()).toEqual(expect.arrayContaining([30, 31, 32, 151, 152, 153]));
+        list.scroll(15440);
+        list.frames();
+        expect(list.mounted()).toEqual(expect.arrayContaining([151, 152, 153]));
+    } finally {
+        list.close();
+        Object.assign(Platform, { OS: os });
     }
 });
 
