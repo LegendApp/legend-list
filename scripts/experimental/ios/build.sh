@@ -14,7 +14,9 @@ pkg="$host/node_modules/@legendapp/list-synchronous-scroll"
 mkdir -p "$app/Frameworks" "$pkg" "$dest/core" "$dest/deps" "$dest/hermes"
 cp -R packages/synchronous-scroll/{src,ios,package.json} "$pkg"
 cp "$src"/{metro.config.js,coverage.js} "$host/"
-if [[ ${LIST_APP_CASES:-0} == 1 ]]; then
+if [[ ${LIST_PRECISION:-0} == 1 ]]; then
+    cp "$src/precision.js" "$host/index.js"
+elif [[ ${LIST_APP_CASES:-0} == 1 ]]; then
     cp "$src/appCases.js" "$host/index.js"
 else
     cp "$src/index.js" "$host/"

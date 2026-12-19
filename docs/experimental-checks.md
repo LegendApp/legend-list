@@ -53,6 +53,21 @@ With an iOS Simulator session open, set `BOUND` to its bound agent-device execut
 
 The UIKit observer matches the most recent committed layout to each display-link timestamp. It can miss changes between refreshes. The uneven fixture checks settled geometry separately. These are correctness checks. Keep CPU, memory and actual device frame timing in [matched performance runs](../benchmarks/independent/README.md).
 
+### First fling, large offsets and overlapping jumps
+
+Use the same iOS setup. Pin the synchronous reference to the version whose iOS adapter matches this checkout.
+
+```sh
+LIST_UNEVEN_REFERENCE=88f61f181 LIST_PRECISION=1 bash scripts/experimental/ios/build.sh "$OUT"
+bun run test:experimental:ios "$OUT/ListCoverage.app" --precision
+```
+
+The [fixture](../scripts/experimental/ios/precision.js) runs each case against both lists. It checks consecutive row IDs, gaps and overlaps at display ticks and again at rest.
+
+- Fling a fresh list with alternating 32 and 96 pt rows. The first 600 ms may call `renderItem` at most 19 times.
+- Open at the end of 100,000 measured rows with fractional padding and at most six initial renders. Above 2²⁴ pt, Fabric can round adjacent edges by two points. The last row must still be visible and aligned at the end.
+- Without the adapter, issue three instant jumps one animation frame apart. The final offset must be 9,600 pt. The simulator may combine writes. The deterministic overlapping-jump tests separately exercise late native receipts.
+
 ### Reproduce intermittent animated jump gaps
 
 Build a separate fixture and run it with the same simulator setup.

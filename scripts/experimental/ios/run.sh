@@ -10,6 +10,21 @@ test -f "$app/ListCoverage"
 screen() {
     "$BOUND" snapshot | cut -c1-350 | sed -n '1,15p'
 }
+if [[ ${2:-} == --precision ]]; then
+    for arm in base rewrite; do
+        "$BOUND" wait text "Swipe $arm" 30000 >/dev/null || { screen >&2; exit 1; }
+        "$BOUND" swipe 155 610 155 245 --no-post-gesture-stabilization >/dev/null
+    done
+    "$BOUND" wait text 'Precision complete' 30000 >/dev/null || { screen >&2; exit 1; }
+    result=$("$BOUND" snapshot)
+    echo "$result"
+    for arm in base rewrite; do
+        for mode in fling large replace; do
+            grep -q "$arm $mode OK" <<<"$result"
+        done
+    done
+    exit 0
+fi
 if [[ ${2:-} == --app-cases ]]; then
     "$BOUND" wait text 'App cases complete' 150000 >/dev/null
     result=$("$BOUND" snapshot)
