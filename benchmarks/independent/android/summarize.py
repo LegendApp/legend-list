@@ -106,6 +106,11 @@ def interact_failures(r):
         elif not g.get("moved"):
             out.append((f"gesture:{g['name']}", "did not move"))
     for j in stage(r, "jump"):
+        # On the quiet Release emulator, allow 700 ms of motion plus the
+        # fixture's 500 ms stillness check. A late correct landing still costs time.
+        if j["name"] == "index1000" and r["group"] == "interact" and r.get("quiet") is True:
+            if not 0 < j.get("ms", 0) <= 1200:
+                out.append(("jumpTime:index1000", f"{j.get('ms')} ms including 500 ms quiet"))
         if not j["okEnd"]:
             out.append((f"motionEnd:{j['name']}", "off target at motion end"))
         if j["frames"] <= 0:
@@ -140,6 +145,14 @@ def memory_failures(r):
             activity = entry["activity"]
             if not activity["frames"] or activity["misses"]:
                 out.append((name, f"{activity['misses']} misses in {activity['frames']} frames"))
+        if name in ("chatMount", "prepend", "stream") and r["arm"] == "rewrite":
+            limit = {"chatMount": 18, "prepend": 4, "stream": 96}[name]
+            renders = entry.get("renders")
+            mounted = entry.get("settled" if name == "chatMount" else "activity", {}).get("maxMounted")
+            if type(renders) is not int or not 0 < renders <= limit:
+                out.append((name + "Renders", f"{renders} renders, limit {limit}"))
+            if type(mounted) is not int or not 0 < mounted <= 20:
+                out.append((name + "Mounted", f"{mounted} mounted, limit 20"))
         if name == "stream":
             tail = entry["settled"]
             if tail["last"] != "bench/10007/44" or abs(tail["bottom"]) > GAP_PX:

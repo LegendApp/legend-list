@@ -1,5 +1,7 @@
 # Automated viewport rewrite checks
 
+See the [regression inventory](experimental-regressions.md) for app findings, the assertions that cover them and the revisions where they failed.
+
 Run from the repository root with Bun 1.3.14, Node and a checkout containing the reference commit `005fa3f1`. Install once with the pinned web dependencies and browser.
 
 ```sh
@@ -22,7 +24,7 @@ CI already runs all Bun tests with `--isolate`, so it runs only the package and 
 
 ## App transition regressions
 
-[AppRegressions.test.ts](../__tests__/experimental/AppRegressions.test.ts) runs in the normal suite. The 19 cases cover four transitions, including seven controls that passed before the fixes.
+[AppRegressions.test.ts](../__tests__/experimental/AppRegressions.test.ts) runs in the normal suite. The 22 cases include app transitions, editing and resize controls.
 
 - Review Files mixes 2,940 mostly fixed diff lines with measured file groups. The end, middle, start and repeated end must survive a parent render with equivalent inline callbacks. Controls omit that render or keep the callbacks stable. Change the size callback, type callback, both, or only the array identity. On the affected code the middle is row 840 instead of 1,470. The iOS variation checks that releasing the first jump does not change the acknowledged content height. Previously it shrank by 241 pt.
 - Chat prepends eight pages of 35 messages. The same key must stay within 2 pt before and after measuring new rows. With 10 pt of top padding the position previously held at insertion and changed after measurement. The zero-padding control holds throughout. With padding, compare offsets 9 and 10 to isolate the first visible pixel of the preceding row.
@@ -53,6 +55,8 @@ bun run test:experimental:input --only keys-after-jump,follow-end
 ```
 
 The [runner](../example-web/tests/input/input.mjs) exercises the independent entry by default. `--compare` adds the public entry from this checkout. Its 25 cases per entry include trusted wheel and keyboard events, interruption, RTL, focus recycling and following the end. It writes `input-results.json` and per-case frame logs. Any failed case returns nonzero. Compare movement with the plain scroller, and inspect painted blank edges separately from geometry. `--no-screencast` omits pixel checks. Single-frame misses can vary by run.
+
+Score full timing and 256-window memory captures with `node benchmarks/independent/check-work.mjs "$TIMING_JSON"` and `node benchmarks/independent/check-work.mjs "$MEMORY_JSON"`. These are separate from the edit limits.
 
 For a saved independent browser timing result, run `node benchmarks/independent/check-fixed-edits.mjs "$TIMING_JSON" rewrite` and repeat with `base`. Each measured stage contains 12 edits. The scorer checks complete rounds, zero coverage misses and the four-window size-call limit per edit.
 

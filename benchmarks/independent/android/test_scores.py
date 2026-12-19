@@ -55,12 +55,31 @@ class Scoring(unittest.TestCase):
         events = walk() + [dict(stage="nestedRecycle", farRows=rows)]
         self.assertEqual([k for k, _ in interact_failures(launch("present", events))], ["nestedRecycle"])
 
+    def test_latency_requires_a_quiet_interaction_run(self):
+        events = walk()
+        next(e for e in events if e.get("name") == "index1000")["ms"] = 1430
+        run = launch("interact", events)
+        for quiet in (False, None, True):
+            run["quiet"] = quiet
+            checks = [k for k, _ in interact_failures(run)]
+            self.assertEqual("jumpTime:index1000" in checks, quiet is True)
+
     def test_feed_and_chat_have_distinct_required_stages(self):
         events = [dict(stage=name, pss=96000, activity=dict(frames=60, misses=0))
                   for name in "warm chatMount prepend stream chatUnmount idle0s idle2s idle5s idle10s".split()]
+        events[1].update(renders=12, settled=dict(maxMounted=12))
+        for entry, renders in zip(events[2:4], (2, 72)):
+            entry["renders"] = renders
+            entry["activity"]["maxMounted"] = 15
         events[3]["settled"] = dict(last="bench/10007/44", bottom=1)
         self.assertEqual(memory_failures(launch("chatOnly", events)), [])
         self.assertTrue(memory_failures(launch("feedChat", events)))
+        events[2]["renders"] = 22
+        events[2]["activity"]["maxMounted"] = 24
+        self.assertEqual([k for k, _ in memory_failures(launch("chatOnly", events))],
+                         ["prependRenders", "prependMounted"])
+        events[2]["renders"] = 2
+        events[2]["activity"]["maxMounted"] = 15
         events[3]["settled"]["bottom"] = 29
         self.assertEqual([k for k, _ in memory_failures(launch("chatOnly", events))], ["stream"])
 
