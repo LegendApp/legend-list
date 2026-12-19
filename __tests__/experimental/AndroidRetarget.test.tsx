@@ -124,8 +124,8 @@ function feed() {
         });
     };
     // One display frame: JS frame callbacks, then native motion and its scroll event, then layout.
-    const frame = () => {
-        act(() => clock.tick(16));
+    const frame = (interval = 16) => {
+        act(() => clock.tick(interval));
         let moved = false;
         if (instant !== undefined) {
             y = instant;
@@ -147,7 +147,7 @@ function feed() {
     };
     layout();
     for (let i = 0; i < 10; i++) frame();
-    async function jump(name: string, run: () => Promise<void> | void) {
+    async function jump(name: string, run: () => Promise<void> | void, drawInterval = 16) {
         commands.length = 0;
         gaps = [];
         let done = false;
@@ -160,7 +160,7 @@ function feed() {
         const path: number[] = [];
         let frames = 0;
         for (; frames < 200 && !(done && !glide && instant === undefined); frames++) {
-            frame();
+            frame(glide ? drawInterval : 16);
             path.push(y);
             await Promise.resolve();
         }
@@ -234,6 +234,11 @@ test("Android far jumps on estimated rows land in one native glide without retar
         await to(1000);
         // A jump under four screens has no approach. It still retargets once its rows measure.
         await to(988);
+        // The recorded return to the top included draws three vsyncs apart.
+        rows.push(
+            await list.jump("offset0", () => list.ref.current!.scrollToOffset({ animated: true, offset: 0 }), 48),
+        );
+        expect(list.y).toBe(0);
     } finally {
         list.restore();
     }

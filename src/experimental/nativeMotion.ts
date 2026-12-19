@@ -218,7 +218,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             const delta = to - v.scroll;
             if (Math.abs(delta) > 4 * v.height && Date.now() - since < 500) {
                 const start = to - Math.sign(delta) * 3 * v.height;
-                const glide = android && !("offset" in target);
+                const glide = android && (!("offset" in target) || !v.inputs.getFixedItemSize);
                 const top = glide ? Math.max(0, Math.min(start, to) - 1.5 * (v.inputs.drawDistance ?? 250)) : start;
                 const bottom = (glide ? Math.max(start, to) : start) + v.height;
                 const prepared = v.approach;
