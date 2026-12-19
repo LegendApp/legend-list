@@ -34,14 +34,26 @@ function review(change: string) {
         estimateFromRows: "visible" as const,
         getFixedItemSize: (i: number) => sizes[i],
         getItemType: (i: number) => (sizes[i] === undefined ? "group" : "line"),
+        ios: change === "ios",
         keyExtractor: String,
         native: true,
         recycleItems: true,
     };
-    const render = () => view.update({ height: 844, inputs: { ...inputs } });
+    const render = () => view.update({ height: inputs.ios ? 584 : 844, inputs: { ...inputs } });
+    if (inputs.ios) view.drawLimit = Infinity;
     const settle = () => measure(view, () => 43);
     render();
     settle();
+    if (inputs.ios) {
+        view.jump = { origin: 0, sent: [] };
+        view.update({ target: { end: true } });
+        settle();
+        const acknowledged = view.frame.total;
+        view.jump = undefined;
+        render();
+        settle();
+        expect(view.frame.total).toBe(acknowledged);
+    }
     const reached: number[] = [];
     for (const target of [{ end: true }, { index: 1470 }, { index: 0 }, { end: true }] as const) {
         view.update({ target });
@@ -59,7 +71,7 @@ function review(change: string) {
     return reached;
 }
 
-for (const change of ["none", "same", "size", "type", "both", "copy"]) {
+for (const change of ["none", "same", "size", "type", "both", "copy", "ios"]) {
     test(`Review Files keeps the middle and both ends (refresh: ${change})`, () => {
         expect(review(change)).toEqual([2939, 1470, 0, 2939]);
     });

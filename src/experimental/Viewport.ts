@@ -895,6 +895,11 @@ export class Viewport<T> {
             if (top < 0 && this.drawLimit > 50 && requested > 50)
                 bottom = Math.max(bottom, this.height + 2 * buffer + (this.inputs.estimatedItemSize ?? 0) + 0.001);
         }
+        // Without a preparation adapter UIKit can advance a full screen before Fabric commits.
+        if (this.fling && this.inputs.ios && !this.inputs.synchronous && buffer) {
+            if (this.forward) bottom = Math.max(bottom, offset + 2.5 * this.height);
+            else top = Math.min(top, offset - 1.5 * this.height);
+        }
         top = Math.max(0, top);
         // Known native rows at the viewport boundary can be committed without extra measurements.
         if (this.inputs.native && this.inputs.getFixedItemSize && !this.inputs.synchronous && !buffer) bottom += 0.001;
@@ -963,10 +968,13 @@ export class Viewport<T> {
         if (this.split) windows.sort((a, b) => a - b);
         let through = -1;
         for (const start of windows) {
+            // Resolve the end buffer before iOS acknowledges the jump. Discovering a shorter
+            // prefix on the next commit can otherwise move the native scroll away from the end.
             const projected =
                 start === this.approach ||
                 (this.jump &&
-                    (start !== this.scroll || (this.inputs.ios && Math.abs(start - this.jump.origin) > this.height)));
+                    (start !== this.scroll ||
+                        (this.inputs.ios && start !== end && Math.abs(start - this.jump.origin) > this.height)));
             const at = Math.max(0, Math.min(start, end)) - this.leading;
             const { top, bottom: limit } = projected ? { bottom: at + this.height, top: at } : this.bounds(at);
             let bottom = limit;
