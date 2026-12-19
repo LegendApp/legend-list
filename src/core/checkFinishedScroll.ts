@@ -80,10 +80,21 @@ function getLanding(ctx: StateContext, target: InternalScrollTarget) {
         !target.animated &&
         state.lastNativeScroll !== undefined &&
         isNativeOffsetBehind(state.lastNativeScroll, Math.min(offset, adjusted));
+    // Above 2^24 points Fabric's float layout can round a content height to a
+    // two-point step. Only accept the extra point at the actual native end.
+    const geometry = state.nativeScrollGeometry;
+    const roundedEnd =
+        Platform.OS === "ios" &&
+        target.isInitialScroll &&
+        target.kind === "end" &&
+        offset >= 2 ** 24 &&
+        Math.abs(scroll - offset) < 2 &&
+        geometry !== undefined &&
+        Math.abs(scroll + geometry.length - geometry.content) < 1;
     return {
         aligned:
             !waitingForEnd &&
-            (Math.abs(scroll - offset) < 1 || (allowAdjust && Math.abs(scroll - adjusted) < 1)) &&
+            (Math.abs(scroll - offset) < 1 || roundedEnd || (allowAdjust && Math.abs(scroll - adjusted) < 1)) &&
             Math.abs(scroll - clampScrollOffset(ctx, scroll, target)) < 1,
         indexed,
         issued,

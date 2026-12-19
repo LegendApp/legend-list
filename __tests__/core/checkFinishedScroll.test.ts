@@ -1265,6 +1265,38 @@ describe("checkFinishedScrollFallback", () => {
         expect(ctx.state.didFinishInitialScroll).toBe(true);
     });
 
+    it.each([
+        [19524500, 19524501.00002, true],
+        [19524510, 19524501.00002, false],
+        [19524500, 19524504, false],
+        [24500, 24501.00002, false],
+    ] as const)("checks a rounded iOS end at native height %p against %p", (content, totalSize, landed) => {
+        Platform.OS = "ios";
+        const length = 661 + 1 / 3;
+        const scroll = (content < 100000 ? 24500 : 19524500) - length;
+        const ctx = createMockContext(
+            { totalSize },
+            {
+                didContainersLayout: true,
+                hasScrolled: true,
+                lastNativeScroll: scroll,
+                nativeScrollGeometry: { content, length },
+                scroll,
+                scrollingTo: {
+                    animated: false,
+                    isInitialScroll: true,
+                    kind: "end",
+                    offset: totalSize - length,
+                    viewPosition: 1,
+                },
+                scrollLength: length,
+                scrollPending: scroll,
+            },
+        );
+        checkFinishedScroll(ctx);
+        expect(ctx.state.scrollingTo === undefined).toBe(landed);
+    });
+
     it("finishes immediately when a non-animated initial target is already aligned after layout", () => {
         Platform.OS = "android";
         const scrollToCalls: Array<{ animated: boolean; x: number; y: number }> = [];
