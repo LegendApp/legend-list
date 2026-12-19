@@ -462,8 +462,8 @@ test.each([false, true])("separators and CSS sticky headers render only on windo
     const Separator = () => null;
     const plain = countWebRenders({ recycleItems: recycle });
     const separated = countWebRenders({ ItemSeparatorComponent: Separator, recycleItems: recycle });
-    // 300 one-step scrolls move the first buffered row 29 times.
-    expect(plain.list).toBe(59);
+    // The 30 entering rows need commits. Crossing the trailing edge alone no longer needs one.
+    expect(plain.list).toBe(30);
     expect(plain.hooks).toBe(30);
     expect(separated.list).toBe(plain.list);
     expect(separated.hooks).toBe(plain.hooks);
@@ -472,7 +472,8 @@ test.each([false, true])("separators and CSS sticky headers render only on windo
     expect(sticky.sticky).toEqual([0, 10, 20]);
     expect(sticky.state).toBe(20);
     expect(sticky.pinned).toEqual([0]);
-    expect(sticky.list).toBeLessThanOrEqual(plain.list + 3);
+    // CSS sticky headers still commit at both edges (30 arrivals, 29 departures) and section changes.
+    expect(sticky.list).toBeLessThanOrEqual(30 + 29 + 3);
 });
 
 test("renders each separator after its leading item outside the last row", () => {

@@ -77,6 +77,40 @@ describe("experimental viewport", () => {
         }
     });
 
+    test.each([false, true])(
+        "web keeps adjacent rows through a chat edit without growing the window (recycle %p)",
+        (recycleItems) => {
+            const source = createDataSource(inputs.data, { keyExtractor: String });
+            const v = new Viewport<number>();
+            const detach = source.subscribe((edit) => v.mutate(source, edit));
+            v.update({
+                height: 200,
+                inputs: {
+                    dataSource: source,
+                    drawDistance: 200,
+                    estimatedItemSize: 50,
+                    maintainScrollAtEnd: true,
+                    recycleItems,
+                },
+            });
+            const before = v.update({ target: { end: true } });
+            const slots = () => v.frame.rows.map((row) => [row.index, row.slot]);
+            const initial = slots();
+            for (const size of [200, 50, 150, 50]) {
+                source.update(98, 98, "invalidate");
+                expect(slots()).toEqual(initial);
+                const frame = v.frame;
+                v.update({ frame, measurements: [[frame.rows.find((row) => row.index === 98)!, size]] });
+                expect(slots()).toEqual(initial);
+                expect(v.scroll).toBe(v.frame.total - 200);
+            }
+            v.update({ observed: 500 });
+            expect(v.frame.rows.every((row) => row.index < 30)).toBe(true);
+            expect(v.frame.rows.length).toBeLessThanOrEqual(before.rows.length + 4);
+            detach();
+        },
+    );
+
     test("keeps nearby recycled cells mounted when a tall row temporarily shrinks the window", () => {
         const viewport = new Viewport<number>();
         const props = { ...inputs, drawDistance: 100, native: true, recycleItems: true };
@@ -518,8 +552,17 @@ describe("experimental viewport", () => {
             }
             expect(viewport.scroll).toBe(offset);
             expect(viewport.frame.total).toBe(top);
-            expect(viewport.frame.rows.map((row) => [row.item, row.top])).toEqual(expected);
-            expect(new Set(viewport.frame.rows.map((row) => row.slot)).size).toBe(expected.length);
+            const { rows } = viewport.frame;
+            // Verify the exact draw window and the positions of any adjacent rows still mounted.
+            const buffered = rows.filter((row) => row.top + size(row.item!) > offset - 50 && row.top < offset + 250);
+            expect(buffered.map((row) => [row.item, row.top])).toEqual(expected);
+            expect(new Set(rows.map((row) => row.slot)).size).toBe(rows.length);
+            for (const [i, row] of rows.entries()) {
+                expect(row.index).toBe(rows[0].index + i);
+                expect(row.item).toBe(data[row.index]);
+                expect(row.top).toBe(data.slice(0, row.index).reduce((sum, item) => sum + size(item), 0));
+                if (!buffered.includes(row)) expect(frame.rows.some((prior) => prior.key === row.key)).toBe(true);
+            }
         }
     });
 

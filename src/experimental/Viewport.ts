@@ -974,10 +974,10 @@ export class Viewport<T> {
             windows.push(this.jump.origin);
             if (last !== undefined && last !== this.jump.origin && last !== this.scroll) windows.push(last);
         }
-        const recycle =
-            reuse &&
-            this.inputs.native &&
-            this.inputs.recycleItems &&
+        const retainAdjacent =
+            (this.inputs.native
+                ? reuse && this.inputs.recycleItems
+                : !headers && (reuse || edit?.operations.every((op) => op.type === "update"))) &&
             numColumns === 1 &&
             !pin &&
             !this.split &&
@@ -1088,7 +1088,7 @@ export class Viewport<T> {
         }
         // Keep adjacent rows in spare slots. An animated scroll can also keep its
         // source as it mounts the destination, bounded to one buffered viewport.
-        if (recycle && first !== undefined && available.size) {
+        if (retainAdjacent && first !== undefined && available.size) {
             const start = Math.min(this.scroll - this.leading, store.total - this.height);
             const distance = this.inputs.drawDistance ?? 250;
             const limit = distance > 0 ? this.height + 2 * distance : 0;
@@ -1100,7 +1100,7 @@ export class Viewport<T> {
                 while (rows.length < capacity) {
                     index += step;
                     if (mounted?.has(index)) continue;
-                    if (!available.has(index)) break;
+                    if (index < 0 || index >= store.length || !available.has(reuse ? index : store.key(index))) break;
                     const top = store.offset(index);
                     if (top < start - limit || top >= start + this.height + limit) break;
                     append(index, top, 0, 1);
@@ -1113,7 +1113,7 @@ export class Viewport<T> {
         // stay mounted unchanged, even if its position in this array changes.
         if (
             observed &&
-            recycle &&
+            retainAdjacent &&
             !moved &&
             (!headers || this.nativeSticky) &&
             previousSticky === this.activeStickyIndex &&
