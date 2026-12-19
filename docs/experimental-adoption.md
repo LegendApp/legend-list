@@ -23,8 +23,28 @@ Complete each phase and record the evidence before moving on. Mark unavailable c
 - [x] Verify end following as the keyboard opens in the real App A Release chat.
 - [ ] Check software keyboard dismissal in iOS Release.
 - [x] Compare mounted row reuse in [Markdown](#mounted-row-reuse-and-scroll-direction-in-the-rewrite) and [App A Release](#app-a-release-with-mounted-row-reuse).
-- [ ] Compare the updated versions in Release with their own native adapters enabled on iOS.
+- [x] Compare the updated versions in [iOS Release with synchronous scrolling enabled](#ios-synchronous-carryover-through-1eab54323).
 - [ ] Expand trials on isolated app copies. Finish Android coverage and memory checks before changing defaults.
+
+### iOS synchronous carryover through `1eab54323`
+
+The comparison uses the latest runtime in `synchronous-on-sparse-layout-63` at the time of the run. The subsequent `24cf091a5` changes versions and documentation only. In the rewrite, `aa6ec92a1` prepares one viewport three screens before the destination when an animated move exceeds four screens. `7beeb341f` updates the adapter, pins headers to the live scroll offset on iOS and supplies their inline positions for coverage. `56a1b5d86` keeps initial anchoring, size corrections and end following from interrupting native animations while their destination rows mount. Fixed-row shrinkage at the end already passed the regression test.
+
+One Hermes Release fixture on an iPhone 17 simulator running iOS 26.5 used both list implementations. The adapter's iOS and JS sources match byte for byte, so the fixture linked one copy of the actual adapter and registered both Fabric components. The list entry points came from separate production bundles.
+
+- In a 10,000-row fixed list, each implementation jumped to the bottom and back with the adapter enabled and disabled. All eight jumps first moved to within 1,800 pt of the target in a 600 pt viewport and landed exactly. No visible gap or missing pinned header appeared in the UIKit samples. Both reported two native end events per jump, one for each scroll command.
+- Four separate flings with the adapter enabled crossed from header 4,000 to 4,025. Each moved 1,221–1,251 pt, reported one momentum end and showed no gap or missed pin in the samples.
+- Two timed pairs in opposite orders used fresh processes, 10,000 uneven chat rows, recycling and a 250 pt draw distance. Each launch jumped to indices 6,000, 80, 8,200 and 1,200 from fresh mounts of both array and collection lists. All 32 non-animated jumps landed within one physical pixel. The settled scans found no gaps, overlaps or ordering errors. Both lists made 29 item renders per four jumps.
+
+| Uneven jumps | Synchronous | Rewrite |
+| --- | ---: | ---: |
+| Median to first changed scroll event | 9.75 ms | 9.35 ms |
+| Median to stable alignment | 133.55 ms | 17.05 ms |
+| Process CPU for four array jumps, pairs 1 and 2 | 124 / 146 ms | 91 / 122 ms |
+| Process CPU for four collection jumps, pairs 1 and 2 | 69 / 100 ms | 51 / 40 ms |
+| Process footprint after the collection jumps | 228.0 / 228.1 MiB | 226.3 / 226.3 MiB |
+
+Alignment starts at the first measured frame within a pixel that stays there for 250 ms. Synchronous made another correction on the last three targets. Both implementations reached the first target in about one frame. The CPU totals include waiting for alignment and the stability check. The footprint is a snapshot after both workloads in one process. The test sampled settled coverage for uneven rows and motion for fixed rows. Two simulator pairs cannot establish a general performance advantage, peak memory or physical-device frame delivery.
 
 ### Synchronous carryover
 
