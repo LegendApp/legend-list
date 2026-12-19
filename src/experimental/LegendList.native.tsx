@@ -17,7 +17,7 @@ import {
 import type { SynchronousScrollAdapter } from "@/types.base";
 import type { Controls } from "./Controls";
 import { nativeMotion } from "./nativeMotion";
-import { stickyTranslation, useNativeSticky } from "./nativeSticky";
+import { type Pin, type StickyDriver, stickyShift, stickyTranslation, useNativeSticky } from "./nativeSticky";
 import { Position, type PositionComponent } from "./Position.native";
 import { type Signal, useRows } from "./slots";
 
@@ -74,9 +74,10 @@ type NativeProps<T> = Omit<Row<T>, "key" | "left" | "width" | "lastRow"> &
         backdrop?: NonNullable<Props<T>["stickyHeaderConfig"]>["backdropComponent"];
         custom?: PositionComponent;
         active: boolean;
-        driver?: Animated.Value;
+        driver?: StickyDriver;
         pinStart?: number;
         travel?: number;
+        release?: number;
         reverseOrigin?: number;
         epoch: number;
         moving: boolean;
@@ -138,6 +139,11 @@ const NativeRow = React.memo(function RenderNativeRow<T>(props: NativeProps<T>) 
         active,
         epoch,
         moving,
+        driver,
+        pinStart,
+        travel,
+        release,
+        reverseOrigin,
     } = props;
     const axis = h ? "width" : "height";
     const cross = h ? "height" : "width";
@@ -153,7 +159,21 @@ const NativeRow = React.memo(function RenderNativeRow<T>(props: NativeProps<T>) 
         },
         [controls, attached, index, identity, props.fixed],
     );
-    const style = position(h, top);
+    // The previous curve this header committed, while it shows the same item.
+    const previous = React.useRef<{ identity: string; pin: Pin; shift: number }>(undefined);
+    const animated = driver && "offset" in driver ? driver : undefined;
+    animated?.refresh();
+    const curve = React.useMemo(() => {
+        if (!animated || pinStart === undefined || travel === undefined) return;
+        const pin: Pin = { distance: travel, release, reverseOrigin, start: pinStart };
+        const prior = previous.current?.identity === identity ? previous.current : undefined;
+        const shift = stickyShift(prior, pin, animated.current(), controls.active, controls.moving);
+        return { identity, pin, shift, translation: stickyTranslation(animated.offset, pin) };
+    }, [animated, identity, pinStart, travel, release, reverseOrigin]);
+    React.useLayoutEffect(() => {
+        previous.current = curve;
+    }, [curve]);
+    const style = position(h, top + (curve?.shift ?? 0));
     if (!h) {
         style.start = start;
         style.width = size;
@@ -173,7 +193,8 @@ const NativeRow = React.memo(function RenderNativeRow<T>(props: NativeProps<T>) 
     const attributes = {
         children,
         collapsable: false,
-        nativeID: synchronous ? `legend-list-sync-row:${index}` : undefined,
+        // A pinned header can be far from its inline row. The marker carries its row layer position.
+        nativeID: synchronous ? `legend-list-sync-row:${index}${props.sticky ? `:${top}` : ""}` : undefined,
         onLayout:
             props.fixed && !inferCross
                 ? undefined
@@ -190,13 +211,26 @@ const NativeRow = React.memo(function RenderNativeRow<T>(props: NativeProps<T>) 
                   },
         style,
     };
-    if (props.driver) {
-        const translation = stickyTranslation(props.driver, props.pinStart!, props.travel!, props.reverseOrigin);
+    if (driver && "Header" in driver && travel !== undefined) {
+        const { Header } = driver;
+        const limit = Number.isFinite(travel) ? Math.max(0, travel) : Number.MAX_SAFE_INTEGER;
+        return <Header {...attributes} ref={refView} stickyLimit={limit} stickyStart={pinStart} />;
+    }
+    if (curve) {
+        const axisKey = h ? "translateX" : "translateY";
+        const correction = curve.shift ? [{ [axisKey]: -curve.shift }] : [];
+        // During a gesture Fabric can commit a stale JS transform over the native animation.
+        // Commit only the layout correction until the native driver pins the row again.
+        const passthrough =
+            controls.active && !controls.moving
+                ? { passthroughAnimatedPropExplicitValues: { style: { transform: correction } } }
+                : undefined;
         return (
             <Animated.View
                 {...attributes}
+                {...passthrough}
                 ref={refView}
-                style={[style, { transform: [h ? { translateX: translation } : { translateY: translation }] }]}
+                style={[style, { transform: [{ [axisKey]: curve.translation }, ...correction] as never }]}
             />
         );
     }
@@ -540,7 +574,12 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     }, [axis, h, layout]);
     const inferCross = controls.inferCross;
     // Keep recycled native views in their original slots as the visible range moves.
-    const sticky = useNativeSticky(controls, host, !!h);
+    const needsHeader = !!Controller && !!props.stickyHeaderIndices?.length;
+    const Header = React.useMemo(
+        () => (needsHeader ? adapter?.getStickyHeader?.() : undefined),
+        [needsHeader, adapter],
+    );
+    const { driver: sticky, epoch: stickyEpoch } = useNativeSticky(controls, host, !!h, Header);
     const Extent = !h && props.contentExtentComponentInternal;
     const committedSize = Math.max(
         0,
@@ -580,13 +619,16 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const renderRow = React.useCallback(
         (row: Row<T>) => {
             const following = viewport.headers?.next.get(row.index);
-            const driver = following !== undefined ? sticky?.offset : undefined;
+            const driver = following !== undefined ? sticky : undefined;
             const signal = !h && !custom && following === undefined ? slots?.signals[row.slot] : undefined;
             const natural = driver ? viewport.geometry.offset(row.index) : row.top;
             const location = viewport.leading + natural;
             const top = distant ? Math.round(location * ratio) / ratio : location;
+            const inset = props.stickyHeaderConfig?.offset ?? 0;
             const travel =
                 following === undefined ? undefined : stickyTravel(viewport.geometry, row.index, following, natural);
+            // A bounded header returns inline once it has scrolled out past the following header.
+            const exit = driver && travel !== undefined ? viewport.geometry.size(row.index) + Math.max(0, inset) : 0;
             return (
                 <NativeRow
                     active={!!custom && controls.active}
@@ -596,7 +638,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     controls={controls}
                     custom={custom}
                     driver={driver}
-                    epoch={driver ? sticky!.epoch : epoch}
+                    epoch={driver ? stickyEpoch : epoch}
                     epsilon={rowEpsilon}
                     fixed={row.fixed}
                     fromEnd={fromEnd}
@@ -608,12 +650,13 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     key={props.recycleItems ? row.type : row.key}
                     last={row.last}
                     moving={!!custom && controls.moving}
-                    pinStart={driver ? top - (props.stickyHeaderConfig?.offset ?? 0) : undefined}
+                    pinStart={driver ? top - inset : undefined}
                     ready={
                         !props.experimental_hideItemsUntilMeasured ||
                         row.fixed ||
                         viewport.geometry.known(row.index) !== undefined
                     }
+                    release={exit > 0 ? travel! + exit : undefined}
                     reverseOrigin={driver && h && rtl ? reverseOrigin : undefined}
                     rounding={signal && distant ? ratio : undefined}
                     separator={row.lastRow ? undefined : renderSeparator}
@@ -637,8 +680,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             fromEnd,
             slots,
             viewport.headers,
-            sticky?.offset,
-            sticky?.epoch,
+            sticky,
+            stickyEpoch,
             reverseOrigin,
             !slots && sticky && viewport.geometry.revision,
             h,
