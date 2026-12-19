@@ -41,3 +41,16 @@ With an iOS Simulator session open, set `BOUND` to its bound agent-device execut
 3. The [uneven chat fixture](../benchmarks/independent/nativeUneven.tsx) checks indices 6,000, 80, 8,200 and 1,200 for arrays and collections on both lists. It checks native row positions, order, coverage, promise resolution and drift after settling.
 
 The UIKit observer matches the most recent committed layout to each display-link timestamp. It can miss changes between refreshes. The uneven fixture checks settled geometry separately. These are correctness checks. Keep CPU, memory and actual device frame timing in [matched performance runs](../benchmarks/independent/README.md).
+
+### Reproduce intermittent animated jump gaps
+
+Build a separate fixture and run it with the same simulator setup.
+
+```sh
+LIST_JUMP_ROUNDS=4 bash scripts/experimental/ios/build.sh "$TRACE_OUT"
+bun run test:experimental:ios "$TRACE_OUT/ListCoverage.app" --trace-jumps
+```
+
+Each round reverses the order of the four list and adapter combinations. Each combination jumps to the end and back with normal JS, then repeats with one 34 ms JS stall during motion. The 64-jump run must finish with zero failures, including missing stall triggers. The command returns nonzero on any failure and keeps the results of every jump in the fixture's Documents/jumps.json. Collect that file before replacing the app. Compare ordinary and delayed samples separately.
+
+For each failed jump, compare the visible row intervals at the last sample before the display tick with the next layout. A correct final position can hide a one-refresh gap. A recording can confirm which gaps reached the screen. The [deterministic replay](../__tests__/experimental/JumpCoverage.test.ts) exercises the observer against a captured boundary without relying on the simulator producing the same scheduling delay.

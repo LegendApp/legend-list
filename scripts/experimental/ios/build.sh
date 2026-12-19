@@ -13,7 +13,10 @@ app="$dest/ListCoverage.app"
 pkg="$host/node_modules/@legendapp/list-synchronous-scroll"
 mkdir -p "$app/Frameworks" "$pkg" "$dest/core" "$dest/deps" "$dest/hermes"
 cp -R packages/synchronous-scroll/{src,ios,package.json} "$pkg"
-cp "$src"/{index.js,metro.config.js} "$host/"
+cp "$src"/{index.js,metro.config.js,coverage.js} "$host/"
+rounds=${LIST_JUMP_ROUNDS:-0}
+[[ $rounds =~ ^(0|[1-9][0-9]*)$ ]] || exit 2
+printf 'export default %d;\n' "$rounds" > "$host/jumpRounds.js"
 echo '{"name":"list-coverage","private":true}' > "$host/package.json"
 export LIST_UNEVEN_REFERENCE=${LIST_UNEVEN_REFERENCE:-1eab543233fc05904302710b161f941d70e2f4d3}
 node benchmarks/independent/native.mjs "$host" --uneven

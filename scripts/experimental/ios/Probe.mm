@@ -76,6 +76,15 @@ RCT_EXPORT_MODULE(ViewportProbe)
   [_ticks addObject:@(link.timestamp)];
 }
 
+RCT_EXPORT_METHOD(save:(NSString *)json resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject) {
+  NSURL *dir = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+  NSError *error;
+  if ([json writeToURL:[dir URLByAppendingPathComponent:@"jumps.json"] atomically:YES encoding:NSUTF8StringEncoding error:&error])
+    resolve(@YES);
+  else
+    reject(@"trace", @"Could not save jump trace", error);
+}
+
 RCT_EXPORT_METHOD(start:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject) {
   UIWindow *window = nil;
   for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {

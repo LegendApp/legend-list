@@ -1,5 +1,7 @@
 import React from "react";
 import { AppRegistry, NativeModules, Text, View } from "react-native";
+import { count, end, verify } from "./coverage";
+import jumpRounds from "./jumpRounds";
 import { synchronousScroll as adapter } from "./node_modules/@legendapp/list-synchronous-scroll/src/index.native";
 import { LegendList as base } from "./perf-base";
 import { nativeUneven } from "./perf-fixture";
@@ -8,49 +10,8 @@ import { LegendList as rewrite } from "./perf-rewrite";
 const Uneven = nativeUneven({ base, rewrite, adapter, rounds: 1 });
 const probe = NativeModules.ViewportProbe;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const data = Array.from({ length: 10000 }, (_, i) => i);
+const data = Array.from({ length: count }, (_, i) => i);
 const headers = data.filter((i) => i % 25 === 0);
-const end = data.length * 80 - 600;
-
-function check(frame) {
-    const { y, height, rows } = frame;
-    if (height !== 600) throw Error("unexpected viewport " + height);
-    if (y < 0 || y > end) return; // UIKit overscroll
-    const header = Math.floor(y / 2000) * 25;
-    const top = Math.min(y, (header + 24) * 80);
-    if (!rows.some(([id, start]) => id === header && Math.abs(start - top) < 0.6))
-        throw Error("header " + header + " missing or displaced at " + y);
-    let edge = y;
-    for (const [, start, bottom] of rows.sort((a, b) => a[1] - b[1])) {
-        if (start > edge + 0.5) throw Error("uncovered " + edge + " to " + start);
-        edge = Math.max(edge, bottom);
-    }
-    if (edge < y + height - 0.5) throw Error("uncovered " + edge + " to " + (y + height));
-}
-
-function verify({ samples, ticks }, state, target) {
-    let index = -1;
-    const positions = new Set();
-    for (const tick of ticks) {
-        while (samples[index + 1]?.t < tick) index++;
-        if (index < 0) continue;
-        try {
-            check(samples[index]);
-        } catch (error) {
-            const { y, rows } = samples[index];
-            throw Error(error.message + " at y=" + y + " rows=" + rows.map(([id]) => id).join(","));
-        }
-        positions.add(samples[index].y);
-    }
-    if (positions.size < 3) throw Error("no sampled motion");
-    const last = samples.at(-1);
-    check(last);
-    if (Math.abs(state.scroll - last.y) >= 1 || state.activeStickyIndex !== Math.floor(last.y / 2000) * 25)
-        throw Error("native and JS disagree at " + last.y);
-    if (target !== undefined && Math.abs(last.y - target) >= 1)
-        throw Error("expected " + target + " landed at " + last.y);
-    if (target === undefined && state.activeStickyIndex < 4025) throw Error("did not cross header 4025");
-}
 
 const renderItem = ({ index }) => (
     <View
@@ -63,7 +24,53 @@ const renderItem = ({ index }) => (
 );
 const fixed = () => 80;
 
+// Repeat the same long jump with and without a JS stall during the fast segment.
+async function traceJumps(list, setMode, setStatus, trace) {
+    const results = [];
+    for (let round = 0; round < jumpRounds; round++) {
+        const modes = ["base native", "rewrite native", "base fallback", "rewrite fallback"];
+        for (const mode of round % 2 ? modes.reverse() : modes) {
+            setMode(mode + " " + round);
+            await wait(650);
+            for (const delay of [0, 34]) {
+                for (const offset of [end, 0]) {
+                    const record = { round, mode, offset, delay, events: [] };
+                    await probe.start();
+                    trace.current = record;
+                    await list.current.scrollToOffset({ offset, animated: true });
+                    await wait(350);
+                    trace.current = null;
+                    const data = await probe.stop();
+                    try {
+                        verify(data, list.current.getState(), offset);
+                        if (delay && !record.paused) throw Error("missed load trigger");
+                    } catch (error) {
+                        record.failure = String(error);
+                    }
+                    results.push({ ...record, ...data });
+                }
+            }
+        }
+    }
+    await probe.save(JSON.stringify(results));
+    const failures = results.filter((r) => r.failure);
+    setStatus("Trace complete. jumps=" + results.length + " failures=" + failures.length);
+}
+
 function App() {
+    const trace = React.useRef(null);
+    const onScroll = React.useCallback((event) => {
+        const record = trace.current;
+        if (!record) return;
+        const y = event.nativeEvent.contentOffset.y;
+        record.events.push(y);
+        const remaining = Math.abs(y - record.offset);
+        if (record.delay && !record.paused && remaining > 900 && remaining < 1600) {
+            record.paused = y;
+            const until = performance.now() + record.delay;
+            while (performance.now() < until) { /* Simulate a busy JS thread. */ }
+        }
+    }, []);
     const list = React.useRef(null);
     const flags = React.useRef("");
     const [mode, setMode] = React.useState("base native");
@@ -74,6 +81,7 @@ function App() {
         async function run() {
             if (__DEV__ || !global.HermesInternal || !adapter.getController() || !adapter.getStickyHeader())
                 throw Error("requires Release Hermes and both Fabric components");
+            if (jumpRounds) return traceJumps(list, setMode, setStatus, trace);
             for (const name of ["base native", "rewrite native", "base fallback", "rewrite fallback", "gesture"]) {
                 stage = name;
                 setMode(name);
@@ -102,7 +110,7 @@ function App() {
         }
         run().catch((error) => {
             const checkpoint =
-                stage === "gesture" && flags.current.includes("B") ? "DONE functional" : "Fixed complete.";
+                jumpRounds ? "Trace complete." : stage === "gesture" && flags.current.includes("B") ? "DONE functional" : "Fixed complete.";
             setStatus(checkpoint + " FAIL " + stage + " " + String(error));
         });
     }, []);
@@ -117,7 +125,8 @@ function App() {
                     key={mode}
                     ref={list}
                     data={data}
-                    synchronous={mode.endsWith("fallback") ? undefined : adapter}
+                    synchronous={mode.includes("fallback") ? undefined : adapter}
+                    onScroll={jumpRounds ? onScroll : undefined}
                     getFixedItemSize={fixed}
                     estimatedItemSize={80}
                     drawDistance={250}
