@@ -1743,6 +1743,32 @@ async function runMeasuredEnd(browser, reference) {
             return { done, moving, worst };
         });
         assert.ok(flight.done && flight.moving > 1 && flight.worst <= 1, JSON.stringify(flight));
+        // A scrollbar jump to the end lands on estimated rows. One jump stays at the end while they measure.
+        await page.evaluate(() => window.mount(40));
+        await settle();
+        const jumped = await page.evaluate(async () => {
+            const host = window.list.ref.current.getScrollableNode();
+            const before = host.scrollHeight;
+            host.scrollTop = host.scrollHeight;
+            for (let i = 0; i < 30; i++) await new Promise(requestAnimationFrame);
+            return { before, grown: host.scrollHeight - before, gap: host.scrollHeight - host.clientHeight - host.scrollTop };
+        });
+        assert.ok(jumped.grown > 0 && Math.abs(jumped.gap) <= 1, JSON.stringify({ jumped }));
+        // A browser smooth scroll survives measurement corrections above the viewport.
+        await page.evaluate(() => window.mount(40));
+        await settle();
+        const smooth = await page.evaluate(async () => {
+            const host = window.list.ref.current.getScrollableNode();
+            host.scrollTop = 3000;
+            for (let i = 0; i < 30; i++) await new Promise(requestAnimationFrame);
+            const from = host.scrollTop;
+            const ended = new Promise((done) => host.addEventListener("scrollend", done, { once: true }));
+            host.scrollTo({ top: 0, behavior: "smooth" });
+            await Promise.race([ended, new Promise((done) => setTimeout(done, 3000))]);
+            for (let i = 0; i < 10; i++) await new Promise(requestAnimationFrame);
+            return { from, top: host.scrollTop };
+        });
+        assert.ok(smooth.from >= 2000 && smooth.top <= 1, JSON.stringify({ smooth }));
     }
     assert.deepEqual(errors, []);
     await page.close();

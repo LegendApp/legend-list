@@ -171,6 +171,8 @@ export class Viewport<T> {
     }
     approach?: number;
     fling = false;
+    // A browser smooth scroll is in progress on web. A scroll write would cancel it.
+    browserMotion = false;
     endWrite?: boolean;
     nativeEnd = false;
     initialOffset?: number;
@@ -620,6 +622,7 @@ export class Viewport<T> {
             // AppKit jumps and native animations own the offset while destination rows measure.
             if (
                 !this.fling &&
+                !this.browserMotion &&
                 !(this.pin && (this.pin.animated || this.inputs.synchronous === "macos")) &&
                 anchor < previous.length &&
                 (this.held || (keep !== false && (typeof keep !== "object" || keep.size !== false)))

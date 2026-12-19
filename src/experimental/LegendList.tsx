@@ -203,6 +203,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             controls.drive = undefined;
         };
     }, [controls, v, publish]);
+    // Wheel, touch and pointer input. Other scrolling is a browser or script animation.
+    const [input] = React.useState({ at: -Infinity, held: false });
     React.useLayoutEffect(() => {
         if (props.scrollEnabled === false) return;
         const node = owner ?? host.current!;
@@ -224,6 +226,16 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             return false;
         }
         const handle = (event: Event) => {
+            const { type } = event;
+            if (type === "pointerup" || type === "pointercancel" || type === "touchend" || type === "touchcancel") {
+                input.held = false;
+                input.at = event.timeStamp;
+                return;
+            }
+            if (type !== "keydown") {
+                input.held = type === "touchstart" || type === "touchmove" || type === "pointerdown";
+                input.at = event.timeStamp;
+            }
             if (event.defaultPrevented || !v.height) return;
             const offset = local(),
                 end = v.frame.total - v.height;
@@ -278,25 +290,58 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             }
             if (delta && (controls.moving || (delta < 0 ? offset > 1 : offset < end - 1))) controls.gesture(delta < 0);
         };
-        const events = ["wheel", "keydown", "touchstart", "touchmove", "pointerdown"];
+        const events = [
+            "wheel",
+            "keydown",
+            "touchstart",
+            "touchmove",
+            "touchend",
+            "touchcancel",
+            "pointerdown",
+            "pointerup",
+            "pointercancel",
+        ];
         for (const name of events) target.addEventListener(name, handle, { passive: true });
         return () => {
             for (const name of events) target.removeEventListener(name, handle);
         };
-    }, [props.scrollEnabled, useWindowScroll, owner, local, h, sign, v, controls]);
+    }, [props.scrollEnabled, useWindowScroll, owner, local, h, sign, v, controls, input]);
     const onScroll = useScrollCallback(props.onScroll, props.scrollEventThrottle);
     const refill = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-    React.useEffect(() => () => clearTimeout(refill.current), []);
+    const endLanding = React.useRef<typeof v.landing>(undefined);
+    const motion = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+    React.useEffect(
+        () => () => {
+            clearTimeout(refill.current);
+            clearTimeout(motion.current);
+        },
+        [],
+    );
     const scroll = React.useCallback(() => {
         if (!v.height) return;
         const value = local();
         if (owner && (value >= v.frame.total || value <= -v.height)) return controls.events.visibility();
         const offset = owner ? Math.max(0, Math.min(value, v.frame.total - v.height)) : value;
+        const end = v.frame.total - v.height;
+        if (v.landing === endLanding.current && offset < end - 1) v.landing = undefined;
         // A scroll event for the last write can arrive while a newer anchor awaits commit.
         if (offset !== v.scroll && Math.abs(offset - hostOffset.current) >= 0.5) {
+            // Without wheel, touch or pointer input this is a smooth scrollTo or keyboard scroll.
+            // Writing a measurement correction would cancel it.
+            clearTimeout(motion.current);
+            v.browserMotion = !input.held && performance.now() - input.at > 300;
+            if (v.browserMotion)
+                motion.current = setTimeout(() => {
+                    v.browserMotion = false;
+                }, 100);
             // A scrollbar jump can expose a completely blank viewport before React commits.
             // Fill the landing window now and defer extra rows until the jumps stop.
-            if (Math.abs(offset - v.scroll) > v.height || refill.current !== undefined) {
+            const jump = Math.abs(offset - v.scroll) > v.height;
+            if (jump || refill.current !== undefined) {
+                // Rows reached by jumping to the end were positioned from estimates. Keep the
+                // end, not the first visible row, while they measure.
+                if (jump && offset >= end - 1 && !v.request)
+                    v.landing = endLanding.current = { expires: performance.now() + 1000, target: { end: true } };
                 clearTimeout(refill.current);
                 // A measurement correction would cancel the browser's Home/End animation.
                 v.fling = true;
@@ -322,7 +367,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 zoomScale: 1,
             },
         });
-    }, [local, owner, onScroll, h, sign, observe, v, hostOffset, controls, publish]);
+    }, [local, owner, onScroll, h, sign, observe, v, hostOffset, controls, publish, input]);
     const revision = v.inputs?.dataSource?.getRevision();
     const [sizes] = React.useState(() => ({
         cells: new Map<Element, Row<T> | null>(),
