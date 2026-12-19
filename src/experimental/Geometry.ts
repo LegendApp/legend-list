@@ -176,10 +176,7 @@ export class Geometry<T> {
             for (const index of changed) {
                 const size = this.fixedSize(index, this.item(index));
                 if (size !== undefined) this.measure(index, size);
-                else {
-                    this.hints ??= new Set();
-                    this.hints.add(index);
-                }
+                else this.hint(index);
             }
         };
     }
@@ -214,8 +211,7 @@ export class Geometry<T> {
             const item = this.item(index);
             sizes.set(this.key(index, item), size);
             if (!size || (this.inputs?.getFixedItemSize && !this.variable?.has(index))) continue;
-            const type = (item === undefined ? undefined : this.inputs?.getItemType?.(item, index)) ?? "";
-            const name = type === "" ? "default" : type;
+            const name = (item !== undefined && this.inputs?.getItemType?.(item, index)) || "default";
             averages[name] ??= { average: 0, count: 0 };
             const value = averages[name];
             value.average += (size - value.average) / ++value.count;
@@ -246,10 +242,7 @@ export class Geometry<T> {
         const retain = (key: string, prior: number, index: number) => {
             if (index < 0 || (this.inputs!.getFixedItemSize && this.resolve(index))) return;
             this.measure(index, previous.paused?.get(prior) ?? previous.size(prior), key);
-            if (previous.hints?.has(prior)) {
-                this.hints ??= new Set();
-                this.hints.add(index);
-            }
+            if (previous.hints?.has(prior)) this.hint(index);
         };
         // Without an edit log, try unchanged and shifted positions before a single shared scan.
         let missing: Map<string, number> | undefined;
@@ -393,6 +386,9 @@ export class Geometry<T> {
 
     private guess(index: number, size: number) {
         this.measure(index, size);
+        this.hint(index);
+    }
+    private hint(index: number) {
         this.hints ??= new Set();
         this.hints.add(index);
     }
@@ -426,9 +422,7 @@ export class Geometry<T> {
         const source = inputs?.dataSource;
         if (!source && !inputs?.keyExtractor) {
             const index = Number(key);
-            return Number.isInteger(index) && index >= 0 && index < this.length && String(index) === key
-                ? index
-                : undefined;
+            return Number.isInteger(index) && this.has(index, key) ? index : undefined;
         }
         const found = this.found;
         const stamp = source ? source.getRevision() : inputs!.data;
