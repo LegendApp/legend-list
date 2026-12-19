@@ -191,8 +191,12 @@ export class Viewport<T> {
         return this.inputs?.synchronous === "macos" && p && p.landing === undefined && p.destination < p.source - 1;
     }
     private allocated = 0;
-    // Released slots by the type they last rendered. A native host can keep that content mounted.
+    // Native rows that left the window, by key. Each keeps its slot, content and position until reclaimed.
+    readonly released = new Map<string, Row<T>>();
+    // Empty slots by the type they last rendered.
     private spare = new Map<string | undefined, number[]>();
+    private placed?: { revision: number; store: Geometry<T> };
+    private dataLength = 0;
     get startsAtEnd() {
         const initial = this.inputs?.initialScrollIndex;
         return this.inputs?.initialScrollAtEnd || (typeof initial === "object" && initial?.viewPosition === 1);
@@ -302,16 +306,24 @@ export class Viewport<T> {
             this.revision = edit.revision;
             let rows: Row<T>[] | undefined;
             const frame = this.frame;
-            for (let i = 0; i < frame.rows.length; i++) {
-                const row = frame.rows[i];
-                if (
-                    !operations.some(
-                        (op) => op.type === "update" && row.index - op.index >= 0 && row.index - op.index < op.count,
-                    )
+            const refresh = (row: Row<T>) =>
+                operations.some(
+                    (op) => op.type === "update" && row.index - op.index >= 0 && row.index - op.index < op.count,
                 )
-                    continue;
+                    ? { ...row, item: source.getItem(row.index), version: edit.revision }
+                    : undefined;
+            for (let i = 0; i < frame.rows.length; i++) {
+                const row = refresh(frame.rows[i]);
+                if (!row) continue;
                 rows ??= frame.rows.slice();
-                rows[i] = { ...row, item: source.getItem(row.index), version: edit.revision };
+                rows[i] = row;
+            }
+            // Released native rows keep showing their item, so they update with it.
+            for (const prior of this.released.values()) {
+                const row = refresh(prior);
+                if (!row) continue;
+                this.released.set(row.key, row);
+                rows ??= frame.rows.slice();
             }
             if (rows) this.frame = { ...frame, rows };
             return this.frame;
@@ -884,13 +896,12 @@ export class Viewport<T> {
         const { numColumns = 1, alwaysRender: pin, stickyHeaderIndices: sticky, stickyHeaderConfig } = this.inputs;
         const store = this.geometry;
         const rows: Row<T>[] = [];
-        // The final physical row can contain fewer items than the last numColumns keys.
-        const lastRow = store.length ? store.first(store.row(store.length - 1)) : 0;
         // Scrolling and measurement keep the item and its slot. Sticky rows can change role in place.
         const reuse = !change && this.frame.generation === this.generation;
         let retainedCount = 0;
         const available = new Map<number | string, Row<T>>();
         for (const row of this.frame.rows) available.set(reuse ? row.index : row.key, row);
+        const released = this.released;
         const append = (index: number, y: number, column: number, span: number) => {
             const retained = reuse && available.get(index);
             if (retained) {
@@ -901,38 +912,15 @@ export class Viewport<T> {
                 } else rows.push({ ...retained, sticky: undefined, top: y });
                 return;
             }
-            let item = store.item(index);
+            const item = store.item(index);
             const key = store.key(index, item, true);
-            const type = item === undefined ? undefined : this.inputs.getItemType?.(item, index);
-            const prior = available.get(key);
-            if (
-                prior &&
-                item !== undefined &&
-                prior.item !== undefined &&
-                this.inputs.data &&
-                this.inputs.itemsAreEqual?.(prior.item, item, index, this.inputs.data)
-            )
-                item = prior.item;
-            const slot = prior && type === prior.type ? prior.slot : -1;
-            if (slot >= 0) available.delete(key);
-            const fixed = store.resolve(index, item, type ?? "");
-            rows.push({
-                fixed,
-                index,
-                item,
-                key,
-                last: index >= store.length - numColumns,
-                lastRow: index >= lastRow,
-                left: `${(column * 100) / numColumns}%`,
-                slot,
-                top: y,
-                type,
-                version:
-                    edit && prior && (!edit.relocate || edit.relocate(prior.index, "render") === -1)
-                        ? edit.revision
-                        : prior?.version,
-                width: `${(span * 100) / numColumns}%`,
-            });
+            // A released row that returns keeps its slot and mounted content.
+            const prior = available.get(key) ?? released.get(key);
+            if (!available.delete(key)) released.delete(key);
+            const row = this.describe(index, y, column, span, item, key, prior, edit);
+            // The key shows in one place. Its old slot holds nothing it can reuse.
+            if (prior && row.slot < 0) this.discard(prior.slot, prior.type);
+            rows.push(row);
         };
         if (!sticky?.length) this.headers = undefined;
         else if (this.headers?.source !== sticky || this.headers.length !== store.length)
@@ -1075,11 +1063,13 @@ export class Viewport<T> {
                 if (step < 0) rows.reverse();
             }
         }
+        const moved = reuse && this.reposition();
         // Recycled views are ordered by slot. A row can leave the buffer but
         // stay mounted unchanged, even if its position in this array changes.
         if (
             observed &&
             recycle &&
+            !moved &&
             (!headers || this.nativeSticky) &&
             previousSticky === this.activeStickyIndex &&
             total === this.frame.total &&
@@ -1089,37 +1079,158 @@ export class Viewport<T> {
         )
             return this.frame;
 
+        // Native vertical rows keep their content where it was until another row claims the slot.
+        const keep = this.inputs.native && !this.inputs.horizontal;
         const free = new Map<string | undefined, number[]>();
-        for (const { type, slot } of available.values()) {
-            if (!free.has(type)) free.set(type, []);
-            free.get(type)!.push(slot);
+        const pool: Pool<T> = { leaving: new Set() };
+        for (const row of available.values()) {
+            if (keep && !row.sticky) {
+                // A measurement in this update can move a row as it leaves.
+                const top = store.offset(row.index);
+                released.set(row.key, Math.abs(top - row.top) < 1e-7 ? row : { ...row, top });
+                pool.leaving.add(row.key);
+            } else if (!free.has(row.type)) free.set(row.type, [row.slot]);
+            else free.get(row.type)!.push(row.slot);
         }
+        if (!reuse) this.revalidate(edit, this.frame.generation !== this.generation);
         let next = this.allocated;
         // Pair outgoing and incoming rows in the same order in either scroll direction.
-        if (recycle && forward) for (const slots of free.values()) slots.reverse();
         for (let i = 0; i < rows.length; i++) {
             const row = rows[forward ? i : rows.length - 1 - i];
-            if (row.slot < 0) row.slot = free.get(row.type)?.pop() ?? this.takeSpare(row.type) ?? next++;
+            if (row.slot < 0) row.slot = free.get(row.type)?.pop() ?? this.reclaim(row.type, pool) ?? next++;
         }
-        for (const [type, unused] of free) {
-            const spare = this.spare.get(type);
-            if (spare) spare.push(...unused);
-            else if (unused.length) this.spare.set(type, unused);
-        }
+        for (const [type, unused] of free) for (const slot of unused) this.discard(slot, type);
         this.allocated = next;
         this.frame = { generation: this.generation, rows, total };
         return this.frame;
     }
 
-    // Prefer a released slot of the same type. Types without spares are dropped, so a miss is cheap.
-    private takeSpare(type: string | undefined) {
-        const key = this.spare.has(type) ? type : this.spare.keys().next().value;
-        const spare = this.spare.get(key);
-        const slot = spare?.pop();
-        if (spare && !spare.length) this.spare.delete(key);
+    private describe(
+        index: number,
+        y: number,
+        column: number,
+        span: number,
+        item: T | undefined,
+        key: string,
+        prior: Row<T> | undefined,
+        edit?: CollectionChange,
+    ): Row<T> {
+        const { numColumns = 1, data, itemsAreEqual } = this.inputs;
+        const store = this.geometry;
+        const type = item === undefined ? undefined : this.inputs.getItemType?.(item, index);
+        if (
+            prior &&
+            item !== undefined &&
+            prior.item !== undefined &&
+            data &&
+            itemsAreEqual?.(prior.item, item, index, data)
+        )
+            item = prior.item;
+        return {
+            fixed: store.resolve(index, item, type ?? ""),
+            index,
+            item,
+            key,
+            last: index >= store.length - numColumns,
+            // The final physical row can contain fewer items than the last numColumns keys.
+            lastRow: index >= (store.length ? store.first(store.row(store.length - 1)) : 0),
+            left: `${(column * 100) / numColumns}%`,
+            slot: prior && type === prior.type ? prior.slot : -1,
+            top: y,
+            type,
+            version:
+                edit && prior && (!edit.relocate || edit.relocate(prior.index, "render") === -1)
+                    ? edit.revision
+                    : prior?.version,
+            width: `${(span * 100) / numColumns}%`,
+        };
+    }
+
+    // An empty slot by the type it last rendered. Its next row renders from scratch.
+    private discard(slot: number, type: string | undefined) {
+        const spare = this.spare.get(type);
+        if (spare) spare.push(slot);
+        else this.spare.set(type, [slot]);
+    }
+
+    // A measurement above a released row moves it with the content.
+    private reposition() {
+        const store = this.geometry;
+        if (store === this.placed?.store && store.revision === this.placed.revision) return false;
+        this.placed = { revision: store.revision, store };
+        let moved = false;
+        for (const row of this.released.values()) {
+            const top = store.offset(row.index);
+            if (Math.abs(top - row.top) < 1e-7) continue;
+            this.released.set(row.key, { ...row, top });
+            moved = true;
+        }
+        return moved;
+    }
+
+    // Follow each released row into new data and inputs. A row that cannot be followed empties its slot.
+    private revalidate(edit: CollectionChange | undefined, structural: boolean) {
+        const store = this.geometry;
+        this.placed = undefined;
+        // Array changes usually append or prepend. Other keys are not searched.
+        const shift = store.length - this.dataLength;
+        this.dataLength = store.length;
+        for (const prior of [...this.released.values()]) {
+            this.released.delete(prior.key);
+            let index: number | undefined = prior.index;
+            if (edit) {
+                index = edit.relocate?.(prior.index, "render") ?? -1;
+                index = index < 0 ? undefined : store.matchIndex(prior.key, index, 0);
+            } else if (structural) index = store.matchIndex(prior.key, prior.index, shift);
+            const row =
+                index === undefined
+                    ? undefined
+                    : this.describe(
+                          index,
+                          store.offset(index),
+                          store.column(index),
+                          store.span(index),
+                          store.item(index),
+                          prior.key,
+                          prior,
+                      );
+            if (row && row.slot >= 0) this.released.set(row.key, row);
+            else this.discard(prior.slot, prior.type);
+        }
+    }
+
+    // Prefer an empty slot, then the farthest released row of the same type. Other types
+    // reuse only rows released before this update, as a new type usually returns.
+    private reclaim(type: string | undefined, pool: Pool<T>) {
+        const spare = this.spare.get(type);
+        if (spare) return this.take(spare, type);
+        if (!pool.candidates) {
+            const center = this.scroll - this.leading + this.height / 2;
+            const distance = (entry: Row<T>) => Math.abs(entry.top - center);
+            pool.candidates = [...this.released.values()].sort((a, b) => distance(b) - distance(a));
+        }
+        const candidates = pool.candidates;
+        let i = candidates.findIndex((entry) => entry.type === type);
+        if (i < 0) {
+            const other = this.spare.keys().next();
+            if (!other.done) return this.take(this.spare.get(other.value)!, other.value);
+            i = candidates.findIndex((entry) => !pool.leaving.has(entry.key));
+            if (i < 0) return;
+        }
+        const [taken] = candidates.splice(i, 1);
+        this.released.delete(taken.key);
+        return taken.slot;
+    }
+
+    private take(spare: number[], type: string | undefined) {
+        const slot = spare.pop();
+        if (!spare.length) this.spare.delete(type);
         return slot;
     }
 }
+
+// Released rows that can take a new row in one update, farthest from the viewport first.
+type Pool<T> = { leaving: Set<string>; candidates?: Row<T>[] };
 
 function reached(offset: number, source: number, landing: number) {
     return (offset - landing) * Math.sign(landing - source) >= -1;

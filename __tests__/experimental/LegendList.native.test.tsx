@@ -289,8 +289,10 @@ test("keeps native preparation attached to committed inputs and expires missing 
         expect(controller.generation).toBe(old.generation);
         act(() => tree.update(app(1)));
         expect(controller.generation).toBe(old.generation! + 1);
+        // The superseded controller cannot prepare rows. Rows prepared earlier stay mounted where they were.
         act(() => old.onPrepare(3500, 0));
-        expect(rows()).toHaveLength(4);
+        expect(rows()).not.toContain("legend-list-sync-row:70");
+        expect(rows()).toHaveLength(8);
         act(() => controller.onPrepare(4000, 0));
         act(() => clock.advance(300));
         act(() => controller.onPrepare(4500, 0));
@@ -298,7 +300,19 @@ test("keeps native preparation attached to committed inputs and expires missing 
         expect(rows()).toContain("legend-list-sync-row:90");
         expect(rows()).not.toContain("legend-list-sync-row:80");
         act(() => clock.advance(201));
-        expect(rows()).toHaveLength(4);
+        // An expired landing no longer holds its rows. The next row reclaims the farthest of them.
+        act(() =>
+            tree.root.findByType(ScrollView).props.onScroll({
+                nativeEvent: {
+                    contentOffset: { x: 0, y: 50 },
+                    contentSize: { height: 10000, width: 320 },
+                    layoutMeasurement: { height: 200, width: 320 },
+                },
+            }),
+        );
+        expect(rows()).toContain("legend-list-sync-row:4");
+        expect(rows()).not.toContain("legend-list-sync-row:93");
+        expect(rows()).toHaveLength(8);
     } finally {
         act(() => tree?.unmount());
         clock.restore();
@@ -3182,26 +3196,27 @@ test("ignores Android rounding at distant offsets without swallowing a real resi
     }
 });
 
-function parkingList() {
+function retainingList(initial: Partial<React.ComponentProps<typeof LegendList<number>>> = {}) {
     const log: string[] = [];
     const renders: number[] = [];
     let instances = 0;
-    const Cell = ({ item }: { item: number }) => {
+    const Cell = ({ item, extra }: { item: number; extra: unknown }) => {
         const [id] = React.useState(() => ++instances);
         renders.push(item);
         React.useEffect(() => {
             log.push(`mount ${id}`);
             return () => void log.push(`unmount ${id}`);
         }, [id]);
-        return <View testID={`cell ${item} ${id}`} />;
+        return <View accessibilityHint={String(extra)} testID={`cell ${item} ${id}`} />;
     };
     const data = Array.from({ length: 40 }, (_, i) => i);
-    const renderItem = ({ item }: { item: number }) => <Cell item={item} />;
+    const renderItem = ({ item, extraData }: { item: number; extraData?: unknown }) => (
+        <Cell extra={extraData} item={item} />
+    );
     const getItemType = (item: number) => (item % 10 === 2 ? "b" : "a");
     const synchronous = { getController: () => () => null };
-    const list = (
-        props: { alignItemsAtEnd?: boolean; data?: number[]; getItemType?: (item: number) => string } = {},
-    ) => (
+    const ref = React.createRef<Handle>();
+    const list = (props: Partial<React.ComponentProps<typeof LegendList<number>>> = {}) => (
         <LegendList
             data={data}
             drawDistance={0}
@@ -3209,8 +3224,10 @@ function parkingList() {
             getItemType={getItemType}
             keyExtractor={String}
             recycleItems
+            ref={ref}
             renderItem={renderItem}
             synchronous={synchronous}
+            {...initial}
             {...props}
         />
     );
@@ -3227,9 +3244,330 @@ function parkingList() {
                 const [, item, id] = node.props.testID.split(" ").map(Number);
                 let row = node.parent;
                 while (row && !(row.type === View && row.props.style?.position === "absolute")) row = row.parent;
-                return { id, item, row: row!.props };
+                return { extra: node.props.accessibilityHint as string, id, item, row: row!.props };
             });
     const cell = (item: number) => cells().find((entry) => entry.item === item);
+    const onScroll = (y: number) =>
+        act(() =>
+            host().props.onScroll({
+                nativeEvent: {
+                    contentOffset: { x: 0, y },
+                    contentSize: { height: 2000, width: 320 },
+                    layoutMeasurement: { height: 200, width: 320 },
+                },
+            }),
+        );
+    const scroll = (from: number, to: number) => {
+        for (let y = from; from < to ? y <= to : y >= to; y += from < to ? 50 : -50) onScroll(y);
+    };
+    const rendersOf = (item: number) => renders.filter((entry) => entry === item).length;
+    // Every mounted row shows a distinct item, and the synchronous controller finds each index once.
+    const distinct = () => {
+        const all = cells();
+        expect(new Set(all.map((entry) => entry.item)).size).toBe(all.length);
+        expect(new Set(all.map((entry) => entry.row.nativeID)).size).toBe(all.length);
+        expect(all.every((entry) => entry.row.nativeID === `legend-list-sync-row:${entry.item}`)).toBe(true);
+    };
+    // Report a new native size for a mounted row through its host view.
+    const resize = async (item: number, height: number) => {
+        const row = cell(item)!.row;
+        row.ref({ measure: (done: (...values: number[]) => void) => done(0, 0, 320, height) });
+        await act(async () => {
+            row.onLayout({ nativeEvent: { layout: { height, width: 320 } } });
+            await Promise.resolve();
+        });
+    };
+    return {
+        cell,
+        cells,
+        close: () => act(() => tree.unmount()),
+        distinct,
+        list,
+        log,
+        onScroll,
+        ref,
+        renders,
+        rendersOf,
+        resize,
+        scroll,
+        tree,
+    };
+}
+
+test("keeps a row active exactly one million points from the end", () => {
+    const list = retainingList();
+    try {
+        const data = Array.from({ length: 20000 }, (_, i) => i);
+        act(() => list.tree.update(list.list({ alignItemsAtEnd: true, data })));
+        expect(list.cell(0)!.row.nativeID).toBe("legend-list-sync-row:0");
+        expect(list.cell(0)!.row.style.marginTop).toBe(-1e6);
+    } finally {
+        list.close();
+    }
+});
+
+test("keeps a released native row mounted in place without any update until a compatible row reclaims it", () => {
+    const list = retainingList();
+    try {
+        const first = list.cell(2)!;
+        expect(first.row.nativeID).toBe("legend-list-sync-row:2");
+        expect(typeof first.row.onLayout).toBe("function");
+        expect(typeof first.row.ref).toBe("function");
+        list.scroll(0, 250);
+        // Releasing the row updates neither its cell nor its host. It stays where it was, like a synchronous container.
+        const released = list.cell(2)!;
+        expect(released.id).toBe(first.id);
+        expect(released.row).toBe(first.row);
+        expect(list.rendersOf(2)).toBe(1);
+        expect(released.row.style.top).toBe(100);
+        expect(released.row.nativeID).toBe("legend-list-sync-row:2");
+        expect(released.row.accessibilityElementsHidden).toBeUndefined();
+        expect(released.row.pointerEvents).toBeUndefined();
+        expect(list.cells().length).toBeLessThan(8);
+        list.distinct();
+        // Row 12 enters several updates later and rebinds the same mounted subtree.
+        list.scroll(250, 500);
+        const reused = list.cell(12)!;
+        expect(reused.id).toBe(first.id);
+        expect(list.cell(2)).toBeUndefined();
+        expect(reused.row.nativeID).toBe("legend-list-sync-row:12");
+        expect(reused.row.style.top).toBe(600);
+        expect(typeof reused.row.ref).toBe("function");
+        list.scroll(500, 1000);
+        expect(list.cell(22)!.id).toBe(first.id);
+        // Rows of the common type pair up within each update and never remount either.
+        expect(list.log.filter((entry) => entry.startsWith("unmount"))).toEqual([]);
+        // Returning to a released row reuses its slot without rendering or moving it.
+        list.scroll(1000, 1200);
+        const left = list.cell(22)!;
+        expect(left.row.style.top).toBe(1100);
+        const renders = list.rendersOf(22);
+        list.scroll(1200, 1100);
+        const restored = list.cell(22)!;
+        expect(restored.id).toBe(first.id);
+        expect(restored.row).toBe(left.row);
+        expect(list.rendersOf(22)).toBe(renders);
+        expect(list.log.filter((entry) => entry.startsWith("unmount"))).toEqual([]);
+        list.distinct();
+    } finally {
+        list.close();
+    }
+});
+
+test("keeps a released native row through a jump and its reversal without overlapping active rows", () => {
+    const list = retainingList();
+    try {
+        const first = list.cell(2)!;
+        list.scroll(0, 250);
+        // Rows 26 to 30 share the common type, so the jump reclaims only the rows that just left.
+        list.onScroll(1300);
+        expect(list.cell(2)!.row).toBe(first.row);
+        list.distinct();
+        list.onScroll(0);
+        const restored = list.cell(2)!;
+        expect(restored.id).toBe(first.id);
+        expect(restored.row).toBe(first.row);
+        expect(list.rendersOf(2)).toBe(1);
+        list.distinct();
+        const active = list.cells().filter((entry) => entry.item < 4);
+        expect(active.map((entry) => entry.row.style.top).sort((a, b) => a - b)).toEqual([0, 50, 100, 150]);
+        // Rapid reversals bind the same released rows again.
+        list.scroll(0, 250);
+        list.scroll(250, 0);
+        expect(list.cell(2)!.id).toBe(first.id);
+        expect(list.rendersOf(2)).toBe(1);
+        list.distinct();
+    } finally {
+        list.close();
+    }
+});
+
+test("moves released native rows with measured offsets and measures their own size changes", async () => {
+    // Rows 1 and 2 leave together. Other types reuse only rows released in an earlier update.
+    const list = retainingList({ getItemType: (item: number) => (item === 1 ? "c" : item % 10 === 2 ? "b" : "a") });
+    try {
+        list.onScroll(150);
+        expect(list.cell(1)!.row.style.top).toBe(50);
+        const two = list.cell(2)!;
+        const three = list.cell(3)!;
+        expect(two.row.style.top).toBe(100);
+        const renders = list.rendersOf(2);
+        // A released row still owns its space. Its new size moves the released row after it.
+        await list.resize(1, 80);
+        expect(list.ref.current!.getState().sizeAtIndex(1)).toBe(80);
+        const moved = list.cell(2)!;
+        expect(moved.id).toBe(two.id);
+        expect(moved.row.style.top).toBe(130);
+        expect(list.rendersOf(2)).toBe(renders);
+        expect(list.cell(3)!.row.style.top).toBe(three.row.style.top + 30);
+        list.distinct();
+        // Returning places every row by the new size.
+        list.onScroll(0);
+        expect(list.cell(2)!.id).toBe(two.id);
+        expect(list.cell(2)!.row.style.top).toBe(130);
+        expect(list.rendersOf(2)).toBe(renders);
+        list.distinct();
+    } finally {
+        list.close();
+    }
+});
+
+test("places rows that leave because a row above them grew at their new offsets", async () => {
+    const list = retainingList();
+    try {
+        list.scroll(0, 250);
+        // Row 5 now fills the viewport and pushes the rows after it out of the window in the same update.
+        await list.resize(5, 300);
+        expect(list.cell(5)!.row.style.top).toBe(250);
+        const others = list.cells().filter((entry) => entry.item !== 5);
+        expect(others.some((entry) => entry.item > 5)).toBe(true);
+        for (const entry of others) {
+            const top = entry.row.style.top;
+            expect(top < 250 ? top + 50 <= 250 : top >= 550).toBe(true);
+        }
+        list.distinct();
+    } finally {
+        list.close();
+    }
+});
+
+test("moves released rows with the end of an end-aligned list", async () => {
+    const list = retainingList({ alignItemsAtEnd: true, data: Array.from({ length: 12 }, (_, i) => i) });
+    try {
+        list.scroll(0, 250);
+        const before = list.cell(2)!;
+        const offset = before.row.style.marginTop;
+        // A taller active row moves the end, so every row placed from it moves too.
+        const active = list.cells().find((entry) => entry.item > 4)!;
+        await list.resize(active.item, 70);
+        const after = list.cell(2)!;
+        expect(after.id).toBe(before.id);
+        expect(after.row.style.marginTop).toBe(offset - 20);
+        expect(list.rendersOf(2)).toBe(1);
+    } finally {
+        list.close();
+    }
+});
+
+test("ignores a released row's late measurement once its slot shows another row", async () => {
+    const list = retainingList();
+    try {
+        list.scroll(0, 250);
+        const row = list.cell(2)!.row;
+        let late: ((...values: number[]) => void) | undefined;
+        row.ref({
+            measure: (done: (...values: number[]) => void) => {
+                late = done;
+            },
+        });
+        await act(async () => {
+            row.onLayout({ nativeEvent: { layout: { height: 90, width: 320 } } });
+            await Promise.resolve();
+        });
+        expect(late).toBeDefined();
+        list.scroll(250, 500);
+        expect(list.cell(12)).toBeDefined();
+        act(() => late!(0, 0, 320, 90));
+        expect(list.ref.current!.getState().sizeAtIndex(2)).toBeUndefined();
+        expect(list.cell(12)!.row.style.top).toBe(600);
+    } finally {
+        list.close();
+    }
+});
+
+test("rerenders released native rows with a changed renderer and then reuses them unchanged", () => {
+    const list = retainingList({ extraData: 1 });
+    try {
+        const first = list.cell(2)!;
+        list.scroll(0, 250);
+        act(() => list.tree.update(list.list({ extraData: 2 })));
+        const released = list.cell(2)!;
+        expect(released.id).toBe(first.id);
+        expect(released.extra).toBe("2");
+        const renders = list.rendersOf(2);
+        list.scroll(250, 0);
+        expect(list.cell(2)!.id).toBe(first.id);
+        expect(list.rendersOf(2)).toBe(renders);
+    } finally {
+        list.close();
+    }
+});
+
+test("follows released native rows through data changes and drops those that cannot stay", () => {
+    const list = retainingList();
+    try {
+        const first = list.cell(2)!;
+        list.scroll(0, 250);
+        expect(list.cell(2)!.row.style.top).toBe(100);
+        // The item now has the common type. Its released copy must not stay mounted beside a new one.
+        act(() => list.tree.update(list.list({ getItemType: () => "a" })));
+        expect(list.cell(2)).toBeUndefined();
+        expect(list.log).toContain(`unmount ${first.id}`);
+        list.scroll(250, 0);
+        expect(list.cells().filter((entry) => entry.item === 2)).toHaveLength(1);
+        expect(list.cell(2)!.row.style.top).toBe(100);
+        list.distinct();
+        act(() => list.tree.update(list.list()));
+        list.scroll(0, 300);
+        const kept = list.cell(2)!;
+        expect(kept.row.style.top).toBe(100);
+        // Appending keeps every key at its index. The released row stays without rendering.
+        const renders = list.rendersOf(2);
+        const appended = Array.from({ length: 41 }, (_, i) => i);
+        act(() => list.tree.update(list.list({ data: appended })));
+        expect(list.cell(2)!.id).toBe(kept.id);
+        expect(list.rendersOf(2)).toBe(renders);
+        // A prepend moves every key by the same amount. The released row follows its key.
+        act(() => list.tree.update(list.list({ data: [-1, ...appended] })));
+        const shifted = list.cell(2)!;
+        expect(shifted.id).toBe(kept.id);
+        expect(shifted.row.nativeID).toBe("legend-list-sync-row:3");
+        expect(shifted.row.style.top).toBe(150);
+        // New keys replace every row.
+        act(() => list.tree.update(list.list({ data: Array.from({ length: 40 }, (_, i) => i + 100) })));
+        expect(list.cell(2)).toBeUndefined();
+        expect(list.log).toContain(`unmount ${kept.id}`);
+        expect(list.cells().every((entry) => entry.item >= 100)).toBe(true);
+    } finally {
+        list.close();
+    }
+});
+
+test("reuses the slot of a row whose type changes in place", () => {
+    const list = retainingList();
+    try {
+        const slots = () => list.tree.root.findAll((node) => (node.type as { name?: string })?.name === "RenderSlot");
+        const size = slots().length;
+        for (let i = 0; i < 6; i++) {
+            const type = i % 2 ? "a" : "c";
+            act(() => list.tree.update(list.list({ getItemType: (item: number) => (item === 1 ? type : "a") })));
+        }
+        expect(slots().length).toBe(size);
+        expect(list.cells().map((entry) => entry.item)).toEqual([0, 1, 2, 3]);
+        list.distinct();
+    } finally {
+        list.close();
+    }
+});
+
+test("updates, relocates and drops released native rows with data source edits", () => {
+    type Entry = { id: number; label: string };
+    const dataSource = createDataSource(
+        Array.from({ length: 40 }, (_, id) => ({ id, label: "a" })),
+        { keyExtractor: (entry: Entry) => String(entry.id) },
+    );
+    const log: string[] = [];
+    const shown = new Map<number, { label: string; renders: number; instance: number }>();
+    let instances = 0;
+    const Cell = ({ entry }: { entry: Entry }) => {
+        const [instance] = React.useState(() => ++instances);
+        const label = entry.label;
+        shown.set(entry.id, { instance, label, renders: (shown.get(entry.id)?.renders ?? 0) + 1 });
+        React.useEffect(() => () => void log.push(`unmount ${instance}`), []);
+        return <View testID={`entry ${entry.id}`} />;
+    };
+    let tree!: ReactTestRenderer;
+    const host = () => tree.root.findByType(ScrollView);
     const scroll = (from: number, to: number) => {
         for (let y = from; from < to ? y <= to : y >= to; y += from < to ? 50 : -50)
             act(() =>
@@ -3242,92 +3580,51 @@ function parkingList() {
                 }),
             );
     };
-    return { cell, cells, close: () => act(() => tree.unmount()), list, log, renders, scroll, tree };
-}
-
-test("keeps a row active exactly one million points from the end", () => {
-    const list = parkingList();
+    const row = (id: number) => {
+        let node = tree.root.findAll((entry) => entry.type === View && entry.props.testID === `entry ${id}`)[0];
+        while (node && !(node.type === View && node.props.style?.position === "absolute")) node = node.parent!;
+        return node?.props;
+    };
+    const nativeIDs = () =>
+        tree.root
+            .findAllByType(View)
+            .map((node) => node.props.nativeID)
+            .filter((id) => id?.startsWith("legend-list-sync-row:"));
     try {
-        const data = Array.from({ length: 20000 }, (_, i) => i);
-        act(() => list.tree.update(list.list({ alignItemsAtEnd: true, data })));
-        expect(list.cell(0)!.row.nativeID).toBe("legend-list-sync-row:0");
-        expect(list.cell(0)!.row.style.marginTop).toBe(-1e6);
-    } finally {
-        list.close();
-    }
-});
-
-test("keeps a released native row mounted and inactive until a compatible row arrives in a later update", () => {
-    const list = parkingList();
-    try {
-        const first = list.cell(2)!;
-        expect(first.row.nativeID).toBe("legend-list-sync-row:2");
-        expect(typeof first.row.onLayout).toBe("function");
-        expect(typeof first.row.ref).toBe("function");
-        list.scroll(0, 250);
-        // Releasing the row moves only its host. The cell does not render again.
-        const parked = list.cell(2)!;
-        expect(parked.id).toBe(first.id);
-        expect(list.renders.filter((item) => item === 2)).toHaveLength(1);
-        expect(parked.row).toMatchObject({
-            accessibilityElementsHidden: true,
-            importantForAccessibility: "no-hide-descendants",
-            pointerEvents: "none",
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    dataSource={dataSource}
+                    drawDistance={0}
+                    estimatedItemSize={50}
+                    getItemType={(value: Entry) => (value.id % 10 === 2 ? "b" : "a")}
+                    recycleItems
+                    renderItem={({ item }) => <Cell entry={item!} />}
+                    synchronous={{ getController: () => () => null }}
+                />,
+            );
         });
-        expect(parked.row.style.top).toBe(-1e6);
-        for (const prop of ["nativeID", "onLayout", "ref"]) expect(parked.row[prop]).toBeUndefined();
-        expect(list.cells().filter((entry) => entry.row.style.top !== -1e6).length).toBeLessThan(7);
-        // Row 12 enters several updates later and rebinds the same mounted subtree.
-        list.scroll(250, 500);
-        const reused = list.cell(12)!;
-        expect(reused.id).toBe(first.id);
-        expect(list.cell(2)).toBeUndefined();
-        expect(reused.row.nativeID).toBe("legend-list-sync-row:12");
-        expect(reused.row.style.top).toBe(600);
-        expect(reused.row.accessibilityElementsHidden).toBeUndefined();
-        expect(reused.row.pointerEvents).toBeUndefined();
-        expect(typeof reused.row.ref).toBe("function");
-        list.scroll(500, 1000);
-        expect(list.cell(22)!.id).toBe(first.id);
-        // Rows of the common type pair up within each update and never remount either.
-        expect(list.log.filter((entry) => entry.startsWith("unmount"))).toEqual([]);
-        // Returning to the parked row restores its host without rendering the cell.
-        list.scroll(1000, 1200);
-        expect(list.cell(22)!.row.style.top).toBe(-1e6);
-        const renders = list.renders.filter((item) => item === 22).length;
-        list.scroll(1200, 1100);
-        const restored = list.cell(22)!;
-        expect(restored.id).toBe(first.id);
-        expect(restored.row.style.top).toBe(1100);
-        expect(restored.row.nativeID).toBe("legend-list-sync-row:22");
-        expect(list.renders.filter((item) => item === 22)).toHaveLength(renders);
-        expect(list.log.filter((entry) => entry.startsWith("unmount"))).toEqual([]);
+        act(() => host().props.onLayout({ nativeEvent: { layout: { height: 200, width: 320 } } }));
+        scroll(0, 250);
+        const instance = shown.get(2)!.instance;
+        expect(row(2).style.top).toBe(100);
+        // An in-place content edit reaches the released row, as it would an active one.
+        const entry = dataSource.getItem(2)!;
+        entry.label = "edited";
+        act(() => dataSource.update(2, entry, "preserve"));
+        expect(shown.get(2)).toMatchObject({ instance, label: "edited", renders: 2 });
+        // An insert above moves the released row to its new index and position.
+        act(() => dataSource.splice(0, 0, { id: -1, label: "a" }));
+        expect(shown.get(2)!.instance).toBe(instance);
+        expect(row(2).nativeID).toBe("legend-list-sync-row:3");
+        expect(row(2).style.top).toBe(150);
+        expect(new Set(nativeIDs()).size).toBe(nativeIDs().length);
+        // An edit that may change the row's layout drops it.
+        act(() => dataSource.update(3, { id: 2, label: "replaced" }));
+        expect(row(2)).toBeUndefined();
+        expect(log).toContain(`unmount ${instance}`);
+        expect(new Set(nativeIDs()).size).toBe(nativeIDs().length);
     } finally {
-        list.close();
-    }
-});
-
-test("drops parked native rows on a data reset and when their key shows elsewhere", () => {
-    const list = parkingList();
-    try {
-        const first = list.cell(2)!;
-        list.scroll(0, 250);
-        expect(list.cell(2)!.row.style.top).toBe(-1e6);
-        // The item now pairs with a released row of the common type. Its parked copy must not stay mounted.
-        act(() => list.tree.update(list.list({ getItemType: () => "a" })));
-        list.scroll(250, 0);
-        expect(list.cells().filter((entry) => entry.item === 2)).toHaveLength(1);
-        expect(list.cell(2)!.row.style.top).toBe(100);
-        expect(list.log).toContain(`unmount ${first.id}`);
-        act(() => list.tree.update(list.list()));
-        list.scroll(0, 300);
-        expect(list.cell(2)!.row.style.top).toBe(-1e6);
-        const replaced = list.cell(2)!.id;
-        act(() => list.tree.update(list.list({ data: Array.from({ length: 40 }, (_, i) => i + 100) })));
-        expect(list.cell(2)).toBeUndefined();
-        expect(list.log).toContain(`unmount ${replaced}`);
-        expect(list.cells().every((entry) => entry.item >= 100 && entry.row.style.top !== -1e6)).toBe(true);
-    } finally {
-        list.close();
+        act(() => tree?.unmount());
     }
 });

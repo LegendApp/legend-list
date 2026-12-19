@@ -19,7 +19,7 @@ import type { Controls } from "./Controls";
 import { nativeMotion } from "./nativeMotion";
 import { stickyTranslation, useNativeSticky } from "./nativeSticky";
 import { Position, type PositionComponent } from "./Position.native";
-import { PARKED, type Signal, useRows } from "./slots";
+import { type Signal, useRows } from "./slots";
 
 export { internal } from "./Position.native";
 
@@ -107,7 +107,6 @@ function PlacedView<T>({
             signal.move = undefined;
         };
     }, [signal]);
-    if (top === PARKED) return <View {...props} {...parked} style={{ ...props.style, opacity: 0, top: -1e6 }} />;
     const y = origin + top;
     const offset = rounding ? Math.round(y * rounding) / rounding : y;
     return (
@@ -118,15 +117,6 @@ function PlacedView<T>({
         />
     );
 }
-
-// A released row keeps its content mounted but leaves measurement, synchronous lookup, accessibility and touches.
-const parked = {
-    accessibilityElementsHidden: true,
-    importantForAccessibility: "no-hide-descendants",
-    nativeID: undefined,
-    onLayout: undefined,
-    pointerEvents: "none",
-} as const;
 
 const NativeRow = React.memo(function RenderNativeRow<T>(props: NativeProps<T>) {
     const {
@@ -475,6 +465,17 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     if (hostVisible) record(row, 0);
                 });
             }
+            function read(row: Row<T>) {
+                const node = viewport.elements.get(row.index) as View | undefined;
+                node?.measure((_x, _y, width, measuredHeight) => {
+                    if (shown !== viewport.frame) return;
+                    if (width === 0 && measuredHeight === 0) return empty(row);
+                    const raw = h ? width : measuredHeight;
+                    const known = viewport.geometry.size(row.index);
+                    const height = Math.abs(raw - known) <= rowEpsilon ? known : raw;
+                    record(row, height);
+                });
+            }
             if (all) controls.hidden = false;
             for (const row of shown.rows) {
                 if (row.fixed) continue;
@@ -485,15 +486,12 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                         (!attached.current.has(row.index) && viewport.geometry.known(row.index) !== undefined))
                 )
                     continue;
-                const node = viewport.elements.get(row.index) as View | undefined;
-                node?.measure((_x, _y, width, measuredHeight) => {
-                    if (shown !== viewport.frame) return;
-                    if (width === 0 && measuredHeight === 0) return empty(row);
-                    const raw = h ? width : measuredHeight;
-                    const known = viewport.geometry.size(row.index);
-                    const height = Math.abs(raw - known) <= rowEpsilon ? known : raw;
-                    record(row, height);
-                });
+                read(row);
+            }
+            // A released row stays where it was. Its size still places the rows after it.
+            for (const key of pending) {
+                const row = viewport.released.get(key);
+                if (row && !row.fixed) read(row);
             }
             collecting = false;
             pending.clear();
