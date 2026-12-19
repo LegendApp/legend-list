@@ -22,10 +22,12 @@ CI already runs all Bun tests with `--isolate`, so it runs only the package and 
 
 ## Open app regressions on demand
 
-Run `bun test ./__tests__/experimental/AppRegressions.cases.ts` explicitly. Two controls pass and two app sequences fail on the current rewrite. The file is outside normal test discovery. Move the relevant pair into the app scenarios suite when the failure is fixed.
+Run `bun test ./__tests__/experimental/AppRegressions.cases.ts` explicitly. The initial 18 cases include seven passing controls and eleven failing variations across four scenarios. The file is outside normal test discovery. Move each related group into the app scenarios suite when the failure is fixed.
 
-- Review Files mixes 2,940 mostly fixed diff lines with measured file groups. The end, middle, start and repeated end must survive a parent render with equivalent inline callbacks. The control omits that render. On the affected code the middle is row 840 instead of 1,470.
-- Chat prepends eight pages of 35 messages. The same key must stay within 2 pt before and after measuring new rows. With 10 pt of top padding the position holds at insertion and changes after measurement. The zero-padding control holds throughout.
+- Review Files mixes 2,940 mostly fixed diff lines with measured file groups. The end, middle, start and repeated end must survive a parent render with equivalent inline callbacks. Controls omit that render or keep the callbacks stable. Change the size callback, type callback, both, or only the array identity. On the affected code the middle is row 840 instead of 1,470.
+- Chat prepends eight pages of 35 messages. The same key must stay within 2 pt before and after measuring new rows. With 10 pt of top padding the position holds at insertion and changes after measurement. The zero-padding control holds throughout. With padding, compare offsets 9 and 10 to isolate the first visible pixel of the preceding row.
+- Instant jumps reach the requested alignment before a 50 pt estimate becomes 110 pt. Check the first request and the retry separately after measurement. The top alignment and web end controls pass. A centered target misses by 30 pt when the target grows and 60 pt when its predecessor grows. Bottom alignment and native end also miss by 60 pt.
+- Settings measures all 30 pages, releases the temporary pins, scrolls into page 15, then receives a copy of the same array. The selected page must stay within 2 pt of its previous screen position. Only the variation with a preceding width change loses its place.
 
 These are deterministic geometry checks using representative heights. Use the app runs to measure what reaches the screen.
 

@@ -1,4 +1,5 @@
 // Run explicitly while these app regressions are open. Promote each passing case to AppScenarios.test.ts.
+import { Controls } from "@/experimental/Controls";
 import { Viewport } from "@/experimental/Viewport";
 import { expect, test } from "bun:test";
 
@@ -13,7 +14,7 @@ function measure(view: Viewport<number>, height: (item: number) => number) {
 }
 
 // Match the file order, hunk counts, context and inserted/deleted lines in the Review Files fixture.
-function review(refresh: boolean) {
+function review(change: string) {
     const sizes: (number | undefined)[] = [];
     for (const dir of [0, 2, 3, 1]) {
         for (let file = dir; file < 48; file += 4) {
@@ -27,20 +28,18 @@ function review(refresh: boolean) {
     expect(sizes.length).toBe(2940);
     const data = sizes.map((_, i) => i);
     const view = new Viewport<number>();
-    const render = () =>
-        view.update({
-            height: 844,
-            inputs: {
-                data,
-                estimatedItemSize: 22,
-                estimateFromRows: "visible",
-                getFixedItemSize: (i) => sizes[i],
-                getItemType: (i) => (sizes[i] === undefined ? "group" : "line"),
-                keyExtractor: String,
-                native: true,
-                recycleItems: true,
-            },
-        });
+    const inputs = {
+        cross: 600,
+        data,
+        estimatedItemSize: 22,
+        estimateFromRows: "visible" as const,
+        getFixedItemSize: (i: number) => sizes[i],
+        getItemType: (i: number) => (sizes[i] === undefined ? "group" : "line"),
+        keyExtractor: String,
+        native: true,
+        recycleItems: true,
+    };
+    const render = () => view.update({ height: 844, inputs: { ...inputs } });
     const settle = () => measure(view, () => 43);
     render();
     settle();
@@ -48,7 +47,11 @@ function review(refresh: boolean) {
     for (const target of [{ end: true }, { index: 1470 }, { index: 0 }, { end: true }] as const) {
         view.update({ target });
         settle();
-        if (refresh) {
+        if (change !== "none") {
+            if (change === "size" || change === "both") inputs.getFixedItemSize = (i) => sizes[i];
+            if (change === "type" || change === "both")
+                inputs.getItemType = (i) => (sizes[i] === undefined ? "group" : "line");
+            if (change === "copy") inputs.data = [...data];
             render();
             settle();
         }
@@ -57,14 +60,19 @@ function review(refresh: boolean) {
     return reached;
 }
 
-for (const refresh of [false, true]) {
-    test(`Review Files keeps the middle and both ends ${refresh ? "after refreshing inline callbacks" : "without a refresh"}`, () => {
-        expect(review(refresh)).toEqual([2939, 1470, 0, 2939]);
+for (const change of ["none", "same", "size", "type", "both", "copy"]) {
+    test(`Review Files keeps the middle and both ends (refresh: ${change})`, () => {
+        expect(review(change)).toEqual([2939, 1470, 0, 2939]);
     });
 }
 
-for (const padding of [0, 10]) {
-    test(`Chat preserves the first message through eight prepends with ${padding}pt top padding`, () => {
+for (const [padding, scroll] of [
+    [0, 0],
+    [10, 0],
+    [10, 9],
+    [10, 10],
+]) {
+    test(`Chat preserves the first message through eight prepends with ${padding}pt top padding at offset ${scroll}`, () => {
         const view = new Viewport<number>();
         const messages = Array.from({ length: 315 }, (_, i) => i);
         const render = (length: number) =>
@@ -88,7 +96,7 @@ for (const padding of [0, 10]) {
         settle();
         const shifts: number[] = [];
         for (let length = 70; length <= messages.length; length += 35) {
-            view.update({ target: { offset: 0 } });
+            view.update({ target: { offset: scroll } });
             settle();
             const first = view.frame.rows.find((r) => r.index === 0)!;
             const screenY = () => view.frame.rows.find((r) => r.key === first.key)!.top + view.leading - view.scroll;
@@ -99,5 +107,87 @@ for (const padding of [0, 10]) {
             shifts.push(screenY() - y);
         }
         expect(shifts.filter((shift) => Math.abs(shift) > 2)).toEqual([]);
+    });
+}
+
+// The destination enters the window at its estimate. Only after commit does one row grow by 60.
+for (const [native, position, prior] of [
+    [false, 0, false],
+    [false, 0.5, false],
+    [false, 0.5, true],
+    [false, 1, false],
+    [false, "end", false],
+    [true, "end", false],
+] as const) {
+    test(`${native ? "native" : "web"} first and repeat jumps align at ${position} after measuring the ${prior ? "preceding" : "target"} row`, async () => {
+        const view = new Viewport<number>();
+        const controls = new Controls(view, () => controls.commit());
+        const data = Array.from({ length: 400 }, (_, i) => i);
+        const inputs = {
+            data,
+            estimatedItemSize: 50,
+            keyExtractor: String,
+            native,
+            recycleItems: true,
+            renderItem: () => null,
+        };
+        controls.props = inputs;
+        view.update({ height: 300, inputs });
+        controls.commit();
+        const index = position === "end" ? data.length - 1 : 200;
+        const size = (i: number) => (i === index - Number(prior) ? 110 : 50);
+        measure(view, size);
+        controls.commit();
+        const errors = [];
+        for (let attempt = 0; attempt < 2; attempt++) {
+            const done =
+                position === "end"
+                    ? controls.ref.scrollToEnd({ animated: false })
+                    : controls.ref.scrollToIndex({ animated: false, index, viewPosition: position });
+            measure(view, size);
+            controls.commit();
+            await done;
+            const row = view.frame.rows.find((r) => r.index === index)!;
+            const expected = (view.height - size(index)) * (position === "end" ? 1 : position);
+            errors.push(row.top + view.leading - view.scroll - expected);
+        }
+        expect(errors).toEqual([0, 0]);
+    });
+}
+
+// A new array after a settings window resize should not change the selected page.
+// Clone identical values to isolate geometry invalidation from an actual page height change.
+for (const resize of [false, true]) {
+    test(`Settings keeps page 15 under the title on an equivalent data refresh (resize: ${resize})`, () => {
+        const view = new Viewport<number>();
+        const data = Array.from({ length: 30 }, (_, i) => i);
+        const inputs = {
+            anchoredEndSpace: { anchorIndex: 29, anchorOffset: 52 },
+            data,
+            estimatedItemSize: 100,
+            estimateFromRows: true,
+            insetEnd: 20,
+            insetStart: 52,
+            keyExtractor: String,
+            native: true,
+        };
+        const settle = () => measure(view, (i) => 32 + 48 * (3 + ((7 * i) % 11)));
+        function layout(cross: number, height: number, top?: number) {
+            view.update({ height, inputs: { ...inputs, alwaysRender: top ? { top } : undefined, cross } });
+            settle();
+        }
+        layout(700, 568, data.length);
+        layout(700, 568);
+        view.update({ target: { offset: view.positionAtIndex(15) + 10 } });
+        settle();
+        if (resize) {
+            layout(460, 448);
+            layout(700, 688);
+        }
+        const y = () => view.positionAtIndex(15) + view.leading - view.scroll;
+        expect(y()).toBe(42);
+        inputs.data = [...data];
+        layout(700, resize ? 688 : 568);
+        expect(Math.abs(y() - 42)).toBeLessThanOrEqual(2);
     });
 }
