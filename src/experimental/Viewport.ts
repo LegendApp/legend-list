@@ -711,9 +711,12 @@ export class Viewport<T> {
                     return this.frame;
                 }
             }
-            // Resolving new fixed sizes above an overlapping window moves every surviving row.
+            // Resolving fixed sizes above the window can move surviving rows. Overscroll
+            // belongs to the native bounce and must not become an anchor correction.
             if (
                 !pin &&
+                offset >= this.minOffset &&
+                offset <= oldEnd &&
                 offset < this.scroll + this.height &&
                 this.inputs.getFixedItemSize &&
                 this.startBuffered >= 0 &&
