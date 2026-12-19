@@ -1,9 +1,11 @@
 import * as React from "react";
 import { Platform, Text } from "react-native";
 
+import * as platformScroll from "@/core/doScrollTo";
+import * as nativeScroll from "@/core/doScrollTo.native";
 import { createDataSource } from "@/data-source";
 import type { LegendListRef } from "@/types.base";
-import { beforeAll, describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { createRecordingScrollHost, listImplementations, type SharedLegendList } from "../helpers/sharedListHarness";
 import { act } from "../helpers/testingLibrary";
 import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
@@ -15,6 +17,10 @@ function replay(LegendList: SharedLegendList, stepped: boolean) {
     const clock = installFakeClock();
     const os = Platform.OS;
     Object.assign(Platform, { OS: "macos" });
+    // Bun resolves the original list's scroll driver to the web implementation.
+    const prepare = spyOn(platformScroll, "prepareScroll").mockImplementation(nativeScroll.prepareScroll);
+    const driver = spyOn(platformScroll, "doScrollTo").mockImplementation(nativeScroll.doScrollTo);
+    const start = spyOn(platformScroll, "getScrollStart").mockImplementation(nativeScroll.getScrollStart);
     const ref = React.createRef<LegendListRef>();
     const source = createDataSource(
         Array.from({ length: 275 }, (_, i) => i),
@@ -25,6 +31,8 @@ function replay(LegendList: SharedLegendList, stepped: boolean) {
     const layout = { height: 437, width: 880 };
     let tree!: ReactTestRenderer;
     const host = () => tree.root.findByType("RecordingScrollHost" as never).props;
+    const mounted = () => tree.root.findAllByType(Text as never).map((node) => Number(node.props.children));
+    let inFlight: number[] = [];
     const jump = (offset?: number) => {
         writes.length = 0;
         act(() => {
@@ -34,6 +42,7 @@ function replay(LegendList: SharedLegendList, stepped: boolean) {
         act(() => clock.advance(16));
         const y = writes.at(-1)?.y;
         if (y === undefined) throw new Error("Missing native scroll command");
+        if (offset === undefined) inFlight = mounted();
         act(() =>
             host().onScroll({
                 nativeEvent: {
@@ -72,7 +81,6 @@ function replay(LegendList: SharedLegendList, stepped: boolean) {
         jump();
         act(() => clock.advance(500));
         const state = ref.current!.getState();
-        const mounted = () => tree.root.findAllByType(Text as never).map((node) => Number(node.props.children));
         const before = mounted();
         calls.length = 0;
         act(() => source.update(200, 200));
@@ -90,12 +98,16 @@ function replay(LegendList: SharedLegendList, stepped: boolean) {
             edit,
             end: state.end,
             endBuffered: state.endBuffered,
+            inFlight,
             scroll: ref.current!.getState().scroll,
             start: state.start,
             startBuffered: state.startBuffered,
         };
     } finally {
         act(() => tree?.unmount());
+        start.mockRestore();
+        driver.mockRestore();
+        prepare.mockRestore();
         clock.restore();
         Object.assign(Platform, { OS: os });
     }
@@ -118,11 +130,18 @@ describe.each(listImplementations)("$name Markdown split", ({ LegendList }) => {
             expect(result.calls.every((index) => index >= 201)).toBe(true);
         });
 
+        test("covers the source and destination until native acknowledges the jump", () => {
+            const source = stepped ? [200, 201, 202, 203, 204, 205, 206, 207, 208] : [0, 1, 2, 3, 4, 5, 6, 7];
+            expect(result.inFlight).toEqual(expect.arrayContaining(source));
+            expect(result.inFlight).toEqual(expect.arrayContaining([199, 200, 201, 202, 203, 204, 205, 206]));
+        });
+
         test("bounds the draw window and the mounted pool across jumps", () => {
-            // At most 18 buffered rows plus one screen held for an unacknowledged jump.
+            // The source and destination overlap on the stepped route.
+            const budget = stepped ? 21 : 26;
             expect(result.endBuffered - result.startBuffered + 1).toBeLessThanOrEqual(18);
-            expect(result.before.length).toBeLessThanOrEqual(26);
-            expect(result.after.length).toBeLessThanOrEqual(26);
+            expect(result.before.length).toBeLessThanOrEqual(budget);
+            expect(result.after.length).toBeLessThanOrEqual(budget);
         });
 
         test("splits a paragraph in at most 12 renderItem calls", () => {
