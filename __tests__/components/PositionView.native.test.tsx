@@ -1,3 +1,4 @@
+import { WorkKey } from "@/core/ScheduledWork";
 import { Signal } from "@/state/Signal";
 import * as slotSignal from "@/state/slotSignals";
 import "../setup";
@@ -256,7 +257,7 @@ describe("PositionView.native", () => {
         }
     });
 
-    it("keeps a measured header pinned while Fabric still uses the previous animation", () => {
+    it.each(["release", "momentum"])("keeps a remeasured header aligned during %s", (phase) => {
         const { toJSON, unmount } = render(
             <StateProvider>
                 <StickyHarness
@@ -274,7 +275,11 @@ describe("PositionView.native", () => {
             const style = () => flattenStyle(toJSON().props.style);
             const old = style();
             act(() => {
-                currentCtx!.state.isMomentumScrolling = true;
+                const state = currentCtx!.state;
+                if (phase === "release") {
+                    state.userScrollContentSize = 15000;
+                    state.scheduledWork.timeout(() => {}, 1000, WorkKey.stickySettle);
+                } else state.isMomentumScrolling = true;
                 currentCtx!.state.lastNativeScroll = 12420;
                 set$(currentCtx!, "containerPosition7", 12412);
             });
@@ -293,6 +298,14 @@ describe("PositionView.native", () => {
             });
             expect(style().top).toBe(13000);
             expect(style().transform).toHaveLength(1);
+            if (phase === "release") {
+                expect(toJSON().props.passthroughAnimatedPropExplicitValues.style.transform).toEqual([]);
+                act(() => {
+                    currentCtx!.state.scheduledWork.cancel(WorkKey.stickySettle);
+                    set$(currentCtx!, Signal.stickySettle, 1);
+                });
+                expect(toJSON().props.passthroughAnimatedPropExplicitValues).toBeUndefined();
+            }
         } finally {
             unmount();
         }

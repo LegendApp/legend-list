@@ -6,6 +6,7 @@ import { getStickyPushLimit } from "@/components/stickyPositionUtils";
 import { POSITION_OUT_OF_VIEW } from "@/constants";
 import { getNativeScrollPoint } from "@/core/doScrollParams";
 import { getLayoutSize } from "@/core/layoutAccessors";
+import { WorkKey } from "@/core/ScheduledWork";
 import { Signal } from "@/state/Signal";
 import * as slotSignal from "@/state/slotSignals";
 import { ContainerStyleContext, peek$, useArr$, useStateContext } from "@/state/state";
@@ -169,7 +170,7 @@ const PositionViewSticky = /* @__PURE__ */ typedMemo(function PositionViewSticky
                 previous.current && previous.current.horizontal === horizontal && previous.current.key === itemKey
                     ? previous.current
                     : undefined;
-            const moving = isDragging || isMomentumScrolling;
+            const moving = isDragging || isMomentumScrolling || isAwaitingMomentum(ctx);
             let shift = moving ? 0 : (prior?.shift ?? 0);
             if (prior && position !== POSITION_OUT_OF_VIEW && lastNativeScroll !== undefined && !scrollingTo) {
                 const scroll = horizontal ? getNativeScrollPoint(ctx, lastNativeScroll, true).x : lastNativeScroll;
@@ -255,7 +256,10 @@ const PositionViewSticky = /* @__PURE__ */ typedMemo(function PositionViewSticky
 
     // During a gesture Fabric can commit a stale JS transform over the native
     // animation. Leave the row inline until the native driver pins it.
-    const gesture = peek$(ctx, "isScrollActive") && !ctx.state.scrollingTo && projectedOffset === undefined;
+    const gesture =
+        (peek$(ctx, "isScrollActive") || isAwaitingMomentum(ctx)) &&
+        !ctx.state.scrollingTo &&
+        projectedOffset === undefined;
     const nativeProps = gesture
         ? {
               passthroughAnimatedPropExplicitValues: {
@@ -285,6 +289,12 @@ const PositionViewSticky = /* @__PURE__ */ typedMemo(function PositionViewSticky
         </Animated.View>
     );
 });
+
+// Drag end clears isScrollActive before momentum starts. Keep the native
+// transform in control until either momentum begins or the header settles.
+function isAwaitingMomentum(ctx: ReturnType<typeof useStateContext>) {
+    return ctx.state.userScrollContentSize !== undefined && ctx.state.scheduledWork.has(WorkKey.stickySettle);
+}
 
 export { PositionViewState as PositionView };
 export { PositionViewSticky };
