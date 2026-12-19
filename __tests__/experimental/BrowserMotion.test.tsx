@@ -21,7 +21,7 @@ interface BrowserDriver {
 
 // Drive the real host listeners. Browser scroll events and list animation frames
 // are separate inputs, just as they are during a keyboard interruption.
-function withList(run: (driver: BrowserDriver) => void) {
+function withList(run: (driver: BrowserDriver) => void, columns = 1) {
     const clock = installFakeClock();
     const now = spyOn(performance, "now").mockImplementation(() => clock.now + 1000);
     const saved = new Map<string, PropertyDescriptor | undefined>();
@@ -69,6 +69,7 @@ function withList(run: (driver: BrowserDriver) => void) {
                 keyExtractor={String}
                 maintainScrollAtEnd
                 maintainScrollAtEndThreshold={0.1}
+                numColumns={columns}
                 onUserScroll={() => gestures++}
                 recycleItems
                 ref={ref}
@@ -197,4 +198,19 @@ test("a browser scroll owns the offset while measurements arrive and releases it
         d.resize(27, 40);
         expect(d.offset()).toBe(1410);
     });
+});
+
+test("a media grid scrollbar jump stays at the measured end after the last rows grow by 125px", () => {
+    withList((d) => {
+        d.scroll(2000);
+        d.resize(98, 175);
+        d.resize(99, 150);
+        d.advance(1200);
+        expect(d.state().contentLength).toBe(2625);
+        expect(d.offset()).toBe(2125);
+        d.scroll(1500);
+        d.append();
+        d.advance(500);
+        expect(d.offset()).toBe(1500);
+    }, 2);
 });

@@ -234,3 +234,64 @@ test("editor wrapping a focused paragraph leaves text above the caret stationary
         expect(y(1805)).toBe(before[2] + growth);
     }
 });
+
+// A window resize can be followed by a new transcript array before native
+// layout reports the new heights. Provisional sizes must survive both commits.
+for (const replace of [false, true]) {
+    test(`paged transcript keeps the middle message through three window sizes (replace: ${replace})`, () => {
+        const view = new Viewport<number>();
+        const messages = Array.from({ length: 315 }, (_, i) => 405 + i);
+        let data = messages.slice(-35);
+        const layout = (height: number, cross: number) =>
+            view.update({
+                height,
+                inputs: {
+                    cross,
+                    data,
+                    estimateFromRows: true,
+                    initialScrollAtEnd: true,
+                    insetEnd: 8,
+                    insetStart: 10,
+                    keyExtractor: String,
+                    maintainScrollAtEnd: true,
+                    maintainVisibleContentPosition: true,
+                    native: true,
+                    recycleItems: true,
+                },
+            });
+        const settle = (extra = 0) =>
+            measure(view, (id) => [93, 93, 93, 69, 183, 148, 129, 93, 93, 262][id % 10] + extra);
+        layout(584, 900);
+        settle();
+        for (let n = 70; n <= messages.length; n += 35) {
+            view.update({ target: { offset: 0 } });
+            settle();
+            data = messages.slice(-n);
+            layout(584, 900);
+            settle();
+        }
+        view.update({ target: { end: true } });
+        settle();
+        view.update({ target: { index: 157 } });
+        settle();
+        const y = () => view.geometry.offset(157) + view.leading - view.scroll;
+        expect(Math.abs(y())).toBeLessThanOrEqual(1);
+        for (const [height, width] of [
+            [364, 600],
+            [704, 600],
+            [504, 900],
+        ]) {
+            const observed = view.scroll;
+            layout(height, width);
+            if (replace) {
+                data = data.slice();
+                layout(height, width);
+            }
+            view.update({ observed });
+            settle(width === 600 ? 20 : 0);
+            expect(view.frame.rows.find((r) => r.key === "562")?.item).toBe(562);
+            expect(Math.abs(y())).toBeLessThanOrEqual(2);
+            expect(view.start).toBe(157);
+        }
+    });
+}

@@ -7,6 +7,7 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { knownRegression } from "../helpers/knownRegression";
 import { act } from "../helpers/testingLibrary";
 import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
+import { installFakeClock } from "../helpers/webScrollHarness";
 
 // React Test Renderer and the app can resolve distinct versions of the React types.
 type NodeType = Parameters<ReactTestRenderer["root"]["findByType"]>[0];
@@ -213,3 +214,72 @@ for (const reset of [true, false]) {
         });
     });
 }
+
+// Home shows five tokens with 16 more buffered. Holder
+// details arrive separately and change just two descriptors.
+test("Home holder details update only the two affected rows of the 21 mounted tokens", () => {
+    const data = rows(23).map((id) => ({ holders: 0, id }));
+    const keyExtractor = (item: (typeof data)[number]) => String(item.id);
+    const calls: number[] = [];
+    const renderItem = ({ item }: { item: (typeof data)[number] }) => {
+        calls.push(item.id);
+        return <Text>{`${item.id}:${item.holders}`}</Text>;
+    };
+    const app = (tokens: typeof data) => (
+        <LegendList
+            data={tokens}
+            drawDistance={350}
+            estimatedItemSize={50}
+            getFixedItemSize={size}
+            keyExtractor={keyExtractor}
+            recycleItems
+            renderItem={renderItem}
+        />
+    );
+    let tree!: ReactTestRenderer;
+    const clock = installFakeClock();
+    try {
+        act(() => {
+            tree = TestRenderer.create(app(data));
+        });
+        act(() =>
+            tree.root
+                .findByType(ScrollView as unknown as NodeType)
+                .props.onLayout({ nativeEvent: { layout: { height: 250, width: 390 } } }),
+        );
+        act(() => clock.advance(320));
+        const labels = () => tree.root.findAllByType(Text as unknown as NodeType).map((row) => row.props.children);
+        expect(labels()).toHaveLength(21);
+        expect(calls).toHaveLength(21);
+        calls.length = 0;
+        const next = data.map((row) => (row.id === 1 || row.id === 4 ? { ...row, holders: 7 } : row));
+        act(() => tree.update(app(next)));
+        expect(labels()).toEqual(expect.arrayContaining(["1:7", "4:7", "3:0"]));
+        expect(calls.sort()).toEqual([1, 4]);
+    } finally {
+        act(() => tree?.unmount());
+        clock.restore();
+    }
+});
+
+test("a fixed size callback follows both new indexes and changed payloads after a far seek", () => {
+    const data = rows(10000).map((id) => ({ extra: 0, id }));
+    const rowSize = (item: (typeof data)[number], index: number) => 40 + (index % 3) * 10 + item.extra;
+    const inputs = {
+        data,
+        estimatedItemSize: 50,
+        getFixedItemSize: rowSize,
+        keyExtractor: (item: (typeof data)[number]) => String(item.id),
+        maintainVisibleContentPosition: true,
+    };
+    const view = new Viewport<(typeof data)[number]>();
+    view.update({ height: 500, inputs });
+    view.update({ target: { index: 9500 } });
+    const next = [{ extra: 12, id: -1 }, ...data];
+    next[400] = { ...next[400], extra: 37 };
+    view.update({ height: 500, inputs: { ...inputs, data: next } });
+    expect(next[view.start].id).toBe(9500);
+    const expected = next.slice(0, 9501).reduce((sum, row, i) => sum + rowSize(row, i), 0);
+    expect(view.geometry.offset(9501)).toBe(expected);
+    expect(view.scroll).toBe(expected);
+});

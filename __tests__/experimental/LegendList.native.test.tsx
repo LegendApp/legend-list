@@ -6,12 +6,14 @@ import {
     RefreshControl,
     ScrollView,
     type ScrollViewProps,
+    Text,
     View,
 } from "react-native";
 
 import { createDataSource, type DataSource, useDataSource } from "@/data-source";
 import {
     LegendList,
+    type LegendListRef,
     useIsLastItem,
     useListScrollSize,
     useRecyclingState,
@@ -3862,5 +3864,122 @@ test("layout deliveries bound initial measures and leave unchanged siblings alon
         expect(measurements).toEqual([items[1]]);
     } finally {
         list.close();
+    }
+});
+
+type HostType = Parameters<ReactTestRenderer["root"]["findByType"]>[0];
+
+test("the Markdown editor keeps its end through width changes and late AppKit reports", () => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: "macos" });
+    const clock = installFakeClock();
+    const ref = React.createRef<LegendListRef>();
+    const source = createDataSource({
+        getIndex: Number,
+        getItem: (i: number) => i,
+        getKey: String,
+        getLength: () => 2401,
+    });
+    const state = () => ref.current!.getState();
+    let tree!: ReactTestRenderer;
+    const host = () => tree.root.findByType(ScrollView as unknown as HostType).props;
+    const resize = (width: number) => act(() => host().onLayout({ nativeEvent: { layout: { height: 796, width } } }));
+    const scroll = (offset: number, total: number, width: number) =>
+        act(() =>
+            host().onScroll({
+                nativeEvent: {
+                    contentOffset: { x: 0, y: offset },
+                    contentSize: { height: total, width },
+                    layoutMeasurement: { height: 796, width },
+                },
+            }),
+        );
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    contentContainerStyle={{ paddingBottom: 68, paddingTop: 81 }}
+                    dataSource={source}
+                    estimatedItemSize={200}
+                    maintainScrollAtEnd={{ on: { itemLayout: true, layout: true } }}
+                    maintainScrollAtEndThreshold={0}
+                    maintainVisibleContentPosition={{ data: false, size: true }}
+                    ref={ref}
+                    renderItem={() => null}
+                    synchronous={{ getController: () => () => null }}
+                />,
+            );
+        });
+        resize(866);
+        act(() => clock.advance(300));
+        const initial = state().contentLength;
+        scroll((initial - 796) / 2, initial, 866);
+        scroll(initial - 796, initial, 866);
+        expect(state().end).toBe(2400);
+        for (const width of [586, 866, 586, 866]) {
+            const prior = state();
+            resize(width);
+            const height = width === 586 ? 510 : 200;
+            act(() => {
+                for (const index of [2396, 2400]) ref.current!.setItemSize(String(index), { height, width });
+            });
+            // The old native end can be delivered before the queued frame.
+            if (width === 586) scroll(prior.scroll + 0.14, prior.contentLength, width);
+            act(() => clock.advance(250));
+            const next = state();
+            expect(Math.abs(next.contentLength - initial - 2 * (height - 200))).toBeLessThan(1);
+            expect(next.end).toBe(2400);
+            expect(Math.abs(next.contentLength - 796 - next.scroll)).toBeLessThan(1);
+            scroll(next.scroll, next.contentLength, width);
+        }
+    } finally {
+        act(() => tree?.unmount());
+        clock.restore();
+        Object.assign(Platform, { OS: system });
+    }
+});
+
+test("no stale message in a recycled transcript after jumping from 442 to 562", () => {
+    const ref = React.createRef<LegendListRef>();
+    const data = Array.from({ length: 315 }, (_, i) => 405 + i);
+    const mounted = new Map<object, number>();
+    let reused = false;
+    function Bubble({ id }: { id: number }) {
+        const [index] = useRecyclingState((row) => row?.index);
+        const slot = React.useRef(null);
+        if (mounted.get(slot) === 442 && id === 562) reused = true;
+        mounted.set(slot, id);
+        return <Text testID={`row-${index}`}>{String(id)}</Text>;
+    }
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    data={data}
+                    estimatedItemSize={50}
+                    getFixedItemSize={() => 50}
+                    getItemType={(id) => String(id % 2)}
+                    itemsAreEqual={(a, b) => a === b}
+                    keyExtractor={String}
+                    recycleItems
+                    ref={ref}
+                    renderItem={({ item }) => <Bubble id={item!} />}
+                />,
+            );
+        });
+        const host = () => tree.root.findByType(ScrollView as unknown as HostType).props;
+        act(() => host().onLayout({ nativeEvent: { layout: { height: 300, width: 420 } } }));
+        for (const start of [37, 157, 37, 157]) {
+            act(() => host().onScroll({ nativeEvent: { contentOffset: { y: start * 50 } } }));
+            expect(ref.current!.getState().start).toBe(start);
+            for (let i = start; i < start + 6; i++) {
+                const row = tree.root.findByProps({ testID: `row-${i}` });
+                expect(row.props.children).toBe(String(data[i]));
+            }
+        }
+        expect(reused).toBe(true);
+    } finally {
+        act(() => tree?.unmount());
     }
 });

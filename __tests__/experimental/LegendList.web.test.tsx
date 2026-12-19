@@ -604,3 +604,59 @@ test("drives a wrapper's custom scroll host and position view through the DOM", 
     host.dispatchEvent(new Event("scroll"));
     expect(scrolls).toEqual([500]);
 });
+
+test("a 300-row feed sweep renders each row once and a reaction updates one row with separators", () => {
+    const host = Object.assign(new EventTarget(), {
+        clientHeight: 500,
+        firstElementChild: { children: [] },
+        scrollTop: 0,
+    });
+    const data = Array.from({ length: 300 }, (_, id) => ({ id, likes: 0 }));
+    const calls: number[] = [];
+    const renderItem = ({ item }: { item: (typeof data)[number] }) => {
+        calls.push(item.id);
+        return <span>{`${item.id}:${item.likes}`}</span>;
+    };
+    const keyExtractor = (item: (typeof data)[number]) => String(item.id);
+    const divider = () => <hr />;
+    const size = () => 50;
+    const feed = (items: typeof data) => (
+        <LegendList
+            data={items}
+            drawDistance={100}
+            estimatedItemSize={50}
+            getFixedItemSize={size}
+            ItemSeparatorComponent={divider}
+            keyExtractor={keyExtractor}
+            recycleItems
+            renderItem={renderItem}
+        />
+    );
+    let tree!: ReactTestRenderer;
+    const restore = installObserver();
+    try {
+        act(() => {
+            tree = TestRenderer.create(feed(data), { createNodeMock: mockNodes(host) });
+        });
+        const labels = () => tree.root.findAllByType("span").map((row) => row.props.children);
+        for (let i = 0; i <= 290; i += 5) {
+            host.scrollTop = i * 50;
+            act(() => tree.root.findAllByType("div")[0]!.props.onScroll({ currentTarget: host }));
+            expect(labels()).toEqual(expect.arrayContaining(data.slice(i, i + 10).map((item) => `${item.id}:0`)));
+        }
+        expect(new Set(calls).size).toBe(300);
+        expect(calls).toHaveLength(300);
+        expect(tree.root.findAllByType("hr")).toHaveLength(labels().length - 1);
+        calls.length = 0;
+        const next = data.slice();
+        next[294] = { id: 294, likes: 1 };
+        act(() => tree.update(feed(next)));
+        expect(labels()).toContain("294:1");
+        expect(labels()).not.toContain("294:0");
+        expect(calls).toEqual([294]);
+        expect(host.scrollTop).toBe(14500);
+    } finally {
+        act(() => tree?.unmount());
+        restore();
+    }
+});
