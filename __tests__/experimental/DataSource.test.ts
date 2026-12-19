@@ -242,6 +242,7 @@ function plainSource(length: number) {
             items[index] = { ...items[index], text };
             emit(items.length, [{ count: 1, index, layout: "preserve", type: "update" }]);
         },
+        emit,
         getItem: (index: number) => items[index],
         getKey: (index: number) => items[index].id,
         getLength: () => items.length,
@@ -256,6 +257,29 @@ function plainSource(length: number) {
         },
     };
 }
+
+test("plain source edits invalidate only the reported rows, including neighbors with stable items", () => {
+    const source = plainSource(100);
+    const v = new Viewport<{ id: string; text: string }>();
+    const dataSource = source as unknown as Parameters<typeof v.mutate>[0];
+    const frame = v.update({ height: 500, inputs: { dataSource, drawDistance: 0, estimatedItemSize: 50 } });
+    const detach = source.subscribe((edit) => v.mutate(dataSource, edit));
+    v.update({ frame, measurements: frame.rows.map((row) => [row, 50]) });
+    source.emit(100, [{ count: 3, index: 3, layout: "invalidate", type: "update" }]);
+    const changed = () => v.frame.rows.filter((row) => row.version === source.getRevision()).map((row) => row.index);
+    expect(changed()).toEqual([3, 4, 5]);
+    expect(v.geometry.known(4)).toBeUndefined();
+    expect(v.geometry.known(6)).toBe(50);
+    source.emit(100, [{ count: 1, index: 60, layout: "invalidate", type: "update" }]);
+    expect(changed()).toEqual([]);
+    source.insert(4, "new");
+    expect(changed()).toEqual([]);
+    expect(v.geometry.known(7)).toBe(50);
+    expect(v.frame.rows[7].key).toBe("6");
+    source.emit(101, [{ type: "reset" }]);
+    expect(changed()).toEqual(v.frame.rows.map((row) => row.index));
+    detach();
+});
 
 test("edits from a source without relocation details keep measurements and the visible rows", () => {
     const source = plainSource(200);

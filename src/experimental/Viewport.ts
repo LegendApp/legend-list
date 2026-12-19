@@ -1,8 +1,10 @@
 import type { ListDataSource } from "@legendapp/list/data-source";
+import { transformIndex } from "@/core/transformIndex";
 import type {
     AlwaysRenderConfig,
     AnchoredEndSpaceConfig,
     ColumnWrapperStyle,
+    DataSourceMutationBatch,
     MaintainScrollAtEndOptions,
     MaintainVisibleContentPositionConfig,
     StickyHeaderConfig,
@@ -305,7 +307,7 @@ export class Viewport<T> {
     }
     positionAtIndex = (index: number) => this.geometry.offset(index);
 
-    mutate(source: ListDataSource<T>, edit: CollectionChange) {
+    mutate(source: ListDataSource<T>, edit: DataSourceMutationBatch) {
         if (this.inputs?.dataSource !== source) return this.frame;
         if (this.revision !== edit.previousRevision) return this.update({ height: this.height, inputs: this.inputs });
         // Content edits from any source rerender retained rows in place and keep every measurement.
@@ -336,7 +338,24 @@ export class Viewport<T> {
             if (rows) this.frame = { ...frame, rows };
             return this.frame;
         }
-        return this.update({ edit, height: this.height, inputs: this.inputs });
+        // The public operations describe the same row changes for every source.
+        const relocate: CollectionChange["relocate"] = operations.some((op) => op.type === "reset")
+            ? undefined
+            : (index, purpose) => {
+                  for (const op of operations) {
+                      if (
+                          purpose === "render" &&
+                          op.type === "update" &&
+                          index >= op.index &&
+                          index < op.index + op.count
+                      )
+                          return -1;
+                      index = transformIndex(index, op, purpose !== "anchor");
+                      if (index < 0) break;
+                  }
+                  return index;
+              };
+        return this.update({ edit: { ...edit, relocate }, height: this.height, inputs: this.inputs });
     }
 
     // Decide against the old layout. Only the position changes once new sizes are known.
@@ -385,7 +404,7 @@ export class Viewport<T> {
             next.overrideItemLayout !== before?.overrideItemLayout;
         const source = next.dataSource;
         const revision = source?.getRevision();
-        // An edit without a relocation map still continues the revision. Keys find its rows again.
+        // After a reset, keys can still locate the anchor.
         const reset = source !== before?.dataSource || (this.revision !== revision && !edit);
         const structural =
             !before ||

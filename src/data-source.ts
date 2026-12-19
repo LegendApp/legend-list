@@ -1,8 +1,6 @@
 import * as React from "react";
 
-import { transformIndex } from "@/core/transformIndex";
-import type { DataSourceOperation, LegendListDataSource } from "@/types.base";
-import type { CollectionChange } from "@/types.internal";
+import type { DataSourceMutationBatch, DataSourceOperation, LegendListDataSource } from "@/types.base";
 
 interface Options<T> {
     keyExtractor: (item: T) => string;
@@ -28,7 +26,7 @@ function checkRange(index: number, count: number, length: number) {
 
 abstract class Source<T> implements LegendListDataSource<T> {
     private revision = 0;
-    private readonly listeners = new Set<(batch: CollectionChange) => void>();
+    private readonly listeners = new Set<(batch: DataSourceMutationBatch) => void>();
     private pending?: DataSourceOperation[];
 
     abstract getLength(): number;
@@ -40,7 +38,7 @@ abstract class Source<T> implements LegendListDataSource<T> {
         return this.revision;
     }
 
-    subscribe(listener: (batch: CollectionChange) => void) {
+    subscribe(listener: (batch: DataSourceMutationBatch) => void) {
         this.listeners.add(listener);
         return () => {
             this.listeners.delete(listener);
@@ -49,29 +47,13 @@ abstract class Source<T> implements LegendListDataSource<T> {
 
     private publish(previousLength: number, operations: DataSourceOperation[]) {
         const previousRevision = this.revision++;
-        const batch: CollectionChange = {
+        const batch: DataSourceMutationBatch = {
             length: this.getLength(),
             operations,
             previousLength,
             previousRevision,
             revision: this.revision,
         };
-        if (operations[0].type !== "reset") {
-            batch.relocate = (index, purpose) => {
-                for (const op of operations) {
-                    if (
-                        purpose === "render" &&
-                        op.type === "update" &&
-                        index >= op.index &&
-                        index < op.index + op.count
-                    )
-                        return -1;
-                    index = transformIndex(index, op, purpose !== "anchor");
-                    if (index < 0) break;
-                }
-                return index;
-            };
-        }
         for (const listener of this.listeners) listener(batch);
     }
 
