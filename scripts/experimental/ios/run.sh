@@ -10,6 +10,13 @@ test -f "$app/ListCoverage"
 screen() {
     "$BOUND" snapshot | cut -c1-350 | sed -n '1,15p'
 }
+if [[ ${2:-} == --app-cases ]]; then
+    "$BOUND" wait text 'App cases complete' 150000 >/dev/null
+    result=$("$BOUND" snapshot)
+    echo "$result"
+    grep -Eq 'App cases complete 12/12 failures=0([^0-9]|$)' <<<"$result"
+    exit 0
+fi
 if [[ ${2:-} == --trace-jumps ]]; then
     if ! "$BOUND" wait text 'Trace complete.' 180000 >/dev/null; then
         screen >&2

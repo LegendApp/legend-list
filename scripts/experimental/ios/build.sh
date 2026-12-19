@@ -13,7 +13,12 @@ app="$dest/ListCoverage.app"
 pkg="$host/node_modules/@legendapp/list-synchronous-scroll"
 mkdir -p "$app/Frameworks" "$pkg" "$dest/core" "$dest/deps" "$dest/hermes"
 cp -R packages/synchronous-scroll/{src,ios,package.json} "$pkg"
-cp "$src"/{index.js,metro.config.js,coverage.js} "$host/"
+cp "$src"/{metro.config.js,coverage.js} "$host/"
+if [[ ${LIST_APP_CASES:-0} == 1 ]]; then
+    cp "$src/appCases.js" "$host/index.js"
+else
+    cp "$src/index.js" "$host/"
+fi
 rounds=${LIST_JUMP_ROUNDS:-0}
 [[ $rounds =~ ^(0|[1-9][0-9]*)$ ]] || exit 2
 printf 'export default %d;\n' "$rounds" > "$host/jumpRounds.js"

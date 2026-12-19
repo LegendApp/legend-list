@@ -63,3 +63,20 @@ bun run test:experimental:ios "$TRACE_OUT/ListCoverage.app" --trace-jumps
 Each round reverses the order of the four list and adapter combinations. Each combination jumps to the end and back with normal JS, then repeats with one 34 ms JS stall during motion. The 64-jump run must finish with zero failures, including missing stall triggers. The command returns nonzero on any failure and keeps the results of every jump in the fixture's Documents/jumps.json. Collect that file before replacing the app. Compare ordinary and delayed samples separately.
 
 For each failed jump, compare the visible row intervals at the last sample before the display tick with the next layout. A correct final position can hide a one-refresh gap. A recording can confirm which gaps reached the screen. The [deterministic replay](../__tests__/experimental/JumpCoverage.test.ts) exercises the observer against a captured boundary without relying on the simulator producing the same scheduling delay.
+
+### Replay mixed-size files, chat paging and horizontal layout on iOS
+
+With the same dependencies and simulator workflow, build a separate app and run it with the matching flag.
+
+```sh
+LIST_APP_CASES=1 bash scripts/experimental/ios/build.sh "$OUT"
+bun run test:experimental:ios "$OUT/ListCoverage.app" --app-cases
+```
+
+The [app cases](../scripts/experimental/ios/appCases.js) run on both lists without the optional adapter. They use representative synthetic rows in a 320 × 584 pt viewport. Each number is a signed difference in points from the expected native edge, measured with `measureInWindow`. More than 2 pt, an absent target, or a timeout fails the run. An absent target prints the range of rows intersecting the viewport. The runner prints all 12 results before failing.
+
+- **Files and refresh** use the same 2,940 mixed-size rows. Each pair of readings checks the requested edge after a jump and again after a parent update. The sequence is end, row 1,470, start, end. Only refresh replaces the size and type callbacks.
+- **Chat** compares the same message before and after each prepend of 35 rows, with 0 or 10 pt top padding. The final check waits 1.5 seconds to catch drift that survives settling.
+- **Horizontal** checks the leading edge at indices 0, 157, 311 and 0, once from the left and once from the right.
+
+These checks deliberately exercise open regressions. They measure settled positions. Use the separate jump trace and a recording to check coverage during motion.
