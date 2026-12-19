@@ -36,6 +36,23 @@ public final class SynchronousScrollControllerManager extends SimpleViewManager<
     }
 
     @Override
+    public void setSuppressScrollEvents(SynchronousScrollController view, boolean suppress) {
+        view.suppressScrollEvents = suppress;
+    }
+
+    @Override
+    public void setWindowDistance(SynchronousScrollController view, double distance) {
+        view.resetWindow();
+        view.drawDistance = distance;
+    }
+
+    @Override
+    public void setEstimatedSize(SynchronousScrollController view, double size) {
+        view.resetWindow();
+        view.estimatedSize = size;
+    }
+
+    @Override
     public void setGeneration(SynchronousScrollController view, double generation) {
         view.setGeneration(generation);
     }

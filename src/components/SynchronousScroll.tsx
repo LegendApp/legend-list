@@ -2,6 +2,7 @@ import * as React from "react";
 
 import { doMaintainScrollAtEnd } from "@/core/doMaintainScrollAtEnd";
 import { interruptMaintainScrollAtEnd } from "@/core/finishMaintainScrollAtEnd";
+import { getNativeMeasurement } from "@/core/nativeMeasurement";
 import { WorkKey } from "@/core/ScheduledWork";
 import { Platform } from "@/platform/Platform";
 import type { StateContext } from "@/state/state";
@@ -22,11 +23,15 @@ const PIN_TIMEOUT_MS = 500;
 export function SynchronousScroll({
     Controller,
     ctx,
+    nativeWindow,
+    sparseScroll,
     resolveScrollTagRef,
 }: {
     resolveScrollTagRef: SynchronousScrollControllerProps["resolveScrollTagRef"];
     Controller: React.ComponentType<SynchronousScrollControllerProps>;
     ctx: StateContext;
+    nativeWindow?: boolean;
+    sparseScroll?: boolean;
 }) {
     const { state } = ctx;
     // The preceding input commit owns structural comparison. Only a committed
@@ -36,10 +41,40 @@ export function SynchronousScroll({
         if (generation !== state.dataChangeEpoch) setGeneration(state.dataChangeEpoch);
     });
     const listener = React.useMemo(() => {
-        const binding = { active: true, Controller, onPrepareScroll, onScrollbarDrag };
+        const binding = { active: true, Controller, onPrepareScroll, onScrollbarDrag, onWindow };
+        function onWindow(window: Parameters<NonNullable<SynchronousScrollControllerProps["onWindow"]>>[0]) {
+            if (!binding.active || state.isUnmounted || state.dataChangeEpoch !== generation || state.scrollingTo)
+                return;
+            if (!nativeWindow || state.scrollPreparation) return;
+            if (!Number.isFinite(window.currentOffset)) return;
+            const delta = window.offset - window.currentOffset;
+            // Measurement must retain both the actual viewport and the requested buffer.
+            state.nativeMeasurement = {
+                after: Math.max(0, window.after + delta),
+                before: Math.max(0, window.before - delta),
+                generation,
+                offset: window.currentOffset,
+                speed: window.speed,
+                viewport: window.viewport,
+            };
+            state.triggerCalculateItemsInView?.({ nativeWindow: window, scrollVelocity: window.speed });
+        }
+        const recordPosition = (offset: number) => {
+            state.nativeMeasurement = {
+                after: state.props.drawDistance,
+                before: state.props.drawDistance,
+                generation,
+                offset,
+                speed: 0,
+                viewport: state.scrollLength,
+            };
+        };
         const refresh = () => {
             state.scrollForNextCalculateItemsInView = undefined;
-            state.triggerCalculateItemsInView?.();
+            const sample = getNativeMeasurement(state);
+            state.triggerCalculateItemsInView?.(
+                sample ? { nativeWindow: sample, scrollVelocity: sample.speed } : undefined,
+            );
         };
         const release = (refreshRows = true) => {
             state.scheduledWork.cancel(WorkKey.scrollPreparation);
@@ -67,6 +102,12 @@ export function SynchronousScroll({
                 if (!current) return;
                 finish(currentOffset);
                 if (state.scrollPreparation !== current) return;
+                if (nativeWindow && currentOffset !== undefined && !state.scrollingTo) {
+                    recordPosition(currentOffset);
+                    release();
+                    return;
+                }
+                if (currentOffset === undefined) state.nativeMeasurement = undefined;
                 if (currentOffset !== undefined) {
                     const direction = Math.sign(currentOffset - current.source);
                     if ((state.scroll - currentOffset) * direction < -1) {
@@ -77,7 +118,9 @@ export function SynchronousScroll({
                 release();
                 return;
             }
+            state.nativeMeasurement = undefined;
             const source = currentOffset ?? state.scroll;
+            if (nativeWindow && currentOffset !== undefined && !state.scrollingTo) recordPosition(currentOffset);
             // A native animation or scrollbar jump can leave the end without a drag event.
             const holdEnd =
                 (animated || Platform.OS === "macos") && !!state.props.maintainScrollAtEnd && offset < source - 1;
@@ -95,10 +138,11 @@ export function SynchronousScroll({
             refresh();
         }
         return binding;
-    }, [Controller, ctx, generation, state]);
+    }, [Controller, ctx, generation, nativeWindow, sparseScroll, state]);
 
     React.useLayoutEffect(() => {
         listener.active = true;
+        state.observeNativeWindow = nativeWindow;
         state.synchronousScrollActive = Platform.OS === "macos";
         return () => {
             state.scrollbarDragging = false;
@@ -107,18 +151,24 @@ export function SynchronousScroll({
                 if (state.isUnmounted || state.dataChangeEpoch !== generation) current.release(false);
                 else listener.onPrepareScroll(null);
             }
+            state.nativeMeasurement = undefined;
+            state.observeNativeWindow = false;
             state.synchronousScrollActive = false;
             listener.active = false;
         };
-    }, [state, generation, listener]);
+    }, [state, generation, listener, nativeWindow, sparseScroll]);
 
     return (
         <listener.Controller
+            estimatedSize={state.props.estimatedItemSize}
             generation={generation}
             onPrepareScroll={listener.onPrepareScroll}
             onScrollbarDrag={listener.onScrollbarDrag}
+            onWindow={listener.onWindow}
             resolveScrollTagRef={resolveScrollTagRef}
             scrollViewRef={state.refScroller}
+            suppressScrollEvents={sparseScroll}
+            windowDistance={nativeWindow ? state.props.drawDistance : 0}
         />
     );
 }

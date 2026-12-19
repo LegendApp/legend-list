@@ -18,6 +18,45 @@ describe("mvcp helpers", () => {
         Platform.OS = originalPlatform;
     });
 
+    it.each(["ios", "android"] as const)("anchors size changes to the native position on %s", (os) => {
+        Platform.OS = os;
+        const ids = ["a", "b", "c", "d", "e"];
+        const ctx = createMockContext(
+            { totalSize: 500 },
+            {
+                didContainersLayout: true,
+                idCache: ids,
+                idsInView: ["a"],
+                indexByKey: new Map(ids.map((key, index) => [key, index])),
+                positions: [0, 100, 200, 300, 400],
+                props: {
+                    data: ids,
+                    estimatedItemSize: 100,
+                    keyExtractor: (item: string) => item,
+                    maintainVisibleContentPosition: normalizeMaintainVisibleContentPosition(true),
+                },
+                scroll: 0,
+                scrollLength: 150,
+            },
+        );
+        const { state } = ctx;
+        state.nativeMeasurement = {
+            after: 100,
+            before: 100,
+            generation: state.dataChangeEpoch,
+            offset: 220,
+            speed: 1,
+            viewport: 150,
+        };
+        const adjust = prepareMVCP(ctx, false, "item-size");
+        setLayoutValue(state, "positions", 3, 330);
+        adjust?.();
+        expect(state.nativeMeasurement?.offset).toBe(250);
+        expect(state.scroll).toBe(0);
+        expect(state.idsInView).toEqual(["a"]);
+        state.scheduledWork.dispose();
+    });
+
     it.each([
         { bottom: 0, manual: -20, minimum: undefined },
         { bottom: 20, manual: -170, minimum: 350 },

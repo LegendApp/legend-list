@@ -211,6 +211,7 @@ export function updateScroll(
                 preparingIndex?: boolean;
                 estimateByType?: boolean;
                 drawDistanceMode?: DrawDistanceMode;
+                observeOnly?: boolean;
                 nativeStartEdgeJump?: boolean;
                 scrollVelocity: number;
             } = {
@@ -220,6 +221,17 @@ export function updateScroll(
             if (isUserScrollEvent && !isLargeUserScrollJump && state.props.getItemType) {
                 calculateItemsParams.estimateByType = true;
             }
+            if (
+                state.observeNativeWindow &&
+                options?.fromNativeScrollEvent &&
+                !options.nativeGeometryChanged &&
+                !isLargeUserScrollJump &&
+                !scrollingTo &&
+                !state.pendingNativeMVCPAdjust &&
+                !state.scrollPreparation &&
+                !forceUpdate
+            )
+                calculateItemsParams.observeOnly = true;
             if (options?.preparingIndex) calculateItemsParams.preparingIndex = true;
             if (isLargeUserScrollJump) {
                 calculateItemsParams.drawDistanceMode = "visible-first";

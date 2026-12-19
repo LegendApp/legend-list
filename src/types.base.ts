@@ -9,6 +9,19 @@ export type SynchronousScrollControllerProps = {
     resolveScrollTagRef?: { current: (() => void) | null };
     scrollViewRef: React.RefObject<unknown>;
     onScrollbarDrag?: (dragging: boolean) => void;
+    suppressScrollEvents?: boolean;
+    windowDistance?: number;
+    estimatedSize?: number;
+    onWindow?: (window: {
+        /** Position before the proposed step, in scroll coordinates. */
+        currentOffset: number;
+        offset: number;
+        before: number;
+        after: number;
+        speed: number;
+        content: number;
+        viewport: number;
+    }) => void;
     onPrepareScroll: (offset: number | null, currentOffset?: number, animated?: boolean) => void;
 };
 

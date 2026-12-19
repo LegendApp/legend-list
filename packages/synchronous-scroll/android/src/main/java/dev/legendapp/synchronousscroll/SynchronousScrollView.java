@@ -46,6 +46,9 @@ public final class SynchronousScrollView extends ReactScrollView implements Scro
 
     @Override
     public void onScrollEnded(ViewGroup view) {
+        if (view == this && controller != null) {
+            controller.resetWindow();
+        }
         if (view == this && pending != null && pending.motion() == Motion.FLING) abortAnimation();
     }
 
@@ -91,6 +94,18 @@ public final class SynchronousScrollView extends ReactScrollView implements Scro
         super.onScrollChanged(x, y, oldX, oldY);
     }
 
+    boolean windowStep;
+    // Suppress only this proposal's ordinary RN event. No time interval controls delivery.
+    @Override
+    public int getScrollEventThrottle() {
+        return windowStep ? Integer.MAX_VALUE : super.getScrollEventThrottle();
+    }
+
+    @Override
+    public long getLastScrollDispatchTime() {
+        return windowStep ? System.currentTimeMillis() : super.getLastScrollDispatchTime();
+    }
+
     @Override
     public void abortAnimation() {
         finish(false);
@@ -129,7 +144,11 @@ public final class SynchronousScrollView extends ReactScrollView implements Scro
         } else if (holdOffset(x, y)) {
             return;
         }
-        super.onOverScrolled(x, y, clampedX, clampedY);
+        try {
+            super.onOverScrolled(x, y, clampedX, clampedY);
+        } finally {
+            windowStep = false;
+        }
     }
 
     private boolean canPrepare(int x, int y) {
@@ -194,6 +213,7 @@ public final class SynchronousScrollView extends ReactScrollView implements Scro
     }
 
     void finish(boolean landed) {
+        if (controller != null) controller.resetWindow();
         Request request = pending;
         if (request == null) return;
         pending = null;

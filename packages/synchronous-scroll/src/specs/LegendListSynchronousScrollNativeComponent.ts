@@ -1,6 +1,12 @@
 import { type CodegenTypes, codegenNativeComponent, type ViewProps } from "react-native";
 
 type PrepareScrollEvent = Readonly<{
+    before?: CodegenTypes.Double;
+    after?: CodegenTypes.Double;
+    speed?: CodegenTypes.Double;
+    content?: CodegenTypes.Double;
+    viewport?: CodegenTypes.Double;
+    epoch?: CodegenTypes.Double;
     active: boolean;
     landed: boolean;
     offset: CodegenTypes.Double;
@@ -9,6 +15,9 @@ type PrepareScrollEvent = Readonly<{
 }>;
 
 export interface NativeProps extends ViewProps {
+    suppressScrollEvents?: boolean;
+    windowDistance?: CodegenTypes.Double;
+    estimatedSize?: CodegenTypes.Double;
     scrollTag: CodegenTypes.Int32;
     generation?: CodegenTypes.Double;
     onScrollbarDrag?: CodegenTypes.DirectEventHandler<Readonly<{ dragging: boolean }>>;

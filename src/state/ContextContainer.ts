@@ -102,10 +102,12 @@ function useRowViewability<T extends ViewToken>(
         const [unsubscribe, value] = listen(ctx, id, (next) => callbackRef.current(next));
         if (value && peek$(ctx, slotSignal.key(value.containerId)) === value.key) callbackRef.current(value);
         const cancel = devChecks?.scheduleViewabilityConfigWarning(ctx, configId);
+        ctx.onRowObserversChanged?.();
         if (!hadConsumers) requestViewabilityRecalculation(ctx);
         return () => {
             cancel?.();
             unsubscribe();
+            ctx.onRowObserversChanged?.();
             if (!hasViewabilityConsumers(ctx)) clearViewability(ctx);
         };
     }, [ctx, callbackRef, id, configId]);

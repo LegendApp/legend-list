@@ -1,5 +1,5 @@
 import { createElement, useLayoutEffect, useState } from "react";
-import { findNodeHandle, StyleSheet } from "react-native";
+import { findNodeHandle, Platform, StyleSheet } from "react-native";
 
 import type { SynchronousScrollControllerProps } from "./index";
 import NativeController from "./specs/LegendListSynchronousScrollNativeComponent";
@@ -14,6 +14,10 @@ const styles = StyleSheet.create({
 
 export function Controller({
     generation,
+    suppressScrollEvents,
+    windowDistance,
+    estimatedSize,
+    onWindow,
     onPrepareScroll,
     onScrollbarDrag,
     resolveScrollTagRef,
@@ -44,9 +48,13 @@ export function Controller({
     return scrollTag === null
         ? null
         : createElement(NativeController, {
+              estimatedSize,
               generation,
               onPrepareScroll: ({ nativeEvent }) => {
-                  if (nativeEvent.active)
+                  if (Platform.OS !== "macos" && nativeEvent.epoch != null && nativeEvent.epoch !== (generation ?? 0))
+                      return;
+                  if (nativeEvent.viewport && onWindow) onWindow(nativeEvent as Required<typeof nativeEvent>);
+                  else if (nativeEvent.active)
                       onPrepareScroll(nativeEvent.offset, nativeEvent.currentOffset, nativeEvent.animated);
                   else onPrepareScroll(null, nativeEvent.landed ? nativeEvent.currentOffset : undefined);
               },
@@ -54,5 +62,7 @@ export function Controller({
               pointerEvents: "none",
               scrollTag,
               style: styles.controller,
+              suppressScrollEvents,
+              windowDistance,
           });
 }

@@ -7,6 +7,7 @@ import type { ReactTestRendererJSON } from "react-test-renderer";
 
 import { MutationDataSource } from "../../example/screens/fixtures/MutationDataSource";
 import { Controller as NativeController } from "../../packages/synchronous-scroll/src/Controller";
+import { replaceScrollTarget } from "../../src/core/cancelImperativeScroll";
 import { Platform } from "../../src/platform/Platform";
 import { LegendList } from "../../src/react-native";
 import { type StateContext, set$, useStateContext } from "../../src/state/state";
@@ -464,6 +465,7 @@ it.each([
     const clock = installFakeClock();
     const listRef = React.createRef<LegendListRef>();
     let controller: SynchronousScrollControllerProps;
+    let ctx!: StateContext;
     let surface: any;
     const scrollTo = mock(() => {});
     function Surface({ ref, ...props }: any) {
@@ -476,6 +478,7 @@ it.each([
         return props.children;
     }
     function Controller(props: SynchronousScrollControllerProps) {
+        ctx = useStateContext();
         controller = props;
         return null;
     }
@@ -560,6 +563,10 @@ it.each([
         const cancel = scenario.endsWith("cancel");
         const landing = scenario === "reverse" ? 4790 : scenario === "noop" ? 4800 : 2000;
         act(() => controller.onPrepareScroll(null, cancel ? undefined : landing));
+        if (scenario === "ios animated") {
+            expect(ctx.state.nativeMeasurement?.offset).toBe(landing);
+            expect(ctx.state.scroll).toBe(4800);
+        }
         // The macOS deadline now reports the applied offset before a delayed scroll sample.
         if (scenario === "fallback delayed") act(() => clock.advance(16));
         if (scenario === "fallback later") act(() => clock.advance(80));
@@ -580,6 +587,152 @@ it.each([
     } finally {
         rendered.unmount();
         clock.restore();
+        Platform.OS = os;
+    }
+});
+
+it("ignores delayed preparation and release after the data generation changes", () => {
+    const onPrepareScroll = mock(() => {});
+    const list = render(
+        <NativeController generation={4} onPrepareScroll={onPrepareScroll} scrollViewRef={{ current: { tag: 17 } }} />,
+    );
+    const controller = list.toJSON() as ReactTestRendererJSON;
+    for (const active of [true, false]) {
+        controller.props.onPrepareScroll({ nativeEvent: { active, currentOffset: 90, epoch: 3, offset: 120 } });
+    }
+    expect(onPrepareScroll).not.toHaveBeenCalled();
+    controller.props.onPrepareScroll({ nativeEvent: { active: true, currentOffset: 90, epoch: 4, offset: 120 } });
+    expect(onPrepareScroll).toHaveBeenCalledWith(120, 90, undefined);
+    list.unmount();
+});
+
+it.each(["ios", "android"] as const)("preserves scroll delivery for observers on %s", (os) => {
+    const previous = Platform.OS;
+    Platform.OS = os;
+    let ctx!: StateContext;
+    let suppress: boolean | undefined;
+    let distance: number | undefined;
+    const Controller = (props: SynchronousScrollControllerProps) => {
+        ctx = useStateContext();
+        distance = props.windowDistance;
+        suppress = props.suppressScrollEvents;
+        return null;
+    };
+    const adapter = { getController: () => Controller };
+    try {
+        const props = { data: [1, 2], renderItem: () => null, synchronous: adapter };
+        const list = render(<LegendList {...props} drawDistance={250} />);
+        expect(distance).toBe(250);
+        const surface = () => [list.toJSON()].flat().find((node) => node?.props.onScrollEndDrag).props;
+        expect(suppress).toBe(true);
+        expect(surface().onScroll).toBeUndefined();
+        act(() => replaceScrollTarget(ctx.state, { animated: true } as NonNullable<typeof ctx.state.scrollingTo>));
+        expect(surface().onScroll).toBeFunction();
+        act(() => replaceScrollTarget(ctx.state));
+        expect(surface().onScroll).toBeUndefined();
+        for (const observer of [
+            { onScroll: () => {} },
+            { onEndReached: () => {} },
+            { onStartReached: () => {} },
+            { onViewableItemsChanged: () => {} },
+            os === "ios" ? { stickyHeaderIndices: [0] } : { onStickyHeaderChange: () => {} },
+            { automaticallyAdjustKeyboardInsets: true },
+        ]) {
+            list.rerender(<LegendList {...props} {...observer} drawDistance={250} />);
+            expect(distance).toBe(250);
+            expect(suppress).toBe(false);
+            expect(surface().onScroll).toBeFunction();
+        }
+        list.rerender(<LegendList {...props} drawDistance={250} />);
+        expect(distance).toBe(250);
+        expect(suppress).toBe(true);
+        expect(surface().onScroll).toBeUndefined();
+        list.rerender(<LegendList {...props} drawDistance={0} />);
+        expect(distance).toBe(0);
+        expect(suppress).toBe(false);
+        expect(surface().onScroll).toBeFunction();
+        list.rerender(<LegendList {...props} drawDistance={250} synchronous={undefined} />);
+        expect(surface().onScroll).toBeFunction();
+        list.unmount();
+    } finally {
+        Platform.OS = previous;
+    }
+});
+
+it("prepares ahead without reporting a proposed offset as an observed scroll", () => {
+    const os = Platform.OS;
+    Platform.OS = "ios";
+    let ctx!: StateContext;
+    let controller!: SynchronousScrollControllerProps;
+    function Controller(props: SynchronousScrollControllerProps) {
+        ctx = useStateContext();
+        controller = props;
+        return null;
+    }
+    const onScroll = mock(() => {});
+    const onViewableItemsChanged = mock(() => {});
+    const first = mock(() => {});
+    try {
+        const list = render(
+            <LegendList
+                data={Array.from({ length: 100 }, (_, i) => i)}
+                drawDistance={100}
+                estimatedItemSize={50}
+                estimatedListSize={{ height: 200, width: 320 }}
+                onFirstVisibleItemChanged={first}
+                onScroll={onScroll}
+                onViewableItemsChanged={onViewableItemsChanged}
+                renderItem={() => null}
+                synchronous={{ getController: () => Controller }}
+            />,
+        );
+        const { state } = ctx;
+        const { scroll, lastNativeScroll } = state;
+        const calculate = mock(state.triggerCalculateItemsInView!);
+        state.triggerCalculateItemsInView = calculate;
+        const counts = () => [
+            onScroll.mock.calls.length,
+            first.mock.calls.length,
+            onViewableItemsChanged.mock.calls.length,
+        ];
+        const before = counts();
+        const observed = [state.startNoBuffer, state.endNoBuffer, state.idsInView];
+        const window = {
+            after: 180,
+            before: 20,
+            content: 5000,
+            currentOffset: scroll + 950,
+            offset: scroll + 1000,
+            speed: 2,
+            viewport: 200,
+        };
+        act(() => controller.onWindow!(window));
+        expect(calculate).toHaveBeenCalledWith({ nativeWindow: window, scrollVelocity: 2 });
+        expect(state.startBuffered).toBe(19);
+        expect(state.endBuffered).toBe(27);
+        act(() => state.triggerCalculateItemsInView!({ doMVCP: true, mvcpAdjustmentSource: "item-size" }));
+        expect(state.nativeMeasurement?.offset).toBe(scroll + 950);
+        expect(state.startBuffered).toBe(19);
+        expect(state.endBuffered).toBe(27);
+        expect([state.startNoBuffer, state.endNoBuffer, state.idsInView]).toEqual(observed);
+        expect(counts()).toEqual(before);
+        expect(state.scroll).toBe(scroll);
+        expect(state.lastNativeScroll).toBe(lastNativeScroll);
+        act(() => controller.onPrepareScroll(scroll + 1100, scroll + 1000));
+        expect(state.scrollPreparation).toBeDefined();
+        act(() => controller.onPrepareScroll(null, scroll + 1100));
+        expect(state.scrollPreparation).toBeUndefined();
+        expect(state.scheduledWork.has(WorkKey.scrollPreparation)).toBe(false);
+        expect(state.nativeMeasurement?.offset).toBe(scroll + 1100);
+        act(() => controller.onWindow!(window));
+        expect(state.nativeMeasurement?.offset).toBe(scroll + 950);
+        expect(state.scroll).toBe(scroll);
+        expect(counts()).toEqual(before);
+        state.scrollLength += 100;
+        act(() => state.triggerCalculateItemsInView!({ doMVCP: true, mvcpAdjustmentSource: "item-size" }));
+        expect(state.nativeMeasurement).toBeUndefined();
+        list.unmount();
+    } finally {
         Platform.OS = os;
     }
 });

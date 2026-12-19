@@ -346,6 +346,12 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
     Class _gatedClass;
     NSInteger _scrollTag;
     double _generation;
+    double _distance, _estimatedSize, _times[5], _positions[5];
+    int _samples, _windowDirection;
+    BOOL _pendingWindow;
+    CGFloat _low, _high, _windowContent;
+    CGSize _windowSize;
+    UIEdgeInsets _windowInsets;
     BOOL _mounting;
     BOOL _applyingOffset;
     BOOL _takingOverCoast;
@@ -391,11 +397,76 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
     if (!_eventEmitter) return;
     auto &emitter = static_cast<const LegendListSynchronousScrollEventEmitter &>(*_eventEmitter);
     emitter.onPrepareScroll({
+        .epoch = _generation,
         .active = active,
         .landed = landed,
         .offset = _target,
         .currentOffset = _scroll.contentOffset.y,
         .animated = _animationProposal.has_value(),
+    });
+}
+
+- (void)requestWindow:(const Coverage &)coverage scroll:(UIScrollView *)scroll offset:(CGFloat)y {
+    if (!_eventEmitter || coverage.rows.empty()) return;
+    const CGFloat height = scroll.bounds.size.height;
+    const CGFloat content = scroll.contentSize.height;
+    const int direction = y > scroll.contentOffset.y ? 1 : -1;
+    const double now = CACurrentMediaTime() * 1000;
+    const auto &rows = coverage.rows;
+    size_t first = 0;
+    while (first < rows.size() && rows[first].end <= y) first++;
+    if (first == rows.size()) return;
+    size_t last = first;
+    auto adjacent = [&](size_t i) {
+        return rows[i + 1].index == rows[i].index + 1 && legendlist::withinRowRounding(rows[i].end, rows[i + 1].y - rows[i].end);
+    };
+    while (first && adjacent(first - 1)) first--;
+    while (last + 1 < rows.size() && adjacent(last)) last++;
+    const CGFloat low = rows[first].y;
+    const CGFloat high = rows[last].end;
+
+    if (_windowDirection != direction || now - _times[0] > 1000) _samples = 0;
+    _samples = std::min(5, _samples + 1);
+    for (int i = _samples - 1; i > 0; --i) {
+        _times[i] = _times[i - 1];
+        _positions[i] = _positions[i - 1];
+    }
+    _times[0] = now;
+    _positions[0] = y;
+    double sum = 0, weights = 0;
+    for (int i = 1; i < _samples; i++) {
+        const double dt = _times[i - 1] - _times[i];
+        const double delta = _positions[i - 1] - _positions[i];
+        if (delta * direction < 0 || now - _times[i] > 1000) break;
+        if (dt <= 0 || !delta) continue;
+        const double weight = std::exp((_times[i - 1] - now) / 200);
+        sum += weight * delta / dt;
+        weights += weight;
+    }
+    const double speed = weights ? sum / weights : 0;
+    const double before = _distance * ((direction > 0 ? .5 : 1.5) - .5 * std::clamp(speed / 4, -1., 1.));
+    double after = 2 * _distance - before;
+    if (y < before) after = MAX(after, 2 * _distance + _estimatedSize - y);
+    const bool needed = (low > coverageTolerance && y - before <= low) ||
+        (high < content - coverageTolerance && y + height + after >= high);
+    const bool changed = _windowDirection != direction || _low != low || _high != high ||
+        !CGSizeEqualToSize(_windowSize, scroll.bounds.size) || _windowContent != content ||
+        !UIEdgeInsetsEqualToEdgeInsets(_windowInsets, scroll.adjustedContentInset);
+    _windowDirection = direction;
+    if (!needed) {
+        _pendingWindow = NO;
+        return;
+    }
+    if (_pendingWindow && !changed) return;
+    _pendingWindow = YES;
+    _low = low;
+    _high = high;
+    _windowSize = scroll.bounds.size;
+    _windowContent = content;
+    _windowInsets = scroll.adjustedContentInset;
+    static_cast<const LegendListSynchronousScrollEventEmitter &>(*_eventEmitter).onPrepareScroll({
+        .before = before, .after = after, .speed = speed, .content = content, .viewport = height,
+        .epoch = _generation, .active = true, .landed = false, .offset = y, .currentOffset = scroll.contentOffset.y,
     });
 }
 
@@ -415,6 +486,8 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
 }
 
 - (void)cancelMotion {
+    _pendingWindow = NO;
+    _samples = 0;
     [self finishPreparation:NO];
     [_motionLink invalidate];
     _motionLink = nil;
@@ -506,7 +579,15 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
 - (void)updateProps:(const Props::Shared &)props oldProps:(const Props::Shared &)oldProps {
     [super updateProps:props oldProps:oldProps];
     const auto &next = static_cast<const LegendListSynchronousScrollProps &>(*props);
+    if (_distance != next.windowDistance || _estimatedSize != next.estimatedSize) {
+        _pendingWindow = NO;
+        _samples = 0;
+        _distance = next.windowDistance;
+        _estimatedSize = next.estimatedSize;
+    }
     if (_generation != next.generation) {
+        _pendingWindow = NO;
+        _samples = 0;
         [self cancelMotion];
         _velocity = 0;
         _generation = next.generation;
@@ -609,6 +690,7 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
 }
 
 - (void)beginPreparation:(CGFloat)target {
+    _pendingWindow = NO;
     [self captureGeometry:_scroll];
     _target = target;
     __weak LegendListSynchronousScroll *weakSelf = self;
@@ -1050,7 +1132,11 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
     auto coverage = coverageInScrollView(_owner);
     const CGFloat stride = CGRectGetHeight(scroll.bounds) * motionViewportFraction;
     const CGFloat proposed = _limitCoastStep && customCoast ? std::clamp(offset.y, y - stride, y + stride) : offset.y;
-    if (coversViewport(coverage, scroll, proposed)) {
+    const BOOL covered = coversViewport(coverage, scroll, proposed);
+    if (covered) {
+        if (_distance > 0 && !_prepareTimer && !_motionLink && (scroll.dragging || customCoast)) {
+            [self requestWindow:coverage scroll:scroll offset:proposed];
+        }
         _hasCoveredViewport = YES;
         if (proposed == offset.y) {
             _applyingOffset = YES;

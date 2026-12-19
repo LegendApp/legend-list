@@ -22,6 +22,7 @@ import {
     syncLayoutStoreStructure,
 } from "@/core/layoutStoreLifecycle";
 import { prepareMVCP } from "@/core/mvcp";
+import { getNativeMeasurement } from "@/core/nativeMeasurement";
 import { getObservedScrollOffset } from "@/core/observedScroll";
 import { prepareDataLayout } from "@/core/prepareDataLayout";
 import { reconcileContainers } from "@/core/reconcileContainers";
@@ -36,7 +37,7 @@ import { batchedUpdates } from "@/platform/batchedUpdates";
 import { Platform } from "@/platform/Platform";
 import { Signal } from "@/state/Signal";
 import { peek$, type StateContext, set$ } from "@/state/state";
-import type { InternalState, ScrollAdjustmentSource } from "@/types.internal";
+import type { InternalState, NativeRenderWindow, ScrollAdjustmentSource } from "@/types.internal";
 import { checkAllSizesKnown } from "@/utils/checkAllSizesKnown";
 import type { DrawDistanceMode } from "@/utils/getEffectiveDrawDistance";
 import { getEffectiveDrawDistance } from "@/utils/getEffectiveDrawDistance";
@@ -155,6 +156,8 @@ export function calculateItemsInView(
         dataChanged?: boolean;
         didMeasureEstimatedLayout?: boolean;
         drawDistanceMode?: DrawDistanceMode;
+        nativeWindow?: NativeRenderWindow;
+        observeOnly?: boolean;
         nativeStartEdgeJump?: boolean;
         forceFullItemPositions?: boolean;
         refreshFixedSizes?: boolean;
@@ -206,9 +209,11 @@ export function calculateItemsInView(
             !Platform.isWeb && Platform.OS === "ios" && !state.scrollingTo?.animated
                 ? state.scrollingTo?.sourceViewport
                 : undefined;
+        // Measure the leading buffer before an instant native end jump settles. A later
+        // shrink can otherwise move the anchor after scroll delivery disconnects.
+        const prepareEndBuffer = state.observeNativeWindow && state.scrollingTo?.isScrollToEnd;
         const drawDistance =
-            jumpSource?.awaitingCommit ||
-            jumpSource?.jump ||
+            (!prepareEndBuffer && (jumpSource?.awaitingCommit || jumpSource?.jump)) ||
             (!Platform.isWeb &&
                 (state.scrollingTo?.deferJumpBuffer || state.scrollingTo?.approachOffset !== undefined)) ||
             preparingJump ||
@@ -244,7 +249,10 @@ export function calculateItemsInView(
         if ((sync && syncActiveRowLayoutStoreSpans(ctx)) || (isInitialLayout && state.isFirst))
             syncLayoutStoreState(ctx);
 
-        const speed = params.scrollVelocity ?? getScrollVelocity(state);
+        const measurement =
+            !didDataChange && params.mvcpAdjustmentSource === "item-size" ? getNativeMeasurement(state) : undefined;
+        const nativeWindow = params.nativeWindow ?? measurement;
+        const speed = nativeWindow?.speed ?? params.scrollVelocity ?? getScrollVelocity(state);
 
         ////// Calculate scroll state
         const { initialScroll, queuedInitialLayout } = state;
@@ -269,7 +277,7 @@ export function calculateItemsInView(
             !didDataChange && !stickyHeadersChanged && !forceFullItemPositions && !suppressInitialScrollSideEffects;
         const viewport = new Viewport(
             ctx,
-            scrollState,
+            nativeWindow?.offset ?? scrollState,
             drawDistance,
             speed,
             stable &&
@@ -277,6 +285,7 @@ export function calculateItemsInView(
                 !scrollingTo &&
                 !state.pendingNativeMVCPAdjust &&
                 !!peek$(ctx, "readyToRender"),
+            nativeWindow,
         );
         const sorted =
             !stickyHeaderIndicesArr.length ||
@@ -352,12 +361,12 @@ export function calculateItemsInView(
             syncLayoutStoreState(ctx);
             viewport.move(viewport.offset, viewport.contentSize());
         }
-        if (viewport.projection) scheduleRenderRangeProjectionSettle(ctx);
+        if (viewport.projection && !params.observeOnly) scheduleRenderRangeProjectionSettle(ctx);
 
         if (
             stable &&
             !hasEstimatedInitialLayout &&
-            viewport.fits() &&
+            viewport.fits(params.observeOnly) &&
             (!Platform.isWeb || !isInMVCPActiveMode(state)) &&
             (stickyHeaderIndicesArr[currentSticky()] ?? -1) === previousStickyIndex
         ) {
@@ -504,7 +513,7 @@ export function calculateItemsInView(
                 protectedContainerKeys.add(id);
             }
         }
-        const scrollBeforeMVCP = state.scroll;
+        const scrollBeforeMVCP = measurement?.offset ?? state.scroll;
         const scrollAdjustPendingBeforeMVCP = peek$(ctx, Signal.scrollAdjustPending) ?? 0;
         const didRetargetScroll = didDataChange && reconcileActiveScrollTarget(ctx);
         const applyMVCP =
@@ -541,9 +550,9 @@ export function calculateItemsInView(
         }
         const didMVCPAdjustScroll =
             !!applyMVCP &&
-            (state.scroll !== scrollBeforeMVCP ||
+            ((measurement?.offset ?? state.scroll) !== scrollBeforeMVCP ||
                 (peek$(ctx, Signal.scrollAdjustPending) ?? 0) !== scrollAdjustPendingBeforeMVCP);
-        if (didMVCPAdjustScroll) viewport.move(state.scroll);
+        if (didMVCPAdjustScroll) viewport.move(measurement?.offset ?? state.scroll);
         let observedNativeScroll: number | undefined;
         if (!Platform.isWeb && !state.scrollingTo) {
             if (mvcpAdjustmentSource === "item-size" && state.refScroller.current?.getCurrentScrollOffset) {
@@ -553,7 +562,7 @@ export function calculateItemsInView(
                 !didDataChange &&
                 (mvcpAdjustmentSource === "item-size" || didMVCPAdjustScroll) &&
                 state.lastNativeScroll !== undefined &&
-                Math.abs(state.lastNativeScroll - state.scroll) < scrollLength
+                Math.abs(state.lastNativeScroll - (measurement?.offset ?? state.scroll)) < scrollLength
             ) {
                 // Fabric can mount shorter rows before applying the anchor correction.
                 // Keep the overlapping native viewport covered without filling a distant jump.
@@ -633,7 +642,8 @@ export function calculateItemsInView(
                 stickyHeaderIndicesArr[findCurrentStickyIndex(layout, stickyHeaderIndicesArr, top, sorted)] ?? -1;
             if (origin.stickyIndex >= 0) pinRows(origin.stickyIndex);
         }
-        const activeStickyIndex = publishSticky(currentStickyIdx);
+        if (nativeWindow && previousStickyIndex >= 0) pinRows(previousStickyIndex);
+        const activeStickyIndex = nativeWindow ? previousStickyIndex : publishSticky(currentStickyIdx);
         // A source reset or structural edit from a listener schedules its own layout.
         if (state.pendingDataSourceChange) return;
         const firstVisibleIndex = viewport.sample(layout, range);
@@ -675,8 +685,10 @@ export function calculateItemsInView(
             return;
         }
 
-        publishVisibility(firstVisibleIndex, false);
-        notifySticky(activeStickyIndex);
+        if (!nativeWindow) {
+            publishVisibility(firstVisibleIndex, false);
+            notifySticky(activeStickyIndex);
+        }
     });
     return result;
 }

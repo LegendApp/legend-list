@@ -119,6 +119,7 @@ export interface StateContext {
     scrollTo?: (params: InternalScrollTarget) => void;
     scrollToEnd?: (options?: ScrollToEndOptions) => boolean;
     prepareStickyCommit?: () => void;
+    onRowObserversChanged?: () => void;
     onStickyScroll?: (offset: number) => void;
     syncStickyOffset?: (offset: number) => void;
     values: Map<ListenerType, any>;

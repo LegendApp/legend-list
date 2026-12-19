@@ -20,6 +20,7 @@ export function replaceScrollTarget(state: InternalState, next?: InternalState["
         if (!Platform.isWeb) next.sourceViewport = scrollingTo?.sourceViewport;
     } else state.scrollTargetPinnedRange = undefined;
     state.scrollingTo = next;
+    if (!!scrollingTo !== !!next) state.onScrollTargetChanged?.();
 }
 
 export function syncScrollActive(ctx: StateContext) {

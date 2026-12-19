@@ -66,6 +66,7 @@ function isSupersededScroll(
 
 export function onScroll(ctx: StateContext, event: NativeSyntheticEvent<NativeScrollEvent>, notify = true) {
     const state = ctx.state;
+    if (state.nativeMeasurement) state.nativeMeasurement = undefined;
     const { scrollProcessingEnabled } = state;
 
     if (scrollProcessingEnabled === false) {
@@ -271,6 +272,7 @@ export function onScroll(ctx: StateContext, event: NativeSyntheticEvent<NativeSc
             !Platform.isWeb &&
             Platform.OS === "ios" &&
             target.sourceViewport.jump &&
+            !(state.observeNativeWindow && target.isScrollToEnd) &&
             !target.animated &&
             Math.abs(newScroll - state.scroll) <= 1
         ) {

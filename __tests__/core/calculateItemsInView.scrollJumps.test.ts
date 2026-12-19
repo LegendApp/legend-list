@@ -1,3 +1,4 @@
+import { Platform } from "@/platform/Platform";
 import { Signal } from "@/state/Signal";
 import * as slotSignal from "@/state/slotSignals";
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
@@ -76,6 +77,30 @@ describe("calculateItemsInView far scroll jumps", () => {
             reads.mockRestore();
         }
     }
+
+    it.each([true, false])("prepares the iOS end buffer before landing with native windows %s", (native) => {
+        const previous = Platform.OS;
+        Platform.OS = "ios";
+        try {
+            setup(1000);
+            const state = ctx.state;
+            state.observeNativeWindow = native;
+            state.scroll = 23000 - state.scrollLength;
+            state.scrollingTo = {
+                index: 999,
+                isScrollToEnd: true,
+                offset: state.scroll,
+                sourceViewport: { awaitingCommit: true, keys: new Set(), offset: 0, stickyIndex: -1 },
+                targetOffset: state.scroll,
+                viewPosition: 1,
+            };
+            calculateItemsInView(ctx);
+            expectAssigned(999);
+            expect(state.startBuffered! < state.startNoBuffer!).toBe(native);
+        } finally {
+            Platform.OS = previous;
+        }
+    });
 
     for (const count of [30000, 273504, 1000000]) {
         it(`bounds repeated upward and downward jumps with ${count} rows`, () => {

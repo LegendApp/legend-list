@@ -29,7 +29,11 @@ export function skipLayoutInvariants() {
 export function assertLayoutInvariants(lists: Iterable<ListCtx> = liveLists) {
     for (const ctx of lists) {
         const { checkLayoutInvariants, describeListState } = invariants();
-        const violations = checkLayoutInvariants(ctx, { containerPositions: true });
+        // Native can confirm a landing before the next observer scroll event.
+        const violations = checkLayoutInvariants(ctx, {
+            containerPositions: true,
+            scrollOffset: ctx.state.nativeMeasurement?.offset,
+        });
         if (violations.length) {
             throw new Error(
                 `Layout invariant violated: ${JSON.stringify(violations.slice(0, 3))} (${describeListState(ctx)})`,

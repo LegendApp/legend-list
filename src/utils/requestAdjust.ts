@@ -1,3 +1,4 @@
+import { getNativeMeasurement } from "@/core/nativeMeasurement";
 import { hasNativeScrollToStart } from "@/core/nativeScrollToStart";
 import { getObservedScrollOffset, getWebAdjustRemainder } from "@/core/observedScroll";
 import { WorkKey } from "@/core/ScheduledWork";
@@ -57,7 +58,9 @@ export function requestAdjust(ctx: StateContext, positionDiff: number, reason?: 
             if (preservesOffsetTarget(ctx, source)) return;
             state.scrollAdjustHandler.requestAdjust(scrollCorrection);
         };
-        state.scroll = scroll + modelCorrection;
+        const measurement = source === "item-size" ? getNativeMeasurement(state) : undefined;
+        if (measurement) measurement.offset += modelCorrection;
+        else state.scroll = scroll + modelCorrection;
         // Growth already served by MVCP must not also count as end-follow credit.
         if (state.userScrollContentSize !== undefined) {
             state.userScrollContentSize += positionDiff;

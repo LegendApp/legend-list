@@ -388,6 +388,46 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
     const adapter = !Platform.isWeb && !horizontal && numColumnsProp === 1 ? synchronous : undefined;
     const controller = useScrollController(adapter);
     const Controller = controller?.Controller;
+    // Render requests cannot substitute for real scroll samples consumed by observers.
+    const nativeWindow = !!(Controller && drawDistance > 0 && (Platform.OS === "android" || Platform.OS === "ios"));
+    const [needsScrollSamples, setNeedsScrollSamples] = React.useState(false);
+    useLayoutEffect(() => {
+        if (!nativeWindow) return;
+        const update = () =>
+            setNeedsScrollSamples(
+                !!(ctx.state.scrollingTo || ctx.mapViewabilityCallbacks.size || ctx.mapViewabilityAmountCallbacks.size),
+            );
+        ctx.state.onScrollTargetChanged = update;
+        ctx.onRowObserversChanged = update;
+        update();
+        return () => {
+            ctx.onRowObserversChanged = undefined;
+            ctx.state.onScrollTargetChanged = undefined;
+        };
+    }, [ctx, nativeWindow]);
+    const disconnectScroll = !!(
+        nativeWindow &&
+        !needsScrollSamples &&
+        !anchoredEndSpace &&
+        !animatedPropsInternal &&
+        !onScrollProp &&
+        !onUserScroll &&
+        !onMetricsChange &&
+        !onFirstVisibleItemChanged &&
+        !onViewableItemsChanged &&
+        !viewabilityConfig &&
+        !viewabilityConfigCallbackPairs?.length &&
+        !stickyHeaderIndicesProp?.length &&
+        !onStickyHeaderChange &&
+        !onStartReached &&
+        !onEndReached &&
+        !maintainScrollAtEnd &&
+        !renderScrollComponent &&
+        !scrollElement &&
+        !snapToIndices &&
+        !useWindowScroll &&
+        !("automaticallyAdjustKeyboardInsets" in rest && rest.automaticallyAdjustKeyboardInsets)
+    );
     const needsStickyHeader = !!Controller && !!stickyHeaderIndicesProp?.length;
     const StickyHeader = useMemo(
         () => (needsStickyHeader ? adapter?.getStickyHeader?.() : undefined),
@@ -1109,6 +1149,7 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
                 onLayoutFooter={onLayoutFooter}
                 onMomentumScrollBegin={fns.onMomentumScrollBegin}
                 onMomentumScrollEnd={fns.onMomentumScrollEnd}
+                onScroll={disconnectScroll ? undefined : scrollHandler.onScroll}
                 recycleItems={recycleItems}
                 refreshControl={
                     refreshControlElement
@@ -1133,7 +1174,9 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
                         <SynchronousScroll
                             Controller={Controller}
                             ctx={ctx}
+                            nativeWindow={nativeWindow}
                             resolveScrollTagRef={controller.resolveScrollTagRef}
+                            sparseScroll={disconnectScroll}
                         />
                     ) : null
                 }

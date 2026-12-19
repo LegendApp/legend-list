@@ -12,6 +12,7 @@ import { Platform } from "@/platform/Platform";
 import { getContentSize } from "@/state/getContentSize";
 import { Signal } from "@/state/Signal";
 import { peek$, type StateContext } from "@/state/state";
+import type { NativeRenderWindow } from "@/types.internal";
 import { getId } from "@/utils/getId";
 import { getKnownOrFixedItemSize } from "@/utils/getItemSize";
 import { hasActiveInitialScroll } from "@/utils/hasActiveInitialScroll";
@@ -38,6 +39,7 @@ export class Viewport {
         distance: number,
         speed: number,
         project: boolean,
+        private nativeWindow?: NativeRenderWindow,
     ) {
         const { state } = ctx;
         const { scrollLength: length, scrollingTo: target } = state;
@@ -45,6 +47,13 @@ export class Viewport {
         this.total = this.contentSize();
         this.inset = getStartOffsetAdjustment(ctx);
         this.read(offset);
+        if (!Platform.isWeb && this.nativeWindow) {
+            this.before = this.nativeWindow.before;
+            this.after = this.nativeWindow.after;
+            this.projection = 0;
+            this.bounds();
+            return;
+        }
         // A jump to the start of an animation is not a velocity sample.
         const direction = !Platform.isWeb && target?.animated ? getIssuedOffset(target) - offset : speed;
         if (direction) state.scrollBufferDirection = direction > 0 ? 1 : -1;
@@ -86,7 +95,10 @@ export class Viewport {
         const start = state.props.hasExternalScroll ? this.scroll : Math.max(0, this.scroll);
         this.end = getRenderViewportEnd(state, this.scroll, start, this.offset);
         this.top = start - this.before + this.projection;
-        this.bottom = getBufferedRenderEnd(state, this.end, start, this.before, this.after, this.projection);
+        this.bottom =
+            !Platform.isWeb && this.nativeWindow
+                ? this.end + this.after
+                : getBufferedRenderEnd(state, this.end, start, this.before, this.after, this.projection);
     }
 
     move(offset: number, total = this.total) {
@@ -113,13 +125,14 @@ export class Viewport {
         return true;
     }
 
-    fits() {
+    fits(visibleOnly = false) {
+        if (!Platform.isWeb && this.nativeWindow) return false;
         const bounds = this.ctx.state.scrollForNextCalculateItemsInView;
         return (
             bounds &&
             (bounds.top !== null || bounds.bottom !== null) &&
-            (bounds.top === null || this.top > bounds.top) &&
-            (bounds.bottom === null || this.bottom < bounds.bottom)
+            (bounds.top === null || (visibleOnly ? this.scroll : this.top) > bounds.top) &&
+            (bounds.bottom === null || (visibleOnly ? this.end : this.bottom) < bounds.bottom)
         );
     }
     // Visibility, the anchor, and the mounted window have different edge rules.
@@ -220,6 +233,7 @@ export class Viewport {
             state.scrollForNextCalculateItemsInView =
                 low === null && high === null ? undefined : { bottom: high, top: low };
         }
+        if (this.nativeWindow) return;
         const from = anchor ?? visible ?? 0;
         const to = through ?? -1;
         if (!cached || through !== state.endNoBuffer || state.idsInView.length !== to - from + 1) {

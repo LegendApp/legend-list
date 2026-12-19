@@ -207,6 +207,8 @@ interface DataSourceChange {
     batches: DataSourceMutationBatch[] | null;
 }
 
+export type NativeRenderWindow = { offset: number; before: number; after: number; speed: number };
+
 export interface InternalState {
     viewabilityInsetEnd?: number;
     /** Adjustments requested before the list was ready, applied on the next frame or when it becomes ready. */
@@ -306,6 +308,9 @@ export interface InternalState {
     pendingDataSourceChange?: DataSourceChange;
     pendingStartEdgeSeek?: { observedOffset?: number };
     scrollRequest?: ScrollRequest;
+    observeNativeWindow?: boolean;
+    onScrollTargetChanged?: () => void;
+    nativeMeasurement?: NativeRenderWindow & { generation: number; viewport: number };
     synchronousScrollActive?: boolean;
     scrollbarDragging?: boolean;
     scrollPreparation?: {
@@ -367,6 +372,8 @@ export interface InternalState {
         doMVCP?: boolean;
         dataChanged?: boolean;
         drawDistanceMode?: DrawDistanceMode;
+        nativeWindow?: NativeRenderWindow;
+        observeOnly?: boolean;
         nativeStartEdgeJump?: boolean;
         forceFullItemPositions?: boolean;
         refreshFixedSizes?: boolean;

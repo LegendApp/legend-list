@@ -34,7 +34,9 @@ final class SynchronousScrollController extends View {
     }
 
     void setGeneration(double generation) {
-        if (this.generation != generation && scroll != null) scroll.finish(false);
+        if (this.generation == generation) return;
+        resetWindow();
+        if (scroll != null) scroll.finish(false);
         this.generation = generation;
     }
 
@@ -81,9 +83,110 @@ final class SynchronousScrollController extends View {
         scroll = null;
     }
 
+    boolean suppressScrollEvents;
+    double drawDistance, estimatedSize;
+    private int direction, requestedEdge, lastHeight, lastWidth, lastContent;
+    private final long[] times = new long[5];
+    private final int[] offsets = new int[5];
+    private int count;
+
+    private double velocity(int target, double density) {
+        long now = android.os.SystemClock.uptimeMillis();
+        int slot = count % 5;
+        offsets[slot] = target;
+        times[slot] = now;
+        count++;
+        double sum = 0, weights = 0;
+        int sign = 0;
+        for (int n = 1; n < Math.min(5, count); n++) {
+            int prev = (slot + 4) % 5;
+            if (now - times[prev] > 1000) break;
+            int delta = offsets[slot] - offsets[prev];
+            long dt = times[slot] - times[prev];
+            if (delta != 0) {
+                if (sign == 0) sign = Integer.signum(delta);
+                if (sign != Integer.signum(delta)) break;
+                if (dt > 0) {
+                    double weight = Math.exp((times[slot] - now) / 200.0);
+                    sum += weight * delta / dt;
+                    weights += weight;
+                }
+            }
+            slot = prev;
+        }
+        return weights == 0 ? 0 : sum / (density * weights);
+    }
+    private boolean pendingWindow;
+    private double before, after, speed;
+
+    void resetWindow() {
+        direction = 0;
+        pendingWindow = false;
+        count = 0;
+    }
+
+    // Walk only the contiguous run containing the viewport. Pinned islands do not extend it.
+    private boolean window(SynchronousScrollView view, List<Row> rows, int source, int target) {
+        int h = view.getHeight(), content = view.getChildAt(0).getHeight();
+        int from = -1, to = -1;
+        for (int i = 0; i < rows.size(); i++) {
+            Row row = rows.get(i);
+            if (row.end() <= target) continue;
+            from = to = i;
+            break;
+        }
+        if (from < 0) return false;
+        while (from > 0 && adjacent(rows.get(from - 1), rows.get(from))) from--;
+        while (to + 1 < rows.size() && adjacent(rows.get(to), rows.get(to + 1))) to++;
+        int low = rows.get(from).start(), high = rows.get(to).end();
+        int sign = Integer.signum(target - source);
+        double density = getResources().getDisplayMetrics().density;
+        speed = velocity(target, density);
+        double shift = Math.max(-1, Math.min(1, speed / 4)) * drawDistance * .5;
+        before = drawDistance * (sign > 0 ? .5 : 1.5) - shift;
+        after = 2 * drawDistance - before;
+        if (target < before * density) {
+            after = Math.max(after, 2 * drawDistance + estimatedSize - target / density);
+        }
+        boolean needTop = low > 1 && target - before * density <= low;
+        boolean needBottom = high < content - 1 && target + h + after * density >= high;
+        int edge = sign < 0 ? low : high;
+        boolean changed = sign != direction || h != lastHeight || view.getWidth() != lastWidth
+                || content != lastContent || edge != requestedEdge;
+        if (!needTop && !needBottom) {
+            pendingWindow = false;
+        } else if (!pendingWindow || changed) {
+            pendingWindow = true;
+            requestedEdge = edge;
+            lastHeight = h;
+            lastWidth = view.getWidth();
+            lastContent = content;
+            direction = sign;
+            return true;
+        }
+        direction = sign;
+        return false;
+    }
+
+    private static boolean adjacent(Row a, Row b) {
+        // At multi-million-pixel offsets, float layout plus pixel rounding can
+        // separate consecutive edges by two pixels. Never bridge missing indices.
+        int tolerance = Math.ulp((float) a.end()) >= .5f ? 2 : COVERAGE_TOLERANCE;
+        return b.index() == a.index() + 1 && b.start() <= a.end() + tolerance;
+    }
+
     boolean needsPreparation(SynchronousScrollView view, int source, int target) {
         List<Row> rows = rows(view);
-        return covers(rows, source, view.getHeight()) && !covers(rows, target, view.getHeight());
+        boolean ready = covers(rows, source, view.getHeight());
+        boolean hold = ready && !covers(rows, target, view.getHeight());
+        if (hold || !ready) resetWindow();
+        else if (drawDistance > 0) {
+            boolean request = window(view, rows, source, target);
+            if (request) emit(view, true, false, target, source, true);
+        }
+        view.windowStep = suppressScrollEvents && ready && !hold && drawDistance > 0;
+
+        return hold;
     }
 
     boolean coversBoth(SynchronousScrollView view, int source, int target) {
@@ -143,35 +246,45 @@ final class SynchronousScrollController extends View {
     }
 
     private static boolean covers(List<Row> rows, int offset, int height) {
-        int previousIndex = -1;
+        Row previous = null;
         int position = offset;
         int end = offset + height;
         for (Row row : rows) {
-            if (row.end() <= position) continue;
-            if (row.start() > position + COVERAGE_TOLERANCE) return false;
-            if (previousIndex != -1 && row.index() != previousIndex + 1) return false;
+            if (row.end() <= position) {
+                if (row.end() == offset) previous = row;
+                continue;
+            }
+            if (previous != null ? !adjacent(previous, row) : row.start() > position + COVERAGE_TOLERANCE) return false;
             if (row.end() >= end - COVERAGE_TOLERANCE) return true;
             position = row.end();
-            previousIndex = row.index();
+            previous = row;
         }
         return false;
     }
 
     void prepare(SynchronousScrollView view, int target, int source) {
-        emit(view, true, false, target, source);
+        emit(view, true, false, target, source, false);
     }
 
     void finish(SynchronousScrollView view, int target, int current, boolean landed) {
-        emit(view, false, landed, target, current);
+        emit(view, false, landed, target, current, false);
     }
 
-    private void emit(SynchronousScrollView view, boolean active, boolean landed, int target, int current) {
+    private void emit(SynchronousScrollView view, boolean active, boolean landed, int target, int current, boolean window) {
         ThemedReactContext context = (ThemedReactContext) getContext();
         EventDispatcher dispatcher = UIManagerHelper.getEventDispatcherForReactTag(context, getId());
         if (dispatcher == null) return;
 
         float density = view.getResources().getDisplayMetrics().density;
         WritableMap data = Arguments.createMap();
+        if (window) {
+            data.putDouble("before", before);
+            data.putDouble("after", after);
+            data.putDouble("speed", speed);
+            data.putDouble("viewport", view.getHeight() / (double) density);
+            data.putDouble("content", view.getChildAt(0).getHeight() / (double) density);
+        }
+        data.putDouble("epoch", generation);
         data.putBoolean("active", active);
         data.putBoolean("landed", landed);
         data.putDouble("offset", target / (double) density);

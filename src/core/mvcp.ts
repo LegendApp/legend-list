@@ -1,7 +1,9 @@
 import { getViewPositionOffset } from "@/core/calculateOffsetWithOffsetPosition";
 import { getContentInsetTop, getScrollRangeEnd } from "@/core/clampScrollOffset";
+import { getItemSpaceOffset } from "@/core/getStartOffsetAdjustment";
 import { getDataItem, getDataLength } from "@/core/IndexedData";
 import { getLayoutOffset } from "@/core/layoutAccessors";
+import { getNativeMeasurement } from "@/core/nativeMeasurement";
 import { hasNativeScrollToStart } from "@/core/nativeScrollToStart";
 import { getObservedScrollOffset } from "@/core/observedScroll";
 import { WorkKey } from "@/core/ScheduledWork";
@@ -292,7 +294,8 @@ export function prepareMVCP(
     const explicitAnchor = state.visibleContentAnchor;
     const shouldMVCP = !!explicitAnchor || (dataChanged ? mvcpData : mvcpScroll);
     const indexByKey = state.indexByKey;
-    const prevScroll = state.scroll;
+    const measurement = !dataChanged && adjustmentSource === "item-size" ? getNativeMeasurement(state) : undefined;
+    const prevScroll = measurement?.offset ?? state.scroll;
     const prevTotalSize = getContentSize(ctx);
     if (shouldMVCP) {
         // Once native MVCP is handing control back, keep feeding that same pending adjust until the
@@ -304,13 +307,21 @@ export function prepareMVCP(
 
         if (explicitAnchor && scrollTarget === undefined) {
             targetId = explicitAnchor.key;
-            prevPosition = state.scroll - explicitAnchor.offset;
+            prevPosition = prevScroll - explicitAnchor.offset;
         } else if (anchorLock && scrollTarget === undefined) {
             targetId = anchorLock.id;
             prevPosition = anchorLock.position;
         } else if (scrollTarget !== undefined) {
             // If we're currently scrolling to a target index, do MVCP for its position
             targetId = scrollingTo?.key ?? getId(state, scrollTarget);
+        } else if (measurement && state.layout && state.didContainersLayout) {
+            const top = getItemSpaceOffset(ctx, measurement.offset);
+            const range = state.layout.findIndexRangeAtOffsets(top, top + state.scrollLength);
+            if (range) {
+                const first = range.start;
+                const skipPartial = state.layout.getOffset(first) < top - 10 && first < range.end;
+                targetId = getId(state, prefersTrailingAnchor ? range.end : skipPartial ? first + 1 : first);
+            }
         } else if (idsInView.length > 0 && state.didContainersLayout && !dataChanged) {
             // Do MVCP for the first item fully in view, or the last one when read from the bottom
             targetId = anchorCandidateIds.find((id) => indexByKey.get(id) !== undefined);
@@ -489,7 +500,18 @@ export function prepareMVCP(
             if (mode === "end") positionDiff = getEndCorrection(ctx);
 
             if (Platform.OS === "android" && !dataChanged && scrollTarget === undefined) {
-                positionDiff = getAdjustAfterShrinkClamp(ctx, positionDiff);
+                const maxScroll = getScrollRangeEnd(ctx);
+                const scroll = measurement?.offset ?? state.scroll;
+                if (scroll > maxScroll + MVCP_POSITION_EPSILON) {
+                    // Android clamps shrinking content before native MVCP applies the anchor delta.
+                    const targetScroll = Math.max(0, Math.min(scroll + positionDiff, maxScroll));
+                    if (measurement) measurement.offset = maxScroll;
+                    else {
+                        state.scroll = maxScroll;
+                        state.scrollPending = maxScroll;
+                    }
+                    positionDiff = targetScroll - maxScroll;
+                }
             }
 
             if (

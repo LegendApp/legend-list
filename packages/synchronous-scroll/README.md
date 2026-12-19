@@ -20,6 +20,10 @@ import { synchronousScroll } from "@legendapp/list-synchronous-scroll";
 />;
 ```
 
+On iOS and Android, the adapter requests new render windows as scrolling
+approaches the edge of the mounted rows. The list disconnects its ordinary
+JS scroll handler when no observers or other features need it.
+
 When upgrading from a build with a sibling controller, update both packages
 and rebuild the native app together. The controller now lives inside the scroll
 view so a wrapping GestureDetector has one native child. Custom scroll
