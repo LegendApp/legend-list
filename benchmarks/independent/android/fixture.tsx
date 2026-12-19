@@ -425,11 +425,20 @@ export function finalFixture({
         const N = 2000,
             OH = 600;
         const data: Row[] = Array.from({ length: N }, (_, id) => ({ id }));
+        const nodes = new Map<number, View>();
+        async function topOf(index: number) {
+            const [host, row] = await Promise.all([measure(hostRef.current), measure(nodes.get(index))]);
+            return host && row ? Math.round((row[1] - host[1]) * px) : null;
+        }
         let y = 0;
         const renderItem = ({ item }: { item: Row }) => (
             <View
                 collapsable={false}
                 nativeID={`bench/${item.id}`}
+                ref={(node) => {
+                    if (node) nodes.set(item.id, node);
+                    else nodes.delete(item.id);
+                }}
                 style={{ backgroundColor: item.id & 1 ? "#cde6fb" : "#e0efff", height: feedHeight(item.id), width: W }}
             >
                 <Text style={{ color: "#0b263d", paddingLeft: 10 }}>Row {item.id}</Text>
@@ -486,8 +495,11 @@ export function finalFixture({
             const result = run();
             const ms = await until(() => y, 5000);
             const act = await probe.observe(tag(), false);
+            const index = name.startsWith("index") ? Number(name.slice(5)) : undefined;
+            const targetAtEndPx = index === undefined ? undefined : await topOf(index);
             await delay(400);
             const settled = await probe.observe(tag(), false);
+            const targetPx = index === undefined ? undefined : await topOf(index);
             const st = ref.current.getState?.();
             log({
                 ms: Math.round(ms),
@@ -496,6 +508,8 @@ export function finalFixture({
                 okEnd: ok(act),
                 promise: typeof (result as any)?.then === "function",
                 stage: "jump",
+                targetAtEndPx,
+                targetPx,
                 ...metrics(act),
                 end: at(act),
                 scroll: st?.scroll,

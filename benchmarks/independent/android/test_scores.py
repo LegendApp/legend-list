@@ -31,6 +31,24 @@ class Scoring(unittest.TestCase):
     def test_complete_walk(self):
         self.assertEqual(interact_failures(launch("present", walk())), [])
 
+    def test_android_rounding_at_the_leading_edge(self):
+        events = walk()
+        row = events[4]
+        edge = dict(first="bench/899", top=-283, gap=0)
+        row.update(ok=False, okEnd=False, end=edge, settled=edge, targetAtEndPx=0, targetPx=0)
+        self.assertEqual(interact_failures(launch("present", events)), [])
+        for change in [dict(targetPx=None), dict(targetPx=3), dict(settled=dict(edge, first="bench/898")),
+                       dict(settled=dict(edge, top=0)), dict(settled=dict(edge, gap=8))]:
+            self.assertEqual([k for k, _ in interact_failures(launch("present", [*events[:4], dict(row, **change), *events[5:]]))],
+                             ["jump:index900"])
+
+    def test_wrong_target_top_fails_even_when_native_draw_probe_agrees_on_row(self):
+        events = walk()
+        events[2].update(targetAtEndPx=-7, targetPx=0)
+        events[3].update(targetAtEndPx=0, targetPx=None)
+        self.assertEqual([key for key, _ in interact_failures(launch("present", events))],
+                         ["motionEnd:index1500", "jump:index40"])
+
     def test_missing_motion_or_completion(self):
         for events, done in [(walk()[:-2], True), (walk(), False), ([], True)]:
             self.assertTrue(interact_failures(launch("present", events, done)))

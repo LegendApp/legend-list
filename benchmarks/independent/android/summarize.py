@@ -46,6 +46,25 @@ def one(r, name):
     return s[0] if s else None
 
 
+def aligned(j, motion_end=False):
+    """Check native coverage and the measured target in the same physical pixels."""
+    strict = j["okEnd" if motion_end else "ok"]
+    field = "targetAtEndPx" if motion_end else "targetPx"
+    if field not in j:
+        return strict  # Offset jumps, end jumps and older logs lack a target view.
+    top = j[field]
+    if top is None or abs(top) > GAP_PX:
+        return False
+    if strict:
+        return True
+    # Yoga and Android can round opposite edges of a row in different directions.
+    # A clipped predecessor only counts with direct evidence that the target is flush.
+    edge = j["end" if motion_end else "settled"]
+    index = int(j["name"][5:])
+    return (index > 0 and edge.get("first") == f"bench/{index - 1}" and
+            (edge.get("top") or 0) < -GAP_PX and edge.get("gap", GAP_PX + 1) <= GAP_PX)
+
+
 def interact_failures(r):
     """Functional findings for one interact launch. Each item is (check, detail)."""
     out = []
@@ -111,12 +130,12 @@ def interact_failures(r):
         if j["name"] == "index1000" and r["group"] == "interact" and r.get("quiet") is True:
             if not 0 < j.get("ms", 0) <= 1200:
                 out.append(("jumpTime:index1000", f"{j.get('ms')} ms including 500 ms quiet"))
-        if not j["okEnd"]:
-            out.append((f"motionEnd:{j['name']}", "off target at motion end"))
+        if not aligned(j, motion_end=True):
+            out.append((f"motionEnd:{j['name']}", f"off target at motion end {j.get('targetAtEndPx')} px"))
         if j["frames"] <= 0:
             out.append((f"jump:{j['name']}", "no drawn frames"))
-        if not j["ok"]:
-            out.append((f"jump:{j['name']}", f"settled {j['settled']}"))
+        if not aligned(j):
+            out.append((f"jump:{j['name']}", f"settled {j.get('settled')} target {j.get('targetPx')} px"))
         if j.get("misses"):
             out.append((f"jumpFrames:{j['name']}", f"{j['misses']} of {j['frames']} frames uncovered, worst {j['worst']} px"))
     for name in ("fling", "swipe"):
@@ -184,7 +203,8 @@ def interact_rows(r):
     for g in stage(r, "gesture"):
         rows += [(f"gesture {g.get('name')} {k}", g.get(k)) for k in ("moved", "misses", "worst", "worstGap", "interval95", "duration95") if g.get(k) is not None]
     for j in stage(r, "jump"):
-        rows += [(f"jump {j['name']} {k}", j.get(k)) for k in ("ok", "ms", "frames", "misses", "worst", "interval95", "duration95", "drops", "maxMounted")]
+        rows += [(f"jump {j['name']} aligned", aligned(j)), (f"jump {j['name']} at motion end", aligned(j, True))]
+        rows += [(f"jump {j['name']} {k}", j.get(k)) for k in ("ok", "targetAtEndPx", "targetPx", "ms", "frames", "misses", "worst", "interval95", "duration95", "drops", "maxMounted")]
     for name in ("fling", "swipe"):
         for f in stage(r, name):
             rows += [(f"{name} {f['name']} {k}", f.get(k)) for k in ["moved", "ms", "cpu"] + INTERACT_METRICS if f.get(k) is not None]
