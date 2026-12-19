@@ -1,5 +1,6 @@
 import { createDataSource } from "@/data-source";
 import { Controls } from "@/experimental/Controls";
+import { acknowledge, expectOffset } from "@/experimental/nativeMotion";
 import type { ListProps } from "@/experimental/useViewport";
 import { Viewport } from "@/experimental/Viewport";
 import { expect, test } from "bun:test";
@@ -136,7 +137,7 @@ test("a native jump acknowledged before its destination measures writes the corr
     const controls = new Controls(view, () => {
         if (controls.moving && view.scroll !== writes.at(-1)) {
             writes.push(view.scroll);
-            controls.expectOffset(view.scroll);
+            expectOffset(controls, view.scroll);
         }
         controls.commit();
     });
@@ -154,13 +155,13 @@ test("a native jump acknowledged before its destination measures writes the corr
     controls.commit();
     const done = controls.ref.scrollToIndex({ animated: false, index: 200, viewPosition: 0.5 });
     expect(writes).toHaveLength(1);
-    expect(controls.acknowledge(writes[0]!, 0.5)).toBe(true);
+    expect(acknowledge(controls, writes[0]!, 0.5)).toBe(true);
     expect(controls.moving).toBe(true);
     measureRows(controls, view, (i) => (i === 199 ? 110 : 50));
     expect(writes.at(-1)).toBe(writes[0]! + 60);
     // The receipt for the estimated destination arrives late and must not redirect the landing.
-    expect(controls.acknowledge(writes[0]!, 0.5)).toBe(true);
-    expect(controls.acknowledge(writes.at(-1)!, 0.5)).toBe(true);
+    expect(acknowledge(controls, writes[0]!, 0.5)).toBe(true);
+    expect(acknowledge(controls, writes.at(-1)!, 0.5)).toBe(true);
     await done;
     expect(centered(view, 200, 50)).toBe(0);
 });

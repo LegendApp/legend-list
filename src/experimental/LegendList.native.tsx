@@ -16,7 +16,7 @@ import {
 
 import type { SynchronousScrollAdapter, SynchronousScrollControllerProps } from "@/types.base";
 import type { Controls } from "./Controls";
-import { nativeMotion } from "./nativeMotion";
+import { acknowledge, expectOffset, nativeMotion } from "./nativeMotion";
 import { type Pin, type StickyDriver, stickyShift, stickyTranslation, useNativeSticky } from "./nativeSticky";
 import { Position, type PositionComponent } from "./Position.native";
 import { type Signal, useRows } from "./slots";
@@ -342,7 +342,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             awaitingWrite.current = true;
             correction.current = owner.active && !owner.moving ? owner.nativeOffset(offset) : undefined;
             if (owner.nativeWrite) return owner.nativeWrite(offset);
-            if (host.current) owner.expectOffset(offset);
+            if (host.current) expectOffset(owner, offset);
             host.current?.scrollTo(
                 h ? { animated: false, x: owner.nativeOffset(offset) } : { animated: false, y: offset },
             );
@@ -989,7 +989,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             if (
                 Number.isFinite(value) &&
                 !settling &&
-                !controls.acknowledge(value, epsilon, event.nativeEvent.contentSize?.[h ? "width" : "height"]) &&
+                !acknowledge(controls, value, epsilon, event.nativeEvent.contentSize?.[h ? "width" : "height"]) &&
                 Math.abs(value - viewport.scroll) > tolerance &&
                 (controls.active || (!pendingInitial && Math.abs(value - hostOffset.current) > tolerance))
             ) {

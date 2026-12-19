@@ -4,6 +4,77 @@ import type { Controls } from "./Controls";
 import type { Target } from "./Viewport";
 
 type ScrollEvent = NativeSyntheticEvent<NativeScrollEvent>;
+
+function seekingStart<T>(c: Controls<T>) {
+    return c.view.jump && c.awaitingOffset === 0 && c.props.onStartReached;
+}
+
+function arrived<T>(c: Controls<T>, offset: number) {
+    const v = c.view;
+    // Another jump can start before finishJump releases this one on the next frame.
+    if (v.jump) v.jump.origin = offset;
+    c.clearWait();
+    // A late measurement retargets the landing and writes again before it releases.
+    if (v.landing && !c.measured) return c.hold();
+    v.landing = undefined;
+    if (c.moving) c.nextFrame(c.finishJump);
+    else c.finishJump();
+}
+
+// A native scroll command can be acknowledged a frame or more after React committed its destination.
+export function expectOffset<T>(c: Controls<T>, offset: number, retry?: (value: number) => void) {
+    const v = c.view;
+    if (!c.moving || c.animation !== undefined) return;
+    const sent = v.jump?.sent;
+    if (sent) {
+        if (sent.length >= 32) sent.shift();
+        sent.push(offset);
+    }
+    if (offset === c.observed) return arrived(c, offset);
+    c.awaitingOffset = offset;
+    clearTimeout(c.timeout);
+    // A lost native event must not block the caller or authorize a page load.
+    if (seekingStart(c)) c.timeout = setTimeout(c.resolve, 100);
+    else if (retry && sent?.length === 1 && v.request && !("end" in v.request)) {
+        // Fabric can drop the command during a destination commit. Only replay an unacknowledged jump.
+        c.timeout = setTimeout(() => {
+            if (v.scroll === offset) retry(offset);
+            else c.finishJump();
+        }, 500);
+    } else c.timeout = setTimeout(c.finishJump, 500);
+}
+
+export function acknowledge<T>(c: Controls<T>, offset: number, epsilon: number, extent?: number) {
+    const { awaitingOffset, view } = c;
+    const jump = view.jump;
+    if (
+        jump &&
+        extent !== undefined &&
+        extent < view.frame.total - epsilon &&
+        Math.abs(extent - view.height - offset) <= epsilon
+    ) {
+        c.cancel();
+        return false;
+    }
+    // Native can report earlier writes even after acknowledging the last one in a batch.
+    if (awaitingOffset !== undefined && Math.abs(offset - awaitingOffset) <= epsilon) {
+        arrived(c, offset);
+    } else if (
+        jump?.sent.some((y, i, all) => (view.request || i < all.length - 1) && Math.abs(offset - y) <= epsilon)
+    ) {
+        // A superseded write can move the screen until the winning jump lands.
+        if ((view.request || awaitingOffset !== undefined) && jump.origin !== offset) {
+            jump.origin = offset;
+            if (offset !== view.previousJump) c.publish(view.update({ refreshJump: true }));
+        }
+    } else if (awaitingOffset === undefined) return false;
+    else if (jump && (!c.moving || !seekingStart(c)) && Math.abs(jump.origin - offset) > epsilon) {
+        c.cancel();
+        return false;
+    }
+    return true;
+}
+
 export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
     const v = controls.view;
     const axis = horizontal ? "width" : "height";
@@ -37,7 +108,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         }
         const projected =
             Platform.OS === "ios" && !controls.active && v.jump && Math.abs(y - v.jump.origin) >= v.height;
-        controls.expectOffset(y, projected ? send : undefined);
+        expectOffset(controls, y, projected ? send : undefined);
         controls.host?.current?.scrollTo({ [horizontal ? "x" : "y"]: controls.nativeOffset(y), animated: false });
     }
     // Keep a measured start hidden until the native scroll view reaches the corrected offset.

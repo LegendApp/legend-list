@@ -76,96 +76,33 @@ export class Controls<T> {
         if (changed) this.sampling?.();
     }
     pendingKey?: () => void;
-    private animation?: number;
+    animation?: number;
     nextFrame(callback: FrameRequestCallback) {
         this.animation = requestAnimationFrame(callback);
     }
     drive?: (target: Target, animated: boolean) => boolean;
     onPhysicalScroll?: (offset: number) => void;
-    private awaitingOffset?: number;
-    private timeout?: ReturnType<typeof setTimeout>;
-    private clearWait() {
+    // Native seeks wait for this offset. See nativeMotion.
+    awaitingOffset?: number;
+    timeout?: ReturnType<typeof setTimeout>;
+    clearWait() {
         clearTimeout(this.timeout);
         this.timeout = undefined;
         this.awaitingOffset = undefined;
     }
-    private arrived(offset: number) {
-        // Another jump can start before finishJump releases this one on the next frame.
-        if (this.view.jump) this.view.jump.origin = offset;
-        this.clearWait();
-        // A late measurement retargets the landing and writes again before it releases.
-        if (this.view.landing && !this.measured) return this.hold();
-        this.view.landing = undefined;
-        if (this.pending) this.nextFrame(this.finishJump);
-        else this.finishJump();
-    }
-    private get measured() {
+    get measured() {
         const v = this.view;
         return v.frame.rows.every((row) => row.fixed || v.geometry.known(row.index) !== undefined);
     }
-    private hold() {
+    hold() {
         clearTimeout(this.timeout);
         const left = (this.view.landing?.expires ?? 0) - performance.now();
         this.timeout = setTimeout(this.cancel, Math.max(0, Math.min(160, left)));
     }
-    private get seekingStart() {
-        return this.view.jump && this.awaitingOffset === 0 && this.props.onStartReached;
-    }
-    private resolve = () => {
+    resolve = () => {
         this.pending?.();
         this.pending = undefined;
     };
-    // A native scroll command can be acknowledged a frame or more after React committed its destination.
-    expectOffset(offset: number, retry?: (value: number) => void) {
-        if (!this.pending || this.animation !== undefined) return;
-        const sent = this.view.jump?.sent;
-        if (sent) {
-            if (sent.length >= 32) sent.shift();
-            sent.push(offset);
-        }
-        if (offset === this.observed) return this.arrived(offset);
-        this.awaitingOffset = offset;
-        clearTimeout(this.timeout);
-        // A lost native event must not block the caller or authorize a page load.
-        if (this.seekingStart) this.timeout = setTimeout(this.resolve, 100);
-        else if (retry && sent?.length === 1 && this.view.request && !("end" in this.view.request)) {
-            // Fabric can drop the command during a destination commit. Only replay an unacknowledged jump.
-            this.timeout = setTimeout(() => {
-                if (this.view.scroll === offset) retry(offset);
-                else this.finishJump();
-            }, 500);
-        } else this.timeout = setTimeout(this.finishJump, 500);
-    }
-    acknowledge(offset: number, epsilon: number, extent?: number) {
-        const { awaitingOffset, view } = this;
-        const jump = view.jump;
-        if (
-            jump &&
-            extent !== undefined &&
-            extent < view.frame.total - epsilon &&
-            Math.abs(extent - view.height - offset) <= epsilon
-        ) {
-            this.cancel();
-            return false;
-        }
-        // Native can report earlier writes even after acknowledging the last one in a batch.
-        if (awaitingOffset !== undefined && Math.abs(offset - awaitingOffset) <= epsilon) {
-            this.arrived(offset);
-        } else if (
-            jump?.sent.some((y, i, all) => (view.request || i < all.length - 1) && Math.abs(offset - y) <= epsilon)
-        ) {
-            // A superseded write can move the screen until the winning jump lands.
-            if ((view.request || awaitingOffset !== undefined) && jump.origin !== offset) {
-                jump.origin = offset;
-                if (offset !== view.previousJump) this.publish(view.update({ refreshJump: true }));
-            }
-        } else if (awaitingOffset === undefined) return false;
-        else if (jump && (!this.pending || !this.seekingStart) && Math.abs(jump.origin - offset) > epsilon) {
-            this.cancel();
-            return false;
-        }
-        return true;
-    }
     webAnimating = false;
     private watchers = new Set<() => void>();
     notify() {
@@ -268,7 +205,7 @@ export class Controls<T> {
         view.fling = false;
         view.approach = undefined;
     };
-    private finishJump = () => {
+    finishJump = () => {
         const release = this.view.jump;
         this.cancel();
         if (release && !this.detached) this.onPhysicalScroll?.(this.view.scroll);
