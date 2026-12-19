@@ -1718,6 +1718,32 @@ async function runMeasuredEnd(browser, reference) {
     const cancelled = await settle();
     assert.ok(cancelled[0] >= 300, JSON.stringify({ cancelled }));
     results.push(["wheel", cancelled[1]]);
+    // A correct final offset can hide a gap for a single refresh in a recycled window.
+    if (!reference || reference === built) {
+        await page.evaluate(() => window.mount(20));
+        await settle();
+        const flight = await page.evaluate(async () => {
+            const list = window.list.ref.current;
+            const host = list.getScrollableNode();
+            let worst = 0, moving = 0, last = host.scrollTop, done = false;
+            void list.scrollToIndex({ index: 180, animated: true, viewPosition: 0 }).then(() => { done = true; });
+            for (let i = 0; i < 100 && !done; i++) {
+                await new Promise(requestAnimationFrame);
+                if (host.scrollTop === last) continue;
+                last = host.scrollTop;
+                moving++;
+                const box = host.getBoundingClientRect();
+                const rows = Array.from(host.querySelectorAll("[data-row]"), (node) => node.getBoundingClientRect())
+                    .filter((row) => row.bottom > box.top && row.top < box.bottom)
+                    .sort((a, b) => a.top - b.top);
+                worst = Math.max(worst, (rows[0]?.top ?? box.bottom) - box.top, box.bottom - (rows.at(-1)?.bottom ?? box.top));
+                for (let j = 1; j < rows.length; j++)
+                    worst = Math.max(worst, Math.abs(rows[j].top - rows[j - 1].bottom));
+            }
+            return { done, moving, worst };
+        });
+        assert.ok(flight.done && flight.moving > 1 && flight.worst <= 1, JSON.stringify(flight));
+    }
     assert.deepEqual(errors, []);
     await page.close();
     return results;
