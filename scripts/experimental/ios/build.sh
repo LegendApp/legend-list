@@ -13,8 +13,11 @@ app="$dest/ListCoverage.app"
 pkg="$host/node_modules/@legendapp/list-synchronous-scroll"
 mkdir -p "$app/Frameworks" "$pkg" "$dest/core" "$dest/deps" "$dest/hermes"
 cp -R packages/synchronous-scroll/{src,ios,package.json} "$pkg"
+cp "$src"/{Fixture,Probe}.mm "$dest/"
 cp "$src"/{metro.config.js,coverage.js} "$host/"
-if [[ ${LIST_STARTUP:-0} == 1 ]]; then
+if [[ ${LIST_WINDOW:-0} == 1 ]]; then
+    cp "$src"/../native-window/{index.js,score.js,scroll-transformer.cjs,metro.config.js} "$host/"
+elif [[ ${LIST_STARTUP:-0} == 1 ]]; then
     cp "$src/startup.js" "$host/index.js"
 elif [[ ${LIST_PRECISION:-0} == 1 ]]; then
     cp "$src/precision.js" "$host/index.js"
@@ -50,7 +53,7 @@ xcrun --sdk iphonesimulator clang++ -target arm64-apple-ios16.4-simulator \
     -framework QuartzCore -framework CoreGraphics -Wl,-rpath,@executable_path/Frameworks \
     "$pkg/ios/LegendListSynchronousScroll.mm" "$pkg/ios/LegendListStickyHeader.mm" \
     "$dest/gen"/react/renderer/components/LegendListSynchronousScrollSpec/{ComponentDescriptors,EventEmitters,Props,ShadowNodes}.cpp \
-    "$src/Fixture.mm" "$src/Probe.mm" -o "$app/ListCoverage"
+    "$dest/Fixture.mm" "$dest/Probe.mm" -o "$app/ListCoverage"
 plutil -create xml1 "$app/Info.plist"
 plist() { plutil -insert "$@" "$app/Info.plist"; }
 plist CFBundleIdentifier -string dev.legend.list.coverage

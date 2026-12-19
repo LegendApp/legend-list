@@ -1,0 +1,179 @@
+import React from "react";
+import { AppRegistry, NativeModules, PixelRatio, Platform, Text, View, findNodeHandle } from "react-native";
+import { synchronousScroll } from "./node_modules/@legendapp/list-synchronous-scroll/src/index.native";
+import { LegendList as sync } from "./perf-base";
+import { LegendList as rewrite } from "./perf-rewrite";
+import { check } from "./score";
+
+const android = Platform.OS === "android";
+const probe = NativeModules.ViewportProbe;
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const rows = Array.from({ length: 2000 }, (_, i) => i);
+const target = 601;
+const cases = [
+    ["sync", "quiet"], ["rewrite", "quiet"], ["rewrite", "observer"],
+    ["sync", "observer"], ["sync", "fallback"], ["rewrite", "fallback"],
+];
+
+function instrument(counts) {
+    const Controller = synchronousScroll.getController();
+    if (!Controller || __DEV__ || !global.HermesInternal) throw Error("Release Fabric adapter required");
+    function Monitor(props) {
+        React.useLayoutEffect(() => {
+            counts.distance = props.windowDistance ?? 0;
+            counts.suppress = !!props.suppressScrollEvents;
+        });
+        const onWindow = React.useCallback((event) => {
+            counts.windows++;
+            const { currentOffset, offset, before, after, speed, viewport } = event;
+            if (![currentOffset, offset, before, after, speed, viewport].every(Number.isFinite) ||
+                before < 0 || after < 0 || viewport <= 0) counts.invalid++;
+            props.onWindow(event);
+        }, [props.onWindow]);
+        return <Controller {...props} onWindow={props.onWindow && onWindow} />;
+    }
+    return { ...synchronousScroll, getController: () => Monitor };
+}
+
+function iosCoverage({ samples, ticks }) {
+    let i = -1;
+    let misses = 0;
+    let worst = 0;
+    let frames = 0;
+    for (const tick of ticks) {
+        while (samples[i + 1]?.t <= tick) i++;
+        if (i < 0) continue;
+        const { y, height, rows: visible } = samples[i];
+        if (y < 0) continue;
+        let edge = y;
+        let gap = 0;
+        for (const [, top, bottom] of visible.sort((a, b) => a[1] - b[1])) {
+            gap = Math.max(gap, top - edge);
+            edge = Math.max(edge, bottom);
+        }
+        gap = Math.max(gap, y + height - edge);
+        if (gap > 1 / PixelRatio.get() + 0.01) misses++;
+        worst = Math.max(worst, gap);
+        frames++;
+    }
+    return { frames, misses, worst, y: samples.at(-1).y };
+}
+
+function measure(node) {
+    return new Promise((resolve, reject) => {
+        if (!node) return reject(Error("Missing native target"));
+        const timer = setTimeout(() => reject(Error("No measurement")), 1500);
+        node.measureInWindow((_, y, width, height) => {
+            clearTimeout(timer);
+            resolve({ y, height });
+        });
+    });
+}
+
+function Trial({ arm, mode, finish }) {
+    const List = arm === "sync" ? sync : rewrite;
+    const host = React.useRef(null);
+    const list = React.useRef(null);
+    const row = React.useRef(null);
+    const previous = React.useRef(null);
+    const dragged = React.useRef(false);
+    const [counts] = React.useState(() => ({
+        arm, mode, windows: 0, invalid: 0, rn: 0, js: 0, callbacks: 0, distance: 0, suppress: false, renders: 0,
+    }));
+    const [adapter] = React.useState(() => mode === "fallback" ? undefined : instrument(counts));
+    const [grown, grow] = React.useState(false);
+    const [status, show] = React.useState("Mount");
+    const observed = React.useCallback((event) => {
+        counts.callbacks++;
+        counts.last = event.nativeEvent.contentOffset.y;
+    }, [counts]);
+    const drag = React.useCallback(() => { dragged.current = true; }, []);
+    const renderItem = React.useCallback(({ index }) => {
+        counts.renders++;
+        const height = (index % 2 ? 76 : 52) + (grown && index === target - 1 ? 32 : 0);
+        return (
+            <View collapsable={false} nativeID={"bench/o" + index} ref={index === target ? row : index === target - 1 ? previous : undefined}
+                style={{ height, backgroundColor: "#cef" }}>
+                <Text>{index}</Text>
+            </View>
+        );
+    }, [grown, counts]);
+    React.useEffect(() => {
+        async function run() {
+            await wait(600);
+            const tag = findNodeHandle(list.current.getNativeScrollRef());
+            if (android) await NativeModules.ListMemory.observe(tag, true);
+            else await probe.start();
+            global.__windowScrollEvent = (attached) => {
+                counts.rn++;
+                if (attached) counts.js++;
+            };
+            if (android) probe.fling(tag, arm + " " + mode);
+            else {
+                show("Swipe " + arm + " " + mode);
+                for (let i = 0; i < 600 && !dragged.current; i++) await wait(50);
+            }
+            await wait(2800);
+            global.__windowScrollEvent = undefined;
+            const draw = android ? await NativeModules.ListMemory.observe(tag, false) : iosCoverage(await probe.stop());
+            const scale = android ? PixelRatio.get() : 1;
+            const result = {
+                ...counts, frames: draw.frames, misses: draw.misses, worst: draw.worst / scale,
+                last: counts.last == null ? undefined : Math.round(counts.last),
+                travel: Math.round(draw.y / scale),
+            };
+            show("Measuring");
+            await Promise.race([
+                list.current.scrollToIndex({ index: target, viewPosition: 0, animated: false }),
+                wait(3000).then(() => { throw Error("Jump timeout"); }),
+            ]);
+            await wait(500);
+            const position = async () => (await measure(row.current)).y - (await measure(host.current)).y;
+            result.jump = await position();
+            const before = await measure(previous.current);
+            grow(true);
+            await wait(700);
+            result.after = await position();
+            result.growth = (await measure(previous.current)).height - before.height;
+            result.restored = counts.suppress;
+            return result;
+        }
+        run().then(finish, (error) => finish({ arm, mode, error: String(error) }));
+        return () => { global.__windowScrollEvent = undefined; };
+    }, []);
+    return (
+        <>
+            <Text accessibilityLabel={status} accessible>{status}</Text>
+            <View ref={host} nativeID="bench" collapsable={false} style={{ height: 600, width: 320, backgroundColor: "magenta" }}>
+                <List ref={list} data={rows} renderItem={renderItem} extraData={grown}
+                    estimatedItemSize={64} drawDistance={250} keyExtractor={String} recycleItems
+                    maintainVisibleContentPosition synchronous={adapter}
+                    onScrollBeginDrag={drag} onScroll={mode === "observer" ? observed : undefined} />
+            </View>
+        </>
+    );
+}
+
+function App() {
+    const [results, update] = React.useState([]);
+    const current = cases[results.length];
+    const finish = (result) => {
+        const entry = { ...result, failures: check(result) };
+        console.log("WindowCheck " + JSON.stringify(entry));
+        update((existing) => [...existing, entry]);
+    };
+    return (
+        <View style={{ flex: 1, paddingTop: 74, backgroundColor: "white" }}>
+            {current ? <Trial key={results.length} arm={current[0]} mode={current[1]} finish={finish} /> : (
+                <>
+                    <Text>Windows complete failures={results.filter((r) => r.failures.length).length}</Text>
+                    {results.map((r) => {
+                        const label = "WindowCheck " + JSON.stringify(r);
+                        return <Text key={r.arm + r.mode} accessible accessibilityLabel={label} style={{ fontSize: 9 }}>{label}</Text>;
+                    })}
+                </>
+            )}
+        </View>
+    );
+}
+AppRegistry.registerComponent(android ? "main" : "Fixture", () => App);

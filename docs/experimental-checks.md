@@ -60,6 +60,10 @@ Score full timing and 256-window memory captures with `node benchmarks/independe
 
 For a saved independent browser timing result, run `node benchmarks/independent/check-fixed-edits.mjs "$TIMING_JSON" rewrite` and repeat with `base`. Each measured stage contains 12 edits. The scorer checks complete rounds, zero coverage misses and the four-window size-call limit per edit.
 
+## Verify the native render window
+
+Run the [render window checks](../scripts/experimental/native-window/README.md) in both Release hosts before comparing scroll work. Use the same adapter sources, generated Fabric components and fixture on both arms. Check all six records. A quiet list must receive native window requests without receiving JS scroll samples. A list with an observer must receive both, and a list without an adapter must still respond to ordinary scroll events. The test also checks the physical landing before and after a row changes height.
+
 ## iOS Release on demand
 
 Use an Apple Silicon Mac with Xcode and an iPhone simulator. The [build script](../scripts/experimental/ios/build.sh) compiles the checkout's adapter, both Fabric components and a UIKit observer. It uses the following inputs from a React Native 0.88.1 installation.
