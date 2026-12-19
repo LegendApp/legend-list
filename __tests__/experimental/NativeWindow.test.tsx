@@ -309,6 +309,58 @@ describe.each(listImplementations)("$name list", ({ LegendList, name }) => {
             }
         });
 
+        test.each(["prepend", "resize"])(
+            "%s between window requests shifts the live finger position by the size change",
+            async (edit) => {
+                const list = await mount(platform, { maintainVisibleContentPosition: true, onScroll: () => {} });
+                // Fabric moves the scroll view by the change in its first visible child's origin.
+                function origin() {
+                    const host = list.host();
+                    if (!host.props.maintainVisibleContentPosition) return 0;
+                    const marker = host.findAll((n) => {
+                        const s = n.props.style;
+                        return (
+                            typeof n.type === "string" && s?.position === "absolute" && s.width === 0 && s.height === 0
+                        );
+                    })[0]?.props.style;
+                    return (marker?.top ?? 0) + (marker?.transform?.[0]?.translateY ?? 0);
+                }
+                try {
+                    await list.measureRows(ROW, list.mounted());
+                    await list.scroll(1000);
+                    await list.measureRows(ROW, list.mounted());
+                    await list.update({ maintainVisibleContentPosition: true });
+                    expect(list.controller!.suppressScrollEvents).toBe(true);
+                    await act(async () =>
+                        list.host().props.onScrollBeginDrag({ nativeEvent: { contentOffset: { y: 1000 } } }),
+                    );
+                    await act(async () => list.controller!.onWindow!(window(1000, 1000, 200)));
+                    await list.flush();
+                    const before = origin();
+                    // Native travels another 100 points within the buffer, without sending a new window.
+                    const live = 1100;
+                    if (edit === "prepend") {
+                        await list.update({
+                            data: ["new0", "new1", ...rows(200)],
+                            maintainVisibleContentPosition: true,
+                        });
+                    } else {
+                        await list.measureRows(ROW + 25, [18]);
+                        expect(list.ref.current!.getState().sizeAtIndex(18)).toBe(ROW + 25);
+                    }
+                    const corrected = live + (origin() - before);
+                    expect(corrected).toBe(live + (edit === "prepend" ? 2 * ROW : 25));
+                    await act(async () =>
+                        list.host().props.onScrollEndDrag({ nativeEvent: { contentOffset: { y: corrected } } }),
+                    );
+                    await list.flush();
+                    expect(list.ref.current!.getState().scroll).toBe(corrected);
+                } finally {
+                    await list.unmount();
+                }
+            },
+        );
+
         test("ignores windows from a replaced data generation", async () => {
             const list = await mount(platform);
             try {
@@ -338,6 +390,35 @@ describe.each(listImplementations)("$name list", ({ LegendList, name }) => {
                 const measured = list.mounted();
                 expect(measured).not.toContain(0);
                 expect(Math.max(...measured)).toBeGreaterThan(100);
+            } finally {
+                await list.unmount();
+            }
+        });
+
+        test("a late window from the previous height cannot move a quiet list", async () => {
+            const list = await mount(platform);
+            try {
+                await list.layout(HEIGHT + 200);
+                const before = list.ref.current!.getState();
+                await act(async () => list.controller!.onWindow!(window(5000)));
+                await list.flush();
+                const after = list.ref.current!.getState();
+                expect(after.scroll).toBe(before.scroll);
+                expect(after.distanceFromEnd).toBe(before.distanceFromEnd);
+            } finally {
+                await list.unmount();
+            }
+        });
+
+        test("an ignored window does not change the observed position during preparation", async () => {
+            const list = await mount(platform);
+            try {
+                await act(async () => list.controller!.onPrepareScroll(4000, 0));
+                await list.flush();
+                const distance = list.ref.current!.getState().distanceFromEnd;
+                await act(async () => list.controller!.onWindow!(window(5000)));
+                await list.flush();
+                expect(list.ref.current!.getState().distanceFromEnd).toBe(distance);
             } finally {
                 await list.unmount();
             }

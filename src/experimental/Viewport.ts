@@ -121,7 +121,14 @@ type Update<T> =
       };
 
 // Rows a native window needs around its confirmed offset, for a viewport of the given size.
-export type NativeSample = { offset: number; before: number; after: number; viewport: number };
+type NativeSample = {
+    generation: number;
+    offset: number;
+    before: number;
+    after: number;
+    viewport: number;
+    speed?: number;
+};
 
 // A header pinned at `top` stops when its end reaches the following header.
 export function stickyTravel<T>(store: Geometry<T>, index: number, following: number, top: number) {
@@ -210,7 +217,7 @@ export class Viewport<T> {
     // The synchronous controller pins both windows until the physical scroll arrives.
     private pin?: { source: number; destination: number; landing?: number; animated?: boolean };
     // The last native window until a scroll sample, a jump or a change of coordinates.
-    private sample?: NativeSample & { generation: number };
+    sample?: NativeSample;
     queuedEnd = false;
     get endHeld() {
         const p = this.pin;
@@ -759,8 +766,11 @@ export class Viewport<T> {
         if ("window" in change) {
             // Without scroll events the controller's confirmed position is the host's position.
             const sample = change.window;
-            this.sample = sample && { ...sample, generation: this.generation };
-            if (sample && change.confirm) offset = sample.offset;
+            this.sample = sample;
+            if (sample && change.confirm) {
+                offset = sample.offset;
+                if (sample.speed && this.deferred) this.forward = sample.speed > 0;
+            }
         }
 
         const store = this.geometry;

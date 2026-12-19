@@ -349,14 +349,42 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         },
         [h],
     );
-    // During an upward fling let Fabric account for newly measured rows in the same layout pass.
+    const adapter = !h && (props.numColumns ?? 1) === 1 && Platform.OS !== "web" ? props.synchronous : undefined;
+    const Controller = React.useMemo(() => adapter?.getController(), [adapter]);
+    // Native windows replace JS scroll samples for choosing rows. Observers and imperative scrolls still need samples.
+    const distance = props.drawDistance ?? 250;
+    const nativeWindow = !!Controller && distance > 0 && (Platform.OS === "ios" || Platform.OS === "android");
+    const [sampled, setSampled] = React.useState(false);
+    const suppress =
+        nativeWindow &&
+        !sampled &&
+        !props.renderScrollComponent &&
+        !props.snapToIndices &&
+        !props.stickyHeaderIndices?.length &&
+        !props.viewabilityConfigCallbackPairs?.length &&
+        !props.automaticallyAdjustKeyboardInsets &&
+        ![
+            props.anchoredEndSpace,
+            props.animatedPropsInternal,
+            props.onScroll,
+            props.onUserScroll,
+            props.onMetricsChange,
+            props.onFirstVisibleItemChanged,
+            props.onViewableItemsChanged,
+            props.viewabilityConfig,
+            props.onStickyHeaderChange,
+            props.onStartReached,
+            props.onEndReached,
+            props.maintainScrollAtEnd,
+            props.experimental_adaptiveRender,
+        ].some(Boolean);
+    // Native can move within a prepared window without a JS sample. Shift the live offset
+    // through Fabric so a correction never rewinds that unobserved travel.
     const nativeAnchor =
         !h &&
         !macos &&
         props.maintainVisibleContentPosition !== false &&
-        (!!props.getFixedItemSize || (Platform.OS === "android" && !!props.dataSource));
-    const adapter = !h && (props.numColumns ?? 1) === 1 && Platform.OS !== "web" ? props.synchronous : undefined;
-    const Controller = React.useMemo(() => adapter?.getController(), [adapter]);
+        (suppress || !!props.getFixedItemSize || (Platform.OS === "android" && !!props.dataSource));
     const {
         adjustment,
         commit,
@@ -419,10 +447,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     }, [motion, visible, generation > 0, initial, h]);
     React.useLayoutEffect(motion.mount, [motion]);
 
-    // Native windows replace JS scroll samples for choosing rows. Observers and imperative scrolls still need samples.
-    const distance = props.drawDistance ?? 250;
-    const nativeWindow = !!Controller && distance > 0 && (Platform.OS === "ios" || Platform.OS === "android");
-    const [sampled, setSampled] = React.useState(false);
     React.useLayoutEffect(() => {
         if (!nativeWindow) return;
         const update = () => setSampled(controls.moving || controls.events.observing);
@@ -432,29 +456,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             controls.sampling = undefined;
         };
     }, [controls, nativeWindow]);
-    const suppress =
-        nativeWindow &&
-        !sampled &&
-        !props.renderScrollComponent &&
-        !props.snapToIndices &&
-        !props.stickyHeaderIndices?.length &&
-        !props.viewabilityConfigCallbackPairs?.length &&
-        !props.automaticallyAdjustKeyboardInsets &&
-        ![
-            props.anchoredEndSpace,
-            props.animatedPropsInternal,
-            props.onScroll,
-            props.onUserScroll,
-            props.onMetricsChange,
-            props.onFirstVisibleItemChanged,
-            props.onViewableItemsChanged,
-            props.viewabilityConfig,
-            props.onStickyHeaderChange,
-            props.onStartReached,
-            props.onEndReached,
-            props.maintainScrollAtEnd,
-            props.experimental_adaptiveRender,
-        ].some(Boolean);
     const windowDistance = nativeWindow ? distance : 0;
     const windowing = React.useRef({ confirm: false, reach: 0 });
     React.useLayoutEffect(() => {
@@ -486,10 +487,10 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 const { confirm: confirmed, reach } = windowing.current;
                 const record = !!reach && currentOffset !== undefined && !controls.moving;
                 const window = record
-                    ? { after: reach, before: reach, offset: currentOffset, viewport: viewport.height }
+                    ? { after: reach, before: reach, generation, offset: currentOffset, viewport: viewport.height }
                     : undefined;
                 publish(viewport.update({ animated, confirm: confirmed, currentOffset, generation, prepare, window }));
-                if (record && confirmed) confirm(currentOffset);
+                if (record && confirmed && viewport.sample === window) confirm(currentOffset);
                 if (prepare === null && record) return;
                 // Native refreshes the pin during a stall. A lost acknowledgement must not retain both windows.
                 timeout = setTimeout(release, 500);
@@ -500,18 +501,27 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             onWindow(request: NativeWindow) {
                 const { confirm: confirmed, reach } = windowing.current;
                 const at = request.currentOffset;
-                if (!active || !reach || controls.moving || !Number.isFinite(at)) return;
+                if (
+                    !active ||
+                    !reach ||
+                    controls.moving ||
+                    !Number.isFinite(at) ||
+                    Math.abs(request.viewport - viewport.height) >= 1
+                )
+                    return;
                 const shown = viewport.frame;
                 // Keep the actual viewport as well as the requested buffer.
                 const step = request.offset - at;
                 const window = {
                     after: Math.max(0, request.after + step),
                     before: Math.max(0, request.before - step),
+                    generation,
                     offset: at,
+                    speed: request.speed,
                     viewport: request.viewport,
                 };
                 const next = viewport.update({ confirm: confirmed, generation, window });
-                if (confirmed) confirm(at);
+                if (confirmed && viewport.sample === window) confirm(at);
                 if (next !== shown) publish(next);
             },
             resolveScrollTagRef: { current: null as (() => void) | null },
