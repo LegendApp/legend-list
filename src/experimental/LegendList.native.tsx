@@ -420,10 +420,10 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     release();
                 };
             },
-            onPrepare(prepare: number | null, currentOffset?: number) {
+            onPrepare(prepare: number | null, currentOffset?: number, animated?: boolean) {
                 if (!active) return;
                 clearTimeout(timeout);
-                publish(viewport.update({ currentOffset, generation, prepare }));
+                publish(viewport.update({ animated, currentOffset, generation, prepare }));
                 // Native refreshes the pin during a stall. A lost acknowledgement must not retain both windows.
                 timeout = setTimeout(release, 500);
             },

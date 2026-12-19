@@ -2971,11 +2971,12 @@ test.each([false, true])(
     },
 );
 
-test.each(["cancel", "land", "reverse", "queued", "clamp", "ios"])(
+test.each(["cancel", "land", "reverse", "queued", "clamp", "ios", "animated", "interrupted"])(
     "coordinates tail growth with synchronous preparation (%s)",
     (scenario) => {
         const system = Platform.OS;
-        Object.assign(Platform, { OS: scenario === "ios" ? "ios" : "macos" });
+        const animated = scenario === "animated" || scenario === "interrupted";
+        Object.assign(Platform, { OS: scenario === "ios" || animated ? "ios" : "macos" });
         const clock = installFakeClock();
         let controller!: SynchronousScrollControllerProps;
         function Controller(props: SynchronousScrollControllerProps) {
@@ -3022,7 +3023,7 @@ test.each(["cancel", "land", "reverse", "queued", "clamp", "ios"])(
             scroll(4800);
             writes.length = 0;
             if (scenario === "queued") size(70);
-            act(() => controller.onPrepare(2000, 4800));
+            act(() => controller.onPrepare(2000, 4800, animated));
             if (scenario === "clamp") {
                 size(30);
                 scroll(4780);
@@ -3035,7 +3036,7 @@ test.each(["cancel", "land", "reverse", "queued", "clamp", "ios"])(
             }
             expect(writes).toEqual([]);
             if (scenario === "reverse") act(() => controller.onPrepare(4820, 4780));
-            const landing = scenario === "land" || scenario === "queued";
+            const landing = scenario === "land" || scenario === "queued" || scenario === "animated";
             act(() => controller.onPrepare(null, landing ? 2000 : undefined));
             act(() => clock.advance(80));
             if (landing) scroll(2000);

@@ -107,7 +107,7 @@ type Update<T> =
     | { target: Target }
     | { observed: number; nativeSize?: number }
     | { generation: number; dragging: boolean }
-    | { generation: number; prepare: number | null; currentOffset?: number };
+    | { generation: number; prepare: number | null; currentOffset?: number; animated?: boolean };
 
 // A header pinned at `top` stops when its end reaches the following header.
 export function stickyTravel<T>(store: Geometry<T>, index: number, following: number, top: number) {
@@ -187,11 +187,16 @@ export class Viewport<T> {
     // A mounted host supplies a directional overscan budget and widens it after paint.
     drawLimit?: number;
     // The synchronous controller pins both windows until the physical scroll arrives.
-    private pin?: { source: number; destination: number; landing?: number };
+    private pin?: { source: number; destination: number; landing?: number; animated?: boolean };
     queuedEnd = false;
     get endHeld() {
         const p = this.pin;
-        return this.inputs?.synchronous === "macos" && p && p.landing === undefined && p.destination < p.source - 1;
+        return (
+            p &&
+            (p.animated || this.inputs?.synchronous === "macos") &&
+            p.landing === undefined &&
+            p.destination < p.source - 1
+        );
     }
     private allocated = 0;
     // Native rows that left the window, by key. Each keeps its slot, content and position until reclaimed.
@@ -582,11 +587,10 @@ export class Viewport<T> {
             }
             if (!previous.learn(start, end, this.height) && !changed) return this.frame;
             const keep = this.inputs.maintainVisibleContentPosition;
-            // AppKit holds the source viewport while a jump prepares. A scroll write it cannot attribute
-            // to its anchor cancels the jump, so rows measured above the source move it with the content.
+            // AppKit jumps and native animations own the offset while destination rows measure.
             if (
                 !this.fling &&
-                !(this.pin && this.inputs.synchronous === "macos") &&
+                !(this.pin && (this.pin.animated || this.inputs.synchronous === "macos")) &&
                 anchor < previous.length &&
                 (this.held || (keep !== false && (typeof keep !== "object" || keep.size !== false)))
             ) {
@@ -689,7 +693,7 @@ export class Viewport<T> {
             if (prepare !== null) {
                 // A native seek can arrive before the first post-paint buffer expansion.
                 if (this.inputs.synchronous) this.drawLimit = Infinity;
-                this.pin = { destination: prepare, source: currentOffset ?? offset };
+                this.pin = { animated: change.animated, destination: prepare, source: currentOffset ?? offset };
             } else if (pin && currentOffset !== undefined && !reached(offset, pin.source, currentOffset)) {
                 // The controller can acknowledge a landing before the host reports its scroll.
                 pin.landing = currentOffset;
@@ -703,7 +707,7 @@ export class Viewport<T> {
         const total = this.extent;
         if ("inputs" in change && priorLeading && previous.length && this.scroll >= priorLeading && !target)
             offset += this.leading - priorLeading;
-        if (layout && this.landing) {
+        if (layout && this.landing && !(this.landing.initial && this.pin?.animated)) {
             if (performance.now() < this.landing.expires) target ??= this.landing.target;
             else this.landing = undefined;
         }
@@ -728,8 +732,8 @@ export class Viewport<T> {
             if (this.deferred) {
                 // The anchor may already have absorbed part of the growth during a drag.
                 this.deferred.growth = Math.max(0, this.deferred.growth + end - oldEnd - (offset - this.scroll));
-            } else if (end > offset && this.inputs.synchronous === "macos") {
-                // A scrollbar jump can still claim the next scroll.
+            } else if (end > offset && (this.inputs.synchronous === "macos" || this.endHeld)) {
+                // A scrollbar jump or native animation can still leave the end without a drag.
                 this.queuedEnd = true;
             } else if (end > offset && typeof mode === "object" && mode.animated) {
                 this.animate = endTarget;

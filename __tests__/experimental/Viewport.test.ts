@@ -1365,3 +1365,24 @@ test("a fixed-size shrink at the end follows the native clamp without a second a
     expect(view.scroll).toBe(100);
     expect(view.intent).toBe(true);
 });
+
+test.each([false, true])("native animation owns the offset as rows measure (initial anchor %s)", (initial) => {
+    const view = new Viewport<number>();
+    view.update({
+        height: 200,
+        inputs: { ...inputs, initialScrollAtEnd: initial, native: true, synchronous: true },
+    });
+    if (!initial) view.update({ target: { end: true } });
+    const source = view.scroll;
+    const generation = view.generation;
+    const frame = view.update({ animated: true, currentOffset: source, generation, prepare: 1000 });
+    const row = frame.rows.find((item) => item.index === 20)!;
+    view.update({ frame, measurements: [[row, 110]] });
+    expect(view.geometry.size(20)).toBe(110);
+    expect(view.scroll).toBe(source);
+    view.update({ currentOffset: 1000, generation, prepare: null });
+    view.update({ observed: 1000 });
+    expect(view.scroll).toBe(1000);
+    view.update({ frame: view.frame, measurements: [[view.frame.rows[0], 70]] });
+    expect(view.scroll).toBe(1020);
+});
