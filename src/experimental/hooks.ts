@@ -14,7 +14,7 @@ type RowOwner = Owner & { identity: string; index: number; item: unknown; last: 
 const emptySize = { height: 0, width: 0 };
 export const Context = React.createContext<Owner | RowOwner | null>(null);
 
-function useRow() {
+export function useRow() {
     const owner = React.useContext(Context);
     return owner && "identity" in owner ? owner : null;
 }

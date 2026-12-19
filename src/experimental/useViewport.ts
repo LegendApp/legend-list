@@ -3,7 +3,7 @@ import * as React from "react";
 import type { ListDataSource } from "@legendapp/list/data-source";
 import type { LegendListPropsBase, LegendListRef } from "@/types.base";
 import { Controls } from "./Controls";
-import { Context } from "./hooks";
+import { Context, useRow } from "./hooks";
 import { Slots } from "./slots";
 import { type Frame, type Row, Viewport } from "./Viewport";
 import { diagnostics } from "./validation";
@@ -175,6 +175,8 @@ export function useViewport<T>(
     } = {},
 ) {
     const { dataSource, extraData, horizontal, renderItem: render } = props;
+    const parent = useRow();
+    const sourceKey = props.dataKey ?? parent?.identity;
     // Commit the measured host and its first rows together.
     const [box] = React.useState(() => ({
         collapsed: false,
@@ -268,6 +270,7 @@ export function useViewport<T>(
                 anchorOffset,
                 cross: box.cross,
                 data,
+                dataKey: sourceKey,
                 estimatedItemSize: estimate,
                 estimateFromRows: !props.estimatedItemSize && !props.getFixedItemSize ? true : ("visible" as const),
                 footer: footerSize,
@@ -398,7 +401,7 @@ export function useViewport<T>(
         horizontal,
         props.rtl,
         props.columnWrapperStyle,
-        props.dataKey,
+        sourceKey,
         props.stickyHeaderIndices,
         props.stickyHeaderConfig,
         props.alignItemsAtEnd,
@@ -525,7 +528,7 @@ export function useViewport<T>(
     const renderItem =
         data !== viewport.inputs?.data ||
         dataSource !== viewport.inputs?.dataSource ||
-        props.dataKey !== dataKey ||
+        sourceKey !== dataKey ||
         props.dataVersion !== dataVersion
             ? committedRender.current
             : renderNext;

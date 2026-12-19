@@ -147,14 +147,14 @@ test("a chat prepend, a streamed tail and repeated reading stay inside the cell 
     expect(live).toBe(0);
 });
 
-function nested(reset: boolean) {
+function nested(key: "parent" | "shared" | "implicit") {
     const handles = new Map<number, LegendListRef>();
     const data = rows(100);
     const cell = ({ item }: { item: number }) => <Text>{item}</Text>;
     const inner = ({ item }: { item: number }) => (
         <LegendList
             data={data}
-            dataKey={reset ? String(item) : undefined}
+            dataKey={key === "parent" ? String(item) : key === "shared" ? "shared" : undefined}
             drawDistance={0}
             estimatedItemSize={50}
             getFixedItemSize={size}
@@ -198,19 +198,19 @@ function nested(reset: boolean) {
         act(() => tree.unmount());
     }
 }
-for (const reset of [true, false]) {
-    describe(`horizontal lists with dataKey ${reset}`, () => {
+for (const key of ["parent", "shared", "implicit"] as const) {
+    describe(`nested horizontal lists with ${key} data key`, () => {
         let result: ReturnType<typeof nested>;
         beforeAll(() => {
-            result = nested(reset);
+            result = nested(key);
         });
         test("scrolling recycles the horizontal lists", () => {
             expect(result.offsets.length).toBeGreaterThan(0);
             expect(result.prior.length).toBeGreaterThan(0);
             for (const offset of result.prior) expect(offset).toBe(150);
         });
-        (reset ? test : knownRegression)("another parent starts at horizontal offset zero", () => {
-            expect(result.offsets).toEqual(result.offsets.map(() => 0));
+        test("only an explicit shared key carries horizontal position to another parent", () => {
+            expect(result.offsets).toEqual(result.offsets.map(() => (key === "shared" ? 150 : 0)));
         });
     });
 }
