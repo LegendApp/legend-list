@@ -340,6 +340,7 @@ export interface InternalState {
           }
         | undefined;
     scrollHistory: Array<{ scroll: number; time: number }>;
+    nativeEventClockOffset?: number;
     scrollBufferDirection?: -1 | 1;
     scrollingTo?: InternalScrollTarget | undefined;
     scrollTargetPinnedRange?: { end: number; start: number };

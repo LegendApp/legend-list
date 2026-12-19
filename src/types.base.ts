@@ -53,6 +53,8 @@ export interface NativeScrollEvent {
     layoutMeasurement: { width: number; height: number };
     contentInset: Insets;
     zoomScale: number;
+    /** Native event emission time in milliseconds, when available. */
+    timestamp?: number;
 }
 
 export interface NativeSyntheticEvent<T> {

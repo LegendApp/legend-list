@@ -64,6 +64,19 @@ function isSupersededScroll(
     );
 }
 
+function mayBeNativeContentJump(
+    offsetDelta: number,
+    contentDelta: number,
+    newScroll: number,
+    maxScroll: number,
+    nativeAnchoring: boolean,
+) {
+    // Resizing rows on both sides of the anchor can move it by only part of the size change.
+    if (nativeAnchoring && offsetDelta !== 0) return true;
+    if (Math.abs(offsetDelta) <= 1) return false;
+    return Math.abs(offsetDelta - contentDelta) <= 1 || (contentDelta < 0 && newScroll >= maxScroll - 1);
+}
+
 export function onScroll(ctx: StateContext, event: NativeSyntheticEvent<NativeScrollEvent>, notify = true) {
     const state = ctx.state;
     if (state.nativeMeasurement) state.nativeMeasurement = undefined;
@@ -101,6 +114,7 @@ export function onScroll(ctx: StateContext, event: NativeSyntheticEvent<NativeSc
     }
 
     let nativeGeometryChanged = insetChanged;
+    let contentResizedOnly = false;
     const nativeScreenReaderEnabled = !Platform.isWeb && isScreenReaderEnabled();
     if (!Platform.isWeb) {
         const axis = state.props.horizontal ? "width" : "height";
@@ -110,6 +124,18 @@ export function onScroll(ctx: StateContext, event: NativeSyntheticEvent<NativeSc
             const previousGeometry = state.nativeScrollGeometry;
             if (!previousGeometry || content !== previousGeometry.content || length !== previousGeometry.length) {
                 nativeGeometryChanged ||= !!previousGeometry;
+                const anchoring = state.props.maintainVisibleContentPosition;
+                contentResizedOnly =
+                    !!previousGeometry &&
+                    !insetChanged &&
+                    length === previousGeometry.length &&
+                    !mayBeNativeContentJump(
+                        newScroll - (state.lastNativeScroll ?? newScroll),
+                        content - previousGeometry.content,
+                        newScroll,
+                        content - length,
+                        anchoring.data || anchoring.size,
+                    );
                 state.nativeScrollGeometry = { content, length };
             }
             if (nativeScreenReaderEnabled) {
@@ -287,6 +313,8 @@ export function onScroll(ctx: StateContext, event: NativeSyntheticEvent<NativeSc
     updateScroll(ctx, newScroll, insetChanged, {
         fromNativeScrollEvent: true,
         nativeGeometryChanged,
+        nativeGeometryKeepsVelocity: contentResizedOnly,
+        nativeTimestamp: Platform.isWeb ? undefined : event.nativeEvent.timestamp,
         previousNativeScroll,
     });
     if (didInteract) recordViewabilityInteraction(ctx);

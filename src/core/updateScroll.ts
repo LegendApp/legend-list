@@ -59,6 +59,8 @@ export function updateScroll(
         markHasScrolled?: boolean;
         preparingIndex?: boolean;
         nativeGeometryChanged?: boolean;
+        nativeGeometryKeepsVelocity?: boolean;
+        nativeTimestamp?: number;
         previousNativeScroll?: number;
     },
 ) {
@@ -75,7 +77,8 @@ export function updateScroll(
     const adjustChanged =
         lastScrollAdjustForHistory !== undefined && Math.abs(adjust - lastScrollAdjustForHistory) > 0.1;
 
-    if (adjustChanged || options?.nativeGeometryChanged) {
+    const resetVelocity = adjustChanged || (options?.nativeGeometryChanged && !options.nativeGeometryKeepsVelocity);
+    if (resetVelocity) {
         scrollHistory.length = 0;
     }
     if (options?.nativeGeometryChanged) {
@@ -84,13 +87,20 @@ export function updateScroll(
 
     state.lastScrollAdjustForHistory = adjust;
 
-    // Don't add to the history if it's initial scroll event otherwise invalid velocity will be calculated
-    // Don't add to the history if we are scrolling to an offset
-    if (scrollingTo === undefined && !(scrollHistory.length === 0 && newScroll === state.scroll)) {
-        if (!adjustChanged && !options?.nativeGeometryChanged) {
-            // Skip history samples while scrollAdjust is changing since those jumps are synthetic
-            scrollHistory.push({ scroll: newScroll, time: currentTime });
+    if (!resetVelocity && scrollingTo === undefined && !(scrollHistory.length === 0 && newScroll === state.scroll)) {
+        // Events queued behind a JS stall can arrive in the same millisecond. Map their native
+        // timestamps to the clock used for velocity expiry, recalibrating after a clock reset.
+        const emitted = options?.nativeTimestamp;
+        let time = currentTime;
+        if (emitted !== undefined && Number.isFinite(emitted)) {
+            const offset = state.nativeEventClockOffset;
+            if (offset === undefined || Math.abs(currentTime - (emitted + offset)) > 1000) {
+                state.nativeEventClockOffset = currentTime - emitted;
+            } else {
+                time = emitted + offset;
+            }
         }
+        scrollHistory.push({ scroll: newScroll, time });
     }
 
     // Keep only last 5 entries

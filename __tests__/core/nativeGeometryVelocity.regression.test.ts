@@ -3,10 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import "../setup";
 
 import { calculateItemsInView } from "@/core/calculateItemsInView";
+import { onScroll } from "@/core/onScroll";
 import { updateItemSizesBatch } from "@/core/updateItemSizes";
 import { updateScroll } from "@/core/updateScroll";
 import { Platform } from "@/platform/Platform";
 import type { StateContext } from "@/state/state";
+import { getScrollVelocity } from "@/utils/getScrollVelocity";
 import { normalizeMaintainVisibleContentPosition } from "@/utils/normalizeMaintainVisibleContentPosition";
 import { createMockContext } from "../__mocks__/createMockContext";
 
@@ -34,6 +36,94 @@ describe("native geometry velocity", () => {
     afterEach(() => {
         ctx.state.scheduledWork.dispose();
         time.mockRestore();
+    });
+
+    function sample(offset: number, content = 10000, timestamp?: number, length = 700, inset = 0) {
+        const horizontal = ctx.state.props.horizontal;
+        onScroll(ctx, {
+            nativeEvent: {
+                contentInset: { bottom: 0, left: 0, right: 0, top: inset },
+                contentOffset: horizontal ? { x: offset, y: 0 } : { x: 0, y: offset },
+                contentSize: horizontal ? { height: 320, width: content } : { height: content, width: 320 },
+                layoutMeasurement: horizontal ? { height: 320, width: length } : { height: length, width: 320 },
+                timestamp,
+                zoomScale: 1,
+            },
+        });
+        return getScrollVelocity(ctx.state);
+    }
+
+    function startMotion(anchoring: Parameters<typeof normalizeMaintainVisibleContentPosition>[0] = false) {
+        ctx.state.props.maintainVisibleContentPosition = normalizeMaintainVisibleContentPosition(anchoring);
+        sample(4010);
+        now += 16;
+        sample(4026);
+        now += 16;
+        expect(sample(4042)).toBeCloseTo(1);
+        now += 16;
+    }
+
+    it("keeps measuring real motion through content-only resizes and refreshes the range", () => {
+        startMotion();
+        const calculate = spyOn(ctx.state, "triggerCalculateItemsInView");
+        ctx.state.scrollForNextCalculateItemsInView = { bottom: 5000, top: 3000 };
+        for (let i = 1; i <= 6; i++) {
+            sample(4042 + i * 128, 10000 + i * 37);
+            now += 16;
+        }
+        expect(calculate.mock.calls.at(-1)?.[0]?.scrollVelocity).toBeCloseTo(8);
+        expect(ctx.state.scrollForNextCalculateItemsInView).toBeUndefined();
+    });
+
+    it("retains velocity for stationary anchored resizes", () => {
+        startMotion(true);
+        expect(sample(4042, 10023)).toBeCloseTo(1);
+    });
+
+    it.each([
+        { anchoring: { size: true }, delta: -8, horizontal: false },
+        { anchoring: { data: true, size: false }, delta: 0.75, horizontal: true },
+        { anchoring: true, delta: 8, horizontal: false },
+    ])(
+        "drops ambiguous anchored motion of $delta and resumes from fresh samples",
+        ({ anchoring, delta, horizontal }) => {
+            ctx.state.props.horizontal = horizontal;
+            startMotion(anchoring);
+            const offset = 4042 + delta;
+            expect(sample(offset, 10040)).toBe(0);
+            expect(ctx.state.scrollBufferDirection).toBe(1);
+            now += 16;
+            expect(sample(offset - 8, 10040)).toBe(0);
+            now += 16;
+            expect(sample(offset - 16, 10040)).toBeCloseTo(-0.5);
+            expect(ctx.state.scrollBufferDirection).toBe(-1);
+        },
+    );
+
+    it.each([
+        [4082, 10040, 700, 0],
+        [4000, 4700, 700, 0],
+        [4058, 10040, 600, 0],
+        [4058, 10040, 700, 10],
+    ])(
+        "resets for native translations, clamps, viewport or inset changes (%i, %i, %i, %i)",
+        (offset, content, length, inset) => {
+            startMotion();
+            expect(sample(offset, content, undefined, length, inset)).toBe(0);
+        },
+    );
+
+    it("uses native timestamps when events arrive together after a JS stall", () => {
+        sample(4010, 10000, 100000);
+        now += 96;
+        for (let i = 1; i <= 5; i++) sample(4010 + 100 * i, 10000, 100000 + i * 16.7);
+        expect(getScrollVelocity(ctx.state)).toBeCloseTo(100 / 16.7);
+        now += 16;
+        sample(4606, 10000, 500);
+        expect(ctx.state.scrollHistory.at(-1)?.time).toBe(now);
+        now += 32;
+        sample(4702, 10000, 516);
+        expect(ctx.state.scrollHistory.at(-1)?.time).toBe(now - 16);
     });
 
     it.each([4010, 4020])("does not project native anchor correction after geometry changes at %ipx", (scroll) => {
