@@ -581,18 +581,12 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         sizes.frame = frame;
         sizes.layout = v.frame === frame ? v.inputs : undefined;
         sizes.revision = revision;
-        // A remounted row can start shorter than its last measured height.
-        // Keep each fast frame and a followed tail covered before the browser paints.
+        // A smooth scroll can paint newly mounted rows before ResizeObserver's update commits.
         const moving = v.fling || controls.webAnimating;
-        if ((moving || (props.maintainScrollAtEnd && v.followingEnd)) && sizes.layout) {
+        if ((moving || v.browserMotion || (props.maintainScrollAtEnd && v.followingEnd)) && sizes.layout) {
             const measurements: [Row<T>, number][] = [];
             for (const [node, row] of cells) {
-                if (
-                    row &&
-                    !row.fixed &&
-                    (moving || v.geometry.known(row.index) === undefined) &&
-                    node.getClientRects().length
-                )
+                if (row && !row.fixed && (moving || !previous.has(node)) && node.getClientRects().length)
                     measurements.push([row, Number.parseFloat(getComputedStyle(node)[axis])]);
             }
             if (measurements.length) publish(v.update({ frame, measurements }));

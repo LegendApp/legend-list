@@ -323,6 +323,45 @@ export const api = {
         }
         return samples;
     },
+    // Chromium can paint rows ahead of scrollTop during a smooth scroll. Check every mounted pair.
+    seams(value: number, count: number) {
+        return new Promise<{ frames: number; worst: number; seams: [number, string, number][] }>((resolve) => {
+            const probe = document.body.appendChild(document.createElement("div"));
+            probe.style.cssText = "position:fixed;left:0;top:0;height:1px;overflow:hidden";
+            const seams: [number, string, number][] = [];
+            let k = 0;
+            let frames = 0;
+            let worst = 0;
+            const observer = new ResizeObserver(() => {
+                const frame = box();
+                const rows = Array.from(host().querySelectorAll<HTMLElement>("[data-row]"), (node) => {
+                    const rect = node.getBoundingClientRect();
+                    return [Number(node.dataset.row), rowStart(rect, frame), horizontal() ? rect.width : rect.height];
+                }).sort((a, b) => a[0] - b[0]);
+                if (rows.length >= 2) frames++;
+                for (let j = 1; j < rows.length; j++) {
+                    const [a, start, extent] = rows[j - 1];
+                    if (rows[j][0] !== a + 1) continue;
+                    const d = Math.round(rows[j][1] - (start + extent));
+                    worst = Math.max(worst, Math.abs(d));
+                    if (Math.abs(d) > 2) seams.push([k, `${a}/${a + 1}`, d]);
+                }
+            });
+            // Created after the list's observer, so it is delivered after the list handles each frame's sizes.
+            observer.observe(probe);
+            api.nativeSmooth(value);
+            const tick = () => {
+                probe.style.width = `${(++k % 2) + 1}px`;
+                if (k < count) requestAnimationFrame(tick);
+                else {
+                    observer.disconnect();
+                    probe.remove();
+                    resolve({ frames, seams, worst });
+                }
+            };
+            requestAnimationFrame(tick);
+        });
+    },
     settle,
     snapshot,
     start() {

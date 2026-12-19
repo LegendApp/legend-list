@@ -115,7 +115,8 @@ test("keeps a single observer and measures a recycled element even when its heig
             disconnected++;
         }
     }
-    const children = [{}, {}, {}, {}];
+    // No synchronous layout box. Only the observer can supply these sizes.
+    const children = Array.from({ length: 4 }, () => ({ getClientRects: () => [] }));
     const host = Object.assign(new EventTarget(), {
         clientHeight: 200,
         clientWidth: 320,
@@ -771,5 +772,54 @@ test("measures a row appended at a followed end before it paints", () => {
             if (descriptor) Object.defineProperty(globalThis, name, descriptor);
             else Reflect.deleteProperty(globalThis, name);
         }
+    }
+});
+
+test("refilling after page-sized scrolls stays within two draw distances", () => {
+    const host = Object.assign(new EventTarget(), {
+        clientHeight: 480,
+        firstElementChild: { firstElementChild: { children: [] } },
+        scrollTop: 0,
+    });
+    const clock = installFakeClock();
+    const restore = installObserver();
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    data={Array.from({ length: 1000 }, (_, id) => id)}
+                    drawDistance={480}
+                    estimatedItemSize={24}
+                    getFixedItemSize={() => 24}
+                    keyExtractor={String}
+                    recycleItems
+                    renderItem={({ item }) => <span>{item}</span>}
+                />,
+                { createNodeMock: mockNodes(host) },
+            );
+        });
+        const advance = (ms: number) => act(() => clock.advance(ms));
+        advance(120);
+        for (const [step, pages] of [
+            [1, 16],
+            [-1, 8],
+        ] as const) {
+            for (let i = 0; i < pages; i++) {
+                host.scrollTop += step * host.clientHeight;
+                act(() => tree.root.findAllByType("div")[0]!.props.onScroll({ currentTarget: host }));
+                advance(16);
+            }
+            advance(120);
+            const ids = tree.root.findAllByType("span").map((row) => row.props.children);
+            const top = host.scrollTop / 24;
+            expect(ids).toEqual(expect.arrayContaining(Array.from({ length: 20 }, (_, i) => top + i)));
+            // Twenty visible rows plus forty buffered rows and at most two boundary rows.
+            expect(ids.length).toBeLessThanOrEqual(62);
+        }
+    } finally {
+        act(() => tree?.unmount());
+        restore();
+        clock.restore();
     }
 });

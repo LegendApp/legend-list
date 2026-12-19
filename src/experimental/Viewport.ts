@@ -981,10 +981,17 @@ export class Viewport<T> {
             inputs.synchronous === "macos" &&
             (this.dragGeneration === this.generation || (pin && Math.abs(pin.destination - pin.source) > height));
         const requested = inputs.drawDistance ?? 250;
-        const buffer = compact ? 0 : Math.min(drawLimit ?? requested, requested);
+        const settledWeb =
+            !inputs.native && drawLimit === Infinity && this.forward !== undefined && !this.request && !this.landing;
+        // The compositor can reverse one step before JS sees it. Cover that step on either side.
+        const buffer = settledWeb
+            ? Math.max(requested, Math.min(requested * 1.5, (height * 2) / 3))
+            : compact
+              ? 0
+              : Math.min(drawLimit ?? requested, requested);
         let top = offset - buffer;
         let bottom = offset + height + buffer;
-        if (drawLimit !== undefined && buffer > 0) {
+        if (!settledWeb && drawLimit !== undefined && buffer > 0) {
             const bias = (this.forward ?? offset < Math.max(50, buffer)) ? buffer / 2 : -buffer / 2;
             top += bias;
             bottom += bias;
@@ -996,10 +1003,6 @@ export class Viewport<T> {
         }
         if (!inputs.native && inputs.maintainScrollAtEnd && bottom > this.geometry.total)
             top = Math.min(top, this.geometry.total - height - 2 * buffer);
-        if (!inputs.native && drawLimit === Infinity && this.forward !== undefined && !this.request && !this.landing) {
-            top = Math.min(top, offset - buffer * 1.5);
-            bottom = Math.max(bottom, offset + height + buffer);
-        }
         // Without a preparation adapter UIKit can advance a full screen before Fabric commits.
         if (this.fling && inputs.ios && !inputs.synchronous && buffer) {
             if (this.forward) bottom = Math.max(bottom, offset + 2.5 * height);

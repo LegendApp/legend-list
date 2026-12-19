@@ -592,6 +592,20 @@ scenarios["smooth-jump-landing"] = async (ctx) => {
     return { failures, landed: brief(landed), backward: round(backward), faults, log };
 };
 
+// A browser smooth scroll past never-mounted, varied rows paints each row where it touches its neighbors.
+// Positive seams are gaps, negative ones overlaps, both measured after the list's ResizeObserver delivery.
+scenarios["smooth-native-seams"] = async (ctx) => {
+    await ctx.call("mount", VERTICAL);
+    const result = await ctx.call("seams", 8000, 90);
+    const settled = await ctx.call("settle");
+    const failures = [];
+    if (result.frames < 80) failures.push(`sampled rows in only ${result.frames} frames`);
+    if (Math.abs(settled.offset - 8000) > 1) failures.push(`smooth scroll stopped at ${round(settled.offset)}px`);
+    if (result.seams.length)
+        failures.push(`${result.seams.length} seams over 2px, first ${result.seams.slice(0, 4).map(([k, rows, d]) => `frame ${k} ${rows} ${d}px`).join(", ")}`);
+    return { failures, worst: result.worst, seams: result.seams, settled: brief(settled), log: [] };
+};
+
 // A focused input must never appear to move to another row while its row scrolls away and back.
 scenarios["focus-recycled-input"] = async (ctx) => {
     await ctx.call("mount", { ...VERTICAL, controls: "input", recycle: true });
