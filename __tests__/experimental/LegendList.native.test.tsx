@@ -3628,3 +3628,60 @@ test("updates, relocates and drops released native rows with data source edits",
         act(() => tree?.unmount());
     }
 });
+
+test("repeated mixed-type scrolls reuse warm cells and render at most once per arriving row", () => {
+    const list = retainingList();
+    try {
+        const roundTrip = () => {
+            list.scroll(0, 1500);
+            list.scroll(1500, 0);
+        };
+        roundTrip();
+        list.log.length = 0;
+        list.renders.length = 0;
+        roundTrip();
+        expect(list.cell(0)?.item).toBe(0);
+        expect(list.log).toEqual([]);
+        expect(list.renders.length).toBeGreaterThan(0);
+        expect(list.renders.length).toBeLessThanOrEqual(60);
+    } finally {
+        list.close();
+    }
+});
+
+test("layout deliveries bound initial measures and leave unchanged siblings alone", async () => {
+    const list = retainingList();
+    try {
+        const measurements: number[] = [];
+        const sizes = new Map<number, number>();
+        const layout = (item: number) =>
+            list.cell(item)!.row.onLayout({ nativeEvent: { layout: { height: sizes.get(item), width: 320 } } });
+        const items = list.cells().map(({ item }) => item);
+        for (const item of items) {
+            sizes.set(item, 52);
+            list.cell(item)!.row.ref({
+                measure(done: (x: number, y: number, width: number, height: number) => void) {
+                    measurements.push(item);
+                    done(0, 0, 320, sizes.get(item)!);
+                },
+            });
+        }
+        const deliver = () =>
+            act(async () => {
+                items.forEach(layout);
+                await Promise.resolve();
+            });
+        await deliver();
+        expect(items.length).toBeGreaterThan(1);
+        expect(new Set(measurements)).toEqual(new Set(items));
+        expect(measurements.length).toBeLessThanOrEqual(items.length * 2);
+        measurements.length = 0;
+        await deliver();
+        expect(measurements).toEqual([]);
+        sizes.set(items[1], 75);
+        await deliver();
+        expect(measurements).toEqual([items[1]]);
+    } finally {
+        list.close();
+    }
+});
