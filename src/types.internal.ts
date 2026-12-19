@@ -372,6 +372,7 @@ export interface InternalState {
         mvcpAdjustmentSource?: ScrollAdjustmentSource;
         initialLayout?: boolean;
         scrollVelocity?: number;
+        estimateByType?: boolean;
     }) => void;
     userScrollAnchorReset?: {
         keys: Set<string>;

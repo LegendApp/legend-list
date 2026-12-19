@@ -95,6 +95,10 @@ export class RowLayoutStore implements MutableLayoutStore {
         return this.rowLayout.getOffset(this.getRowIndex(index));
     }
 
+    hasKnownSize(index: number) {
+        return this.knownSizes.has(index);
+    }
+
     getSize(index: number) {
         this.assertIndex(index);
         return Math.abs(this.knownSizes.get(index) ?? this.estimatedSize);

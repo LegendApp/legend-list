@@ -23,7 +23,7 @@ function materializeLayoutStoreItem(
     ctx: StateContext,
     store: ActiveLayoutStore,
     index: number,
-    averageSizeMode?: "replace" | "grow",
+    averageSizeMode?: "replace" | "grow" | "estimate",
     prepared?: PreparedItems,
 ) {
     const { state } = ctx;
@@ -33,7 +33,10 @@ function materializeLayoutStoreItem(
 
     const request = prepared && (prepared.get(index) ?? createContainerAllocation(state, index));
     const item = request ? request.itemData : getDataItem(state, index);
-    const itemType = averageSizeMode && item !== undefined ? (state.props.getItemType?.(item, index) ?? "") : undefined;
+    const itemType =
+        averageSizeMode && item !== undefined
+            ? (request?.itemType ?? state.props.getItemType?.(item, index) ?? "")
+            : undefined;
     const fixedSize = resolveFixedItemLayoutSize(
         ctx,
         index,
@@ -44,11 +47,11 @@ function materializeLayoutStoreItem(
     // A window can traverse arbitrarily many collapsed rows before finding its first visible one.
     if (request && fixedSize !== 0) prepared!.set(index, request);
     if (fixedSize !== undefined) return store.setMeasuredSize(index, fixedSize);
-    if (itemType !== undefined && store instanceof PrefixLayoutStore) {
+    if (itemType !== undefined) {
         const average = state.averageSizes[itemType];
         if (average?.num > 0) {
             const size = roundSize(average.avg);
-            if (averageSizeMode === "replace" || size > store.getSize(index)) {
+            if (averageSizeMode !== "grow" || size > store.getSize(index)) {
                 return store.setCachedSize(index, size);
             }
         } else if (averageSizeMode === "replace") {
@@ -77,12 +80,13 @@ export function materializeFixedLayoutStoreRange(
     startIndex: number,
     endIndex: number,
     prepared?: PreparedItems,
+    estimateByType = false,
 ) {
     const state = ctx.state;
     const store = state.layout;
     let didChange = false;
 
-    if (store && state.props.getFixedItemSize) {
+    if (store && (state.props.getFixedItemSize || estimateByType)) {
         const start = Math.max(0, Math.trunc(startIndex));
         const end = Math.min(store.length - 1, Math.trunc(endIndex));
         // Only keyed measurements survive edits. Unkeyed hints still need to be
@@ -94,7 +98,17 @@ export function materializeFixedLayoutStoreRange(
                 if (index > unresolved) unresolved = store.findFirstUnmeasuredIndex(index) ?? store.length;
                 if (index < unresolved) continue;
             }
-            didChange = materializeLayoutStoreItem(ctx, store, index, undefined, prepared) || didChange;
+            // Resolve each sparse gap once. A cached estimate must not overwrite a
+            // measurement or keep changing as other rows of this type mount.
+            const unknown =
+                estimateByType &&
+                (key === undefined || !state.containerItemKeys.has(key)) &&
+                (store instanceof PrefixLayoutStore
+                    ? store.findFirstUnknownIndex(index) === index
+                    : !store.hasKnownSize(index));
+            if (!unknown && !state.props.getFixedItemSize) continue;
+            didChange =
+                materializeLayoutStoreItem(ctx, store, index, unknown ? "estimate" : undefined, prepared) || didChange;
         }
     }
 
@@ -131,16 +145,17 @@ export function materializeFixedLayoutStoreRangeAtOffsets(
     startOffset: number,
     endOffset: number,
     prepared?: PreparedItems,
+    estimateByType = false,
 ) {
     const store = ctx.state.layout;
     let range = store?.findIndexRangeAtOffsets(startOffset, endOffset);
     let didChange = false;
 
-    if (store && range && ctx.state.props.getFixedItemSize) {
+    if (store && range && (ctx.state.props.getFixedItemSize || estimateByType)) {
         let materializedEnd = range.start - 1;
         let nextEnd = range.end;
         while (nextEnd > materializedEnd) {
-            if (!materializeFixedLayoutStoreRange(ctx, materializedEnd + 1, nextEnd, prepared)) break;
+            if (!materializeFixedLayoutStoreRange(ctx, materializedEnd + 1, nextEnd, prepared, estimateByType)) break;
             didChange = true;
             materializedEnd = nextEnd;
             range = store.findIndexRangeAtOffsets(startOffset, endOffset);

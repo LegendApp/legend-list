@@ -161,9 +161,7 @@ export function calculateItemsInView(
         mvcpAdjustmentSource?: ScrollAdjustmentSource;
         initialLayout?: boolean;
         scrollVelocity?: number;
-        preparedRange?: PreparedRange;
-        preparedScroll?: number;
-        reusePositions?: boolean;
+        estimateByType?: boolean;
     } = {},
 ) {
     const state = ctx.state;
@@ -395,7 +393,9 @@ export function calculateItemsInView(
             doMVCP && !suppressInitialScrollSideEffects
                 ? prepareMVCP(ctx, didDataChange, mvcpAdjustmentSource, prepend?.isRetainedPrepend ? prepend.count : 0)
                 : undefined;
-        // Fixed sizes resolved in this pass move later rows the same way measurements do. Hold one of
+        const estimateByType = !!params.estimateByType && !didDataChange && !hasActiveInitialScroll(state);
+        const resolvesSizes = estimateByType || !!state.props.getFixedItemSize;
+        // Estimates and fixed sizes resolved in this pass can move later rows. Hold one of
         // the rows rendered before the scroll input, clipped or in the draw buffer, that is on screen now.
         const fixedSizeAnchorIds: string[] = [];
         const renderedRange = state.scrollInputRange ?? state;
@@ -407,7 +407,7 @@ export function calculateItemsInView(
             !didDataChange &&
             !params.refreshFixedSizes &&
             !state.pendingNativeMVCPAdjust &&
-            state.props.getFixedItemSize &&
+            resolvesSizes &&
             state.props.maintainVisibleContentPosition.size &&
             renderedRange.startBuffered !== null &&
             renderedRange.endBuffered !== null
@@ -420,7 +420,7 @@ export function calculateItemsInView(
         }
         const checkFixedSizeMVCP =
             fixedSizeAnchorIds.length > 0 ? prepareMVCP(ctx, false, "item-size", 0, fixedSizeAnchorIds) : undefined;
-        const measuredCountBeforeMVCP = checkFixedSizeMVCP ? layout?.getMeasuredCount() : undefined;
+        const versionBeforeMVCP = layout?.offsetVersion;
 
         const didReconcile = needsDataLayout && prepareDataLayout(ctx);
         if (params.refreshFixedSizes) {
@@ -444,8 +444,8 @@ export function calculateItemsInView(
         }
 
         // Share rows only within this pass. A seek can inspect a much larger prefix outside this window.
-        const source = indexedData.source && state.props.getFixedItemSize ? indexedData : undefined;
-        const prepared: PreparedItems | undefined = source ? new Map() : undefined;
+        const source = indexedData.source && resolvesSizes ? indexedData : undefined;
+        const prepared: PreparedItems | undefined = source || estimateByType ? new Map() : undefined;
         const revision = source?.getRevision();
         const prepare = () => {
             const { didChange, range: fixed } = materializeFixedLayoutStoreRangeAtOffsets(
@@ -453,6 +453,7 @@ export function calculateItemsInView(
                 viewport.top,
                 viewport.bottom,
                 prepared,
+                estimateByType,
             );
             if (didChange) syncLayoutStoreState(ctx);
             return fixed && materializeLayoutStoreRange(ctx, fixed.start, fixed.end);
@@ -508,13 +509,11 @@ export function calculateItemsInView(
         const didRetargetScroll = didDataChange && reconcileActiveScrollTarget(ctx);
         const applyMVCP =
             checkMVCP ??
-            (checkFixedSizeMVCP && layout?.getMeasuredCount() !== measuredCountBeforeMVCP
-                ? checkFixedSizeMVCP
-                : undefined);
+            (checkFixedSizeMVCP && layout?.offsetVersion !== versionBeforeMVCP ? checkFixedSizeMVCP : undefined);
         if (applyMVCP && !didRetargetScroll) {
             const prependedCount = state.props.getItemType ? (prepend?.count ?? 0) : 0;
             applyMVCP(
-                !state.scrollingTo && (state.props.getFixedItemSize || prependedCount > 0)
+                !state.scrollingTo && (resolvesSizes || prependedCount > 0)
                     ? (readAdjustment, anchorIndex) => {
                           if (
                               prependedCount > 0 &&
@@ -639,7 +638,7 @@ export function calculateItemsInView(
             forceFullItemPositions,
             pinned,
             // A position or sticky-header listener can edit the source during this pass.
-            prepared: source === state.indexedData && revision === source.getRevision() ? prepared : undefined,
+            prepared: indexedData === state.indexedData && revision === source?.getRevision() ? prepared : undefined,
             prevNumContainers,
             protectedContainerKeys,
             // Initial end alignment has no velocity. After a pause use the last direction.

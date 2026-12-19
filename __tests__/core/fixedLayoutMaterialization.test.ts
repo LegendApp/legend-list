@@ -1,7 +1,11 @@
 import { expect, it } from "bun:test";
-import { materializeStartSeekPrefix } from "../../src/core/fixedLayoutMaterialization";
+import {
+    materializeFixedLayoutStoreRangeAtOffsets,
+    materializeStartSeekPrefix,
+} from "../../src/core/fixedLayoutMaterialization";
 import { createListLayout } from "../../src/core/LayoutStore";
 import { PrefixLayoutStore } from "../../src/core/PrefixLayoutStore";
+import { RowLayoutStore } from "../../src/core/RowLayoutStore";
 import { createMockContext } from "../__mocks__/createMockContext";
 
 it.each([
@@ -54,3 +58,69 @@ it.each([
         expect(store.getSize(length - 1)).toBe(scalar);
     },
 );
+
+it("refines only unknown rows in the requested window and keeps type estimates out of measurements", () => {
+    const length = 100_000;
+    const store = new PrefixLayoutStore(length, 100);
+    const reads: number[] = [];
+    const ctx = createMockContext(
+        {},
+        {
+            averageSizes: { photo: { avg: 200, num: 5 }, text: { avg: 50, num: 12 } },
+            layout: createListLayout(store),
+            props: {
+                dataSource: {
+                    getItem: (index) => {
+                        reads.push(index);
+                        return index === 50004 ? "photo" : "text";
+                    },
+                    getKey: String,
+                    getLength: () => length,
+                    getRevision: () => 0,
+                    subscribe: () => () => {},
+                },
+                getItemType: (type: string) => type,
+            },
+        },
+    );
+    store.setMeasuredSize(50001, 80);
+    store.setCachedSize(50002, 90);
+    const prepare = () => materializeFixedLayoutStoreRangeAtOffsets(ctx, 5000000, 5000350, new Map(), true);
+    expect(prepare()).toEqual({ didChange: true, range: { end: 50004, start: 50000 } });
+    expect(reads).toEqual([50000, 50003, 50004]);
+    expect(store.getMeasuredCount()).toBe(1);
+    expect(store.getSize(50001)).toBe(80);
+    expect(store.getSize(50002)).toBe(90);
+    expect(store.getSize(50004)).toBe(200);
+    expect(store.getSize(50005)).toBe(100);
+    ctx.state.averageSizes.text.avg = 35;
+    expect(prepare().didChange).toBe(false);
+    expect(store.getSize(50000)).toBe(50);
+    expect(reads).toHaveLength(3);
+});
+
+it("keeps the scalar fallback for unseen types and replaces grid hints with real measurements", () => {
+    const store = new RowLayoutStore({ estimatedSize: 100, length: 4, numColumns: 2 });
+    const ctx = createMockContext(
+        {},
+        {
+            averageSizes: { photo: { avg: 200, num: 2 } },
+            layout: createListLayout(store),
+            props: {
+                data: ["photo", "caption", "caption", "photo"],
+                getItemType: (item: string) => item,
+                numColumns: 2,
+            },
+        },
+    );
+    expect(materializeFixedLayoutStoreRangeAtOffsets(ctx, 0, 80, new Map()).didChange).toBe(false);
+    expect(materializeFixedLayoutStoreRangeAtOffsets(ctx, 0, 80, new Map(), true).didChange).toBe(true);
+    expect(store.getSize(0)).toBe(200);
+    expect(store.hasKnownSize(1)).toBe(false);
+    expect(store.getSize(1)).toBe(100);
+    expect(store.getOffset(2)).toBe(200);
+    expect(store.getMeasuredCount()).toBe(0);
+    store.setMeasuredSize(0, 160);
+    expect(store.getOffset(2)).toBe(160);
+    expect(store.getMeasuredCount()).toBe(1);
+});
