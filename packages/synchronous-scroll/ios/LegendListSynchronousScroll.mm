@@ -9,6 +9,7 @@
 #import <objc/runtime.h>
 
 #include "CoastTranslation.h"
+#include "RowCoverage.h"
 #include <algorithm>
 #include <cmath>
 #include <optional>
@@ -22,18 +23,12 @@ using namespace facebook::react;
 #if !TARGET_OS_MACCATALYST && !TARGET_OS_TV && !TARGET_OS_VISION
 
 namespace {
-constexpr CGFloat coverageTolerance = 1;
+using legendlist::coverageTolerance;
+using legendlist::Row;
 constexpr CFTimeInterval pinRefreshInterval = .4;
 constexpr CFTimeInterval coastResizeWait = .12;
 constexpr CGFloat minimumCoastVelocity = .01; // Points per millisecond.
 constexpr CGFloat motionViewportFraction = .85;
-
-struct Row {
-    CGFloat y;
-    CGFloat end;
-    NSInteger index;
-    NSInteger tag;
-};
 
 struct Coverage {
     std::vector<Row> rows;
@@ -128,7 +123,6 @@ bool usesNativeSnapMotion(UIScrollView *scroll) {
 
 bool coversRange(const Coverage &coverage, UIScrollView *scroll, CGFloat start, CGFloat finish,
                  CGFloat scale = 0, bool exactEdges = false) {
-    const CGFloat tolerance = scale > 0 ? 0 : coverageTolerance;
     CGFloat position = MAX(start, 0);
     CGFloat end = MIN(finish, scroll.contentSize.height);
     if (position >= end) {
@@ -145,28 +139,7 @@ bool coversRange(const Coverage &coverage, UIScrollView *scroll, CGFloat start, 
         if (position >= end) return true;
     }
 
-    const Row *previous = nullptr;
-    for (const Row &row : coverage.rows) {
-        if (row.y == row.end) {
-            if (previous && row.index == previous->index + 1 && fabs(row.y - position) <= coverageTolerance) {
-                previous = &row;
-            }
-            continue;
-        }
-        if (row.end <= position) continue;
-        if (previous && row.index != previous->index + 1) return false;
-        if (scale > 0 && previous) {
-            // Distinct Fabric layouts can differ by roundoff at the same interior pixel.
-            if (fabs(row.y - position) * scale > 1.0 / 1024 ||
-                round(row.y * scale) != round(position * scale)) return false;
-        } else if (row.y > position + (exactEdges && !previous ? 0 : tolerance)) {
-            return false;
-        }
-        if (row.end >= end - (exactEdges ? 0 : tolerance)) return true;
-        position = row.end;
-        previous = &row;
-    }
-    return false;
+    return legendlist::coversRows(coverage.rows, position, end, scale, exactEdges);
 }
 
 bool coversViewport(const Coverage &coverage, UIScrollView *scroll, CGFloat y) {
@@ -180,7 +153,7 @@ std::optional<CGFloat> coveredCoastOffset(const Coverage &coverage, UIScrollView
     if (coversRange(coverage, scroll, rounded, rounded + height, 0, true)) return rounded;
 
     // A target can round into an existing seam between measured rows.
-    const CGFloat inset = rounded - copysign(1 / scale, target - source);
+    const CGFloat inset = legendlist::insetCoastTarget(rounded, source, scale);
     if ((inset - source) * (target - source) > 0 &&
         coversRange(coverage, scroll, inset, inset + height, 0, true)) return inset;
     return std::nullopt;

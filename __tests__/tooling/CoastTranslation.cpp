@@ -1,7 +1,37 @@
 #include "../../packages/synchronous-scroll/ios/CoastTranslation.h"
+#include "../../packages/synchronous-scroll/ios/RowCoverage.h"
 #include <cassert>
 
+static void testRowCoverage() {
+    using legendlist::coversRows;
+    // The 100k chat: adjacent mounted rows have independently rounded tops and heights.
+    std::vector<legendlist::Row> rows{{19522800, 19523014 + 2.0 / 3, 99989, 1}, {19523016, 19523300, 99990, 2}};
+    assert(coversRows(rows, 19522845, 19523200, 0, true));
+    assert(coversRows(rows, 19522845, 19523200, 0, false));
+    assert(!coversRows(rows, 19522845, 19523200, 3, false));
+    assert(!coversRows(rows, 19522799.5, 19523200, 0, true));
+    assert(!coversRows(rows, 19522845, 19523300.5, 0, true));
+    // A one-pixel retry can still be inside the seam. Only land with exact viewport edges.
+    const double target = 19523015;
+    assert(!coversRows(rows, target, target + 100, 0, true));
+    for (double source : {19522900., 19523100.}) {
+        const double retry = legendlist::insetCoastTarget(target, source, 3);
+        assert(coversRows(rows, retry, retry + 100, 0, true));
+    }
+    assert(legendlist::insetCoastTarget(200, 100, 2) == 199.5);
+    rows[1].index++;
+    assert(!coversRows(rows, 19522845, 19523200, 0, false));
+    rows[1].index--;
+    rows[1].y += 2;
+    assert(!coversRows(rows, 19522845, 19523200, 0, false));
+
+    // At ordinary offsets, retain the one-point tolerance.
+    assert(!coversRows({{0, 98.5, 0, 1}, {100, 200, 1, 2}}, 50, 150, 0, false));
+    assert(coversRows({{0, 99, 0, 1}, {100, 200, 1, 2}}, 50, 150, 0, true));
+}
+
 int main() {
+    testRowCoverage();
     using legendlist::matchesCoastTranslation;
     using legendlist::coastTakeoverVelocity;
     const double decay = -std::log(.998);
