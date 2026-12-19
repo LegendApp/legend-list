@@ -114,6 +114,46 @@ test("shares viewport hooks with custom hosts, headers and footers, and keeps se
     }
 });
 
+test.each([false, true])("includes content gaps between rows only (horizontal: %s)", (horizontal) => {
+    const ref = React.createRef<Handle>();
+    const data = [1, 2, 3];
+    const fixed = () => 50;
+    const list = (gap?: number, override?: number) => (
+        <LegendList
+            columnWrapperStyle={override === undefined ? undefined : { gap: override }}
+            contentContainerStyle={[
+                { gap: 4 },
+                gap !== undefined && (horizontal ? { columnGap: gap } : { rowGap: gap }),
+            ]}
+            data={data}
+            estimatedListSize={{ height: 320, width: 320 }}
+            getFixedItemSize={fixed}
+            horizontal={horizontal}
+            keyExtractor={String}
+            recycleItems
+            ref={ref}
+            renderItem={() => null}
+            showImmediately
+        />
+    );
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(list());
+        });
+        expect(ref.current!.getState().positionAtIndex(2)).toBe(108);
+        expect(ref.current!.getState().contentLength).toBe(158);
+        act(() => tree.update(list(6)));
+        expect(ref.current!.getState().positionAtIndex(2)).toBe(112);
+        act(() => tree.update(list(6, 2)));
+        expect(ref.current!.getState().contentLength).toBe(154);
+        act(() => tree.update(list(0)));
+        expect(ref.current!.getState().contentLength).toBe(150);
+    } finally {
+        act(() => tree?.unmount());
+    }
+});
+
 test("an absolute selection toolbar spans the content without contributing to its size", () => {
     const ref = React.createRef<Handle>();
     const toolbar = <View testID="toolbar" />;

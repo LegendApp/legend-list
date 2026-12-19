@@ -304,12 +304,22 @@ function CustomScroll({
 }
 
 function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
-    const props = normalizeProps(inputProps);
+    const normalized = normalizeProps(inputProps);
     const host = React.useRef<ScrollView>(null);
-    const { horizontal: h, ItemSeparatorComponent: Separator } = props;
+    const { horizontal: h, ItemSeparatorComponent: Separator } = normalized;
+    const content = StyleSheet.flatten(normalized.contentContainerStyle);
+    // Rows are positioned absolutely. Geometry uses rowGap along the scroll axis on both orientations.
+    const mainGap = (h ? content?.columnGap : content?.rowGap) ?? content?.gap;
+    const crossGap = (h ? content?.rowGap : content?.columnGap) ?? content?.gap;
+    const spacing = React.useMemo(() => {
+        const rowGap = typeof mainGap === "number" && Number.isFinite(mainGap) ? mainGap : 0;
+        const columnGap = typeof crossGap === "number" && Number.isFinite(crossGap) ? crossGap : 0;
+        if (rowGap || columnGap) return { columnGap, rowGap };
+    }, [mainGap, crossGap]);
+    const props: Props<T> =
+        spacing && !normalized.columnWrapperStyle ? { ...normalized, columnWrapperStyle: spacing } : normalized;
     const rtl = props.rtl ?? I18nManager?.isRTL;
     const axis = h ? "width" : "height";
-    const content = StyleSheet.flatten(props.contentContainerStyle);
     const pad = (h ? content?.paddingHorizontal : content?.paddingVertical) ?? content?.padding;
     const crossPad = (h ? content?.paddingVertical : content?.paddingHorizontal) ?? content?.padding;
     const padding =
@@ -818,6 +828,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         ),
         contentContainerStyle: [
             content,
+            spacing && { columnGap: 0, gap: 0, rowGap: 0 },
             h
                 ? { paddingHorizontal: 0, paddingLeft: 0, paddingRight: 0 }
                 : { paddingBottom: 0, paddingTop: 0, paddingVertical: 0 },
