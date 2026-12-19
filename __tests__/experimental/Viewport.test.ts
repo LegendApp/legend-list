@@ -42,6 +42,29 @@ describe("experimental viewport", () => {
         }
     });
 
+    test("replacing the key extractor cannot leave a second native row at the old index", () => {
+        const viewport = new Viewport<number>();
+        const props = { ...inputs, drawDistance: 0, native: true, recycleItems: true };
+        viewport.update({ height: 300, inputs: props });
+        viewport.update({ height: 100, inputs: props });
+        expect(viewport.released.size).toBeGreaterThan(0);
+        viewport.update({ height: 100, inputs: { ...props, keyExtractor: (item) => `new-${item}` } });
+        expect(viewport.released.size).toBe(0);
+        expect(viewport.frame.rows.map((row) => row.key)).toEqual(["new-0", "new-1"]);
+    });
+
+    test("only recycled native rows that can move in place keep a released assignment", () => {
+        for (const mode of [{ recycleItems: false }, { horizontal: true }, { positionComponentInternal: () => null }]) {
+            const viewport = new Viewport<number>();
+            const props = { ...inputs, drawDistance: 0, native: true, recycleItems: true };
+            viewport.update({ height: 300, inputs: props });
+            viewport.update({ height: 200, inputs: props });
+            expect(viewport.released.size).toBeGreaterThan(0);
+            viewport.update({ height: 100, inputs: { ...props, ...mode } });
+            expect(viewport.released.size).toBe(0);
+        }
+    });
+
     test("keeps nearby recycled cells mounted when a tall row temporarily shrinks the window", () => {
         const viewport = new Viewport<number>();
         const props = { ...inputs, drawDistance: 100, native: true, recycleItems: true };

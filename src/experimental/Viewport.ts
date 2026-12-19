@@ -29,6 +29,7 @@ export interface ListInputs<T> {
     ios?: boolean;
     native?: boolean;
     recycleItems?: boolean;
+    positionComponentInternal?: unknown;
     nativeAnchor?: boolean;
     anchorOffset?: number;
     rtl?: boolean;
@@ -1080,7 +1081,11 @@ export class Viewport<T> {
             return this.frame;
 
         // Native vertical rows keep their content where it was until another row claims the slot.
-        const keep = this.inputs.native && !this.inputs.horizontal;
+        const keep =
+            !!this.inputs.native &&
+            !!this.inputs.recycleItems &&
+            !this.inputs.horizontal &&
+            !this.inputs.positionComponentInternal;
         const free = new Map<string | undefined, number[]>();
         const pool: Pool<T> = { leaving: new Set() };
         for (const row of available.values()) {
@@ -1092,7 +1097,7 @@ export class Viewport<T> {
             } else if (!free.has(row.type)) free.set(row.type, [row.slot]);
             else free.get(row.type)!.push(row.slot);
         }
-        if (!reuse) this.revalidate(edit, this.frame.generation !== this.generation);
+        if (!reuse) this.revalidate(edit, keep);
         let next = this.allocated;
         // Pair outgoing and incoming rows in the same order in either scroll direction.
         for (let i = 0; i < rows.length; i++) {
@@ -1169,7 +1174,7 @@ export class Viewport<T> {
     }
 
     // Follow each released row into new data and inputs. A row that cannot be followed empties its slot.
-    private revalidate(edit: CollectionChange | undefined, structural: boolean) {
+    private revalidate(edit: CollectionChange | undefined, keep: boolean) {
         const store = this.geometry;
         this.placed = undefined;
         // Array changes usually append or prepend. Other keys are not searched.
@@ -1177,11 +1182,12 @@ export class Viewport<T> {
         this.dataLength = store.length;
         for (const prior of [...this.released.values()]) {
             this.released.delete(prior.key);
-            let index: number | undefined = prior.index;
-            if (edit) {
-                index = edit.relocate?.(prior.index, "render") ?? -1;
-                index = index < 0 ? undefined : store.matchIndex(prior.key, index, 0);
-            } else if (structural) index = store.matchIndex(prior.key, prior.index, shift);
+            // A new key extractor can change identity without changing data or generation.
+            const next = edit ? edit.relocate?.(prior.index, "render") : prior.index;
+            const index =
+                keep && next !== undefined && next >= 0
+                    ? store.matchIndex(prior.key, next, edit ? 0 : shift)
+                    : undefined;
             const row =
                 index === undefined
                     ? undefined
@@ -1204,6 +1210,7 @@ export class Viewport<T> {
     private reclaim(type: string | undefined, pool: Pool<T>) {
         const spare = this.spare.get(type);
         if (spare) return this.take(spare, type);
+        if (!this.released.size && !this.spare.size) return;
         if (!pool.candidates) {
             const center = this.scroll - this.leading + this.height / 2;
             const distance = (entry: Row<T>) => Math.abs(entry.top - center);

@@ -13,6 +13,7 @@ type Common<T> = Omit<
     "data" | "renderItem" | "children" | "dataSource" | "synchronous" | "onScroll"
 > & {
     horizontal?: boolean;
+    positionComponentInternal?: unknown;
     anchoredEndSpaceOwnerInternal?: "list" | "scroll";
     contentInset?: Partial<import("@/types.base").Insets>;
 };
@@ -409,6 +410,7 @@ export function useViewport<T>(
         props.dataVersion,
         props.drawDistance,
         props.recycleItems,
+        props.positionComponentInternal,
         synchronous,
         props.getFixedItemSize,
         props.estimatedItemSize,
