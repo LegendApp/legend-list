@@ -73,11 +73,19 @@ function App() {
     }, []);
     const list = React.useRef(null);
     const flags = React.useRef("");
+    const failures = React.useRef([]);
     const [mode, setMode] = React.useState("base native");
     const List = mode.startsWith("base") ? base : rewrite;
     const [status, setStatus] = React.useState("Fixed jumps");
     React.useEffect(() => {
         let stage;
+        function score(samples, offset) {
+            try {
+                verify(samples, list.current.getState(), offset);
+            } catch (error) {
+                failures.current.push(stage + " " + String(error));
+            }
+        }
         async function run() {
             if (__DEV__ || !global.HermesInternal || !adapter.getController() || !adapter.getStickyHeader())
                 throw Error("requires Release Hermes and both Fabric components");
@@ -94,8 +102,8 @@ function App() {
                     setStatus("Fixed complete. Ready for swipe");
                     for (let i = 0; i < 300 && !flags.current.includes("F"); i++) await wait(100);
                     await wait(350);
-                    verify(await probe.stop(), list.current.getState());
-                    if (flags.current !== "BEMF") throw Error("gesture callbacks " + flags.current);
+                    score(await probe.stop());
+                    if (flags.current !== "BEMF") failures.current.push("gesture callbacks " + flags.current);
                     continue;
                 }
                 for (const offset of [end, 0]) {
@@ -103,7 +111,7 @@ function App() {
                     await probe.start();
                     await list.current.scrollToOffset({ offset, animated: true });
                     await wait(350);
-                    verify(await probe.stop(), list.current.getState(), offset);
+                    score(await probe.stop(), offset);
                 }
             }
             setMode("uneven");
@@ -114,7 +122,7 @@ function App() {
             setStatus(checkpoint + " FAIL " + stage + " " + String(error));
         });
     }, []);
-    if (mode === "uneven") return <Uneven />;
+    if (mode === "uneven") return <Uneven priorFailures={failures.current} />;
     return (
         <View style={{ flex: 1, paddingTop: 70, backgroundColor: "white" }}>
             <Text accessible accessibilityLabel={status} style={{ height: 50 }}>

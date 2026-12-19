@@ -251,14 +251,14 @@ export function nativeUneven(options: Options) {
         return { checks: checks.map(({ at, y, topId }) => [at, r1(y), topId]), problems, target };
     }
 
-    return function Functional() {
+    return function Functional({ priorFailures = [] }: { priorFailures?: readonly string[] } = {}) {
         const [input, setInput] = React.useState<Input>();
         const [status, setStatus] = React.useState("Starting");
         const [lines, setLines] = React.useState<string[]>([]);
         React.useEffect(() => {
             let running = true;
             const out: string[] = [];
-            const failures: string[] = [];
+            const failures = [...priorFailures];
             let key = 0;
             async function mount(arm: Arm, mode: Mode) {
                 setInput(undefined);
