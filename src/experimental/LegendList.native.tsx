@@ -58,6 +58,17 @@ function position(h: boolean | undefined, offset: number): ViewStyle {
         : { position: "absolute", top: offset, width: "100%" };
 }
 
+// Yoga can't represent every point past 2^24. UIKit can translate whole blocks
+// outside Yoga. AppKit still reports the untranslated frame to accessibility.
+function linePosition(style: ViewStyle, top: number) {
+    if (top >= 2 ** 22 && Platform.OS === "ios") {
+        const low = top % 2 ** 22;
+        style.top = low;
+        style.transform = [{ translateY: top - low }];
+    }
+    return style;
+}
+
 type NativeProps<T> = Omit<Row<T>, "key" | "left" | "width" | "lastRow"> &
     Pick<ReturnType<typeof useViewport<T>>, "cell" | "controls"> & {
         signal?: Signal<T>;
@@ -116,7 +127,11 @@ function PlacedView<T>({
         <View
             {...props}
             ref={refView}
-            style={fromEnd ? { ...props.style, marginTop: offset, top: "100%" } : { ...props.style, top: offset }}
+            style={
+                fromEnd
+                    ? { ...props.style, marginTop: offset, top: "100%" }
+                    : linePosition({ ...props.style, top: offset }, offset)
+            }
         />
     );
 }
@@ -263,6 +278,7 @@ const NativeRow = React.memo(function RenderNativeRow<T>(props: NativeProps<T>) 
                 signal={props.signal}
             />
         );
+    if (!h) linePosition(style, top);
     return <View {...attributes} ref={refView} />;
 }) as <T>(props: NativeProps<T>) => React.ReactElement;
 

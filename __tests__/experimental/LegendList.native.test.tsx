@@ -3325,6 +3325,58 @@ test("moves the Android collection anchor on prepend and ignores an older end re
     }
 });
 
+test.each([
+    ["ios", false],
+    ["ios", true],
+    ["macos", true],
+] as const)("positions 21pt editor lines at the float boundary on %s (recycle %p)", (platform, recycleItems) => {
+    const os = Platform.OS;
+    Object.assign(Platform, { OS: platform });
+    const paddingTop = 2 ** 24 - 42;
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    contentContainerStyle={{ paddingTop }}
+                    data={Array.from({ length: 40 }, (_, index) => index)}
+                    estimatedItemSize={21}
+                    getFixedItemSize={() => 21}
+                    keyExtractor={String}
+                    onScroll={() => {}}
+                    recycleItems={recycleItems}
+                    renderItem={() => null}
+                    synchronous={{ getController: () => () => null }}
+                />,
+            );
+        });
+        const scroll = tree.root.findByType(ScrollView);
+        act(() => scroll.props.onLayout({ nativeEvent: { layout: { height: 200, width: 320 } } }));
+        act(() =>
+            scroll.props.onScroll({
+                nativeEvent: { contentOffset: { y: paddingTop }, contentSize: { height: paddingTop + 840 } },
+            }),
+        );
+        for (let i = 0; i < 10; i++) {
+            const { style } = tree.root.find(
+                (row) => row.type === View && row.props.nativeID === `legend-list-sync-row:${i}`,
+            ).props;
+            const y = paddingTop + 21 * i;
+            if (platform === "macos") {
+                // AppKit ignores the layer transform when exposing the row to accessibility.
+                expect(style.transform).toBeUndefined();
+                expect(style.top).toBe(y);
+            } else {
+                // Yoga and the transform matrix each store their coordinates in single precision.
+                expect(Math.fround(style.top) + Math.fround(style.transform?.[0].translateY ?? 0)).toBe(y);
+            }
+        }
+    } finally {
+        act(() => tree?.unmount());
+        Object.assign(Platform, { OS: os });
+    }
+});
+
 test("ignores Android rounding at distant offsets without swallowing a real resize", async () => {
     const os = Platform.OS;
     Object.assign(Platform, { OS: "android" });

@@ -99,6 +99,7 @@ The [fixture](../scripts/experimental/ios/precision.js) runs each case against b
 
 - Fling a fresh list with alternating 32 and 96 pt rows. The first 600 ms may call `renderItem` at most 19 times.
 - Open at the end of 100,000 measured rows with fractional padding and at most six initial renders. Above 2²⁴ pt, Fabric can round adjacent edges by two points. The last row must still be visible and aligned at the end.
+- Place 21 pt editor lines immediately below and above 2²⁴ pt. Check every visible line's height and both edges. A tap in the fifteenth line from the end must reach that line. Keep the layer translation specific to UIKit because AppKit reports the untranslated frame to accessibility.
 - Without the adapter, issue three instant jumps one animation frame apart. The final offset must be 9,600 pt. The simulator may combine writes. The deterministic overlapping-jump tests separately exercise late native receipts.
 
 ### Reproduce intermittent animated jump gaps

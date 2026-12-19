@@ -14,12 +14,16 @@ if [[ ${2:-} == --precision ]]; then
     for arm in base rewrite; do
         "$BOUND" wait text "Swipe $arm" 30000 >/dev/null || { screen >&2; exit 1; }
         "$BOUND" swipe 155 610 155 245 --no-post-gesture-stabilization >/dev/null
+        for mode in below above; do
+            "$BOUND" wait text "Tap $arm $mode" 15000 >/dev/null || { screen >&2; exit 1; }
+            "$BOUND" tap 155 395 >/dev/null
+        done
     done
     "$BOUND" wait text 'Precision complete' 30000 >/dev/null || { screen >&2; exit 1; }
     result=$("$BOUND" snapshot)
     echo "$result"
     for arm in base rewrite; do
-        for mode in fling large replace; do
+        for mode in fling large replace below above; do
             grep -q "$arm $mode OK" <<<"$result"
         done
     done
