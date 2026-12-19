@@ -202,3 +202,35 @@ for (const resize of [false, true]) {
         expect(Math.abs(y() - 42)).toBeLessThanOrEqual(2);
     });
 }
+
+test("editor wrapping a focused paragraph leaves text above the caret stationary", () => {
+    const view = new Viewport<number>();
+    view.update({
+        height: 840,
+        inputs: {
+            data: Array.from({ length: 2401 }, (_, i) => i),
+            drawDistance: 250,
+            estimatedItemSize: 100,
+            keyExtractor: String,
+            maintainVisibleContentPosition: true,
+            native: true,
+            recycleItems: true,
+            synchronous: "macos",
+        },
+    });
+    view.update({ target: { index: 1800 } });
+    measure(view, (i) => (i % 2 ? 125 : 75));
+    const y = (index: number) => view.frame.rows.find((row) => row.index === index)!.top - view.scroll;
+    const before = [y(1800), y(1804), y(1805)];
+    expect(before[1]).toBeGreaterThan(0);
+    expect(before[2]).toBeLessThan(840);
+    // Focus adds one point. Typing wraps a line and then deleting it shrinks the paragraph.
+    for (const growth of [1, 26, 1, 0]) {
+        const frame = view.frame;
+        const row = frame.rows.find((r) => r.index === 1804)!;
+        view.update({ frame, measurements: [[row, 75 + growth]] });
+        expect(y(1800)).toBe(before[0]);
+        expect(y(1804)).toBe(before[1]);
+        expect(y(1805)).toBe(before[2] + growth);
+    }
+});

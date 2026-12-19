@@ -1132,6 +1132,56 @@ test("queues an instant command behind the Android animator and settles each req
     }
 });
 
+for (const scenario of ["stable", "resized", "interrupted"] as const) {
+    test(`Android animated jump limits scroll commands when the target is ${scenario}`, async () => {
+        const saved = Platform.OS;
+        Object.assign(Platform, { OS: "android" });
+        const clock = installFakeClock();
+        const list = motionList({ getFixedItemSize: () => undefined, maintainScrollAtEnd: false }, false);
+        try {
+            let done = false;
+            list.scroll(0);
+            act(() => {
+                void list.ref.current!.scrollToIndex({ animated: true, index: 12 }).then(() => {
+                    done = true;
+                });
+            });
+            act(() => clock.tick());
+            expect(list.writes).toEqual([600]);
+            const changing = scenario !== "stable";
+            for (const y of [120, 240, 360]) {
+                list.scroll(y);
+                if (changing) act(() => list.ref.current!.setItemSize("10", { height: 50 + y / 6, width: 300 }));
+                act(() => clock.tick());
+                expect(list.writes).toEqual([600]);
+            }
+            if (scenario === "interrupted") {
+                list.run("onScrollBeginDrag", 360);
+                list.scroll(220);
+                list.run("onScrollEndDrag", 220);
+            } else {
+                list.scroll(600);
+                act(() => clock.tick());
+                if (changing) {
+                    expect(list.writes).toEqual([600, 660]);
+                    list.scroll(660);
+                    act(() => clock.tick());
+                }
+            }
+            await Promise.resolve();
+            expect(done).toBe(true);
+            act(() => clock.advance(2000));
+            expect(list.writes).toEqual(scenario === "resized" ? [600, 660] : [600]);
+            expect(list.animations.every(Boolean)).toBe(true);
+            expect(list.ref.current!.getState().scroll).toBe(scenario === "interrupted" ? 220 : changing ? 660 : 600);
+        } finally {
+            list.unmount();
+            clock.restore();
+            Object.assign(Platform, { OS: saved });
+        }
+    });
+}
+
 test("jumps near the Android destination and animates natively to the updated end", async () => {
     const saved = Platform.OS;
     Object.assign(Platform, { OS: "android" });

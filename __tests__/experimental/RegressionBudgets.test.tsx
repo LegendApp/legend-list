@@ -1,0 +1,215 @@
+import * as React from "react";
+import { ScrollView, Text } from "react-native";
+
+import { LegendList, type LegendListRef } from "@/experimental/react-native";
+import { Viewport } from "@/experimental/Viewport";
+import { beforeAll, describe, expect, test } from "bun:test";
+import { knownRegression } from "../helpers/knownRegression";
+import { act } from "../helpers/testingLibrary";
+import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
+
+// React Test Renderer and the app can resolve distinct versions of the React types.
+type NodeType = Parameters<ReactTestRenderer["root"]["findByType"]>[0];
+const rows = (length: number) => Array.from({ length }, (_, i) => i);
+
+function fixedEdit(numColumns: number, edit: "append" | "prepend" | "update") {
+    const view = new Viewport<{ id: number; revision: number }>();
+    const item = (id: number) => ({ id, revision: 0 });
+    const data = rows(10000).map(item);
+    let calls = 0;
+    const inputs = {
+        data,
+        drawDistance: 250,
+        estimatedItemSize: 50,
+        getFixedItemSize: ({ id }: { id: number }) => {
+            calls++;
+            return id & 1 ? 60 : 40;
+        },
+        keyExtractor: ({ id }: { id: number }) => String(id),
+        maintainVisibleContentPosition: true,
+        numColumns,
+    };
+    view.update({ height: 500, inputs });
+    view.update({ target: { index: 9500 } });
+    view.update({ target: { index: 240 } });
+    const next = data.slice();
+    if (edit === "prepend") next.unshift(item(-2), item(-1));
+    else if (edit === "append") next.push(item(10000));
+    else for (const i of [240, 5240]) next[i] = { id: i, revision: 1 };
+    calls = 0;
+    view.update({ height: 500, inputs: { ...inputs, data: next } });
+    return { calls, first: next[view.start], mounted: view.frame.rows.length, scroll: view.scroll };
+}
+
+for (const columns of [1, 2]) {
+    for (const edit of ["prepend", "append", "update"] as const) {
+        const label = `${columns} column(s), ${edit} after a far seek`;
+        describe(label, () => {
+            let result: ReturnType<typeof fixedEdit>;
+            beforeAll(() => {
+                result = fixedEdit(columns, edit);
+            });
+            test("keeps the visible row", () => {
+                expect(result.mounted).toBeGreaterThan(0);
+                expect(result.first).toEqual({ id: 240, revision: edit === "update" ? 1 : 0 });
+                expect(result.scroll).toBe((edit === "prepend" ? 242 : 240) * (columns === 1 ? 50 : 30));
+            });
+            knownRegression("sizes at most four windows", () => {
+                expect(result.calls).toBeLessThanOrEqual(4 * result.mounted);
+            });
+        });
+    }
+}
+
+const layout = { nativeEvent: { layout: { height: 200, width: 200 } } };
+const scroll = (x: number, y: number, length = 100) => ({
+    nativeEvent: {
+        contentOffset: { x, y },
+        contentSize: { height: length * 50, width: 5000 },
+        layoutMeasurement: layout.nativeEvent.layout,
+    },
+});
+const size = () => 50;
+
+test("a chat prepend, a streamed tail and repeated reading stay inside the cell budget", () => {
+    let mounts = 0,
+        live = 0,
+        peak = 0,
+        renders = 0;
+    function Message({ item }: { item: string }) {
+        renders++;
+        React.useLayoutEffect(() => {
+            mounts++;
+            peak = Math.max(peak, ++live);
+            return () => {
+                live--;
+            };
+        }, []);
+        return <Text>{item}</Text>;
+    }
+    const ref = React.createRef<LegendListRef>();
+    const render = ({ item }: { item: string }) => <Message item={item} />;
+    const key = (item: string) => item.split(":")[0]!;
+    const app = (messages: string[]) => (
+        <LegendList
+            data={messages}
+            drawDistance={100}
+            estimatedItemSize={50}
+            getFixedItemSize={size}
+            keyExtractor={key}
+            maintainScrollAtEnd
+            maintainVisibleContentPosition
+            recycleItems
+            ref={ref}
+            renderItem={render}
+        />
+    );
+    let data = rows(100).map(String);
+    let tree!: ReactTestRenderer;
+    act(() => {
+        tree = TestRenderer.create(app(data));
+    });
+    const host = () => tree.root.findByType(ScrollView as unknown as NodeType).props;
+    try {
+        act(() => host().onLayout(layout));
+        const move = (index: number) => act(() => host().onScroll(scroll(0, index * 50, data.length)));
+        move(96);
+        const before = renders;
+        data = [...rows(20).map((i) => String(i - 20)), ...data];
+        act(() => tree.update(app(data)));
+        expect(ref.current!.getState().start).toBe(116);
+        expect(renders - before).toBeLessThanOrEqual(10);
+        const after = renders;
+        for (let revision = 1; revision <= 6; revision++) {
+            data = [...data.slice(0, -1), `99:${revision}`];
+            act(() => tree.update(app(data)));
+            expect(ref.current!.getState().isAtEnd).toBe(true);
+            expect(tree.root.findAllByType(Text as unknown as NodeType).map((row) => row.props.children)).toContain(
+                `99:${revision}`,
+            );
+        }
+        expect(renders - after).toBeLessThanOrEqual(6);
+        const read = () => {
+            for (let i = 115; i >= 96; i--) move(i);
+            for (let i = 97; i <= 116; i++) move(i);
+        };
+        read();
+        const warm = mounts,
+            prior = renders;
+        read();
+        expect(peak).toBeLessThanOrEqual(12);
+        expect(mounts).toBe(warm);
+        expect(renders - prior).toBeLessThanOrEqual(48);
+    } finally {
+        act(() => tree.unmount());
+    }
+    expect(live).toBe(0);
+});
+
+function nested(reset: boolean) {
+    const handles = new Map<number, LegendListRef>();
+    const data = rows(100);
+    const cell = ({ item }: { item: number }) => <Text>{item}</Text>;
+    const inner = ({ item }: { item: number }) => (
+        <LegendList
+            data={data}
+            dataKey={reset ? String(item) : undefined}
+            drawDistance={0}
+            estimatedItemSize={50}
+            getFixedItemSize={size}
+            horizontal
+            keyExtractor={String}
+            recycleItems
+            ref={(ref) => {
+                if (ref) handles.set(item, ref);
+                else handles.delete(item);
+            }}
+            renderItem={cell}
+        />
+    );
+    let tree!: ReactTestRenderer;
+    act(() => {
+        tree = TestRenderer.create(
+            <LegendList
+                data={data}
+                drawDistance={0}
+                estimatedItemSize={50}
+                getFixedItemSize={size}
+                keyExtractor={String}
+                recycleItems
+                renderItem={inner}
+            />,
+        );
+    });
+    const hosts = () => tree.root.findAllByType(ScrollView as unknown as NodeType).map((row) => row.props);
+    try {
+        act(() => hosts()[0].onLayout(layout));
+        const before = new Map(handles);
+        for (const host of hosts().slice(1)) {
+            act(() => host.onLayout(layout));
+            act(() => host.onScroll(scroll(150, 0)));
+        }
+        const prior = [...before.values()].map((handle) => handle.getState().scroll);
+        act(() => hosts()[0].onScroll(scroll(0, 1000)));
+        const reused = [...handles].filter(([index, handle]) => index >= 20 && [...before.values()].includes(handle));
+        return { offsets: reused.map(([, handle]) => handle.getState().scroll), prior };
+    } finally {
+        act(() => tree.unmount());
+    }
+}
+for (const reset of [true, false]) {
+    describe(`horizontal lists with dataKey ${reset}`, () => {
+        let result: ReturnType<typeof nested>;
+        beforeAll(() => {
+            result = nested(reset);
+        });
+        test("scrolling recycles the horizontal lists", () => {
+            expect(result.offsets.length).toBeGreaterThan(0);
+            expect(result.prior.length).toBeGreaterThan(0);
+            for (const offset of result.prior) expect(offset).toBe(150);
+        });
+        (reset ? test : knownRegression)("another parent starts at horizontal offset zero", () => {
+            expect(result.offsets).toEqual(result.offsets.map(() => 0));
+        });
+    });
+}

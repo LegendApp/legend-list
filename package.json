@@ -86,6 +86,8 @@
         "publish:beta": "bun run scripts/publish.ts beta",
         "test": "bun test",
         "test:experimental": "node scripts/experimental/check.mjs",
+        "test:experimental:regressions": "LIST_STRICT_REGRESSIONS=1 bun test --isolate __tests__/experimental",
+        "test:experimental:input": "node example-web/tests/input/input.mjs",
         "test:experimental:ios": "bash scripts/experimental/ios/run.sh",
         "test:experimental:web": "node scripts/experimental/check.mjs --web",
         "testsilently": "bun test > /dev/null 2>&1",
