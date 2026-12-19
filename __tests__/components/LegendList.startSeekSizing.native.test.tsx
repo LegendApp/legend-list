@@ -111,7 +111,7 @@ it.each(["public", "native", "native inset", "prepend", "weighted"])("learns siz
             <LegendList
                 dataSource={source}
                 drawDistance={150}
-                estimatedItemSize={path === "weighted" ? 100 : undefined}
+                estimatedItemSize={path === "weighted" ? 540 : undefined}
                 getFixedItemSize={(item) => item.fixed}
                 getItemType={(item, index) => (item.type === "updated" ? (index === 2 ? "short" : "long") : item.type)}
                 maintainVisibleContentPosition
@@ -142,7 +142,7 @@ it.each(["public", "native", "native inset", "prepend", "weighted"])("learns siz
         expect(ctx.state.didFullDrawDistancePrewarm).toBe(true);
         if (path === "weighted") {
             // Two measured rows (60 and 800) plus twenty samples at the explicit hint.
-            expect(store().getEstimatedSize()).toBe(130);
+            expect(store().getEstimatedSize()).toBe(530);
             expect(store().getSize(0)).toBe(60);
             expect(store().getSize(1)).toBe(800);
             return;

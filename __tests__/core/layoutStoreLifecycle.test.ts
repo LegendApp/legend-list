@@ -730,6 +730,22 @@ describe("layout store lifecycle", () => {
         expect(rebuildLayoutStoreExact(ctx)?.getOffset(80)).toBe(7950);
     });
 
+    it("lets larger measurements correct a low explicit hint immediately", () => {
+        const ctx = createLayoutStoreContext(100);
+        ctx.state.props.hasExplicitEstimate = true;
+        const store = syncLayoutStoreStructure(ctx)!;
+        ctx.state.startNoBuffer = 0;
+        ctx.state.endNoBuffer = 3;
+        for (const [index, size] of [100, 150, 200, 110].entries()) {
+            ctx.state.idCache[index] = `item-${index}`;
+            ctx.state.sizesKnown.set(`item-${index}`, size);
+            setLayoutStoreMeasuredSize(ctx, index, size);
+        }
+        expect(maybeFlushInitialLayoutStoreEstimate(ctx)).toBe(true);
+        expect(store.getEstimatedSize()).toBe(140);
+        ctx.state.scheduledWork.dispose();
+    });
+
     it("weights the original explicit estimate on mount and at idle, counting only positive measurements", () => {
         const timers = captureTimeouts();
         try {

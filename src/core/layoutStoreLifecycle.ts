@@ -76,14 +76,13 @@ function canLearnEstimate(state: InternalState, average: number) {
     return !state.scrollLength || average <= 2 * state.scrollLength;
 }
 
-// Always blend with the original hint. Feeding a learned estimate back in would
-// count earlier measurements again on every idle update.
+// A short first window can make a fling cross too many rows. Soften decreases
+// against the original hint, but let measurements correct an underestimate immediately.
 function blendEstimate(ctx: StateContext, average: number, count: number) {
     if (!ctx.state.props.hasExplicitEstimate) return average;
-    return roundSize(
-        (getLayoutStorePropEstimatedSize(ctx) * EXPLICIT_ESTIMATE_WEIGHT + average * count) /
-            (EXPLICIT_ESTIMATE_WEIGHT + count),
-    );
+    const hint = getLayoutStorePropEstimatedSize(ctx);
+    if (hint <= average) return average;
+    return roundSize((hint * EXPLICIT_ESTIMATE_WEIGHT + average * count) / (EXPLICIT_ESTIMATE_WEIGHT + count));
 }
 
 function flushLayoutStoreEstimate(

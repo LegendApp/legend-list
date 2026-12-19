@@ -246,8 +246,9 @@ interface LegendListSpecificProps<ItemT, TItemType extends string | undefined> {
     synchronous?: SynchronousScrollAdapter;
 
     /**
-     * Estimated size of each item in pixels, a hint for the first render. After some
-     * items are rendered, the average size of rendered items will be used instead.
+     * Initial estimate of item size in pixels. A larger measured average raises
+     * the estimate immediately. A smaller one lowers it gradually when you
+     * supply a hint. Use getItemType for lists with different row sizes.
      * @default undefined
      */
     estimatedItemSize?: number;
