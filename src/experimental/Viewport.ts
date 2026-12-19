@@ -710,7 +710,7 @@ export class Viewport<T> {
         const store = this.geometry;
         if (layout) this.resolveSpace();
         const total = this.extent;
-        if ("inputs" in change && priorLeading && previous.length && this.scroll >= priorLeading && !target)
+        if ("inputs" in change && this.scroll > 0 && previous.length && this.scroll >= priorLeading && !target)
             offset += this.leading - priorLeading;
         if (layout && this.landing && !(this.landing.initial && this.pin?.animated)) {
             if (performance.now() < this.landing.expires) target ??= this.landing.target;

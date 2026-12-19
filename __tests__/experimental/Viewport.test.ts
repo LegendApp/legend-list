@@ -17,6 +17,18 @@ function setup(options = inputs) {
 }
 
 describe("experimental viewport", () => {
+    test("a responsive feed header can collapse to zero and return without moving the reader", () => {
+        const v = setup();
+        const shown = { ...inputs, header: 29 };
+        v.update({ height: 200, inputs: shown });
+        expect(v.scroll).toBe(0);
+        v.update({ observed: 3268 });
+        for (const header of [0, 29]) {
+            v.update({ height: 200, inputs: { ...inputs, header } });
+            expect(v.scroll).toBe(3239 + header);
+        }
+    });
+
     test("ignores arithmetic noise in row positions without rounding real fractional movement", () => {
         const v = setup();
         const initial = v.frame.rows[1];
