@@ -37,6 +37,13 @@ export function CollectionContracts({ rows }: { rows: Row[] }) {
             <Web data={rows} renderItem={({ item }) => item.id} />
             <Native
                 data={rows}
+                getFixedItemSize={(row) => (row.id ? 22 : undefined)}
+                getItemType={(row) => (row.id ? "line" : "group")}
+                keyExtractor={(row) => row.id}
+                renderItem={({ item }) => item.id}
+            />
+            <Native
+                data={rows}
                 renderItem={({ item }) => {
                     // @ts-expect-error An array row has an id, not an arbitrary shape.
                     return item.missing;
