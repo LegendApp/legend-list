@@ -41,6 +41,16 @@ describe("native render window device checks", () => {
         expect(check(fallback)).toEqual([]);
     });
 
+    it("rejects a direct jump that exposed the background before settling", () => {
+        const scored = (frames: number, misses: number) => ({
+            ...quiet,
+            jumps: quiet.jumps.map((jump) => ({ ...jump, frames, misses })),
+        });
+        expect(check(scored(4, 0))).toEqual([]);
+        expect(check(scored(4, 1))).toEqual(["raw jump coverage"]);
+        expect(check(scored(0, 0))).toEqual(["raw jump coverage"]);
+    });
+
     it("rejects the JS-only scroll path in both adapter cases", () => {
         expect(check({ ...fallback, mode: "quiet" })).toEqual([
             "window distance",

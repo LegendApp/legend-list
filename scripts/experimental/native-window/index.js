@@ -68,13 +68,15 @@ function iosCoverage({ samples, ticks }) {
 const jumps = [80000, 112000, 20000];
 async function rawJumps(list, tag, counts) {
     const scale = android ? PixelRatio.get() : 1;
-    const rest = async () => {
+    const startProbe = async () => {
         if (android) await NativeModules.ListMemory.observe(tag, true);
         else await probe.start();
+    };
+    const rest = async () => {
         await wait(40);
         const draw = android ? await NativeModules.ListMemory.observe(tag, false) : iosCoverage(await probe.stop());
         const row = (id) => typeof id === "string" ? Number(id.slice(7)) : id;
-        return { y: draw.y / scale, gap: draw.gap / scale, first: row(draw.first), last: row(draw.last) };
+        return { frames: draw.frames, misses: draw.misses, worst: draw.worst / scale, y: draw.y / scale, gap: draw.gap / scale, first: row(draw.first), last: row(draw.last) };
     };
     const out = [];
     for (const y of jumps) {
@@ -84,17 +86,22 @@ async function rawJumps(list, tag, counts) {
             counts.rn++;
             if (attached) counts.js++;
         };
+        await startProbe();
         list.getNativeScrollRef().scrollTo({ y, animated: false });
         const begun = Date.now();
         let settle;
-        let snap;
+        let snap, frames = 0, misses = 0, worst = 0;
         do {
+            if (snap) await startProbe();
             snap = await rest();
-            if (settle === undefined && snap.gap <= 1) settle = Date.now() - begun;
+            frames += snap.frames;
+            misses += snap.misses;
+            worst = Math.max(worst, snap.worst);
+            if (settle === undefined && Math.abs(snap.y - y) <= 1 && snap.gap <= 1) settle = Date.now() - begun;
         } while (Date.now() - begun < 1200);
         global.__windowScrollEvent = undefined;
         out.push({
-            y, at: Math.round(snap.y), gap: Math.round(snap.gap), settle, first: snap.first, last: snap.last,
+            y, at: Math.round(snap.y), gap: Math.round(snap.gap), frames, misses, worst, settle, first: snap.first, last: snap.last,
             mounted: counts.seen.size, rn: counts.rn - start.rn, js: counts.js - start.js,
             windows: counts.windows - start.windows, suppress: counts.suppress,
         });

@@ -20,6 +20,7 @@ export function check(row) {
     else {
         const failed = (label, test) => row.jumps.some(test) && failures.push(label);
         failed("raw jump position", (j) => !(Math.abs(j.at - j.y) <= 1));
+        failed("raw jump coverage", (j) => j.frames !== undefined && !(j.frames > 0 && j.misses === 0));
         failed("raw jump stale", (j) => !(j.gap <= 1 && j.settle >= 0));
         failed("raw jump mounting", (j) => !(j.mounted > 0));
         // Quiet lists must stay detached: the probe itself may not attach an observer.
