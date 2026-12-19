@@ -31,6 +31,31 @@ CI already runs all Bun tests with `--isolate`, so it runs only the package and 
 
 These are deterministic geometry checks using representative heights. Use the app runs to measure what reaches the screen.
 
+## Regression tests and work limits
+
+The default Bun suite runs the [edit and recycling budgets](../__tests__/experimental/RegressionBudgets.test.tsx), [browser ownership tests](../__tests__/experimental/BrowserMotion.test.tsx), native animation checks and editor scenarios without launching a device. It checks work by counting calls, renders, mounts and scroll commands. Elapsed time and memory depend on the host and are reported separately.
+
+Run **`bun run test:experimental:regressions`** to enforce every expectation. Nine assertions initially fail on the rewrite.
+
+- After a distant seek, a prepend, append or update must size at most four mounted windows in both a list and a two-column grid.
+- With a 50 px follow threshold, End landing 26 or 50 px short should still follow the next append. The 51 px control must stay put.
+- Reassigning an outer row must not show the previous parent's horizontal offset. An explicit `dataKey` is the passing control.
+
+In the normal suite each of these assertions runs as a [known failure](../__tests__/helpers/knownRegression.ts). Setup and sanity checks remain ordinary tests. Bun flags an unexpected pass. Change the individual assertion to a regular test in the same commit as its fix. Strict mode runs the same cases as ordinary tests and returns nonzero for any remaining failures.
+
+## Trusted browser input
+
+After installing Chromium above, run from the root with Node 24.
+
+```sh
+bun run test:experimental:input --compare --out "$OUT"
+bun run test:experimental:input --only keys-after-jump,follow-end
+```
+
+The [runner](../example-web/tests/input/input.mjs) exercises the independent entry by default. `--compare` adds the public entry from this checkout. Its 25 cases per entry include trusted wheel and keyboard events, interruption, RTL, focus recycling and following the end. It writes `input-results.json` and per-case frame logs. Any failed case returns nonzero. Compare movement with the plain scroller, and inspect painted blank edges separately from geometry. `--no-screencast` omits pixel checks. Single-frame misses can vary by run.
+
+For a saved independent browser timing result, run `node benchmarks/independent/check-fixed-edits.mjs "$TIMING_JSON" rewrite` and repeat with `base`. Each measured stage contains 12 edits. The scorer checks complete rounds, zero coverage misses and the four-window size-call limit per edit.
+
 ## iOS Release on demand
 
 Use an Apple Silicon Mac with Xcode and an iPhone simulator. The [build script](../scripts/experimental/ios/build.sh) compiles the checkout's adapter, both Fabric components and a UIKit observer. It uses the following inputs from a React Native 0.88.1 installation.
@@ -97,3 +122,40 @@ The [app cases](../scripts/experimental/ios/appCases.js) run on both lists witho
 - **Horizontal** checks the leading edge at indices 0, 157, 311 and 0, once from the left and once from the right.
 
 These checks deliberately exercise open regressions. They measure settled positions. Use the separate jump trace and a recording to check coverage during motion.
+
+## Native startup and integrations
+
+Use the iOS prerequisites above. Build the startup variant into a fresh folder with `LIST_STARTUP=1 LIST_NATIVE_REFERENCE=330072c65 bash scripts/experimental/ios/build.sh "$OUT"`. Install and launch the resulting simulator app and save its accessibility snapshot at “Startup complete” as `startup.snap`. The [scorer](../scripts/experimental/ios/score.py) requires four runs in reference, rewrite, rewrite, reference order. Each needs a load and first-visible reading, at least ten frames, no coverage misses and at most 24 renders.
+
+The [integration entry](../scripts/experimental/ios/integrations.jsx) needs a separate React Native host with module name `main`, BootSplash, Reanimated, keyboard-controller and a software keyboard. Install the candidate as `@legendapp/list`. Provide a sibling `control/index.js` exporting `AnimatedLegendList` and `KeyboardAwareLegendList` from the reference package's `reanimated` and `keyboard` entries. Resolve that module against its own reference installation. Verify both packages in the bundle.
+
+- Save the DONE accessibility snapshot as `integration.snap`. It contains the animated reuse, sticky, horizontal and keyboard results.
+- Select Test sync and Test rewrite in turn. Pull to refresh and save the settled snapshot as `sync-refresh.snap` or `exp-refresh.snap`, then jump and save `sync-jump.snap` or `exp-jump.snap`.
+- For system RTL, record the automated run on a 402 × 874 pt simulator as `rtl.mp4`. The pixels can disagree with the reported row coordinates. The scorer uses ffmpeg to check them.
+
+Run `python3 scripts/experimental/ios/score.py "$CAPTURE_DIR"` for either fixture or both. A missing required sample or a failed check returns nonzero.
+
+## Android Release
+
+Use a Fabric benchmark host with the synchronous adapter and React Native 0.88.1. Register [MemoryProbe](../benchmarks/independent/MemoryProbe.java) and [ViewportProbe](../benchmarks/independent/android/ViewportProbe.java) in its test package. The optional host extension `ListMemory.heap(collect)` returns a JSON string with Hermes counters and requests collection when passed true. Without it the fixture reports natural memory checkpoints only.
+
+```sh
+LIST_NATIVE_REFERENCE=330072c65 node benchmarks/independent/native.mjs "$HOST" --android
+cp benchmarks/independent/android/register.js "$HOST/"
+```
+
+In the host entry import `register` from `./register` and call it once per process with a workload, arm (`sync` or `rewrite`) and unique integer turn. The host must start component `main` and preserve ReactNativeJS logs. Use the same device and alternate arms. Keep raw captures outside the checkout.
+
+- `interact` exercises nested scrolling, recycling, flings and 11 animated jumps. Follow the logged GESTURE requests with device swipes in physical pixels. Score both the end of motion and the settled row so a late snap cannot hide a wrong landing.
+- `present` issues RECORD markers for the nested walk and jumps. Record the marked sections separately. Magenta bands indicate uncovered space.
+- For `feedChat` and `chatOnly`, repeat the build command with `--memory` in place of `--android`. This replaces the fixture module. Compare matching idle stages, and compare post-collection stages only when both hosts support them.
+
+Capture threadtime logcat through DONE as `session.logcat` in each run directory. An optional `launches.json` array selects measured processes with a role beginning with `keep` and matching `pid`, `turn`, `arm` and `group`. Without it every captured launch counts. Run the log, video and offline scorer tests separately.
+
+```sh
+python3 benchmarks/independent/android/summarize.py "$RUN_A" "$RUN_B" --json
+python3 benchmarks/independent/android/present.py "$WALK_VIDEO" "$JUMP_VIDEO"
+python3 -B benchmarks/independent/android/test_scores.py
+```
+
+Video scoring requires ffmpeg and ffprobe. The replay tests use synthetic records and pixel strips to check the scorers. Only a fresh device capture exercises the current native app.

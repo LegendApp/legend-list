@@ -15,12 +15,15 @@ type Options = {
     richText?: boolean;
     passes?: number;
     report: (line: string) => void;
+    mode?: "feedChat" | "chatOnly";
+    snapMs?: number;
 };
 type Draw = { first: string; last: string; bottom: number; top: number; y: number; frames: number; gap: number };
 const probe = NativeModules.ListMemory as {
     cpu(): number;
     memory(): Record<string, number>;
     observe(tag: number, start: boolean): Promise<Draw>;
+    heap?(collect: boolean): string;
 };
 const frame = () => new Promise<void>((done) => requestAnimationFrame(() => done()));
 const delay = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
@@ -41,6 +44,8 @@ export function nativeMemory({
     richText = false,
     passes = 2,
     report,
+    mode,
+    snapMs = 2500,
 }: Options) {
     if (!Number.isInteger(passes) || passes < 2) throw Error("Use at least two feed passes");
     const List = arm === "base" ? base : rewrite;
@@ -88,7 +93,27 @@ export function nativeMemory({
     const host = () => ref.current!.getNativeScrollRef() as ScrollView;
     const draw = (start = false) => probe.observe(findNodeHandle(host())!, start);
     function sample(stage: string, values: object = {}) {
-        report(JSON.stringify({ arm, stage, ...values, ...probe.memory() }));
+        report(
+            JSON.stringify({
+                arm,
+                stage,
+                ...values,
+                ...probe.memory(),
+                heap: mode && probe.heap ? JSON.parse(probe.heap(false)) : undefined,
+            }),
+        );
+    }
+    async function snap(stage: string) {
+        report(`SNAP ${stage}`);
+        await delay(snapMs);
+    }
+    async function collect(prefix: string) {
+        if (!probe.heap) return;
+        for (let i = 0; i < 3; i++) {
+            probe.heap(true);
+            await delay(500);
+            sample(prefix + i);
+        }
     }
     async function measure(stage: string, work: () => Promise<void>) {
         renders = 0;
@@ -170,8 +195,10 @@ export function nativeMemory({
             });
             await clear();
         }
-        await feed();
-        sample("feedUnmount");
+        if (mode !== "chatOnly") {
+            await feed();
+            sample("feedUnmount");
+        }
         async function chat() {
             const dataSource = createDataSource(
                 Array.from({ length: 10000 }, (_, i) => create(i)),
@@ -204,8 +231,22 @@ export function nativeMemory({
         }
         await chat();
         sample("chatUnmount");
-        await delay(1500);
-        sample("idle");
+        if (mode) {
+            // Idle after the workload: no list mounted, no forced GC until "collected".
+            const idleStart = performance.now();
+            for (const at of [0, 2000, 5000, 10000]) {
+                await delay(Math.max(0, at - (performance.now() - idleStart)));
+                sample(`idle${at / 1000}s`);
+            }
+            await snap("idle");
+            if (probe.heap) {
+                await collect("collected");
+                await snap("collected");
+            }
+        } else {
+            await delay(1500);
+            sample("idle");
+        }
         report("DONE");
     }
     return function MemoryApp() {

@@ -7,18 +7,23 @@ import { base, esbuild, production, reference, sha, verify } from "./build.mjs";
 
 const destination = process.argv[2];
 assert.ok(destination, "Pass the output directory in a test app");
-const modes = { "--memory": "nativeMemory", "--layout": "nativeLayout", "--uneven": "nativeUneven" };
+const modes = { "--android": "finalFixture", "--memory": "nativeMemory", "--layout": "nativeLayout", "--uneven": "nativeUneven" };
 const [mode, ...extra] = process.argv.slice(3);
-assert.ok(!extra.length && (!mode || Object.hasOwn(modes, mode)), "Choose one of --layout, --memory or --uneven");
+assert.ok(!extra.length && (!mode || Object.hasOwn(modes, mode)), "Choose one of --android, --layout, --memory or --uneven");
 const fixture = modes[mode] ?? "native";
-const commit = mode === "--uneven" ? (process.env.LIST_UNEVEN_REFERENCE ?? "4c50ed9efe123c950627bca8b18b9c365603e79d") : base;
+const defaultReference = {
+    "--android": "HEAD",
+    "--uneven": process.env.LIST_UNEVEN_REFERENCE ?? "4c50ed9efe123c950627bca8b18b9c365603e79d",
+};
+const commit = process.env.LIST_NATIVE_REFERENCE ?? defaultReference[mode] ?? base;
+const fixturePath = mode === "--android" ? "android/fixture.tsx" : `${fixture}.tsx`;
 const { directory, dispose } = reference(commit);
 try {
     console.log("Reference", commit);
     for (const [name, entry, symbol] of [
         ["base", join(directory, "src/react-native.ts"), "LegendList"],
         ["rewrite", candidate(true), "LegendList"],
-        ["fixture", resolve("benchmarks/independent", `${fixture}.tsx`), mode ? fixture : "nativeBenchmark"],
+        ["fixture", resolve("benchmarks/independent", fixturePath), mode ? fixture : "nativeBenchmark"],
     ]) {
         const { outputFiles, metafile } = await esbuild.build({
             ...production,
