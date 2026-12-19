@@ -301,6 +301,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             if (owner || h || event.shiftKey || (delta > 0 ? end - offset : offset) <= v.height) return;
             if (event.key === "End" || event.key === "Home") {
                 event.preventDefault();
+                // Stop the browser's smooth scroll before the list schedules its first frame.
+                node.scrollTo?.({ behavior: "instant", top: offset });
                 const animated = !globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
                 if (delta > 0) void controls.ref.scrollToEnd({ animated });
                 else void controls.ref.scrollToOffset({ animated, offset: 0 });

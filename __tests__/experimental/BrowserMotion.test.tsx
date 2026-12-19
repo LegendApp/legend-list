@@ -14,6 +14,7 @@ interface BrowserDriver {
     key(key: string, prevented?: boolean): void;
     offset(): number;
     scroll(y: number): void;
+    queuedFrame(y: number): () => void;
     append(): void;
     resize(index: number, height: number): void;
     state(): ReturnType<Handle["getState"]>;
@@ -55,9 +56,14 @@ function withList(run: (driver: BrowserDriver) => void, columns = 1) {
     }
     let tree!: ReactTestRenderer;
     function mount() {
+        let pending: number | undefined;
         const host = Object.assign(new Element(), {
             clientHeight: 500,
             firstElementChild: { firstElementChild: { children: [] } },
+            scrollTo({ behavior, top }: ScrollToOptions) {
+                if (behavior === "instant") pending = undefined;
+                if (top !== undefined) this.scrollTop = top;
+            },
             scrollTop: 0,
         });
         const ref = React.createRef<Handle>();
@@ -102,6 +108,13 @@ function withList(run: (driver: BrowserDriver) => void, columns = 1) {
                     host.dispatchEvent(event);
                 }),
             offset: () => host.scrollTop,
+            queuedFrame: (y: number) => {
+                pending = y;
+                return () => {
+                    if (pending !== undefined) host.scrollTop = pending;
+                    pending = undefined;
+                };
+            },
             resize: (index: number, height: number) =>
                 act(() => ref.current!.setItemSize(String(index), { height, width: 300 })),
             scroll: (y: number) =>
@@ -186,6 +199,22 @@ for (const gap of [0, 26, 50, 51]) {
         });
     });
 }
+test("End takes over a browser scroll before a queued smooth step can reverse the first frame", () => {
+    withList((d) => {
+        d.scroll(2138);
+        d.scroll(1990);
+        const present = d.queuedFrame(1777);
+        d.key("End");
+        d.advance(16);
+        const first = d.offset();
+        expect(first).toBeGreaterThan(1990);
+        present();
+        expect(d.offset()).toBe(first);
+        d.advance(400);
+        expect(d.offset()).toBe(4500);
+    });
+});
+
 test("Home and End drive the list across unmeasured screens and release on user input", () => {
     withList((d) => {
         d.key("End");

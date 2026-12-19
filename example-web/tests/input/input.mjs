@@ -381,6 +381,37 @@ scenarios["keyboard-owner"] = async (ctx) => {
     return { failures, log };
 };
 
+// An app feed can reverse a browser-owned smooth scroll with End. Start measuring on
+// the first frame after key delivery, before the next animation tick can hide a reversal.
+scenarios["keys-smooth-reversal"] = async (ctx) => {
+    const failures = [];
+    const cfg = { ...VERTICAL, count: 60, estimate: 86, focusable: true, recycle: true };
+    await ctx.call("mount", cfg);
+    const { x, y } = await centerOf(ctx.call, 0.5);
+    await ctx.page.mouse.click(x, y);
+    await ctx.call("scrollSteps", [2500]);
+    const start = await ctx.call("settle");
+    await ctx.call("start");
+    await ctx.page.evaluate(() =>
+        window.addEventListener("keydown", () => window.fixture.api.mark("reverse"), { capture: true, once: true }),
+    );
+    await ctx.call("nativeSmooth", 0);
+    await ctx.page.waitForTimeout(200);
+    await ctx.page.keyboard.press("End");
+    await frames(ctx.page, 24);
+    const end = await ctx.call("settle");
+    const log = await ctx.call("stop");
+    const change = log.findIndex((f) => f.marks.includes("reverse"));
+    const before = log[change - 1];
+    if (!before || before.offset <= 1 || before.offset >= start.offset - 2) failures.push("no ongoing smooth scroll");
+    const reversed = segments(log).find((s) => s.label === "reverse");
+    if (!reversed || reversed.net < cfg.size || reversed.back > 1) failures.push(`End reversed ${reversed?.back}px`);
+    if (Math.abs(end.gap) > 1) failures.push(`End missed by ${end.gap}px`);
+    const faults = frameFaults(log);
+    if (faults.blank || faults.page) failures.push(`coverage or page movement: ${JSON.stringify(faults)}`);
+    return { failures, reversed, faults, log };
+};
+
 // End should reveal the last loaded row and request the next page. Loading it shouldn't
 // send the reader to the bottom of that new page or consume the next End key.
 scenarios["keys-load-page"] = async (ctx) => {
