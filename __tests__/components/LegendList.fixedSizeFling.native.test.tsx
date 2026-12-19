@@ -35,7 +35,7 @@ afterEach(() => {
     Platform.OS = originalPlatform;
 });
 
-function mountChat(mode: "end" | "index", rows: Row[]) {
+function mountChat(mode: "end" | "index", rows: Row[], dynamic?: "array" | "source") {
     const rowByKey = new Map(rows.map((row) => [row.key, row]));
     Platform.OS = "ios";
     const clock = installFakeClock();
@@ -76,13 +76,23 @@ function mountChat(mode: "end" | "index", rows: Row[]) {
     const mounted = render(
         <LegendList
             alignItemsAtEnd={mode === "end"}
-            data={rows}
+            {...(dynamic === "source"
+                ? {
+                      dataSource: {
+                          getIndex: (key: string) => Number(key.slice(1)),
+                          getItem: (index: number) => rows[index],
+                          getKey: (index: number) => rows[index].key,
+                          getLength: () => rows.length,
+                          getRevision: () => 0,
+                          subscribe: () => () => {},
+                      },
+                  }
+                : { data: rows, keyExtractor: (row: Row) => row.key })}
             estimatedItemSize={89}
-            getFixedItemSize={(row: Row) => (row.kind === "text" ? undefined : row.height)}
+            getFixedItemSize={dynamic ? undefined : (row: Row) => (row.kind === "text" ? undefined : row.height)}
             getItemType={(row: Row) => row.kind}
             initialScrollAtEnd={mode === "end"}
             initialScrollIndex={mode === "index" ? 300 : undefined}
-            keyExtractor={(row: Row) => row.key}
             maintainScrollAtEnd
             maintainVisibleContentPosition
             recycleItems
@@ -238,4 +248,35 @@ it("keeps a disjoint first input's destination during the event (end start)", ()
     chat.input(-1500);
     expect(chat.ctx.state.hasViewabilityInteraction).toBe(true);
     expect(peek$(chat.ctx, Signal.scrollAdjust) ?? 0).toBe(before);
+});
+
+it.each([
+    ["array", 540],
+    ["source", 540],
+    ["array", -540],
+    ["source", -540],
+] as const)("positions new %s rows by learned type before measurement (step %i)", (input, step) => {
+    const heights = { day: 30, photo: 360, text: 96, voice: 54 };
+    const types = Object.keys(heights) as Row["kind"][];
+    const rows = Array.from({ length: 600 }, (_, index) => {
+        const kind = types[index % types.length];
+        return { height: heights[kind], key: `m${index}`, kind };
+    });
+    const chat = mountChat("index", rows, input);
+    const state = chat.ctx.state;
+    const seen = new Set<Row["kind"]>();
+    for (let pass = 0; pass < 4; pass++) {
+        chat.input(step);
+        const screen = chat.screen(false);
+        for (const [key, top] of screen) {
+            if (state.sizesKnown.has(key)) continue;
+            const index = Number(key.slice(1));
+            const nextTop = screen.get(rows[index + 1].key);
+            seen.add(rows[index].kind);
+            expect(state.layout!.getSize(index)).toBe(rows[index].height);
+            if (nextTop !== undefined) expect(nextTop - top).toBe(rows[index].height);
+        }
+        chat.frame();
+    }
+    expect(seen).toEqual(new Set(types));
 });

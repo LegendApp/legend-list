@@ -217,12 +217,7 @@ export function updateScroll(
                 doMVCP: scrollingTo !== undefined,
                 scrollVelocity,
             };
-            if (
-                isUserScrollEvent &&
-                !options?.nativeGeometryChanged &&
-                !isLargeUserScrollJump &&
-                state.props.getItemType
-            ) {
+            if (isUserScrollEvent && !isLargeUserScrollJump && state.props.getItemType) {
                 calculateItemsParams.estimateByType = true;
             }
             if (options?.preparingIndex) calculateItemsParams.preparingIndex = true;
