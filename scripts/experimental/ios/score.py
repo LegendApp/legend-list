@@ -12,6 +12,34 @@ def records(text):
         yield json.JSONDecoder().raw_decode(line[line.index('{"arm":'):])[0]
 
 
+MOVE_MS = 34
+
+
+def landing(trace, origin, target):
+    """Score a non-animated jump from [ms, native scroll offset, row top] samples.
+
+    Rows are placed in content coordinates, so a visible top must equal target - scroll.
+    The scroll handler and measureInWindow may disagree by one sample, so a top may match
+    a neighboring sample's offset. Until the offset moves the row is off screen and that
+    time is counted separately as movement latency.
+    """
+    if not trace or abs(trace[-1][1] - target) > 1:
+        return ['never reached the target offset']
+    failures = []
+    moved = next(i for i, (_, scroll, _) in enumerate(trace) if abs(scroll - target) <= 1)
+    for i, (ms, scroll, top) in enumerate(trace):
+        if abs(scroll - (target if i >= moved else origin)) > 1:
+            failures.append(f'offset {scroll} at {ms} ms')
+        elif top is None:
+            if i >= moved:
+                failures.append(f'blank row at {ms} ms')
+        elif not any(abs(top - (target - s)) <= 1 for _, s, _ in trace[max(0, i - 1):i + 2]):
+            failures.append(f'row at {top} with offset {scroll} at {ms} ms')
+    if trace[moved][0] > MOVE_MS:
+        failures.append(f'moved after {trace[moved][0]} ms')
+    return failures
+
+
 def score(folder):
     errors = []
 
@@ -58,7 +86,13 @@ def score(folder):
                 check(r['jump'][1]==33 and near(r['jump'][4],0) and near(r['neighbor'],50),label+' jump')
                 check(r['back'][1]==3 and near(r['back'][4],100 if mode=='animated' else 0),label+' return')
                 if mode == 'animated':
-                    check(near(r['swap'][-1],150) and r['reused']==[0,0,0],label+' reuse')
+                    check(near(r['swap'][-1],150),label+' swap')
+                    if 'landing' in r:
+                        check(r['far'][1]==165 and near(r['far'][4],0),label+' far jump')
+                        for failure in landing(r['landing'],1650,8250):
+                            check(False,label+' reuse '+failure)
+                    else:
+                        check(r['reused']==[0,0,0],label+' reuse')
                     check(r['prepend'][1]==167 and near(r['prepend'][4],0),label+' prepend')
                 if mode == 'sticky':
                     check(all(near(r[k],v) for k,v in [('pin',0),('push',-30),('next',20),('newpin',0)]),label+' pin')

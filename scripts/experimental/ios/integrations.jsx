@@ -168,19 +168,16 @@ function Test({ arm, mode, finish }) {
             samples.filter((y) => y > 100 && y < 150).length,
             samples.at(-1),
           ];
-          l().scrollToIndex({ index: 165, animated: false });
-          const landed = [];
+          // Pair each placement with the native scroll offset (Reanimated scroll handler),
+          // so score.py can tell a late scroll from a misplaced row.
+          result.landing = [];
           const start = Date.now();
+          l().scrollToIndex({ index: 165, animated: false });
           while (Date.now() - start < 470) {
             await frame();
             const top = await pos(165);
-            if (top != null) landed.push(top);
+            result.landing.push([Date.now() - start, Math.round(offset.value), top]);
           }
-          result.reused = [
-            landed[0],
-            landed.filter((y) => Math.abs(y) > 0.5).length,
-            landed.at(-1),
-          ];
           result.far = await sample(165);
           set([-2, -1, ...moved]);
           await delay(750);
