@@ -544,15 +544,22 @@ export function calculateItemsInView(
             (state.scroll !== scrollBeforeMVCP ||
                 (peek$(ctx, Signal.scrollAdjustPending) ?? 0) !== scrollAdjustPendingBeforeMVCP);
         if (didMVCPAdjustScroll) viewport.move(state.scroll);
-        // Native may already have applied and clamped a measurement adjustment before
-        // its scroll event arrives. Keep that viewport covered alongside the modeled one.
-        const observedNativeScroll =
-            !Platform.isWeb &&
-            mvcpAdjustmentSource === "item-size" &&
-            !state.scrollingTo &&
-            state.refScroller.current?.getCurrentScrollOffset
-                ? getObservedScrollOffset(ctx)
-                : undefined;
+        let observedNativeScroll: number | undefined;
+        if (!Platform.isWeb && !state.scrollingTo) {
+            if (mvcpAdjustmentSource === "item-size" && state.refScroller.current?.getCurrentScrollOffset) {
+                observedNativeScroll = getObservedScrollOffset(ctx);
+            } else if (
+                Platform.OS === "ios" &&
+                !didDataChange &&
+                (mvcpAdjustmentSource === "item-size" || didMVCPAdjustScroll) &&
+                state.lastNativeScroll !== undefined &&
+                Math.abs(state.lastNativeScroll - state.scroll) < scrollLength
+            ) {
+                // Fabric can mount shorter rows before applying the anchor correction.
+                // Keep the overlapping native viewport covered without filling a distant jump.
+                observedNativeScroll = state.lastNativeScroll;
+            }
+        }
         if (viewport.cover(observedNativeScroll, didMVCPAdjustScroll)) {
             range = prepare();
             settleViewport();

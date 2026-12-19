@@ -3,9 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import "../setup";
 
 import { calculateItemsInView } from "@/core/calculateItemsInView";
+import { updateItemSizesBatch } from "@/core/updateItemSizes";
 import { updateScroll } from "@/core/updateScroll";
 import { Platform } from "@/platform/Platform";
 import type { StateContext } from "@/state/state";
+import { normalizeMaintainVisibleContentPosition } from "@/utils/normalizeMaintainVisibleContentPosition";
 import { createMockContext } from "../__mocks__/createMockContext";
 
 describe("native geometry velocity", () => {
@@ -108,6 +110,36 @@ describe("native geometry velocity", () => {
             expect(ctx.state.scrollBufferDirection).toBe(-direction);
         },
     );
+
+    it("keeps the last iOS viewport mounted while shorter measurements move the anchor", () => {
+        const { state } = ctx;
+        state.props = {
+            ...state.props,
+            data: Array.from({ length: 100 }, (_, index) => ({ id: String(index) })),
+            drawDistance: 200,
+            estimatedItemSize: 100,
+            keyExtractor: (item: { id: string }) => item.id,
+            maintainVisibleContentPosition: normalizeMaintainVisibleContentPosition(true),
+            recycleItems: true,
+        };
+        state.didContainersLayout = state.didFinishInitialScroll = true;
+        state.isFirst = false;
+        state.lastNativeScroll = state.scroll;
+        ctx.values.set("numContainers", 12);
+        ctx.values.set(Signal.numColumns, 1);
+        ctx.values.set("readyToRender", true);
+        calculateItemsInView(ctx, { dataChanged: true });
+        state.scrollHistory.unshift({ scroll: 4210, time: now - 16 });
+        updateItemSizesBatch(
+            ctx,
+            [38, 39].map((index) => ({ itemKey: String(index), size: { height: 30, width: 400 } })),
+        );
+        expect(state.scroll).toBe(3870);
+        expect(state.lastNativeScroll).toBe(4010);
+        // Row 48 now starts at 4660. It covers the last 50 points until iOS applies the correction.
+        expect(state.layout?.getOffset(48)).toBe(4660);
+        expect(state.containerItemKeys.has("48")).toBe(true);
+    });
 
     it("keeps real velocity when geometry is unchanged", () => {
         const calculate = spyOn(ctx.state, "triggerCalculateItemsInView");
