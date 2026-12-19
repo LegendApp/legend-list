@@ -35,6 +35,16 @@ function instrument(counts) {
     return { ...synchronousScroll, getController: () => Monitor };
 }
 
+function iosGap({ y, height, rows: visible }) {
+    let edge = y;
+    let gap = 0;
+    for (const [, top, bottom] of visible.sort((a, b) => a[1] - b[1])) {
+        gap = Math.max(gap, top - edge);
+        edge = Math.max(edge, bottom);
+    }
+    return Math.max(gap, y + height - edge);
+}
+
 function iosCoverage({ samples, ticks }) {
     let i = -1;
     let misses = 0;
@@ -42,21 +52,55 @@ function iosCoverage({ samples, ticks }) {
     let frames = 0;
     for (const tick of ticks) {
         while (samples[i + 1]?.t <= tick) i++;
-        if (i < 0) continue;
-        const { y, height, rows: visible } = samples[i];
-        if (y < 0) continue;
-        let edge = y;
-        let gap = 0;
-        for (const [, top, bottom] of visible.sort((a, b) => a[1] - b[1])) {
-            gap = Math.max(gap, top - edge);
-            edge = Math.max(edge, bottom);
-        }
-        gap = Math.max(gap, y + height - edge);
+        if (i < 0 || samples[i].y < 0) continue;
+        const gap = iosGap(samples[i]);
         if (gap > 1 / PixelRatio.get() + 0.01) misses++;
         worst = Math.max(worst, gap);
         frames++;
     }
-    return { frames, misses, worst, y: samples.at(-1).y };
+    const last = samples.at(-1);
+    const drawn = last.rows.map(([index]) => index);
+    return { frames, misses, worst, y: last.y, gap: iosGap(last), first: Math.min(...drawn), last: Math.max(...drawn) };
+}
+
+// Raw host jumps into never-rendered rows after each trial. They bypass the List's
+// imperative API and add no listener, so the trial's own suppression state is what they test.
+const jumps = [80000, 112000, 20000];
+async function rawJumps(list, tag, counts) {
+    const scale = android ? PixelRatio.get() : 1;
+    const rest = async () => {
+        if (android) await NativeModules.ListMemory.observe(tag, true);
+        else await probe.start();
+        await wait(40);
+        const draw = android ? await NativeModules.ListMemory.observe(tag, false) : iosCoverage(await probe.stop());
+        const row = (id) => typeof id === "string" ? Number(id.slice(7)) : id;
+        return { y: draw.y / scale, gap: draw.gap / scale, first: row(draw.first), last: row(draw.last) };
+    };
+    const out = [];
+    for (const y of jumps) {
+        const start = { rn: counts.rn, js: counts.js, windows: counts.windows };
+        counts.seen = new Set();
+        global.__windowScrollEvent = (attached) => {
+            counts.rn++;
+            if (attached) counts.js++;
+        };
+        list.getNativeScrollRef().scrollTo({ y, animated: false });
+        const begun = Date.now();
+        let settle;
+        let snap;
+        do {
+            snap = await rest();
+            if (settle === undefined && snap.gap <= 1) settle = Date.now() - begun;
+        } while (Date.now() - begun < 1200);
+        global.__windowScrollEvent = undefined;
+        out.push({
+            y, at: Math.round(snap.y), gap: Math.round(snap.gap), settle, first: snap.first, last: snap.last,
+            mounted: counts.seen.size, rn: counts.rn - start.rn, js: counts.js - start.js,
+            windows: counts.windows - start.windows, suppress: counts.suppress,
+        });
+        counts.seen = undefined;
+    }
+    return out;
 }
 
 function measure(node) {
@@ -90,6 +134,7 @@ function Trial({ arm, mode, finish }) {
     const drag = React.useCallback(() => { dragged.current = true; }, []);
     const renderItem = React.useCallback(({ index }) => {
         counts.renders++;
+        counts.seen?.add(index);
         const height = (index % 2 ? 76 : 52) + (grown && index === target - 1 ? 32 : 0);
         return (
             <View collapsable={false} nativeID={"bench/o" + index} ref={index === target ? row : index === target - 1 ? previous : undefined}
@@ -136,6 +181,11 @@ function Trial({ arm, mode, finish }) {
             result.after = await position();
             result.growth = (await measure(previous.current)).height - before.height;
             result.restored = counts.suppress;
+            try {
+                result.jumps = await rawJumps(list.current, tag, counts);
+            } catch (error) {
+                result.jumpError = String(error);
+            }
             return result;
         }
         run().then(finish, (error) => finish({ arm, mode, error: String(error) }));

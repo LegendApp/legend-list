@@ -15,5 +15,15 @@ export function check(row) {
     if (row.mode === "observer" && !(Math.abs(row.last - row.travel) <= 1)) failures.push("final scroll sample");
     if (!(Math.abs(row.growth - 32) <= 1)) failures.push("predecessor did not grow");
     if (!(Math.abs(row.jump) <= 1 && Math.abs(row.after) <= 1)) failures.push("measured landing");
+    if (row.jumpError) failures.push("raw jump: " + row.jumpError);
+    else if (!(row.jumps?.length === 3)) failures.push("raw jumps missing");
+    else {
+        const failed = (label, test) => row.jumps.some(test) && failures.push(label);
+        failed("raw jump position", (j) => !(Math.abs(j.at - j.y) <= 1));
+        failed("raw jump stale", (j) => !(j.gap <= 1 && j.settle >= 0));
+        failed("raw jump mounting", (j) => !(j.mounted > 0));
+        // Quiet lists must stay detached: the probe itself may not attach an observer.
+        failed("raw jump listener", (j) => quiet ? j.js !== 0 || !j.suppress : !(j.js > 0) || j.suppress);
+    }
     return failures;
 }

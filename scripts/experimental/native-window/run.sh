@@ -15,7 +15,7 @@ if [[ $platform == ios ]]; then
         "$BOUND" swipe 155 610 155 245 --no-post-gesture-stabilization >/dev/null
     done
 fi
-"$BOUND" wait text 'Windows complete' 65000 >/dev/null || { "$BOUND" snapshot >&2; exit 1; }
+"$BOUND" wait text 'Windows complete' 110000 >/dev/null || { "$BOUND" snapshot >&2; exit 1; }
 # Text snapshots can abbreviate long records or suppress an unchanged tree after wait.
 "$BOUND" snapshot --force-full --json | node -e '
     const { nodes } = JSON.parse(require("node:fs").readFileSync(0, "utf8")).data;

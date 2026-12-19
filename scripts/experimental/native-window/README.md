@@ -10,7 +10,7 @@ This Release fixture drives both lists in three configurations with the same con
 
 The controller wrapper counts actual requests before forwarding them. The Metro transformer instruments the React Native ScrollView event boundary only in this test bundle. It counts raw events separately from events forwarded to the list's handler. React Native on iOS can still receive raw events while that handler is absent. No extra listener is attached in quiet mode.
 
-Each gesture must travel at least a viewport. Draw observations come from UIKit display ticks on iOS and the Android host's ListMemory probe. Each trial then jumps to row 601, grows row 600 by 32 points, checks the target is still aligned and checks that event suppression returned to its original state. These observations check correctness. Avoid using the instrumented bundle for timing.
+Each gesture must travel at least a viewport. Draw observations come from UIKit display ticks on iOS and the Android host's ListMemory probe. Each trial then jumps to row 601, grows row 600 by 32 points, checks the target is still aligned and checks that event suppression returned to its original state. Afterwards each trial jumps its native host with a raw `scrollTo({ y, animated: false })` to y 80000, 112000 and 20000, into rows it has never rendered. The fixture adds no listener for these jumps. Each record keeps the landing, the final gap, the milliseconds until the viewport was first covered, the rows mounted since the jump and the raw and delivered scroll events. Quiet lists must stay detached. These observations check correctness. Avoid using the instrumented bundle for timing.
 
 ## iOS
 

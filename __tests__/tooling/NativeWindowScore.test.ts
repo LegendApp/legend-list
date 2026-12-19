@@ -1,6 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { check } from "../../scripts/experimental/native-window/score.js";
 
+const landed = (js: number, suppress: boolean) =>
+    [80000, 112000, 20000].map((y) => ({ at: y, gap: 0, js, mounted: 12, settle: 90, suppress, windows: 1, y }));
 const quiet = {
     after: 0,
     callbacks: 0,
@@ -10,6 +12,7 @@ const quiet = {
     invalid: 0,
     js: 0,
     jump: 0,
+    jumps: landed(0, true),
     last: 1260,
     misses: 0,
     mode: "quiet",
@@ -19,7 +22,15 @@ const quiet = {
     travel: 1260,
     windows: 15,
 };
-const observer = { ...quiet, callbacks: 145, js: 145, mode: "observer", restored: false, suppress: false };
+const observer = {
+    ...quiet,
+    callbacks: 145,
+    js: 145,
+    jumps: landed(1, false),
+    mode: "observer",
+    restored: false,
+    suppress: false,
+};
 const fallback = { ...observer, callbacks: 0, distance: 0, mode: "fallback", windows: 0 };
 
 describe("native render window device checks", () => {
@@ -36,6 +47,7 @@ describe("native render window device checks", () => {
             "window delivery",
             "suppression",
             "JS delivery",
+            "raw jump listener",
         ]);
         expect(check({ ...observer, distance: 0, windows: 0 })).toEqual(["window distance", "window delivery"]);
     });
@@ -50,5 +62,24 @@ describe("native render window device checks", () => {
         expect(check({ ...fallback, travel: 0 })).toEqual(["no sustained motion"]);
         expect(check({ ...quiet, after: 32 })).toEqual(["measured landing"]);
         expect(check({ ...observer, jump: Number.NaN })).toEqual(["measured landing"]);
+    });
+
+    it("rejects raw host jumps that stay blank, move, or change listener state", () => {
+        // Device memory walk at d363434e1: no rows mounted and an empty viewport at rest.
+        const blank = quiet.jumps.map((j) => ({ ...j, gap: 600, mounted: 0, settle: undefined, windows: 0 }));
+        expect(check({ ...quiet, jumps: blank })).toEqual(["raw jump stale", "raw jump mounting"]);
+        const late = quiet.jumps.map((j, i) => (i === 2 ? { ...j, gap: 120 } : j));
+        expect(check({ ...quiet, jumps: late })).toEqual(["raw jump stale"]);
+        expect(check({ ...quiet, jumps: landed(1, true) })).toEqual(["raw jump listener"]);
+        expect(check({ ...quiet, jumps: landed(0, false) })).toEqual(["raw jump listener"]);
+        expect(check({ ...fallback, jumps: landed(0, false) })).toEqual(["raw jump listener"]);
+        expect(check({ ...observer, jumps: observer.jumps.map((j) => ({ ...j, at: j.y - 300 })) })).toEqual([
+            "raw jump position",
+        ]);
+        expect(check({ ...observer, jumps: undefined })).toEqual(["raw jumps missing"]);
+        expect(check({ ...observer, jumps: [] })).toEqual(["raw jumps missing"]);
+        expect(check({ ...fallback, jumpError: "Error: No active probe" })).toEqual([
+            "raw jump: Error: No active probe",
+        ]);
     });
 });
