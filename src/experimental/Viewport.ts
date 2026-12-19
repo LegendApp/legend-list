@@ -475,7 +475,12 @@ export class Viewport<T> {
         store.learn();
         if (anchor) {
             const { index, prior } = anchor;
-            if ((source && pinBottom) || (!this.held && !next.anchorOffset && prior > anchorIndex))
+            // After a prepend, a new row can occupy the old leading padding.
+            // Keep the restored row as the measurement anchor until the next scroll.
+            if (
+                (source && pinBottom) ||
+                (!this.held && !next.anchorOffset && (prior > anchorIndex || (top < 0 && index > prior)))
+            )
                 this.overlap = index;
             if (source && index > prior && previous.hasMeasurements) store.fill(index - 1);
             if (this.held) this.held.index = index;

@@ -20,14 +20,14 @@ CI already runs all Bun tests with `--isolate`, so it runs only the package and 
 - [Bundle tests](../__tests__/experimental/Bundle.test.js) check the production import graph and cap minified/gzip bytes at 78,000/27,000 on web and 87,000/30,000 on native. Adding the data source may cost up to 4,000/1,500 more. Inspect growth with `node example-web/tests/experimental-bundle.mjs --breakdown` before changing a limit.
 - Chromium compares the built package against `005fa3f1` in seven [browser scenarios](../example-web/tests/experimental-list.mjs) and exercises [web fixtures](../example-web/tests/experimental-fixtures.mjs) against source. Run either file directly with Node for full output. Pass `--package` to the comparison to select the package.
 
-## Open app regressions on demand
+## App transition regressions
 
-Run `bun test ./__tests__/experimental/AppRegressions.cases.ts` explicitly. The initial 18 cases include seven passing controls and eleven failing variations across four scenarios. The file is outside normal test discovery. Move each related group into the app scenarios suite when the failure is fixed.
+[AppRegressions.test.ts](../__tests__/experimental/AppRegressions.test.ts) runs in the normal suite. The 18 cases cover four transitions, including seven controls that passed before the fixes.
 
 - Review Files mixes 2,940 mostly fixed diff lines with measured file groups. The end, middle, start and repeated end must survive a parent render with equivalent inline callbacks. Controls omit that render or keep the callbacks stable. Change the size callback, type callback, both, or only the array identity. On the affected code the middle is row 840 instead of 1,470.
-- Chat prepends eight pages of 35 messages. The same key must stay within 2 pt before and after measuring new rows. With 10 pt of top padding the position holds at insertion and changes after measurement. The zero-padding control holds throughout. With padding, compare offsets 9 and 10 to isolate the first visible pixel of the preceding row.
-- Instant jumps reach the requested alignment before a 50 pt estimate becomes 110 pt. Check the first request and the retry separately after measurement. The top alignment and web end controls pass. A centered target misses by 30 pt when the target grows and 60 pt when its predecessor grows. Bottom alignment and native end also miss by 60 pt.
-- Settings measures all 30 pages, releases the temporary pins, scrolls into page 15, then receives a copy of the same array. The selected page must stay within 2 pt of its previous screen position. Only the variation with a preceding width change loses its place.
+- Chat prepends eight pages of 35 messages. The same key must stay within 2 pt before and after measuring new rows. With 10 pt of top padding the position previously held at insertion and changed after measurement. The zero-padding control holds throughout. With padding, compare offsets 9 and 10 to isolate the first visible pixel of the preceding row.
+- Instant jumps reach the requested alignment before a 50 pt estimate becomes 110 pt. Check the first request and the retry separately after measurement. The top alignment and web end controls pass. Before the fix a centered target missed by 30 pt when the target grows and 60 pt when its predecessor grows. Bottom alignment and native end also missed by 60 pt.
+- Settings measures all 30 pages, releases the temporary pins, scrolls into page 15, then receives a copy of the same array. The selected page must stay within 2 pt of its previous screen position. Before the fix only the variation with a preceding width change lost its place.
 
 These are deterministic geometry checks using representative heights. Use the app runs to measure what reaches the screen.
 

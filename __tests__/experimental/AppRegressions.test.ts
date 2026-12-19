@@ -1,4 +1,3 @@
-// Run explicitly while these app regressions are open. Promote each passing case to AppScenarios.test.ts.
 import { Controls } from "@/experimental/Controls";
 import { Viewport } from "@/experimental/Viewport";
 import { expect, test } from "bun:test";
