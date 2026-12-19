@@ -20,10 +20,12 @@ import { getId } from "@/utils/getId";
 import { getScrollVelocity } from "@/utils/getScrollVelocity";
 import { hasActiveInitialScroll } from "@/utils/hasActiveInitialScroll";
 import { hasActiveMVCPAnchorLock } from "@/utils/hasActiveMVCPAnchorLock";
+import { roundSize } from "@/utils/helpers";
 import { getLayoutStorePropEstimatedSize } from "@/utils/layoutMeasurement";
 import { requestAdjust } from "@/utils/requestAdjust";
 import { updateSnapToOffsets } from "@/utils/updateSnapToOffsets";
 
+const EXPLICIT_ESTIMATE_WEIGHT = 20;
 const INITIAL_ESTIMATE_FLUSH_THRESHOLD = 1;
 const INITIAL_ESTIMATE_FLUSH_MIN_MEASUREMENTS = 2;
 const PERIODIC_ESTIMATE_FLUSH_DELAY = 250;
@@ -74,20 +76,32 @@ function canLearnEstimate(state: InternalState, average: number) {
     return !state.scrollLength || average <= 2 * state.scrollLength;
 }
 
+// Always blend with the original hint. Feeding a learned estimate back in would
+// count earlier measurements again on every idle update.
+function blendEstimate(ctx: StateContext, average: number, count: number) {
+    if (!ctx.state.props.hasExplicitEstimate) return average;
+    return roundSize(
+        (getLayoutStorePropEstimatedSize(ctx) * EXPLICIT_ESTIMATE_WEIGHT + average * count) /
+            (EXPLICIT_ESTIMATE_WEIGHT + count),
+    );
+}
+
 function flushLayoutStoreEstimate(
     ctx: StateContext,
-    estimatedSize: number,
+    average: number,
+    count: number,
     anchorIndex: number,
     options?: { notifyTotalSize?: boolean; requireAnchorCorrection?: boolean; adjustAnchor?: boolean },
 ) {
     const state = ctx.state;
     const store = state.layout;
+    const estimatedSize = blendEstimate(ctx, average, count);
     let didFlush = false;
 
     if (
         store &&
         store.length > 0 &&
-        canLearnEstimate(state, estimatedSize) &&
+        canLearnEstimate(state, average) &&
         Math.abs(estimatedSize - store.getEstimatedSize()) > INITIAL_ESTIMATE_FLUSH_THRESHOLD
     ) {
         const canCorrectAnchor = state.didContainersLayout && state.props.maintainVisibleContentPosition.size;
@@ -156,7 +170,7 @@ export function maybeFlushInitialLayoutStoreEstimate(
             const nextEstimate = totalMeasuredSize / measuredCount;
             store.didFlushInitialEstimate = true;
             store.pendingEstimateMeasurements = 0;
-            didFlush = flushLayoutStoreEstimate(ctx, nextEstimate, startNoBuffer, options);
+            didFlush = flushLayoutStoreEstimate(ctx, nextEstimate, measuredCount, startNoBuffer, options);
         }
     }
 
@@ -212,9 +226,15 @@ function flushPeriodicLayoutStoreEstimate(ctx: StateContext) {
             store.pendingEstimateMeasurements = 0;
 
             if (measuredAverage !== undefined && anchorIndex !== undefined) {
-                didFlush = flushLayoutStoreEstimate(ctx, measuredAverage, anchorIndex, {
-                    requireAnchorCorrection: true,
-                });
+                didFlush = flushLayoutStoreEstimate(
+                    ctx,
+                    measuredAverage,
+                    store.getPositiveMeasuredCount(),
+                    anchorIndex,
+                    {
+                        requireAnchorCorrection: true,
+                    },
+                );
             }
         }
     }
@@ -560,7 +580,7 @@ function seedLayoutStore(ctx: StateContext, slots?: string[], patch = false) {
     let estimate = settled
         ? undefined
         : count >= INITIAL_ESTIMATE_FLUSH_MIN_MEASUREMENTS && canLearnEstimate(state, total / count)
-          ? total / count
+          ? blendEstimate(ctx, total / count, count)
           : fixed
             ? undefined
             : getLayoutStorePropEstimatedSize(ctx);

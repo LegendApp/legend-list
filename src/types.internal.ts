@@ -396,6 +396,7 @@ export interface InternalState {
         drawDistance: number;
         contentInsetEndAdjustment: number | undefined;
         estimatedItemSize: number | undefined;
+        hasExplicitEstimate?: boolean;
         getFixedItemSize: LegendListPropsInternal["getFixedItemSize"];
         getItemType: LegendListPropsInternal["getItemType"];
         hasItemLayoutAnimationInternal?: boolean;

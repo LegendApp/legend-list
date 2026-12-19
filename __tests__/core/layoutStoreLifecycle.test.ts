@@ -730,6 +730,38 @@ describe("layout store lifecycle", () => {
         expect(rebuildLayoutStoreExact(ctx)?.getOffset(80)).toBe(7950);
     });
 
+    it("weights the original explicit estimate on mount and at idle, counting only positive measurements", () => {
+        const timers = captureTimeouts();
+        try {
+            for (const numColumns of [1, 2]) {
+                const ctx = createLayoutStoreContext(100);
+                ctx.state.props.hasExplicitEstimate = true;
+                ctx.state.props.numColumns = numColumns;
+                ctx.scrollAxisGap = 8;
+                const store = syncLayoutStoreStructure(ctx)!;
+                ctx.state.startNoBuffer = 0;
+                ctx.state.endNoBuffer = 3;
+                for (let index = 0; index < 4; index++) {
+                    ctx.state.idCache[index] = `item-${index}`;
+                    ctx.state.sizesKnown.set(`item-${index}`, 48);
+                    setLayoutStoreMeasuredSize(ctx, index, 48);
+                }
+                expect(maybeFlushInitialLayoutStoreEstimate(ctx)).toBe(true);
+                expect(store.getEstimatedSize()).toBe(98);
+                for (let index = 4; index < 8; index++) {
+                    setLayoutStoreMeasuredSize(ctx, index, index === 4 ? 48 : 0);
+                }
+                expect(schedulePeriodicLayoutStoreEstimateFlush(ctx)).toBe(true);
+                timers.callbacks.pop()!();
+                expect(store.getEstimatedSize()).toBe(96);
+                expect(store.getPositiveMeasuredAverageSize()).toBe(48);
+                ctx.state.scheduledWork.dispose();
+            }
+        } finally {
+            timers.restore();
+        }
+    });
+
     it("defers the initial estimate scan until an active scroll finishes", () => {
         for (const numColumns of [1, 2]) {
             for (const isInitialScroll of [false, true]) {

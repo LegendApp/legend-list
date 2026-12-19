@@ -534,6 +534,10 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
         estimatedItemSize,
         getFixedItemSize: wrappedGetFixedItemSize,
         getItemType: wrappedGetItemType,
+        hasExplicitEstimate:
+            props.estimatedItemSize !== undefined &&
+            estimatedItemSize > 0 &&
+            estimatedItemSize === props.estimatedItemSize,
         hasExternalScroll,
         hasItemLayoutAnimationInternal,
         hasReliableKeyExtractor: !!dataSource || !!keyExtractorProp,

@@ -196,6 +196,9 @@ export class PrefixLayoutStore implements MutableLayoutStore {
     getMeasuredCount() {
         return this.root?.count ?? 0;
     }
+    getPositiveMeasuredCount() {
+        return this.root?.positive ?? 0;
+    }
     getPositiveMeasuredAverageSize() {
         return this.root?.positiveAverage;
     }

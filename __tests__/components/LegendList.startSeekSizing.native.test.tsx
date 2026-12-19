@@ -14,7 +14,7 @@ import type { LegendListRef } from "../../src/types.base";
 import { act, render } from "../helpers/testingLibrary";
 import { installFakeClock } from "../helpers/webScrollHarness";
 
-it.each(["public", "native", "native inset", "prepend"])("uses learned sizes for recycled %s layout", async (path) => {
+it.each(["public", "native", "native inset", "prepend", "weighted"])("learns sizes for %s seeks", async (path) => {
     const native = path !== "public";
     const { LegendList } = await import("../../src/components/LegendList");
     const viewport = 300;
@@ -111,7 +111,7 @@ it.each(["public", "native", "native inset", "prepend"])("uses learned sizes for
             <LegendList
                 dataSource={source}
                 drawDistance={150}
-                estimatedItemSize={100}
+                estimatedItemSize={path === "weighted" ? 100 : undefined}
                 getFixedItemSize={(item) => item.fixed}
                 getItemType={(item, index) => (item.type === "updated" ? (index === 2 ? "short" : "long") : item.type)}
                 maintainVisibleContentPosition
@@ -140,6 +140,14 @@ it.each(["public", "native", "native inset", "prepend"])("uses learned sizes for
         await advance();
         expect(ctx.state.averageSizes).toEqual({ long: { avg: 800, num: 1 }, short: { avg: 60, num: 1 } });
         expect(ctx.state.didFullDrawDistancePrewarm).toBe(true);
+        if (path === "weighted") {
+            // Two measured rows (60 and 800) plus twenty samples at the explicit hint.
+            expect(store().getEstimatedSize()).toBe(130);
+            expect(store().getSize(0)).toBe(60);
+            expect(store().getSize(1)).toBe(800);
+            return;
+        }
+        expect(store().getEstimatedSize()).toBe(430);
 
         if (path === "prepend") {
             expect(ctx.state.idsInView[0]).toBe("warm-0");

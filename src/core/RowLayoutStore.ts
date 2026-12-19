@@ -109,6 +109,9 @@ export class RowLayoutStore implements MutableLayoutStore {
         return this.rowLayout.getTotalSize();
     }
 
+    getPositiveMeasuredCount() {
+        return this.samples.positive;
+    }
     getPositiveMeasuredAverageSize() {
         return this.samples.positiveAverage;
     }
