@@ -34,6 +34,15 @@ Use [the run guide](experimental-checks.md) for commands, fixture setup and capt
 | A distant Android jump restarted the animation on each measurement | [Native glide](../__tests__/experimental/AndroidRetarget.test.tsx) checks a single glide, the final target and drag takeover during preparation and motion | Also score coverage throughout the jump on Android |
 | Android could show the old rows at a new native offset | [Window delivery](../__tests__/experimental/NativeWindow.test.tsx) checks command preparation on supported controllers. The [Release probe](../scripts/experimental/native-window/README.md) checks observed, quiet and fallback jumps, including superseded destinations | The raw feed jump exposed a full-height gap in 1 of 22 draws before command preparation. The follow-up covered all 25 draws |
 
+### Verify motion between settled positions
+
+| Failure | Regression check |
+| --- | --- |
+| A browser paint briefly overlapped two incoming app feed rows. A reversal could then expose the other edge. | The [trusted input suite](../example-web/tests/input/input.mjs) compares consecutive row edges after painting a smooth scroll. Check its `smooth-native-seams` result alongside the focused input and reversal cases. |
+| Android dropped the source window before the native offset changed. The destination itself was correct. | [Navigation](../__tests__/experimental/Navigation.test.tsx) holds the old and new rows through acknowledgement. The [native window fixture](../scripts/experimental/native-window) samples measured jumps as well as flings. Its [recording check](../benchmarks/independent/android/stages.py) assigns gaps to the adapter mode and phase, including gaps missed by native callbacks. |
+| Without a controller, two fast scroll steps could pass the last mounted row. | The [Android walk](../__tests__/experimental/AndroidObservedWalk.test.ts) bounds coverage, mounted rows and publications during a direct walk. It also replays approximate measured offsets from a Release fling. Confirm the actual frame coverage on device. |
+| Tall editor documents placed adjacent lines one or two points apart or on top of each other. | [iOS precision](../scripts/experimental/ios/precision.js) checks the placement and hit target of 21 pt lines around the float precision boundary. The translation used on iOS gives incorrect accessibility frames on macOS. Keep testing macOS line positions on the large document independently. |
+
 ## Consumer-owned behavior
 
 A consumer test exercises the actual invalidation or data publication. Keep the List test independent of the app and its dependencies.
