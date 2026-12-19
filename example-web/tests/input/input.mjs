@@ -442,6 +442,9 @@ for (const [name, interrupt, mode] of [
         if (moved < 1500) failures.push(`animation moved only ${moved}px before the interrupt`);
         if (cancels && seen.forward > 2) failures.push(`kept moving toward the target ${seen.forward}px after the input`);
         if (cancels && seen.backward < 100) failures.push(`input moved content only ${seen.backward}px back`);
+        // A short trace can also mean a list write cancelled Chrome's own animation.
+        if (mode === "native" && Math.abs(browserBaseline.final - 150000) <= 1 && Math.abs(settled.offset - browserBaseline.final) > 1)
+            failures.push(`browser smooth scroll stopped at ${settled.offset}px, plain scroller at ${browserBaseline.final}px`);
         if (cancels && settled.first >= 2900 && mode === "jump") failures.push(`reached the target anyway (row ${settled.first})`);
         if (Math.abs(later.offset - settled.offset) > 1) failures.push(`moved ${later.offset - settled.offset}px after settling`);
         if (faults.blank) failures.push(`${faults.blank} blank frames`);
