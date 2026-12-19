@@ -82,6 +82,25 @@ test.each([false, true])(
     },
 );
 
+test("aligning a distant indexed jump does not scan the collection for its own key", async () => {
+    let reads = 0;
+    const dataSource = createDataSource(
+        Array.from({ length: 10_000 }, (_, i) => i),
+        {
+            keyExtractor: (item) => {
+                reads++;
+                return String(item);
+            },
+        },
+    );
+    const { controls, view } = setup({ dataSource, native: false });
+    const done = controls.ref.scrollToIndex({ animated: false, index: 9000, viewPosition: 0.5 });
+    measureRows(controls, view, () => 60);
+    await done;
+    expect(centered(view, 9000, 60)).toBe(0);
+    expect(reads).toBeLessThan(100);
+});
+
 test("an instant jump follows its row when data arrives before the row measures", async () => {
     const data = Array.from({ length: 400 }, (_, i) => i);
     const { apply, controls, view } = setup({ data, keyExtractor: String, native: false });

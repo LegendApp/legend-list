@@ -286,14 +286,18 @@ export class Controls<T> {
     // A data change can move the destination before it measures. Keep landing on its key.
     private follow(target: Target): Target {
         const g = this.view.geometry;
-        if (!("index" in target) || !g.length) return target;
+        const keep = this.view.inputs.maintainVisibleContentPosition;
+        if (!("index" in target) || !g.length || keep === false || (typeof keep === "object" && keep.data === false))
+            return target;
+        const length = g.length;
         const at = Math.max(0, Math.min(Math.trunc(target.index), g.length - 1));
         const key = g.key(at);
         const view = this.view;
         return {
             ...target,
             get index() {
-                return view.geometry.index(key) ?? at;
+                const current = view.geometry;
+                return current.matchIndex(key, at, current.length - length) ?? current.index(key) ?? at;
             },
         };
     }
