@@ -106,6 +106,7 @@ type LayoutChange<T> =
 type Update<T> =
     | LayoutChange<T>
     | { approach: number }
+    | { refreshJump: true }
     | { target: Target }
     | { observed: number; nativeSize?: number }
     | { generation: number; dragging: boolean }
@@ -163,6 +164,11 @@ export class Viewport<T> {
     request?: Target;
     private split = false;
     jump?: { origin: number; sent: number[]; waitingForSize?: boolean };
+    // While React commits the newest target, native can still display the preceding write.
+    get previousJump() {
+        const sent = this.jump?.sent;
+        return sent?.at(sent.at(-1) === this.scroll ? -2 : -1);
+    }
     approach?: number;
     fling = false;
     endWrite?: boolean;
@@ -696,7 +702,7 @@ export class Viewport<T> {
             if (change.dragging) this.drawLimit = Infinity;
             this.dragGeneration = change.dragging ? this.generation : undefined;
             if (this.pin || change.dragging) return this.frame;
-        } else {
+        } else if ("prepare" in change) {
             if (change.generation !== this.generation || (change.prepare === null && !this.pin)) return this.frame;
             const { prepare, currentOffset } = change;
             const pin = this.pin;
@@ -965,7 +971,7 @@ export class Viewport<T> {
         if (this.approach !== undefined) windows.push(this.approach);
         else if (this.pin) windows.push(this.pin.source, this.pin.destination);
         else if (this.jump) {
-            const last = this.jump.sent.at(-1);
+            const last = this.previousJump;
             windows.push(this.jump.origin);
             if (last !== undefined && last !== this.jump.origin && last !== this.scroll) windows.push(last);
         }

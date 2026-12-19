@@ -849,24 +849,36 @@ test("keeps the physical window and the two newest destinations during rapid jum
     }
 });
 
-// The installed bun-types predate test.failing. Remove the marker when interrupted jumps
-// protect the latest native screen.
-const failing = (test as typeof test & { failing: typeof test }).failing;
+test.each(["after first", "after second", "during third", "after third"])(
+    "keeps the native screen covered when its report arrives %s jump",
+    (when) => {
+        const list = stickyJumps();
+        try {
+            list.move(10000);
+            if (when === "after first") list.scroll(10000);
+            list.move(16000);
+            if (when === "after second") list.scroll(10000);
+            act(() => {
+                void list.jump(6000);
+                if (when === "during third") list.scroll(10000);
+            });
+            if (when === "after third") list.scroll(10000);
 
-failing("a third instant jump covers the screen native just reported", () => {
-    const list = stickyJumps();
-    try {
-        list.move(10000);
-        list.move(16000);
-        list.scroll(10000);
-        list.move(6000);
-
-        // The 300 pt screen at 10000 intersects rows 96 through 99 until native moves again.
-        expect(list.mounted()).toEqual(expect.arrayContaining([96, 97, 98, 99]));
-    } finally {
-        list.close();
-    }
-});
+            // The 300 pt screen at 10000 intersects rows 96 through 99 until native moves again.
+            expect(list.mounted()).toEqual(expect.arrayContaining([96, 97, 98, 99, 156, 157, 158, 159]));
+            expect(list.state().scroll).toBe(6000);
+            expect(list.writes).toEqual([10000, 16000, 6000]);
+            list.scroll(16000);
+            expect(list.mounted()).toEqual(expect.arrayContaining([156, 157, 158, 159]));
+            list.scroll(6000);
+            list.frames();
+            expect(list.state().scroll).toBe(6000);
+            expect(list.writes).toEqual([10000, 16000, 6000]);
+        } finally {
+            list.close();
+        }
+    },
+);
 
 test("publishes the winning sticky header only once React commits a batch", () => {
     const list = stickyJumps();

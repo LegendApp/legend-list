@@ -76,7 +76,9 @@ export class Controls<T> {
         this.timeout = undefined;
         this.awaitingOffset = undefined;
     }
-    private arrived() {
+    private arrived(offset: number) {
+        // Another jump can start before finishJump releases this one on the next frame.
+        if (this.view.jump) this.view.jump.origin = offset;
         this.clearWait();
         // A late measurement retargets the landing and writes again before it releases.
         if (this.view.landing && !this.measured) return this.hold();
@@ -108,7 +110,7 @@ export class Controls<T> {
             if (sent.length >= 32) sent.shift();
             sent.push(offset);
         }
-        if (offset === this.observed) return this.arrived();
+        if (offset === this.observed) return this.arrived(offset);
         this.awaitingOffset = offset;
         clearTimeout(this.timeout);
         // A lost native event must not block the caller or authorize a page load.
@@ -122,29 +124,31 @@ export class Controls<T> {
         } else this.timeout = setTimeout(this.finishJump, 500);
     }
     acknowledge(offset: number, epsilon: number, extent?: number) {
-        const jump = this.view.jump;
+        const { awaitingOffset, view } = this;
+        const jump = view.jump;
         if (
             jump &&
             extent !== undefined &&
-            extent < this.view.frame.total - epsilon &&
-            Math.abs(extent - this.view.height - offset) <= epsilon
+            extent < view.frame.total - epsilon &&
+            Math.abs(extent - view.height - offset) <= epsilon
         ) {
             this.cancel();
             return false;
         }
         // Native can report earlier writes even after acknowledging the last one in a batch.
         const previous = jump?.sent.some(
-            (y, i, all) => (this.view.request || i < all.length - 1) && Math.abs(offset - y) <= epsilon,
+            (y, i, all) => (view.request || i < all.length - 1) && Math.abs(offset - y) <= epsilon,
         );
-        if (this.awaitingOffset === undefined) return !!previous;
-        if (Math.abs(offset - this.awaitingOffset) <= epsilon) {
-            this.arrived();
-        } else if (
-            jump &&
-            (!this.pending || !this.seekingStart) &&
-            !previous &&
-            Math.abs(jump.origin - offset) > epsilon
-        ) {
+        if (awaitingOffset !== undefined && Math.abs(offset - awaitingOffset) <= epsilon) {
+            this.arrived(offset);
+        } else if (jump && previous) {
+            // A superseded write can move the screen until the winning jump lands.
+            if ((view.request || awaitingOffset !== undefined) && jump.origin !== offset) {
+                jump.origin = offset;
+                if (offset !== view.previousJump) this.publish(view.update({ refreshJump: true }));
+            }
+        } else if (awaitingOffset === undefined) return false;
+        else if (jump && (!this.pending || !this.seekingStart) && Math.abs(jump.origin - offset) > epsilon) {
             this.cancel();
             return false;
         }
