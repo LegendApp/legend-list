@@ -1061,16 +1061,16 @@ test("jumps near the Android destination and animates natively to the updated en
                 done = true;
             });
         });
-        expect(list.writes).toEqual([9400]);
-        expect(list.animations).toEqual([false]);
-        act(() => clock.tick(100));
-        expect(list.writes).toHaveLength(1);
-        list.scroll(9400, 10000);
+        expect(list.writes).toEqual([]);
         list.grow(184);
         list.extent(10200);
+        // The new tail moves the approach viewport before the first command.
         act(() => clock.tick());
-        expect(list.writes).toEqual([9400, 9900]);
+        expect(list.writes).toEqual([]);
+        act(() => clock.tick());
+        expect(list.writes).toEqual([9000, 9900]);
         expect(list.animations).toEqual([false, true]);
+        list.scroll(9000, 10200);
         expect(done).toBe(false);
         list.scroll(9900, 10200);
         act(() => clock.tick());
@@ -1295,8 +1295,7 @@ test.each(["drag", "replace", "cancel", "unmount"])(
             act(() => {
                 done = ref.scrollToOffset({ animated: true, offset: 9000 });
             });
-            expect(list.writes).toEqual([8700]);
-            list.scroll(8700, 10000);
+            expect(list.writes).toEqual([]);
             if (action === "drag") list.run("onScrollBeginDrag");
             else if (action === "replace")
                 act(() => {
@@ -1306,7 +1305,7 @@ test.each(["drag", "replace", "cancel", "unmount"])(
             else list.unmount();
             act(() => clock.advance(1000));
             await done;
-            expect(list.writes).toEqual(action === "replace" ? [8700, 500] : [8700]);
+            expect(list.writes).toEqual(action === "replace" ? [500] : []);
             expect(list.animations).not.toContain(true);
         } finally {
             if (action !== "unmount") list.unmount();

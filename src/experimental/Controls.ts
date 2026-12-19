@@ -236,14 +236,11 @@ export class Controls<T> {
         this.resolve();
         this.webAnimating = false;
         this.view.fling = false;
+        this.view.approach = undefined;
     };
     private finishJump = () => {
         const release = this.view.jump;
-        if (this.startMotion && !this.detached) {
-            this.view.jump = undefined;
-            this.clearWait();
-            this.resume();
-        } else this.cancel();
+        this.cancel();
         if (release && !this.detached) this.onPhysicalScroll?.(this.view.scroll);
     };
     private abandonJump(issued?: number) {

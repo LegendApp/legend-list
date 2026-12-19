@@ -1337,3 +1337,31 @@ test.each([false, true])(
         expect(next.rows.find((row) => row.key === first.key)!.top - viewport.scroll).toBeCloseTo(offset, 5);
     },
 );
+
+test("a fixed-size shrink at the end follows the native clamp without a second anchor shift", () => {
+    const view = new Viewport<number>();
+    const data = [0, 1, 2];
+    const resize = (extraData: number) =>
+        view.update({
+            height: 200,
+            inputs: {
+                ...inputs,
+                data,
+                estimatedItemSize: 100,
+                extraData,
+                getFixedItemSize: (item) => (item === 0 ? extraData : 100),
+                maintainScrollAtEnd: true,
+                native: true,
+                nativeAnchor: true,
+            },
+        });
+    resize(200);
+    view.update({ observed: 200 });
+    const shift = view.shift;
+    resize(100);
+    expect(view.scroll).toBe(100);
+    expect(view.shift).toBe(shift);
+    view.update({ nativeSize: 300, observed: 100 });
+    expect(view.scroll).toBe(100);
+    expect(view.intent).toBe(true);
+});

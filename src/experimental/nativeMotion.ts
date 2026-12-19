@@ -158,7 +158,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             return Math.min(Math.max(0, v.frame.total - v.height), Math.max(v.minOffset, v.destination(target)));
         }
         const goal = destination();
-        const screens = Math.abs(goal - from) / v.height;
+
         let commanded = goal;
         let arrival = controls.observed ?? from;
         let since = Date.now();
@@ -211,14 +211,28 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             }
             controls.nextFrame(check);
         }
-        if (android && screens > 6 && !v.inputs.synchronous) {
-            // Keep both windows until the host acknowledges the jump.
-            controls.startMotion = () => {
-                controls.nextFrame(check);
-                issue(destination());
-            };
-            v.jump = { origin: controls.observed ?? from, sent: [] };
-            controls.land({ offset: goal - Math.sign(goal - from) * v.height });
+        // Commit one screen near the destination without moving the source or its active header.
+        // A late measurement can move the starting window before Fabric mounts it.
+        function prepare(to: number) {
+            const delta = to - v.scroll;
+            const start = Math.abs(delta) > 4 * v.height ? to - Math.sign(delta) * 3 * v.height : undefined;
+            if (start !== undefined && start !== v.approach && Date.now() - since < 500) {
+                controls.startMotion = () => controls.nextFrame(() => prepare(destination()));
+                controls.publish(v.update({ approach: start }));
+                return;
+            }
+            if (start !== undefined && start === v.approach) {
+                controls.host?.current?.scrollTo({
+                    [horizontal ? "x" : "y"]: controls.nativeOffset(start),
+                    animated: false,
+                });
+                if (v.approach !== start) return;
+            }
+            controls.nextFrame(check);
+            issue(to);
+        }
+        if ((android || Platform.OS === "ios") && Math.abs(goal - from) > 4 * v.height) {
+            prepare(goal);
         } else if ("index" in target || ("end" in target && !android)) {
             controls.nextFrame(() => {
                 controls.nextFrame(check);

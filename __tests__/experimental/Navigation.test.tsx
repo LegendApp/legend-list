@@ -1011,3 +1011,93 @@ test("resolves a key appended in the same batch and settles a replaced jump once
         clock.restore();
     }
 });
+
+for (const os of ["ios", "android"] as const) {
+    test.each([false, true])(
+        `prepares only the approach viewport and its header before a long ${os} animation (reverse %p)`,
+        (reverse) => {
+            const saved = Platform.OS;
+            Object.assign(Platform, { OS: os });
+            const clock = installFakeClock();
+            const ref = React.createRef<LegendListRef>();
+            const commands: { animated: boolean; y: number }[] = [];
+            let surface!: ScrollViewProps;
+            const Host = React.forwardRef((props: ScrollViewProps, forwarded) => {
+                surface = props;
+                React.useImperativeHandle(forwarded, () => ({
+                    scrollTo: (p: (typeof commands)[number]) => commands.push(p),
+                }));
+                return <View>{props.children}</View>;
+            });
+            const Controller = () => null;
+            let tree!: ReactTestRenderer;
+            const scroll = (y: number) =>
+                act(() =>
+                    surface.onScroll!({
+                        nativeEvent: { contentOffset: { x: 0, y }, contentSize: { height: 20000 } },
+                    } as never),
+                );
+            const rows = () => tree.root.findAllByType(Text).map((node) => Number(node.props.children));
+            try {
+                act(() => {
+                    tree = TestRenderer.create(
+                        <LegendList
+                            data={Array.from({ length: 200 }, (_, i) => i)}
+                            estimatedItemSize={100}
+                            getFixedItemSize={() => 100}
+                            keyExtractor={String}
+                            ref={ref}
+                            renderItem={({ index }) => <Text>{index}</Text>}
+                            renderScrollComponent={(props) => <Host {...props} />}
+                            stickyHeaderIndices={[0, 5, 80, 180, 195]}
+                            synchronous={{ getController: () => Controller }}
+                        />,
+                    );
+                });
+                act(() => surface.onLayout!({ nativeEvent: { layout: { height: 300, width: 300 } } } as never));
+                const origin = reverse ? 19700 : 0;
+                const goal = reverse ? 0 : 19700;
+                const start = reverse ? 900 : 18800;
+                scroll(origin);
+                commands.length = 0;
+                const request = () =>
+                    act(() => {
+                        void ref.current!.scrollToOffset({ animated: true, offset: goal });
+                    });
+                request();
+                const prepared = rows();
+                expect(prepared).toContain(origin / 100);
+                expect(prepared).toContain(reverse ? 5 : 180);
+                expect(prepared).toContain(start / 100);
+                expect(prepared).toContain(start / 100 + 2);
+                expect(prepared).not.toContain(start / 100 + 3);
+                expect(prepared).not.toContain(goal / 100);
+                expect(prepared.length).toBeLessThan(24);
+                expect(ref.current!.getState().activeStickyIndex).toBe(reverse ? 195 : 0);
+                expect(commands).toEqual([]);
+                act(() => ref.current!.cancelScroll());
+                act(() => clock.tick());
+                expect(commands).toEqual([]);
+                request();
+                act(() => clock.tick());
+                expect(commands).toEqual([
+                    { animated: false, y: start },
+                    { animated: true, y: goal },
+                ]);
+                scroll(start);
+                expect(ref.current!.getState().activeStickyIndex).toBe(reverse ? 5 : 180);
+                scroll(goal);
+                act(() => clock.tick());
+                commands.length = 0;
+                act(() => {
+                    void ref.current!.scrollToOffset({ animated: true, offset: goal + (reverse ? 1200 : -1200) });
+                });
+                expect(commands).toEqual([{ animated: true, y: goal + (reverse ? 1200 : -1200) }]);
+            } finally {
+                act(() => tree?.unmount());
+                clock.restore();
+                Object.assign(Platform, { OS: saved });
+            }
+        },
+    );
+}

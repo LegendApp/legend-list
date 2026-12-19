@@ -103,6 +103,7 @@ type LayoutChange<T> =
 
 type Update<T> =
     | LayoutChange<T>
+    | { approach: number }
     | { target: Target }
     | { observed: number; nativeSize?: number }
     | { generation: number; dragging: boolean }
@@ -160,6 +161,7 @@ export class Viewport<T> {
     request?: Target;
     private split = false;
     jump?: { origin: number; sent: number[]; waitingForSize?: boolean };
+    approach?: number;
     fling = false;
     endWrite?: boolean;
     nativeEnd = false;
@@ -334,7 +336,7 @@ export class Viewport<T> {
 
     // Decide against the old layout. Only the position changes once new sizes are known.
     private shouldFollow(change: LayoutChange<T>, mode: ListInputs<T>["maintainScrollAtEnd"]) {
-        if (this.fling || this.request || !this.inputs) return false;
+        if (this.fling || this.approach !== undefined || this.request || !this.inputs) return false;
         if ("measurements" in change && this.endWrite) return true;
         if (!mode || (!this.deferred && !(this.intent ?? this.nearEnd()))) return false;
         const on = typeof mode === "object" && mode.on;
@@ -591,18 +593,22 @@ export class Viewport<T> {
                 offset += previous.offset(anchor) - oldTop;
                 restored = anchor;
             }
-        } else if ("target" in change) {
+        } else if ("approach" in change || "target" in change) {
             this.initialOffset = undefined;
             this.pin = undefined;
             if (this.landing?.initial) this.landing = undefined;
-            target = change.target;
-            if ("offset" in target && this.inputs.native && target.offset !== offset)
-                this.forward = target.offset > offset;
+            if ("approach" in change) this.approach = change.approach;
+            else {
+                target = change.target;
+                if ("offset" in target && this.inputs.native && target.offset !== offset)
+                    this.forward = target.offset > offset;
+            }
         } else if ("observed" in change) {
             if (this.landing?.initial && Math.abs(change.observed - offset) > 1) this.landing = undefined;
             offset = change.observed;
             if (this.inputs.synchronous && offset !== this.scroll) this.drawLimit = Infinity;
             if (!this.endHeld && offset < this.scroll - 1) this.queuedEnd = false;
+            if (this.fling) this.approach = undefined;
             // During a drag, native events can lag an anchor correction. Only switch the
             // buffer direction when the native and layout deltas agree.
             const delta = offset - this.scroll;
@@ -928,7 +934,8 @@ export class Viewport<T> {
             this.headers = new StickyHeaders(sticky, store.length);
         const headers = this.headers;
         const windows = [this.scroll];
-        if (this.pin) windows.push(this.pin.source, this.pin.destination);
+        if (this.approach !== undefined) windows.push(this.approach);
+        else if (this.pin) windows.push(this.pin.source, this.pin.destination);
         else if (this.jump) {
             const last = this.jump.sent.at(-1);
             windows.push(this.jump.origin);
@@ -948,8 +955,9 @@ export class Viewport<T> {
         let through = -1;
         for (const start of windows) {
             const projected =
-                this.jump &&
-                (start !== this.scroll || (this.inputs.ios && Math.abs(start - this.jump.origin) > this.height));
+                start === this.approach ||
+                (this.jump &&
+                    (start !== this.scroll || (this.inputs.ios && Math.abs(start - this.jump.origin) > this.height)));
             const at = Math.max(0, Math.min(start, end)) - this.leading;
             const { top, bottom: limit } = projected ? { bottom: at + this.height, top: at } : this.bounds(at);
             let bottom = limit;
@@ -1016,11 +1024,11 @@ export class Viewport<T> {
                 // The preceding header may have a different height from its estimate.
                 // Resolve the pair even when a fling skipped the entire section.
                 for (const y of windows) {
-                    if (!this.jump && y !== this.scroll) continue;
+                    if (!this.jump && y !== this.scroll && y !== this.approach) continue;
                     const pos = headers.at(store, y - this.leading);
                     if (pos < 0) continue;
                     const current = headers.indices[pos];
-                    include(headers.indices[pos - 1]);
+                    if (y !== this.approach) include(headers.indices[pos - 1]);
                     include(current);
                     if (y === this.scroll) {
                         this.activeStickyIndex = current;
