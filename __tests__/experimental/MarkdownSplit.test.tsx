@@ -144,8 +144,8 @@ describe.each(listImplementations)("$name Markdown split", ({ LegendList }) => {
             expect(result.after.length).toBeLessThanOrEqual(budget);
         });
 
-        test("splits a paragraph in at most 12 renderItem calls", () => {
-            expect(result.calls.length).toBeLessThanOrEqual(12);
+        test("limits renderItem calls when a split inserts two blocks", () => {
+            expect(result.calls.length).toBeLessThanOrEqual(stepped ? 10 : 11);
         });
     });
 });

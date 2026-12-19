@@ -1251,8 +1251,8 @@ export class Viewport<T> {
         if (spare) return this.take(spare, type);
         if (!this.released.size && !this.spare.size) return;
         if (!pool.candidates) {
-            const center = this.scroll - this.leading + this.height / 2;
-            const distance = (entry: Row<T>) => Math.abs(entry.top - center);
+            const distance = (entry: Row<T>) =>
+                Math.max(this.startBuffered - entry.index, entry.index - this.endBuffered);
             pool.candidates = [...this.released.values()].sort((a, b) => distance(b) - distance(a));
         }
         const candidates = pool.candidates;
@@ -1275,7 +1275,7 @@ export class Viewport<T> {
     }
 }
 
-// Released rows that can take a new row in one update, farthest from the viewport first.
+// Released rows that can take a new row in one update, farthest outside the buffered range first.
 type Pool<T> = { leaving: Set<string>; candidates?: Row<T>[] };
 
 function reached(offset: number, source: number, landing: number) {
