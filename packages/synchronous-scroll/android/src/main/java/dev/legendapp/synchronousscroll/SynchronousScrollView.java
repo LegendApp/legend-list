@@ -22,7 +22,7 @@ public final class SynchronousScrollView extends ReactScrollView implements Scro
     private boolean hasSnapOffsets;
     private Request pending;
 
-    private enum Motion { DRAG, FLING }
+    private enum Motion { DRAG, FLING, COMMAND }
 
     private record Request(Motion motion, int x, int source, int target, int width, int height,
                            long deadline) {}
@@ -185,9 +185,32 @@ public final class SynchronousScrollView extends ReactScrollView implements Scro
             applyCoveredOffset();
             return true;
         }
-        if (!controller.needsPreparation(this, source, y)) return false;
-        pending = new Request(input, x, source, y, getWidth(), getHeight(),
-                SystemClock.uptimeMillis() + PREPARE_TIMEOUT_MS);
+        return prepare(x, y, input);
+    }
+
+    @Override
+    public void scrollToPreservingMomentum(int x, int y) {
+        // A correction for the source anchor would overwrite the command at its destination.
+        if (pending == null || pending.motion() != Motion.COMMAND) super.scrollToPreservingMomentum(x, y);
+    }
+
+    boolean prepareCommand(int x, int y) {
+        if (pending != null && pending.motion() == Motion.COMMAND) {
+            Request old = pending;
+            pending = null;
+            controller.finish(this, old.target(), getScrollY(), false);
+        }
+        if (controller == null || !controller.prepareCommands || Math.abs(y - getScrollY()) <= getHeight()
+                || !canPrepare(x, y)) return false;
+        abortAnimation();
+        return prepare(x, y, Motion.COMMAND);
+    }
+
+    private boolean prepare(int x, int y, Motion motion) {
+        int source = getScrollY();
+        if (!controller.needsPreparation(this, source, y, motion == Motion.COMMAND)) return false;
+        pending = new Request(motion, x, source, y, getWidth(), getHeight(),
+                SystemClock.uptimeMillis() + (motion == Motion.COMMAND ? 48 : PREPARE_TIMEOUT_MS));
         controller.prepare(this, y, source);
         postInvalidateOnAnimation();
         return true;
@@ -198,11 +221,11 @@ public final class SynchronousScrollView extends ReactScrollView implements Scro
                 && request.width() == getWidth() && request.height() == getHeight();
     }
 
-    void advanceDrag() {
-        if (pending == null || pending.motion() != Motion.DRAG) return;
+    void advance() {
+        if (pending == null || pending.motion() == Motion.FLING) return;
         if (!sameGeometry(pending) || !canPrepare(pending.x(), pending.target())
                 || SystemClock.uptimeMillis() >= pending.deadline()) {
-            bypass = true;
+            if (pending.motion() == Motion.DRAG) bypass = true;
             finish(false);
         } else if (!applyCoveredOffset()) {
             postInvalidateOnAnimation();
@@ -212,7 +235,7 @@ public final class SynchronousScrollView extends ReactScrollView implements Scro
     private boolean applyCoveredOffset() {
         Request request = pending;
         if (!controller.coversBoth(this, request.source(), request.target())) return false;
-        super.onOverScrolled(request.x(), request.target(), false, false);
+        if (request.motion() != Motion.COMMAND) super.onOverScrolled(request.x(), request.target(), false, false);
         finish(getScrollY() == request.target());
         return true;
     }
@@ -222,6 +245,11 @@ public final class SynchronousScrollView extends ReactScrollView implements Scro
         Request request = pending;
         if (request == null) return;
         pending = null;
+        // A requested position must survive a generation change, a missing row, or a stalled JS thread.
+        if (request.motion() == Motion.COMMAND) {
+            scrollTo(request.x(), request.target());
+            landed = getScrollY() == request.target();
+        }
         controller.finish(this, request.target(), getScrollY(), landed);
     }
 }

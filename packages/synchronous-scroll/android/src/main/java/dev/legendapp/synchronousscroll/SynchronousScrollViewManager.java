@@ -7,6 +7,7 @@ import com.facebook.react.uimanager.ViewProps;
 import com.facebook.react.uimanager.annotations.ReactProp;
 import com.facebook.react.views.scroll.FpsListener;
 import com.facebook.react.views.scroll.ReactScrollView;
+import com.facebook.react.views.scroll.ReactScrollViewCommandHelper.ScrollToCommandData;
 import com.facebook.react.views.scroll.ReactScrollViewManager;
 
 public final class SynchronousScrollViewManager extends ReactScrollViewManager {
@@ -49,6 +50,14 @@ public final class SynchronousScrollViewManager extends ReactScrollViewManager {
             nativeId = HOST_WITHOUT_ID.equals(nativeId) ? null : nativeId.substring(HOST_ID_PREFIX.length());
         }
         super.setNativeId(view, nativeId);
+    }
+
+    @Override
+    public void scrollTo(ReactScrollView scroll, ScrollToCommandData data) {
+        // Only an explicit command may wait for coverage. Layout and animator writes are synchronous.
+        if (!data.mAnimated && scroll instanceof SynchronousScrollView view
+                && view.prepareCommand(data.mDestX, data.mDestY)) return;
+        super.scrollTo(scroll, data);
     }
 
     private static boolean isOptedIn(String nativeId) {

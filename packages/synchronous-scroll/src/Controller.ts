@@ -14,6 +14,7 @@ const styles = StyleSheet.create({
 
 export function Controller({
     generation,
+    prepareCommands,
     suppressScrollEvents,
     windowDistance,
     estimatedSize,
@@ -72,6 +73,7 @@ export function Controller({
               },
               onScrollbarDrag: ({ nativeEvent }) => onScrollbarDrag?.(nativeEvent.dragging),
               pointerEvents: "none",
+              prepareCommands,
               scrollTag,
               style: styles.controller,
               suppressScrollEvents,

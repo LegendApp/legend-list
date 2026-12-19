@@ -174,6 +174,7 @@ describe.each(listImplementations)("$name list", ({ LegendList, name }) => {
                 const c = list.controller!;
                 expect(c.windowDistance).toBe(250);
                 expect(c.estimatedSize).toBe(ROW);
+                expect(!!c.prepareCommands).toBe(name === "independent" && platform === "android");
                 expect(c.generation).toBeNumber();
                 expect(c.onWindow).toBeFunction();
                 expect(c.suppressScrollEvents).toBe(true);

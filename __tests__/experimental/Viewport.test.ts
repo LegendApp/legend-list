@@ -1468,6 +1468,24 @@ test("a fixed-size shrink at the end follows the native clamp without a second a
     expect(view.intent).toBe(true);
 });
 
+test.each([1000, 2120])("measurement while an Android raw command prepares %i", (destination) => {
+    const view = new Viewport<number>();
+    view.update({ height: 200, inputs: { ...inputs, native: true, synchronous: true } });
+    const source = 2200;
+    view.update({ observed: source });
+    const generation = view.generation;
+    const frame = view.update({ currentOffset: source, generation, prepare: destination });
+    const row = frame.rows.find((item) => item.index === 43)!;
+    view.update({ frame, measurements: [[row, 80]] });
+    expect(view.geometry.size(43)).toBe(80);
+    // A source correction is another scrollTo and would supersede a distant command.
+    // Nearby drag steps still need to hold the reader's place.
+    expect(view.scroll).toBe(destination === 1000 ? source : source + 30);
+    view.update({ currentOffset: destination, generation, prepare: null });
+    view.update({ observed: destination });
+    expect(view.scroll).toBe(destination);
+});
+
 test.each([false, true])("native animation owns the offset as rows measure (initial anchor %s)", (initial) => {
     const view = new Viewport<number>();
     view.update({

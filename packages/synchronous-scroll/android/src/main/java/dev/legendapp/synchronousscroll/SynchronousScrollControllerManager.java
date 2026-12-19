@@ -36,6 +36,11 @@ public final class SynchronousScrollControllerManager extends SimpleViewManager<
     }
 
     @Override
+    public void setPrepareCommands(SynchronousScrollController view, boolean enabled) {
+        view.prepareCommands = enabled;
+    }
+
+    @Override
     public void setSuppressScrollEvents(SynchronousScrollController view, boolean suppress) {
         view.suppressScrollEvents = suppress;
     }

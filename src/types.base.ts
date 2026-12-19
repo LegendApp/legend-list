@@ -11,6 +11,7 @@ export type SynchronousScrollControllerProps = {
     onScrollbarDrag?: (dragging: boolean) => void;
     /** @internal Latest applied offset for a matching data generation and viewport. */
     readOffsetRef?: { current: ((generation: number, height: number) => number | null) | null };
+    prepareCommands?: boolean;
     suppressScrollEvents?: boolean;
     windowDistance?: number;
     estimatedSize?: number;

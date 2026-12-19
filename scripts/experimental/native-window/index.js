@@ -79,7 +79,9 @@ async function rawJumps(list, tag, counts) {
         return { frames: draw.frames, misses: draw.misses, worst: draw.worst / scale, y: draw.y / scale, gap: draw.gap / scale, first: row(draw.first), last: row(draw.last) };
     };
     const out = [];
-    for (const y of jumps) {
+    // A second raw command in the same UI batch supersedes the first one before either target has rows.
+    const replace = android && counts.arm === "rewrite" && counts.mode !== "fallback";
+    for (const y of replace ? [...jumps, 64000] : jumps) {
         const start = { rn: counts.rn, js: counts.js, windows: counts.windows };
         counts.seen = new Set();
         global.__windowScrollEvent = (attached) => {
@@ -87,6 +89,10 @@ async function rawJumps(list, tag, counts) {
             if (attached) counts.js++;
         };
         await startProbe();
+        if (y === 64000) {
+            counts.superseded = 0;
+            list.getNativeScrollRef().scrollTo({ y: 100000, animated: false });
+        }
         list.getNativeScrollRef().scrollTo({ y, animated: false });
         const begun = Date.now();
         let settle;
@@ -103,7 +109,7 @@ async function rawJumps(list, tag, counts) {
         out.push({
             y, at: Math.round(snap.y), gap: Math.round(snap.gap), frames, misses, worst, settle, first: snap.first, last: snap.last,
             mounted: counts.seen.size, rn: counts.rn - start.rn, js: counts.js - start.js,
-            windows: counts.windows - start.windows, suppress: counts.suppress,
+            windows: counts.windows - start.windows, suppress: counts.suppress, superseded: counts.superseded,
         });
         counts.seen = undefined;
     }
@@ -137,6 +143,7 @@ function Trial({ arm, mode, finish }) {
     const observed = React.useCallback((event) => {
         counts.callbacks++;
         counts.last = event.nativeEvent.contentOffset.y;
+        if (counts.superseded !== undefined && Math.abs(counts.last - 100000) <= 1) counts.superseded++;
     }, [counts]);
     const drag = React.useCallback(() => { dragged.current = true; }, []);
     const renderItem = React.useCallback(({ index }) => {
@@ -189,6 +196,7 @@ function Trial({ arm, mode, finish }) {
             result.growth = (await measure(previous.current)).height - before.height;
             result.restored = counts.suppress;
             try {
+                result.android = android;
                 result.jumps = await rawJumps(list.current, tag, counts);
             } catch (error) {
                 result.jumpError = String(error);

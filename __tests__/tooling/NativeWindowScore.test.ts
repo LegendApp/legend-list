@@ -51,6 +51,19 @@ describe("native render window device checks", () => {
         expect(check(scored(0, 0))).toEqual(["raw jump coverage"]);
     });
 
+    it("scores the last command in a batch without accepting events for the superseded target", () => {
+        const android = { ...observer, android: true, arm: "rewrite" };
+        const jump = { ...observer.jumps[0], at: 64000, superseded: 0, y: 64000 };
+        expect(check(android)).toEqual(["raw jumps missing"]);
+        expect(check({ ...android, jumps: [...observer.jumps, jump] })).toEqual([]);
+        expect(check({ ...android, jumps: [...observer.jumps, { ...jump, superseded: 1 }] })).toEqual([
+            "superseded jump delivered",
+        ]);
+        expect(check({ ...android, jumps: [...observer.jumps, { ...jump, at: 100000 }] })).toEqual([
+            "raw jump position",
+        ]);
+    });
+
     it("rejects the JS-only scroll path in both adapter cases", () => {
         expect(check({ ...fallback, mode: "quiet" })).toEqual([
             "window distance",

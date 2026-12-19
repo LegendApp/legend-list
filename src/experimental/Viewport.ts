@@ -219,7 +219,7 @@ export class Viewport<T> {
     // A mounted host supplies a directional overscan budget and widens it after paint.
     drawLimit?: number;
     // The synchronous controller pins both windows until the physical scroll arrives.
-    private pin?: { source: number; destination: number; landing?: number; animated?: boolean };
+    private pin?: { source: number; destination: number; landing?: number; ownsOffset: boolean };
     // The last native window until a scroll sample, a jump or a change of coordinates.
     sample?: NativeSample;
     queuedEnd = false;
@@ -227,7 +227,7 @@ export class Viewport<T> {
         const p = this.pin;
         return (
             p &&
-            (p.animated || this.inputs?.synchronous === "macos") &&
+            (p.ownsOffset || this.inputs?.synchronous === "macos") &&
             p.landing === undefined &&
             p.destination < p.source - 1
         );
@@ -665,7 +665,7 @@ export class Viewport<T> {
             if (
                 !this.fling &&
                 !this.browserMotion &&
-                !this.pin?.animated &&
+                !this.pin?.ownsOffset &&
                 !(this.inputs.synchronous === "macos" && (this.pin || follow)) &&
                 anchor < previous.length &&
                 (this.held || (keep !== false && (typeof keep !== "object" || keep.size !== false)))
@@ -779,7 +779,11 @@ export class Viewport<T> {
             if (prepare !== null) {
                 // A native seek can arrive before the first post-paint buffer expansion.
                 if (this.inputs.synchronous) this.drawLimit = Infinity;
-                this.pin = { animated: change.animated, destination: prepare, source: currentOffset ?? offset };
+                const source = currentOffset ?? offset;
+                // A correction at the source would supersede the host's pending scroll command.
+                const android = this.inputs.synchronous === true && !this.inputs.ios;
+                const ownsOffset = !!change.animated || (android && Math.abs(prepare - source) > this.height);
+                this.pin = { destination: prepare, ownsOffset, source };
             } else if (
                 pin &&
                 currentOffset !== undefined &&
@@ -809,7 +813,7 @@ export class Viewport<T> {
         const total = this.extent;
         if (input && this.scroll > 0 && previous.length && this.scroll >= priorLeading && !target)
             offset += this.leading - priorLeading;
-        if (layout && this.landing && !(this.landing.initial && this.pin?.animated)) {
+        if (layout && this.landing && !(this.landing.initial && this.pin?.ownsOffset)) {
             if (performance.now() < this.landing.expires) target ??= this.landing.target;
             else this.landing = undefined;
         }

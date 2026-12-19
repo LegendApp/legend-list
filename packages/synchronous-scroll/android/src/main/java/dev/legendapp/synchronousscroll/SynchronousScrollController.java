@@ -72,7 +72,7 @@ final class SynchronousScrollController extends View {
                 scroll.controller = this;
             }
         }
-        if (scroll != null) scroll.advanceDrag();
+        if (scroll != null) scroll.advance();
         return true;
     }
 
@@ -83,7 +83,7 @@ final class SynchronousScrollController extends View {
         scroll = null;
     }
 
-    boolean suppressScrollEvents;
+    boolean prepareCommands, suppressScrollEvents;
     double drawDistance, estimatedSize;
     private int direction, requestedEdge, lastHeight, lastWidth, lastContent;
     private final long[] times = new long[5];
@@ -182,10 +182,11 @@ final class SynchronousScrollController extends View {
         emit(view, true, false, offset, offset, true);
     }
 
-    boolean needsPreparation(SynchronousScrollView view, int source, int target) {
+    boolean needsPreparation(SynchronousScrollView view, int source, int target, boolean command) {
         List<Row> rows = rows(view);
         boolean ready = covers(rows, source, view.getHeight());
         boolean hold = ready && !covers(rows, target, view.getHeight());
+        if (command) return hold;
         if (hold || !ready) resetWindow();
         else if (drawDistance > 0) {
             boolean request = window(view, rows, source, target);

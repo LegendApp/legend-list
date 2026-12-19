@@ -26,4 +26,9 @@ Install the resulting ListCoverage.app on the selected simulator. With the bound
 
 Use the Android Release host with both [draw observation and fling support](../../../benchmarks/independent/android). Emit the [native modules](../../../benchmarks/independent/native.mjs) with LIST_NATIVE_REFERENCE set to the same reference. Place this folder's index.js, score.js and scroll-transformer.cjs alongside perf-base.js, perf-rewrite.js and the adapter package. Configure Metro with the supplied transformer and RN_MODULES pointing at the host dependencies. The fixture registers as main and uses the native fling probe without synthesizing a JS scroll. Install the signed bundle in the host and run `scripts/experimental/native-window/run.sh android` with BOUND set.
 
+The independent Android controller also receives two non-animated host commands in one batch.
+It must land at 64,000 without delivering a scroll callback for 100,000. The command test
+runs with and without an observer. Use the matching controller JavaScript and rebuild
+the host after a component spec change.
+
 Keep the six WindowCheck records even on failure. The same scorer runs on both platforms. The node-level tests replay representative observations without making claims about a device.

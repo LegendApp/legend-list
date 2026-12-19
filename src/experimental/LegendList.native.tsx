@@ -916,6 +916,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                         onPrepareScroll={preparation.onPrepareScroll}
                         onScrollbarDrag={preparation.onScrollbarDrag}
                         onWindow={preparation.onWindow}
+                        prepareCommands={nativeWindow && Platform.OS === "android"}
                         resolveScrollTagRef={preparation.resolveScrollTagRef}
                         scrollViewRef={host}
                         suppressScrollEvents={suppress}
