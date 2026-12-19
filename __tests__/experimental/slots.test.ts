@@ -91,3 +91,34 @@ test.each([true, false])("reserves empty slots before widening only on iOS (ios=
     expect(widened).toBeGreaterThan(used);
     expect(growth).toEqual(ios ? [45] : [15, used, widened]);
 });
+
+for (const native of [false, true]) {
+    for (const horizontal of [false, true]) {
+        test(`a slot cannot switch item types in consecutive windows (native ${native}, horizontal ${horizontal})`, () => {
+            const view = new Viewport<number>();
+            view.update({
+                height: 200,
+                inputs: {
+                    data: Array.from({ length: 400 }, (_, i) => i),
+                    drawDistance: 50,
+                    estimatedItemSize: 50,
+                    getItemType: (item) => (Math.floor(item / 12) % 2 ? "b" : "a"),
+                    horizontal,
+                    keyExtractor: String,
+                    native,
+                    recycleItems: true,
+                },
+            });
+            const types = new Set();
+            for (let y = 0; y < 15000; y += 170) {
+                const before = new Map(view.frame.rows.map((row) => [row.slot, row.type]));
+                view.update({ observed: y });
+                for (const row of view.frame.rows) {
+                    types.add(row.type);
+                    if (before.has(row.slot)) expect(row.type).toBe(before.get(row.slot));
+                }
+            }
+            expect(types).toEqual(new Set(["a", "b"]));
+        });
+    }
+}
