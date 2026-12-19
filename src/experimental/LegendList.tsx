@@ -614,6 +614,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             const ready =
                 !props.experimental_hideItemsUntilMeasured || row.fixed || v.geometry.known(row.index) !== undefined;
             const style: React.CSSProperties = {
+                // Limit repaints to each recycled row. As with PositionView, this clips row overflow.
+                contain: "paint layout style",
                 ...position(v.leading + row.top),
                 ...column,
                 opacity: ready ? undefined : 0,

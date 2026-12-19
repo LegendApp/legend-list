@@ -1775,6 +1775,92 @@ async function runMeasuredEnd(browser, reference) {
     return results;
 }
 
+// Moving rows must not repaint their positioned descendants. Rows whose real heights differ from the
+// estimate are corrected while scrolling, which moves every following row. Without an isolating row
+// wrapper Chromium repaints each moved row's positioned descendants separately: an App A chat scroll
+// painted 8,327 times against 529 on the reference. Count Paint trace events on the reference first,
+// then require the candidate to stay within a small margin of it.
+let referencePaints;
+async function runPaintWork(browser, reference) {
+    const { outputFiles } = await esbuild.build({
+        ...production,
+        jsx: "automatic",
+        alias: {
+            "@legendapp/list/react": reference ?? candidate(),
+            react: resolve("example-web/node_modules/react"),
+            "react-dom": resolve("example-web/node_modules/react-dom"),
+        },
+        stdin: {
+            resolveDir: process.cwd(),
+            loader: "tsx",
+            contents: `
+            import * as React from "react";
+            import { createRoot } from "react-dom/client";
+            import { LegendList } from "@legendapp/list/react";
+            const ref = React.createRef();
+            const data = Array.from({ length: 400 }, (_, i) => i);
+            const badge = (side) => ({ position: "absolute", [side]: 4, top: 4, width: 20, height: 20, background: "#888" });
+            const Row = ({ item }) => (
+                <div data-row={item} style={{ height: 40 + ((item * 37) % 5) * 12, position: "relative" }}>
+                    {"row " + item}
+                    <div style={badge("left")} />
+                    <div style={badge("right")} />
+                </div>
+            );
+            createRoot(document.querySelector("main")).render(<LegendList ref={ref} data={data} keyExtractor={String}
+                estimatedItemSize={60} drawDistance={250} recycleItems maintainVisibleContentPosition
+                style={{ height: 600, width: 360 }} renderItem={({ item }) => <Row item={item} />} />);
+            window.list = ref;
+        `,
+        },
+    });
+    const page = await browser.newPage({ viewport: { width: 400, height: 700 } });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.setDefaultTimeout(5000);
+    try {
+        await page.setContent(`<style>body{margin:0}</style><main style="width:360px;height:600px"></main>`);
+        await page.addScriptTag({ content: outputFiles[0].text });
+        await page.waitForFunction(() => window.list.current?.getScrollableNode());
+        const frames = (count) =>
+            page.evaluate(async (count) => {
+                for (let i = 0; i < count; i++) await new Promise(requestAnimationFrame);
+            }, count);
+        await frames(10);
+        const session = await page.context().newCDPSession(page);
+        const events = [];
+        session.on("Tracing.dataCollected", ({ value }) => events.push(...value));
+        const done = new Promise((ok) => session.once("Tracing.tracingComplete", ok));
+        await session.send("Tracing.start", { traceConfig: { includedCategories: ["devtools.timeline"] } });
+        const shape = await page.evaluate(async () => {
+            const host = window.list.current.getScrollableNode();
+            const step = async (top) => {
+                host.scrollTop = top;
+                await new Promise(requestAnimationFrame);
+            };
+            for (let i = 1; i <= 60; i++) await step(i * 120);
+            const far = Math.min(...Array.from(document.querySelectorAll("[data-row]"), (node) => +node.dataset.row));
+            for (let i = 59; i >= 0; i--) await step(i * 120);
+            for (let i = 0; i < 10; i++) await new Promise(requestAnimationFrame);
+            const first = host.querySelector('[data-row="0"]')?.getBoundingClientRect().top;
+            return { far: Number.isFinite(far) && far > 100, top: host.scrollTop, first: first === host.getBoundingClientRect().top };
+        });
+        await session.send("Tracing.end");
+        await done;
+        await session.detach();
+        const paints = events.filter((event) => event.name === "Paint").length;
+        assert.deepEqual(errors, []);
+        assert.ok(shape.far && shape.top === 0 && shape.first, JSON.stringify(shape));
+        assert.ok(paints > 0, "The Chrome trace did not capture row paints");
+        if (reference && reference !== built) referencePaints = paints;
+        else assert.ok(paints <= referencePaints * 1.25, JSON.stringify({ paints, referencePaints }));
+        console.log("Paint events", paints);
+        return [shape.far, shape.top, shape.first];
+    } finally {
+        await page.close();
+    }
+}
+
 const browser = await chromium.launch({ channel: process.env.LIST_BROWSER_CHANNEL ?? "chrome" });
 const dir = mkdtempSync(join(tmpdir(), "legend-list-reference-"));
 try {
@@ -1789,6 +1875,7 @@ try {
         runMeasuredEnd,
         runRegressionPages,
         runLifecycle,
+        runPaintWork,
     ]) {
         const reference = await scenario(browser, pinned);
         const actual = await scenario(browser, built);
