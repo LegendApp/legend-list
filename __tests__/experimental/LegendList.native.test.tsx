@@ -1645,6 +1645,41 @@ test("pinning a mounted row after a short reversal keeps the window and its meas
     }
 });
 
+test("macOS scrollbar coverage excludes padding at both ends of the row layer", () => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: "macos" });
+    let tree!: ReactTestRenderer;
+    const list = (top: number, bottom: number) => (
+        <LegendList
+            contentContainerStyle={{ paddingBottom: bottom, paddingTop: top }}
+            data={Array.from({ length: 100 }, (_, i) => i)}
+            estimatedItemSize={50}
+            getFixedItemSize={() => 50}
+            renderItem={() => null}
+            synchronous={{ getController: () => () => null }}
+        />
+    );
+    try {
+        act(() => {
+            tree = TestRenderer.create(list(81, 68));
+        });
+        act(() =>
+            tree.root.findByType(ScrollView).props.onLayout({ nativeEvent: { layout: { height: 796, width: 866 } } }),
+        );
+        const coverage = () =>
+            tree.root.find((node) => node.type === View && node.props.nativeID === "legend-list-sync-row-layer").props
+                .style;
+        expect(coverage()).toMatchObject({ height: 5000, top: 81 });
+        act(() => tree.update(list(10, 139)));
+        expect(coverage()).toMatchObject({ height: 5000, top: 10 });
+        act(() => tree.update(list(0, 0)));
+        expect(coverage().height).toBe(5000);
+    } finally {
+        act(() => tree?.unmount());
+        Object.assign(Platform, { OS: system });
+    }
+});
+
 test("limits macOS scrollbar preparation to the two visible windows and restores overscan after release", () => {
     const system = Platform.OS;
     Object.assign(Platform, { OS: "macos" });

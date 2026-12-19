@@ -8,6 +8,36 @@ int main() {
     assert(!legendlist::isWheelProposal(0, 135, 135));
     assert(!legendlist::isWheelProposal(0, 0, 135));
 
+    const NSRect firstViewport = NSMakeRect(0, 0, 866, 796);
+    const NSRect rowLayer = NSMakeRect(0, 81, 866, 5000);
+    std::vector<legendlist::Row> startRows{{81, 114, 0}, {114, 796, 1}};
+    assert(!legendlist::hasRowCoverage(firstViewport, startRows, false));
+    assert(legendlist::hasRowCoverage(NSIntersectionRect(firstViewport, rowLayer), startRows, false));
+    startRows.back().start += 2;
+    assert(!legendlist::hasRowCoverage(NSIntersectionRect(firstViewport, rowLayer), startRows, false));
+
+    legendlist::ScrollbarTarget target;
+    const auto last = NSMakeRect(0, 732350, 866, 796);
+    target.reset(last, 733146, true);
+    assert(target.adjustment(last, 732093) == -1053);
+    const auto shortened = NSOffsetRect(last, 0, -1053);
+    assert(target.adjustment(shortened, 732093) == 0);
+    assert(target.adjustment(shortened, 732231) == 138);
+
+    const auto near = NSOffsetRect(last, 0, -73);
+    target.reset(near, 733146, true);
+    assert(target.adjustment(near, 732093) == -1053);
+    target.reset(near, 733146, false);
+    assert(target.adjustment(near, 732093) == 0);
+    target.reset(NSMakeRect(0, 366505, 866, 796), 733146, true);
+    assert(target.adjustment(near, 732093) == 0);
+
+    legendlist::PreparationSource clamped{near, near, 733146, true, 0};
+    assert(!clamped.update(NSOffsetRect(shortened, 0, -2), NSOffsetRect(shortened, 0, -2), 732093, 0));
+    assert(clamped.update(shortened, shortened, 732093, 0));
+    legendlist::PreparationSource wheelSource{near, near, 733146, false, 0};
+    assert(!wheelSource.update(shortened, shortened, 732093, 0));
+
     legendlist::ThumbDrag thumb;
     assert(!thumb.active);
     assert(thumb.setActive(true));

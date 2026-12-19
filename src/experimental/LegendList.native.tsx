@@ -304,6 +304,7 @@ function CustomScroll({
 }
 
 function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
+    const macos = Platform.OS === "macos";
     const normalized = normalizeProps(inputProps);
     const host = React.useRef<ScrollView>(null);
     const { horizontal: h, ItemSeparatorComponent: Separator } = normalized;
@@ -349,7 +350,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     // During an upward fling let Fabric account for newly measured rows in the same layout pass.
     const nativeAnchor =
         !h &&
-        Platform.OS !== "macos" &&
+        !macos &&
         props.maintainVisibleContentPosition !== false &&
         (!!props.getFixedItemSize || (Platform.OS === "android" && !!props.dataSource));
     const adapter = !h && (props.numColumns ?? 1) === 1 && Platform.OS !== "web" ? props.synchronous : undefined;
@@ -379,7 +380,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         props,
         ref,
         write,
-        Controller && Platform.OS === "macos" ? "macos" : !!Controller,
+        Controller && macos ? "macos" : !!Controller,
         host,
         before,
         after,
@@ -577,7 +578,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         const node = measureHost(host.current);
         node?.measure?.((_x, _y, width, height) => {
             if (!synchronous || !(width > 0 && height > 0)) return;
-            if (Platform.OS === "macos" && (h ? width : height) > Dimensions.get("window")[axis] + 1) return;
+            if (macos && (h ? width : height) > Dimensions.get("window")[axis] + 1) return;
             layout(width, height);
         });
         synchronous = false;
@@ -751,9 +752,13 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         measure();
         return cancel;
     };
+    // AppKit checks for continuous row coverage before releasing a scrollbar jump.
+    // The scroll extent also includes padding, headers, and footers.
+    const layerID = Controller ? "legend-list-sync-row-layer" : undefined;
+    const markRows = layerID && macos && !h && committedSize !== viewport.geometry.total;
     const layer = (
         <View
-            nativeID={Controller ? "legend-list-sync-row-layer" : undefined}
+            nativeID={markRows ? undefined : layerID}
             onLayout={remeasure}
             style={{
                 [axis]: committedSize,
@@ -762,6 +767,13 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 direction: rtl ? "rtl" : "ltr",
             }}
         >
+            {markRows && (
+                <View
+                    nativeID={layerID}
+                    pointerEvents="none"
+                    style={{ ...position(false, viewport.leading), height: viewport.geometry.total }}
+                />
+            )}
             {rows}
             {props.ListHeaderComponent && (
                 <View

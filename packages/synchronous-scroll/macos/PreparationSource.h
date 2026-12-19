@@ -83,6 +83,21 @@ inline bool hasRowCoverage(NSRect viewport, std::vector<Row> &rows, bool scrolle
     return false;
 }
 
+// Keep a scrollbar request for the final viewport the same distance from the end
+// when measuring its rows changes the document height before AppKit can land.
+struct ScrollbarTarget {
+    CGFloat remaining = NAN;
+
+    void reset(NSRect viewport, CGFloat bottom, bool scroller) {
+        const CGFloat gap = bottom - NSMaxY(viewport);
+        remaining = scroller && gap >= -coverageTolerance && gap < NSHeight(viewport) ? std::max<CGFloat>(0, gap) : NAN;
+    }
+
+    CGFloat adjustment(NSRect viewport, CGFloat bottom) const {
+        return std::isfinite(remaining) ? bottom - NSMaxY(viewport) - remaining : 0;
+    }
+};
+
 struct PendingMount {
     NSUInteger revision = 0;
     bool pending = false;
@@ -126,8 +141,10 @@ struct PreparationSource {
         // Fall back to document growth only when the scroll adjust view is unavailable.
         CGFloat dy = NSMinY(nextBounds) - NSMinY(bounds);
         CGFloat adjustment = std::isfinite(anchorY) ? nextAnchorY - anchorY : nextBottom - documentBottom;
-        if (!scroller || !std::isfinite(adjustment) || adjustment == 0 ||
-            std::abs(dy - adjustment) > coverageTolerance ||
+        const bool anchored = std::isfinite(adjustment) && adjustment != 0 && std::abs(dy - adjustment) <= coverageTolerance;
+        // AppKit clamps the source if measurements put its bottom beyond the document.
+        const bool clamped = NSMaxY(viewport) > nextBottom && std::abs(NSMaxY(nextViewport) - nextBottom) <= coverageTolerance;
+        if (!scroller || (!anchored && !clamped) ||
             !NSEqualRects(NSOffsetRect(bounds, 0, dy), nextBounds) ||
             !NSEqualRects(NSOffsetRect(viewport, 0, dy), nextViewport)) return false;
 

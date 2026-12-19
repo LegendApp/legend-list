@@ -125,6 +125,7 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
     __weak NSEvent *_lastWheelEvent;
     id _wheelMonitor;
     legendlist::PreparationSource _source;
+    legendlist::ScrollbarTarget _scrollbarTarget;
     NSRect _targetBounds;
     NSRect _targetViewport;
     NSTimer *_timer;
@@ -329,6 +330,11 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
     NSClipView *clip = _clip;
     RCTUIScrollView *scroll = _scroll;
     NSView *document = _owner.containerView;
+    const CGFloat delta = _scrollbarTarget.adjustment(_targetViewport, NSMaxY(document.bounds));
+    if (delta != 0) {
+        _targetBounds = NSOffsetRect(_targetBounds, 0, delta);
+        _targetViewport = NSOffsetRect(_targetViewport, 0, delta);
+    }
     if (![self hasAttachedScroll] ||
         !_source.update(clip.bounds, scroll.documentVisibleRect, NSMaxY(document.bounds), [self scrollAnchorY]) ||
         !NSEqualRects(_targetBounds, [clip constrainBoundsRect:_targetBounds]) ||
@@ -442,6 +448,7 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
     if (coversViewport(document, targetViewport)) {
         // Mouse-up can refine the target while its rows are still waiting to paint.
         if (_timer && _handlingScrollerAction && _source.scroller && _mount.pending) {
+            _scrollbarTarget.reset(targetViewport, bottom, true);
             _targetBounds = target;
             _targetViewport = targetViewport;
             return YES;
@@ -457,6 +464,7 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
     if (_timer && NSEqualRects(_targetBounds, target) && NSEqualRects(_targetViewport, targetViewport)) return YES;
 
     if (!_timer) _source = {source, sourceViewport, bottom, _handlingScrollerAction == YES, [self scrollAnchorY]};
+    _scrollbarTarget.reset(targetViewport, bottom, _source.scroller);
     _targetBounds = target;
     _targetViewport = targetViewport;
 
