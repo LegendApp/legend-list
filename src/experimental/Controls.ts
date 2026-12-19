@@ -14,6 +14,10 @@ function visibleIndex(index: number) {
     return (index < 0 ? null : index) as number;
 }
 
+function sameOffsets(a: number[], b: number[]) {
+    return a.length === b.length && a.every((offset, index) => offset === b[index]);
+}
+
 export class Controls<T> {
     props!: ListProps<T>;
     host?: React.RefObject<any>;
@@ -136,12 +140,11 @@ export class Controls<T> {
             return false;
         }
         // Native can report earlier writes even after acknowledging the last one in a batch.
-        const previous = jump?.sent.some(
-            (y, i, all) => (view.request || i < all.length - 1) && Math.abs(offset - y) <= epsilon,
-        );
         if (awaitingOffset !== undefined && Math.abs(offset - awaitingOffset) <= epsilon) {
             this.arrived(offset);
-        } else if (jump && previous) {
+        } else if (
+            jump?.sent.some((y, i, all) => (view.request || i < all.length - 1) && Math.abs(offset - y) <= epsilon)
+        ) {
             // A superseded write can move the screen until the winning jump lands.
             if ((view.request || awaitingOffset !== undefined) && jump.origin !== offset) {
                 jump.origin = offset;
@@ -189,13 +192,7 @@ export class Controls<T> {
                 return;
             }
             if (Object.is(last, value)) return;
-            if (
-                Array.isArray(last) &&
-                Array.isArray(value) &&
-                last.length === value.length &&
-                last.every((v, i) => v === value[i])
-            )
-                return;
+            if (Array.isArray(last) && Array.isArray(value) && sameOffsets(last, value)) return;
             last = value;
             callback(value);
         };
@@ -282,24 +279,25 @@ export class Controls<T> {
         this.props.onUserScroll?.();
     };
     land(target: Target) {
+        const { view } = this;
         // Rows above or at the destination can measure after the first scroll write.
-        if (!("offset" in target) && !(this.webAnimating && this.view.inputs.getFixedItemSize)) {
-            this.view.landing = { expires: performance.now() + 1000, target: this.follow(target) };
+        if (!("offset" in target) && !(this.webAnimating && view.inputs.getFixedItemSize)) {
+            view.landing = { expires: performance.now() + 1000, target: this.follow(target) };
         }
         this.animation = undefined;
-        this.view.request = target;
-        this.publish(this.view.update({ target }));
+        view.request = target;
+        this.publish(view.update({ target }));
     }
     // A data change can move the destination before it measures. Keep landing on its key.
     private follow(target: Target): Target {
-        const g = this.view.geometry;
-        const keep = this.view.inputs?.maintainVisibleContentPosition;
-        if (!("index" in target) || !g.length || keep === false || (typeof keep === "object" && keep.data === false))
-            return target;
+        const { view } = this;
+        const g = view.geometry;
         const length = g.length;
-        const at = Math.max(0, Math.min(Math.trunc(target.index), g.length - 1));
+        const keep = view.inputs?.maintainVisibleContentPosition;
+        if (!("index" in target) || !length || keep === false || (typeof keep === "object" && keep.data === false))
+            return target;
+        const at = Math.max(0, Math.min(Math.trunc(target.index), length - 1));
         const key = g.key(at);
-        const view = this.view;
         return {
             ...target,
             get index() {
@@ -391,7 +389,7 @@ export class Controls<T> {
         const last = this.snap;
         if (last && key.every((k, i) => Object.is(k, last.key[i]))) return last.value;
         const value = indices?.map((i) => this.nativeOffset(v.leading + v.positionAtIndex(i)));
-        const same = last?.value && value?.length === last.value.length && value.every((y, i) => y === last.value![i]);
+        const same = last?.value && value && sameOffsets(value, last.value);
         this.snap = { key, value: same ? last.value : value };
         return this.snap.value;
     }

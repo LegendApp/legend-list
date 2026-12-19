@@ -46,6 +46,19 @@ function unchanged<T>(a: Row<T>, b: Row<T>) {
     );
 }
 
+function place<T>(signal: Signal<T>, row: Row<T>, origin: number, layoutChanged = false) {
+    const prior = signal.row;
+    signal.row = row;
+    const top = row.top - origin;
+    if (signal.top === undefined || Math.abs(signal.top - top) > 1e-7) {
+        signal.top = top;
+        signal.move?.(top);
+    }
+    if (prior === row && !layoutChanged) return;
+    if (layoutChanged || !prior || (!signal.move && prior.top !== row.top) || !unchanged(prior, row))
+        signal.notify?.(prior === row ? { ...row } : row);
+}
+
 export class Slots<T> {
     readonly signals: Signal<T>[] = [];
     needsMeasurement = false;
@@ -67,9 +80,7 @@ export class Slots<T> {
         for (const row of frame.rows) {
             while (signals.length <= row.slot) signals.push({});
             const signal = signals[row.slot];
-            const prior = signal.row;
             signal.epoch = epoch;
-            signal.row = row;
             // A measurement can reveal this cell or move the point where the next
             // header pushes this one, even when its item and position are unchanged.
             const unknown = view && !row.fixed && view.geometry.known(row.index) === undefined;
@@ -88,16 +99,7 @@ export class Slots<T> {
                     ? Math.abs(layout - previous) > 1e-7
                     : layout !== previous;
             if (changed) signal.layout = layout;
-            // A taller message moves the end and all later rows together.
-            const top = row.top - origin;
-            if (signal.top === undefined || Math.abs(signal.top - top) > 1e-7) {
-                signal.top = top;
-                signal.move?.(top);
-            }
-            if (prior === row && !changed) continue;
-            const moved = prior?.top !== row.top;
-            if (changed || !prior || (moved && !signal.move) || !unchanged(prior, row))
-                signal.notify?.(prior === row ? { ...row } : row);
+            place(signal, row, origin, changed);
         }
         // Reserve empty iOS slots before the first draw-distance expansion. No item renders until assigned.
         if (
@@ -115,7 +117,7 @@ export class Slots<T> {
         // A released native row stays mounted at its own position until the viewport reclaims its slot.
         // Only an ordinary native row moves without rendering. Every other one empties its slot.
         const released = view?.released;
-        for (let slot = 0; slot < signals.length; slot++) {
+        for (let slot = 0; slot < count; slot++) {
             const signal = signals[slot];
             const row = signal.row;
             if (!row || signal.epoch === epoch) continue;
@@ -125,13 +127,7 @@ export class Slots<T> {
                 signal.notify?.(undefined);
                 continue;
             }
-            signal.row = kept;
-            const top = kept.top - origin;
-            if (signal.top === undefined || Math.abs(signal.top - top) > 1e-7) {
-                signal.top = top;
-                signal.move!(top);
-            }
-            if (kept !== row && !unchanged(row, kept)) signal.notify?.(kept);
+            place(signal, kept, origin);
         }
     }
 }

@@ -857,24 +857,25 @@ export class Viewport<T> {
     }
 
     scrollWithin(offset: number, observed = false) {
+        const { inputs, height, scroll, drawLimit } = this;
         const { rows, total } = this.frame;
-        const distance = this.inputs.drawDistance ?? 250;
-        const step = Math.abs(offset - this.scroll);
+        const distance = inputs.drawDistance ?? 250;
+        const step = Math.abs(offset - scroll);
         if (
-            !this.inputs.native ||
+            !inputs.native ||
             rows.length === this.extraPins ||
             this.split ||
             step >= distance ||
-            (observed && (this.drawLimit !== Infinity || (this.inputs.numColumns ?? 1) > 1)) ||
-            this.inputs.stickyHeaderIndices?.length ||
-            (!observed && this.inputs.alwaysRender) ||
+            (observed && (drawLimit !== Infinity || (inputs.numColumns ?? 1) > 1)) ||
+            inputs.stickyHeaderIndices?.length ||
+            (!observed && inputs.alwaysRender) ||
             this.pin ||
             this.landing ||
             this.fling ||
             this.initialOffset !== undefined ||
             offset < 0 ||
-            offset + this.height > total ||
-            offset === this.scroll
+            offset + height > total ||
+            offset === scroll
         )
             return false;
         const first = rows[0],
@@ -883,46 +884,45 @@ export class Viewport<T> {
         // A native draw can advance another step before the replacement rows commit.
         // Pinned windows do not retain adjacent rows, so keep the full margin ahead.
         const margin = observed
-            ? Math.max(this.inputs.alwaysRender ? distance : distance / 2, step)
-            : Math.min(distance, this.drawLimit ?? Infinity) / 2;
+            ? Math.max(inputs.alwaysRender ? distance : distance / 2, step)
+            : Math.min(distance, drawLimit ?? Infinity) / 2;
         if (
-            top < first.top + (offset < this.scroll ? margin : 0) ||
-            top + this.height + (offset > this.scroll ? margin : 0) > last.top + this.geometry.size(last.index)
+            top < first.top + (offset < scroll ? margin : 0) ||
+            top + height + (offset > scroll ? margin : 0) > last.top + this.geometry.size(last.index)
         )
             return false;
         // A delayed measurement above the reused window still needs native compensation.
-        this.overlap = this.geometry.at(top + (this.inputs.anchorOffset ?? 0));
+        this.overlap = this.geometry.at(top + (inputs.anchorOffset ?? 0));
         this.scroll = offset;
-        if (!observed)
-            this.intent = this.inputs.maintainScrollAtEnd && total - offset - this.height <= 1 ? true : undefined;
+        if (!observed) this.intent = inputs.maintainScrollAtEnd && total - offset - height <= 1 ? true : undefined;
         return true;
     }
 
     private bounds(offset: number) {
-        const pin = this.pin;
+        const { inputs, height, drawLimit, pin } = this;
         const compact =
-            this.inputs.synchronous === "macos" &&
-            (this.dragGeneration === this.generation || (pin && Math.abs(pin.destination - pin.source) > this.height));
-        const requested = this.inputs.drawDistance ?? 250;
-        const buffer = compact ? 0 : Math.min(this.drawLimit ?? requested, requested);
+            inputs.synchronous === "macos" &&
+            (this.dragGeneration === this.generation || (pin && Math.abs(pin.destination - pin.source) > height));
+        const requested = inputs.drawDistance ?? 250;
+        const buffer = compact ? 0 : Math.min(drawLimit ?? requested, requested);
         let top = offset - buffer;
-        let bottom = offset + this.height + buffer;
-        if (this.drawLimit !== undefined && buffer > 0) {
+        let bottom = offset + height + buffer;
+        if (drawLimit !== undefined && buffer > 0) {
             const bias = (this.forward ?? offset < Math.max(50, buffer)) ? buffer / 2 : -buffer / 2;
             top += bias;
             bottom += bias;
             // Once the first rows paint, use each step's unused leading buffer at the end.
-            if (top < 0 && this.drawLimit > 50 && requested > 50)
-                bottom = Math.max(bottom, this.height + 2 * buffer + (this.inputs.estimatedItemSize ?? 0) + 0.001);
+            if (top < 0 && drawLimit > 50 && requested > 50)
+                bottom = Math.max(bottom, height + 2 * buffer + (inputs.estimatedItemSize ?? 0) + 0.001);
         }
         // Without a preparation adapter UIKit can advance a full screen before Fabric commits.
-        if (this.fling && this.inputs.ios && !this.inputs.synchronous && buffer) {
-            if (this.forward) bottom = Math.max(bottom, offset + 2.5 * this.height);
-            else top = Math.min(top, offset - 1.5 * this.height);
+        if (this.fling && inputs.ios && !inputs.synchronous && buffer) {
+            if (this.forward) bottom = Math.max(bottom, offset + 2.5 * height);
+            else top = Math.min(top, offset - 1.5 * height);
         }
         top = Math.max(0, top);
         // Known native rows at the viewport boundary can be committed without extra measurements.
-        if (this.inputs.native && this.inputs.getFixedItemSize && !this.inputs.synchronous && !buffer) bottom += 0.001;
+        if (inputs.native && inputs.getFixedItemSize && !inputs.synchronous && !buffer) bottom += 0.001;
         return { bottom, top };
     }
 
@@ -1127,25 +1127,48 @@ export class Viewport<T> {
         // Native vertical rows keep their content where it was until another row claims the slot.
         const keep =
             !!inputs.native && !!inputs.recycleItems && !inputs.horizontal && !inputs.positionComponentInternal;
-        const free = new Map<string | undefined, number[]>();
-        const pool: Pool<T> = { leaving: new Set() };
+        let free: Map<string | undefined, number[]> | undefined;
         for (const row of available.values()) {
             if (keep && !row.sticky) {
                 // A measurement in this update can move a row as it leaves.
                 const top = store.offset(row.index);
                 released.set(row.key, Math.abs(top - row.top) < 1e-7 ? row : { ...row, top });
-                pool.leaving.add(row.key);
-            } else if (!free.has(row.type)) free.set(row.type, [row.slot]);
-            else free.get(row.type)!.push(row.slot);
+            } else {
+                free ??= new Map();
+                this.discard(row.slot, row.type, free);
+            }
         }
         if (!reuse) this.revalidate(edit, keep);
+        let candidates: Row<T>[] | undefined;
+        // Prefer an empty slot, then the farthest released row of the same type. Other types
+        // reuse only rows released before this update, as a new type usually returns.
+        const reclaim = (type: string | undefined) => {
+            const spare = this.spare.get(type);
+            if (spare) return this.take(spare, type);
+            if (!released.size && !this.spare.size) return;
+            if (!candidates) {
+                const distance = (entry: Row<T>) =>
+                    Math.max(this.startBuffered - entry.index, entry.index - this.endBuffered);
+                candidates = [...released.values()].sort((a, b) => distance(b) - distance(a));
+            }
+            let i = candidates.findIndex((entry) => entry.type === type);
+            if (i < 0) {
+                const other = this.spare.keys().next();
+                if (!other.done) return this.take(this.spare.get(other.value)!, other.value);
+                i = candidates.findIndex((entry) => !available.has(reuse ? entry.index : entry.key));
+                if (i < 0) return;
+            }
+            const [taken] = candidates.splice(i, 1);
+            released.delete(taken.key);
+            return taken.slot;
+        };
         let next = this.allocated;
         // Pair outgoing and incoming rows in the same order in either scroll direction.
         for (let i = 0; i < rows.length; i++) {
             const row = rows[forward ? i : rows.length - 1 - i];
-            if (row.slot < 0) row.slot = free.get(row.type)?.pop() ?? this.reclaim(row.type, pool) ?? next++;
+            if (row.slot < 0) row.slot = free?.get(row.type)?.pop() ?? reclaim(row.type) ?? next++;
         }
-        for (const [type, unused] of free) for (const slot of unused) this.discard(slot, type);
+        if (free) for (const [type, unused] of free) for (const slot of unused) this.discard(slot, type);
         this.allocated = next;
         this.frame = { generation: this.generation, rows, total };
         return this.frame;
@@ -1193,10 +1216,10 @@ export class Viewport<T> {
     }
 
     // An empty slot by the type it last rendered. Its next row renders from scratch.
-    private discard(slot: number, type: string | undefined) {
-        const spare = this.spare.get(type);
+    private discard(slot: number, type: string | undefined, pool = this.spare) {
+        const spare = pool.get(type);
         if (spare) spare.push(slot);
-        else this.spare.set(type, [slot]);
+        else pool.set(type, [slot]);
     }
 
     // A measurement above a released row moves it with the content.
@@ -1246,39 +1269,12 @@ export class Viewport<T> {
         }
     }
 
-    // Prefer an empty slot, then the farthest released row of the same type. Other types
-    // reuse only rows released before this update, as a new type usually returns.
-    private reclaim(type: string | undefined, pool: Pool<T>) {
-        const spare = this.spare.get(type);
-        if (spare) return this.take(spare, type);
-        if (!this.released.size && !this.spare.size) return;
-        if (!pool.candidates) {
-            const distance = (entry: Row<T>) =>
-                Math.max(this.startBuffered - entry.index, entry.index - this.endBuffered);
-            pool.candidates = [...this.released.values()].sort((a, b) => distance(b) - distance(a));
-        }
-        const candidates = pool.candidates;
-        let i = candidates.findIndex((entry) => entry.type === type);
-        if (i < 0) {
-            const other = this.spare.keys().next();
-            if (!other.done) return this.take(this.spare.get(other.value)!, other.value);
-            i = candidates.findIndex((entry) => !pool.leaving.has(entry.key));
-            if (i < 0) return;
-        }
-        const [taken] = candidates.splice(i, 1);
-        this.released.delete(taken.key);
-        return taken.slot;
-    }
-
     private take(spare: number[], type: string | undefined) {
         const slot = spare.pop();
         if (!spare.length) this.spare.delete(type);
         return slot;
     }
 }
-
-// Released rows that can take a new row in one update, farthest outside the buffered range first.
-type Pool<T> = { leaving: Set<string>; candidates?: Row<T>[] };
 
 function reached(offset: number, source: number, landing: number) {
     return (offset - landing) * Math.sign(landing - source) >= -1;
