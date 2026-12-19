@@ -323,7 +323,7 @@ test("keeps native preparation attached to committed inputs and expires missing 
         // Both list implementations keep the controller under its tagged scroll host.
         expect(tree.root.findByType(ScrollView).findAllByType(Controller)).toHaveLength(1);
         const old = controller;
-        act(() => old.onPrepare(3000, 0));
+        act(() => old.onPrepareScroll(3000, 0));
         expect(rows()).toContain("legend-list-sync-row:60");
         expect(rows()).toContain("legend-list-sync-row:0");
         act(() => React.startTransition(() => tree.update(app(1, true))));
@@ -332,12 +332,12 @@ test("keeps native preparation attached to committed inputs and expires missing 
         act(() => tree.update(app(1)));
         expect(controller.generation).toBe(old.generation! + 1);
         // The superseded controller cannot prepare rows. Rows prepared earlier stay mounted where they were.
-        act(() => old.onPrepare(3500, 0));
+        act(() => old.onPrepareScroll(3500, 0));
         expect(rows()).not.toContain("legend-list-sync-row:70");
         expect(rows()).toHaveLength(8);
-        act(() => controller.onPrepare(4000, 0));
+        act(() => controller.onPrepareScroll(4000, 0));
         act(() => clock.advance(300));
-        act(() => controller.onPrepare(4500, 0));
+        act(() => controller.onPrepareScroll(4500, 0));
         act(() => clock.advance(300));
         expect(rows()).toContain("legend-list-sync-row:90");
         expect(rows()).not.toContain("legend-list-sync-row:80");
@@ -1770,29 +1770,29 @@ test("limits macOS scrollbar preparation to the two visible windows and restores
             tree = TestRenderer.create(list(1));
         });
         act(() => tree.root.findByType(ScrollView).props.onLayout({ nativeEvent: { layout: { height: 200 } } }));
-        act(() => controller.onPrepare(50, 0));
+        act(() => controller.onPrepareScroll(50, 0));
         expect(indices()).toContain(7);
-        act(() => controller.onPrepare(2000, 0));
+        act(() => controller.onPrepareScroll(2000, 0));
         act(() => tree.update(list(1)));
         expect(ref.current!.getState()).toMatchObject({ endBuffered: 4, startBuffered: 0 });
         expect(indices()).toEqual([0, 1, 2, 3, 40, 41, 42, 43, 99]);
         act(() => controller.onScrollbarDrag!(true));
-        act(() => controller.onPrepare(1999.6, 0));
+        act(() => controller.onPrepareScroll(1999.6, 0));
         expect(indices()).toContain(39);
-        act(() => controller.onPrepare(null));
+        act(() => controller.onPrepareScroll(null));
         expect(indices()).toEqual([0, 1, 2, 3, 99]);
         act(() => controller.onScrollbarDrag!(false));
         expect(ref.current!.getState().endBuffered).toBe(13);
         const old = controller;
         act(() => controller.onScrollbarDrag!(true));
-        act(() => controller.onPrepare(3000, 0));
+        act(() => controller.onPrepareScroll(3000, 0));
         act(() => controller.onScrollbarDrag!(false));
         expect(indices()).toEqual([0, 1, 2, 3, 60, 61, 62, 63, 99]);
-        act(() => controller.onPrepare(null));
+        act(() => controller.onPrepareScroll(null));
         expect(indices()).toContain(7);
         act(() => tree.update(list(2)));
         act(() => old.onScrollbarDrag!(true));
-        act(() => controller.onPrepare(50, 0));
+        act(() => controller.onPrepareScroll(50, 0));
         expect(indices()).toContain(7);
     } finally {
         act(() => tree?.unmount());
@@ -3204,7 +3204,7 @@ test.each(["cancel", "land", "reverse", "queued", "clamp", "ios", "animated", "i
             scroll(4800);
             writes.length = 0;
             if (scenario === "queued") size(70);
-            act(() => controller.onPrepare(2000, 4800, animated));
+            act(() => controller.onPrepareScroll(2000, 4800, animated));
             if (scenario === "clamp") {
                 size(30);
                 scroll(4780);
@@ -3216,9 +3216,9 @@ test.each(["cancel", "land", "reverse", "queued", "clamp", "ios", "animated", "i
                 return;
             }
             expect(writes).toEqual([]);
-            if (scenario === "reverse") act(() => controller.onPrepare(4820, 4780));
+            if (scenario === "reverse") act(() => controller.onPrepareScroll(4820, 4780));
             const landing = scenario === "land" || scenario === "queued" || scenario === "animated";
-            act(() => controller.onPrepare(null, landing ? 2000 : undefined));
+            act(() => controller.onPrepareScroll(null, landing ? 2000 : undefined));
             act(() => clock.advance(80));
             if (landing) scroll(2000);
             act(() => clock.advance(550));

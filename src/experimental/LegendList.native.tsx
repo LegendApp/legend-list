@@ -431,7 +431,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     release();
                 };
             },
-            onPrepare(prepare: number | null, currentOffset?: number, animated?: boolean) {
+            onPrepareScroll(prepare: number | null, currentOffset?: number, animated?: boolean) {
                 if (!active) return;
                 clearTimeout(timeout);
                 publish(viewport.update({ animated, currentOffset, generation, prepare }));
@@ -829,7 +829,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 {Controller && generation > 0 && (
                     <Controller
                         generation={generation}
-                        onPrepare={preparation.onPrepare}
+                        onPrepareScroll={preparation.onPrepareScroll}
                         onScrollbarDrag={preparation.onScrollbarDrag}
                         resolveScrollTagRef={preparation.resolveScrollTagRef}
                         scrollViewRef={host}
