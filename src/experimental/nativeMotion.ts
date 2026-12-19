@@ -282,16 +282,21 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             }
             controls.nextFrame(check);
         }
-        // Android restarts its animator on every scrollTo. Lay out the three-screen glide
-        // and its leading buffer before moving, so those measurements cannot change the target.
+        // Android restarts its animator on every scrollTo. Measure the route before moving,
+        // including short jumps that start at the current scroll position.
+        const glide = android && (!("offset" in target) || !v.inputs.getFixedItemSize);
         let waits = 0;
         function prepare(to: number) {
             const delta = to - v.scroll;
-            if (Math.abs(delta) > 4 * v.height && Date.now() - since < 500) {
-                const start = to - Math.sign(delta) * 3 * v.height;
-                const glide = android && (!("offset" in target) || !v.inputs.getFixedItemSize);
-                const top = glide ? Math.max(0, Math.min(start, to) - 1.5 * (v.inputs.drawDistance ?? 250)) : start;
-                const bottom = (glide ? Math.max(start, to) : start) + v.height;
+            const far = Math.abs(delta) > 4 * v.height;
+            if ((far || glide) && Date.now() - since < 500) {
+                const step = Math.sign(delta) * v.height;
+                const start = far ? to - 3 * step : v.scroll;
+                // Without the controller UIKit can move before JS receives the first scroll event.
+                const ahead = glide ? to : !android && !v.inputs.synchronous ? start + step : start;
+                const margin = glide ? 1.5 * (v.inputs.drawDistance ?? 250) : 0;
+                const top = Math.max(0, Math.min(start, ahead) - margin);
+                const bottom = Math.max(start, ahead) + v.height;
                 const prepared = v.approach;
                 if (prepared?.start !== start || prepared.top > top || prepared.bottom < bottom) {
                     controls.startMotion = () => controls.nextFrame(() => prepare(destination()));
@@ -308,13 +313,15 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                         }
                     }
                 }
-                scrollTo(start);
+                if (far) scrollTo(start);
                 if (v.approach !== prepared) return;
             }
             controls.nextFrame(check);
             issue(to);
         }
-        if ((android || Platform.OS === "ios") && Math.abs(goal - from) > 4 * v.height) {
+        // A short animation can start immediately if the host has not supplied row sizes.
+        const screens = glide && v.geometry.revision ? 1 : 4;
+        if ((android || Platform.OS === "ios") && Math.abs(goal - from) > screens * v.height) {
             prepare(goal);
         } else if ("index" in target || ("end" in target && !android)) {
             controls.nextFrame(() => {

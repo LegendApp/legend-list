@@ -1064,9 +1064,13 @@ test("resolves a key appended in the same batch and settles a replaced jump once
     }
 });
 
-for (const os of ["ios", "android"] as const) {
+for (const [os, adapter] of [
+    ["ios", true],
+    ["android", true],
+    ["ios", false],
+] as const) {
     test.each([false, true])(
-        `prepares only the approach viewport and its header before a long ${os} animation (reverse %p)`,
+        `prepares the approach before a long ${os} animation (adapter ${adapter}, reverse %p)`,
         (reverse) => {
             const saved = Platform.OS;
             Object.assign(Platform, { OS: os });
@@ -1102,7 +1106,7 @@ for (const os of ["ios", "android"] as const) {
                             renderItem={({ index }) => <Text>{index}</Text>}
                             renderScrollComponent={(props) => <Host {...props} />}
                             stickyHeaderIndices={[0, 5, 80, 180, 195]}
-                            synchronous={{ getController: () => Controller }}
+                            synchronous={adapter ? { getController: () => Controller } : undefined}
                         />,
                     );
                 });
@@ -1122,7 +1126,13 @@ for (const os of ["ios", "android"] as const) {
                 expect(prepared).toContain(reverse ? 5 : 180);
                 expect(prepared).toContain(start / 100);
                 expect(prepared).toContain(start / 100 + 2);
-                expect(prepared).not.toContain(start / 100 + 3);
+                if (adapter) expect(prepared).not.toContain(start / 100 + 3);
+                else {
+                    // UIKit moved 121 points on a 600 point screen before JS observed the approach.
+                    const visible = start + (reverse ? -61 : 61);
+                    for (let i = Math.floor(visible / 100); i < (visible + 300) / 100; i++)
+                        expect(prepared).toContain(i);
+                }
                 expect(prepared).not.toContain(goal / 100);
                 expect(prepared.length).toBeLessThan(24);
                 expect(ref.current!.getState().activeStickyIndex).toBe(reverse ? 195 : 0);

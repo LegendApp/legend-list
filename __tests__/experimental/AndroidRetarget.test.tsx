@@ -218,22 +218,27 @@ function feed() {
 // Rows from 48 to 248 dp with a 100 dp estimate: every far jump crosses rows it has never measured.
 const far = [1500, 40, 900, 1880, 0, 1200, 300];
 
-test("Android far jumps on estimated rows land in one native glide without retargeting", async () => {
+test("Android jumps on estimated rows land in one native glide without retargeting", async () => {
     const list = feed();
     const rows: (Awaited<ReturnType<typeof list.jump>> & { landed?: number })[] = [];
-    const to = async (index: number) => {
-        const r = await list.jump(`index${index}`, () =>
-            list.ref.current!.scrollToIndex({ animated: true, index, viewPosition: 0 }),
+    const to = async (index: number, interval = 16) => {
+        const r = await list.jump(
+            `index${index}`,
+            () => list.ref.current!.scrollToIndex({ animated: true, index, viewPosition: 0 }),
+            interval,
         );
         rows.push({ ...r, landed: Math.round(list.y - list.target(index)) });
     };
     try {
-        for (const index of far) await to(index);
+        for (const index of far) {
+            await to(index);
+            // At the 74 ms draw interval in the recording, the list exposed 195 px after row 1212.
+            if (index === 1200) await to(1210, 74);
+        }
         rows.push(await list.jump("end", () => list.ref.current!.scrollToEnd({ animated: true })));
         expect(list.ref.current!.getState().isAtEnd).toBe(true);
         await to(1000);
-        // A jump under four screens has no approach. It still retargets once its rows measure.
-        await to(988);
+        await to(988, 74);
         // The recorded return to the top included draws three vsyncs apart.
         rows.push(
             await list.jump("offset0", () => list.ref.current!.scrollToOffset({ animated: true, offset: 0 }), 48),
@@ -243,10 +248,9 @@ test("Android far jumps on estimated rows land in one native glide without retar
         list.restore();
     }
     for (const r of rows) expect({ landed: r.landed ?? 0, name: r.name }).toEqual({ landed: 0, name: r.name });
-    const long = rows.filter((r) => r.name !== "index988");
     // One animated command, no reversal, and the host never shows a viewport without rows.
-    expect(long.map((r) => `${r.name}:${r.animated}:${r.overshoot}:${r.blankFrames}`)).toEqual(
-        long.map((r) => `${r.name}:1:0:0`),
+    expect(rows.map((r) => `${r.name}:${r.animated}:${r.overshoot}:${r.blankFrames}`)).toEqual(
+        rows.map((r) => `${r.name}:1:0:0`),
     );
 });
 
