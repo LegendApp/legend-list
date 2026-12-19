@@ -65,6 +65,20 @@ test("a sparse list can seek beyond the signed 32-bit boundary without allocatin
     expect(geometry.offset(2 ** 31)).toBe(2 ** 31 * 40 + 60);
 });
 
+test("sparse totals include both halves of a tree beyond 31 bits", () => {
+    const data = new Array<number>(2 ** 31 + 100);
+    const g = new Geometry({ data, estimatedItemSize: 40, estimateFromRows: true });
+    g.measure(0, 100);
+    g.measure(data.length - 1, 20);
+    g.measure(2 ** 31, 0);
+    expect(g.total).toBe(data.length * 40);
+    expect(g.learn()).toBe(true);
+    expect(g.estimate).toBe(60);
+    expect(g.total).toBe((data.length - 1) * 60);
+    g.measure(0, 70);
+    expect(g.total).toBe(g.offset(data.length - 1) + 20);
+});
+
 test("learning once rebases earlier measurements and keeps later updates sparse", () => {
     const data = new Array<number>(1_000_000);
     const geometry = new Geometry({ data, estimatedItemSize: 30, estimateFromRows: "visible" });

@@ -22,11 +22,11 @@ export class Geometry<T> {
     private readonly columns: number;
     estimate: number;
     private readonly counts?: Map<number, number>;
-    private sum = 0;
     private positive = 0;
+    // Single-column lists accumulate exact sizes. Grids accumulate changes to each estimated row maximum.
+    private sum = 0;
     sampled = false;
     length: number;
-    total: number;
 
     // Only mixed layouts need to remember which callbacks declined a fixed size.
     private variable?: Set<number>;
@@ -69,7 +69,6 @@ export class Geometry<T> {
             if (sum > 0) this.estimate = sum / sample.length;
         }
         if (inputs && !this.estimate && !sample) this.estimate = 100;
-        this.total = this.count * this.estimate + Math.max(0, this.count - 1) * this.gap;
         if (sample) {
             this.prefix = sample.length;
             sample.forEach((size, index) => {
@@ -163,10 +162,9 @@ export class Geometry<T> {
             const growth = this.estimate - this.height(this.count - 1);
             if (growth > 0) {
                 this.add(this.count - 1, growth);
-                this.total += growth;
+                this.sum += growth;
             }
         }
-        this.total += (count - this.count) * (this.estimate + this.gap);
         this.count = count;
         this.length = length;
         this.inputs = next;
@@ -516,11 +514,8 @@ export class Geometry<T> {
         const before = this.height(row);
         this.sizes.set(index, size);
         const change = this.height(row) - before;
-        if (this.columns === 1) {
-            if (this.counts) this.positive += Number(size > 0) - Number((known ?? 0) > 0);
-            this.sum += size - (known ?? 0);
-            this.total = this.estimatedTotal(this.estimate);
-        } else this.total += change;
+        this.sum += this.columns === 1 ? size - (known ?? 0) : change;
+        if (this.counts) this.positive += Number(size > 0) - Number((known ?? 0) > 0);
         if (change || this.counts) this.add(row, this.counts ? size - (known ?? 0) : change, known === undefined);
         if (!change) return false;
         this.revision++;
@@ -535,8 +530,9 @@ export class Geometry<T> {
         }
     }
 
-    private estimatedTotal(estimate: number) {
-        return this.sum + (this.length - this.sizes.size) * estimate + (this.length - 1) * this.gap;
+    get total() {
+        const estimated = this.columns === 1 ? this.count - this.sizes.size : this.count;
+        return this.sum + estimated * this.estimate + Math.max(0, this.count - 1) * this.gap;
     }
 
     learn(start = -1, end = -1, height = Infinity) {
@@ -569,7 +565,6 @@ export class Geometry<T> {
             if (Math.abs(next - this.estimate) <= 1) return false;
         }
         if (next > height * 2 || Math.abs(next - this.estimate) < 0.01) return false;
-        this.total = this.estimatedTotal(next);
         if (!this.counts) {
             // A visible sample changes the estimate once. Rebase the sparse tree instead
             // of retaining a second tree of counts for every subsequent measurement.
