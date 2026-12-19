@@ -63,18 +63,17 @@ function iosCoverage({ samples, ticks }) {
     return { frames, misses, worst, y: last.y, gap: iosGap(last), first: Math.min(...drawn), last: Math.max(...drawn) };
 }
 
+const startProbe = (tag) => android ? NativeModules.ListMemory.observe(tag, true) : probe.start();
+const stopProbe = async (tag) => android ? NativeModules.ListMemory.observe(tag, false) : iosCoverage(await probe.stop());
+
 // Raw host jumps into never-rendered rows after each trial. They bypass the List's
 // imperative API and add no listener, so the trial's own suppression state is what they test.
 const jumps = [80000, 112000, 20000];
 async function rawJumps(list, tag, counts) {
     const scale = android ? PixelRatio.get() : 1;
-    const startProbe = async () => {
-        if (android) await NativeModules.ListMemory.observe(tag, true);
-        else await probe.start();
-    };
     const rest = async () => {
         await wait(40);
-        const draw = android ? await NativeModules.ListMemory.observe(tag, false) : iosCoverage(await probe.stop());
+        const draw = await stopProbe(tag);
         const row = (id) => typeof id === "string" ? Number(id.slice(7)) : id;
         return { frames: draw.frames, misses: draw.misses, worst: draw.worst / scale, y: draw.y / scale, gap: draw.gap / scale, first: row(draw.first), last: row(draw.last) };
     };
@@ -88,7 +87,7 @@ async function rawJumps(list, tag, counts) {
             counts.rn++;
             if (attached) counts.js++;
         };
-        await startProbe();
+        await startProbe(tag);
         if (y === 64000) {
             counts.superseded = 0;
             list.getNativeScrollRef().scrollTo({ y: 100000, animated: false });
@@ -98,7 +97,7 @@ async function rawJumps(list, tag, counts) {
         let settle;
         let snap, frames = 0, misses = 0, worst = 0;
         do {
-            if (snap) await startProbe();
+            if (snap) await startProbe(tag);
             snap = await rest();
             frames += snap.frames;
             misses += snap.misses;
@@ -161,8 +160,7 @@ function Trial({ arm, mode, finish }) {
         async function run() {
             await wait(600);
             const tag = findNodeHandle(list.current.getNativeScrollRef());
-            if (android) await NativeModules.ListMemory.observe(tag, true);
-            else await probe.start();
+            await startProbe(tag);
             global.__windowScrollEvent = (attached) => {
                 counts.rn++;
                 if (attached) counts.js++;
@@ -174,19 +172,25 @@ function Trial({ arm, mode, finish }) {
             }
             await wait(2800);
             global.__windowScrollEvent = undefined;
-            const draw = android ? await NativeModules.ListMemory.observe(tag, false) : iosCoverage(await probe.stop());
+            const draw = await stopProbe(tag);
             const scale = android ? PixelRatio.get() : 1;
             const result = {
                 ...counts, frames: draw.frames, misses: draw.misses, worst: draw.worst / scale,
                 last: counts.last == null ? undefined : Math.round(counts.last),
                 travel: Math.round(draw.y / scale),
             };
+            // A jump can uncover the whole viewport for one frame and still land exactly.
+            await startProbe(tag);
             show("Measuring");
             await Promise.race([
                 list.current.scrollToIndex({ index: target, viewPosition: 0, animated: false }),
                 wait(3000).then(() => { throw Error("Jump timeout"); }),
             ]);
             await wait(500);
+            const landing = await stopProbe(tag);
+            result.landingFrames = landing.frames;
+            result.landingMisses = landing.misses;
+            result.landingWorst = landing.worst / scale;
             const position = async () => (await measure(row.current)).y - (await measure(host.current)).y;
             result.jump = await position();
             const before = await measure(previous.current);

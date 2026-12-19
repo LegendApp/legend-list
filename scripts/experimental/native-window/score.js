@@ -6,6 +6,7 @@ export function check(row) {
     const replace = row.android && row.arm === "rewrite" && !fallback;
     if (!(row.frames >= 3 && row.travel >= 600)) failures.push("no sustained motion");
     if (row.misses !== 0) failures.push("blank frames");
+    if (!(row.landingFrames > 0 && row.landingMisses === 0)) failures.push("blank during measured jump");
     if (row.distance !== (fallback ? 0 : 250)) failures.push("window distance");
     if (fallback ? row.windows !== 0 : !(row.windows > 0)) failures.push("window delivery");
     if (row.invalid !== 0) failures.push("bad window geometry");

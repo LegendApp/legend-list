@@ -32,3 +32,17 @@ runs with and without an observer. Use the matching controller JavaScript and re
 the host after a component spec change.
 
 Keep the six WindowCheck records even on failure. The same scorer runs on both platforms. The node-level tests replay representative observations without making claims about a device.
+
+The draw probe starts again just before the jump to row 601. The landing needs at least one sampled frame and zero misses. The last offset alone can hide a frame with no rows between committing the destination and moving the native scroll view.
+
+For Android, start recording before the first Mount label and keep recording through the results screen. Save the six WindowCheck lines in order. Score the recording separately from the native counters.
+
+```sh
+python3 -B benchmarks/independent/android/stages.py window.mp4 --check check.txt
+```
+
+Exit 1 indicates a visible band. Exit 2 means the recording lacks a complete, recognizable sequence. Use the trial, phase and frame time to locate the band. Measuring includes the landing, the height change and the raw commands. Use the draw counts for each operation to distinguish them.
+
+The scorer uses ffmpeg and ffprobe. By default it samples at one third resolution and flags exposed bands at least six physical pixels tall. Inspect `initial` and `outsideStages` separately for gaps before first coverage or outside the six trials. A clean recording cannot rule out a gap between captured frames.
+
+Run `python3 -B benchmarks/independent/android/test_stages.py` for the offline cases. Set `STAGES_VIDEO` and `STAGES_CHECK` to include a captured run.

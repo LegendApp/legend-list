@@ -13,6 +13,8 @@ const quiet = {
     js: 0,
     jump: 0,
     jumps: landed(0, true),
+    landingFrames: 15,
+    landingMisses: 0,
     last: 1260,
     misses: 0,
     mode: "quiet",
@@ -39,6 +41,11 @@ describe("native render window device checks", () => {
         expect(check({ ...quiet, rn: 0 })).toEqual([]);
         expect(check(observer)).toEqual([]);
         expect(check(fallback)).toEqual([]);
+    });
+
+    it("rejects a measured landing that paints the background or misses the draw sample", () => {
+        expect(check({ ...quiet, landingMisses: 1 })).toEqual(["blank during measured jump"]);
+        expect(check({ ...observer, landingFrames: 0 })).toEqual(["blank during measured jump"]);
     });
 
     it("rejects a direct jump that exposed the background before settling", () => {
