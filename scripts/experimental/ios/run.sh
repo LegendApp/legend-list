@@ -1,0 +1,32 @@
+#!/bin/bash
+# Start only after obtaining a bound session. This runner never owns the lease.
+set -euo pipefail
+: "${BOUND:?Pass the agent-device command bound to the selected iOS Simulator}"
+app=${1:?Pass the built ListCoverage.app}
+test -f "$app/ListCoverage"
+"$BOUND" open --no-snapshot --wait 15000 >/dev/null
+"$BOUND" install "$app" >/dev/null
+"$BOUND" open dev.legend.list.coverage --relaunch --wait 10000 >/dev/null
+screen() {
+    "$BOUND" snapshot | cut -c1-350 | sed -n '1,15p'
+}
+if ! "$BOUND" wait text 'Fixed complete.' 30000 >/dev/null; then
+    screen >&2
+    exit 1
+fi
+ready=$(screen)
+if [[ "$ready" != *"Ready for swipe"* ]]; then
+    echo "$ready" >&2
+    exit 1
+fi
+"$BOUND" swipe 155 610 155 245 --no-post-gesture-stabilization >/dev/null
+if ! "$BOUND" wait text 'DONE functional' 90000 >/dev/null; then
+    screen >&2
+    exit 1
+fi
+result=$(screen)
+if [[ "$result" != *"DONE functional 1 rounds failures=0"* ]]; then
+    echo "$result" >&2
+    exit 1
+fi
+echo "iOS Release passed (8 animated jumps, sticky fling, 16 uneven jumps)"

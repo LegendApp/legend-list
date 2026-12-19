@@ -1,0 +1,43 @@
+# Automated viewport rewrite checks
+
+Run from the repository root with Bun 1.3.14, Node and a checkout containing the reference commit `005fa3f1`. Install once with the pinned web dependencies and browser.
+
+```sh
+bun install --frozen-lockfile
+bun install --cwd example-web --frozen-lockfile
+example-web/node_modules/.bin/playwright install --only-shell chromium
+```
+
+Run **`bun run test:experimental`** for the focused suite, package build, browser comparison and source fixtures. The command prints one line per passing stage and exits on the first failed stage. Use `LIST_BROWSER_CHANNEL=chrome` to run against an installed Chrome.
+
+CI already runs all Bun tests with `--isolate`, so it runs only the package and browser stages afterward with `bun run test:experimental:web`. No simulator, timing benchmark or extra randomized run is required.
+
+## What a failure means
+
+- [Shared behavior](experimental-shared-tests.md) exercises the same assertions against the original and independent native entries. The original here is the source in the checkout.
+- [App scenarios](../__tests__/experimental/AppScenarios.test.ts) replay list operations from App A, Markdown and Code with synthetic data. They check a chat reader's position, changing sticky indices, a shrinking and growing viewport, streaming at the end, paragraph focus and edits, and a million-line indexed document with an insertion above the viewport. A failure names the sequence. These tests do not run the apps or their native text editors.
+- [Native row tests](../__tests__/experimental/LegendList.native.test.tsx) count work on a mocked host. Two warm 30-row legs allow 60 cell renders and no mounts or unmounts. Repeated identical layouts must cause zero measurements, then resizing one message must measure only that message. Typing six characters in the Markdown scenario should publish exactly six updates to that paragraph. Four long jumps and an insertion in Code must use fewer than 1,000 key and item reads.
+- [Bundle tests](../__tests__/experimental/Bundle.test.js) check the production import graph and cap minified/gzip bytes at 78,000/27,000 on web and 87,000/30,000 on native. Adding the data source may cost up to 4,000/1,500 more. Inspect growth with `node example-web/tests/experimental-bundle.mjs --breakdown` before changing a limit.
+- Chromium compares the built package against `005fa3f1` in seven [browser scenarios](../example-web/tests/experimental-list.mjs) and exercises [web fixtures](../example-web/tests/experimental-fixtures.mjs) against source. Run either file directly with Node for full output. Pass `--package` to the comparison to select the package.
+
+## iOS Release on demand
+
+Use an Apple Silicon Mac with Xcode and an iPhone simulator. The [build script](../scripts/experimental/ios/build.sh) compiles the checkout's adapter, both Fabric components and a UIKit observer. It uses the following inputs from a React Native 0.88.1 installation.
+
+- Set `RN_MODULES` to the absolute path of the host's `node_modules`. It needs React 19.3, React Native 0.88.1, matching codegen and `@react-native/metro-config`, and the Metro CLI.
+- The script reads the Release archives from `~/Library/Caches/ReactNative` or `RN_CACHE`. It needs `reactnative-core-0.88.1-release.tar.gz`, `reactnative-dependencies-0.88.1-release.tar.gz` and `hermes-ios-260318099.0.5-release.tar.gz`.
+- The uneven-row reference defaults to synchronous `1eab54323`. It must be available to `git archive`. Set `LIST_UNEVEN_REFERENCE` explicitly for another compatible revision. Both lists use the checkout's native adapter.
+
+Build into a fresh directory before acquiring a simulator. Rebuild after any source or native changes.
+
+```sh
+bash scripts/experimental/ios/build.sh "$OUT"
+```
+
+With an iOS Simulator session open, set `BOUND` to its bound agent-device executable. Run **`bun run test:experimental:ios "$OUT/ListCoverage.app"`**. The command installs the dedicated fixture, relaunches it, swipes once and checks the result. The caller owns the device session and closes it after the command.
+
+1. Both lists animate to the end and back on 10,000 rows with the adapter enabled, then disabled. The UIKit probe checks visible coverage, header pinning and final agreement between JS and native offsets.
+2. With the adapter enabled on the rewrite, the swipe starts on row 4,015 and must pass the next sticky boundary, report one drag and momentum sequence, and finish with the correct header.
+3. The [uneven chat fixture](../benchmarks/independent/nativeUneven.tsx) checks indices 6,000, 80, 8,200 and 1,200 for arrays and collections on both lists. It checks native row positions, order, coverage, promise resolution and drift after settling.
+
+The UIKit observer matches the most recent committed layout to each display-link timestamp. It can miss changes between refreshes. The uneven fixture checks settled geometry separately. These are correctness checks. Keep CPU, memory and actual device frame timing in [matched performance runs](../benchmarks/independent/README.md).

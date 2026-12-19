@@ -4,6 +4,10 @@ Compare the [experimental entry points](experimental-viewport.md) with the origi
 
 **Decision.** Keep synchronous as the default. Trial the rewrite on selected array-backed web screens. See the [criteria for expanding the trial](#6-verdict).
 
+See [automated checks](experimental-checks.md) for the shared behavior suite, app scenarios, work limits, Chromium comparison and iOS Release runner.
+
+During validation of the runner, one rewrite-only run on the iPhone 17 simulator reported about 100 pt of uncovered space during an animated jump to offset 799,400 with the adapter disabled. The observer reported the interval 799,760–799,860.33. A repeat with both lists passed all eight animated jumps, the sticky-header fling and all 16 uneven-row jumps. The coverage assertion remains in place. The trigger and frequency are unknown.
+
 ## Execution order
 
 Complete each phase and record the evidence before moving on. Mark unavailable checks as gaps with the reason and impact. Keep independent checks moving if one environment is blocked. Check off and commit each completed phase. Reserve time for a verdict even when some checks remain blocked.

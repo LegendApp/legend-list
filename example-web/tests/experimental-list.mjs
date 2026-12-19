@@ -39,8 +39,8 @@ async function run(browser, reference) {
         ...production,
         alias: {
             "@legendapp/list/react": entry,
-            react: resolve("example/node_modules/react"),
-            "react-dom": resolve("example/node_modules/react-dom"),
+            react: resolve("example-web/node_modules/react"),
+            "react-dom": resolve("example-web/node_modules/react-dom"),
         },
         stdin: {
             resolveDir: process.cwd(),
@@ -339,8 +339,8 @@ async function runFull(browser, reference) {
         metafile: true,
         ...production,
         alias: {
-            react: resolve("example/node_modules/react"),
-            "react-dom": resolve("example/node_modules/react-dom"),
+            react: resolve("example-web/node_modules/react"),
+            "react-dom": resolve("example-web/node_modules/react-dom"),
         },
         stdin: {
             resolveDir: process.cwd(),
@@ -475,8 +475,8 @@ async function runPolicies(browser, reference) {
         jsx: "automatic",
         alias: {
             "@legendapp/list/react": reference ?? candidate(),
-            react: resolve("example/node_modules/react"),
-            "react-dom": resolve("example/node_modules/react-dom"),
+            react: resolve("example-web/node_modules/react"),
+            "react-dom": resolve("example-web/node_modules/react-dom"),
         },
         stdin: {
             resolveDir: process.cwd(),
@@ -1321,8 +1321,8 @@ async function runRegressionPages(browser, reference) {
             jsx: "automatic",
             alias: {
                 "@legendapp/list/react": reference ?? candidate(),
-                react: resolve("example/node_modules/react"),
-                "react-dom": resolve("example/node_modules/react-dom"),
+                react: resolve("example-web/node_modules/react"),
+                "react-dom": resolve("example-web/node_modules/react-dom"),
             },
             entryPoints: [`example-web/qa/${name}.tsx`],
         });
@@ -1363,8 +1363,8 @@ async function runLifecycle(browser, reference) {
         jsx: "automatic",
         alias: {
             "@legendapp/list/react": reference ?? candidate(),
-            react: resolve("example/node_modules/react"),
-            "react-dom": resolve("example/node_modules/react-dom"),
+            react: resolve("example-web/node_modules/react"),
+            "react-dom": resolve("example-web/node_modules/react-dom"),
         },
         stdin: {
             resolveDir: process.cwd(),
@@ -1602,8 +1602,8 @@ async function runEndChanges(browser, reference) {
         jsx: "automatic",
         alias: {
             "@legendapp/list/react": reference ?? candidate(),
-            react: resolve("example/node_modules/react"),
-            "react-dom": resolve("example/node_modules/react-dom"),
+            react: resolve("example-web/node_modules/react"),
+            "react-dom": resolve("example-web/node_modules/react-dom"),
         },
         entryPoints: ["example-web/src/fixtures/dataChangeEndEntry.tsx"],
     });
@@ -1656,8 +1656,8 @@ async function runMeasuredEnd(browser, reference) {
         ...production,
         alias: {
             "@legendapp/list/react": entry,
-            react: resolve("example/node_modules/react"),
-            "react-dom": resolve("example/node_modules/react-dom"),
+            react: resolve("example-web/node_modules/react"),
+            "react-dom": resolve("example-web/node_modules/react-dom"),
         },
         stdin: {
             resolveDir: process.cwd(),
@@ -1723,7 +1723,7 @@ async function runMeasuredEnd(browser, reference) {
     return results;
 }
 
-const browser = await chromium.launch({ channel: "chrome" });
+const browser = await chromium.launch({ channel: process.env.LIST_BROWSER_CHANNEL ?? "chrome" });
 const dir = mkdtempSync(join(tmpdir(), "legend-list-reference-"));
 try {
     const archive = execFileSync("git", ["archive", base, "src", "tsconfig.json"], { maxBuffer: 5000000 });

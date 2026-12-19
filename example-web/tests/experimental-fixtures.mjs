@@ -23,7 +23,7 @@ const { outputFiles, metafile } = await esbuild.build({
     metafile: true,
     jsx: "automatic",
     define: { __DEV__: "false", "process.env.NODE_ENV": '"production"' },
-    alias: { react: resolve("example/node_modules/react"), "react-dom": resolve("example/node_modules/react-dom") },
+    alias: { react: resolve("example-web/node_modules/react"), "react-dom": resolve("example-web/node_modules/react-dom") },
     plugins: [
         {
             name: "fixture-list",
@@ -80,7 +80,7 @@ const { outputFiles, metafile } = await esbuild.build({
     },
 });
 checkGraph(metafile, false, false);
-const browser = await chromium.launch({ channel: "chrome" });
+const browser = await chromium.launch({ channel: process.env.LIST_BROWSER_CHANNEL ?? "chrome" });
 const failures = [];
 try {
     const page = await browser.newPage({ viewport: { width: 1200, height: 920 } });

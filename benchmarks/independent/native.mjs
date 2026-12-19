@@ -11,7 +11,7 @@ const modes = { "--memory": "nativeMemory", "--layout": "nativeLayout", "--uneve
 const [mode, ...extra] = process.argv.slice(3);
 assert.ok(!extra.length && (!mode || Object.hasOwn(modes, mode)), "Choose one of --layout, --memory or --uneven");
 const fixture = modes[mode] ?? "native";
-const commit = mode === "--uneven" ? "4c50ed9efe123c950627bca8b18b9c365603e79d" : base;
+const commit = mode === "--uneven" ? (process.env.LIST_UNEVEN_REFERENCE ?? "4c50ed9efe123c950627bca8b18b9c365603e79d") : base;
 const { directory, dispose } = reference(commit);
 try {
     console.log("Reference", commit);
