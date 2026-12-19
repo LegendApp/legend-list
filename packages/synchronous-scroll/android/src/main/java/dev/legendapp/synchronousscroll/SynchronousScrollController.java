@@ -175,6 +175,13 @@ final class SynchronousScrollController extends View {
         return b.index() == a.index() + 1 && b.start() <= a.end() + tolerance;
     }
 
+    void commandedOffset(SynchronousScrollView view, int offset) {
+        if (!suppressScrollEvents || drawDistance <= 0) return;
+        before = after = drawDistance;
+        speed = 0;
+        emit(view, true, false, offset, offset, true);
+    }
+
     boolean needsPreparation(SynchronousScrollView view, int source, int target) {
         List<Row> rows = rows(view);
         boolean ready = covers(rows, source, view.getHeight());
