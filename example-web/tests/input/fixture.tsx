@@ -300,21 +300,21 @@ export const api = {
         if (cfg.focusable) host().tabIndex = 0;
         return settle();
     },
-    async scrollSteps(offsets: number[]) {
-        const samples = [];
-        for (const offset of offsets) {
-            host().scrollTop = offset;
-            await next();
-            samples.push(snapshot());
-        }
-        return samples;
-    },
     nativeSmooth(value: number) {
         marks.push(`native:${value}`);
         if (horizontal()) host().scrollTo({ behavior: "smooth", left: config.rtl ? -value : value });
         else host().scrollTo({ behavior: "smooth", top: value });
     },
     rect: () => box().toJSON(),
+    async scrollSteps(offsets: number[]) {
+        const samples = [];
+        for (const top of offsets) {
+            host().scrollTop = top;
+            await next();
+            samples.push(snapshot());
+        }
+        return samples;
+    },
     settle,
     snapshot,
     start() {
