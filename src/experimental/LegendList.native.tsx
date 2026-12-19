@@ -994,7 +994,11 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 (controls.active || (!pendingInitial && Math.abs(value - hostOffset.current) > tolerance))
             ) {
                 const scrollFrame = viewport.frame;
-                observe(value, event.nativeEvent.contentSize?.[h ? "width" : "height"]);
+                observe(
+                    value,
+                    event.nativeEvent.contentSize?.[h ? "width" : "height"],
+                    (event.nativeEvent as { timestamp?: number }).timestamp,
+                );
                 if (
                     onScroll &&
                     viewport.frame !== scrollFrame &&

@@ -14,6 +14,7 @@ function setup(props: Record<string, unknown>) {
     };
     apply({ drawDistance: 150, estimatedItemSize: 50, renderItem: () => null, ...props });
     const scroll = (y: number) => {
+        controls.scroll(y - view.scroll);
         view.update({ observed: y });
         controls.commit();
     };

@@ -25,11 +25,10 @@ export class Events<T> {
     prepare = () => {
         this.prepared = true;
     };
-    scroll(delta: number) {
+    scroll(delta: number, speed: number) {
         const c = this.controls;
         const config = c.props.experimental_adaptiveRender;
         if (config && this.last) {
-            const speed = Math.abs(c.velocitySinceCommit(delta));
             const limit =
                 c.mode === "light"
                     ? (config.exitVelocity ?? (c.view.inputs.native ? 1 : 3))

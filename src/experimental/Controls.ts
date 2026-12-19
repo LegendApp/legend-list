@@ -21,7 +21,6 @@ function sameOffsets(a: number[], b: number[]) {
 export class Controls<T> {
     props!: ListProps<T>;
     host?: React.RefObject<any>;
-    velocity = 0;
     observed?: number;
     intrinsic = 0;
     inferCross = false;
@@ -172,9 +171,21 @@ export class Controls<T> {
     notify() {
         for (const watch of this.watchers) watch();
     }
-    private lastTime = 0;
-    velocitySinceCommit(delta: number, now = performance.now()) {
-        return delta / Math.max(1, now - this.lastTime);
+    private sampleTime = performance.now();
+    private emitted?: number;
+    private velocity = 0;
+    // Compare samples from the same clock. Native events can arrive together after a JS stall.
+    // The current layout already includes any correction since the preceding scroll event.
+    scroll(delta: number, emitted?: number) {
+        const now = performance.now();
+        const elapsed =
+            emitted !== undefined && this.emitted !== undefined && emitted > this.emitted
+                ? emitted - this.emitted
+                : now - this.sampleTime;
+        this.emitted = emitted;
+        this.sampleTime = now;
+        this.velocity = delta / Math.max(1, elapsed);
+        this.events.scroll(delta, Math.abs(this.velocity));
     }
     lastOffset = 0;
     // Native motion can begin once React commits and any intermediate jump has arrived.
@@ -216,12 +227,7 @@ export class Controls<T> {
         // Keep resolving an end request while Android mounts its destination.
         if (view.jump?.waitingForSize) return;
         view.request = undefined;
-        const now = performance.now();
-        const offset = view.scroll;
-        // A command moves the baseline for the next gesture without contributing a velocity sample.
-        if (this.lastTime && !this.moving) this.velocity = this.velocitySinceCommit(offset - this.lastOffset, now);
-        this.lastTime = now;
-        this.lastOffset = offset;
+        this.lastOffset = view.scroll;
         if (!view.jump) this.resume();
         if (this.pending && view.landing) {
             // Release an instant jump once its rows are measured and native reports the last write,
@@ -322,6 +328,8 @@ export class Controls<T> {
         const interrupted = view.jump;
         if (animated && interrupted) this.abandonJump(interrupted.sent.at(-1));
         else this.cancel();
+        this.emitted = undefined;
+        this.sampleTime = performance.now();
         this.velocity = 0;
         view.deferred = undefined;
         view.intent = undefined;
@@ -492,7 +500,7 @@ export class Controls<T> {
             // A keyboard taller than the list can move the native view beyond the capped inset.
             scroll: relative ?? (this.suppressFollow && distanceFromEnd === 0 ? Math.max(scroll, observed) : scroll),
             scrollLength: height,
-            scrollVelocity: this.velocity,
+            scrollVelocity: performance.now() - this.sampleTime < 1000 ? this.velocity : 0,
             sizeAtIndex: (index) => g.known(index),
             get sizes() {
                 return g.snapshot().sizes;

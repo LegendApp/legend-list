@@ -499,12 +499,12 @@ export function useViewport<T>(
     React.useLayoutEffect(() => commit(frame), [frame, viewport, write, controls, height]);
 
     const observe = React.useCallback(
-        (observed: number, nativeSize?: number) => {
+        (observed: number, nativeSize?: number, timestamp?: number) => {
             if (viewport.generation === 0 || !controls.enabled) return;
             const before = viewport.frame;
             if (!controls.moving && observed !== viewport.scroll) {
                 controls.interacted = true;
-                controls.events.scroll(observed - viewport.scroll);
+                controls.scroll(observed - viewport.scroll, timestamp);
             }
             const revision = viewport.geometry.revision;
             const next = viewport.update({ nativeSize, observed });
