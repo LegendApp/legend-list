@@ -171,3 +171,19 @@ Alternate launch order across pairs. Save each process's JSON lines, warnings an
 The default metric is process CPU in milliseconds, except on iOS where the default is event time. Elapsed time includes deliberate settling and pacing. Event time sums the individual observations in a stage. On native these are the first tick that sees eight rows, requests through the receiving scroll event, or prepend through two ticks. On Chrome they are first visible coverage, scroll intervals, seek promise latency or mutation through two frames.
 
 Each row reports the two medians, then the median of paired differences and its two-sided sign interval with at least 95% coverage. Positive differences mean the rewrite took longer. A missing interval means too few pairs. Intervals apply to individual rows. Inspect any slowdown alongside frame intervals, misses and CPU use, then repeat affected cases before drawing conclusions. Simulator and desktop results describe these workloads on these hosts.
+
+## iOS chat opening
+
+Use a short portrait recording of a full-width conversation opening from the right. Start on the conversations screen and end with at least two settled frames. For each `run.mp4`, provide `runopen.json` from the same launch. The capture should contain only test data. Keep the video local.
+
+```sh
+python3 -B -m unittest discover -s benchmarks/independent -p test_startup.py
+python3 -B benchmarks/independent/startup.py --max-shift 20 /path/to/run.mp4
+```
+
+The scorer uses ffprobe frame timestamps and ffmpeg grayscale images scaled to one pixel per point. The input JSON records `coords: [host, rows]` with boxes in `[top, height, left, width]` order and rows in `[index, offset, size, box]` order. The last and third-last visible rows must both contain distinctive high-contrast details. Include `chat: {n, last, atEnd}`, `errors: []`, `loadMs`, `endBoxMs` and the nonempty array of `startup` layout samples.
+
+- The video clock starts when over 3% of sampled list pixels change from the first frame. It excludes any wait before the transition starts. Callback and layout times use a separate clock starting at the first render.
+- `messageMs` identifies the first of two consecutive frames matching both rows at the same vertical displacement. It allows right-edge clipping and searches ±64 pt vertically. `shiftPt` measures this initial displacement from the final positions. Positive values mean the messages started too low. `alignedMs` is the first confirmed zero displacement.
+- `finalRowMs` and `fullListMs` require 90% of sampled contrast edges to stay at their final positions. These include the navigation animation.
+- Choose the displacement budget from a matched control. The 20 pt example separates an observed 48 pt jump from a 13 pt adjustment. It is a diagnostic threshold for this fixture. The test cannot detect movement before enough content is visible to match, or reliably distinguish repeated identical rows.
