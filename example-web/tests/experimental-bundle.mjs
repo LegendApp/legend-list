@@ -44,15 +44,24 @@ export function checkGraph(metafile, native, collection, standalone = false) {
     }
 }
 
-export function measure(native, collection) {
-    return bundle(native, collection, candidate(native), true);
+export function measure(native, collection, breakdown = false) {
+    return bundle(native, collection, candidate(native), { independent: true, breakdown });
 }
 
 export function measureReference(native, root) {
-    return bundle(native, false, resolve(root, "src", native ? "react-native.ts" : "react.ts"), false);
+    return bundle(native, false, resolve(root, "src", native ? "react-native.ts" : "react.ts"));
 }
 
-async function bundle(native, collection, entry, independent, breakdown = false) {
+// Compare the same export before and after the package build. Keep the source graph checks independent.
+function measurePackage(native, collection, breakdown = false) {
+    const root = "scripts/experimental/dist";
+    return bundle(native, collection, resolve(root, native ? "react-native.mjs" : "react.mjs"), {
+        breakdown,
+        dataSource: root + "/data-source.mjs",
+    });
+}
+
+async function bundle(native, collection, entry, { independent, breakdown, dataSource = "src/data-source.ts" } = {}) {
     const { outputFiles, metafile } = await esbuild.build({
         bundle: true,
         minify: true,
@@ -69,18 +78,19 @@ async function bundle(native, collection, entry, independent, breakdown = false)
                 "export {LegendList} from " +
                 JSON.stringify(entry) +
                 ";" +
-                (collection ? 'export {useDataSource} from "./src/data-source";' : ""),
+                (collection ? `export {useDataSource} from "./${dataSource}";` : ""),
         },
     });
     if (independent) checkGraph(metafile, native, collection, true);
-    assert.equal("src/data-source.ts" in metafile.inputs, collection);
+    assert.equal(dataSource in metafile.inputs, collection);
     if (breakdown) console.log(await esbuild.analyzeMetafile(metafile));
     const bytes = outputFiles[0].contents;
     return [bytes.length, gzipSync(bytes, { level: 9 }).length];
 }
 if (import.meta.main || process.argv[1]?.endsWith("/experimental-bundle.mjs")) {
+    const size = process.argv.includes("--package") ? measurePackage : measure;
     for (const native of [false, true]) {
-        const list = await bundle(native, false, candidate(native), true, process.argv.includes("--breakdown"));
-        console.log(native ? "native" : "web", list, await measure(native, true));
+        const list = await size(native, false, process.argv.includes("--breakdown"));
+        console.log(native ? "native" : "web", list, await size(native, true));
     }
 }

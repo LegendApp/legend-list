@@ -1,5 +1,10 @@
 import type { ListLayout } from "../src/core/LayoutStore";
 import type { WorkKey } from "../src/core/ScheduledWork";
+import type { Controls } from "../src/experimental/Controls";
+import type { Events } from "../src/experimental/Events";
+import type { Geometry } from "../src/experimental/Geometry";
+import type { Slots } from "../src/experimental/slots";
+import type { ListInputs, Viewport } from "../src/experimental/Viewport";
 import type { Signal } from "../src/state/Signal";
 import type { StateContext } from "../src/state/state";
 import type { LegendListRef, LegendListState, SynchronousScrollControllerProps } from "../src/types.base";
@@ -183,6 +188,82 @@ const storeFields = [
 const checkedStoreFields: readonly Exclude<(typeof storeFields)[number], Reserved>[] = storeFields;
 const fields = [...privateFields, ...scrollFields, ...contextFields, ...checkedStoreFields];
 export const mangleProps = new RegExp(`^(${fields.join("|")})$`);
+
+// The independent entries do not expose these fields to the controller or integrations.
+// Keep discriminants tested with "in" and the public scroll state out of this list.
+type ViewportField =
+    | keyof Viewport<unknown>
+    | keyof Controls<unknown>
+    | keyof Events<unknown>
+    | keyof Geometry<unknown>
+    | keyof Slots<unknown>
+    | keyof ListInputs<unknown>;
+const viewportFields = [
+    "adjustments",
+    "awaitingOffset",
+    "awaitingRows",
+    "browserMotion",
+    "cancelWrite",
+    "clearWait",
+    "deferred",
+    "detached",
+    "drawLimit",
+    "endHeld",
+    "endWrite",
+    "estimateFromRows",
+    "finishJump",
+    "fitCross",
+    "fling",
+    "followingEnd",
+    "growCross",
+    "hasMeasurements",
+    "hostSticky",
+    "inferCross",
+    "initialOffset",
+    "insetEnd",
+    "insetStart",
+    "insetTop",
+    "intent",
+    "interacted",
+    "intrinsic",
+    "landing",
+    "lastAt",
+    "lastOffset",
+    "matchIndex",
+    "measureRows",
+    "minOffset",
+    "nativeAnchor",
+    "nativeEnd",
+    "nativeInset",
+    "nativeOffset",
+    "nativeSticky",
+    "nativeWrite",
+    "nearEnd",
+    "needsMeasurement",
+    "negativeRTL",
+    "nextFrame",
+    "observing",
+    "occluded",
+    "onPhysicalScroll",
+    "pendingKey",
+    "pinsFit",
+    "previousJump",
+    "queuedEnd",
+    "relativeOffset",
+    "released",
+    "resolveTarget",
+    "sampled",
+    "sampling",
+    "scrollWithin",
+    "snapOffsets",
+    "spaceReady",
+    "startMotion",
+    "startsAtEnd",
+    "suppressFollow",
+    "waitForRows",
+    "webAnimating",
+] as const satisfies readonly Exclude<ViewportField, Reserved>[];
+export const experimentalMangleProps = new RegExp(`^(${[...fields, ...viewportFields].join("|")})$`);
 
 // Reanimated reads this field across separately built entry points.
 export const mangleCache = { layoutAdjustmentEpoch: "_la" };

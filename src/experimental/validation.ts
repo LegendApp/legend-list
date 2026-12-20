@@ -2,9 +2,6 @@ import type { ListProps } from "./useViewport";
 import type { Viewport } from "./Viewport";
 
 declare const __DEV__: boolean;
-const development =
-    typeof __DEV__ !== "undefined" ? __DEV__ : typeof process !== "undefined" && process.env.NODE_ENV !== "production";
-
 let warned: Set<string> | undefined;
 
 function warn(key: string, message: string) {
@@ -16,8 +13,7 @@ function warn(key: string, message: string) {
 
 export function layoutSize(value: number, fallback = 0) {
     if (Number.isFinite(value) && value >= 0) return value;
-    if (development)
-        warn("size", `Item sizes must be finite non-negative numbers. Received ${value}; using ${fallback} instead.`);
+    diagnostics?.size(value, fallback);
     return fallback;
 }
 
@@ -25,8 +21,7 @@ export function normalizeProps<P extends { numColumns?: number; estimatedItemSiz
     const { numColumns, estimatedItemSize } = props;
     const estimate = estimatedItemSize === undefined ? undefined : layoutSize(estimatedItemSize, 100);
     const invalid = numColumns != null && (!Number.isInteger(numColumns) || numColumns < 1);
-    if (development && invalid)
-        warn("columns", `numColumns must be a positive integer. Received ${numColumns}; using 1 instead.`);
+    if (invalid) diagnostics?.columns(numColumns);
     return invalid || estimate !== estimatedItemSize
         ? { ...props, estimatedItemSize: estimate, numColumns: invalid ? 1 : numColumns }
         : props;
@@ -41,8 +36,15 @@ type Options<T> = ListProps<T> & {
 };
 
 // Keep development-only messages out of the production entry points.
-export const diagnostics = development
+export const diagnostics = (
+    typeof __DEV__ !== "undefined"
+        ? __DEV__
+        : typeof process !== "undefined" && process.env.NODE_ENV !== "production"
+)
     ? {
+          columns(numColumns: number) {
+              warn("columns", `numColumns must be a positive integer. Received ${numColumns}; using 1 instead.`);
+          },
           empty(horizontal?: boolean) {
               warn(
                   "empty",
@@ -116,6 +118,12 @@ export const diagnostics = development
                       ids.add(id);
                   });
               }
+          },
+          size(value: number, fallback: number) {
+              warn(
+                  "size",
+                  `Item sizes must be finite non-negative numbers. Received ${value}; using ${fallback} instead.`,
+              );
           },
           web<T>(p: Options<T>, view: Viewport<T>) {
               const count = view.geometry.length;
