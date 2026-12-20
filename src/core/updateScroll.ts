@@ -176,7 +176,9 @@ export function updateScroll(
     if (isUserScrollEvent && !options?.nativeGeometryChanged) {
         // Geometry corrections do not indicate a new user direction.
         // The first sample after a pause has zero velocity, but a fresh direction.
-        state.scrollBufferDirection = newScroll > prevScroll ? 1 : -1;
+        const direction = newScroll > prevScroll ? 1 : -1;
+        if (!Platform.isWeb && direction !== state.scrollBufferDirection) state.lastFastFlingAt = undefined;
+        state.scrollBufferDirection = direction;
     }
     const didCancelMaintainScrollAtEnd =
         !!(state.maintainingScrollAtEnd || state.pendingMaintainScrollAtEnd || peek$(ctx, "isFollowingEnd")) &&
@@ -248,6 +250,20 @@ export function updateScroll(
         forceUpdate;
     // Velocity feeds only the range recalculation and adaptive render; skip it on events that use neither.
     const scrollVelocity = shouldUpdate || state.props.adaptiveRender ? getScrollVelocity(state) : 0;
+    if (
+        !Platform.isWeb &&
+        Math.abs(scrollVelocity) > 8 &&
+        Platform.OS === "ios" &&
+        !state.synchronousScrollActive &&
+        isUserScrollEvent &&
+        !options?.nativeGeometryChanged &&
+        !isLargeUserScrollJump &&
+        (state.isDragging || state.isMomentumScrolling) &&
+        state.didFullDrawDistancePrewarm &&
+        state.didFinishInitialScroll
+    ) {
+        state.lastFastFlingAt = currentTime;
+    }
     updateAdaptiveRender(ctx, scrollVelocity, { forceLight: isLargeUserScrollJump });
 
     if (shouldUpdate) {
@@ -316,6 +332,7 @@ export function updateScroll(
         };
 
         if (isLargeUserScrollJump) {
+            if (!Platform.isWeb) state.lastFastFlingAt = undefined;
             state.mvcpAnchorLock = undefined;
             state.pendingNativeMVCPAdjust = undefined;
             state.userScrollAnchorReset = { keys: new Set() };

@@ -66,6 +66,22 @@ export class Viewport {
             if (speed > 0) after = Math.max(after, lead - shift);
             else before = Math.max(before, lead + shift);
         }
+        // Fill ahead while the fling slows, before the next swipe competes for JS time.
+        if (
+            !Platform.isWeb &&
+            state.lastFastFlingAt !== undefined &&
+            project &&
+            !state.synchronousScrollActive &&
+            Math.abs(speed) <= 5
+        ) {
+            const elapsed = Date.now() - state.lastFastFlingAt;
+            if (elapsed >= 1000) state.lastFastFlingAt = undefined;
+            else if (elapsed >= 125) {
+                const lead = Math.min(distance * 3, length * 1.25);
+                if (state.scrollBufferDirection === 1) after = Math.max(after, lead - shift);
+                else before = Math.max(before, lead + shift);
+            }
+        }
         this.before = before;
         this.after = after;
         this.projection = shift;

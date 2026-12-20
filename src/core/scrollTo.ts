@@ -101,6 +101,7 @@ export function scrollTo(
     const prepareIndex =
         target?.index !== undefined && target.landingRetries === undefined && !!state.props.getFixedItemSize;
     if (target) {
+        if (!Platform.isWeb) state.lastFastFlingAt = undefined;
         state.pendingStartEdgeSeek = undefined;
         if (isInitialScroll && state.initialScroll?.completion)
             state.initialScroll.completion.nativeDispatch = undefined;

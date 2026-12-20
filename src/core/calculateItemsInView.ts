@@ -222,6 +222,7 @@ export function calculateItemsInView(
                 : getEffectiveDrawDistance(ctx, params.drawDistanceMode);
         const { didMeasureEstimatedLayout, forceFullItemPositions, initialLayout } = params;
         // Initial allocation already owns the seeded layout and its fixed prefix.
+        if (!Platform.isWeb && params.dataChanged) state.lastFastFlingAt = undefined;
         const didDataChange = !!params.dataChanged && !state.isFirst;
         const needsDataLayout =
             didDataChange && (!state.didDataChange || state.layoutDataChangeEpoch !== state.dataChangeEpoch);

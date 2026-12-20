@@ -1,5 +1,6 @@
 import { resetAdaptiveRender, setAdaptiveRender } from "@/core/adaptiveRender";
 import { WorkKey } from "@/core/ScheduledWork";
+import { Platform } from "@/platform/Platform";
 import { peek$, type StateContext, set$ } from "@/state/state";
 import { INITIAL_DRAW_DISTANCE, scheduleFullDrawDistancePrewarm } from "@/utils/getEffectiveDrawDistance";
 import { flushInitialMountAdjusts } from "@/utils/requestAdjust";
@@ -34,6 +35,7 @@ export function resetInitialRenderState(
         state.didFinishInitialScroll = false;
     }
 
+    if (!Platform.isWeb) state.lastFastFlingAt = undefined;
     state.prewarmAfterFirstPaint = false;
     state.didFullDrawDistancePrewarm = false;
     set$(ctx, "readyToRender", false);
