@@ -286,6 +286,46 @@ for (const columns of [1, 2]) {
 }
 
 for (const numColumns of [1, 2]) {
+    test(`edits after a prepend only revisit confirmed fixed sizes (numColumns=${numColumns})`, () => {
+        const data = Array.from({ length: 10_000 }, (_, id) => ({ extra: 0, id }));
+        const inputs = {
+            data,
+            estimatedItemSize: 50,
+            getFixedItemSize: byId,
+            keyExtractor: (item: Row) => String(item.id),
+            maintainVisibleContentPosition: true,
+            numColumns,
+        };
+        const view = new Viewport<Row>();
+        view.update({ height: 500, inputs });
+        view.update({ target: { index: 9500 } });
+        view.update({ target: { index: 240 } });
+        const shifted = [{ extra: 0, id: -1 }, ...data];
+        view.update({ height: 500, inputs: { ...inputs, data: shifted } });
+        const appended = shifted.concat({ extra: 0, id: data.length });
+        const edited = appended.slice();
+        edited[242] = { extra: 30, id: 241 };
+        edited[8000] = { extra: 90, id: 7999 };
+        for (const items of [appended, edited]) {
+            let reads = 0;
+            const tracked = new Proxy(items, {
+                get(array, key, receiver) {
+                    if (typeof key === "string" && /^\d+$/.test(key)) reads++;
+                    return Reflect.get(array, key, receiver);
+                },
+            });
+            view.update({ height: 500, inputs: { ...inputs, data: tracked } });
+            expect(reads).toBeLessThan(500);
+        }
+        expect(view.geometry.known(242)).toBe(90);
+        view.update({ target: { index: 9200 } });
+        const fresh = new Viewport<Row>();
+        fresh.update({ height: 500, inputs: { ...inputs, data: edited } });
+        fresh.update({ target: { index: 9200 } });
+        expect(view.scroll).toBe(fresh.scroll);
+        expect(view.geometry.known(8000)).toBe(150);
+    });
+
     test(`appending after a fixed seek preserves visible keys (numColumns=${numColumns})`, () => {
         const data = Array.from({ length: 10_000 }, (_, id) => ({ id }));
         const calls: number[] = [];

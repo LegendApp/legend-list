@@ -135,11 +135,13 @@ export class Geometry<T> {
                     this.prefix = 0;
                 } else {
                     // After a distant seek a contiguous array scan is cheaper than visiting every cached entry.
-                    const sparse = this.sizes.size * 4 < prior.length ? this.sizes.keys() : undefined;
-                    const entries = sparse ? this.sizes.size : prior.length;
+                    // After a prepend, unchecked sizes are estimates until resolve() reads the latest item.
+                    const cached = this.confirmed ?? this.sizes;
+                    const sparse = cached.size * 4 < prior.length ? cached.keys() : undefined;
+                    const entries = sparse ? cached.size : prior.length;
                     for (let i = 0; i < entries; i++) {
                         const index = sparse ? sparse.next().value! : i;
-                        if (prior[index] === data[index] || !this.sizes.has(index)) continue;
+                        if (prior[index] === data[index] || !cached.has(index)) continue;
                         changed ??= [];
                         changed.push(index);
                         if (changed.length > requested) return false;
