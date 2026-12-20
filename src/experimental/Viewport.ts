@@ -300,7 +300,7 @@ export class Viewport<T> {
         const inset = this.inputs?.insetTop || this.nativeInset;
         return inset ? -inset : 0;
     }
-    get extent() {
+    private resolveExtent() {
         const {
             header = 0,
             footer = 0,
@@ -562,6 +562,106 @@ export class Viewport<T> {
         return position;
     }
 
+    private measure(measurements: Measurement<T>[]) {
+        const { geometry, inputs, frame } = this;
+        const sample = !geometry.sampled && inputs.estimateFromRows === "visible";
+        const start = sample ? this.start : -1;
+        let end = sample ? this.end : -1;
+        // A row touching only the trailing edge can be outside the mounted range at zero overscan.
+        if (end > start && !frame.rows.some((row) => row.index === end)) end--;
+        let changed = false;
+        for (const [{ fixed, index, key }, size] of measurements) {
+            if (fixed || !Number.isFinite(size) || size < 0) continue;
+            const known = geometry.known(index);
+            // Revealing a row can require a commit even if it matched the estimate.
+            if (
+                known === undefined &&
+                (this.awaitingRows ||
+                    inputs.experimental_hideItemsUntilMeasured ||
+                    (inputs.anchoredEndSpace && index >= inputs.anchoredEndSpace.anchorIndex))
+            )
+                changed = true;
+            if (known !== size)
+                inputs.onItemSizeChanged?.({
+                    index,
+                    itemData: geometry.item(index)!,
+                    itemKey: key,
+                    previous: known ?? geometry.estimate,
+                    size,
+                });
+            if (geometry.measure(index, size, key)) changed = true;
+        }
+        return geometry.learn(start, end, this.height) || changed;
+    }
+
+    // Record host motion, returning true when the existing window still covers it.
+    private observe(offset: number, size: number | undefined, end: number) {
+        const { inputs, scroll, headers, pin, deferred, leading, height, geometry } = this;
+        const { ios, native, synchronous, drawDistance = 250 } = inputs;
+        const delta = offset - scroll;
+        const step = Math.abs(delta);
+        this.sample = undefined;
+        if (step > 1 && this.landing?.initial) this.landing = undefined;
+        if (synchronous && delta) this.drawLimit = Infinity;
+        if (delta < -1 && !this.endHeld) this.queuedEnd = false;
+        if (this.fling) this.approach = undefined;
+
+        // Android can draw a second step before the first step's rows mount.
+        const ahead =
+            synchronous === true ||
+            (native && !synchronous && !headers && !inputs.alwaysRender && step > drawDistance / 4);
+        this.stride = ahead && !ios && !this.fling && !pin && !this.jump && step < drawDistance ? step : 0;
+        // A resize or a delayed drag event can reverse the apparent direction.
+        const previousOffset = deferred?.observed ?? scroll;
+        const resized = size !== undefined && this.nativeSize !== undefined && size !== this.nativeSize;
+        if (size !== undefined) this.nativeSize = size;
+        if (
+            (!resized || this.forward === undefined) &&
+            step >= (native ? 1 : 0.001) &&
+            delta * (offset - previousOffset) > 0
+        )
+            this.forward = delta > 0;
+        if (deferred) deferred.observed = offset;
+        else if (delta > 0 && end - offset <= 1) this.intent = inputs.maintainScrollAtEnd ? true : undefined;
+        else if (delta < 0 && this.intent) this.intent = undefined;
+
+        if (this.scrollWithin(offset, true)) return true;
+        const local = offset - leading;
+        if (!this.split && !pin && (!headers || this.hostSticky) && offset >= 0 && offset <= end) {
+            // Pinned and retained rows can sit outside the contiguous draw window.
+            const { rows } = this.frame;
+            const last = headers ? headers.last : rows[rows.length - 1 - this.extraPins];
+            const { top, bottom } = this.bounds(local);
+            if (
+                last &&
+                bottom > last.top &&
+                (last.index === geometry.length - 1 || bottom <= geometry.offset(last.index + 1)) &&
+                (headers ? this.startBuffered : rows[0].index) === geometry.at(top) &&
+                (!headers || (headers.indices[headers.at(geometry, local)] ?? -1) === this.activeStickyIndex)
+            ) {
+                if (headers) this.overlap = geometry.at(local + (inputs.anchorOffset ?? 0));
+                this.scroll = offset;
+                return true;
+            }
+        }
+        // New fixed sizes above an overlapping window can move the surviving rows.
+        // Leave overscroll to the native bounce.
+        if (
+            !pin &&
+            offset >= this.minOffset &&
+            offset <= end &&
+            delta < height &&
+            inputs.getFixedItemSize &&
+            this.startBuffered >= 0 &&
+            geometry.offset(this.startBuffered) + leading < offset + height
+        ) {
+            this.overlap =
+                delta >= 0 ? geometry.at(local) : Math.min(this.start, geometry.at(offset + height - leading - 0.001));
+        }
+        if (pin?.landing !== undefined && reached(offset, pin.source, pin.landing)) this.pin = undefined;
+        return false;
+    }
+
     update(change: Update<T>) {
         const input = "inputs" in change ? change : undefined;
         if (!this.inputs && !input) {
@@ -634,34 +734,7 @@ export class Viewport<T> {
                 this.overlap ??
                 previous.at(offset - this.leading + (this.inputs.anchorOffset ?? 0));
             const oldTop = previous.offset(anchor);
-            const sample = !previous.sampled && this.inputs.estimateFromRows === "visible";
-            const start = sample ? this.start : -1;
-            let end = sample ? this.end : -1;
-            // A row touching only the trailing edge can be outside the mounted range at zero overscan.
-            if (end > start && !this.frame.rows.some((row) => row.index === end)) end--;
-            let changed = false;
-            for (const [row, size] of measured.measurements) {
-                if (row.fixed || !Number.isFinite(size) || size < 0) continue;
-                const known = previous.known(row.index);
-                if (
-                    known === undefined &&
-                    (this.awaitingRows ||
-                        this.inputs.experimental_hideItemsUntilMeasured ||
-                        (this.inputs.anchoredEndSpace && row.index >= this.inputs.anchoredEndSpace.anchorIndex))
-                )
-                    changed = true;
-                if (known !== size && this.inputs.onItemSizeChanged) {
-                    this.inputs.onItemSizeChanged({
-                        index: row.index,
-                        itemData: previous.item(row.index)!,
-                        itemKey: row.key,
-                        previous: known ?? previous.estimate,
-                        size,
-                    });
-                }
-                if (previous.measure(row.index, size, row.key)) changed = true;
-            }
-            if (!previous.learn(start, end, this.height) && !changed) return this.frame;
+            if (!this.measure(measured.measurements)) return this.frame;
             const keep = this.inputs.maintainVisibleContentPosition;
             // AppKit defers end following until the next frame. A second, top-row correction
             // would make a late report of the old end look like a reversal.
@@ -686,81 +759,9 @@ export class Viewport<T> {
             if ("approach" in change) this.approach = change.approach;
             else target = change.target;
         } else if (observed) {
-            this.sample = undefined;
-            if (this.landing?.initial && Math.abs(observed.observed - offset) > 1) this.landing = undefined;
             offset = observed.observed;
-            if (this.inputs.synchronous && offset !== this.scroll) this.drawLimit = Infinity;
-            if (!this.endHeld && offset < this.scroll - 1) this.queuedEnd = false;
-            if (this.fling) this.approach = undefined;
-            // During a drag, native events can lag an anchor correction. Only switch the
-            // buffer direction when the native and layout deltas agree.
-            const delta = offset - this.scroll;
-            // Android can draw the next direct scroll before this sample's rows mount.
-            const { ios, native, synchronous, drawDistance = 250 } = this.inputs;
-            const step = Math.abs(delta);
-            // The fallback also needs two steps once they exceed the half-buffer
-            // margin. Pinned windows keep the full margin and sticky windows bypass it.
-            const ahead =
-                synchronous === true ||
-                (native && !synchronous && !this.headers && !this.inputs.alwaysRender && step > drawDistance / 4);
-            this.stride = ahead && !ios && !this.fling && !this.pin && !this.jump && step < drawDistance ? step : 0;
-            const previousOffset = this.deferred?.observed ?? this.scroll;
-            if (this.deferred) this.deferred.observed = offset;
-            // A new native content size can move an unchanged scrollbar fraction across the last offset.
-            const size = observed.nativeSize;
-            const resized = size !== undefined && this.nativeSize !== undefined && size !== this.nativeSize;
-            if (size !== undefined) this.nativeSize = size;
-            if (
-                (!resized || this.forward === undefined) &&
-                Math.abs(delta) >= (this.inputs.native ? 1 : 0.001) &&
-                delta * (offset - previousOffset) > 0
-            )
-                this.forward = delta > 0;
-            if (!this.deferred) {
-                if (offset > this.scroll && oldEnd - offset <= 1) this.intent = mode ? true : undefined;
-                else if (offset < this.scroll && this.intent) this.intent = undefined;
-            }
-            const pin = this.pin;
-            if (this.scrollWithin(offset, true)) return this.frame;
-            if (!this.split && !pin && (!this.headers || this.hostSticky)) {
-                // Native transforms or CSS move the header between section changes. Pinned
-                // and retained rows can sit outside the contiguous draw window.
-                const { headers } = this;
-                const rows = this.frame.rows;
-                const last = headers ? headers.last : rows[rows.length - 1 - this.extraPins];
-                const { top, bottom } = this.bounds(offset - this.leading);
-                if (
-                    last &&
-                    offset >= 0 &&
-                    offset <= oldEnd &&
-                    bottom > last.top &&
-                    (last.index === previous.length - 1 || bottom <= previous.offset(last.index + 1)) &&
-                    (headers ? this.startBuffered : rows[0].index) === previous.at(top) &&
-                    (!headers ||
-                        (headers.indices[headers.at(previous, offset - this.leading)] ?? -1) === this.activeStickyIndex)
-                ) {
-                    if (headers) this.overlap = previous.at(offset - this.leading + (this.inputs.anchorOffset ?? 0));
-                    this.scroll = offset;
-                    return this.frame;
-                }
-            }
-            // Resolving fixed sizes above the window can move surviving rows. Overscroll
-            // belongs to the native bounce and must not become an anchor correction.
-            if (
-                !pin &&
-                offset >= this.minOffset &&
-                offset <= oldEnd &&
-                offset < this.scroll + this.height &&
-                this.inputs.getFixedItemSize &&
-                this.startBuffered >= 0 &&
-                previous.offset(this.startBuffered) + this.leading < offset + this.height
-            ) {
-                restored = this.overlap =
-                    offset >= this.scroll
-                        ? previous.at(offset - this.leading)
-                        : Math.min(this.start, previous.at(offset + this.height - this.leading - 0.001));
-            }
-            if (pin?.landing !== undefined && reached(offset, pin.source, pin.landing)) this.pin = undefined;
+            if (this.observe(offset, observed.nativeSize, oldEnd)) return this.frame;
+            restored = this.overlap;
         } else if ("dragging" in change) {
             if (change.generation !== this.generation || change.dragging === (this.dragGeneration === this.generation))
                 return this.frame;
@@ -813,35 +814,36 @@ export class Viewport<T> {
             }
         }
 
-        const store = this.geometry;
+        const { geometry: store, inputs, height, minOffset } = this;
         if (layout) this.resolveSpace();
-        const total = this.extent;
+        const layoutRevision = store.revision;
+        const total = this.resolveExtent();
         if (input && this.scroll > 0 && previous.length && this.scroll >= priorLeading && !target)
             offset += this.leading - priorLeading;
         if (layout && this.landing && !(this.landing.initial && this.pin?.ownsOffset)) {
             if (performance.now() < this.landing.expires) target ??= this.landing.target;
             else this.landing = undefined;
         }
-        if (target && "end" in target && this.inputs.getFixedItemSize && !this.inputs.dataSource) {
+        if (target && "end" in target && inputs.getFixedItemSize && !inputs.dataSource) {
             // A taller row just above the final viewport can shift the end beyond the mounted content.
             for (let i = Math.max(store.length - 20, 0); i < store.length; i++) store.resolve(i);
         }
         if (target) offset = this.destination(target);
         if (
-            this.inputs.dataSource &&
+            inputs.dataSource &&
             store.hasMeasurements &&
-            Math.abs(offset - this.minOffset) <= 1 &&
-            ((target && this.scroll > this.minOffset + 1) ||
-                (observed && this.scroll - offset > this.height && Math.abs((observed.nativeSize ?? 0) - total) < 0.5))
+            Math.abs(offset - minOffset) <= 1 &&
+            ((target && this.scroll > minOffset + 1) ||
+                (observed && this.scroll - offset > height && Math.abs((observed.nativeSize ?? 0) - total) < 0.5))
         )
             store.fill(0, this.bounds(offset - this.leading).bottom);
         let anchorEnd = false;
-        if (follow && !target && !this.animate && (!this.pin || this.inputs.synchronous)) {
-            const end = total - this.height;
+        if (follow && !target && !this.animate && (!this.pin || inputs.synchronous)) {
+            const end = total - height;
             if (this.deferred) {
                 // The anchor may already have absorbed part of the growth during a drag.
                 this.deferred.growth = Math.max(0, this.deferred.growth + end - oldEnd - (offset - this.scroll));
-            } else if (end > offset && (this.inputs.synchronous === "macos" || this.endHeld)) {
+            } else if (end > offset && (inputs.synchronous === "macos" || this.endHeld)) {
                 // A scrollbar jump or native animation can still leave the end without a drag.
                 this.queuedEnd = true;
             } else if (end > offset && typeof mode === "object" && mode.animated) {
@@ -853,31 +855,31 @@ export class Viewport<T> {
                 anchorEnd = this.nativeEnd && end > incoming && (!!measured || !!input?.edit);
             }
         }
-        let inputs = input;
+        let changeToPublish = input;
         // A fixed-size callback can move the end while discovering rows in this window.
         for (;;) {
-            const extent = store.revision ? this.extent : total;
-            const end = Math.max(this.minOffset, extent - this.height);
+            const extent = store.revision === layoutRevision ? total : this.resolveExtent();
+            const end = Math.max(minOffset, extent - height);
             // Raw offsets can reach native zero. Row alignment excludes blank space added by a minimum size.
             let limit = Math.max(0, end);
-            if (target && "index" in target) limit = this.content + (this.inputs.outside ?? 0) - this.height;
+            if (target && "index" in target) limit = this.content + (inputs.outside ?? 0) - height;
             if (target && "end" in target) offset = end - (target.viewOffset ?? 0);
-            this.scroll = Math.max(this.minOffset, Math.min(offset, limit));
+            this.scroll = Math.max(minOffset, Math.min(offset, limit));
             const revision = store.revision;
             const anchor = restored !== undefined && !target ? store.offset(restored) : undefined;
             const frame = this.publish(
                 extent,
                 end,
-                inputs,
+                changeToPublish,
                 !!measured && this.scroll === incoming,
                 !target && (observed ? this.scroll === incoming : "window" in change),
             );
-            inputs = undefined;
+            changeToPublish = undefined;
             if (revision === store.revision) {
                 if (
-                    this.inputs.nativeAnchor &&
+                    inputs.nativeAnchor &&
                     (anchorEnd ||
-                        ((this.overlap !== undefined || this.deferred || this.inputs.dataSource) &&
+                        ((this.overlap !== undefined || this.deferred || inputs.dataSource) &&
                             restored !== undefined &&
                             !target))
                 )
@@ -1026,7 +1028,7 @@ export class Viewport<T> {
         measured: boolean,
         observed: boolean,
     ) {
-        const { height, jump, inputs, leading } = this;
+        const { height, jump, inputs, leading, frame: previous } = this;
         const approach = this.approach?.start;
         let native = this.sample;
         if (native && (native.generation !== this.generation || Math.abs(native.viewport - height) >= 1))
@@ -1038,10 +1040,10 @@ export class Viewport<T> {
         const store = this.geometry;
         const rows: Row<T>[] = [];
         // Scrolling and measurement keep the item and its slot. Sticky rows can change role in place.
-        const reuse = !change && this.frame.generation === this.generation;
+        const reuse = !change && previous.generation === this.generation;
         let retainedCount = 0;
         const available = new Map<number | string, Row<T>>();
-        for (const row of this.frame.rows) available.set(reuse ? row.index : row.key, row);
+        for (const row of previous.rows) available.set(reuse ? row.index : row.key, row);
         const released = this.released;
         const append = (index: number, y: number) => {
             const retained = reuse && available.get(index);
@@ -1110,9 +1112,9 @@ export class Viewport<T> {
                 windows.length === 1 &&
                 !pin &&
                 !headers &&
-                this.frame.rows.length
+                previous.rows.length
             ) {
-                const last = store.offset(this.frame.rows.at(-1)!.index);
+                const last = store.offset(previous.rows.at(-1)!.index);
                 if (last >= bottom && last - bottom < (inputs.drawDistance ?? 250) / 2) bottom = last + 0.001;
             }
             let first = store.at(top);
@@ -1212,12 +1214,12 @@ export class Viewport<T> {
             !moved &&
             (!headers || this.nativeSticky) &&
             previousSticky === this.activeStickyIndex &&
-            total === this.frame.total &&
+            total === previous.total &&
             retainedCount === rows.length &&
             !available.size &&
-            rows[0] === this.frame.rows[0]
+            rows[0] === previous.rows[0]
         )
-            return this.frame;
+            return previous;
 
         // Native vertical rows keep their content where it was until another row claims the slot.
         const keep =
