@@ -4,7 +4,7 @@ import { type LegendListRef as Handle, LegendList } from "@/experimental/react";
 import { beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { act } from "../helpers/testingLibrary";
 import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
-import { installFakeClock } from "../helpers/webScrollHarness";
+import { installFakeClock, mockListContent } from "../helpers/webScrollHarness";
 
 interface BrowserDriver {
     advance(ms: number): void;
@@ -63,7 +63,7 @@ function withList(run: (driver: BrowserDriver) => void, columns = 1) {
             clientHeight: 500,
             clientLeft: 0,
             clientWidth: 400,
-            firstElementChild: { firstElementChild: { children: [] } },
+            firstElementChild: mockListContent(),
             getBoundingClientRect: () => ({ left: 30, top: 10, width: 422 }),
             scrollTo({ behavior, top }: ScrollToOptions) {
                 if (behavior === "instant") pending = undefined;

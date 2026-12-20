@@ -10,6 +10,11 @@ import { clearLayoutValues, getLayoutValue, setLayoutValue } from "./layoutStore
 
 type Listener = (...args: any[]) => void;
 
+// The sticky layer holds the window while the inner layer offsets the rows.
+export function mockListContent(children: unknown[] = []) {
+    return { firstElementChild: { firstElementChild: { children }, style: {} } };
+}
+
 /** Deterministic timers and frames: each 16ms tick runs frames first, then due timers. */
 export function installFakeClock() {
     const originals = {
