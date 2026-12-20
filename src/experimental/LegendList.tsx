@@ -292,8 +292,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 const style = getComputedStyle(node);
                 const borderStart = Number.parseFloat(h ? style.borderTopWidth : style.borderLeftWidth) || 0;
                 const borderEnd = Number.parseFloat(h ? style.borderBottomWidth : style.borderRightWidth) || 0;
-                if (at >= borderStart && at < (h ? node.offsetHeight : node.offsetWidth) - borderEnd)
-                    controls.gesture();
+                if (at >= borderStart && at < (h ? box.height : box.width) - borderEnd) controls.gesture();
                 return;
             }
             if (!delta || (!controls.moving && (delta < 0 ? offset <= 1 : offset >= end - 1))) return;

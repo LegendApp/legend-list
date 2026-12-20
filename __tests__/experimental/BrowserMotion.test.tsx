@@ -64,8 +64,7 @@ function withList(run: (driver: BrowserDriver) => void, columns = 1) {
             clientLeft: 0,
             clientWidth: 400,
             firstElementChild: { firstElementChild: { children: [] } },
-            getBoundingClientRect: () => ({ left: 30, top: 10 }),
-            offsetWidth: 422,
+            getBoundingClientRect: () => ({ left: 30, top: 10, width: 422 }),
             scrollTo({ behavior, top }: ScrollToOptions) {
                 if (behavior === "instant") pending = undefined;
                 if (top !== undefined) this.scrollTop = top;
