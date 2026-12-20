@@ -64,15 +64,12 @@ export class Controls<T> {
             this.events.dispose();
         };
     };
-    private waiting?: () => void;
+    private pending?: () => void;
     // Called when an imperative scroll starts or ends, or row observers change.
     sampling?: () => void;
-    private get pending() {
-        return this.waiting;
-    }
-    private set pending(done: (() => void) | undefined) {
-        const changed = !done !== !this.waiting;
-        this.waiting = done;
+    private setPending(done?: () => void) {
+        const changed = !!done !== this.moving;
+        this.pending = done;
         if (changed) this.sampling?.();
     }
     pendingKey?: () => void;
@@ -90,23 +87,27 @@ export class Controls<T> {
         this.timeout = undefined;
         this.awaitingOffset = undefined;
     }
-    get measured() {
-        const v = this.view;
-        return v.frame.rows.every((row) => row.fixed || v.geometry.known(row.index) !== undefined);
-    }
-    hold() {
+    // A React commit and a native receipt can arrive in either order. Both wait
+    // for the destination to measure before releasing an instant jump.
+    waitForRows() {
+        const { landing, frame, geometry } = this.view;
+        if (
+            !landing ||
+            (!this.webAnimating && frame.rows.every((row) => row.fixed || geometry.known(row.index) !== undefined))
+        )
+            return false;
         clearTimeout(this.timeout);
-        const left = (this.view.landing?.expires ?? 0) - performance.now();
-        const delay = Math.max(0, Math.min(160, left));
+        const delay = Math.max(0, Math.min(160, landing.expires - performance.now()));
         this.timeout = setTimeout(() => {
             this.cancel();
-            // The last commit deferred edge callbacks during motion. No new scroll event is guaranteed.
+            // A final scroll event isn't guaranteed after motion deferred the edge callbacks.
             if (!this.detached) this.events.edges();
         }, delay);
+        return true;
     }
     resolve = () => {
         this.pending?.();
-        this.pending = undefined;
+        this.setPending();
     };
     webAnimating = false;
     private watchers = new Set<() => void>();
@@ -132,11 +133,6 @@ export class Controls<T> {
     lastOffset = 0;
     // Native motion can begin once React commits and any intermediate jump has arrived.
     startMotion?: () => void;
-    private resume() {
-        const start = this.startMotion;
-        this.startMotion = undefined;
-        start?.();
-    }
     cancelWrite?: () => void;
     scrollWithin?: (offset: number) => boolean;
     nativeWrite?: (offset: number) => void;
@@ -170,19 +166,19 @@ export class Controls<T> {
         if (view.jump?.waitingForSize) return;
         view.request = undefined;
         this.lastOffset = view.scroll;
-        if (!view.jump) this.resume();
-        if (this.pending && view.landing) {
-            // Release an instant jump once its rows are measured and native reports the last write,
-            // before a later append can move it.
-            if (this.awaitingOffset === undefined) {
-                if (!this.webAnimating && this.measured) this.cancel();
-                else this.hold();
-            }
-        } else if (this.pending && this.animation === undefined && this.timeout === undefined) this.cancel();
+        if (!view.jump && this.startMotion) {
+            const start = this.startMotion;
+            this.startMotion = undefined;
+            start();
+        }
+        if (this.moving && this.awaitingOffset === undefined) {
+            const busy = view.landing ? this.waitForRows() : this.animation !== undefined || this.timeout !== undefined;
+            if (!busy) this.cancel();
+        }
         const auto = view.animate;
         view.animate = undefined;
         if (auto && !this.webAnimating) {
-            if (this.pending) this.cancel();
+            if (this.moving) this.cancel();
             const native = this.host?.current;
             if ("end" in auto && native?.scrollTo && !native.getRawScrollOffset) {
                 native.scrollTo({
@@ -211,24 +207,22 @@ export class Controls<T> {
         view.approach = undefined;
     };
     finishJump = () => {
-        const release = this.view.jump;
-        this.cancel();
-        if (release && !this.detached) this.onPhysicalScroll?.(this.view.scroll);
+        this.releaseJump(this.view.scroll);
     };
-    private abandonJump(issued?: number) {
+    private releaseJump(issued?: number) {
         const jump = this.view.jump;
         this.cancel();
-        if (jump) this.onPhysicalScroll?.(issued ?? this.observed ?? jump.origin);
+        if (jump && !this.detached) this.onPhysicalScroll?.(issued ?? this.observed ?? jump.origin);
     }
     private interrupt = () => {
-        this.abandonJump();
+        this.releaseJump();
         this.view.deferred = undefined;
         this.view.intent = false;
         this.notify();
     };
     gesture = (release = true) => {
         if (release) this.interrupt();
-        else this.abandonJump();
+        else this.releaseJump();
         if (!this.interacted) {
             this.interacted = true;
             this.events.visibility();
@@ -268,7 +262,7 @@ export class Controls<T> {
         if (this.detached) return Promise.resolve();
         const view = this.view;
         const interrupted = view.jump;
-        if (animated && interrupted) this.abandonJump(interrupted.sent.at(-1));
+        if (animated && interrupted) this.releaseJump(interrupted.sent.at(-1));
         else this.cancel();
         this.emitted = undefined;
         this.sampleTime = performance.now();
@@ -277,7 +271,7 @@ export class Controls<T> {
         view.intent = undefined;
         view.held = undefined;
         return new Promise<void>((done) => {
-            this.pending = done;
+            this.setPending(done);
             if (view.height && (animated || !interrupted) && this.drive?.(target, animated)) return;
             if (
                 !animated &&
@@ -490,11 +484,12 @@ export class Controls<T> {
         scrollToKey: (options) => {
             if (this.detached) return Promise.resolve();
             // A batched update can move, insert or remove the key before layout.
-            this.abandonJump();
+            this.releaseJump();
             return new Promise<void>((done) => {
-                this.pending = done;
+                this.setPending(done);
                 this.pendingKey = () => {
-                    this.pendingKey = this.pending = undefined;
+                    this.pendingKey = undefined;
+                    this.setPending();
                     const found = this.view.geometry.index(options.key);
                     if (found === undefined) done();
                     else void this.move({ ...options, index: found }, options.animated).then(done);

@@ -14,8 +14,7 @@ function arrived<T>(c: Controls<T>, offset: number) {
     // Another jump can start before finishJump releases this one on the next frame.
     if (v.jump) v.jump.origin = offset;
     c.clearWait();
-    // A late measurement retargets the landing and writes again before it releases.
-    if (v.landing && !c.measured) return c.hold();
+    if (c.waitForRows()) return;
     v.landing = undefined;
     if (c.moving) c.nextFrame(c.finishJump);
     else c.finishJump();
