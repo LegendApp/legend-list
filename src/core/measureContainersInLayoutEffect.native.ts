@@ -1,6 +1,7 @@
 import { getContainerSlot, resolveContainerItemMetadata } from "@/core/containerItemMetadata";
 import { schedulePreparedScroll } from "@/core/doScrollParams";
 import { getDataItem } from "@/core/IndexedData";
+import { WorkKey } from "@/core/ScheduledWork";
 import {
     type ItemSizeMeasurement,
     isContainerItemCurrent,
@@ -97,6 +98,15 @@ export function measureContainersInLayoutEffect(
                 revealMeasuredGeneration(ctx, containerId, itemKey, generation);
     }
     schedulePreparedScroll(ctx);
+    // Start the next batch only after the current slots commit, including any
+    // visible rows assigned while their measurements were being applied.
+    if (ctx.pendingBufferFill && ctx.pendingContainerIds === undefined) {
+        state.scheduledWork.frame(() => {
+            if (ctx.pendingContainerIds !== undefined) return;
+            ctx.pendingBufferFill = false;
+            state.triggerCalculateItemsInView?.();
+        }, WorkKey.fillBuffer);
+    }
 }
 
 function isEmptySize({ size }: ItemSizeMeasurement) {

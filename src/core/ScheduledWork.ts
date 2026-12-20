@@ -30,6 +30,7 @@ export enum WorkKey {
     reachedEdgeSettle = "B",
     renderRangeProjection = "C",
     scrollPreparation = "D",
+    fillBuffer = "E",
 }
 
 export type ScheduledWorkKey = WorkKey | `viewability:${string}` | `containerMeasurementRetry${number}`;

@@ -1,3 +1,6 @@
+import { measureContainersInLayoutEffect } from "@/core/measureContainersInLayoutEffect.native";
+import { WorkKey } from "@/core/ScheduledWork";
+import { getContainerLayoutEffectScope } from "@/core/scheduleContainerLayout";
 import { Platform } from "@/platform/Platform";
 import { Signal } from "@/state/Signal";
 import * as slotSignal from "@/state/slotSignals";
@@ -6,6 +9,7 @@ import { calculateItemsInView } from "../../src/core/calculateItemsInView";
 import { syncLayoutStoreStructure } from "../../src/core/layoutStoreLifecycle";
 import type { StateContext } from "../../src/state/state";
 import { createMockContext } from "../__mocks__/createMockContext";
+import { installFakeClock } from "../helpers/webScrollHarness";
 
 describe("calculateItemsInView far scroll jumps", () => {
     let ctx: StateContext;
@@ -77,6 +81,71 @@ describe("calculateItemsInView far scroll jumps", () => {
             reads.mockRestore();
         }
     }
+
+    it.each([1, -1])("prioritizes visible rows during a native fling in direction %i", (direction) => {
+        const previous = Platform.OS;
+        Platform.OS = "ios";
+        const clock = installFakeClock();
+        try {
+            setup(1000);
+            const state = ctx.state;
+            state.didFullDrawDistancePrewarm = true;
+            state.didContainersLayout = true;
+            state.isMomentumScrolling = true;
+            state.scroll = 2300;
+            state.triggerCalculateItemsInView = () => calculateItemsInView(ctx);
+            const calculate = () => calculateItemsInView(ctx, { scrollVelocity: direction * 5 });
+            calculate();
+            for (let i = 100; i <= 134; i++) expectAssigned(i);
+            expect(state.containerItemKeys.size).toBe(35);
+            expect(state.scheduledWork.has(WorkKey.fillBuffer)).toBe(false);
+            clock.advance(32);
+            expect(state.containerItemKeys.size).toBe(35);
+
+            // Follow a new viewport even if measurements request another pass before the frame.
+            state.scroll += direction * 23;
+            calculate();
+            const edge = direction > 0 ? 135 : 99;
+            expectAssigned(edge);
+            expect(state.containerItemKeys.has(String(edge + direction + 1))).toBe(false);
+            measureContainersInLayoutEffect(ctx, getContainerLayoutEffectScope(ctx));
+            expect(state.scheduledWork.has(WorkKey.fillBuffer)).toBe(true);
+            clock.advance(16);
+            expectAssigned(edge + direction);
+            expectAssigned(edge + direction * 2);
+            expect(state.containerItemKeys.has(String(edge + direction * 3 + 1))).toBe(false);
+
+            state.isMomentumScrolling = false;
+            measureContainersInLayoutEffect(ctx, getContainerLayoutEffectScope(ctx));
+            clock.advance(16);
+            expect(state.scheduledWork.has(WorkKey.fillBuffer)).toBe(false);
+            for (let i = state.startBuffered!; i <= state.endBuffered!; i++) expectAssigned(i);
+        } finally {
+            ctx.state.scheduledWork.dispose();
+            clock.restore();
+            Platform.OS = previous;
+        }
+    });
+
+    it("keeps the full range when native requests a preparation during momentum", () => {
+        const previous = Platform.OS;
+        Platform.OS = "ios";
+        try {
+            setup(1000);
+            const state = ctx.state;
+            state.didFullDrawDistancePrewarm = true;
+            state.didContainersLayout = true;
+            state.isMomentumScrolling = true;
+            state.startNoBuffer = 0;
+            state.endNoBuffer = 34;
+            calculateItemsInView(ctx, { nativeWindow: { after: 92, before: 92, offset: 2300, speed: 5 } });
+            expectAssigned(96);
+            expectAssigned(138);
+            expect(ctx.pendingBufferFill).toBeFalsy();
+        } finally {
+            Platform.OS = previous;
+        }
+    });
 
     it.each([true, false])("prepares the iOS end buffer before landing with native windows %s", (native) => {
         const previous = Platform.OS;

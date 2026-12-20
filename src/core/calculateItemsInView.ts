@@ -648,6 +648,9 @@ export function calculateItemsInView(
         if (state.pendingDataSourceChange) return;
         const firstVisibleIndex = viewport.sample(layout, range);
         reconcileContainers(ctx, {
+            // A native preparation or anchor correction may need rows outside the sampled viewport.
+            canDeferBuffer:
+                !nativeWindow && !didMVCPAdjustScroll && observedNativeScroll === undefined && !params.drawDistanceMode,
             currentStickyIdx,
             dataLength,
             didDataChange,

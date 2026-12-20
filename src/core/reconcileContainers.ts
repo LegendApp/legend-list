@@ -15,6 +15,7 @@ import { resolveFixedItemSize } from "@/utils/layoutMeasurement";
 import { isHorizontalRTL } from "@/utils/rtl";
 
 interface ContainerRange {
+    canDeferBuffer: boolean;
     currentStickyIdx: number;
     dataLength: number;
     didDataChange: boolean;
@@ -53,6 +54,29 @@ function releaseDistantHeaders(ctx: StateContext, range: ContainerRange, remove:
         const distance = ahead ? edge - scroll - state.scrollLength : scroll - edge;
         if (distance > drawDistance * 2) remove(containerIndex);
     }
+}
+
+// Missing rows are ordered. Trim the furthest offscreen requests first,
+// keeping every visible row even when the viewport alone exceeds the budget.
+function prioritizeVisibleRows(ctx: StateContext, missing: number[]) {
+    const { state } = ctx;
+    const { startNoBuffer: start, endNoBuffer: end } = state;
+    if (start === null || end === null) return;
+    const budget = ctx.pendingBufferFill ? 0 : 2;
+    let first = 0;
+    let last = missing.length - 1;
+    while (last - first + 1 > budget) {
+        const before = start - missing[first];
+        const after = missing[last] - end;
+        if (before <= 0 && after <= 0) break;
+        if (before >= after) state.startBuffered = missing[first++] + 1;
+        else state.endBuffered = missing[last--] - 1;
+    }
+    if (!first && last === missing.length - 1) return;
+    missing.length = last + 1;
+    if (first) missing.splice(0, first);
+    state.scrollForNextCalculateItemsInView = undefined;
+    ctx.pendingBufferFill = true;
 }
 
 // Only a full range calculation changes slot ownership. Publish each slot's
@@ -124,6 +148,21 @@ export function reconcileContainers(ctx: StateContext, range: ContainerRange) {
             if (index < 0 || index >= dataLength || (index >= allocationStart && index <= allocationEnd)) continue;
             const id = idCache[index] ?? getId(state, index);
             if (id !== undefined && !containerItemKeys.has(id)) needNewContainers.push(index);
+        }
+
+        if (
+            !Platform.isWeb &&
+            range.canDeferBuffer &&
+            needNewContainers.length &&
+            (state.isDragging || state.isMomentumScrolling) &&
+            state.didFullDrawDistancePrewarm &&
+            !didDataChange &&
+            !state.scrollingTo &&
+            !pinned.size &&
+            !stickyHeaderIndicesSet.size &&
+            state.props.numColumns === 1
+        ) {
+            prioritizeVisibleRows(ctx, needNewContainers);
         }
 
         if (needNewContainers.length > 0) {

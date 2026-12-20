@@ -106,6 +106,7 @@ export interface StateContext {
     mapViewabilityAmountValues: Map<number, ViewAmountToken>;
     mapViewabilityConfigStates: Map<string, ViewabilityState>;
     pendingContainerIds: Set<number> | null | undefined;
+    pendingBufferFill?: boolean;
     pendingDragSizes?: ItemSizeMeasurement[];
     // Rows skipped by a layout pass while the list was hidden; see measureRowsSkippedWhileHidden.
     hiddenRowContainerIds?: Set<number>;

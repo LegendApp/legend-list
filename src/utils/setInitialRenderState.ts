@@ -21,6 +21,8 @@ export function resetInitialRenderState(
         state.scrollBufferDirection = undefined;
         state.scrollHistory.length = 0;
         state.scheduledWork.cancel(WorkKey.renderRangeProjection);
+        ctx.pendingBufferFill = false;
+        state.scheduledWork.cancel(WorkKey.fillBuffer);
         // A fresh dataset has not delivered either edge notification yet.
         state.edgeReachedGate = undefined;
         state.isStartReached = null;
