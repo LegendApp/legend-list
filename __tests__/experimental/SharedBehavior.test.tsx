@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Text } from "react-native";
 
+import { createDataSource } from "@/data-source";
 import type { LegendListRef, ViewToken } from "@/types.base";
 import { describe, expect, test } from "bun:test";
 import { createRecordingScrollHost, listImplementations, mountList } from "../helpers/sharedListHarness";
@@ -23,6 +24,29 @@ describe.each(listImplementations)("$name list", ({ LegendList }) => {
             {...(props as object)}
         />
     );
+
+    test("a same-size edit gives renderItem the updated row type", async () => {
+        const source = createDataSource([{ id: "a", kind: "text" }], { keyExtractor: (item) => item.id });
+        const mounted = await mountList(
+            <LegendList
+                dataSource={source}
+                estimatedItemSize={50}
+                getFixedItemSize={fixed}
+                getItemType={(item) => item.kind}
+                recycleItems
+                renderItem={({ item, type }) => <Text>{`${item?.kind}/${type}`}</Text>}
+            />,
+        );
+        try {
+            await mounted.layout();
+            expect(mounted.texts()).toEqual(["text/text"]);
+            await act(async () => source.update(0, { id: "a", kind: "photo" }, "preserve"));
+            await mounted.flush();
+            expect(mounted.texts()).toEqual(["photo/photo"]);
+        } finally {
+            await mounted.unmount();
+        }
+    });
 
     test("renders the rows in the viewport and not the far end of a long list", async () => {
         const mounted = await mountList(list({ data: rows(200) }));

@@ -346,6 +346,10 @@ export class Viewport<T> {
     }
     positionAtIndex = (index: number) => this.geometry.offset(index);
 
+    private itemType(item: T | undefined, index: number) {
+        return item === undefined ? undefined : this.inputs.getItemType?.(item, index);
+    }
+
     mutate(source: ListDataSource<T>, edit: DataSourceMutationBatch) {
         if (this.inputs?.dataSource !== source) return this.frame;
         if (this.revision !== edit.previousRevision) return this.update({ height: this.height, inputs: this.inputs });
@@ -355,12 +359,16 @@ export class Viewport<T> {
             this.revision = edit.revision;
             let rows: Row<T>[] | undefined;
             const frame = this.frame;
-            const refresh = (row: Row<T>) =>
-                operations.some(
-                    (op) => op.type === "update" && row.index - op.index >= 0 && row.index - op.index < op.count,
+            const refresh = (row: Row<T>) => {
+                if (
+                    !operations.some(
+                        (op) => op.type === "update" && row.index - op.index >= 0 && row.index - op.index < op.count,
+                    )
                 )
-                    ? { ...row, item: source.getItem(row.index), version: edit.revision }
-                    : undefined;
+                    return;
+                const item = source.getItem(row.index);
+                return { ...row, item, type: this.itemType(item, row.index), version: edit.revision };
+            };
             for (let i = 0; i < frame.rows.length; i++) {
                 const row = refresh(frame.rows[i]);
                 if (!row) continue;
@@ -1287,7 +1295,7 @@ export class Viewport<T> {
     ): Row<T> {
         const { numColumns = 1, data, itemsAreEqual } = this.inputs;
         const store = this.geometry;
-        const type = item === undefined ? undefined : this.inputs.getItemType?.(item, index);
+        const type = this.itemType(item, index);
         if (
             prior &&
             item !== undefined &&

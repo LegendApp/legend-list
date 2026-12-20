@@ -77,7 +77,8 @@ async function run(browser, reference) {
                 return <LegendList ref={ref} dataSource={source}
                     maintainVisibleContentPosition estimatedItemSize={50} drawDistance={100}
                     style={{height:400,width:360}} recycleItems
-                    renderItem={({item,index})=><div data-source={item??"unloaded"} style={{height:50}}>{index}</div>} />;
+                    getItemType={item => item === undefined ? undefined : "loaded"}
+                    renderItem={({item,index,type})=><div data-source={item??"unloaded"} data-kind={type} style={{height:50}}>{index}</div>} />;
             }
             window.list = {
                 ref,
@@ -305,6 +306,7 @@ async function run(browser, reference) {
                 console.error(entry, { id, index, observed, errors });
                 throw error;
             });
+        if (id === "9000") assert.equal(await page.locator('[data-source="9000"]').getAttribute("data-kind"), "loaded");
         results.push([id, index, await page.evaluate(() => window.list.ref.current.getState().scroll)]);
     }
     await page.evaluate(() => window.list.showcase(true));

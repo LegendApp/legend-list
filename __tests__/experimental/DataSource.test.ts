@@ -132,6 +132,40 @@ test("content edits touch only mounted matches and leave the measured layout and
     detach();
 });
 
+test("a released placeholder gets its loaded type before returning to the window", () => {
+    type Entry = { kind: string };
+    const items: (Entry | undefined)[] = Array.from({ length: 40 }, () => ({ kind: "text" }));
+    items[2] = undefined;
+    const dataSource = createDataSource({
+        getItem: (index) => items[index],
+        getKey: String,
+        getLength: () => items.length,
+    });
+    const view = new Viewport<Entry>();
+    view.update({
+        height: 200,
+        inputs: {
+            dataSource,
+            drawDistance: 0,
+            estimatedItemSize: 50,
+            getItemType: (item) => item.kind,
+            native: true,
+            recycleItems: true,
+        },
+    });
+    const { frame } = view;
+    view.update({ frame, measurements: frame.rows.map((row) => [row, 50]) });
+    for (let y = 50; y <= 250; y += 50) view.update({ observed: y });
+    const slot = view.released.get("2")!.slot;
+    const detach = dataSource.subscribe((edit) => view.mutate(dataSource, edit));
+    items[2] = { kind: "photo" };
+    dataSource.applyChanges([{ count: 1, index: 2, layout: "preserve", type: "update" }]);
+    detach();
+    expect(view.released.get("2")).toMatchObject({ slot, type: "photo" });
+    expect(view.geometry.known(2)).toBe(50);
+    expect(view.update({ observed: 100 }).rows.find((row) => row.index === 2)).toMatchObject({ slot, type: "photo" });
+});
+
 test("a replacement searches once for the first surviving visible key", () => {
     let reads = 0;
     const rows = Array.from({ length: 10000 }, (_, i) => i);
