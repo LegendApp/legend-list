@@ -556,13 +556,13 @@ function motionList(
         tree = TestRenderer.create(app(20));
     });
     act(() => surface.onLayout({ nativeEvent: { layout: { height: 300, width: 300 } } }));
-    const scroll = (y: number, length = 1000) =>
+    const scroll = (y: number, length = 1000, height = 300) =>
         act(() =>
             surface.onScroll({
                 nativeEvent: {
                     contentOffset: { y },
                     contentSize: { height: length },
-                    layoutMeasurement: { height: 300 },
+                    layoutMeasurement: { height },
                 },
             }),
         );
@@ -653,6 +653,33 @@ test("forwards one momentum end when a measured row corrects the offset during m
         expect(ends).toEqual([430, 460]);
     } finally {
         act(() => tree?.unmount());
+    }
+});
+
+test("a macOS transcript stays at the end when resize reports the previous offset before the write lands", () => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: "macos" });
+    const list = motionList();
+    try {
+        const state = () => list.ref.current!.getState();
+        act(() => list.resize(160));
+        expect(list.writes.at(-1)).toBe(840);
+        list.scroll(700.04, 1000, 160);
+        expect(state().scroll).toBe(840);
+        list.grow(1);
+        expect(list.writes.at(-1)).toBe(890);
+        list.scroll(890, 1050, 160);
+        expect(state().isAtEnd).toBe(true);
+
+        // A scrollbar move can leave the end without a drag event.
+        act(() => list.resize(120));
+        list.scroll(650, 1050, 120);
+        expect(state().scroll).toBe(650);
+        list.grow(2);
+        expect(state().scroll).toBe(650);
+    } finally {
+        list.unmount();
+        Object.assign(Platform, { OS: system });
     }
 });
 

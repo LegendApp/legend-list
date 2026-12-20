@@ -991,6 +991,15 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             }
             const value = controls.nativeOffset(raw, event.nativeEvent.contentSize?.width);
             sticky?.scroll(raw);
+            // AppKit can echo the old, rounded offset between a resize and its end correction.
+            const oldEnd =
+                macos &&
+                awaitingWrite.current &&
+                viewport.intent &&
+                !controls.active &&
+                !controls.moving &&
+                controls.observed !== undefined &&
+                Math.abs(value - controls.observed) <= epsilon;
             if (controls.enabled && Number.isFinite(value)) controls.observed = value;
             const settling = motion.scroll(value, event);
             // A resize can retarget initial placement before React commits the new offset.
@@ -1001,6 +1010,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             if (
                 Number.isFinite(value) &&
                 !settling &&
+                !oldEnd &&
                 !acknowledge(controls, value, epsilon, event.nativeEvent.contentSize?.[h ? "width" : "height"]) &&
                 Math.abs(value - viewport.scroll) > tolerance &&
                 (controls.active || (!pendingInitial && Math.abs(value - hostOffset.current) > tolerance))
