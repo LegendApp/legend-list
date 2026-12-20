@@ -5,7 +5,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
-import { experimentalMangleProps, mangleCache, mangleProps } from "../../scripts/privateProperties";
+import { experimentalProperties, mangleCache, mangleProps } from "../../scripts/privateProperties";
 import { type MountedList, mountList } from "../helpers/sharedListHarness";
 
 const local = createRequire(import.meta.url);
@@ -13,7 +13,7 @@ const esbuild = createRequire(local.resolve("tsup"))("esbuild");
 
 // The native controller reads these props outside esbuild's rename boundary.
 for (const entry of ["src/react-native.ts", "src/experimental/react-native.ts"]) {
-    test(`${entry} passes the window estimate through the production property optimizer`, async () => {
+    test(`${entry} preserves controller props and nested anchor options in production`, async () => {
         const dir = mkdtempSync(join(import.meta.dir, "controller-"));
         const outfile = join(dir, "list.cjs");
         let list: MountedList | undefined;
@@ -24,7 +24,7 @@ for (const entry of ["src/react-native.ts", "src/experimental/react-native.ts"])
                 entryPoints: [entry],
                 format: "cjs",
                 mangleCache: { ...mangleCache },
-                mangleProps: entry.includes("/experimental/") ? experimentalMangleProps : mangleProps,
+                ...(entry.includes("/experimental/") ? experimentalProperties : { mangleProps }),
                 outfile,
                 packages: "external",
                 resolveExtensions: [".native.tsx", ".native.ts", ".tsx", ".ts", ".json"],
@@ -53,6 +53,20 @@ for (const entry of ["src/react-native.ts", "src/experimental/react-native.ts"])
             expect(list.texts()).toContain("0");
             await list.scroll(30 * 73);
             expect(list.texts()).toContain("30");
+
+            const sizes: number[] = [];
+            await list.update(
+                <LegendList
+                    anchoredEndSpace={{ anchorIndex: 1, anchorOffset: 10, onSizeChanged: (size) => sizes.push(size) }}
+                    data={[0, 1]}
+                    getFixedItemSize={() => 73}
+                    key="anchored"
+                    onScroll={() => {}}
+                    renderItem={({ item }) => <Text>{item}</Text>}
+                />,
+            );
+            await list.layout();
+            expect(sizes.at(-1)).toBe(400 - 73 - 10);
         } finally {
             await list?.unmount();
             rmSync(dir, { force: true, recursive: true });

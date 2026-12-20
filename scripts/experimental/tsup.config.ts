@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import type { Options } from "tsup";
 import { checkGraph } from "../../example-web/tests/experimental-bundle.mjs";
 import config from "../../tsup.config";
-import { experimentalMangleProps } from "../privateProperties";
+import { experimentalProperties } from "../privateProperties";
 
 // Apply the same isolation check to the shipped graph as to the source benchmark.
 function guard(native: boolean): NonNullable<Options["esbuildPlugins"]>[number] {
@@ -10,7 +10,7 @@ function guard(native: boolean): NonNullable<Options["esbuildPlugins"]>[number] 
         name: "independent-list",
         setup(build) {
             build.initialOptions.metafile = true;
-            build.initialOptions.mangleProps = experimentalMangleProps;
+            Object.assign(build.initialOptions, experimentalProperties);
             build.onEnd(({ metafile, errors }) => {
                 if (errors.length) return;
                 assert(metafile);

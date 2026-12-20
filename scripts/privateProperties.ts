@@ -7,7 +7,12 @@ import type { Slots } from "../src/experimental/slots";
 import type { ListInputs, Viewport } from "../src/experimental/Viewport";
 import type { Signal } from "../src/state/Signal";
 import type { StateContext } from "../src/state/state";
-import type { LegendListRef, LegendListState, SynchronousScrollControllerProps } from "../src/types.base";
+import type {
+    AnchoredEndSpaceConfig,
+    LegendListRef,
+    LegendListState,
+    SynchronousScrollControllerProps,
+} from "../src/types.base";
 import type { InternalScrollTarget, InternalState, ScrollRequest } from "../src/types.internal";
 import type { LegendListProps as NativeProps } from "../src/types.react-native";
 import type { LegendListProps as WebProps } from "../src/types.web";
@@ -15,6 +20,7 @@ import type { LegendListProps as WebProps } from "../src/types.web";
 // String enums compile to quoted keys. A mangled read would miss the enum entry.
 type Keys<T> = T extends unknown ? keyof T : never;
 type Reserved =
+    | keyof AnchoredEndSpaceConfig
     | keyof LegendListState
     | keyof LegendListRef
     | keyof SynchronousScrollControllerProps
@@ -190,7 +196,7 @@ const fields = [...privateFields, ...scrollFields, ...contextFields, ...checkedS
 export const mangleProps = new RegExp(`^(${fields.join("|")})$`);
 
 // The independent entries do not expose these fields to the controller or integrations.
-// Keep discriminants tested with "in" and the public scroll state out of this list.
+// The app probes also read view.geometry and view.leading on the built list.
 type ViewportField =
     | keyof Viewport<unknown>
     | keyof Controls<unknown>
@@ -198,40 +204,92 @@ type ViewportField =
     | keyof Geometry<unknown>
     | keyof Slots<unknown>
     | keyof ListInputs<unknown>;
+// Like storeFields, these are private class members omitted by keyof.
+const viewportPrivate = [
+    "allocated",
+    "amounts",
+    "applyData",
+    "capacity",
+    "clearIfUnused",
+    "columns",
+    "commandPool",
+    "confirmed",
+    "counts",
+    "deltas",
+    "dragGeneration",
+    "extraPins",
+    "firstVisible",
+    "fixedSize",
+    "forward",
+    "hints",
+    "measured",
+    "observers",
+    "overlap",
+    "packing",
+    "paused",
+    "pin",
+    "positive",
+    "prepared",
+    "readyIndex",
+    "releaseJump",
+    "reposition",
+    "resolveExtent",
+    "resolveSpace",
+    "revalidate",
+    "sampleTime",
+    "setPending",
+    "shouldFollow",
+    "stride",
+    "variable",
+    "watchers",
+] as const;
 const viewportFields = [
+    ...viewportPrivate,
     "adjustments",
+    "approach",
     "awaitingOffset",
     "awaitingRows",
     "browserMotion",
     "cancelWrite",
     "clearWait",
+    "cross",
     "deferred",
     "detached",
     "drawLimit",
+    "elements",
     "endHeld",
+    "endOffset",
     "endWrite",
+    "estimate",
     "estimateFromRows",
     "finishJump",
     "fitCross",
     "fling",
     "followingEnd",
+    "frame",
     "growCross",
     "hasMeasurements",
+    "headers",
+    "held",
     "hostSticky",
     "inferCross",
     "initialOffset",
+    "inputs",
     "insetEnd",
     "insetStart",
     "insetTop",
     "intent",
     "interacted",
     "intrinsic",
+    "jump",
     "landing",
     "lastAt",
     "lastOffset",
     "matchIndex",
     "measureRows",
     "minOffset",
+    "minimum",
+    "moving",
     "nativeAnchor",
     "nativeEnd",
     "nativeInset",
@@ -240,30 +298,41 @@ const viewportFields = [
     "nativeWrite",
     "nearEnd",
     "needsMeasurement",
+    "needsSize",
     "negativeRTL",
     "nextFrame",
+    "observed",
     "observing",
     "occluded",
     "onPhysicalScroll",
+    "outside",
     "pendingKey",
     "pinsFit",
     "previousJump",
     "queuedEnd",
+    "reflow",
     "relativeOffset",
     "released",
     "resolveTarget",
+    "sample",
     "sampled",
     "sampling",
+    "scrollInset",
     "scrollWithin",
     "snapOffsets",
     "spaceReady",
     "startMotion",
     "startsAtEnd",
     "suppressFollow",
+    "trailing",
     "waitForRows",
     "webAnimating",
-] as const satisfies readonly Exclude<ViewportField, Reserved>[];
-export const experimentalMangleProps = new RegExp(`^(${[...fields, ...viewportFields].join("|")})$`);
+] as const satisfies readonly Exclude<ViewportField | (typeof viewportPrivate)[number], Reserved>[];
+export const experimentalProperties = {
+    mangleProps: new RegExp(`^(${[...fields, ...viewportFields].join("|")})$`),
+    // Rename the matching "inputs" in change and "observed" in change checks too.
+    mangleQuoted: true,
+};
 
 // Reanimated reads this field across separately built entry points.
 export const mangleCache = { layoutAdjustmentEpoch: "_la" };
