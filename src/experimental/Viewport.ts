@@ -32,7 +32,7 @@ export interface ListInputs<T> {
     native?: boolean;
     recycleItems?: boolean;
     positionComponentInternal?: unknown;
-    nativeAnchor?: boolean;
+    nativeAnchor?: boolean | "gesture";
     anchorOffset?: number;
     rtl?: boolean;
     columnWrapperStyle?: ColumnWrapperStyle;
@@ -214,6 +214,7 @@ export class Viewport<T> {
     private dragGeneration?: number;
     private forward?: boolean;
     private nativeSize?: number;
+    beforePrepend?: number;
     private overlap?: number;
     shift = 0;
     // A mounted host supplies a directional overscan budget and widens it after paint.
@@ -559,7 +560,11 @@ export class Viewport<T> {
             )
                 this.animate = { offset: 0 };
         } else this.held = undefined;
-        const position = anchor && { index: anchor.index, prior: previous.offset(anchor.prior) };
+        const position = anchor && {
+            advanced: anchor.index > anchor.prior,
+            index: anchor.index,
+            prior: previous.offset(anchor.prior),
+        };
         if (typeof reused === "function") reused();
         this.geometry = store;
         return position;
@@ -698,6 +703,7 @@ export class Viewport<T> {
         const incoming = observed ? observed.observed : this.scroll;
         let offset = this.scroll;
         let restored: number | undefined;
+        let beforePrepend: number | undefined;
         let target = this.request;
         if (!measured) this.overlap = undefined;
 
@@ -716,6 +722,7 @@ export class Viewport<T> {
                 this.nativeEnd = false;
                 this.intent = undefined;
                 this.deferred = undefined;
+                this.beforePrepend = undefined;
                 this.animate = undefined;
                 this.landing = undefined;
                 this.held = undefined;
@@ -724,6 +731,7 @@ export class Viewport<T> {
             this.height = input.height;
             const anchor = this.applyData(next, replaced, input.edit);
             if (anchor) {
+                if (anchor.advanced && next.ios && !next.synchronous && this.deferred) beforePrepend = this.frame.total;
                 restored = anchor.index;
                 offset += this.geometry.offset(anchor.index) - anchor.prior;
             }
@@ -746,10 +754,28 @@ export class Viewport<T> {
             }
         } else if (measured) {
             if (measured.frame !== this.frame) return this.frame;
-            const anchor =
+            let anchor =
                 this.held?.index ??
                 this.overlap ??
                 previous.at(offset - this.leading + (this.inputs.anchorOffset ?? 0));
+            // During a reverse fling the leading row can be a new estimate. Its own
+            // height change must not displace a measured row already on screen.
+            if (
+                this.inputs.nativeAnchor === "gesture" &&
+                this.deferred &&
+                this.forward === false &&
+                !this.held &&
+                (this.inputs.numColumns ?? 1) === 1 &&
+                previous.known(anchor) === undefined
+            ) {
+                const bottom = offset + this.height - this.leading;
+                for (let i = anchor + 1; i < previous.length && previous.offset(i) < bottom; i++) {
+                    if (previous.known(i) !== undefined) {
+                        anchor = i;
+                        break;
+                    }
+                }
+            }
             const oldTop = previous.offset(anchor);
             if (!this.measure(measured.measurements)) return this.frame;
             const keep = this.inputs.maintainVisibleContentPosition;
@@ -770,6 +796,7 @@ export class Viewport<T> {
             }
         } else if ("approach" in change || "target" in change) {
             this.lastFastFlingAt = -Infinity;
+            this.beforePrepend = undefined;
             this.initialOffset = undefined;
             this.pin = undefined;
             this.sample = undefined;
@@ -898,12 +925,16 @@ export class Viewport<T> {
             if (revision === store.revision) {
                 if (
                     inputs.nativeAnchor &&
+                    (inputs.nativeAnchor === true || this.deferred) &&
                     (anchorEnd ||
                         ((this.overlap !== undefined || this.deferred || inputs.dataSource) &&
                             restored !== undefined &&
                             !target))
-                )
+                ) {
+                    if (beforePrepend !== undefined && this.scroll > incoming && extent > beforePrepend)
+                        this.beforePrepend = beforePrepend;
                     this.shift += this.scroll - incoming;
+                }
                 if (target) this.intent = mode && end - this.scroll <= 1 ? true : undefined;
                 return frame;
             }

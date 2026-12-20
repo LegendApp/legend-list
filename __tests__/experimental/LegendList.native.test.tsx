@@ -583,6 +583,76 @@ function motionList(
     };
 }
 
+test.each([true, false])(
+    "iOS applies row growth to the live fling only when size anchoring is enabled (%p)",
+    async (size) => {
+        const os = Platform.OS;
+        Object.assign(Platform, { OS: "ios" });
+        const ref = React.createRef<Handle>();
+        const dataSource = createDataSource({
+            getIndex: Number,
+            getItem: (i) => i,
+            getKey: String,
+            getLength: () => 600000,
+        });
+        const offset = 25000000;
+        let tree!: ReactTestRenderer;
+        try {
+            act(() => {
+                tree = TestRenderer.create(
+                    <LegendList
+                        dataSource={dataSource}
+                        drawDistance={150}
+                        estimatedItemSize={50}
+                        maintainVisibleContentPosition={{ size }}
+                        recycleItems
+                        ref={ref}
+                        renderItem={() => null}
+                    />,
+                );
+            });
+            const host = tree.root.findByType(ScrollView);
+            const event = (y: number) => ({
+                nativeEvent: {
+                    contentOffset: { y },
+                    contentSize: { height: 30000000 },
+                    layoutMeasurement: { height: 200, width: 320 },
+                },
+            });
+            act(() => host.props.onLayout({ nativeEvent: { layout: { height: 200, width: 320 } } }));
+            act(() => host.props.onScrollBeginDrag(event(offset + 100)));
+            act(() => host.props.onScroll(event(offset + 100)));
+            act(() => host.props.onScrollEndDrag(event(offset + 100)));
+            act(() => host.props.onMomentumScrollBegin(event(offset + 100)));
+            act(() => host.props.onScroll(event(offset)));
+            const marker = () => host.props.children.props.children[0].props.style;
+            expect(host.props.maintainVisibleContentPosition).toEqual({ minIndexForVisible: 0 });
+            expect(marker().top).toBeGreaterThan(offset);
+            const before = marker().transform[0].translateY;
+            const row = tree.root.find(
+                (r) =>
+                    r.type === View &&
+                    r.props.onLayout &&
+                    r.props.style?.top + (r.props.style?.transform?.[0]?.translateY ?? 0) === offset - 50,
+            ).props;
+            row.ref({ measure: (callback: (...values: number[]) => void) => callback(0, 0, 320, 80) });
+            await act(async () => row.onLayout({ nativeEvent: { layout: { height: 80, width: 320 } } }));
+            expect(ref.current!.getState().sizeAtIndex(499999)).toBe(80);
+            const shift = marker().transform[0].translateY - before;
+            expect(shift).toBe(size ? 30 : 0);
+            expect(ref.current!.getState().scroll).toBe(offset + shift);
+            // The host has moved on since JS sampled the fling.
+            const live = offset - 120 + shift;
+            act(() => host.props.onScroll(event(live)));
+            act(() => host.props.onMomentumScrollEnd(event(live)));
+            expect(ref.current!.getState().scroll).toBe(live);
+        } finally {
+            act(() => tree?.unmount());
+            Object.assign(Platform, { OS: os });
+        }
+    },
+);
+
 test("forwards one momentum end when a measured row corrects the offset during momentum", async () => {
     const ends: number[] = [];
     const writes: number[] = [];
@@ -2050,7 +2120,9 @@ test.each([
             const layout = (size: number) => ({ nativeEvent: { layout: { height: 200, width: 150, [cross]: size } } });
             const minimum = () => host.findAllByType(View).find((v) => v.props.style?.[min])?.props.style[min];
             act(() => host.props.onLayout(layout(2 * padding)));
-            const rows = host.findAllByType(View).filter((v) => v.props.style?.position === "absolute");
+            const rows = host
+                .findAllByType(View)
+                .filter((v) => v.props.style?.position === "absolute" && v.props.onLayout);
             act(() => rows[0]!.props.onLayout(layout(320)));
             expect(minimum()).toBe(320);
             // The list's own automatic size keeps the measured minimum.
@@ -4136,3 +4208,83 @@ test("no stale message in a recycled transcript after jumping from 442 to 562", 
         act(() => tree?.unmount());
     }
 });
+
+test.each([
+    ["onScroll", 1, false],
+    ["onScroll", 60, false],
+    ["onScrollEndDrag", 60, false],
+    ["onMomentumScrollEnd", 60, false],
+    ["onScroll", 60, true],
+    ["onScrollEndDrag", 60, true],
+] as const)(
+    "iOS keeps the visible messages when %s predates a %i-row prepend (next drag: %p)",
+    (name, count, nextDrag) => {
+        const os = Platform.OS;
+        Object.assign(Platform, { OS: "ios" });
+        const ref = React.createRef<Handle>();
+        const data = Array.from({ length: 100 }, (_, i) => i);
+        const receive = jest.fn();
+        const render = (items: number[]) => (
+            <LegendList
+                alignItemsAtEnd
+                data={items}
+                estimatedItemSize={50}
+                getFixedItemSize={() => 50}
+                keyExtractor={String}
+                maintainVisibleContentPosition
+                {...{ [name]: receive }}
+                recycleItems
+                ref={ref}
+                renderItem={() => null}
+            />
+        );
+        let tree!: ReactTestRenderer;
+        try {
+            act(() => {
+                tree = TestRenderer.create(render(data));
+            });
+            const host = tree.root.findByType(ScrollView);
+            const event = (y: number, height = 5000) => ({
+                nativeEvent: {
+                    contentOffset: { y },
+                    contentSize: { height },
+                    layoutMeasurement: { height: 400, width: 320 },
+                },
+            });
+            act(() => host.props.onLayout({ nativeEvent: { layout: { height: 400, width: 320 } } }));
+            act(() => host.props.onScrollBeginDrag(event(600)));
+            act(() => host.props.onScroll(event(600)));
+            if (nextDrag || name !== "onScrollEndDrag") {
+                act(() => host.props.onScrollEndDrag(event(600)));
+                act(() => host.props.onMomentumScrollBegin(event(600)));
+            }
+            act(() => host.props.onScroll(event(400)));
+            const state = () => ref.current!.getState();
+            const shift = count * 50;
+            act(() => tree.update(render([...Array.from({ length: count }, (_, i) => i - count), ...data])));
+            expect(state().scroll).toBe(400 + shift);
+            if (nextDrag) {
+                act(() => host.props.onMomentumScrollEnd(event(400)));
+                act(() => host.props.onScrollBeginDrag(event(400)));
+            }
+            // The last scroll from the old content may reach JS after the new rows commit.
+            const old = event(250, 5000.33);
+            act(() => host.props[name](old));
+            expect(receive).toHaveBeenCalledWith(old);
+            expect(state().scroll).toBe(400 + shift);
+            expect(state().startBuffered).toBeLessThanOrEqual(8 + count);
+            expect(state().endBuffered).toBeGreaterThanOrEqual(15 + count);
+            act(() => host.props.onScroll(event(150)));
+            expect(state().scroll).toBe(400 + shift);
+            if (name === "onScrollEndDrag")
+                act(() => host.props.onMomentumScrollBegin(event(100 + shift, 5000 + shift)));
+            act(() => host.props.onScroll(event(100 + shift, 5000 + shift)));
+            expect(state().scroll).toBe(100 + shift);
+            act(() => host.props.onScroll(event(200, 5000 + shift)));
+            expect(state().scroll).toBe(200);
+        } finally {
+            act(() => tree?.unmount());
+            Object.assign(Platform, { OS: os });
+        }
+    },
+);

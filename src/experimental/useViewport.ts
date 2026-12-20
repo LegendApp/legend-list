@@ -5,7 +5,7 @@ import type { LegendListPropsBase, LegendListRef } from "@/types.base";
 import { Controls } from "./Controls";
 import { Context, useRow } from "./hooks";
 import { Slots } from "./slots";
-import { type Frame, type Row, Viewport } from "./Viewport";
+import { type Frame, type ListInputs, type Row, Viewport } from "./Viewport";
 import { diagnostics } from "./validation";
 
 type Common<T> = Omit<
@@ -220,7 +220,7 @@ export function useViewport<T>(
         minSize?: unknown;
         ios?: boolean;
         inverted?: boolean;
-        nativeAnchor?: boolean;
+        nativeAnchor?: ListInputs<T>["nativeAnchor"];
     } = {},
 ) {
     const { dataSource, extraData, horizontal, renderItem: render } = props;

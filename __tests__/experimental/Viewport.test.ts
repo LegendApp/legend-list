@@ -17,6 +17,27 @@ function setup(options = inputs) {
 }
 
 describe("experimental viewport", () => {
+    test.each([72, 320])("a reverse fling retains the measured message below a newly visible %i pt row", (height) => {
+        const v = new Viewport<number>();
+        v.update({
+            height: 661,
+            inputs: { ...inputs, estimatedItemSize: 254, ios: true, native: true, nativeAnchor: "gesture" },
+        });
+        v.drawLimit = Infinity;
+        const frame = v.update({ observed: 2540 });
+        const known = frame.rows.find((r) => r.index === 10)!;
+        v.update({ frame, measurements: [[known, 254]] });
+        v.deferred = { growth: 0 };
+        const next = v.update({ observed: 2227 });
+        const visible = next.rows.find((r) => r.index === 10)!;
+        const incoming = next.rows.filter((r) => r.index === 8 || r.index === 9);
+        expect(incoming).toHaveLength(2);
+        expect(visible.top - v.scroll).toBe(313);
+        const changed = v.update({ frame: next, measurements: incoming.map((r) => [r, r.index === 8 ? 272 : height]) });
+        expect(changed.rows.find((r) => r.index === 10)!.top - v.scroll).toBe(313);
+        expect(v.shift).toBe(272 + height - 508);
+    });
+
     test("a responsive feed header can collapse to zero and return without moving the reader", () => {
         const v = setup();
         const shown = { ...inputs, header: 29 };

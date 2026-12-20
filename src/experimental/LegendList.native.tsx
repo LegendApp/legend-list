@@ -388,7 +388,10 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         !h &&
         !macos &&
         props.maintainVisibleContentPosition !== false &&
-        (suppress || !!props.getFixedItemSize || (android && !!props.dataSource));
+        (suppress ||
+            !!props.getFixedItemSize ||
+            (android && !!props.dataSource) ||
+            (ios && !Controller && !props.renderScrollComponent && "gesture"));
     const {
         adjustment,
         commit,
@@ -909,6 +912,15 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const refresh = props.refreshControl as React.ReactElement<{ progressViewOffset?: number }> | undefined;
     const refreshPadding =
         refresh || props.onRefresh ? topPadding(StyleSheet.flatten(props.style)) + topPadding(content) : 0;
+    // Fabric can finish a drag or start another before reporting the new content height.
+    // Keep forwarding callbacks, but don't recycle the anchored rows for the old offset.
+    const beforePrepend = (size: number | undefined) => {
+        const previous = viewport.beforePrepend;
+        if (previous === undefined) return false;
+        if (size && size <= previous + epsilon && viewport.frame.total > previous + epsilon) return true;
+        viewport.beforePrepend = undefined;
+        return false;
+    };
     const scrollProps: ScrollViewProps & React.RefAttributes<ScrollView> = {
         ...hostProps(props),
         ...(props.animatedPropsInternal ? { animatedProps: props.animatedPropsInternal } : {}),
@@ -920,7 +932,9 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                         style={{
                             height: 0,
                             position: "absolute",
-                            top: 4194304 + (ios ? 0 : viewport.shift),
+                            // Fabric skips markers above the live offset. Keep the origin fixed
+                            // beyond long histories and apply small deltas in the transform.
+                            top: ios ? 2 ** 30 : 4194304 + viewport.shift,
                             transform: ios ? [{ translateY: viewport.shift }] : undefined,
                             width: 0,
                         }}
@@ -977,7 +991,9 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         },
         onMomentumScrollEnd: (event) => {
             const raw = event?.nativeEvent?.contentOffset?.[coordinate];
-            const value = controls.nativeOffset(raw);
+            const value = beforePrepend(event?.nativeEvent?.contentSize?.height)
+                ? viewport.scroll
+                : controls.nativeOffset(raw);
             if ((viewport.deferred || suppress) && Number.isFinite(value) && value !== controls.observed)
                 observe(value);
             motion.settle(value);
@@ -990,6 +1006,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         },
         onScroll: (event) => {
             const { contentInset, contentOffset, contentSize } = event.nativeEvent;
+            if (beforePrepend(contentSize?.height)) return onScroll?.(event);
             if (!h && !props.contentInset && !controls.inset) viewport.nativeInset = contentInset?.top;
             const raw = contentOffset[coordinate];
             if (h && rtl && raw < 0 && !controls.negativeRTL) {
@@ -1043,7 +1060,12 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         },
         onScrollEndDrag: (event) => {
             const value = event.nativeEvent?.contentOffset?.[coordinate];
-            if (controls.active && Number.isFinite(value) && value !== controls.observed) {
+            if (
+                !beforePrepend(event.nativeEvent?.contentSize?.height) &&
+                controls.active &&
+                Number.isFinite(value) &&
+                value !== controls.observed
+            ) {
                 controls.observed = controls.nativeOffset(value);
                 observe(controls.observed);
             }
