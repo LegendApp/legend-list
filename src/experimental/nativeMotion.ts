@@ -2,6 +2,7 @@ import { AccessibilityInfo, type NativeScrollEvent, type NativeSyntheticEvent, P
 
 import type { Controls } from "./Controls";
 import type { Target } from "./Viewport";
+import { previousJump } from "./window.native";
 
 type ScrollEvent = NativeSyntheticEvent<NativeScrollEvent>;
 
@@ -64,7 +65,7 @@ export function acknowledge<T>(c: Controls<T>, offset: number, epsilon: number, 
         // A superseded write can move the screen until the winning jump lands.
         if ((view.request || awaitingOffset !== undefined) && jump.origin !== offset) {
             jump.origin = offset;
-            if (offset !== view.previousJump) c.publish(view.update({ refreshJump: true }));
+            if (offset !== previousJump(view)) c.publish(view.update({ refreshJump: true }));
         }
     } else if (awaitingOffset === undefined) return false;
     else if (jump && (!c.moving || !seekingStart(c)) && Math.abs(jump.origin - offset) > epsilon) {

@@ -7,6 +7,7 @@ import { Context, useRow } from "./hooks";
 import { Slots } from "./slots";
 import { type Frame, type ListInputs, type Row, Viewport } from "./Viewport";
 import { diagnostics } from "./validation";
+import { endHeld, iosLookahead } from "./window";
 
 type Common<T> = Omit<
     LegendListPropsBase<T, object>,
@@ -383,7 +384,7 @@ export function useViewport<T>(
         if (!height || viewport.drawLimit === Infinity) return;
         const widen = () => {
             if (viewport.drawLimit === Infinity) return;
-            const distance = Math.max(viewport.inputs.drawDistance ?? 250, viewport.iosLookahead / 1.5);
+            const distance = Math.max(viewport.inputs.drawDistance ?? 250, iosLookahead(viewport) / 1.5);
             const next = viewport.drawLimit! + Math.max(1, viewport.height / 2);
             // Both ends grow at once. Fold a final fraction of a row into this commit.
             viewport.drawLimit = (distance - next) * 2 > viewport.geometry.estimate ? next : Infinity;
@@ -474,7 +475,7 @@ export function useViewport<T>(
     }).current;
     const placement = (shown: Frame<T>) => {
         let expected = hostPosition.offset + viewport.shift - hostPosition.shift;
-        if (viewport.endHeld && expected > shown.total - height)
+        if (endHeld(viewport) && expected > shown.total - height)
             expected = Math.max(viewport.minOffset, shown.total - height);
         // Another list can move a shared web scroll owner without changing our clamped offset.
         const writes =

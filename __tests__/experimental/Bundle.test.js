@@ -17,7 +17,7 @@ for (const native of [false, true]) {
     });
 }
 
-test("rejects a fallback to the public list even if the independent code is also present", async () => {
+test("rejects a mixed platform graph or a fallback to the public list", async () => {
     const graph = async (contents, external = []) => {
         const { metafile } = await esbuild.build({
             bundle: true,
@@ -31,6 +31,8 @@ test("rejects a fallback to the public list even if the independent code is also
     };
     const publicList = 'export { LegendList } from "./src/react";';
     const independent = `export { LegendList as Candidate } from ${JSON.stringify(candidate())};`;
+    const bothWindows = await graph(`${independent}export { previousJump } from "./src/experimental/window.native";`);
+    expect(() => checkGraph(bothWindows, false, false)).toThrow(/Unexpected window implementation/);
     for (const contents of [publicList, independent + publicList]) {
         const mixed = await graph(contents);
         expect(() => checkGraph(mixed, false, false)).toThrow(/Independent list imported/);

@@ -20,6 +20,7 @@ import { acknowledge, expectOffset, nativeMotion } from "./nativeMotion";
 import { type Pin, type StickyDriver, stickyShift, stickyTranslation, useNativeSticky } from "./nativeSticky";
 import { Position, type PositionComponent } from "./Position.native";
 import { type Signal, useRows } from "./slots";
+import { endHeld } from "./window.native";
 
 export { internal } from "./Position.native";
 
@@ -563,9 +564,9 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     });
 
     const followEnd = (shown: Frame<T>) => {
-        if (shown !== viewport.frame || !viewport.queuedEnd || viewport.endHeld) return;
+        if (shown !== viewport.frame || !viewport.queuedEnd || endHeld(viewport)) return;
         const ticket = requestAnimationFrame(() => {
-            if (!viewport.queuedEnd || viewport.endHeld) return;
+            if (!viewport.queuedEnd || endHeld(viewport)) return;
             viewport.queuedEnd = false;
             const mode = viewport.inputs.maintainScrollAtEnd;
             if (mode && !controls.moving) {

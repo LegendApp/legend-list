@@ -1,6 +1,7 @@
 import * as React from "react";
 
 import { type Frame, type Row, stickyTravel, type Viewport } from "./Viewport";
+import { reserveSlots } from "./window";
 
 export type Signal<T> = {
     top?: number;
@@ -101,18 +102,7 @@ export class Slots<T> {
             if (changed) signal.layout = layout;
             place(signal, row, origin, changed);
         }
-        // Reserve empty iOS slots before the first draw-distance expansion. No item renders until assigned.
-        if (
-            !count &&
-            signals.length &&
-            view?.inputs.ios &&
-            view.drawLimit === 50 &&
-            (view.inputs.drawDistance ?? 250) > 50
-        ) {
-            const used = signals.length;
-            const capacity = Math.min(view.geometry.length, Math.max(32, Math.min(3 * used, used + 64)));
-            while (signals.length < capacity) signals.push({});
-        }
+        if (!count && view && signals.length) reserveSlots(view, signals);
         if (signals.length > count) this.grow?.(signals.length);
         // A released native row stays mounted at its own position until the viewport reclaims its slot.
         // Only an ordinary native row moves without rendering. Every other one empties its slot.

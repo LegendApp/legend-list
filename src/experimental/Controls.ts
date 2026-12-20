@@ -2,6 +2,7 @@ import type { Insets, LegendListRef, LegendListState } from "@/types.base";
 import { Events } from "./Events";
 import type { ListProps } from "./useViewport";
 import type { Frame, Measurement, Target, Viewport } from "./Viewport";
+import { prepareJump } from "./window";
 
 type Inset = Partial<Insets> | null | undefined;
 type Ref = LegendListRef & {
@@ -277,16 +278,7 @@ export class Controls<T> {
         return new Promise<void>((done) => {
             this.setPending(done);
             if (view.height && (animated || !interrupted) && this.drive?.(target, animated)) return;
-            if (
-                !animated &&
-                view.height &&
-                this.nativeWrite &&
-                this.host?.current?.scrollTo &&
-                // Fabric can draw Android's destination before the controller receives the command.
-                (!view.inputs.synchronous || (view.inputs.synchronous === true && !view.inputs.ios))
-            ) {
-                view.jump = interrupted ?? { origin: this.observed ?? view.scroll, sent: [] };
-            }
+            if (!animated && view.height) prepareJump(this, interrupted);
             this.land(target);
         });
     }

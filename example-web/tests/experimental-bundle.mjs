@@ -29,8 +29,14 @@ export function checkGraph(metafile, native, collection, standalone = false) {
         }
     }
     const inputs = Object.values(metafile.outputs)[0].inputs;
+    const oppositeWindow = native ? "src/experimental/window.ts" : "src/experimental/window.native.ts";
+    assert.ok(
+        !Object.keys(inputs).some((path) => resolve(path) === resolve(oppositeWindow)),
+        "Unexpected window implementation " + oppositeWindow,
+    );
     for (const file of [
         native ? "src/experimental/LegendList.native.tsx" : "src/experimental/LegendList.tsx",
+        native ? "src/experimental/window.native.ts" : "src/experimental/window.ts",
         "src/experimental/Viewport.ts",
         "src/experimental/Geometry.ts",
         "src/experimental/Controls.ts",
