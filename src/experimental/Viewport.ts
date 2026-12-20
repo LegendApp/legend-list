@@ -232,6 +232,7 @@ export class Viewport<T> {
         );
     }
     private allocated = 0;
+    private commandPool?: number;
     // Native rows that left the window, by key. Each keeps its slot, content and position until reclaimed.
     readonly released = new Map<string, Row<T>>();
     // Empty slots by the type they last rendered.
@@ -1041,6 +1042,8 @@ export class Viewport<T> {
         const available = new Map<number | string, Row<T>>();
         for (const row of previous.rows) available.set(reuse ? row.index : row.key, row);
         const released = this.released;
+        const android = inputs.synchronous === true && !inputs.ios;
+        const pool = android ? previous.rows.length + released.size : this.allocated;
         const append = (index: number, y: number) => {
             const retained = reuse && available.get(index);
             if (retained) {
@@ -1082,6 +1085,9 @@ export class Viewport<T> {
             !pin &&
             !this.split &&
             windows.length === 1;
+        // Android protects both ends of a raw scrollTo until native confirms the move.
+        const command = android && this.pin?.ownsOffset;
+        if (command) this.commandPool ??= pool;
         // A split frame can have a gap even when its first and last rows cover the new bounds.
         this.split = windows.length > 1;
         if (this.split) windows.sort((a, b) => a - b);
@@ -1090,7 +1096,8 @@ export class Viewport<T> {
             // Resolve the end buffer before iOS acknowledges the jump. Discovering a shorter
             // prefix on the next commit can otherwise move the native scroll away from the end.
             const projected =
-                jump && (start !== scroll || (inputs.ios && start !== end && Math.abs(start - jump.origin) > height));
+                (command && native) ||
+                (jump && (start !== scroll || (inputs.ios && start !== end && Math.abs(start - jump.origin) > height)));
             const at = Math.max(0, Math.min(start, end)) - leading;
             const { top, bottom: limit } =
                 start === this.approach?.start
@@ -1185,7 +1192,7 @@ export class Viewport<T> {
             const start = Math.min(scroll - leading, store.total - height);
             const distance = inputs.drawDistance ?? 250;
             const limit = distance > 0 ? height + 2 * distance : 0;
-            const capacity = this.fling ? Math.max(this.allocated, rows.length * 2) : this.allocated;
+            const capacity = this.fling ? Math.max(pool, rows.length * 2) : pool;
             for (const step of forward ? [-1, 1] : [1, -1]) {
                 let index = step < 0 ? first : through;
                 if (rows.length >= capacity) break;
@@ -1233,11 +1240,11 @@ export class Viewport<T> {
         }
         if (!reuse) this.revalidate(edit, keep);
         let candidates: Row<T>[] | undefined;
-        // Prefer an empty slot, then the farthest released row of the same type. Other types
-        // reuse only rows released before this update, as a new type usually returns.
+        // On Android, reuse a warm row before touching empty slots left by a jump.
+        // Other types can only reuse rows released before this update.
         const reclaim = (type: string | undefined) => {
             const spare = this.spare.get(type);
-            if (spare) return this.take(spare, type);
+            if (spare && (!android || !released.size)) return this.take(spare, type);
             if (!released.size && !this.spare.size) return;
             if (!candidates) {
                 const distance = (entry: Row<T>) =>
@@ -1246,6 +1253,7 @@ export class Viewport<T> {
             }
             let i = candidates.findIndex((entry) => entry.type === type);
             if (i < 0) {
+                if (spare) return this.take(spare, type);
                 const other = this.spare.keys().next();
                 if (!other.done) return this.take(this.spare.get(other.value)!, other.value);
                 i = candidates.findIndex((entry) => !available.has(reuse ? entry.index : entry.key));
@@ -1262,6 +1270,15 @@ export class Viewport<T> {
             if (row.slot < 0) row.slot = free?.get(row.type)?.pop() ?? reclaim(row.type) ?? next++;
         }
         if (free) for (const [type, unused] of free) for (const slot of unused) this.discard(slot, type);
+        // Keep the destination and its usual recycling pool. Extra slots can stay empty.
+        if (!this.split && this.commandPool !== undefined) {
+            for (const row of released.values()) {
+                if (rows.length + released.size <= this.commandPool) break;
+                released.delete(row.key);
+                this.discard(row.slot, row.type);
+            }
+            this.commandPool = undefined;
+        }
         this.allocated = next;
         this.frame = { generation: this.generation, rows, total };
         return this.frame;

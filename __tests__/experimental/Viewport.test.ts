@@ -1468,6 +1468,28 @@ test("a fixed-size shrink at the end follows the native clamp without a second a
     expect(view.intent).toBe(true);
 });
 
+test("replacing an Android command keeps the original pool until the landing is observed", () => {
+    const view = new Viewport<number>();
+    view.update({ height: 200, inputs: { ...inputs, native: true, recycleItems: true, synchronous: true } });
+    const generation = view.generation;
+    const mounted = () => [...view.frame.rows, ...view.released.values()];
+    view.update({ observed: 1000 });
+    const pool = mounted().length;
+    view.update({ currentOffset: 1000, generation, prepare: 2500 });
+    view.update({ currentOffset: 1000, generation, prepare: 4000 });
+    view.update({ currentOffset: 4000, generation, prepare: null });
+    expect(mounted().map((row) => row.index)).toEqual(expect.arrayContaining([20, 23, 80, 83]));
+    view.update({ observed: 4000 });
+    expect(mounted()).toHaveLength(pool);
+    expect(mounted().map((row) => row.index)).toContain(80);
+
+    // A small step should recycle the outgoing cell, not mount into the vacant jump slots.
+    const slots = mounted().map((row) => row.slot);
+    view.update({ observed: 4050 });
+    expect(mounted().map((row) => row.slot)).toEqual(expect.arrayContaining(slots));
+    expect(mounted()).toHaveLength(pool);
+});
+
 test.each([1000, 2120])("measurement while an Android raw command prepares %i", (destination) => {
     const view = new Viewport<number>();
     view.update({ height: 200, inputs: { ...inputs, native: true, synchronous: true } });

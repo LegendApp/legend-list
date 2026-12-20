@@ -167,6 +167,43 @@ describe.each(listImplementations)("$name list", ({ LegendList, name }) => {
         };
     }
 
+    test("Android releases temporary jump rows before repeating the same feed walk", async () => {
+        const list = await mount("android");
+        try {
+            const c = list.controller!;
+            const walk = async () => {
+                let peak = 0;
+                for (const y of [1000, 2000, 3000, 4000]) {
+                    await act(async () => c.onWindow!(window(y, y, 250, 250)));
+                    const mounted = list.mounted();
+                    expect(mounted).toContain(y / ROW);
+                    expect(mounted).toContain((y + HEIGHT) / ROW - 1);
+                    peak = Math.max(peak, mounted.length);
+                }
+                return peak;
+            };
+            const peak = await walk();
+            if (c.prepareCommands) {
+                await act(async () => c.onPrepareScroll(0, 4000));
+                // Both visible screens fit in the ordinary pool without a second draw buffer.
+                const prepared = list.mounted();
+                for (let i = 0; i < HEIGHT / ROW; i++) {
+                    expect(prepared).toContain(i);
+                    expect(prepared).toContain(80 + i);
+                }
+                expect(prepared.length).toBeLessThanOrEqual(peak);
+                await act(async () => c.onPrepareScroll(null, 0));
+            } else {
+                await act(async () => c.onWindow!(window(0, 0, 250, 250)));
+            }
+            expect(list.mounted()).toContain(0);
+            expect(list.mounted().length).toBeLessThanOrEqual(peak);
+            expect(await walk()).toBeLessThanOrEqual(peak);
+        } finally {
+            await list.unmount();
+        }
+    });
+
     describe.each(["ios", "android"] as const)("on %s", (platform) => {
         test("requests native windows and detaches JS scroll delivery when nothing observes scrolling", async () => {
             const list = await mount(platform);
