@@ -99,11 +99,7 @@ export class Controls<T> {
     // for the destination to measure before releasing an instant jump.
     waitForRows() {
         const { landing, frame, geometry } = this.view;
-        if (
-            !landing ||
-            (!this.webAnimating && frame.rows.every((row) => row.fixed || geometry.known(row.index) !== undefined))
-        )
-            return false;
+        if (!landing || (!this.webAnimating && !frame.rows.some((row) => geometry.needsSize(row)))) return false;
         clearTimeout(this.timeout);
         const delay = Math.max(0, Math.min(160, landing.expires - performance.now()));
         this.timeout = setTimeout(() => {
@@ -344,7 +340,7 @@ export class Controls<T> {
     // The host's snap offsets in its scroll coordinates. Unchanged offsets keep their array.
     snapOffsets(indices: number[] | undefined) {
         const v = this.view;
-        const inverted = v.inputs?.inverted && (this.negativeRTL || v.frame.total - v.height);
+        const inverted = v.inputs?.inverted && (this.negativeRTL || v.endOffset);
         const key = [indices, v.geometry, v.geometry.revision, v.leading, inverted];
         const last = this.snap;
         if (last && key.every((k, i) => Object.is(k, last.key[i]))) return last.value;
@@ -357,7 +353,7 @@ export class Controls<T> {
     private flags() {
         const v = this.view;
         const p = this.props;
-        const remaining = Math.max(0, v.frame.total - v.height - v.scroll);
+        const remaining = Math.max(0, v.endOffset - v.scroll);
         return {
             activeStickyIndex: v.jump ? (this.events.last?.sticky ?? v.activeStickyIndex) : v.activeStickyIndex,
             isAtEnd: remaining <= 1,

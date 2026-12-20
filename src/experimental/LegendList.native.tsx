@@ -314,6 +314,8 @@ function Commit<T>({
 }
 
 function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
+    const ios = Platform.OS === "ios";
+    const android = Platform.OS === "android";
     const macos = Platform.OS === "macos";
     const normalized = normalizeProps(inputProps);
     const host = React.useRef<ScrollView>(null);
@@ -331,6 +333,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         spacing && !normalized.columnWrapperStyle ? { ...normalized, columnWrapperStyle: spacing } : normalized;
     const rtl = props.rtl ?? I18nManager?.isRTL;
     const axis = h ? "width" : "height";
+    const coordinate = h ? "x" : "y";
     const { before, after, padding } = contentPadding(
         content,
         h,
@@ -340,13 +343,14 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     );
     const headerOverlay = StyleSheet.flatten<ViewStyle>(props.ListHeaderComponentStyle)?.position === "absolute";
     const footerOverlay = StyleSheet.flatten<ViewStyle>(props.ListFooterComponentStyle)?.position === "absolute";
-    const awaitingWrite = React.useRef(false);
-    // Fabric reports a momentum end for every instant scrollTo. A correction during a gesture is not another one.
-    const correction = React.useRef<number>(undefined);
-    const momentum = React.useRef(false);
+    // Fabric reports momentum end for instant corrections as well as gestures.
+    const receipt = React.useRef<{ awaiting: boolean; correction?: number; momentum: boolean }>({
+        awaiting: false,
+        momentum: false,
+    }).current;
     const write = React.useCallback((offset: number, owner: Controls<T>) => {
-        awaitingWrite.current = true;
-        correction.current = owner.active && !owner.moving ? owner.nativeOffset(offset) : undefined;
+        receipt.awaiting = true;
+        receipt.correction = owner.active && !owner.moving ? owner.nativeOffset(offset) : undefined;
         if (owner.nativeWrite) return owner.nativeWrite(offset);
         if (host.current) expectOffset(owner, offset);
         owner.scrollTo(offset);
@@ -355,7 +359,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const Controller = React.useMemo(() => adapter?.getController(), [adapter]);
     // Native windows replace JS scroll samples for choosing rows. Observers and imperative scrolls still need samples.
     const distance = props.drawDistance ?? 250;
-    const nativeWindow = !!Controller && distance > 0 && (Platform.OS === "ios" || Platform.OS === "android");
+    const nativeWindow = !!Controller && distance > 0 && (ios || android);
     const [sampled, setSampled] = React.useState(false);
     const suppress =
         nativeWindow &&
@@ -365,34 +369,32 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         !props.stickyHeaderIndices?.length &&
         !props.viewabilityConfigCallbackPairs?.length &&
         !props.automaticallyAdjustKeyboardInsets &&
-        ![
-            props.anchoredEndSpace,
-            props.animatedPropsInternal,
-            props.onScroll,
-            props.onUserScroll,
-            props.onMetricsChange,
-            props.onFirstVisibleItemChanged,
-            props.onViewableItemsChanged,
-            props.viewabilityConfig,
-            props.onStickyHeaderChange,
-            props.onStartReached,
-            props.onEndReached,
-            props.maintainScrollAtEnd,
-            props.experimental_adaptiveRender,
-        ].some(Boolean);
+        !props.anchoredEndSpace &&
+        !props.animatedPropsInternal &&
+        !props.onScroll &&
+        !props.onUserScroll &&
+        !props.onMetricsChange &&
+        !props.onFirstVisibleItemChanged &&
+        !props.onViewableItemsChanged &&
+        !props.viewabilityConfig &&
+        !props.onStickyHeaderChange &&
+        !props.onStartReached &&
+        !props.onEndReached &&
+        !props.maintainScrollAtEnd &&
+        !props.experimental_adaptiveRender;
     // Native can move within a prepared window without a JS sample. Shift the live offset
     // through Fabric so a correction never rewinds that unobserved travel.
     const nativeAnchor =
         !h &&
         !macos &&
         props.maintainVisibleContentPosition !== false &&
-        (suppress || !!props.getFixedItemSize || (Platform.OS === "android" && !!props.dataSource));
+        (suppress || !!props.getFixedItemSize || (android && !!props.dataSource));
     const {
         adjustment,
         commit,
         frame,
         slots,
-        hostOffset,
+        hostPosition,
         observe,
         publish,
         cell,
@@ -419,7 +421,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             footerOverlay,
             headerOverlay,
             inverted: !!(h && rtl),
-            ios: Platform.OS === "ios",
+            ios,
             minSize: h ? content?.minWidth : content?.minHeight,
             nativeAnchor,
         },
@@ -437,7 +439,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         () => true,
         !!(
             props.showImmediately ||
-            (props.getFixedItemSize && Platform.OS !== "ios") ||
+            (props.getFixedItemSize && !ios) ||
             (!props.initialScrollAtEnd && props.initialScrollIndex == null)
         ),
     );
@@ -446,7 +448,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         if (visible || !generation) return;
         // A size callback may only cover separators in an otherwise measured chat.
         if (frame.rows.length && frame.rows.every((row) => row.fixed)) return reveal();
-        return motion.waitForInitial(reveal, initial?.[h ? "x" : "y"]);
+        return motion.waitForInitial(reveal, initial?.[coordinate]);
     }, [motion, visible, generation > 0, initial, h]);
     React.useLayoutEffect(motion.mount, [motion]);
 
@@ -469,7 +471,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         let timeout: ReturnType<typeof setTimeout>;
         let active = false;
         const readOffsetRef: SynchronousScrollControllerProps["readOffsetRef"] =
-            nativeWindow && Platform.OS === "ios" ? { current: null } : undefined;
+            nativeWindow && ios ? { current: null } : undefined;
         const readOffset = () => {
             if (controls.moving || controls.hidden || viewport.landing || generation !== viewport.generation) return;
             const offset = readOffsetRef?.current?.(generation, viewport.height);
@@ -489,7 +491,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         // Without scroll events a confirmed position also places the host.
         const confirm = (offset: number) => {
             controls.observed = offset;
-            hostOffset.current = viewport.scroll;
+            hostPosition.offset = viewport.scroll;
         };
         return {
             attach() {
@@ -577,7 +579,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const ratio = PixelRatio.get();
     const epsilon = 1 / ratio + 0.01;
     // At large offsets Fabric subtracts rounded float coordinates to measure Android rows.
-    const distant = Platform.OS === "android" && viewport.scroll >= 2 ** 18;
+    const isDistant = () => android && viewport.scroll >= 2 ** 18;
+    const distant = isDistant();
     const rowEpsilon = distant ? Math.max(epsilon, 0.5) : epsilon;
     const measuredExtra = React.useRef(props.extraData);
     // A scroll can publish a new frame between a row's onLayout and the queued measurement.
@@ -652,8 +655,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     };
     React.useLayoutEffect(() => {
         committed.current = frame;
-    }, [frame]);
-    React.useLayoutEffect(() => measure(), [frame, measure]);
+        measure();
+    }, [frame, measure]);
     React.useLayoutEffect(() => {
         controls.measure = (key) => {
             if (controls.hidden) return measure();
@@ -765,11 +768,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     last={row.last}
                     moving={!!custom && controls.moving}
                     pinStart={driver ? top - inset : undefined}
-                    ready={
-                        !props.experimental_hideItemsUntilMeasured ||
-                        row.fixed ||
-                        viewport.geometry.known(row.index) !== undefined
-                    }
+                    ready={!props.experimental_hideItemsUntilMeasured || !viewport.geometry.needsSize(row)}
                     release={exit > 0 ? travel! + exit : undefined}
                     reverseOrigin={driver && h && rtl ? reverseOrigin : undefined}
                     rounding={signal && distant ? ratio : undefined}
@@ -837,7 +836,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         viewport.headers,
         viewport.geometry.length > 0,
         controls.snapOffsets(props.snapToIndices),
-        Platform.OS === "android" && viewport.scroll >= 2 ** 18,
+        isDistant(),
         controls.inferCross,
         controls.intrinsic,
         controls.inset,
@@ -921,8 +920,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                         style={{
                             height: 0,
                             position: "absolute",
-                            top: 4194304 + (Platform.OS === "ios" ? 0 : viewport.shift),
-                            transform: Platform.OS === "ios" ? [{ translateY: viewport.shift }] : undefined,
+                            top: 4194304 + (ios ? 0 : viewport.shift),
+                            transform: ios ? [{ translateY: viewport.shift }] : undefined,
                             width: 0,
                         }}
                     />
@@ -935,7 +934,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                         onPrepareScroll={preparation.onPrepareScroll}
                         onScrollbarDrag={preparation.onScrollbarDrag}
                         onWindow={preparation.onWindow}
-                        prepareCommands={nativeWindow && Platform.OS === "android"}
+                        prepareCommands={nativeWindow && android}
                         readOffsetRef={preparation.readOffsetRef}
                         resolveScrollTagRef={preparation.resolveScrollTagRef}
                         scrollViewRef={host}
@@ -972,38 +971,38 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             props.onLayout?.(event);
         },
         onMomentumScrollBegin: (event) => {
-            momentum.current = true;
+            receipt.momentum = true;
             motion.momentum();
             props.onMomentumScrollBegin?.(event);
         },
         onMomentumScrollEnd: (event) => {
-            const raw = event?.nativeEvent?.contentOffset?.[h ? "x" : "y"];
+            const raw = event?.nativeEvent?.contentOffset?.[coordinate];
             const value = controls.nativeOffset(raw);
             if ((viewport.deferred || suppress) && Number.isFinite(value) && value !== controls.observed)
                 observe(value);
             motion.settle(value);
             sticky?.settle();
             const own =
-                !momentum.current && correction.current !== undefined && Math.abs(raw - correction.current) <= epsilon;
-            momentum.current = false;
-            if (own) correction.current = undefined;
+                !receipt.momentum && receipt.correction !== undefined && Math.abs(raw - receipt.correction) <= epsilon;
+            receipt.momentum = false;
+            if (own) receipt.correction = undefined;
             else props.onMomentumScrollEnd?.(event);
         },
         onScroll: (event) => {
-            if (!h && !props.contentInset && !controls.inset)
-                viewport.nativeInset = event.nativeEvent.contentInset?.top;
-            const raw = event.nativeEvent.contentOffset[h ? "x" : "y"];
+            const { contentInset, contentOffset, contentSize } = event.nativeEvent;
+            if (!h && !props.contentInset && !controls.inset) viewport.nativeInset = contentInset?.top;
+            const raw = contentOffset[coordinate];
             if (h && rtl && raw < 0 && !controls.negativeRTL) {
                 // Sticky headers and snap offsets use the host's coordinates.
                 controls.negativeRTL = true;
                 coordinates();
             }
-            const value = controls.nativeOffset(raw, event.nativeEvent.contentSize?.width);
+            const value = controls.nativeOffset(raw, contentSize?.width);
             sticky?.scroll(raw);
             // AppKit can echo the old, rounded offset between a resize and its end correction.
             const oldEnd =
                 macos &&
-                awaitingWrite.current &&
+                receipt.awaiting &&
                 viewport.intent &&
                 !controls.active &&
                 !controls.moving &&
@@ -1011,27 +1010,23 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 Math.abs(value - controls.observed) <= epsilon;
             if (controls.enabled && Number.isFinite(value)) controls.observed = value;
             // Fabric may deliver the old scroll receipt before the resized host's onLayout.
-            if (!visible && Platform.OS === "ios" && Math.abs(value - viewport.scroll) < 1) readHostLayout();
+            if (!visible && ios && Math.abs(value - viewport.scroll) < 1) readHostLayout();
             const settling = motion.scroll(value, event);
             // A resize can retarget initial placement before React commits the new offset.
-            const pendingInitial = viewport.landing?.initial && hostOffset.current !== viewport.scroll;
+            const pendingInitial = viewport.landing?.initial && hostPosition.offset !== viewport.scroll;
             // Do not add a rounded half-pixel to the logical anchor on every prepend.
-            const tolerance = awaitingWrite.current && !controls.active ? epsilon / 2 : 0.001;
-            awaitingWrite.current = false;
+            const tolerance = receipt.awaiting && !controls.active ? epsilon / 2 : 0.001;
+            receipt.awaiting = false;
             if (
                 Number.isFinite(value) &&
                 !settling &&
                 !oldEnd &&
-                !acknowledge(controls, value, epsilon, event.nativeEvent.contentSize?.[h ? "width" : "height"]) &&
+                !acknowledge(controls, value, epsilon, contentSize?.[axis]) &&
                 Math.abs(value - viewport.scroll) > tolerance &&
-                (controls.active || (!pendingInitial && Math.abs(value - hostOffset.current) > tolerance))
+                (controls.active || (!pendingInitial && Math.abs(value - hostPosition.offset) > tolerance))
             ) {
                 const scrollFrame = viewport.frame;
-                observe(
-                    value,
-                    event.nativeEvent.contentSize?.[h ? "width" : "height"],
-                    (event.nativeEvent as { timestamp?: number }).timestamp,
-                );
+                observe(value, contentSize?.[axis], (event.nativeEvent as { timestamp?: number }).timestamp);
                 if (
                     onScroll &&
                     viewport.frame !== scrollFrame &&
@@ -1042,12 +1037,12 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             onScroll?.(event);
         },
         onScrollBeginDrag: (event) => {
-            correction.current = undefined;
+            receipt.correction = undefined;
             motion.drag();
             props.onScrollBeginDrag?.(event);
         },
         onScrollEndDrag: (event) => {
-            const value = event.nativeEvent?.contentOffset?.[h ? "x" : "y"];
+            const value = event.nativeEvent?.contentOffset?.[coordinate];
             if (controls.active && Number.isFinite(value) && value !== controls.observed) {
                 controls.observed = controls.nativeOffset(value);
                 observe(controls.observed);

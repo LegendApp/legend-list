@@ -140,7 +140,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         provide,
         frame,
         slots,
-        hostOffset,
+        hostPosition,
         observe,
         publish,
         resize,
@@ -184,7 +184,13 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         };
     }, [controls, v, publish]);
     // Recent input distinguishes user scrolling from browser and script animations.
-    const [input] = React.useState({ at: -Infinity, held: false });
+    const input = React.useRef<{
+        at: number;
+        held: boolean;
+        endLanding?: typeof v.landing;
+        refill?: ReturnType<typeof setTimeout>;
+        motion?: ReturnType<typeof setTimeout>;
+    }>({ at: -Infinity, held: false }).current;
     React.useLayoutEffect(() => {
         if (props.scrollEnabled === false) return;
         const node = owner ?? host.current!;
@@ -218,7 +224,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             }
             if (event.defaultPrevented || !v.height) return;
             const offset = local(),
-                end = v.frame.total - v.height;
+                end = v.endOffset;
             if (owner && (offset >= v.frame.total || offset <= -v.height)) return;
             let delta = 0;
             if (event instanceof WheelEvent) {
@@ -308,48 +314,45 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         };
     }, [props.scrollEnabled, useWindowScroll, owner, local, h, sign, v, controls, input]);
     const onScroll = useScrollCallback(props.onScroll, props.scrollEventThrottle);
-    const refill = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-    const endLanding = React.useRef<typeof v.landing>(undefined);
-    const motion = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
     React.useEffect(
         () => () => {
-            clearTimeout(refill.current);
-            clearTimeout(motion.current);
+            clearTimeout(input.refill);
+            clearTimeout(input.motion);
         },
-        [],
+        [input],
     );
     const scroll = React.useCallback(() => {
         if (!v.height) return;
         const value = local();
         if (owner && (value >= v.frame.total || value <= -v.height)) return controls.events.visibility();
-        const offset = owner ? Math.max(0, Math.min(value, v.frame.total - v.height)) : value;
-        const end = v.frame.total - v.height;
-        if (v.landing === endLanding.current && offset < end - 1) v.landing = undefined;
+        const end = v.endOffset;
+        const offset = owner ? Math.max(0, Math.min(value, end)) : value;
+        if (v.landing === input.endLanding && offset < end - 1) v.landing = undefined;
         // A scroll event for the last write can arrive while a newer anchor awaits commit.
-        if (offset !== v.scroll && Math.abs(offset - hostOffset.current) >= 0.5) {
+        if (offset !== v.scroll && Math.abs(offset - hostPosition.offset) >= 0.5) {
             // Without recent user input this may be a browser smooth scroll.
             // Writing a measurement correction would cancel it.
-            clearTimeout(motion.current);
+            clearTimeout(input.motion);
             v.browserMotion = !input.held && performance.now() - input.at > 300;
             if (v.browserMotion)
-                motion.current = setTimeout(() => {
+                input.motion = setTimeout(() => {
                     v.browserMotion = false;
                 }, 100);
             // A scrollbar jump can expose a completely blank viewport before React commits.
             // Fill the landing window now and defer extra rows until the jumps stop.
             const distance = Math.abs(offset - v.scroll);
             const jump = distance > v.height;
-            if (jump || refill.current !== undefined || (!owner && !h && distance > (v.height * 2) / 3)) {
+            if (jump || input.refill !== undefined || (!owner && !h && distance > (v.height * 2) / 3)) {
                 // Rows reached by jumping to the end were positioned from estimates. Keep the
                 // end, not the first visible row, while they measure.
                 if (jump && offset >= end - 1 && !v.request)
-                    v.landing = endLanding.current = { expires: performance.now() + 1000, target: { end: true } };
-                clearTimeout(refill.current);
+                    v.landing = input.endLanding = { expires: performance.now() + 1000, target: { end: true } };
+                clearTimeout(input.refill);
                 // A measurement correction would cancel the browser's Home/End animation.
                 v.fling = true;
                 v.drawLimit = 50;
-                refill.current = setTimeout(() => {
-                    refill.current = undefined;
+                input.refill = setTimeout(() => {
+                    input.refill = undefined;
                     v.fling = false;
                     v.drawLimit = Infinity;
                     publish(v.update({ height: v.height, inputs: v.inputs, suppressFollow: true }));
@@ -376,7 +379,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 zoomScale: 1,
             },
         });
-    }, [local, owner, onScroll, h, sign, observe, v, hostOffset, controls, publish, input]);
+    }, [local, owner, onScroll, h, sign, observe, v, hostPosition, controls, publish, input]);
     const revision = v.inputs?.dataSource?.getRevision();
     const [sizes] = React.useState(() => ({
         cells: new Map<Element, Row<T> | null>(),
@@ -609,8 +612,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                       [rtl ? "right" : "left"]: gap ? `calc(${row.left} + ${gap * left}px)` : row.left,
                       width: gap ? `calc(${row.width} - ${gap * (1 - width)}px)` : row.width,
                   };
-            const ready =
-                !props.experimental_hideItemsUntilMeasured || row.fixed || v.geometry.known(row.index) !== undefined;
+            const ready = !props.experimental_hideItemsUntilMeasured || !v.geometry.needsSize(row);
             const style: React.CSSProperties = {
                 // Limit repaints to each recycled row. As with PositionView, this clips row overflow.
                 contain: "paint layout style",

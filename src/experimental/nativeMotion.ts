@@ -190,33 +190,37 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             });
         }
     }
+    function waitFor(pending: () => boolean, resume: () => void) {
+        function check() {
+            if (pending()) controls.nextFrame(check);
+            else resume();
+        }
+        controls.nextFrame(check);
+        return true;
+    }
     function drive(target: Target, animated: boolean): boolean {
         // The Android animator outlives an instant scrollTo. Wait for its final receipt.
-        if (android && fling && !animated) {
-            const resume = () => {
-                if (fling && Date.now() - reported < 500) controls.nextFrame(resume);
-                else {
+        if (!animated) {
+            if (!android || !fling) return "offset" in target && !!controls.scrollWithin?.(target.offset);
+            return waitFor(
+                () => fling && Date.now() - reported < 500,
+                () => {
                     fling = false;
                     controls.land(target);
-                }
-            };
-            controls.nextFrame(resume);
-            return true;
+                },
+            );
         }
-        if (!animated) return "offset" in target && !!controls.scrollWithin?.(target.offset);
         if (!controls.host?.current?.scrollTo) return false;
         clearWrite();
         if (android && "end" in target && extent < v.frame.total - 1) {
             const start = Date.now();
-            const resume = () => {
-                if (extent < v.frame.total - 1 && Date.now() - start < 500) controls.nextFrame(resume);
-                else {
+            return waitFor(
+                () => extent < v.frame.total - 1 && Date.now() - start < 500,
+                () => {
                     extent = Math.max(extent, v.frame.total);
                     drive(target, true);
-                }
-            };
-            controls.nextFrame(resume);
-            return true;
+                },
+            );
         }
         const from = v.scroll;
         let generation = v.generation;
@@ -225,7 +229,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                 target = { ...target, index: v.geometry.index(target.key) ?? target.index };
                 generation = v.generation;
             }
-            return Math.min(Math.max(0, v.frame.total - v.height), Math.max(v.minOffset, v.destination(target)));
+            return Math.min(Math.max(0, v.endOffset), Math.max(v.minOffset, v.destination(target)));
         }
         const goal = destination();
 
@@ -255,26 +259,23 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             }
             const idle = Math.max(elapsed, Date.now() - since);
             const delta = Math.abs(y - to);
-            if (
+            const finished =
                 delta < 0.01 ||
                 (!fling && delta <= 1) ||
                 (idle >= 64 && delta <= 0.5) ||
-                (idle >= 500 && ((retries > 0 && idle >= 1000) || delta < 2))
-            ) {
+                (idle >= 500 && delta < 2) ||
+                (retries > 0 && idle >= 1000);
+            const needsRetry =
+                (to !== commanded && (to === 0 || Math.abs(y - commanded) < 1)) ||
+                idle >= (delta <= 1 ? 96 : retries ? 1000 : 500);
+            if (finished || (needsRetry && retries >= 2)) {
                 fling = false;
                 controls.cancel();
                 return;
             }
-            if (
-                (to !== commanded && (to === 0 || Math.abs(y - commanded) < 1)) ||
-                idle >= (delta <= 1 ? 96 : retries ? 1000 : 500)
-            ) {
-                if (retries++ < 2) issue(to);
-                else {
-                    fling = false;
-                    controls.cancel();
-                    return;
-                }
+            if (needsRetry) {
+                retries++;
+                issue(to);
             }
             controls.nextFrame(check);
         }

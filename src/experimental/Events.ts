@@ -58,7 +58,7 @@ export class Events<T> {
         for (const side of ["end", "start"] as const) {
             const start = side === "start";
             const threshold = v.height * ((start ? p.onStartReachedThreshold : p.onEndReachedThreshold) ?? 0.5);
-            const distanceToEdge = () => (start ? v.scroll : v.frame.total - v.height - v.scroll);
+            const distanceToEdge = () => (start ? v.scroll : v.endOffset - v.scroll);
             const distance = distanceToEdge();
             const previous = this[side];
             const inside = (!start && total < v.height) || (threshold > 0 && Math.abs(distance) <= threshold);
@@ -186,9 +186,7 @@ export class Events<T> {
         const start = waiting || p.onFirstVisibleItemChanged ? v.start : -1;
         if (waiting) {
             const end = v.end;
-            v.awaitingRows = v.frame.rows.some(
-                (row) => !row.fixed && row.index >= start && row.index <= end && g.known(row.index) === undefined,
-            );
+            v.awaitingRows = v.frame.rows.some((row) => row.index >= start && row.index <= end && g.needsSize(row));
             if (v.awaitingRows) return;
         }
         const { activeStickyIndex: is } = v;

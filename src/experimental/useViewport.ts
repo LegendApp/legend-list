@@ -144,26 +144,50 @@ export function contentPadding(
         : { after: bottom, before: top, padding: left + right };
 }
 
-// Keep collection data, layout policy and integration internals off both host views.
-const listKeys = new Set(
-    `
-    data dataSource dataKey dataVersion children renderItem extraData itemsAreEqual keyExtractor
-    alignItemsAtEnd alwaysRender columnWrapperStyle drawDistance synchronous estimatedItemSize
-    estimatedListSize getFixedItemSize getItemType ItemSeparatorComponent initialScrollAtEnd
-    initialScrollIndex initialScrollOffset ListEmptyComponent ListFooterComponent ListFooterComponentStyle
-    ListHeaderComponent ListHeaderComponentStyle estimatedHeaderSize maintainScrollAtEnd
-    maintainScrollAtEndThreshold maintainVisibleContentPosition anchoredEndSpace contentInsetEndAdjustment
-    numColumns rtl onEndReached onEndReachedThreshold onItemSizeChanged onLoad onReady onMetricsChange
-    onFirstVisibleItemChanged experimental_adaptiveRender experimental_hideItemsUntilMeasured
-    onRefresh onUserScroll onStartReached onStartReachedThreshold onStickyHeaderChange
-    onViewableItemsChanged overrideItemLayout progressViewOffset recycleItems showImmediately refScrollView
-    refreshing renderScrollComponent snapToIndices viewabilityConfig viewabilityConfigCallbackPairs
-    stickyHeaderIndices stickyHeaderConfig useWindowScroll
-    contentInset contentContainerStyle contentContainerClassName scrollElement horizontal onLayout onScroll
+// These props invalidate layout and must never be forwarded to the scroll host.
+const layoutKeys = [
+    "alignItemsAtEnd",
+    "anchoredEndSpace",
+    "columnWrapperStyle",
+    "dataVersion",
+    "drawDistance",
+    "estimatedItemSize",
+    "experimental_hideItemsUntilMeasured",
+    "getFixedItemSize",
+    "getItemType",
+    "initialScrollAtEnd",
+    "initialScrollIndex",
+    "initialScrollOffset",
+    "itemsAreEqual",
+    "keyExtractor",
+    "maintainScrollAtEnd",
+    "maintainScrollAtEndThreshold",
+    "maintainVisibleContentPosition",
+    "numColumns",
+    "onItemSizeChanged",
+    "overrideItemLayout",
+    "positionComponentInternal",
+    "recycleItems",
+    "rtl",
+    "stickyHeaderConfig",
+    "stickyHeaderIndices",
+    "viewabilityConfig",
+    "viewabilityConfigCallbackPairs",
+] as const satisfies readonly (keyof ListProps<unknown>)[];
+const listKeys = new Set<string>([
+    ...layoutKeys,
+    ...`
+    data dataSource dataKey children renderItem extraData alwaysRender synchronous estimatedListSize
+    ItemSeparatorComponent ListEmptyComponent ListFooterComponent ListFooterComponentStyle ListHeaderComponent
+    ListHeaderComponentStyle estimatedHeaderSize contentInsetEndAdjustment onEndReached onEndReachedThreshold
+    onLoad onReady onMetricsChange onFirstVisibleItemChanged experimental_adaptiveRender onRefresh onUserScroll
+    onStartReached onStartReachedThreshold onStickyHeaderChange onViewableItemsChanged progressViewOffset
+    showImmediately refScrollView refreshing renderScrollComponent snapToIndices useWindowScroll contentInset
+    contentContainerStyle contentContainerClassName scrollElement horizontal onLayout onScroll
 `
         .trim()
         .split(/\s+/),
-);
+]);
 export function hostProps<P extends object>(props: P) {
     const result: Record<string, unknown> = {};
     for (const key in props) if (!listKeys.has(key) && !key.endsWith("Internal")) result[key] = props[key];
@@ -321,7 +345,6 @@ export function useViewport<T>(
         if (seed && seed > 0) view.update({ ...layout(), height: seed });
         return view;
     });
-    const hostOffset = React.useRef(ios !== undefined ? viewport.scroll : 0);
     const [frame, setFrame] = React.useState<Frame<T>>(() =>
         height ? viewport.frame : { generation: 0, rows: [], total: 0 },
     );
@@ -424,39 +447,13 @@ export function useViewport<T>(
         nativeAnchor,
         controls.anchorOffset,
         horizontal,
-        props.rtl,
-        props.columnWrapperStyle,
         sourceKey,
-        props.stickyHeaderIndices,
-        props.stickyHeaderConfig,
-        props.alignItemsAtEnd,
-        props.anchoredEndSpace,
-        props.maintainScrollAtEndThreshold,
         viewport,
         data,
         dataSource,
-        props.dataVersion,
-        props.drawDistance,
-        props.recycleItems,
-        props.positionComponentInternal,
         synchronous,
-        props.getFixedItemSize,
-        props.estimatedItemSize,
-        props.experimental_hideItemsUntilMeasured,
         extraData,
-        props.itemsAreEqual,
-        props.onItemSizeChanged,
-        props.getItemType,
-        props.viewabilityConfig,
-        props.viewabilityConfigCallbackPairs,
-        props.initialScrollAtEnd,
-        props.initialScrollIndex,
-        props.initialScrollOffset,
-        props.keyExtractor,
-        props.maintainScrollAtEnd,
-        props.maintainVisibleContentPosition,
-        props.numColumns,
-        props.overrideItemLayout,
+        ...layoutKeys.map((key) => props[key]),
     ]);
     React.useLayoutEffect(() => {
         const pin = props.alwaysRender;
@@ -469,22 +466,24 @@ export function useViewport<T>(
         return dataSource.subscribe((edit) => publish(viewport.mutate(dataSource, edit)));
     }, [dataSource, viewport, height > 0]);
 
-    const restore = React.useRef(false);
-    const applied = React.useRef(0);
-    const previousWidth = React.useRef(0);
-    // The host offset after this frame's native anchor shift, and whether the frame must write the scroll.
+    const hostPosition = React.useRef({
+        extent: 0,
+        offset: ios !== undefined ? viewport.scroll : 0,
+        restore: false,
+        shift: 0,
+    }).current;
     const placement = (shown: Frame<T>) => {
-        let expected = hostOffset.current + viewport.shift - applied.current;
+        let expected = hostPosition.offset + viewport.shift - hostPosition.shift;
         if (viewport.endHeld && expected > shown.total - height)
             expected = Math.max(viewport.minOffset, shown.total - height);
         // Another list can move a shared web scroll owner without changing our clamped offset.
         const writes =
-            (restore.current &&
+            (hostPosition.restore &&
                 viewport.inputs.native &&
                 !controls.active &&
                 viewport.inputs.maintainScrollAtEnd &&
                 (viewport.intent ?? viewport.nearEnd())) ||
-            (viewport.inputs.inverted && previousWidth.current !== shown.total - height) ||
+            (viewport.inputs.inverted && hostPosition.extent !== shown.total - height) ||
             (controls.moving && (viewport.request || controls.host?.current?.getRawScrollOffset)) ||
             Math.abs((viewport.initialOffset ?? viewport.scroll) - expected) >= 0.001;
         return { expected, writes };
@@ -496,28 +495,28 @@ export function useViewport<T>(
     const commit = (shown: Frame<T>) => {
         controls.pendingKey?.();
         // Revealing Suspense can replace the frame before layout effects reconnect.
-        if (controls.detached) restore.current = true;
+        if (controls.detached) hostPosition.restore = true;
         if (viewport.frame !== shown || !viewport.height) return;
         const { expected, writes } = placement(shown);
         const request = viewport.initialOffset ?? viewport.scroll;
         viewport.initialOffset = undefined;
-        hostOffset.current = expected;
-        applied.current = viewport.shift;
+        hostPosition.offset = expected;
+        hostPosition.shift = viewport.shift;
         if (writes) {
             if (!controls.moving) controls.adjustments++;
             write(request, controls);
-            hostOffset.current = viewport.scroll;
+            hostPosition.offset = viewport.scroll;
         }
         if (viewport.inputs.native)
             controls.scrollWithin = (offset) => {
                 if (viewport.frame !== shown || !viewport.scrollWithin(offset)) return false;
                 write(offset, controls);
-                hostOffset.current = offset;
+                hostPosition.offset = offset;
                 controls.commit();
                 return true;
             };
-        restore.current = false;
-        previousWidth.current = shown.total - height;
+        hostPosition.restore = false;
+        hostPosition.extent = shown.total - height;
         if (!viewport.inputs.native) diagnostics?.web(controls.props, viewport);
         controls.commit();
     };
@@ -533,7 +532,7 @@ export function useViewport<T>(
             }
             const revision = viewport.geometry.revision;
             const next = viewport.update({ nativeSize, observed });
-            hostOffset.current = revision !== viewport.geometry.revision ? observed : viewport.scroll;
+            hostPosition.offset = revision !== viewport.geometry.revision ? observed : viewport.scroll;
             if (next === before) controls.commit();
             else publish(next);
         },
@@ -592,7 +591,7 @@ export function useViewport<T>(
         controls,
         footerSize,
         frame,
-        hostOffset,
+        hostPosition,
         observe,
         provide: (children: React.ReactNode) => React.createElement(Context.Provider, { value: owner }, children),
         publish,

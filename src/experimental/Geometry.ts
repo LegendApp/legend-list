@@ -47,18 +47,21 @@ export class Geometry<T> {
     private confirmed?: Set<number>;
     revision = 0;
 
-    constructor(private inputs?: ListInputs<T>) {
-        const columns = inputs?.numColumns ?? 1;
+    private inputs: ListInputs<T>;
+    constructor(initial?: ListInputs<T>) {
+        const inputs = initial ?? {};
+        this.inputs = inputs;
+        const columns = inputs.numColumns ?? 1;
         this.columns = columns;
-        if (columns === 1 && inputs?.estimateFromRows === true) this.counts = new Map();
-        const length = inputs?.dataSource?.getLength() ?? inputs?.data?.length ?? 0;
+        if (columns === 1 && inputs.estimateFromRows === true) this.counts = new Map();
+        const length = inputs.dataSource?.getLength() ?? inputs.data?.length ?? 0;
         if (!Number.isInteger(length) || length < 0 || length > 0xffffffff) throw new RangeError("Invalid length");
         this.length = length;
-        this.estimate = inputs ? (inputs.estimatedItemSize ?? 100) : 0;
-        this.gap = inputs?.columnWrapperStyle?.rowGap ?? inputs?.columnWrapperStyle?.gap ?? 0;
-        if (inputs && !(this.estimate >= 0 && Number.isFinite(this.estimate))) throw new RangeError("Invalid estimate");
+        this.estimate = initial ? (inputs.estimatedItemSize ?? 100) : 0;
+        this.gap = inputs.columnWrapperStyle?.rowGap ?? inputs.columnWrapperStyle?.gap ?? 0;
+        if (!(this.estimate >= 0 && Number.isFinite(this.estimate))) throw new RangeError("Invalid estimate");
         if (columns < 1 || !Number.isInteger(columns)) throw new RangeError("Invalid column count");
-        if (columns > 1 && inputs?.overrideItemLayout) {
+        if (columns > 1 && inputs.overrideItemLayout) {
             this.packing = new PackedRows(length, columns);
             const override = inputs.overrideItemLayout;
             this.packing.pack(columns, (index) => {
@@ -72,14 +75,14 @@ export class Geometry<T> {
         this.capacity = 2 ** Math.ceil(Math.log2(Math.max(1, this.count)));
         // An array can supply a better estimate without reading every row up to an initial index.
         const sample =
-            inputs?.data && inputs.getFixedItemSize && inputs.estimateFromRows
+            inputs.data && inputs.getFixedItemSize && inputs.estimateFromRows
                 ? Array.from({ length: Math.min(length, 20) }, (_, i) => this.fixedSize(i, this.item(i)))
                 : undefined;
         if (sample && !this.variable) {
             const sum = sample.reduce<number>((n, size) => n + size!, 0);
             if (sum > 0) this.estimate = sum / sample.length;
         }
-        if (inputs && !this.estimate && !sample) this.estimate = 100;
+        if (initial && !this.estimate && !sample) this.estimate = 100;
         if (sample) {
             this.prefix = sample.length;
             sample.forEach((size, index) => {
@@ -109,7 +112,7 @@ export class Geometry<T> {
         const data = next.data;
         const length = data?.length ?? next.dataSource?.getLength() ?? 0;
         const count = Math.ceil(length / this.columns);
-        if (!before || !this.length || length < this.length) return false;
+        if (!this.length || length < this.length) return false;
         let changed: number[] | undefined;
         if (data && before.data) {
             const prior = before.data;
@@ -190,13 +193,13 @@ export class Geometry<T> {
     }
 
     item(index: number) {
-        const inputs = this.inputs!;
+        const inputs = this.inputs;
         return inputs.dataSource ? inputs.dataSource.getItem(index) : inputs.data![index];
     }
 
     private readonly keys = new Map<number, string>();
     key(index: number, item?: T, remember = false) {
-        const inputs = this.inputs!;
+        const inputs = this.inputs;
         if (!inputs.dataSource && !inputs.keyExtractor) return String(index);
         const known = this.keys.get(index);
         if (known !== undefined) return known;
@@ -218,8 +221,8 @@ export class Geometry<T> {
             if (this.known(index) === undefined) continue;
             const item = this.item(index);
             sizes.set(this.key(index, item), size);
-            if (!size || (this.inputs?.getFixedItemSize && !this.variable?.has(index))) continue;
-            const name = (item !== undefined && this.inputs?.getItemType?.(item, index)) || "default";
+            if (!size || (this.inputs.getFixedItemSize && !this.variable?.has(index))) continue;
+            const name = (item !== undefined && this.inputs.getItemType?.(item, index)) || "default";
             averages[name] ??= { average: 0, count: 0 };
             const value = averages[name];
             value.average += (size - value.average) / ++value.count;
@@ -234,7 +237,7 @@ export class Geometry<T> {
         preserve: boolean,
         relocate?: CollectionChange["relocate"],
     ) {
-        const source = this.inputs!.dataSource;
+        const source = this.inputs.dataSource;
         const carry = preserve && this !== previous;
         if (!this.length) {
             // Keep only sparse measurements through a transient empty array.
@@ -248,7 +251,7 @@ export class Geometry<T> {
             return;
         }
         const retain = (key: string, prior: number, index: number) => {
-            if (index < 0 || (this.inputs!.getFixedItemSize && this.resolve(index))) return;
+            if (index < 0 || (this.inputs.getFixedItemSize && this.resolve(index))) return;
             this.measure(index, previous.paused?.get(prior) ?? previous.size(prior), key);
             if (previous.hints?.has(prior)) this.hint(index);
         };
@@ -262,7 +265,7 @@ export class Geometry<T> {
         };
         if (carry) {
             if (relocate) this.carry(previous, relocate);
-            else if (!source && this.inputs?.getFixedItemSize && previous.inputs?.getFixedItemSize) {
+            else if (!source && this.inputs.getFixedItemSize && previous.inputs.getFixedItemSize) {
                 // Recompute only the fixed rows already contributing to the old offsets.
                 for (const i of previous.sizes.keys()) {
                     if (i < this.length && !previous.variable?.has(i)) this.resolve(i);
@@ -273,7 +276,7 @@ export class Geometry<T> {
                 // Reuse a streaming tail's height only as a hint. It still needs a fresh measurement.
                 if (
                     index === -1 &&
-                    this.inputs?.maintainScrollAtEnd &&
+                    this.inputs.maintainScrollAtEnd &&
                     prior === this.length - 1 &&
                     !this.inputs.getFixedItemSize &&
                     this.has(prior, key, true) &&
@@ -315,14 +318,14 @@ export class Geometry<T> {
     private carry(previous: Geometry<T>, relocate: (i: number, kind: "size") => number) {
         if (
             (!previous.revision && previous.estimate === this.estimate) ||
-            !(previous.inputs?.getFixedItemSize || previous.hints)
+            !(previous.inputs.getFixedItemSize || previous.hints)
         )
             return;
         for (const [prior, size] of previous.sizes) {
             const hint = previous.hints?.has(prior);
             if (
                 size === this.estimate ||
-                (!hint && (!previous.inputs?.getFixedItemSize || previous.variable?.has(prior)))
+                (!hint && (!previous.inputs.getFixedItemSize || previous.variable?.has(prior)))
             )
                 continue;
             const i = relocate(prior, "size");
@@ -332,7 +335,7 @@ export class Geometry<T> {
     // Only the item and its measured geometry survive a remount. Mounted keys and slot state stay local.
     private history(create = false) {
         const p = this.inputs;
-        if (!p?.data || this.columns !== 1 || p.ItemSeparatorComponent || !p.cross) return;
+        if (!p.data || this.columns !== 1 || p.ItemSeparatorComponent || !p.cross) return;
         const owner = p.keyExtractor ?? p.data;
         const rows = saved.get(owner) ?? saved.get(p.data) ?? (create ? new Map<string, SavedRow>() : undefined);
         if (!rows) return;
@@ -402,8 +405,8 @@ export class Geometry<T> {
     }
     // At a start seek, resolve the next row only after the previous row has its type estimate.
     fill(index: number, bottom?: number) {
-        const type = this.inputs?.getItemType;
-        if (!type || !this.inputs?.dataSource || this.columns !== 1) return;
+        const type = this.inputs.getItemType;
+        if (!type || !this.inputs.dataSource || this.columns !== 1) return;
         let averages: ReturnType<Geometry<T>["snapshot"]>["averages"] | undefined;
         for (; index < this.length && (bottom === undefined || this.offset(index) <= bottom); index++) {
             if (!this.sizes.has(index) && !this.resolve(index)) {
@@ -414,6 +417,9 @@ export class Geometry<T> {
             }
             if (bottom === undefined) break;
         }
+    }
+    needsSize(row: { fixed: boolean; index: number }) {
+        return !row.fixed && this.known(row.index) === undefined;
     }
     known(index: number) {
         return this.hints?.has(index) || (this.confirmed && !this.confirmed.has(index))
@@ -427,13 +433,13 @@ export class Geometry<T> {
     private stamp?: unknown;
     index(key: string): number | undefined {
         const inputs = this.inputs;
-        const source = inputs?.dataSource;
-        if (!source && !inputs?.keyExtractor) {
+        const source = inputs.dataSource;
+        if (!source && !inputs.keyExtractor) {
             const index = Number(key);
             return Number.isInteger(index) && this.has(index, key) ? index : undefined;
         }
         const found = this.found;
-        const stamp = source ? source.getRevision() : inputs!.data;
+        const stamp = source ? source.getRevision() : inputs.data;
         if (this.stamp !== stamp) {
             this.stamp = stamp;
             for (const [other, at] of found) if (at < 0) found.delete(other);
@@ -488,14 +494,14 @@ export class Geometry<T> {
     }
 
     private fixedSize(index: number, item: T | undefined, type?: string) {
-        const inputs = this.inputs!;
+        const inputs = this.inputs;
         const size = inputs.getFixedItemSize!(item!, index, type ?? inputs.getItemType?.(item!, index) ?? "");
         if (size !== undefined) return layoutSize(size);
         this.variable ??= new Set();
         this.variable.add(index);
     }
     resolve(index: number, item?: T, type?: string) {
-        if (!this.inputs?.getFixedItemSize || this.variable?.has(index)) return false;
+        if (!this.inputs.getFixedItemSize || this.variable?.has(index)) return false;
         if (this.known(index) !== undefined) return true;
         if (item === undefined) item = this.item(index);
         if (this.inputs.dataSource && item === undefined) return false;
@@ -505,7 +511,7 @@ export class Geometry<T> {
     }
 
     resolveTarget(index: number, initial = false) {
-        if (!this.inputs?.getFixedItemSize) return;
+        if (!this.inputs.getFixedItemSize) return;
         if (initial || this.inputs.dataSource) this.resolve(index);
         else while (this.prefix <= index) this.resolve(this.prefix++);
     }
@@ -554,7 +560,7 @@ export class Geometry<T> {
             if (
                 this.columns !== 1 ||
                 this.sampled ||
-                this.inputs?.estimateFromRows !== "visible" ||
+                this.inputs.estimateFromRows !== "visible" ||
                 start < 0 ||
                 end <= start
             )
@@ -564,7 +570,7 @@ export class Geometry<T> {
             for (let index = start; index <= end; index++) {
                 const size = this.known(index);
                 if (size === undefined) return false;
-                if (size > 0 && (!this.inputs?.getFixedItemSize || this.variable?.has(index))) {
+                if (size > 0 && (!this.inputs.getFixedItemSize || this.variable?.has(index))) {
                     count++;
                     sum += size;
                 }

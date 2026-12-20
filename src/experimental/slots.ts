@@ -83,12 +83,12 @@ export class Slots<T> {
             signal.epoch = epoch;
             // A measurement can reveal this cell or move the point where the next
             // header pushes this one, even when its item and position are unchanged.
-            const unknown = view && !row.fixed && view.geometry.known(row.index) === undefined;
+            const unknown = view?.geometry.needsSize(row);
             if (unknown) this.needsMeasurement = true;
             // Web headers pin with CSS. Only native rows need their push boundary.
             const following = view?.inputs.native ? view.headers?.next.get(row.index) : undefined;
             const layout =
-                unknown && view.inputs.experimental_hideItemsUntilMeasured
+                unknown && view?.inputs.experimental_hideItemsUntilMeasured
                     ? false
                     : following !== undefined
                       ? stickyTravel(view!.geometry, row.index, following, 0)

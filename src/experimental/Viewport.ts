@@ -202,7 +202,7 @@ export class Viewport<T> {
     intent?: boolean;
     nearEnd(growth = 0) {
         return (
-            this.frame.total - this.height - this.scroll - growth <=
+            this.endOffset - this.scroll - growth <=
             Math.max(1, this.height * (this.inputs?.maintainScrollAtEndThreshold ?? 0.1))
         );
     }
@@ -298,6 +298,10 @@ export class Viewport<T> {
     content = 0;
     awaitingRows = false;
     nativeInset?: number;
+    // The offset that aligns the two ends, negative for content shorter than the viewport.
+    get endOffset() {
+        return this.frame.total - this.height;
+    }
     get minOffset() {
         const inset = this.inputs?.insetTop || this.nativeInset;
         return inset ? -inset : 0;
@@ -328,8 +332,7 @@ export class Viewport<T> {
         const index = this.start;
         let target: Target = { offset: this.scroll };
         if (mode === "full") this.held = undefined;
-        else if (this.inputs.maintainScrollAtEnd && this.frame.total - this.height - this.scroll <= 1)
-            target = endTarget;
+        else if (this.inputs.maintainScrollAtEnd && this.endOffset - this.scroll <= 1) target = endTarget;
         else if (index >= 0)
             target = { index, viewOffset: this.leading + previous.offset(index) - this.scroll, viewPosition: 0 };
         previous.forget();
@@ -672,7 +675,7 @@ export class Viewport<T> {
         const refill = input && !input.edit && input.inputs === this.inputs;
         if (!observed && !measured) this.stride = 0;
         const previous = this.geometry;
-        const oldEnd = Math.max(0, this.frame.total - this.height);
+        const oldEnd = Math.max(0, this.endOffset);
         const mode = (input?.inputs ?? this.inputs)?.maintainScrollAtEnd;
         const follow = !!layout && this.shouldFollow(layout, mode);
         if (!mode || "target" in change) this.queuedEnd = false;
@@ -897,7 +900,7 @@ export class Viewport<T> {
     destination(target: Target) {
         const store = this.geometry;
         if ("offset" in target) return target.offset;
-        if ("end" in target) return Math.max(this.minOffset, this.frame.total - this.height) - (target.viewOffset ?? 0);
+        if ("end" in target) return Math.max(this.minOffset, this.endOffset) - (target.viewOffset ?? 0);
         if (store.length) {
             const index = Math.max(0, Math.min(Math.trunc(target.index), store.length - 1));
             store.resolveTarget(index, this.landing?.initial);
