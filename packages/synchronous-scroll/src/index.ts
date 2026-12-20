@@ -5,6 +5,8 @@ export interface SynchronousScrollControllerProps {
     resolveScrollTagRef?: { current: (() => void) | null };
     scrollViewRef: RefObject<unknown>;
     onScrollbarDrag?: (dragging: boolean) => void;
+    /** @internal Latest applied offset for a matching data generation and viewport. */
+    readOffsetRef?: { current: ((generation: number, height: number) => number | null) | null };
     suppressScrollEvents?: boolean;
     windowDistance?: number;
     estimatedSize?: number;

@@ -728,6 +728,32 @@ it("prepares ahead without reporting a proposed offset as an observed scroll", (
         expect(state.nativeMeasurement?.offset).toBe(scroll + 950);
         expect(state.scroll).toBe(scroll);
         expect(counts()).toEqual(before);
+        // A second swipe cancels the hold before a sparse scroll event reaches JS.
+        const read = mock(() => scroll + 1500);
+        controller.readOffsetRef!.current = read;
+        act(() => controller.onPrepareScroll(scroll + 1200, scroll + 950));
+        act(() => controller.onPrepareScroll(null));
+        expect(read).toHaveBeenCalledWith(state.dataChangeEpoch, state.scrollLength);
+        expect(state.scrollPreparation).toBeUndefined();
+        expect(state.nativeMeasurement?.offset).toBe(scroll + 1500);
+        expect(state.startBuffered).toBeLessThanOrEqual(30);
+        expect(state.endBuffered).toBeGreaterThanOrEqual(33);
+        read.mockImplementation(() => scroll + 2100);
+        act(() => state.triggerCalculateItemsInView!({}));
+        expect(state.startBuffered).toBeGreaterThan(33);
+        expect(state.startBuffered).toBeLessThanOrEqual(42);
+        expect(state.endBuffered).toBeGreaterThanOrEqual(45);
+        // The original window request can arrive after the user has scrolled past it.
+        act(() => controller.onWindow!(window));
+        expect(state.startBuffered).toBeGreaterThan(27);
+        expect(state.startBuffered).toBeLessThanOrEqual(42);
+        expect(state.endBuffered).toBeGreaterThanOrEqual(45);
+        act(() => state.triggerCalculateItemsInView!({ doMVCP: true, mvcpAdjustmentSource: "item-size" }));
+        expect(state.nativeMeasurement?.offset).toBe(scroll + 2100);
+        expect(state.scroll).toBe(scroll);
+        expect(state.lastNativeScroll).toBe(lastNativeScroll);
+        expect(counts()).toEqual(before);
+        controller.readOffsetRef!.current = null;
         state.scrollLength += 100;
         act(() => state.triggerCalculateItemsInView!({ doMVCP: true, mvcpAdjustmentSource: "item-size" }));
         expect(state.nativeMeasurement).toBeUndefined();

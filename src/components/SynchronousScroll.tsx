@@ -2,7 +2,7 @@ import * as React from "react";
 
 import { doMaintainScrollAtEnd } from "@/core/doMaintainScrollAtEnd";
 import { interruptMaintainScrollAtEnd } from "@/core/finishMaintainScrollAtEnd";
-import { getNativeMeasurement } from "@/core/nativeMeasurement";
+import { getNativeMeasurement, readNativeOffset } from "@/core/nativeMeasurement";
 import { WorkKey } from "@/core/ScheduledWork";
 import { Platform } from "@/platform/Platform";
 import type { StateContext } from "@/state/state";
@@ -41,7 +41,8 @@ export function SynchronousScroll({
         if (generation !== state.dataChangeEpoch) setGeneration(state.dataChangeEpoch);
     });
     const listener = React.useMemo(() => {
-        const binding = { active: true, Controller, onPrepareScroll, onScrollbarDrag, onWindow };
+        const readOffsetRef = nativeWindow && Platform.OS === "ios" ? { current: null } : undefined;
+        const binding = { active: true, Controller, onPrepareScroll, onScrollbarDrag, onWindow, readOffsetRef };
         function onWindow(window: Parameters<NonNullable<SynchronousScrollControllerProps["onWindow"]>>[0]) {
             if (!binding.active || state.isUnmounted || state.dataChangeEpoch !== generation || state.scrollingTo)
                 return;
@@ -97,6 +98,8 @@ export function SynchronousScroll({
         }
         function onPrepareScroll(offset: number | null, currentOffset?: number, animated?: boolean) {
             if (!binding.active || state.isUnmounted || state.dataChangeEpoch !== generation) return;
+            // A cancelled hold may arrive after UIKit has already moved again.
+            currentOffset = readNativeOffset(state) ?? currentOffset;
             const current = state.scrollPreparation;
             if (offset === null) {
                 if (!current) return;
@@ -143,6 +146,7 @@ export function SynchronousScroll({
     React.useLayoutEffect(() => {
         listener.active = true;
         state.observeNativeWindow = nativeWindow;
+        state.readOffsetRef = listener.readOffsetRef;
         state.synchronousScrollActive = Platform.OS === "macos";
         return () => {
             state.scrollbarDragging = false;
@@ -153,6 +157,7 @@ export function SynchronousScroll({
             }
             state.nativeMeasurement = undefined;
             state.observeNativeWindow = false;
+            state.readOffsetRef = undefined;
             state.synchronousScrollActive = false;
             listener.active = false;
         };
@@ -165,6 +170,7 @@ export function SynchronousScroll({
             onPrepareScroll={listener.onPrepareScroll}
             onScrollbarDrag={listener.onScrollbarDrag}
             onWindow={listener.onWindow}
+            readOffsetRef={listener.readOffsetRef}
             resolveScrollTagRef={resolveScrollTagRef}
             scrollViewRef={state.refScroller}
             suppressScrollEvents={sparseScroll}

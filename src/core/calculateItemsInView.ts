@@ -22,7 +22,7 @@ import {
     syncLayoutStoreStructure,
 } from "@/core/layoutStoreLifecycle";
 import { prepareMVCP } from "@/core/mvcp";
-import { getNativeMeasurement } from "@/core/nativeMeasurement";
+import { currentNativeWindow, getNativeMeasurement } from "@/core/nativeMeasurement";
 import { getObservedScrollOffset } from "@/core/observedScroll";
 import { prepareDataLayout } from "@/core/prepareDataLayout";
 import { reconcileContainers } from "@/core/reconcileContainers";
@@ -251,7 +251,14 @@ export function calculateItemsInView(
 
         const measurement =
             !didDataChange && params.mvcpAdjustmentSource === "item-size" ? getNativeMeasurement(state) : undefined;
-        const nativeWindow = params.nativeWindow ?? measurement;
+        const nativeWindow =
+            !Platform.isWeb &&
+            state.readOffsetRef &&
+            !didDataChange &&
+            !suppressInitialScrollSideEffects &&
+            !measurement
+                ? currentNativeWindow(state, params.nativeWindow, drawDistance)
+                : (params.nativeWindow ?? measurement);
         const speed = nativeWindow?.speed ?? params.scrollVelocity ?? getScrollVelocity(state);
 
         ////// Calculate scroll state

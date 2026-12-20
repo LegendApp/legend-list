@@ -21,6 +21,7 @@ export function Controller({
     onPrepareScroll,
     onScrollbarDrag,
     resolveScrollTagRef,
+    readOffsetRef,
     scrollViewRef,
 }: SynchronousScrollControllerProps) {
     const [scrollTag, setScrollTag] = useState<number | null>(null);
@@ -44,6 +45,17 @@ export function Controller({
             };
         }
     });
+
+    useLayoutEffect(() => {
+        if (scrollTag === null || !readOffsetRef || Platform.OS !== "ios") return;
+        const { NativeModules } = require("react-native") as typeof import("react-native");
+        const positions = NativeModules?.LegendListScrollPosition;
+        if (!positions) return;
+        readOffsetRef.current = (epoch, height) => positions.read(scrollTag, epoch, height);
+        return () => {
+            readOffsetRef.current = null;
+        };
+    }, [scrollTag, readOffsetRef]);
 
     return scrollTag === null
         ? null

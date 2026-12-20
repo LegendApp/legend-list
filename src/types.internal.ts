@@ -310,6 +310,7 @@ export interface InternalState {
     pendingStartEdgeSeek?: { observedOffset?: number };
     scrollRequest?: ScrollRequest;
     observeNativeWindow?: boolean;
+    readOffsetRef?: { current: ((generation: number, height: number) => number | null) | null };
     onScrollTargetChanged?: () => void;
     nativeMeasurement?: NativeRenderWindow & { generation: number; viewport: number };
     synchronousScrollActive?: boolean;

@@ -7,13 +7,6 @@
 #include <optional>
 
 namespace legendlist {
-inline double coastTakeoverVelocity(double velocity, double remaining, double decay, bool snapping) {
-    // Repeated swipes amplify UIKit’s projected distance without increasing the release velocity.
-    // A snap target instead specifies alignment, so keep the original speed limit.
-    if (!snapping) return remaining * decay;
-    return std::copysign(std::min(std::abs(velocity), std::abs(remaining) * decay), velocity);
-}
-
 inline bool waitForCoastLayout(double &deadline, double now, double timeout) {
     if (!deadline) deadline = now + timeout;
     return now < deadline;

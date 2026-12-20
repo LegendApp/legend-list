@@ -1,3 +1,4 @@
+#include "../../packages/synchronous-scroll/ios/CoastPacing.h"
 #include "../../packages/synchronous-scroll/ios/CoastTranslation.h"
 #include "../../packages/synchronous-scroll/ios/RowCoverage.h"
 #include <cassert>
@@ -33,16 +34,30 @@ static void testRowCoverage() {
 int main() {
     testRowCoverage();
     using legendlist::matchesCoastTranslation;
-    using legendlist::coastTakeoverVelocity;
-    const double decay = -std::log(.998);
-    // UIKit projected 11,729 points left after a series of swipes at 10.682 pt/ms.
     for (double sign : {-1., 1.}) {
-        const double velocity = sign * 10.682;
-        const double remaining = sign * 11729;
-        assert(std::abs(coastTakeoverVelocity(velocity, remaining, decay, false) / decay - remaining) < .001);
-        assert(coastTakeoverVelocity(velocity, remaining, decay, true) == velocity);
-        assert(coastTakeoverVelocity(velocity, sign * 250, decay, true) == sign * 250 * decay);
-        assert(coastTakeoverVelocity(velocity, sign * 250, decay, false) == sign * 250 * decay);
+        legendlist::CoastPacing pace;
+        pace.begin(0, 60);
+        pace.propose(0, sign * 340, 1);
+        assert(!pace.behind);
+        assert(pace.budget(0, sign * 340, sign * 400, 1) == 340);
+        // After a stalled frame, allow progressively larger moves as rows arrive.
+        pace.propose(0, sign * 670, 1 + 1. / 60);
+        assert(pace.behind);
+        double slow = pace.budget(0, sign * 670, sign * 450, 1.05);
+        assert(slow > 0 && slow < 340);
+        double fast = pace.budget(0, sign * 670, sign * 850, 1.07);
+        assert(fast > slow && fast <= 340);
+        // A coordinate correction does not consume momentum or add throughput.
+        double supply = pace.supply;
+        pace.translate(300);
+        pace.budget(300, 300 + sign * 670, 300 + sign * 850, 1.08);
+        assert(pace.supply == supply);
+        pace.propose(300 + sign * 670, 300 + sign * 980, 1.09);
+        assert(!pace.behind);
+        pace.propose(300 + sign * 670, 300 + sign * 600, 1.10);
+        assert(!pace.behind && !pace.supply);
+        pace.begin(10, 120);
+        assert(pace.frame == 1. / 120 && !pace.peakStep && !pace.behind);
     }
 
     double deadline = 0;
