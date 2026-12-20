@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { checkTranscript } from "../../benchmarks/independent/check-transcript.mjs";
 import { score } from "../../benchmarks/independent/check-work.mjs";
 
 function fixture(memory) {
@@ -12,6 +13,7 @@ function fixture(memory) {
                 add("warm", { retained: 3100000 });
                 add("long", { cpu: 950, moves: 240, mounted: 62, renders: 4800, late: 0, retained: 7800000 });
                 add("repeat", { cpu: 950, moves: 256, mounted: 62, renders: 5128, late: 0, retained: 7990000 });
+                add("sparse", { moves: 48, late: 0 });
                 add("dispose", { alive: false, mounted: 0, retained: 3200000 });
             }
         }
@@ -52,4 +54,25 @@ test("a quiet repeat still fails for growth or a retained list after disposal", 
     input.first("repeat").retained += 524288;
     input.first("dispose").alive = true;
     expect(score(input)).toEqual(["fixed round 1 repeat growth", "fixed round 1 disposal"]);
+});
+
+test("distant browser jumps must hit both viewport edges on the first frame", () => {
+    const input = fixture(true);
+    const jumps = input.first("sparse");
+    jumps.late = 14;
+    expect(score(input)).toEqual(["fixed round 1 sparse coverage"]);
+    jumps.late = 0;
+    jumps.moves = 34;
+    expect(score(input)).toEqual(["fixed round 1 sparse coverage"]);
+});
+
+test("the transcript stays pinned when the window shrinks, even when the sidebar does not", () => {
+    const end = { contentLength: 32669, end: 314, length: 315, owners: ["Chat"], scroll: 32165, scrollLength: 504, step: "end" };
+    const resized = { ...end, contentLength: 32698, end: 313, scroll: 32194, scrollLength: 364, step: "end resize 1000x560" };
+    const steps = [end, { ...resized, owners: ["SidebarList"] }, resized];
+    expect(checkTranscript({ steps })).toEqual(["end resize 1000x560 last visible 313, expected 314, gap 140.0 pt"]);
+    resized.end = 314;
+    resized.scroll = 32332.5;
+    expect(checkTranscript({ steps })).toEqual([]);
+    expect(() => checkTranscript({ steps: [end] })).toThrow("Missing transcript shrink");
 });

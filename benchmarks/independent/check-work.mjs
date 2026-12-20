@@ -56,6 +56,9 @@ export function score({ samples, rounds, windows }) {
                 );
                 compare(stage, "cpu", 20);
             }
+            // The last 14 jumps cross 2^24 CSS pixels, where transformed rows can lose hit tests.
+            const sparse = read("sparse");
+            check(sparse.moves === 48 && sparse.late === 0, "sparse coverage");
             const heap = (stage) => {
                 const bytes = read(stage).retained;
                 if (!Number.isInteger(bytes) || bytes <= 0) throw Error(label + " invalid retained heap at " + stage);
