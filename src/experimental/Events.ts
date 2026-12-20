@@ -182,13 +182,16 @@ export class Events<T> {
         const prev = this.last;
         // Estimated bounds can mount cells before the host reports a real layout.
         if ((!g.length && !prev) || (v.inputs.native && p.showImmediately && !v.inputs.cross)) return;
-        if (v.inputs.native && !prev && (p.onLoad || p.onReady || p.experimental_adaptiveRender)) {
+        const waiting = v.inputs.native && !prev && (p.onLoad || p.onReady || p.experimental_adaptiveRender);
+        const start = waiting || p.onFirstVisibleItemChanged ? v.start : -1;
+        if (waiting) {
+            const end = v.end;
             v.awaitingRows = v.frame.rows.some(
-                (row) => !row.fixed && row.index >= v.start && row.index <= v.end && g.known(row.index) === undefined,
+                (row) => !row.fixed && row.index >= start && row.index <= end && g.known(row.index) === undefined,
             );
             if (v.awaitingRows) return;
         }
-        const { start, activeStickyIndex: is } = v;
+        const { activeStickyIndex: is } = v;
         const first = !prev || prev.dataKey !== p.dataKey;
         this.last = { dataKey: p.dataKey, sticky: is };
         if (p.onFirstVisibleItemChanged && start >= 0) {

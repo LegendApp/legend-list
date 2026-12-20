@@ -292,11 +292,7 @@ export class Viewport<T> {
             : -1;
     }
     get end() {
-        const store = this.geometry;
-        if (this.start < 0) return -1;
-        return (
-            Math.min(store.length, store.first(store.row(store.at(this.scroll + this.height - this.leading)) + 1)) - 1
-        );
+        return this.start < 0 ? -1 : this.geometry.lastAt(this.scroll + this.height - this.leading);
     }
     content = 0;
     awaitingRows = false;
@@ -1048,7 +1044,7 @@ export class Viewport<T> {
         const available = new Map<number | string, Row<T>>();
         for (const row of this.frame.rows) available.set(reuse ? row.index : row.key, row);
         const released = this.released;
-        const append = (index: number, y: number, column: number, span: number) => {
+        const append = (index: number, y: number) => {
             const retained = reuse && available.get(index);
             if (retained) {
                 available.delete(index);
@@ -1063,7 +1059,7 @@ export class Viewport<T> {
             // A released row that returns keeps its slot and mounted content.
             const prior = available.get(key) ?? released.get(key);
             if (!available.delete(key)) released.delete(key);
-            const row = this.describe(index, y, column, span, item, key, prior, edit);
+            const row = this.describe(index, y, item, key, prior, edit);
             // The key shows in one place. Its old slot holds nothing it can reuse.
             if (prior && row.slot < 0) this.discard(prior.slot, prior.type);
             rows.push(row);
@@ -1137,18 +1133,9 @@ export class Viewport<T> {
                 first--;
             if (start === scroll) {
                 this.startBuffered = first < store.length ? first : -1;
-                this.endBuffered =
-                    first < store.length
-                        ? Math.min(store.length, store.first(store.row(store.at(bottom)) + 1)) - 1
-                        : -1;
+                this.endBuffered = first < store.length ? store.lastAt(bottom) : -1;
             }
-            const index = Math.max(through + 1, first);
-            if (index < store.length)
-                store.visit(
-                    store.first(store.row(index)) < index ? store.first(store.row(index) + 1) : index,
-                    bottom,
-                    append,
-                );
+            store.visit(Math.max(through + 1, first), bottom, append);
             through = rows.at(-1)?.index ?? through;
         }
         const forward = this.forward ?? !this.startsAtEnd;
@@ -1161,7 +1148,7 @@ export class Viewport<T> {
             const include = (i: number | undefined) => {
                 if (i === undefined || !Number.isInteger(i) || i < 0 || i >= store.length || mounted.has(i)) return;
                 mounted.add(i);
-                append(i, store.offset(i), store.column(i), store.span(i));
+                append(i, store.offset(i));
             };
             let nextTop = Infinity;
             if (headers) {
@@ -1212,7 +1199,7 @@ export class Viewport<T> {
                     if (index < 0 || index >= store.length || !available.has(reuse ? index : store.key(index))) break;
                     const top = store.offset(index);
                     if (top < start - limit || top >= start + height + limit) break;
-                    append(index, top, 0, 1);
+                    append(index, top);
                 }
                 if (step < 0) rows.reverse();
             }
@@ -1286,8 +1273,6 @@ export class Viewport<T> {
     private describe(
         index: number,
         y: number,
-        column: number,
-        span: number,
         item: T | undefined,
         key: string,
         prior: Row<T> | undefined,
@@ -1312,7 +1297,7 @@ export class Viewport<T> {
             last: index >= store.length - numColumns,
             // The final physical row can contain fewer items than the last numColumns keys.
             lastRow: index >= (store.length ? store.first(store.row(store.length - 1)) : 0),
-            left: `${(column * 100) / numColumns}%`,
+            left: `${(store.column(index) * 100) / numColumns}%`,
             slot: prior && type === prior.type ? prior.slot : -1,
             top: y,
             type,
@@ -1320,7 +1305,7 @@ export class Viewport<T> {
                 edit && prior && (!edit.relocate || edit.relocate(prior.index, "render") === -1)
                     ? edit.revision
                     : prior?.version,
-            width: `${(span * 100) / numColumns}%`,
+            width: `${(store.span(index) * 100) / numColumns}%`,
         };
     }
 
@@ -1364,15 +1349,7 @@ export class Viewport<T> {
             const row =
                 index === undefined
                     ? undefined
-                    : this.describe(
-                          index,
-                          store.offset(index),
-                          store.column(index),
-                          store.span(index),
-                          store.item(index),
-                          prior.key,
-                          prior,
-                      );
+                    : this.describe(index, store.offset(index), store.item(index), prior.key, prior);
             if (row && row.slot >= 0) this.released.set(row.key, row);
             else this.discard(prior.slot, prior.type);
         }

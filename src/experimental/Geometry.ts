@@ -605,6 +605,10 @@ export class Geometry<T> {
         return this.first(row);
     }
 
+    lastAt(offset: number) {
+        return this.first(this.row(this.at(offset)) + 1) - 1;
+    }
+
     column(index: number) {
         return this.packing?.column[index] ?? index % this.columns;
     }
@@ -612,14 +616,16 @@ export class Geometry<T> {
         return this.packing?.span[index] ?? 1;
     }
 
-    visit(start: number, bottom: number, emit: (index: number, y: number, column: number, span: number) => void) {
+    visit(start: number, bottom: number, emit: (index: number, y: number) => void) {
         if (start >= this.length) return;
-        let y = this.offset(start);
-        for (let row = this.row(start); row < this.count && y < bottom; row++) {
+        // Overlapping windows can start partway through a grid row already visited.
+        let row = this.row(start);
+        if (this.first(row) < start) row++;
+        let index = this.first(row);
+        let y = this.offset(index);
+        for (; row < this.count && y < bottom; row++) {
             const end = this.first(row + 1);
-            for (let i = this.first(row); i < end; i++) {
-                emit(i, y, this.column(i), this.span(i));
-            }
+            for (; index < end; index++) emit(index, y);
             y += this.height(row) + this.gap;
         }
     }

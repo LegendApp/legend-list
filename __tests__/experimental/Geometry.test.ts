@@ -51,11 +51,26 @@ for (const [columns, packed] of [
                             : [index, y, 0, 1],
                     );
             });
-            geometry.visit(geometry.at(start), start + 150, (...values) => rows.push(values));
+            geometry.visit(geometry.at(start), start + 150, (index, y) =>
+                rows.push([index, y, geometry.column(index), geometry.span(index)]),
+            );
             expect(rows).toEqual(expected);
         }
     });
 }
+
+test("overlapping windows skip a partially covered grid row and include the short last row", () => {
+    const grid = new Geometry({ data: [0, 1, 2, 3, 4], estimatedItemSize: 40, numColumns: 2 });
+    const rows: number[][] = [];
+    grid.visit(1, 120, (index, top) => rows.push([index, top]));
+    expect(rows).toEqual([
+        [2, 40],
+        [3, 40],
+        [4, 80],
+    ]);
+    expect(grid.lastAt(40)).toBe(3);
+    expect(grid.lastAt(120)).toBe(4);
+});
 
 test("a sparse list can seek beyond the signed 32-bit boundary without allocating the intervening rows", () => {
     const data = new Array<number>(2 ** 31 + 100);
