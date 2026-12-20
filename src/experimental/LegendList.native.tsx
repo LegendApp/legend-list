@@ -24,7 +24,9 @@ import { type Signal, useRows } from "./slots";
 export { internal } from "./Position.native";
 
 import {
+    CustomScroll,
     component,
+    contentPadding,
     type Handle,
     hostProps,
     type ListProps,
@@ -311,16 +313,6 @@ function Commit<T>({
     return null;
 }
 
-function CustomScroll({
-    render,
-    options,
-}: {
-    render: NonNullable<Props<unknown>["renderScrollComponent"]>;
-    options: ScrollViewProps & React.RefAttributes<ScrollView>;
-}) {
-    return render(options);
-}
-
 function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const macos = Platform.OS === "macos";
     const normalized = normalizeProps(inputProps);
@@ -339,32 +331,26 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         spacing && !normalized.columnWrapperStyle ? { ...normalized, columnWrapperStyle: spacing } : normalized;
     const rtl = props.rtl ?? I18nManager?.isRTL;
     const axis = h ? "width" : "height";
-    const pad = (h ? content?.paddingHorizontal : content?.paddingVertical) ?? content?.padding;
-    const crossPad = (h ? content?.paddingVertical : content?.paddingHorizontal) ?? content?.padding;
-    const padding =
-        (Number((h ? content?.paddingTop : content?.paddingLeft) ?? crossPad) || 0) +
-        (Number((h ? content?.paddingBottom : content?.paddingRight) ?? crossPad) || 0);
-    const before = Number((h ? (rtl ? content?.paddingRight : content?.paddingLeft) : content?.paddingTop) ?? pad) || 0;
-    const after =
-        Number((h ? (rtl ? content?.paddingLeft : content?.paddingRight) : content?.paddingBottom) ?? pad) || 0;
+    const { before, after, padding } = contentPadding(
+        content,
+        h,
+        rtl,
+        content?.paddingHorizontal,
+        content?.paddingVertical,
+    );
     const headerOverlay = StyleSheet.flatten<ViewStyle>(props.ListHeaderComponentStyle)?.position === "absolute";
     const footerOverlay = StyleSheet.flatten<ViewStyle>(props.ListFooterComponentStyle)?.position === "absolute";
     const awaitingWrite = React.useRef(false);
     // Fabric reports a momentum end for every instant scrollTo. A correction during a gesture is not another one.
     const correction = React.useRef<number>(undefined);
     const momentum = React.useRef(false);
-    const write = React.useCallback(
-        (offset: number, owner: Controls<T>) => {
-            awaitingWrite.current = true;
-            correction.current = owner.active && !owner.moving ? owner.nativeOffset(offset) : undefined;
-            if (owner.nativeWrite) return owner.nativeWrite(offset);
-            if (host.current) expectOffset(owner, offset);
-            host.current?.scrollTo(
-                h ? { animated: false, x: owner.nativeOffset(offset) } : { animated: false, y: offset },
-            );
-        },
-        [h],
-    );
+    const write = React.useCallback((offset: number, owner: Controls<T>) => {
+        awaitingWrite.current = true;
+        correction.current = owner.active && !owner.moving ? owner.nativeOffset(offset) : undefined;
+        if (owner.nativeWrite) return owner.nativeWrite(offset);
+        if (host.current) expectOffset(owner, offset);
+        owner.scrollTo(offset);
+    }, []);
     const adapter = !h && (props.numColumns ?? 1) === 1 && Platform.OS !== "web" ? props.synchronous : undefined;
     const Controller = React.useMemo(() => adapter?.getController(), [adapter]);
     // Native windows replace JS scroll samples for choosing rows. Observers and imperative scrolls still need samples.
@@ -417,8 +403,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         setHeader,
         setFooter,
         setSeparator,
-        insetStart,
-        insetEnd,
         footerSize,
         stream,
         sync,
@@ -830,7 +814,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         viewport.trailing,
         viewport.shift,
         viewport.headers,
-        viewport.headers?.next.size,
         viewport.geometry.length > 0,
         controls.snapOffsets(props.snapToIndices),
         Platform.OS === "android" && viewport.scroll >= 2 ** 18,
@@ -879,7 +862,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     style={
                         headerOverlay
                             ? props.ListHeaderComponentStyle
-                            : [position(h, insetStart), props.ListHeaderComponentStyle]
+                            : [position(h, before), props.ListHeaderComponentStyle]
                     }
                 >
                     {component(props.ListHeaderComponent)}
@@ -893,7 +876,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                         footerOverlay
                             ? props.ListFooterComponentStyle
                             : [
-                                  position(h, viewport.content - viewport.trailing - insetEnd - footerSize),
+                                  position(h, viewport.content - viewport.trailing - after - footerSize),
                                   props.ListFooterComponentStyle,
                               ]
                     }

@@ -3,7 +3,16 @@ import { flushSync } from "react-dom";
 
 import { Position, type PositionComponent } from "./Position.native";
 import { useRows } from "./slots";
-import { component, type Handle, hostProps, type ListProps, useScrollCallback, useViewport } from "./useViewport";
+import {
+    CustomScroll,
+    component,
+    contentPadding,
+    type Handle,
+    hostProps,
+    type ListProps,
+    useScrollCallback,
+    useViewport,
+} from "./useViewport";
 import type { Row } from "./Viewport";
 import { normalizeProps } from "./validation";
 
@@ -36,16 +45,6 @@ type ScrollHostProps = Record<string, unknown> & {
     style?: React.CSSProperties;
 };
 
-function CustomScroll({
-    render,
-    options,
-}: {
-    render: NonNullable<Props<unknown>["renderScrollComponent"]>;
-    options: ScrollHostProps;
-}) {
-    return render(options);
-}
-
 // React Native wrappers pass style arrays. The references flatten them on web too.
 function flat(style: unknown): React.CSSProperties | undefined {
     return Array.isArray(style) ? Object.assign({}, ...style.map(flat)) : (style as React.CSSProperties | undefined);
@@ -63,10 +62,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             : normalized;
     const { horizontal: h, rtl, ItemSeparatorComponent: Separator, contentContainerStyle: content } = props;
     const { showsHorizontalScrollIndicator: showX = true, showsVerticalScrollIndicator: showY = true } = props;
-    const crossPad = (h ? content?.paddingBlock : content?.paddingInline) ?? content?.padding;
-    const padding =
-        (Number((h ? content?.paddingTop : content?.paddingLeft) ?? crossPad) || 0) +
-        (Number((h ? content?.paddingBottom : content?.paddingRight) ?? crossPad) || 0);
     const host = React.useRef<HTMLElement | null>(null);
     const layer = React.useRef<HTMLDivElement>(null);
     const custom = props.renderScrollComponent;
@@ -76,17 +71,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const [sign, setSign] = React.useState(1);
     const axis = h ? "width" : "height";
     const start = h ? (rtl ? "right" : "left") : "top";
-    const pad = h ? content?.paddingInline : content?.paddingBlock;
-    const before =
-        Number(
-            (h ? (rtl ? content?.paddingRight : content?.paddingLeft) : content?.paddingTop) ?? pad ?? content?.padding,
-        ) || 0;
-    const after =
-        Number(
-            (h ? (rtl ? content?.paddingLeft : content?.paddingRight) : content?.paddingBottom) ??
-                pad ??
-                content?.padding,
-        ) || 0;
+    const { before, after, padding } = contentPadding(content, h, rtl, content?.paddingInline, content?.paddingBlock);
     // A custom host owns its scrolling, as in the references.
     const useWindowScroll = !custom && props.scrollElement === undefined && props.useWindowScroll;
     const owner = custom
@@ -114,18 +99,16 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         },
         [field, owner, local, sign],
     );
+    const windowSize = () => (typeof window === "undefined" ? 0 : h ? window.innerWidth : window.innerHeight);
+    const viewportSize = (el: Element | null) =>
+        useWindowScroll ? windowSize() : (el?.[h ? "clientWidth" : "clientHeight"] ?? 0);
     const scrollRef = React.useMemo(() => {
         const node = () => (owner ?? host.current) as HTMLElement | null;
         const target = () => (useWindowScroll ? window : node());
         const contentNode = () => layer.current;
         const max = () => {
             const el = owner ? contentNode() : host.current;
-            const length = useWindowScroll
-                ? h
-                    ? window.innerWidth
-                    : window.innerHeight
-                : node()?.[h ? "clientWidth" : "clientHeight"];
-            return Math.max(0, (el?.[h ? "scrollWidth" : "scrollHeight"] ?? 0) - (length ?? 0));
+            return Math.max(0, (el?.[h ? "scrollWidth" : "scrollHeight"] ?? 0) - viewportSize(node()));
         };
         const clamp = (value: number) => sign * Math.max(0, Math.min(max(), value * sign));
         const raw = () => (host.current ? sign * local() : 0);
@@ -166,8 +149,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         setHeader,
         setFooter,
         setSeparator,
-        insetStart,
-        insetEnd,
         footerSize,
     } = useViewport(
         // The custom host receives refScrollView itself.
@@ -178,7 +159,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         scrollRef,
         before,
         after,
-        () => (typeof window === "undefined" ? 0 : h ? window.innerWidth : window.innerHeight),
+        windowSize,
         { minSize: h ? content?.minWidth : content?.minHeight },
     );
     React.useLayoutEffect(() => {
@@ -417,16 +398,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         const measure = () => {
             const cross = h ? node.clientHeight : node.clientWidth;
             controls.fitCross(cross - padding);
-            resize(
-                useWindowScroll
-                    ? h
-                        ? window.innerWidth
-                        : window.innerHeight
-                    : h
-                      ? target.clientWidth
-                      : target.clientHeight,
-                cross,
-            );
+            resize(viewportSize(target), cross);
             props.onLayout?.({ nativeEvent: { layout: node.getBoundingClientRect() } });
         };
         measure();
@@ -734,7 +706,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                         <div
                             ref={header}
                             style={{
-                                ...position(insetStart),
+                                ...position(before),
                                 ...(props.ListHeaderComponentStyle as React.CSSProperties),
                             }}
                         >
@@ -746,7 +718,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                         <div
                             ref={footer}
                             style={{
-                                ...position(v.content - v.trailing - insetEnd - footerSize),
+                                ...position(v.content - v.trailing - after - footerSize),
                                 ...(props.ListFooterComponentStyle as React.CSSProperties),
                             }}
                         >
@@ -757,7 +729,11 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             </div>
         </div>
     );
-    const snap = props.snapToIndices ? (h ? "x mandatory" : "y mandatory") : undefined;
+    const scrollStyle: React.CSSProperties = {
+        ...props.style,
+        overflowAnchor: "none",
+        scrollSnapType: props.snapToIndices ? (h ? "x mandatory" : "y mandatory") : undefined,
+    };
     const { refScrollView } = props;
     const attach = React.useCallback(
         (instance: unknown) => {
@@ -780,11 +756,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     scrollEnabled: props.scrollEnabled,
                     showsHorizontalScrollIndicator: showX,
                     showsVerticalScrollIndicator: showY,
-                    style: {
-                        ...props.style,
-                        overflowAnchor: "none",
-                        scrollSnapType: snap,
-                    },
+                    style: scrollStyle,
                     testID: props.testID,
                 }}
                 render={custom}
@@ -799,14 +771,12 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 ref={host as React.RefObject<HTMLDivElement>}
                 style={{
                     ...(!owner && { [h ? "overflowY" : "overflowX"]: (h ? showY : showX) ? "auto" : "hidden" }),
-                    ...props.style,
-                    overflowAnchor: "none",
+                    ...scrollStyle,
                     [h ? "overflowX" : "overflowY"]: owner
                         ? "visible"
                         : props.scrollEnabled === false
                           ? "hidden"
                           : "auto",
-                    scrollSnapType: snap,
                 }}
             >
                 {children}

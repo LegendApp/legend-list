@@ -100,9 +100,6 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         retry = unmountedOffset = undefined;
         v.endWrite = false;
     }
-    function scrollTo(offset: number, animated = false) {
-        controls.host?.current?.scrollTo({ [horizontal ? "x" : "y"]: controls.nativeOffset(offset), animated });
-    }
     function send(y: number) {
         if (v.jump?.waitingForSize) {
             v.jump.waitingForSize = false;
@@ -111,7 +108,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         const projected =
             Platform.OS === "ios" && !controls.active && v.jump && Math.abs(y - v.jump.origin) >= v.height;
         expectOffset(controls, y, projected ? send : undefined);
-        scrollTo(y);
+        controls.scrollTo(y);
     }
     // Keep a measured start hidden until the native scroll view reaches the corrected offset.
     let reveal: (() => void) | undefined;
@@ -244,7 +241,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             elapsed = 0;
             reported = since = Date.now();
             fling = true;
-            scrollTo(to, true);
+            controls.scrollTo(to, true);
         }
         function check(time: number) {
             elapsed += prior ? time - prior : 16;
@@ -312,7 +309,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                         }
                     }
                 }
-                if (far) scrollTo(start);
+                if (far) controls.scrollTo(start);
                 if (v.approach !== prepared) return;
             }
             controls.nextFrame(check);

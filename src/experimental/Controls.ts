@@ -57,6 +57,9 @@ export class Controls<T> {
         if (!this.view.inputs?.inverted) return value;
         return this.negativeRTL ? -value : Math.max(0, width - this.view.height - value);
     }
+    scrollTo(offset: number, animated = false) {
+        this.host?.current?.scrollTo({ [this.props.horizontal ? "x" : "y"]: this.nativeOffset(offset), animated });
+    }
     get moving() {
         return !!this.pending;
     }
@@ -186,10 +189,7 @@ export class Controls<T> {
             if (this.moving) this.cancel();
             const native = this.host?.current;
             if ("end" in auto && native?.scrollTo && !native.getRawScrollOffset) {
-                native.scrollTo({
-                    animated: true,
-                    [this.props.horizontal ? "x" : "y"]: this.nativeOffset(view.destination(auto)),
-                });
+                this.scrollTo(view.destination(auto), true);
             } else void this.move(auto);
         }
         this.events.commit();

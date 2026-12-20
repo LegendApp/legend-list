@@ -119,6 +119,31 @@ export function useScrollCallback<E>(send: ((event: E) => void) | undefined, int
     }, [state, enabled, interval, send]);
 }
 
+// Keep host render callbacks in their own component so they can use hooks.
+export function CustomScroll<P>({ render, options }: { render: (props: P) => React.ReactElement | null; options: P }) {
+    return render(options);
+}
+
+type Padding = Partial<Record<"padding" | "paddingLeft" | "paddingRight" | "paddingTop" | "paddingBottom", unknown>>;
+
+export function contentPadding(
+    style: Padding | null | undefined,
+    horizontal?: boolean,
+    rtl?: boolean,
+    horizontalPadding?: unknown,
+    verticalPadding?: unknown,
+) {
+    const x = horizontalPadding ?? style?.padding;
+    const y = verticalPadding ?? style?.padding;
+    const left = Number(style?.paddingLeft ?? x) || 0;
+    const right = Number(style?.paddingRight ?? x) || 0;
+    const top = Number(style?.paddingTop ?? y) || 0;
+    const bottom = Number(style?.paddingBottom ?? y) || 0;
+    return horizontal
+        ? { after: rtl ? left : right, before: rtl ? right : left, padding: top + bottom }
+        : { after: bottom, before: top, padding: left + right };
+}
+
 // Keep collection data, layout policy and integration internals off both host views.
 const listKeys = new Set(
     `
@@ -522,8 +547,7 @@ export function useViewport<T>(
 
     // Keep array replacement off the cell props until a renderer actually reads the array.
     const cellData = access.tracked ? viewport.inputs?.data : undefined;
-    const dataKey = viewport.inputs?.dataKey;
-    const dataVersion = viewport.inputs?.dataVersion;
+    const { dataKey, dataVersion } = viewport.inputs ?? {};
     // The first render of a replacement still has the previous rows. Pair them with their renderer.
     const renderItem =
         data !== viewport.inputs?.data ||
@@ -569,8 +593,6 @@ export function useViewport<T>(
         footerSize,
         frame,
         hostOffset,
-        insetEnd,
-        insetStart,
         observe,
         provide: (children: React.ReactNode) => React.createElement(Context.Provider, { value: owner }, children),
         publish,
