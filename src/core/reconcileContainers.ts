@@ -16,6 +16,7 @@ import { isHorizontalRTL } from "@/utils/rtl";
 
 interface ContainerRange {
     canDeferBuffer: boolean;
+    nativeStart?: number;
     currentStickyIdx: number;
     dataLength: number;
     didDataChange: boolean;
@@ -58,11 +59,20 @@ function releaseDistantHeaders(ctx: StateContext, range: ContainerRange, remove:
 
 // Missing rows are ordered. Trim the furthest offscreen requests first,
 // keeping every visible row even when the viewport alone exceeds the budget.
-function prioritizeVisibleRows(ctx: StateContext, missing: number[]) {
+function prioritizeVisibleRows(ctx: StateContext, missing: number[], range: ContainerRange) {
     const { state } = ctx;
-    const { startNoBuffer: start, endNoBuffer: end } = state;
-    if (start === null || end === null) return;
     const budget = ctx.pendingBufferFill ? 0 : 2;
+    if (missing.length <= budget) return;
+    let { startNoBuffer: start, endNoBuffer: end } = state;
+    if (start === null || end === null) return;
+    // Fabric may still show the old position while applying a size correction.
+    const { nativeStart } = range;
+    if (nativeStart !== undefined && nativeStart !== range.scroll) {
+        const native = state.layout?.findIndexRangeAtOffsets(nativeStart, nativeStart + state.scrollLength);
+        if (!native) return;
+        start = Math.min(start, native.start);
+        end = Math.max(end, native.end);
+    }
     let first = 0;
     let last = missing.length - 1;
     while (last - first + 1 > budget) {
@@ -162,7 +172,7 @@ export function reconcileContainers(ctx: StateContext, range: ContainerRange) {
             !stickyHeaderIndicesSet.size &&
             state.props.numColumns === 1
         ) {
-            prioritizeVisibleRows(ctx, needNewContainers);
+            prioritizeVisibleRows(ctx, needNewContainers, range);
         }
 
         if (needNewContainers.length > 0) {

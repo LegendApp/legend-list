@@ -655,14 +655,16 @@ export function calculateItemsInView(
         if (state.pendingDataSourceChange) return;
         const firstVisibleIndex = viewport.sample(layout, range);
         reconcileContainers(ctx, {
-            // A native preparation or anchor correction may need rows outside the sampled viewport.
             canDeferBuffer:
-                !nativeWindow && !didMVCPAdjustScroll && observedNativeScroll === undefined && !params.drawDistanceMode,
+                !nativeWindow &&
+                !params.drawDistanceMode &&
+                (!didMVCPAdjustScroll || observedNativeScroll !== undefined),
             currentStickyIdx,
             dataLength,
             didDataChange,
             drawDistance,
             forceFullItemPositions,
+            nativeStart: observedNativeScroll === undefined ? undefined : viewport.itemOffset(observedNativeScroll),
             pinned,
             // A position or sticky-header listener can edit the source during this pass.
             prepared: indexedData === state.indexedData && revision === source?.getRevision() ? prepared : undefined,

@@ -127,6 +127,45 @@ describe("calculateItemsInView far scroll jumps", () => {
         }
     });
 
+    it.each([-3, 0, 3])(
+        "protects the native viewport %i rows from the measured one while deferring the buffer",
+        (shift) => {
+            const previous = Platform.OS;
+            Platform.OS = "ios";
+            try {
+                setup(1000);
+                const state = ctx.state;
+                state.didFullDrawDistancePrewarm = true;
+                state.didContainersLayout = true;
+                state.isMomentumScrolling = true;
+                state.scroll = 2300;
+                state.lastNativeScroll = state.scroll + shift * 23;
+                const measure = () =>
+                    calculateItemsInView(ctx, {
+                        forceFullItemPositions: true,
+                        mvcpAdjustmentSource: "item-size",
+                    });
+                measure();
+                expect([state.startNoBuffer, state.endNoBuffer]).toEqual([100, 134]);
+                const first = Math.min(100, 100 + shift);
+                const last = Math.max(134, 134 + shift);
+                for (let i = first; i <= last; i++) expectAssigned(i);
+                expect(ctx.pendingBufferFill).toBe(true);
+                expect(state.containerItemKeys.size).toBe(last - first + 1);
+
+                // A second measurement may need more native rows before the scheduled refill.
+                state.lastNativeScroll += shift * 23;
+                measure();
+                const nextFirst = Math.min(100, 100 + 2 * shift);
+                const nextLast = Math.max(134, 134 + 2 * shift);
+                for (let i = nextFirst; i <= nextLast; i++) expectAssigned(i);
+                expect([state.startBuffered, state.endBuffered]).toEqual([nextFirst, nextLast]);
+            } finally {
+                Platform.OS = previous;
+            }
+        },
+    );
+
     it("keeps the full range when native requests a preparation during momentum", () => {
         const previous = Platform.OS;
         Platform.OS = "ios";
