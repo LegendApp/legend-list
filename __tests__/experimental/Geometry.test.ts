@@ -270,6 +270,61 @@ for (const columns of [1, 2]) {
     }
 }
 
+for (const numColumns of [1, 2]) {
+    test(`appending after a fixed seek preserves visible keys (numColumns=${numColumns})`, () => {
+        const data = Array.from({ length: 10_000 }, (_, id) => ({ id }));
+        const calls: number[] = [];
+        const inputs = {
+            data,
+            estimatedItemSize: 50,
+            getFixedItemSize: () => 50,
+            keyExtractor: (item: { id: number }, index: number) => {
+                calls.push(index);
+                return `${index}-${item.id}`;
+            },
+            numColumns,
+        };
+        const view = new Viewport<{ id: number }>();
+        view.update({ height: 500, inputs });
+        view.update({ target: { index: 9500 } });
+        const original = view.frame.rows.map((row) => row.key);
+        calls.length = 0;
+        const next = [...data, { id: data.length }];
+        view.update({ height: 500, inputs: { ...inputs, data: next } });
+        expect(view.frame.rows.map((row) => row.key)).toEqual(original);
+        expect(calls.length).toBeLessThanOrEqual(numColumns);
+
+        const updated = next.slice();
+        updated[9501] = { id: -1 };
+        view.update({ height: 500, inputs: { ...inputs, data: updated } });
+        expect(view.frame.rows.find((row) => row.index === 9501)?.key).toBe("9501--1");
+        view.update({ height: 500, inputs: { ...inputs, data: [{ id: -2 }, ...updated] } });
+        expect(view.frame.rows.find((row) => row.index === 9502)?.key).toBe("9502--1");
+    });
+}
+
+test("a warm key cache keeps unchanged indices and drops replaced rows outside the measured window", () => {
+    let calls = 0;
+    const data = Array.from({ length: 10_000 }, (_, id) => ({ id }));
+    const inputs = {
+        data,
+        estimatedItemSize: 50,
+        getFixedItemSize: () => 50,
+        keyExtractor: (item: { id: number }, index: number) => {
+            calls++;
+            return `${index}-${item.id}`;
+        },
+    };
+    const geometry = new Geometry(inputs);
+    for (let i = 0; i < 1000; i++) geometry.key(i, data[i], true);
+    const next = [...data, { id: data.length }];
+    next[500] = { id: -1 };
+    calls = 0;
+    expect(geometry.reuse({ ...inputs, data: next })).toBe(true);
+    for (let i = 0; i < 1000; i++) expect(geometry.key(i)).toBe(`${i}-${next[i].id}`);
+    expect(calls).toBe(1);
+});
+
 test("an unchanged fixed row keeps its size without calling the callback after an append", () => {
     const data = Array.from({ length: 100_000 }, (_, id) => ({ extra: 0, id }));
     let calls = 0;

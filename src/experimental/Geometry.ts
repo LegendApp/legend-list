@@ -149,7 +149,8 @@ export class Geometry<T> {
                         return false;
                 }
             }
-            this.keys.clear();
+            // Keys depend on both item and index. Pinned rows can have a key before they have a size.
+            for (const index of this.keys.keys()) if (!Object.is(prior[index], data[index])) this.keys.delete(index);
         } else if (!appendOnly || next !== before || this.columns !== 1) return false;
         // A new Fenwick root covers the entire old tree.
         while (count > this.capacity) {
