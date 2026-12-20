@@ -990,6 +990,38 @@ export class Viewport<T> {
         return !wanted.size;
     }
 
+    // UIKit can consume the normal draw margin while React measures a batch.
+    // Keep the first paint and controller-owned windows on their existing paths.
+    get iosLookahead() {
+        const { inputs, height } = this;
+        const distance = inputs.drawDistance ?? 250;
+        const initial = inputs.initialScrollIndex;
+        if (
+            !inputs.ios ||
+            inputs.synchronous ||
+            inputs.horizontal ||
+            !inputs.recycleItems ||
+            inputs.getFixedItemSize ||
+            inputs.alwaysRender ||
+            inputs.stickyHeaderIndices?.length ||
+            (inputs.numColumns ?? 1) > 1 ||
+            distance <= 50 ||
+            this.jump ||
+            this.fling ||
+            this.approach ||
+            (this.forward === undefined && typeof initial === "object" && initial?.viewPosition)
+        )
+            return 0;
+        // Keep the normal margin if it fits three rows. A tall first sample shouldn't
+        // increase the render budget beyond the caller's estimate.
+        const measured = this.geometry.estimate;
+        const estimate =
+            inputs.estimateFromRows === true ? measured : Math.min(inputs.estimatedItemSize ?? measured, measured);
+        if (distance >= 2 * estimate) return 0;
+        const target = Math.min(2 * height, 6 * estimate, 5 * distance);
+        return target > 1.5 * distance ? target : 0;
+    }
+
     scrollWithin(offset: number, observed = false) {
         const { inputs, height, scroll, drawLimit } = this;
         const { rows, total } = this.frame;
@@ -1018,7 +1050,7 @@ export class Viewport<T> {
         // A native draw can advance another step before the replacement rows commit.
         // Pinned windows do not retain adjacent rows, so keep the full margin ahead.
         const margin = observed
-            ? Math.max(inputs.alwaysRender ? distance : distance / 2, step + this.stride)
+            ? Math.max(inputs.alwaysRender ? distance : distance / 2, step + this.stride, this.iosLookahead)
             : Math.min(distance, drawLimit ?? Infinity) / 2;
         if (
             top < first.top + (offset < scroll ? margin : 0) ||
@@ -1058,6 +1090,21 @@ export class Viewport<T> {
             // Once the first rows paint, use each step's unused leading buffer at the end.
             if (top < 0 && drawLimit > 50 && requested > 50)
                 bottom = Math.max(bottom, height + 2 * buffer + (inputs.estimatedItemSize ?? 0) + 0.001);
+
+            // Extend the existing lead, including the deceleration stride, without stacking them.
+            // Limit the extra work when rows are much shorter than the estimate.
+            const lead = drawLimit > 50 ? Math.min(this.iosLookahead, 1.5 * drawLimit) : 0;
+            if (lead) {
+                const store = this.geometry;
+                if (offset + height >= store.total - 1 || (this.forward === false && offset > 0)) {
+                    if (offset - lead < top && top > 0)
+                        top = Math.max(offset - lead, store.offset(Math.max(0, store.at(top) - 4)));
+                } else if (offset + height + lead > bottom && bottom < store.total) {
+                    // Keep fractional measurement noise from including the next row.
+                    const limit = store.offset(store.at(bottom - 0.001) + 5) - 0.001;
+                    bottom = Math.max(bottom, Math.min(offset + height + lead, limit));
+                }
+            }
         }
         if (!inputs.native && inputs.maintainScrollAtEnd && bottom > this.geometry.total)
             top = Math.min(top, this.geometry.total - height - 2 * buffer);

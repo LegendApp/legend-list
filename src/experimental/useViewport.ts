@@ -383,7 +383,7 @@ export function useViewport<T>(
         if (!height || viewport.drawLimit === Infinity) return;
         const widen = () => {
             if (viewport.drawLimit === Infinity) return;
-            const distance = viewport.inputs.drawDistance ?? 250;
+            const distance = Math.max(viewport.inputs.drawDistance ?? 250, viewport.iosLookahead / 1.5);
             const next = viewport.drawLimit! + Math.max(1, viewport.height / 2);
             // Both ends grow at once. Fold a final fraction of a row into this commit.
             viewport.drawLimit = (distance - next) * 2 > viewport.geometry.estimate ? next : Infinity;

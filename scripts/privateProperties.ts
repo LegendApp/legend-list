@@ -239,6 +239,7 @@ const viewportPrivate = [
     "sampleTime",
     "setPending",
     "shouldFollow",
+    "iosLookahead",
     "lastFastFlingAt",
     "stride",
     "variable",

@@ -166,6 +166,104 @@ describe("iOS fling preparation without the adapter", () => {
     });
 });
 
+describe("regular iOS recycled rows", () => {
+    const list = { ...inputs, estimatedItemSize: 200, ios: true, recycleItems: true };
+    const layout = { height: 600, inputs: { ...list, initialScrollAtEnd: true } };
+
+    test("builds coverage after paint and refills before the next fast swipe in either direction", () => {
+        const v = new Viewport<number>();
+        v.drawLimit = 50;
+        expect(v.update(layout).rows).toHaveLength(4);
+        v.drawLimit = 350;
+        expect(v.update(layout).rows).toHaveLength(6);
+        v.drawLimit = Infinity;
+        const frame = v.update(layout);
+        const end = v.scroll;
+        expect(end - frame.rows[0].top).toBe(1200);
+        for (let step = 160; step <= 2400; step += 160) {
+            const next = v.update({ observed: end - step, speed: 12 });
+            const lead = v.scroll - next.rows[0].top;
+            expect(lead).toBeGreaterThanOrEqual(1200);
+            expect(lead).toBeLessThan(1400);
+        }
+        const reversed = v.update({ observed: end - 2240, speed: 12 });
+        expect(reversed.rows.at(-1)!.top + 200 - v.scroll - layout.height).toBeGreaterThanOrEqual(1200);
+    });
+
+    test("a slower coast and the next swipe share the same lead through measurement", () => {
+        const v = new Viewport<number>();
+        v.drawLimit = Infinity;
+        v.update(layout);
+        const clock = spyOn(performance, "now").mockReturnValue(1000);
+        try {
+            v.update({ observed: 8000 });
+            v.update({ observed: 7600, speed: 12 });
+            clock.mockReturnValue(1200);
+            const frame = v.update({ observed: 7200, speed: 3 });
+            expect(frame.rows[0].top).toBe(6000);
+            const measured = v.update({ frame, measurements: [[frame.rows.at(-1)!, 250]] });
+            expect(measured.rows[0].top).toBe(6000);
+            expect(v.update({ observed: 6800, speed: 12 }).rows[0].top).toBe(5600);
+        } finally {
+            clock.mockRestore();
+        }
+    });
+
+    test("a dense run adds at most four rows even when the estimate is too tall", () => {
+        for (const size of [40, 44.1, 80 / 3]) {
+            const v = new Viewport<number>();
+            v.drawLimit = Infinity;
+            v.update(layout);
+            for (let i = 0; i < list.data.length; i++) v.geometry.measure(i, size);
+            for (const offset of [2000, 2400, 2800, 2400, 2000]) {
+                const forward = offset > v.scroll;
+                const frame = v.update({ observed: offset });
+                const first = v.geometry.at(offset - (forward ? 125 : 375));
+                const end = Math.ceil((offset + layout.height + (forward ? 375 : 125)) / size);
+                if (forward) expect(frame.rows.at(-1)!.index).toBe(end + 3);
+                else expect(frame.rows[0].index).toBe(first - 4);
+            }
+        }
+    });
+
+    test("uses the ordinary buffer when it already covers three estimated rows ahead", () => {
+        const v = new Viewport<number>();
+        v.drawLimit = Infinity;
+        v.update({ height: 600, inputs: { ...list, estimatedItemSize: 125, estimateFromRows: "visible" } });
+        const frame = v.update({ observed: 2000 });
+        expect(frame.rows.at(-1)!.index).toBe(Math.ceil((2000 + 600 + 375) / 125) - 1);
+
+        // A taller first sample must not expand the window each time the app updates visible items.
+        for (const row of frame.rows) v.geometry.measure(row.index, 160);
+        expect(v.geometry.learn(16, 19, 600)).toBe(true);
+        const next = v.update({ observed: 4000 });
+        expect(next.rows.at(-1)!.index).toBe(Math.ceil((4000 + 600 + 375) / 160) - 1);
+    });
+
+    test("keeps the existing window for positioned starts and other preparation paths", () => {
+        for (const extra of [
+            { drawDistance: 0 },
+            { drawDistance: 50 },
+            { synchronous: true },
+            { ios: false },
+            { horizontal: true },
+            { initialScrollIndex: { index: 80, viewPosition: 0.5 } },
+            { getFixedItemSize: () => 200 },
+            { numColumns: 2 },
+            { stickyHeaderIndices: [0, 5] },
+            { alwaysRender: { indices: [1] } },
+        ]) {
+            function mount(recycleItems: boolean) {
+                const v = new Viewport<number>();
+                v.drawLimit = Infinity;
+                v.update({ height: 600, inputs: { ...list, ...extra, recycleItems } });
+                return indices(v);
+            }
+            expect(mount(true)).toEqual(mount(false));
+        }
+    });
+});
+
 describe("draw limit", () => {
     test("a drag lifts the post-paint draw limit for the next observed step", () => {
         const make = (drag: boolean) => {
