@@ -468,6 +468,23 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const preparation = React.useMemo(() => {
         let timeout: ReturnType<typeof setTimeout>;
         let active = false;
+        const readOffsetRef: SynchronousScrollControllerProps["readOffsetRef"] =
+            nativeWindow && Platform.OS === "ios" ? { current: null } : undefined;
+        const readOffset = () => {
+            if (controls.moving || controls.hidden || viewport.landing || generation !== viewport.generation) return;
+            const offset = readOffsetRef?.current?.(generation, viewport.height);
+            if (offset != null && Number.isFinite(offset)) return offset;
+        };
+        const sampleAt = (offset: number) => {
+            const { reach } = windowing.current;
+            return { after: reach, before: reach, generation, offset, viewport: viewport.height };
+        };
+        const refreshSample = () => {
+            const live = readOffset();
+            if (live === undefined || Math.abs(live - (viewport.sample?.offset ?? viewport.scroll)) <= 1) return;
+            if (viewport.sample) viewport.sample.offset = live;
+            else viewport.sample = sampleAt(live);
+        };
         const release = () => publish(viewport.update({ generation, prepare: null }));
         // Without scroll events a confirmed position also places the host.
         const confirm = (offset: number) => {
@@ -477,21 +494,22 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         return {
             attach() {
                 active = true;
+                if (readOffsetRef) viewport.refreshSample = refreshSample;
                 return () => {
                     active = false;
+                    viewport.refreshSample = undefined;
                     clearTimeout(timeout);
                     viewport.update({ dragging: false, generation });
                     release();
                 };
             },
-            onPrepareScroll(prepare: number | null, currentOffset?: number, animated?: boolean) {
+            onPrepareScroll(prepare: number | null, reported?: number, animated?: boolean) {
                 if (!active) return;
                 clearTimeout(timeout);
                 const { confirm: confirmed, reach } = windowing.current;
+                const currentOffset = readOffset() ?? reported;
                 const record = !!reach && currentOffset !== undefined && !controls.moving;
-                const window = record
-                    ? { after: reach, before: reach, generation, offset: currentOffset, viewport: viewport.height }
-                    : undefined;
+                const window = record ? sampleAt(currentOffset) : undefined;
                 publish(viewport.update({ animated, confirm: confirmed, currentOffset, generation, prepare, window }));
                 if (record && confirmed && viewport.sample === window) confirm(currentOffset);
                 if (prepare === null && record) return;
@@ -503,21 +521,23 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             },
             onWindow(request: NativeWindow) {
                 const { confirm: confirmed, reach } = windowing.current;
-                const at = request.currentOffset;
                 if (
                     !active ||
                     !reach ||
                     controls.moving ||
-                    !Number.isFinite(at) ||
+                    !Number.isFinite(request.currentOffset) ||
                     Math.abs(request.viewport - viewport.height) >= 1
                 )
                     return;
                 const shown = viewport.frame;
+                // A second swipe can overtake an event queued on the JS thread.
+                const at = readOffset() ?? request.currentOffset;
                 // Keep the actual viewport as well as the requested buffer.
-                const step = request.offset - at;
+                const step = request.offset - request.currentOffset;
+                const travel = at - request.currentOffset;
                 const window = {
-                    after: Math.max(0, request.after + step),
-                    before: Math.max(0, request.before - step),
+                    after: Math.max(0, request.after + step - Math.max(0, travel)),
+                    before: Math.max(0, request.before - step + Math.min(0, travel)),
                     generation,
                     offset: at,
                     speed: request.speed,
@@ -527,9 +547,10 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 if (confirmed && viewport.sample === window) confirm(at);
                 if (next !== shown) publish(next);
             },
+            readOffsetRef,
             resolveScrollTagRef: { current: null as (() => void) | null },
         };
-    }, [generation, viewport, publish, Controller]);
+    }, [generation, viewport, publish, Controller, nativeWindow]);
     React.useLayoutEffect(() => (Controller ? preparation.attach() : undefined), [Controller, preparation]);
 
     React.useLayoutEffect(() => {
@@ -915,6 +936,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                         onScrollbarDrag={preparation.onScrollbarDrag}
                         onWindow={preparation.onWindow}
                         prepareCommands={nativeWindow && Platform.OS === "android"}
+                        readOffsetRef={preparation.readOffsetRef}
                         resolveScrollTagRef={preparation.resolveScrollTagRef}
                         scrollViewRef={host}
                         suppressScrollEvents={suppress}

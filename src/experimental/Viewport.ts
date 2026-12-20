@@ -221,6 +221,7 @@ export class Viewport<T> {
     private pin?: { source: number; destination: number; landing?: number; ownsOffset: boolean };
     // The last native window until a scroll sample, a jump or a change of coordinates.
     sample?: NativeSample;
+    refreshSample?: () => void;
     queuedEnd = false;
     get endHeld() {
         const p = this.pin;
@@ -668,6 +669,7 @@ export class Viewport<T> {
         const measured = "measurements" in change ? change : undefined;
         const observed = "observed" in change ? change : undefined;
         const layout = input ?? measured;
+        const refill = input && !input.edit && input.inputs === this.inputs;
         if (!observed && !measured) this.stride = 0;
         const previous = this.geometry;
         const oldEnd = Math.max(0, this.frame.total - this.height);
@@ -852,6 +854,8 @@ export class Viewport<T> {
                 anchorEnd = this.nativeEnd && end > incoming && (!!measured || !!input?.edit);
             }
         }
+        // A delayed measurement or buffer expansion can run after UIKit has moved again.
+        if ((measured || refill) && !target && !this.pin && offset === incoming) this.refreshSample?.();
         let changeToPublish = input;
         // A fixed-size callback can move the end while discovering rows in this window.
         for (;;) {

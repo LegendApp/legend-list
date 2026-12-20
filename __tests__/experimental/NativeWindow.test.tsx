@@ -167,6 +167,53 @@ describe.each(listImplementations)("$name list", ({ LegendList, name }) => {
         };
     }
 
+    test("iOS renders the live viewport when a second swipe overtakes a preparation and a queued window", async () => {
+        const onScroll = mock(() => {});
+        const list = await mount("ios", { onScroll });
+        try {
+            const c = list.controller!;
+            await list.scroll(1000);
+            const before = onScroll.mock.calls.length;
+            await act(async () => c.onPrepareScroll(2000, 1000));
+            const read = mock(() => 4000);
+            if (c.readOffsetRef) c.readOffsetRef.current = read;
+            await act(async () => c.onPrepareScroll(null));
+            for (let i = 80; i < 88; i++) expect(list.mounted()).toContain(i);
+            expect(read).toHaveBeenCalledWith(c.generation, HEIGHT);
+
+            read.mockImplementation(() => 6000);
+            await act(async () => c.onWindow!(window(1100, 1600)));
+            for (let i = 120; i < 128; i++) expect(list.mounted()).toContain(i);
+            expect(list.ref.current!.getState().scroll).toBe(1000);
+            expect(onScroll.mock.calls.length).toBe(before);
+        } finally {
+            await list.unmount();
+        }
+    });
+
+    test("a late iOS measurement renders the viewport UIKit has reached", async () => {
+        const list = await mount("ios", { onScroll: () => {} });
+        try {
+            const c = list.controller!;
+            await act(async () => c.onWindow!(window(3000)));
+            const before = list.mounted();
+            expect(before).toContain(60);
+            if (c.readOffsetRef) c.readOffsetRef.current = () => 6000;
+            await list.measureRows(51, before);
+            const state = list.ref.current!.getState();
+            const mounted = list.mounted();
+            // Unmounted rows can have estimated positions without a measured size.
+            expect(mounted).toContain(120);
+            for (let i = 110; i < 135; i++) {
+                if (state.positionAtIndex(i) < 6000 + HEIGHT && state.positionAtIndex(i + 1) > 6000)
+                    expect(mounted).toContain(i);
+            }
+            expect(state.scroll).toBe(0);
+        } finally {
+            await list.unmount();
+        }
+    });
+
     test("Android releases temporary jump rows before repeating the same feed walk", async () => {
         const list = await mount("android");
         try {
