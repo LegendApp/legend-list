@@ -1,5 +1,7 @@
 # Experimental feature parity
 
+For the December 20 comparison with synchronous, see [current behavior and tradeoffs](experimental-comparison.md). The historical findings below include differences in web input and momentum that have since changed.
+
 This inventory compares the experimental entry points at `8cb88c8bd` with the synchronous references `005fa3f1` and `4c50ed9ef`. Later commits up to `452b5be23` change only documentation. It supports phase 4 of the [adoption plan](experimental-adoption.md). Evidence for each behavior falls into one of four classes.
 
 - **Tested equivalence.** A check compared the candidate with a reference on the same inputs.
