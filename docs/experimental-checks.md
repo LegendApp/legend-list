@@ -54,7 +54,7 @@ bun run test:experimental:input --compare --out "$OUT"
 bun run test:experimental:input --only keys-after-jump,follow-end
 ```
 
-The [runner](../example-web/tests/input/input.mjs) exercises the independent entry by default. `--compare` adds the public entry from this checkout. Its 29 cases per entry include trusted wheel and keyboard events, interruption, RTL, focus recycling, small scroll steps after fast movement, nested keyboard controls, reduced motion, following the end and paging once per End key. It writes `input-results.json` and per-case frame logs. Any failed case returns nonzero. Compare movement with the plain scroller, and inspect painted blank edges separately from geometry. `--no-screencast` omits pixel checks. Single-frame misses can vary by run.
+The [runner](../example-web/tests/input/input.mjs) exercises the independent entry by default. `--compare` adds the public entry from this checkout. Its 32 cases per entry include trusted wheel and keyboard events, left and right scrollbar interruption, RTL, focus recycling, small scroll steps after fast movement, nested keyboard controls, reduced motion, following the end and paging once per End key. It writes `input-results.json` and per-case frame logs. Any failed case returns nonzero. Compare movement with the plain scroller, and inspect painted blank edges separately from geometry. `--no-screencast` omits pixel checks. Single-frame misses can vary by run.
 
 Score full timing and 256-window memory captures with `node benchmarks/independent/check-work.mjs "$TIMING_JSON"` and `node benchmarks/independent/check-work.mjs "$MEMORY_JSON"`. These are separate from the edit limits.
 

@@ -14,7 +14,7 @@ The harness suppresses react-test-renderer's deprecation notice during mount, an
 
 ## Coverage
 
-The 15 cases below run on both implementations. The existing [viewability replacement suite](../__tests__/components/LegendList.viewabilityDataReplace.test.tsx) also runs its recorded failure and all 48 native combinations on each implementation. It replaces data during a pending visibility report and checks the current items, keys and dwell time. The original list retains its 24 additional web cases. The independent web entry runs separately in Chromium.
+The 16 cases below run on both implementations. The existing [viewability replacement suite](../__tests__/components/LegendList.viewabilityDataReplace.test.tsx) also runs its recorded failure and all 48 native combinations on each implementation. It replaces data during a pending visibility report and checks the current items, keys and dwell time. The original list retains its 24 additional web cases. The independent web entry runs separately in Chromium.
 
 ## Cases
 
@@ -25,6 +25,7 @@ The 15 cases below run on both implementations. The existing [viewability replac
 | Header, footer, empty | Renders all three. Rows replace the empty component when data arrives | New |
 | Separators | `ItemSeparatorComponent` gets `leadingItem` and is omitted after the last row | New |
 | Data changes | Appended rows appear. Replaced row contents render and old contents leave | New |
+| Same-size source edit | Changing a row from text to photo keeps its key and height and gives `renderItem` the new type | New |
 | `extraData` | Rows rerender when `extraData` changes | New |
 | Key extraction | `keyExtractor` runs once per row on initial load with mixed fixed sizes | [keyExtractorCalls](../__tests__/components/LegendList.keyExtractorCalls.test.tsx) |
 | `onEndReached` | Fires once when a scroll crosses the threshold, and not again nearby | New |
