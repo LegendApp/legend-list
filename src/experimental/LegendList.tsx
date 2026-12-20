@@ -377,8 +377,9 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 flushSync(() => observe(offset));
                 // A small step can reuse the entire row window without another React commit.
                 if (v.frame === priorFrame && !owner && !h) {
-                    const layerStyle = (layer.current!.firstElementChild as HTMLElement).style;
-                    if (layerStyle?.position === "sticky") layerStyle.transform = `translateY(${-v.scroll}px)`;
+                    const pinned = layer.current!.firstElementChild as HTMLElement;
+                    if (pinned?.style.position === "sticky")
+                        (pinned.firstElementChild as HTMLElement).style.top = `${-v.scroll}px`;
                 }
             } else observe(offset);
         } else if (owner) controls.events.visibility();
@@ -545,7 +546,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         const { observer, cells: previous } = sizes;
         if (!observer) return;
         const cells = new Map<Element, Row<T> | null>();
-        const children = layer.current!.firstElementChild!.children;
+        const children = layer.current!.firstElementChild!.firstElementChild!.children;
         v.elements.clear();
         // Bind measurements in committed DOM order, even if a newer frame has been requested.
         const ordered = slots ? ([] as Row<T>[]) : frame.rows;
@@ -717,6 +718,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     };
     // A compositor scroll can outrun React by several screens. Keep the last complete
     // window in view until its replacement commits. The outer layer still owns the full extent.
+    // Offset with layout rather than a transform: past 2^24 px Chrome hit-tests transformed
+    // rows with float precision and misses half of them.
     const fast = v.fling && !h && !owner;
     const children = (
         <div
@@ -724,34 +727,33 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             ref={layer}
             style={fast ? { ...style, overflow: "clip" } : style}
         >
-            <div
-                style={
-                    fast
-                        ? { height: 1, position: "sticky", top: 0, transform: `translateY(${-v.scroll}px)` }
-                        : { display: "contents" }
-                }
-            >
-                {rows}
-                {props.ListHeaderComponent && (
-                    <div
-                        ref={header}
-                        style={{ ...position(insetStart), ...(props.ListHeaderComponentStyle as React.CSSProperties) }}
-                    >
-                        {component(props.ListHeaderComponent)}
-                    </div>
-                )}
-                {!v.geometry.length && component(props.ListEmptyComponent)}
-                {props.ListFooterComponent && (
-                    <div
-                        ref={footer}
-                        style={{
-                            ...position(v.content - v.trailing - insetEnd - footerSize),
-                            ...(props.ListFooterComponentStyle as React.CSSProperties),
-                        }}
-                    >
-                        {component(props.ListFooterComponent)}
-                    </div>
-                )}
+            <div style={fast ? { height: 1, position: "sticky", top: 0 } : { display: "contents" }}>
+                <div style={fast ? { position: "absolute", top: -v.scroll, width: "100%" } : { display: "contents" }}>
+                    {rows}
+                    {props.ListHeaderComponent && (
+                        <div
+                            ref={header}
+                            style={{
+                                ...position(insetStart),
+                                ...(props.ListHeaderComponentStyle as React.CSSProperties),
+                            }}
+                        >
+                            {component(props.ListHeaderComponent)}
+                        </div>
+                    )}
+                    {!v.geometry.length && component(props.ListEmptyComponent)}
+                    {props.ListFooterComponent && (
+                        <div
+                            ref={footer}
+                            style={{
+                                ...position(v.content - v.trailing - insetEnd - footerSize),
+                                ...(props.ListFooterComponentStyle as React.CSSProperties),
+                            }}
+                        >
+                            {component(props.ListFooterComponent)}
+                        </div>
+                    )}
+                </div>
             </div>
         </div>
     );

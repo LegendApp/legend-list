@@ -1651,6 +1651,70 @@ async function runEndChanges(browser, reference) {
     return results;
 }
 
+// Sparse jumps past 2^24 px must keep every row hit-testable while the fling layer holds the window.
+async function runLargeOffsets(browser, reference) {
+    const { outputFiles } = await esbuild.build({
+        ...production,
+        jsx: "automatic",
+        alias: {
+            "@legendapp/list/react": reference ?? candidate(),
+            react: resolve("example-web/node_modules/react"),
+            "react-dom": resolve("example-web/node_modules/react-dom"),
+        },
+        stdin: {
+            resolveDir: process.cwd(),
+            loader: "tsx",
+            contents: `
+            import * as React from "react";
+            import { createRoot } from "react-dom/client";
+            import { LegendList } from "@legendapp/list/react";
+            const data = Array.from({ length: 1000000 }, (_, i) => i);
+            window.ref = React.createRef();
+            createRoot(document.querySelector("main")).render(
+                <LegendList ref={window.ref} data={data} estimatedItemSize={24} getFixedItemSize={() => 24}
+                    keyExtractor={String} style={{ height: 480 }}
+                    renderItem={({ item }) => <div data-id={item} style={{ height: 24 }}>{item}</div>} />);
+        `,
+        },
+    });
+    const page = await browser.newPage({ viewport: { width: 400, height: 600 } });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.setDefaultTimeout(5000);
+    try {
+        await page.setContent("<style>body{margin:0}</style><main></main>");
+        await page.addScriptTag({ content: outputFiles[0].text });
+        await page.waitForFunction(() => document.querySelector('[data-id="19"]'));
+        const results = [];
+        let pinned = 0;
+        // Each jump is followed by a small step that reuses the window before the refill.
+        for (const offset of [16320000, 16320008, 16800000, 16800008, 17280000, 17280012]) {
+            const sample = await page.evaluate(async (offset) => {
+                const node = window.ref.current.getScrollableNode();
+                await new Promise(requestAnimationFrame);
+                node.scrollTop = offset;
+                await new Promise(requestAnimationFrame);
+                const layer = document.querySelector(".legend-list-content-container")?.firstElementChild;
+                const top = node.scrollTop;
+                let missed = 0;
+                for (let y = 0; y < 480; y++) {
+                    const id = document.elementFromPoint(10, y)?.closest("[data-id]")?.dataset.id;
+                    if (Number(id) !== Math.floor((top + y) / 24)) missed++;
+                }
+                return [node.scrollTop, missed, layer?.style.position === "sticky"];
+            }, offset);
+            if (sample[2]) pinned++;
+            results.push(sample.slice(0, 2));
+            assert.deepEqual(sample.slice(0, 2), [offset, 0], "rows missed by hit testing");
+        }
+        if (!reference) assert.ok(pinned >= 3, "jumps should sample the pinned fling layer");
+        assert.deepEqual(errors, []);
+        return results;
+    } finally {
+        await page.close();
+    }
+}
+
 // Instant end jumps from the top must reach the measured end when final rows differ from estimates.
 async function runMeasuredEnd(browser, reference) {
     const entry = reference ?? candidate();
@@ -1874,6 +1938,7 @@ try {
         runFull,
         runPolicies,
         runEndChanges,
+        runLargeOffsets,
         runMeasuredEnd,
         runRegressionPages,
         runLifecycle,
