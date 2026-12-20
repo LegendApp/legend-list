@@ -453,13 +453,16 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         () => true,
         !!(
             props.showImmediately ||
-            props.getFixedItemSize ||
+            (props.getFixedItemSize && Platform.OS !== "ios") ||
             (!props.initialScrollAtEnd && props.initialScrollIndex == null)
         ),
     );
     const motion = React.useMemo(() => nativeMotion(controls, !!h), [controls, h]);
     React.useLayoutEffect(() => {
-        if (!visible && generation > 0) return motion.waitForInitial(reveal, initial?.[h ? "x" : "y"]);
+        if (visible || !generation) return;
+        // A size callback may only cover separators in an otherwise measured chat.
+        if (frame.rows.length && frame.rows.every((row) => row.fixed)) return reveal();
+        return motion.waitForInitial(reveal, initial?.[h ? "x" : "y"]);
     }, [motion, visible, generation > 0, initial, h]);
     React.useLayoutEffect(motion.mount, [motion]);
 
@@ -667,7 +670,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         },
         [controls, h, padding, resize],
     );
-    React.useLayoutEffect(() => {
+    const readHostLayout = React.useCallback(() => {
         let synchronous = true;
         const node = measureHost(host.current);
         node?.measure?.((_x, _y, width, height) => {
@@ -677,6 +680,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         });
         synchronous = false;
     }, [axis, h, layout]);
+    React.useLayoutEffect(readHostLayout, [readHostLayout]);
     const inferCross = controls.inferCross;
     // Keep recycled native views in their original slots as the visible range moves.
     const needsHeader = !!Controller && !!props.stickyHeaderIndices?.length;
@@ -1001,6 +1005,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 controls.observed !== undefined &&
                 Math.abs(value - controls.observed) <= epsilon;
             if (controls.enabled && Number.isFinite(value)) controls.observed = value;
+            // Fabric may deliver the old scroll receipt before the resized host's onLayout.
+            if (!visible && Platform.OS === "ios" && Math.abs(value - viewport.scroll) < 1) readHostLayout();
             const settling = motion.scroll(value, event);
             // A resize can retarget initial placement before React commits the new offset.
             const pendingInitial = viewport.landing?.initial && hostOffset.current !== viewport.scroll;

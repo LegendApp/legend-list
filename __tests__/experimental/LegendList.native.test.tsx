@@ -683,6 +683,76 @@ test("a macOS transcript stays at the end when resize reports the previous offse
     }
 });
 
+test.each(["mixed", "fixed", "immediate"] as const)(
+    "reveals the initial iOS chat at the current host height (%s)",
+    (mode) => {
+        const system = Platform.OS;
+        Object.assign(Platform, { OS: "ios" });
+        const clock = installFakeClock();
+        let hostHeight = 300;
+        const writes: number[] = [];
+        let surface!: ScrollViewProps;
+        let tree!: ReactTestRenderer;
+        const Host = React.forwardRef((props: ScrollViewProps, ref) => {
+            surface = props;
+            React.useImperativeHandle(ref, () => ({
+                measure: (read: (x: number, y: number, width: number, height: number) => void) =>
+                    read(0, 0, 320, hostHeight),
+                scrollTo: ({ y }: { y: number }) => writes.push(y),
+            }));
+            return <View>{props.children}</View>;
+        });
+        const opacity = () =>
+            tree.root.find((v) => v.type === View && v.props.style?.direction === "ltr").props.style.opacity;
+        const scroll = (y: number, size: number) =>
+            act(() =>
+                surface.onScroll!({
+                    nativeEvent: {
+                        contentOffset: { x: 0, y },
+                        contentSize: { height: 1000, width: 320 },
+                        layoutMeasurement: { height: size, width: 320 },
+                    },
+                } as never),
+            );
+        try {
+            act(() => {
+                tree = TestRenderer.create(
+                    <LegendList
+                        alignItemsAtEnd
+                        data={Array.from({ length: 20 }, (_, i) => i)}
+                        estimatedItemSize={50}
+                        getFixedItemSize={(item) => (mode === "fixed" || item % 2 === 0 ? 50 : undefined)}
+                        initialScrollIndex={{ index: 19, viewPosition: 1 }}
+                        keyExtractor={String}
+                        maintainScrollAtEnd
+                        recycleItems
+                        renderItem={() => null}
+                        renderScrollComponent={(props) => <Host {...props} />}
+                        showImmediately={mode === "immediate"}
+                    />,
+                );
+            });
+            if (mode !== "mixed") {
+                expect(opacity()).toBe(1);
+                return;
+            }
+            expect(writes.at(-1)).toBe(700);
+            expect(opacity()).toBe(0);
+            // A pinned banner shrinks the host before onLayout delivers its new height.
+            hostHeight = 252;
+            scroll(700, 300);
+            expect(opacity()).toBe(0);
+            expect(writes.at(-1)).toBe(748);
+            scroll(748, 252);
+            expect(opacity()).toBe(1);
+        } finally {
+            act(() => tree?.unmount());
+            clock.restore();
+            Object.assign(Platform, { OS: system });
+        }
+    },
+);
+
 test("keeps the pending initial chat offset through a resize and stale native scroll events", () => {
     const list = motionList({ initialScrollIndex: { index: 19, viewPosition: 1 } });
     try {
