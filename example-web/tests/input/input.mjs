@@ -208,6 +208,58 @@ async function calibrate(ctx, geometry, input) {
 
 const scenarios = {};
 
+// A real mouse press in the scrollbar track must take control from a JS animation.
+// Force a non-overlay track so the same check also works on machines that hide scrollbars.
+for (const rtl of [false, true]) {
+    scenarios[rtl ? "scrollbar-interrupt-left" : "scrollbar-interrupt-right"] = async ({ page, call }) => {
+        const height = 80;
+        const target = 650;
+        await call("mount", { ...VERTICAL, fixed: true, count: 800, min: height, span: 1, estimate: height, rtl });
+        await page.addStyleTag({ content: `
+            #list > * { scrollbar-gutter: stable; direction: ${rtl ? "rtl" : "ltr"}; }
+            #list > *::-webkit-scrollbar { display: block; width: 17px; }
+            #list > *::-webkit-scrollbar-thumb { background: navy; }
+        ` });
+        await frames(page, 3);
+        const track = await page.evaluate(() => {
+            const host = document.querySelector("#list").firstElementChild;
+            const { left, top } = host.getBoundingClientRect();
+            const width = host.offsetWidth - host.clientWidth;
+            return { width, left: host.clientLeft, x: left + width / 2 + (host.clientLeft ? 0 : host.clientWidth), y: top + 7 };
+        });
+        assert.ok(track.width > 0 && (track.left > 0) === rtl, "expected a visible track on the requested edge");
+        await page.mouse.move(track.x, track.y);
+        await call("jump", target, true);
+        // Wait until the thumb is below the press and the destination is still ahead.
+        await page.waitForFunction(() => window.fixture.api.snapshot().offset > 10000, null, { timeout: 3000 });
+        await page.evaluate(() => {
+            const host = document.querySelector("#list").firstElementChild;
+            window.pressOffset = undefined;
+            host.addEventListener("pointerdown", (event) => {
+                if (event.isTrusted && event.target === host) window.pressOffset = host.scrollTop;
+            }, { once: true, capture: true });
+        });
+        await page.mouse.down();
+        let early, held;
+        try {
+            await frames(page, 2);
+            early = await call("snapshot");
+            await frames(page, 5);
+            held = await call("snapshot");
+        } finally {
+            await page.mouse.up();
+        }
+        const press = await page.evaluate(() => window.pressOffset);
+        const final = await call("settle", 24);
+        const failures = [];
+        if (!Number.isFinite(press)) failures.push("the list did not receive a trusted track press");
+        else if (press >= (target - 2) * height) failures.push("the track press missed the animation");
+        else if (held.offset > press + 2 || final.offset > press + 2)
+            failures.push(`animation continued from ${press} to ${early.offset}, then ${held.offset} while held, settled at ${final.offset}`);
+        return { failures, log: [early, held, final], track, press, early: early.offset, held: held.offset, final: final.offset };
+    };
+}
+
 // Paced trusted wheel ticks. Each tick must move the content under the pointer exactly as a plain
 // scroller moves, without reversals or blank edges, while rows above or below are being measured.
 for (const [name, cfg, setup, delta, ticks, strict] of [

@@ -13,6 +13,7 @@ interface BrowserDriver {
     endCalls(): number;
     key(key: string, prevented?: boolean): void;
     offset(): number;
+    press(x: number, clientLeft: number): void;
     scroll(y: number): void;
     queuedFrame(y: number): () => void;
     append(): void;
@@ -43,6 +44,7 @@ function withList(run: (driver: BrowserDriver) => void, columns = 1) {
         }
     }
     for (const [name, value] of Object.entries({
+        getComputedStyle: () => ({ borderLeftWidth: "3px", borderRightWidth: "3px" }),
         HTMLElement: Element,
         KeyboardEvent: Key,
         ResizeObserver: class {
@@ -59,7 +61,11 @@ function withList(run: (driver: BrowserDriver) => void, columns = 1) {
         let pending: number | undefined;
         const host = Object.assign(new Element(), {
             clientHeight: 500,
+            clientLeft: 0,
+            clientWidth: 400,
             firstElementChild: { firstElementChild: { children: [] } },
+            getBoundingClientRect: () => ({ left: 30, top: 10 }),
+            offsetWidth: 422,
             scrollTo({ behavior, top }: ScrollToOptions) {
                 if (behavior === "instant") pending = undefined;
                 if (top !== undefined) this.scrollTop = top;
@@ -108,6 +114,12 @@ function withList(run: (driver: BrowserDriver) => void, columns = 1) {
                     host.dispatchEvent(event);
                 }),
             offset: () => host.scrollTop,
+            press: (x: number, clientLeft: number) =>
+                act(() => {
+                    host.clientLeft = clientLeft;
+                    host.dispatchEvent(Object.assign(new Event("pointerdown"), { button: 0, clientX: x + 30 }));
+                    host.dispatchEvent(new Event("pointerup"));
+                }),
             queuedFrame: (y: number) => {
                 pending = y;
                 return () => {
@@ -153,6 +165,26 @@ test("PageUp hands the list animation to the reader without a late write", () =>
         expect(d.state().scroll).toBeCloseTo(at - 460);
     });
 });
+
+for (const left of [false, true]) {
+    test(`only a hit on the ${left ? "left" : "right"} scrollbar interrupts an animated jump`, () => {
+        withList((d) => {
+            d.command();
+            d.advance(48);
+            const at = d.offset();
+            // A 400px client area, a 16px track and a 3px border on each side.
+            const inset = left ? 19 : 3;
+            d.press(1, inset);
+            d.press(420, inset);
+            d.press(left ? 408 : 8, inset);
+            expect(d.count()).toBe(0);
+            d.press(left ? 8 : 408, inset);
+            expect(d.count()).toBe(1);
+            d.advance(1200);
+            expect(d.offset()).toBe(at);
+        });
+    });
+}
 
 test("a consumed PageUp and an unrelated key leave the animation alone", () => {
     withList((d) => {

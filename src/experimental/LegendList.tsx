@@ -283,12 +283,16 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 return controls.gesture();
             } else {
                 const e = event as PointerEvent;
+                if (e.button !== 0 || e.target !== node || e.pointerType === "touch") return;
                 const box = node.getBoundingClientRect();
-                if (
-                    e.button === 0 &&
-                    e.target === node &&
-                    (h ? e.clientY - box.top >= node.clientHeight : e.clientX - box.left >= node.clientWidth)
-                )
+                // clientLeft includes a left-hand scrollbar as well as the border.
+                const at = h ? e.clientY - box.top : e.clientX - box.left;
+                const clientStart = h ? node.clientTop : node.clientLeft;
+                if (at >= clientStart && at < clientStart + (h ? node.clientHeight : node.clientWidth)) return;
+                const style = getComputedStyle(node);
+                const borderStart = Number.parseFloat(h ? style.borderTopWidth : style.borderLeftWidth) || 0;
+                const borderEnd = Number.parseFloat(h ? style.borderBottomWidth : style.borderRightWidth) || 0;
+                if (at >= borderStart && at < (h ? node.offsetHeight : node.offsetWidth) - borderEnd)
                     controls.gesture();
                 return;
             }
