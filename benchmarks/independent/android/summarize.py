@@ -223,6 +223,9 @@ def memory_rows(r):
             continue
         rows.append((f"{s} pss KiB", e.get("pss")))
         rows.append((f"{s} privateDirty KiB", e.get("privateDirty")))
+        for key, label in (("nativeAllocated", "native allocated"), ("javaUsed", "Java used")):
+            if e.get(key) is not None:
+                rows.append((f"{s} {label} KiB", round(e[key])))
         heap = e.get("heap") or {}
         if "hermes_allocatedBytes" in heap:
             rows.append((f"{s} hermes allocated KiB", round(heap["hermes_allocatedBytes"] / 1024)))
@@ -235,6 +238,18 @@ def memory_rows(r):
         for k in ("misses", "worst", "interval95", "duration95", "duration99", "drops", "maxMounted"):
             if a.get(k) is not None:
                 rows.append((f"{s} {k}", a[k]))
+    scan = by.get("scan", {}).get("activity", {}).get("maxMounted")
+    repeat = by.get("repeat", {})
+    mounted = repeat.get("activity", {}).get("maxMounted")
+    if mounted is not None and scan is not None:
+        rows.append(("repeat extra mounted vs scan", mounted - scan))
+    reset = by.get("reset", {})
+    if "maxMounted" in reset.get("settled", {}):
+        rows.append(("reset maxMounted", reset["settled"]["maxMounted"]))
+    start = (reset.get("heap") or {}).get("hermes_totalAllocatedBytes")
+    end = (repeat.get("heap") or {}).get("hermes_totalAllocatedBytes")
+    if start is not None and end is not None:
+        rows.append(("repeat Hermes allocations KiB", round((end - start) / 1024)))
     return rows
 
 

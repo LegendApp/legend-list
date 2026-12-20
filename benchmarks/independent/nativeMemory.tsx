@@ -179,6 +179,7 @@ export function nativeMemory({
                     await delay(350);
                     const start = await draw();
                     if (start.y !== 0 || start.first !== "bench/0/4" || start.gap > 2) throw Error("Reset failed");
+                    if (pass === 2) sample("reset", { settled: start });
                 }
                 const result = await measure(stage, () => walk(steps));
                 if (

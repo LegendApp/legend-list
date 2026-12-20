@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 from present import bands, magenta_rows
-from summarize import collect, interact_failures, memory_failures, parse
+from summarize import collect, interact_failures, memory_failures, memory_rows, parse
 
 
 def launch(group, events, done=True):
@@ -81,6 +81,27 @@ class Scoring(unittest.TestCase):
             run["quiet"] = quiet
             checks = [k for k, _ in interact_failures(run)]
             self.assertEqual("jumpTime:index1000" in checks, quiet is True)
+
+    def test_repeat_cost_excludes_the_jump_back_to_the_start(self):
+        events = [
+            dict(stage="scan", activity=dict(maxMounted=20), heap=dict(hermes_totalAllocatedBytes=41982 * 1024)),
+            dict(stage="reset", settled=dict(maxMounted=35), heap=dict(hermes_totalAllocatedBytes=44046 * 1024)),
+            dict(stage="repeat", activity=dict(maxMounted=35), heap=dict(hermes_totalAllocatedBytes=75759 * 1024)),
+            dict(stage="collected2", nativeAllocated=24840.4, javaUsed=3191.1, pss=96039),
+        ]
+        rows = dict(memory_rows(launch("feedChat", events)))
+        self.assertEqual(rows["reset maxMounted"], 35)
+        self.assertEqual(rows["repeat extra mounted vs scan"], 15)
+        self.assertEqual(rows["repeat Hermes allocations KiB"], 31713)
+        self.assertEqual(rows["collected2 native allocated KiB"], 24840)
+        self.assertEqual(rows["collected2 Java used KiB"], 3191)
+        self.assertEqual(rows["collected2 pss KiB"], 96039)
+
+        # Older captures include the reset in the interval between the two walks.
+        del events[1]
+        rows = dict(memory_rows(launch("feedChat", events)))
+        self.assertNotIn("repeat Hermes allocations KiB", rows)
+        self.assertEqual(rows["repeat extra mounted vs scan"], 15)
 
     def test_feed_and_chat_have_distinct_required_stages(self):
         events = [dict(stage=name, pss=96000, activity=dict(frames=60, misses=0))
