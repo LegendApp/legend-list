@@ -8,6 +8,18 @@ Synchronous scrolling lets the native scroll view check whether mounted rows cov
 
 React still renders asynchronously. The tradeoff is that a heavy row can briefly slow the fling. Images can also take time to load after their rows have mounted. Try it on a screen where you see blank rows during fast scrolling and compare how momentum feels with and without it.
 
+## Compare scrolling in a 100,000-message chat
+
+[![Fast scrolling through the same chat in Legend List 3.9.4, 4.0 and 4.0 Sync](docs/synchronous-chat.jpg)](docs/synchronous-chat.mp4?raw=true)
+
+[Watch the 18-second comparison (MP4)](docs/synchronous-chat.mp4?raw=true)
+
+Watch the top of each list as older messages come into view. Across 11 fast swipes, the demo counted **13 gaps on 3.9.4, 5 on regular 4.0 and 0 on 4.0 Sync**. Both 4.0 modes loaded in 104 ms, compared with 272 ms on 3.9.4.
+
+We recorded one run per mode on an iOS simulator in Release, adding 12 ms of work per row to make gaps easier to see. The counter tracks gaps where mounted rows leave more than 1% of the viewport uncovered.
+
+The demo used an array on 3.9.4 and `dataSource` on both 4.0 modes. We recorded 4.0 at `77dd2033a`, a newer build than the npm preview below.
+
 ## Install the preview
 
 These versions work together. The adapter is optional and has its own version number.
