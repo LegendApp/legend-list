@@ -106,6 +106,21 @@ describe("updateScroll large user jumps", () => {
         expect(flushSyncSpy).toHaveBeenCalledTimes(1);
     });
 
+    it("keeps the forward buffer and velocity through a two-viewport native fling", () => {
+        const state = mockCtx.state;
+        state.synchronousScrollActive = true;
+        state.scrollHistory = [{ scroll: 0, time: Date.now() - 16 }];
+        const calculate = spyOn(state, "triggerCalculateItemsInView");
+
+        updateScroll(mockCtx, 200);
+
+        expect(flushSyncSpy).not.toHaveBeenCalled();
+        expect(calculate.mock.calls[0]?.[0]?.drawDistanceMode).toBeUndefined();
+        expect(state.scrollHistory.length).toBeGreaterThan(0);
+        expect(state.userScrollAnchorReset).toBeUndefined();
+        calculate.mockRestore();
+    });
+
     it("resets MVCP anchoring state for large user scroll jumps on every platform", () => {
         Platform.OS = "ios";
         const cancelCalls: number[] = [];
@@ -128,7 +143,7 @@ describe("updateScroll large user jumps", () => {
                 startScroll: 0,
             };
 
-            updateScroll(mockCtx, 150);
+            updateScroll(mockCtx, 250);
 
             expect(mockCtx.state.mvcpAnchorLock).toBeUndefined();
             expect(mockCtx.state.pendingNativeMVCPAdjust).toBeUndefined();
@@ -159,9 +174,9 @@ describe("updateScroll large user jumps", () => {
             manualApplied: 0,
             startScroll: 0,
         };
-        mockCtx.state.scrollingTo = { offset: 150 } as any;
+        mockCtx.state.scrollingTo = { offset: 250 } as any;
 
-        updateScroll(mockCtx, 150);
+        updateScroll(mockCtx, 250);
 
         expect(flushSyncSpy).not.toHaveBeenCalled();
         expect(triggerCalculateItemsInViewSpy).toHaveBeenCalledWith({ doMVCP: true, scrollVelocity: 0 });
@@ -261,7 +276,7 @@ describe("updateScroll large user jumps", () => {
         };
         mockCtx.state.scrollHistory = [];
 
-        updateScroll(mockCtx, 150);
+        updateScroll(mockCtx, 250);
 
         expect(peek$(mockCtx, "adaptiveRender")).toBe("light");
         expect(changes).toEqual([["light", "scroll"]]);
@@ -282,7 +297,7 @@ describe("updateScroll large user jumps", () => {
         mockCtx.values.set("readyToRender", true);
         mockCtx.state.props.drawDistance = 1_000;
 
-        updateScroll(mockCtx, 150);
+        updateScroll(mockCtx, 250);
 
         expect(triggerCalculateItemsInViewSpy.mock.calls[0]).toEqual([
             {
@@ -305,10 +320,10 @@ describe("updateScroll large user jumps", () => {
         const state = mockCtx.state;
         state.synchronousScrollActive = true;
         state.scrollHistory = [{ scroll: 0, time: Date.now() - 16 }];
-        updateScroll(mockCtx, 150);
+        updateScroll(mockCtx, 250);
         expect(state.scrollHistory).toHaveLength(0);
-        updateScroll(mockCtx, 160);
-        expect(state.scrollHistory.map(({ scroll }) => scroll)).toEqual([160]);
+        updateScroll(mockCtx, 260);
+        expect(state.scrollHistory.map(({ scroll }) => scroll)).toEqual([260]);
     });
 
     it("dedupes full drawDistance prewarm passes across repeated large user scroll jumps", () => {
@@ -319,8 +334,8 @@ describe("updateScroll large user jumps", () => {
         mockCtx.values.set("readyToRender", true);
         mockCtx.state.props.drawDistance = 1_000;
 
-        updateScroll(mockCtx, 150);
-        updateScroll(mockCtx, 300);
+        updateScroll(mockCtx, 250);
+        updateScroll(mockCtx, 500);
 
         expect(triggerCalculateItemsInViewSpy).toHaveBeenCalledTimes(2);
         expect(triggerCalculateItemsInViewSpy.mock.calls).toEqual([
@@ -356,10 +371,10 @@ describe("updateScroll large user jumps", () => {
             enterVelocity: 10_000,
             onChange: (mode) => changes.push(mode),
         };
-        mockCtx.state.scrollingTo = { offset: 150 } as any;
+        mockCtx.state.scrollingTo = { offset: 250 } as any;
         mockCtx.state.scrollHistory = [];
 
-        updateScroll(mockCtx, 150);
+        updateScroll(mockCtx, 250);
 
         expect(peek$(mockCtx, "adaptiveRender")).toBe("normal");
         expect(changes).toEqual([]);
@@ -371,7 +386,7 @@ describe("updateScroll large user jumps", () => {
     it("uses flushSync for large non-web user scroll jumps", () => {
         Platform.OS = "ios";
 
-        updateScroll(mockCtx, 150);
+        updateScroll(mockCtx, 250);
 
         expect(flushSyncSpy).toHaveBeenCalledTimes(1);
     });

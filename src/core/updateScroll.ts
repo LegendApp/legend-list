@@ -226,8 +226,12 @@ export function updateScroll(
     }
     const didResolvePendingNativeMVCPAdjust = !Platform.isWeb && resolvePendingNativeMVCPAdjust(ctx, newScroll);
     const scrollLength = state.scrollLength;
+    // A fast native fling can travel more than a viewport between JS events.
     const isLargeUserScrollJump =
-        scrollLength > 0 && scrollingTo === undefined && scrollDelta > scrollLength && !state.pendingNativeMVCPAdjust;
+        scrollLength > 0 &&
+        scrollingTo === undefined &&
+        scrollDelta > scrollLength * (Platform.isWeb ? 1 : 2) &&
+        !state.pendingNativeMVCPAdjust;
     // A distant scrollbar jump must not project its velocity into the next viewport.
     if (!Platform.isWeb && state.synchronousScrollActive && isLargeUserScrollJump) scrollHistory.length = 0;
     // A single pixel can change the rendered rows, sticky header or visible fraction.
