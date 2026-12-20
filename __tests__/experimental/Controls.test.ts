@@ -22,6 +22,20 @@ function setup(props: Record<string, unknown>) {
     return { apply, controls, scroll, view };
 }
 
+test("measurement batches publish only a changed layout from the current frame", () => {
+    const view = new Viewport<number>();
+    const published: number[] = [];
+    const controls = new Controls(view, (frame) => published.push(frame.total));
+    const first = view.update({ height: 100, inputs: { data: [0, 1, 2], estimatedItemSize: 50 } });
+    const row = first.rows[0]!;
+    controls.measureRows(first, []);
+    controls.measureRows(first, [[row, 60]]);
+    controls.measureRows(first, [[row, 90]]);
+    controls.measureRows(view.frame, [[row, 60]]);
+    expect(published).toEqual([160]);
+    expect(view.geometry.known(0)).toBe(60);
+});
+
 test.each([false, true])("instant jumps clear velocity without steering the buffer (native %p)", async (native) => {
     const data = Array.from({ length: 100 }, (_, i) => i);
     const { controls, scroll, view } = setup({ data, drawDistance: 100, getFixedItemSize: () => 50, native });

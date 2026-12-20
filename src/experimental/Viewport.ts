@@ -99,9 +99,8 @@ const endTarget = { end: true } as const;
 
 type InputChange<T> = { inputs: ListInputs<T>; height: number; suppressFollow?: boolean; edit?: CollectionChange };
 
-type LayoutChange<T> =
-    | InputChange<T>
-    | { frame: Frame<T>; measurements: [Pick<Row<T>, "key" | "fixed" | "index">, number][] };
+export type Measurement<T> = [Pick<Row<T>, "key" | "fixed" | "index">, number];
+type LayoutChange<T> = InputChange<T> | { frame: Frame<T>; measurements: Measurement<T>[] };
 
 type Approach = { start: number; top: number; bottom: number };
 

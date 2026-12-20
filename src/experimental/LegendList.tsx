@@ -73,7 +73,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const placement = props.positionComponentInternal;
     const header = React.useRef<HTMLDivElement>(null);
     const footer = React.useRef<HTMLDivElement>(null);
-    const separator = React.useRef<Element | null>(null);
     const [sign, setSign] = React.useState(1);
     const axis = h ? "width" : "height";
     const start = h ? (rtl ? "right" : "left") : "top";
@@ -401,8 +400,14 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         cells: new Map<Element, Row<T> | null>(),
         frame,
         layout: v.frame === frame ? v.inputs : undefined,
+        measure(node: Element, size: number) {
+            if (node === header.current) setHeader(size);
+            else if (node === footer.current) setFooter(size);
+            else if (node === this.separator) setSeparator(size);
+        },
         observer: undefined as ResizeObserver | undefined,
         revision,
+        separator: null as Element | null,
     }));
     React.useLayoutEffect(() => {
         if (!custom && props.scrollElement === null) return;
@@ -445,11 +450,9 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     } else if (!row.fixed) measurements.push([row, size]);
                     controls.growCross(entry.contentRect[h ? "height" : "width"]);
                 } else if (entry.target === node || entry.target === owner) measure();
-                else if (entry.target === header.current) setHeader(size);
-                else if (entry.target === footer.current) setFooter(size);
-                else if (entry.target === separator.current) setSeparator(size);
+                else sizes.measure(entry.target, size);
             }
-            if (measurements.length) publish(v.update({ frame: current, measurements }));
+            controls.measureRows(current, measurements);
         });
         sizes.observer = observer;
         observer.observe(node);
@@ -476,10 +479,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         useWindowScroll,
         sizes,
         axis,
-        setHeader,
-        setFooter,
-        setSeparator,
-        publish,
         v,
     ]);
     React.useLayoutEffect(() => {
@@ -513,6 +512,11 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         return () => node.removeEventListener("scroll", scroll);
     }, [!custom, scroll]);
 
+    // Read layout pixels even under transformed ancestors. Hidden nodes have no layout box.
+    function readRow(batch: [Row<T>, number][], row: Row<T>, node?: Element) {
+        if (!row.fixed && node?.getClientRects().length)
+            batch.push([row, Number.parseFloat(getComputedStyle(node)[axis])]);
+    }
     React.useLayoutEffect(() => {
         let pending: number | undefined;
         const requested = new Set<string>();
@@ -524,21 +528,18 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 const current = v.frame;
                 const measurements: [Row<T>, number][] = [];
                 for (const row of current.rows) {
-                    if (!requested.has(row.key) || row.fixed) continue;
-                    const node = v.elements.get(row.index) as Element | undefined;
-                    if (!node?.getClientRects().length) continue;
-                    // Computed dimensions stay in layout pixels under transformed ancestors.
-                    measurements.push([row, Number.parseFloat(getComputedStyle(node)[axis])]);
+                    if (requested.has(row.key))
+                        readRow(measurements, row, v.elements.get(row.index) as Element | undefined);
                 }
                 requested.clear();
-                if (measurements.length) publish(v.update({ frame: current, measurements }));
+                controls.measureRows(current, measurements);
             });
         };
         return () => {
             if (pending !== undefined) cancelAnimationFrame(pending);
             controls.measure = undefined;
         };
-    }, [axis, controls, publish, v]);
+    }, [axis, controls, v]);
 
     React.useLayoutEffect(() => {
         const { observer, cells: previous } = sizes;
@@ -561,16 +562,12 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         // The first row's separator follows its content in the row element.
         const first = frame.rows[0];
         const leading = Separator && first && !first.lastRow ? v.elements.get(first.index) : undefined;
-        separator.current = (leading as Element | undefined)?.lastElementChild ?? null;
-        for (const node of [header.current, footer.current, separator.current])
-            if (node) {
-                cells.set(node, null);
-                if (previous.has(node)) continue;
-                const size = node.getBoundingClientRect()[axis];
-                if (node === header.current) setHeader(size);
-                else if (node === footer.current) setFooter(size);
-                else setSeparator(size);
-            }
+        sizes.separator = (leading as Element | undefined)?.lastElementChild ?? null;
+        for (const node of [header.current, footer.current, sizes.separator]) {
+            if (!node) continue;
+            cells.set(node, null);
+            if (!previous.has(node)) sizes.measure(node, node.getBoundingClientRect()[axis]);
+        }
         // A recycled element can keep the same dimensions while representing a new, unmeasured item.
         for (const [node, row] of previous) {
             const next = cells.get(node);
@@ -589,10 +586,9 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         if ((moving || v.browserMotion || (props.maintainScrollAtEnd && v.followingEnd)) && sizes.layout) {
             const measurements: [Row<T>, number][] = [];
             for (const [node, row] of cells) {
-                if (row && !row.fixed && (moving || !previous.has(node)) && node.getClientRects().length)
-                    measurements.push([row, Number.parseFloat(getComputedStyle(node)[axis])]);
+                if (row && (moving || !previous.has(node))) readRow(measurements, row, node);
             }
-            if (measurements.length) publish(v.update({ frame, measurements }));
+            controls.measureRows(frame, measurements);
         }
     });
     const hidden = !owner && !custom && !(h ? showX : showY);

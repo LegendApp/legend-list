@@ -1,7 +1,7 @@
 import type { Insets, LegendListRef, LegendListState } from "@/types.base";
 import { Events } from "./Events";
 import type { ListProps } from "./useViewport";
-import type { Frame, Target, Viewport } from "./Viewport";
+import type { Frame, Measurement, Target, Viewport } from "./Viewport";
 
 type Inset = Partial<Insets> | null | undefined;
 type Ref = LegendListRef & {
@@ -43,6 +43,11 @@ export class Controls<T> {
     adjustments = 0;
     hidden = false;
     measure?: (key: string) => void;
+    measureRows(frame: Frame<T>, measurements: Measurement<T>[]) {
+        if (!measurements.length || frame !== this.view.frame) return;
+        const next = this.view.update({ frame, measurements });
+        if (next !== frame) this.publish(next);
+    }
     inset: Inset;
     suppressFollow = false;
     occluded = 0;
@@ -502,14 +507,9 @@ export class Controls<T> {
             const v = this.view;
             const index = v.geometry.index(key);
             if (index !== undefined)
-                this.publish(
-                    v.update({
-                        frame: v.frame,
-                        measurements: [
-                            [{ fixed: false, index, key }, this.props.horizontal ? size.width : size.height],
-                        ],
-                    }),
-                );
+                this.measureRows(v.frame, [
+                    [{ fixed: false, index, key }, this.props.horizontal ? size.width : size.height],
+                ]);
         },
         setScrollProcessingEnabled: (enabled) => {
             this.enabled = enabled;

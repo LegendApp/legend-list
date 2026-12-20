@@ -566,7 +566,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     };
     React.useLayoutEffect(() => followEnd(frame), [controls, frame, publish, viewport, write]);
 
-    const attached = React.useRef(new Set<number>());
     const ratio = PixelRatio.get();
     const epsilon = 1 / ratio + 0.01;
     // At large offsets Fabric subtracts rounded float coordinates to measure Android rows.
@@ -574,6 +573,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const rowEpsilon = distant ? Math.max(epsilon, 0.5) : epsilon;
     const measuredExtra = React.useRef(props.extraData);
     // A scroll can publish a new frame between a row's onLayout and the queued measurement.
+    const [attached] = React.useState(() => new Set<number>());
     const [pending] = React.useState(() => new Set<string>());
     const committed = React.useRef(frame);
     const measure = React.useCallback(
@@ -581,18 +581,14 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             const shown = committed.current;
             if (shown !== viewport.frame) return;
             const all = controls.hidden || measuredExtra.current !== viewport.inputs?.extraData;
-            if (!all && !pending.size && !attached.current.size && slots && !slots.needsMeasurement) return;
+            if (!all && !pending.size && !attached.size && slots && !slots.needsMeasurement) return;
             const measurements: [Row<T>, number][] = [];
             if (!requested) measuredExtra.current = viewport.inputs?.extraData;
             let collecting = true;
             let hostVisible: boolean | undefined;
-            function apply(batch: [Row<T>, number][]) {
-                const next = viewport.update({ frame: shown, measurements: batch });
-                if (next !== shown) publish(next);
-            }
             function record(row: Row<T>, value: number) {
                 if (collecting) measurements.push([row, value]);
-                else apply([[row, value]]);
+                else controls.measureRows(shown, [[row, value]]);
             }
             function empty(row: Row<T>) {
                 // Fabric reports every descendant of a hidden tab as 0×0. A visible horizontal row can also be empty.
@@ -626,8 +622,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 if (
                     !all &&
                     !pending.has(row.key) &&
-                    (requested ||
-                        (!attached.current.has(row.index) && viewport.geometry.known(row.index) !== undefined))
+                    (requested || (!attached.has(row.index) && viewport.geometry.known(row.index) !== undefined))
                 )
                     continue;
                 read(row);
@@ -639,10 +634,10 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             }
             collecting = false;
             pending.clear();
-            if (!requested) attached.current.clear();
-            if (measurements.length) apply(measurements);
+            if (!requested) attached.clear();
+            controls.measureRows(shown, measurements);
         },
-        [publish, viewport, h, rowEpsilon, controls, pending, slots],
+        [viewport, h, rowEpsilon, controls, attached, pending, slots],
     );
     const remeasure = () => {
         if (controls.hidden) measure();
@@ -742,7 +737,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             return (
                 <NativeRow
                     active={!!custom && controls.active}
-                    attached={attached.current}
+                    attached={attached}
                     backdrop={following !== undefined ? props.stickyHeaderConfig?.backdropComponent : undefined}
                     cell={cell}
                     controls={controls}
