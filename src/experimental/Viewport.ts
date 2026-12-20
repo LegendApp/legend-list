@@ -10,7 +10,7 @@ import type {
     StickyHeaderConfig,
 } from "@/types.base";
 import type { CollectionChange } from "@/types.internal";
-import { Geometry } from "./Geometry";
+import { Geometry, sameSizing } from "./Geometry";
 
 export interface ListInputs<T> {
     data?: readonly T[];
@@ -466,12 +466,8 @@ export class Viewport<T> {
             !structural &&
             !layoutChanged &&
             (!resized || (!next.getFixedItemSize && (next.numColumns ?? 1) === 1)) &&
-            (!next.getFixedItemSize || next.extraData === before.extraData) &&
-            next.keyExtractor === before.keyExtractor &&
-            next.getFixedItemSize === before.getFixedItemSize &&
             next.getItemType === before.getItemType &&
-            next.estimatedItemSize === before.estimatedItemSize &&
-            next.estimateFromRows === before.estimateFromRows
+            sameSizing(before, next)
         ) {
             if (resized) previous.reflow(next);
             return;

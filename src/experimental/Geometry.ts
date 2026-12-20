@@ -8,6 +8,17 @@ const saved = new WeakMap<object, Map<string, SavedRow>>();
 const limit = 1000;
 const requested = 128;
 
+// Measured sizes survive an extraData change. A fixed-size callback can depend on it.
+export function sameSizing<T>(before: ListInputs<T>, next: ListInputs<T>) {
+    return (
+        next.getFixedItemSize === before.getFixedItemSize &&
+        next.keyExtractor === before.keyExtractor &&
+        next.estimatedItemSize === before.estimatedItemSize &&
+        next.estimateFromRows === before.estimateFromRows &&
+        (!next.getFixedItemSize || next.extraData === before.extraData)
+    );
+}
+
 // A Fenwick tree stores only deviations from the estimate. Its indexes are one-based rows.
 // Plain lists and uniform grids need no per-item storage until an item is measured.
 export class Geometry<T> {
@@ -105,11 +116,8 @@ export class Geometry<T> {
             if (
                 data === prior ||
                 this.hints?.size ||
-                next.getFixedItemSize !== before.getFixedItemSize ||
-                next.keyExtractor !== before.keyExtractor ||
                 next.dataVersion !== before.dataVersion ||
-                next.estimatedItemSize !== before.estimatedItemSize ||
-                next.estimateFromRows !== before.estimateFromRows
+                !sameSizing(before, next)
             )
                 return false;
             if (next.getFixedItemSize) {
@@ -118,7 +126,6 @@ export class Geometry<T> {
                     this.variable ||
                     this.measured.size ||
                     !this.estimate ||
-                    next.extraData !== before.extraData ||
                     next.getItemType !== before.getItemType
                 )
                     return false;
