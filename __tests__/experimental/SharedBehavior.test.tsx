@@ -3,7 +3,7 @@ import { Text } from "react-native";
 
 import { createDataSource } from "@/data-source";
 import type { LegendListRef, ViewToken } from "@/types.base";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { createRecordingScrollHost, listImplementations, mountList } from "../helpers/sharedListHarness";
 import { act } from "../helpers/testingLibrary";
 
@@ -24,6 +24,38 @@ describe.each(listImplementations)("$name list", ({ LegendList }) => {
             {...(props as object)}
         />
     );
+
+    test("a slowing iOS fling prepares the next swipe without a native adapter", async () => {
+        const ref = React.createRef<LegendListRef>();
+        const mounted = await mountList(list({ data: rows(2000), drawDistance: 250, ref }), { height: 800 });
+        let now = 1000;
+        const clock = spyOn(Date, "now").mockImplementation(() => now);
+        const timer = spyOn(performance, "now").mockImplementation(() => now);
+        try {
+            await mounted.layout();
+            // Wait for the normal post-paint draw distance before the reader starts moving.
+            await act(async () => {
+                await Bun.sleep(160);
+            });
+            const event = { nativeEvent: { contentOffset: { x: 0, y: 0 } } };
+            await act(async () => mounted.host().props.onScrollBeginDrag(event));
+            await mounted.scroll(100);
+            await act(async () => mounted.host().props.onMomentumScrollBegin(event));
+            for (const offset of [300, 500, 700, 750, 800, 850, 900]) {
+                now += offset === 750 ? 160 : 16;
+                await mounted.scroll(offset);
+            }
+            const state = ref.current!.getState();
+            expect(state.start).toBe(18);
+            const lead = (state.endBuffered + 1) * 50 - state.scroll - state.scrollLength;
+            expect(lead).toBeGreaterThanOrEqual(600);
+            expect(lead).toBeLessThanOrEqual(800);
+        } finally {
+            clock.mockRestore();
+            timer.mockRestore();
+            await mounted.unmount();
+        }
+    });
 
     test("a same-size edit gives renderItem the updated row type", async () => {
         const source = createDataSource([{ id: "a", kind: "text" }], { keyExtractor: (item) => item.id });

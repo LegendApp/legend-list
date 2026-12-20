@@ -109,7 +109,7 @@ type Update<T> =
     | { approach: Approach }
     | { refreshJump: true }
     | { target: Target }
-    | { observed: number; nativeSize?: number }
+    | { observed: number; nativeSize?: number; speed?: number }
     | { generation: number; dragging: boolean }
     | { generation: number; window: NativeSample; confirm?: boolean }
     | {
@@ -191,6 +191,7 @@ export class Viewport<T> {
     approach?: Approach;
     // The last direct native step between consecutive observed samples.
     private stride = 0;
+    lastFastFlingAt = -Infinity;
     fling = false;
     // A browser smooth scroll is in progress on web. A scroll write would cancel it.
     browserMotion = false;
@@ -480,6 +481,7 @@ export class Viewport<T> {
 
         // New callback identities may refresh sizes without invalidating native preparation.
         if (structural) {
+            this.lastFastFlingAt = -Infinity;
             this.generation++;
             this.pin = undefined;
             if (replaced) this.forward = undefined;
@@ -596,7 +598,7 @@ export class Viewport<T> {
     }
 
     // Record host motion, returning true when the existing window still covers it.
-    private observe(offset: number, size: number | undefined, end: number) {
+    private observe(offset: number, size: number | undefined, end: number, speed?: number) {
         const { inputs, scroll, headers, pin, deferred, leading, height, geometry } = this;
         const { ios, native, synchronous, drawDistance = 250 } = inputs;
         const delta = offset - scroll;
@@ -615,6 +617,19 @@ export class Viewport<T> {
         // A resize or a delayed drag event can reverse the apparent direction.
         const previousOffset = deferred?.observed ?? scroll;
         const resized = size !== undefined && this.nativeSize !== undefined && size !== this.nativeSize;
+        // On iOS without native preparation, use deceleration to fill ahead for the next swipe.
+        if (ios && !synchronous && this.drawLimit === Infinity) {
+            if (this.fling || step > 2 * height || this.forward !== delta > 0) this.lastFastFlingAt = -Infinity;
+            else if (!resized && speed !== undefined && !this.landing) {
+                const now = performance.now();
+                if (speed > 8) this.lastFastFlingAt = now;
+                else if (speed <= 5) {
+                    const elapsed = now - this.lastFastFlingAt;
+                    if (elapsed >= 125 && elapsed < 1000)
+                        this.stride = Math.max(0, Math.min(3 * drawDistance, 1.25 * height) - 1.5 * drawDistance);
+                }
+            }
+        }
         if (size !== undefined) this.nativeSize = size;
         if (
             (!resized || this.forward === undefined) &&
@@ -754,6 +769,7 @@ export class Viewport<T> {
                 restored = anchor;
             }
         } else if ("approach" in change || "target" in change) {
+            this.lastFastFlingAt = -Infinity;
             this.initialOffset = undefined;
             this.pin = undefined;
             this.sample = undefined;
@@ -762,7 +778,7 @@ export class Viewport<T> {
             else target = change.target;
         } else if (observed) {
             offset = observed.observed;
-            if (this.observe(offset, observed.nativeSize, oldEnd)) return this.frame;
+            if (this.observe(offset, observed.nativeSize, oldEnd, observed.speed)) return this.frame;
             restored = this.overlap;
         } else if ("dragging" in change) {
             if (change.generation !== this.generation || change.dragging === (this.dragGeneration === this.generation))

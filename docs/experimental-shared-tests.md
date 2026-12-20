@@ -10,17 +10,18 @@ See [automated rewrite checks](experimental-checks.md) for the full suite, brows
 - `bun test --isolate __tests__/experimental/SharedBehavior.test.tsx` runs them in a fresh global environment, as isolated CI does.
 - `bun test` includes the file through the default discovery, so no script change is needed.
 
-The harness suppresses react-test-renderer's deprecation notice during mount, and every case passes `recycleItems`, so neither list warns. A failure names the implementation (`original list > …` or `independent list > …`) and the behavior.
+The harness suppresses react-test-renderer's deprecation notice during mount, and every case passes `recycleItems`, though the original can report expanding its pool during the fling case. A failure names the implementation (`original list > …` or `independent list > …`) and the behavior.
 
 ## Coverage
 
-The 16 cases below run on both implementations. The existing [viewability replacement suite](../__tests__/components/LegendList.viewabilityDataReplace.test.tsx) also runs its recorded failure and all 48 native combinations on each implementation. It replaces data during a pending visibility report and checks the current items, keys and dwell time. The original list retains its 24 additional web cases. The independent web entry runs separately in Chromium.
+The 17 cases below run on both implementations. The existing [viewability replacement suite](../__tests__/components/LegendList.viewabilityDataReplace.test.tsx) also runs its recorded failure and all 48 native combinations on each implementation. It replaces data during a pending visibility report and checks the current items, keys and dwell time. The original list retains its 24 additional web cases. The independent web entry runs separately in Chromium.
 
 ## Cases
 
 | Case | Behavior | Source |
 | --- | --- | --- |
 | Viewport rows | Renders the first viewport of a 200-row list and not the far end | New |
+| iOS fling without the adapter | Once a fast swipe slows, both lists cover 600–800 pt beyond an 800 pt viewport with 250 pt draw distance | [Fling buffer](../__tests__/core/flingBuffer.test.ts) |
 | Scrolled rows | Renders rows 100 to 107 after a scroll to 5000 | New |
 | Header, footer, empty | Renders all three. Rows replace the empty component when data arrives | New |
 | Separators | `ItemSeparatorComponent` gets `leadingItem` and is omitted after the last row | New |

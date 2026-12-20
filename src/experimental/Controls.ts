@@ -132,7 +132,9 @@ export class Controls<T> {
         this.emitted = emitted;
         this.sampleTime = now;
         this.velocity = delta / Math.max(1, elapsed);
-        this.events.scroll(delta, Math.abs(this.velocity));
+        const speed = Math.abs(this.velocity);
+        this.events.scroll(delta, speed);
+        return speed;
     }
     lastOffset = 0;
     // Native motion can begin once React commits and any intermediate jump has arrived.
@@ -268,6 +270,7 @@ export class Controls<T> {
         this.emitted = undefined;
         this.sampleTime = performance.now();
         this.velocity = 0;
+        view.lastFastFlingAt = -Infinity;
         view.deferred = undefined;
         view.intent = undefined;
         view.held = undefined;

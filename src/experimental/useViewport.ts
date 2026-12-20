@@ -526,12 +526,13 @@ export function useViewport<T>(
         (observed: number, nativeSize?: number, timestamp?: number) => {
             if (viewport.generation === 0 || !controls.enabled) return;
             const before = viewport.frame;
+            let speed: number | undefined;
             if (!controls.moving && observed !== viewport.scroll) {
                 controls.interacted = true;
-                controls.scroll(observed - viewport.scroll, timestamp);
+                speed = controls.scroll(observed - viewport.scroll, timestamp);
             }
             const revision = viewport.geometry.revision;
-            const next = viewport.update({ nativeSize, observed });
+            const next = viewport.update({ nativeSize, observed, speed: controls.active ? speed : undefined });
             hostPosition.offset = revision !== viewport.geometry.revision ? observed : viewport.scroll;
             if (next === before) controls.commit();
             else publish(next);

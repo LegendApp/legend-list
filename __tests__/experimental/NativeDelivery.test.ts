@@ -1,5 +1,5 @@
 import { type ListInputs, Viewport } from "@/experimental/Viewport";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 
 const inputs = {
     data: Array.from({ length: 200 }, (_, i) => i),
@@ -105,6 +105,64 @@ describe("measurement during a fling", () => {
         v.fling = true;
         v.update({ frame, measurements: [[above, 200]] });
         expect(v.scroll).toBe(3000);
+    });
+});
+
+describe("iOS fling preparation without the adapter", () => {
+    // Measure the actual rows after a 1100pt step forces a refill in either direction.
+    function lead(mode: string, direction = 1, distance = 250) {
+        const props = { drawDistance: distance, ios: mode !== "android", synchronous: mode === "adapter" };
+        const v = setup(props, 800);
+        v.drawLimit = mode === "warming" ? 50 : Infinity;
+        let now = 1000;
+        const clock = spyOn(performance, "now").mockImplementation(() => now);
+        try {
+            v.update({ observed: 4000 - direction * 400 });
+            v.update({ nativeSize: 10000, observed: 4000 - direction * 200 });
+            const speed = mode === "slow" ? 3 : mode === "unowned" ? undefined : 12;
+            v.update({ nativeSize: mode === "resize" ? 10020 : 10000, observed: 4000, speed });
+            v.drawLimit = Infinity;
+            now += mode === "early" ? 100 : mode === "expired" ? 1000 : 160;
+            if (mode === "data") v.update({ height: 800, inputs: { ...inputs, ...props, data: inputs.data.slice() } });
+            if (mode === "command") v.update({ target: { offset: 4100 } });
+            if (mode === "jump") v.update({ observed: 6000, speed: 12 });
+            if (mode === "reverse") direction *= -1;
+            const observed = v.scroll + 1100 * direction;
+            const frame = v.update({ observed, speed: mode === "fast" ? 10 : 3 });
+            return direction > 0 ? frame.rows.at(-1)!.top + 50 - observed - 800 : observed - frame.rows[0].top;
+        } finally {
+            clock.mockRestore();
+        }
+    }
+    test.each([-1, 1])("caps the extra lead in direction %i", (direction) => {
+        for (const [distance, expected] of [
+            [0, 0],
+            [100, 300],
+            [250, 750],
+            [500, 1000],
+            [1000, 1500],
+        ]) {
+            const actual = lead("slowing", direction, distance);
+            expect(actual).toBeGreaterThanOrEqual(expected);
+            expect(actual).toBeLessThanOrEqual(expected + 50);
+        }
+    });
+    test.each([
+        "adapter",
+        "android",
+        "warming",
+        "slow",
+        "unowned",
+        "resize",
+        "early",
+        "expired",
+        "fast",
+        "jump",
+        "command",
+        "reverse",
+        "data",
+    ])("keeps the regular draw distance for %s", (mode) => {
+        expect(lead(mode)).toBeLessThanOrEqual(425);
     });
 });
 
