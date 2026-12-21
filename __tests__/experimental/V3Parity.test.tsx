@@ -338,3 +338,13 @@ test("fractional corrections stay on native pixels and clear Fabric's half-point
         }
     }
 });
+
+test("the row exactly below the viewport can keep its position when every visible key disappears", () => {
+    const view = new Viewport<number>();
+    const inputs = { ...base, maintainVisibleContentPosition: true };
+    view.update({ height: 150, inputs });
+    view.update({ observed: 550 });
+    const next = [-2, -1, ...data.filter((key) => key < 11 || key > 13)];
+    view.update({ height: 150, inputs: { ...inputs, data: next } });
+    expect(view.scroll).toBe(500);
+});

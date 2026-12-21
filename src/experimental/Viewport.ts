@@ -495,17 +495,6 @@ export class Viewport<T> {
         const top = this.scroll - this.leading;
         const anchorIndex = previous.at(top + (next.anchorOffset ?? 0));
         const keep = next.maintainVisibleContentPosition;
-        const candidates = this.held
-            ? [this.held]
-            : !replaced && (keep === true || (typeof keep === "object" && keep.data))
-              ? this.frame.rows.filter(
-                    (row) =>
-                        row.index >= anchorIndex &&
-                        previous.offset(row.index) < top + this.height &&
-                        (typeof keep !== "object" ||
-                            keep.shouldRestorePosition?.(row.item!, row.index, before.data ?? []) !== false),
-                )
-              : [];
         const pinBottom =
             this.anchorFromEnd &&
             !(
@@ -513,11 +502,24 @@ export class Viewport<T> {
                 next.native &&
                 edit?.operations.every((op) => op.type === "splice" && op.index <= anchorIndex)
             );
+        // When every visible key disappears, the next row can still hold the trailing edge in place.
+        const boundary = top + this.height;
+        const candidates = this.held
+            ? [this.held]
+            : !replaced && (keep === true || (typeof keep === "object" && keep.data))
+              ? this.frame.rows.filter(
+                    (row) =>
+                        row.index >= anchorIndex &&
+                        (pinBottom ? previous.offset(row.index) < boundary : previous.offset(row.index) <= boundary) &&
+                        (typeof keep !== "object" ||
+                            keep.shouldRestorePosition?.(row.item!, row.index, before.data ?? []) !== false),
+                )
+              : [];
         if (pinBottom) candidates.reverse();
         else if (!next.anchorOffset && candidates.length > 1) {
             // Allow a leading edge up to ten pixels above the viewport.
             const first = candidates.findIndex((row) => previous.offset(row.index) >= top - 10);
-            if (first > 0) candidates.splice(0, first);
+            if (first > 0 && previous.offset(candidates[first].index) < boundary) candidates.splice(0, first);
         }
 
         const oldLength = previous.length;
