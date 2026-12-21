@@ -13,7 +13,12 @@ export const applyShift: typeof Native.applyShift = noop;
 export const reached: typeof Native.reached = disabled;
 export const reposition: typeof Native.reposition = disabled;
 export const endHeld: typeof Native.endHeld = disabled;
-export const scrollStride: typeof Native.scrollStride = zero;
+export const observeMotion: typeof Native.observeMotion = (view, _offset, delta) => {
+    if (Math.abs(delta) >= 0.001) view.forward = delta > 0;
+    return 0;
+};
+export const initialDelay: typeof Native.initialDelay = () => 100;
+export const waitingForLayout: typeof Native.waitingForLayout = disabled;
 export const iosLookahead: typeof Native.iosLookahead = zero;
 
 export const releaseRows: typeof Native.releaseRows = (_view, available, discard) => {
@@ -22,7 +27,7 @@ export const releaseRows: typeof Native.releaseRows = (_view, available, discard
 };
 
 // The browser host always has one contiguous window at the observed scroll offset.
-export const windowOffsets: typeof Native.windowOffsets = (_, scroll) => [scroll];
+export const windowOffsets: typeof Native.windowOffsets = (view) => [view.scroll];
 export const windowBounds: typeof Native.windowBounds = (view, start, _scroll, end) =>
     drawBounds(view, Math.max(0, Math.min(start, end)) - view.leading);
 

@@ -19,10 +19,10 @@ import {
     iosLookahead,
     measurementAnchor,
     type NativeSample,
+    observeMotion,
     reached,
     releaseRows,
     reposition,
-    scrollStride,
     trimAfterJump,
     type WindowUpdate,
     windowBounds,
@@ -206,7 +206,7 @@ export class Viewport<T> {
     height = 0;
     dragGeneration?: number;
     forward?: boolean;
-    private nativeSize?: number;
+    nativeSize?: number;
     beforePrepend?: number;
     overlap?: number;
     shift = 0;
@@ -592,29 +592,18 @@ export class Viewport<T> {
     // Record host motion, returning true when the existing window still covers it.
     private observe(offset: number, size: number | undefined, end: number, speed?: number) {
         const { inputs, scroll, headers, pin, deferred, leading, height, geometry } = this;
-        const { native, synchronous } = inputs;
+
         const delta = offset - scroll;
         const step = Math.abs(delta);
-        this.sample = undefined;
         if (step > 1 && this.landing?.initial) this.landing = undefined;
-        if (synchronous && delta) this.drawLimit = Infinity;
         if (delta < -1 && !endHeld(this)) this.queuedEnd = false;
         if (this.fling) this.approach = undefined;
 
-        // A resize or a delayed drag event can reverse the apparent direction.
-        const previousOffset = deferred?.observed ?? scroll;
-        const resized = size !== undefined && this.nativeSize !== undefined && size !== this.nativeSize;
-        this.stride = scrollStride(this, delta, resized, speed);
-        if (size !== undefined) this.nativeSize = size;
-        if (
-            (!resized || this.forward === undefined) &&
-            step >= (native ? 1 : 0.001) &&
-            delta * (offset - previousOffset) > 0
-        )
-            this.forward = delta > 0;
-        if (deferred) deferred.observed = offset;
-        else if (delta > 0 && end - offset <= 1) this.intent = inputs.maintainScrollAtEnd ? true : undefined;
-        else if (delta < 0 && this.intent) this.intent = undefined;
+        this.stride = observeMotion(this, offset, delta, size, speed);
+        if (!deferred) {
+            if (delta > 0 && end - offset <= 1) this.intent = inputs.maintainScrollAtEnd ? true : undefined;
+            else if (delta < 0 && this.intent) this.intent = undefined;
+        }
 
         if (this.scrollWithin(offset, true)) return true;
         const local = offset - leading;
@@ -951,11 +940,8 @@ export class Viewport<T> {
     ) {
         const { height, jump, inputs, leading, frame: previous } = this;
         const approach = this.approach?.start;
-        let native = this.sample;
-        if (native && (native.generation !== this.generation || Math.abs(native.viewport - height) >= 1))
-            native = this.sample = undefined;
-        // Rows follow the native window. Observed motion and callbacks still use this.scroll.
-        const scroll = native?.offset ?? this.scroll;
+        const windows = windowOffsets(this);
+        const scroll = windows[0];
         const edit = change?.edit;
         const { numColumns = 1, alwaysRender: pin, stickyHeaderIndices: sticky, stickyHeaderConfig } = inputs;
         const store = this.geometry;
@@ -992,7 +978,6 @@ export class Viewport<T> {
         else if (this.headers?.source !== sticky || this.headers.length !== store.length)
             this.headers = new StickyHeaders(sticky, store.length);
         const headers = this.headers;
-        const windows = windowOffsets(this, scroll);
         // Pages can arrive before the web buffer expands again after a large scroll step.
         const retainAdjacent =
             (inputs.native

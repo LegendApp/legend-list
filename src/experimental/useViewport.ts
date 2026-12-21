@@ -7,7 +7,7 @@ import { Context, useRow } from "./hooks";
 import { Slots } from "./slots";
 import { type Frame, type ListInputs, type Row, Viewport } from "./Viewport";
 import { diagnostics } from "./validation";
-import { endHeld, iosLookahead } from "./window";
+import { endHeld, initialDelay, iosLookahead } from "./window";
 
 type Common<T> = Omit<
     LegendListPropsBase<T, object>,
@@ -392,18 +392,7 @@ export function useViewport<T>(
                 publish(viewport.update({ height: viewport.height, inputs: viewport.inputs, suppressFollow: true }));
             if (viewport.drawLimit !== Infinity) timer = setTimeout(widen, 16);
         };
-        // An immediate iOS mount of fixed rows has already painted its estimated window.
-        const painted =
-            ios &&
-            props.showImmediately &&
-            !horizontal &&
-            (props.numColumns ?? 1) === 1 &&
-            props.getFixedItemSize &&
-            !dataSource &&
-            !props.initialScrollAtEnd &&
-            props.initialScrollIndex == null &&
-            props.initialScrollOffset == null;
-        let timer = setTimeout(widen, painted ? 16 : 100);
+        let timer = setTimeout(widen, initialDelay(props, ios));
         return () => clearTimeout(timer);
     }, [viewport, height > 0]);
     const edges = offsets(controls.inset);

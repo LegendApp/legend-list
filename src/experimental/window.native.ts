@@ -1,4 +1,6 @@
 import type { CollectionChange } from "@/types.internal";
+import type { Controls } from "./Controls";
+import type { ListProps } from "./useViewport";
 import type { Row, Viewport } from "./Viewport";
 
 export type WindowUpdate =
@@ -75,7 +77,28 @@ export function applyWindow<T>(view: Viewport<T>, change: WindowUpdate) {
     return offset;
 }
 
-export function scrollStride<T>(view: Viewport<T>, delta: number, resized: boolean, speed?: number) {
+export function observeMotion<T>(view: Viewport<T>, offset: number, delta: number, size?: number, speed?: number) {
+    const { scroll, deferred } = view;
+    view.sample = undefined;
+    if (view.inputs.synchronous && delta) view.drawLimit = Infinity;
+    const native = view.inputs.native;
+    const step = Math.abs(delta);
+    // A resize or a delayed drag event can reverse the apparent direction.
+    const previousOffset = deferred?.observed ?? scroll;
+    const resized = size !== undefined && view.nativeSize !== undefined && size !== view.nativeSize;
+    const stride = scrollStride(view, delta, resized, speed);
+    if (size !== undefined) view.nativeSize = size;
+    if (
+        (!resized || view.forward === undefined) &&
+        step >= (native ? 1 : 0.001) &&
+        delta * (offset - previousOffset) > 0
+    )
+        view.forward = delta > 0;
+    if (deferred) deferred.observed = offset;
+    return stride;
+}
+
+function scrollStride<T>(view: Viewport<T>, delta: number, resized: boolean, speed?: number) {
     const { inputs, height, headers, pin } = view;
     const { ios, native, synchronous, drawDistance = 250 } = inputs;
     const step = Math.abs(delta);
@@ -97,6 +120,34 @@ export function scrollStride<T>(view: Viewport<T>, delta: number, resized: boole
         synchronous === true || (native && !synchronous && !headers && !inputs.alwaysRender && step > drawDistance / 4);
     return ahead && !ios && !view.fling && !pin && !view.jump && step < drawDistance ? step : 0;
 }
+
+export function initialDelay<T>(props: ListProps<T>, ios?: boolean) {
+    // An immediate iOS mount of fixed rows has already painted its estimated window.
+    const painted =
+        ios &&
+        props.showImmediately &&
+        !props.horizontal &&
+        (props.numColumns ?? 1) === 1 &&
+        props.getFixedItemSize &&
+        !props.dataSource &&
+        !props.initialScrollAtEnd &&
+        props.initialScrollIndex == null &&
+        props.initialScrollOffset == null;
+    return painted ? 16 : 100;
+}
+
+export function waitingForLayout<T>({ view, props }: Controls<T>, first: boolean) {
+    if (!view.inputs.native) return false;
+    // Estimated bounds can mount cells before the host reports a real layout.
+    if (props.showImmediately && !view.inputs.cross) return true;
+    if (!first || !(props.onLoad || props.onReady || props.experimental_adaptiveRender)) return false;
+    const { start, end, geometry } = view;
+    view.awaitingRows = view.frame.rows.some(
+        (row) => row.index >= start && row.index <= end && geometry.needsSize(row),
+    );
+    return view.awaitingRows;
+}
+
 // UIKit can consume the normal draw margin while React measures a batch.
 // Keep the first paint and controller-owned windows on their existing paths.
 export function iosLookahead<T>(view: Viewport<T>) {
@@ -269,7 +320,13 @@ export function previousJump<T>(view: Viewport<T>) {
     return sent?.at(sent.at(-1) === view.scroll ? -2 : -1);
 }
 
-export function windowOffsets<T>(view: Viewport<T>, scroll: number) {
+export function windowOffsets<T>(view: Viewport<T>) {
+    let native = view.sample;
+    if (native && (native.generation !== view.generation || Math.abs(native.viewport - view.height) >= 1))
+        native = view.sample = undefined;
+    // Rows follow the native window. Observed motion and callbacks still use view.scroll.
+    const scroll = native?.offset ?? view.scroll;
+
     const { jump, pin } = view;
     const approach = view.approach?.start;
     const windows = [scroll];

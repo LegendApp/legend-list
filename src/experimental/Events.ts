@@ -1,5 +1,6 @@
 import type { AdaptiveRender, ViewAmountToken, ViewabilityConfigCallbackPair, ViewToken } from "@/types.base";
 import type { Controls } from "./Controls";
+import { waitingForLayout } from "./window";
 
 type Observer = { key: string; id?: string; notify: (value: ViewAmountToken) => void };
 type Group = { visible: Map<string, ViewAmountToken>; since: Map<string, number> };
@@ -180,15 +181,8 @@ export class Events<T> {
         const { view: v, props: p } = c;
         const g = v.geometry;
         const prev = this.last;
-        // Estimated bounds can mount cells before the host reports a real layout.
-        if ((!g.length && !prev) || (v.inputs.native && p.showImmediately && !v.inputs.cross)) return;
-        const waiting = v.inputs.native && !prev && (p.onLoad || p.onReady || p.experimental_adaptiveRender);
-        const start = waiting || p.onFirstVisibleItemChanged ? v.start : -1;
-        if (waiting) {
-            const end = v.end;
-            v.awaitingRows = v.frame.rows.some((row) => row.index >= start && row.index <= end && g.needsSize(row));
-            if (v.awaitingRows) return;
-        }
+        if ((!g.length && !prev) || waitingForLayout(c, !prev)) return;
+        const start = p.onFirstVisibleItemChanged ? v.start : -1;
         const { activeStickyIndex: is } = v;
         const first = !prev || prev.dataKey !== p.dataKey;
         this.last = { dataKey: p.dataKey, sticky: is };
