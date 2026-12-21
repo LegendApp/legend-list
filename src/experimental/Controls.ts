@@ -128,17 +128,15 @@ export class Controls<T> {
     notify() {
         for (const watch of this.watchers) watch();
     }
-    private sampleTime = performance.now();
+    private sampleTime = 0;
     private samples: ScrollSamples = { scrollHistory: [] };
     private velocity = 0;
     scroll(delta: number, emitted?: number) {
         const now = performance.now();
         // Accumulate only motion since the corrected viewport, excluding measurement writes.
         const last = this.samples.scrollHistory.at(-1);
-        const time = recordScroll(this.samples, (last?.scroll ?? 0) + delta, now, emitted);
-        // Keep the first movement responsive until two events establish an interval.
-        this.velocity = last ? getScrollVelocity(this.samples, now) : delta / Math.max(1, now - this.sampleTime);
-        this.sampleTime = time;
+        this.sampleTime = recordScroll(this.samples, (last?.scroll ?? 0) + delta, now, emitted);
+        this.velocity = getScrollVelocity(this.samples, now);
         const speed = Math.abs(this.velocity);
         this.events.scroll(delta, speed);
         return speed;
@@ -259,7 +257,6 @@ export class Controls<T> {
         if (animated && interrupted) this.releaseJump(interrupted.sent.at(-1));
         else this.cancel();
         this.samples = { scrollHistory: [] };
-        this.sampleTime = performance.now();
         this.velocity = 0;
         view.lastFastFlingAt = -Infinity;
         view.deferred = undefined;

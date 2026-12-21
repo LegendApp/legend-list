@@ -66,17 +66,29 @@ test.each([false, true])("instant jumps clear velocity without steering the buff
     const { controls, scroll, view } = setup({ data, drawDistance: 100, getFixedItemSize: () => 50, native });
     view.drawLimit = Infinity;
     const state = controls.ref.getState;
-    scroll(1500);
-    scroll(1200);
-    expect(state().scrollVelocity).toBeLessThan(0);
-    await controls.ref.scrollToOffset({ animated: false, offset: 2500 });
-    expect(state()).toMatchObject({ scroll: 2500, scrollVelocity: 0, startBuffered: 47 });
-    scroll(2600);
-    expect(state().scrollVelocity).toBeGreaterThan(0);
-    await controls.ref.scrollToIndex({ animated: false, index: 20 });
-    expect(state()).toMatchObject({ scroll: 1000, scrollVelocity: 0, startBuffered: 19 });
-    await controls.ref.scrollToEnd({ animated: false });
-    expect(state().scrollVelocity).toBe(0);
+    let now = 1000;
+    const timer = spyOn(performance, "now").mockImplementation(() => now);
+    try {
+        scroll(1500);
+        expect(state().scrollVelocity).toBe(0);
+        now += 16;
+        scroll(1200);
+        expect(state().scrollVelocity).toBeLessThan(0);
+        await controls.ref.scrollToOffset({ animated: false, offset: 2500 });
+        expect(state()).toMatchObject({ scroll: 2500, scrollVelocity: 0, startBuffered: 47 });
+        now += 16;
+        scroll(2600);
+        expect(state().scrollVelocity).toBe(0);
+        now += 16;
+        scroll(2632);
+        expect(state().scrollVelocity).toBe(2);
+        await controls.ref.scrollToIndex({ animated: false, index: 20 });
+        expect(state()).toMatchObject({ scroll: 1000, scrollVelocity: 0, startBuffered: 19 });
+        await controls.ref.scrollToEnd({ animated: false });
+        expect(state().scrollVelocity).toBe(0);
+    } finally {
+        timer.mockRestore();
+    }
 });
 
 test("an instant web end jump releases on the final measurement before another row arrives", async () => {

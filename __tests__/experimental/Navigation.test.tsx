@@ -111,11 +111,15 @@ function setup(onStartReached?: () => void) {
 
 test("an animated command clears velocity until the user takes over", () => {
     const clock = installFakeClock();
+    const timer = spyOn(performance, "now").mockImplementation(() => clock.now);
     const host = setup();
     try {
         host.layout();
+        host.scroll(184);
+        expect(host.list.getState().scrollVelocity).toBe(0);
+        clock.tick();
         host.scroll(200);
-        expect(host.list.getState().scrollVelocity).toBeGreaterThan(0);
+        expect(host.list.getState().scrollVelocity).toBe(1);
         act(() => {
             void host.list.scrollToOffset({ animated: true, offset: 600 });
         });
@@ -123,8 +127,12 @@ test("an animated command clears velocity until the user takes over", () => {
         host.scroll(400);
         expect(host.list.getState()).toMatchObject({ scroll: 400, scrollVelocity: 0 });
         host.dragTo(300);
-        expect(host.list.getState().scrollVelocity).toBeLessThan(0);
+        expect(host.list.getState().scrollVelocity).toBe(0);
+        clock.tick();
+        host.scroll(268);
+        expect(host.list.getState().scrollVelocity).toBe(-2);
     } finally {
+        timer.mockRestore();
         host.unmount();
         clock.restore();
     }
@@ -496,7 +504,11 @@ test.each([true, false])("keeps adaptive rows light until initial layout is read
         }
         expect(calls).toEqual(["row normal", "ready normal", "load", "ready"]);
         expect(modes.at(-1)).toBe("normal");
-        act(() => surface.onScroll!({ nativeEvent: { contentOffset: { x: 0, y: 15 } } } as never));
+        const scroll = (y: number, timestamp: number) =>
+            act(() => surface.onScroll!({ nativeEvent: { contentOffset: { x: 0, y }, timestamp } } as never));
+        scroll(15, 1000);
+        expect(modes.at(-1)).toBe("normal");
+        scroll(30, 1016);
         expect(calls.slice(-2)).toEqual(["row light", "scroll light"]);
         run(false);
         expect(modes.at(-1)).toBe("normal");

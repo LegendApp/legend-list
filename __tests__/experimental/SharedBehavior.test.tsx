@@ -34,6 +34,7 @@ describe.each(listImplementations)("$name list", ({ LegendList }) => {
         try {
             await mounted.layout();
             await mounted.scroll(100);
+            expect(ref.current!.getState().scrollVelocity).toBe(0);
             // Speeds of 1, 4, 1, 0.5 and 1 px/ms. Only the most recent four segments count.
             for (const [elapsed, offset, expected] of [
                 [16, 116, 1],
@@ -49,6 +50,11 @@ describe.each(listImplementations)("$name list", ({ LegendList }) => {
             }
             now += 1001;
             expect(ref.current!.getState().scrollVelocity).toBe(0);
+            await mounted.scroll(500);
+            expect(ref.current!.getState().scrollVelocity).toBe(0);
+            now += 16;
+            await mounted.scroll(532);
+            expect(ref.current!.getState().scrollVelocity).toBe(2);
         } finally {
             clock.mockRestore();
             timer.mockRestore();

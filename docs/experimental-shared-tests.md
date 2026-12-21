@@ -22,7 +22,7 @@ The 20 cases below run on both implementations. The existing [viewability replac
 | --- | --- | --- |
 | Viewport rows | Renders the first viewport of a 200-row list and not the far end | New |
 | iOS fling without the adapter | Once a fast swipe slows, both lists cover 600–800 pt beyond an 800 pt viewport with 250 pt draw distance | [Fling buffer](../__tests__/core/flingBuffer.test.ts) |
-| Scroll velocity | Irregular intervals give the same weighted velocity during acceleration and deceleration. Reversing direction drops earlier movement. Idle time clears the reading. | [Scroll velocity](../__tests__/utils/getScrollVelocity.test.ts) |
+| Scroll velocity | The first movement after mount or idle reports zero. Irregular intervals give the same weighted velocity during acceleration and deceleration. Reversing direction drops earlier movement. Idle time clears the reading. | [Scroll velocity](../__tests__/utils/getScrollVelocity.test.ts) |
 | Scrolled rows | Renders rows 100 to 107 after a scroll to 5000 | New |
 | Header, footer, empty | Renders all three. Rows replace the empty component when data arrives | New |
 | Separators | `ItemSeparatorComponent` gets `leadingItem` and is omitted after the last row | New |
