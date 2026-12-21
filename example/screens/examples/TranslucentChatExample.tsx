@@ -77,7 +77,7 @@ function Chat() {
     const [historyLoaded, setHistoryLoaded] = useState(false);
     const listRef = useRef<LegendListRef | null>(null);
     const { freeze, scrollMessageToEnd } = useKeyboardScrollToEnd({ listRef });
-    const composerRef = useRef<View>(null);
+    const composerRef = useRef<React.ComponentRef<typeof View>>(null);
     const nextId = useRef(0);
     const timer = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
     const { contentInsetEndAdjustment, onComposerLayout } = useKeyboardChatComposerInset(listRef, composerRef, 92);

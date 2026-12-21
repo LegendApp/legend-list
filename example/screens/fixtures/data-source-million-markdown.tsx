@@ -99,7 +99,7 @@ export default function DataSourceMillionMarkdownFixture() {
                 </View>
             </View>
             <LegendList<MarkdownLine>
-                dataSource={source}
+                dataSource={source.list}
                 estimatedItemSize={44}
                 recycleItems
                 ref={listRef}

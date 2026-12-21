@@ -2,15 +2,11 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 
 import {
-    type DataSourceMutationBatch,
+    createDataSource,
     LegendList,
-    type LegendListDataSource,
     type LegendListRef,
     type OnViewableItemsChangedInfo,
 } from "@legendapp/list/react";
-import { createDataSource } from "../../src/data-source";
-
-const collections = new URLSearchParams(location.search).has("collections");
 
 // This page uses real React DOM, ResizeObserver, scroll events and timers. It is
 // served by Vite but is not imported by the example app or production library.
@@ -39,25 +35,30 @@ async function until(predicate: () => boolean, message: string) {
 
 async function runCase(sourceMode: boolean, horizontal: boolean, strict: boolean, scenario: Scenario) {
     let items: Item[] = Array.from({ length: 40 }, (_, index) => ({ id: `item-${index}`, size: 50 }));
-    let revision = 0;
-    const listeners = new Set<(batch: DataSourceMutationBatch) => void>();
-    const source: LegendListDataSource<Item> = {
-        getItem: (index) => items[index],
-        getKey: (index) => items[index].id,
-        getLength: () => items.length,
-        getRevision: () => revision,
-        subscribe: (listener) => {
-            listeners.add(listener);
+    let listeners = 0;
+    const makeCollection = () => {
+        const source = createDataSource({
+            getItem: (index) => items[index],
+            getKey: (index) => items[index].id,
+            getLength: () => items.length,
+        });
+        const subscribe = source.subscribe.bind(source);
+        source.subscribe = (listener) => {
+            listeners++;
+            const stop = subscribe((batch) => {
+                if (scenario === "revision-gap" && batch.operations[0]?.type === "reset") {
+                    listener({ ...batch, previousRevision: batch.previousRevision + 10 });
+                } else listener(batch);
+            });
             return () => {
-                listeners.delete(listener);
+                listeners--;
+                stop();
             };
-        },
+        };
+        return source;
     };
     const keyExtractor = (item: Item) => item.id;
-    const makeCollection = () =>
-        createDataSource({ getItem: source.getItem, getKey: source.getKey, getLength: source.getLength });
-    let collection = collections && sourceMode ? makeCollection() : undefined;
-    let activeSource = source;
+    let collection = makeCollection();
     const root = createRoot(host);
     const ref = React.createRef<LegendListRef>();
     const calls: OnViewableItemsChangedInfo<Item | undefined>[] = [];
@@ -91,7 +92,7 @@ async function runCase(sourceMode: boolean, horizontal: boolean, strict: boolean
             viewabilityConfig: config,
         };
         const list = sourceMode ? (
-            <LegendList dataSource={collection ?? activeSource} {...props} />
+            <LegendList dataSource={collection} {...props} />
         ) : (
             <LegendList data={items} keyExtractor={keyExtractor} {...props} />
         );
@@ -102,17 +103,6 @@ async function runCase(sourceMode: boolean, horizontal: boolean, strict: boolean
         horizontal ? element.getBoundingClientRect().left : element.getBoundingClientRect().top;
     const gapIs = (size: number) => !!row(0) && !!row(1) && Math.abs(start(row(1)!) - start(row(0)!) - size) < 1;
     const firstVisible = () => ref.current?.getState().start;
-    const notify = (reset: boolean, revisionGap = false) => {
-        const previousRevision = revision++;
-        const batch: DataSourceMutationBatch = {
-            length: items.length,
-            operations: reset ? [{ type: "reset" }] : [{ count: 1, index: 0, layout: "invalidate", type: "update" }],
-            previousLength: items.length,
-            previousRevision: revisionGap ? previousRevision + 10 : previousRevision,
-            revision,
-        };
-        for (const listener of listeners) listener(batch);
-    };
     try {
         render();
         await until(() => gapIs(50), "initial rows are not contiguous");
@@ -127,13 +117,11 @@ async function runCase(sourceMode: boolean, horizontal: boolean, strict: boolean
             );
             return;
         }
-        if (sourceMode && !collection && listeners.size !== 1)
-            throw new Error(`expected one source listener, got ${listeners.size}`);
+        if (sourceMode && listeners !== 1) throw new Error(`expected one source listener, got ${listeners}`);
         if (scenario !== "scrolling") {
             for (const size of [90, 35]) {
                 items = items.map((item, index) => (index === 0 ? { ...item, size } : item));
-                if (collection) collection.update(0);
-                else if (sourceMode) notify(false);
+                if (sourceMode) collection.update(0);
                 else render(size);
                 await until(
                     () => gapIs(size),
@@ -141,13 +129,10 @@ async function runCase(sourceMode: boolean, horizontal: boolean, strict: boolean
                 );
                 if (sourceMode && scenario !== "measurement") {
                     if (scenario === "replacement") {
-                        if (collection) collection = makeCollection();
-                        else activeSource = { ...source };
+                        collection = makeCollection();
                         render(size);
-                    } else if (collection) {
-                        collection.reset();
                     } else {
-                        notify(true, scenario === "revision-gap");
+                        collection.reset();
                     }
                     await delay(100);
                     await until(() => gapIs(size), `${scenario} discarded unchanged DOM measurements`);
@@ -192,8 +177,7 @@ async function run() {
                       ]
                     : ["visibility-idle", "visibility", "measurement", "scrolling"];
                 for (const scenario of scenarios) {
-                    if (collections && scenario === "revision-gap") continue;
-                    const name = `${scenario}: ${sourceMode ? (collections ? "collection" : "source") : "array"}, ${horizontal ? "horizontal" : "vertical"}, strict=${strict}`;
+                    const name = `${scenario}: ${sourceMode ? "collection" : "array"}, ${horizontal ? "horizontal" : "vertical"}, strict=${strict}`;
                     try {
                         await runCase(sourceMode, horizontal, strict, scenario);
                         results.push({ name, passed: true });

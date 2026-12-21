@@ -1,6 +1,9 @@
 {
     "compilerOptions": {
         "paths": {
+            "react": ["./node_modules/@types/react"],
+            "react/*": ["./node_modules/@types/react/*"],
+            "react-native": ["./node_modules/react-native/types_generated/index.d.ts"],
             "@/*": [
                 "../src/*"
             ],
@@ -22,11 +25,12 @@
             "@/utils/*": [
                 "../src/utils/*"
             ],
+            "@legendapp/list-synchronous-scroll": ["./node_modules/@legendapp/list-synchronous-scroll/src/index"],
             "@legendapp/list/react": [
-                "../src/react"
+                "../src/experimental/react"
             ],
             "@legendapp/list/react-native": [
-                "../src/react-native"
+                "../src/experimental/react-native"
             ],
             "@legendapp/list/section-list": [
                 "../src/section-list"

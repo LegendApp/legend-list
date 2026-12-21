@@ -23,10 +23,10 @@
                 "../src/utils/*"
             ],
             "@legendapp/list/react": [
-                "../src/react"
+                "../src/experimental/react"
             ],
             "@legendapp/list/react-native": [
-                "../src/react-native"
+                "../src/experimental/react-native"
             ],
             "@legendapp/list/keyboard": [
                 "../src/integrations/keyboard"

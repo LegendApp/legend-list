@@ -1,4 +1,4 @@
-import type { DataSourceMutationBatch, DataSourceOperation, LegendListDataSource } from "@legendapp/list/react-native";
+import { createDataSource, type DataSource } from "@legendapp/list/react-native";
 
 type GeneratedPiece = {
     count: number;
@@ -13,13 +13,12 @@ type ItemPiece = {
 
 type Piece = GeneratedPiece | ItemPiece;
 
-export class MutationDataSource<ItemT extends object> implements LegendListDataSource<ItemT> {
+export class MutationDataSource<ItemT extends object> {
     private readonly generatedItemFactory: (originalIndex: number) => ItemT;
     private readonly generatedKeyPrefix: string;
     private readonly itemByKey = new Map<string, ItemT>();
-    private readonly listeners = new Set<(batch: DataSourceMutationBatch) => void>();
+    readonly list: DataSource<ItemT>;
     private pieces: Piece[];
-    private revision = 0;
 
     constructor(options: {
         generatedItemFactory: (originalIndex: number) => ItemT;
@@ -29,6 +28,11 @@ export class MutationDataSource<ItemT extends object> implements LegendListDataS
         this.generatedItemFactory = options.generatedItemFactory;
         this.generatedKeyPrefix = options.generatedKeyPrefix;
         this.pieces = options.length > 0 ? [{ count: options.length, kind: "generated", start: 0 }] : [];
+        this.list = createDataSource<ItemT>({
+            getItem: (index) => this.getItem(index),
+            getKey: (index) => this.getKey(index),
+            getLength: () => this.getLength(),
+        });
     }
 
     getItem(index: number) {
@@ -52,7 +56,7 @@ export class MutationDataSource<ItemT extends object> implements LegendListDataS
     }
 
     getRevision() {
-        return this.revision;
+        return this.list.getRevision();
     }
 
     move(from: number, to: number, count: number) {
@@ -67,7 +71,7 @@ export class MutationDataSource<ItemT extends object> implements LegendListDataS
             const withoutMoved = compactPieces([...before, ...after]);
             const [atDestination, afterDestination] = splitPieces(withoutMoved, to);
             this.pieces = compactPieces([...atDestination, ...moved, ...afterDestination]);
-            this.emit(previousLength, [{ count, from, to, type: "move" }]);
+            this.list.move(from, to, count);
         }
     }
 
@@ -83,34 +87,21 @@ export class MutationDataSource<ItemT extends object> implements LegendListDataS
         const insertCount = insertedKeys.length;
         const inserted: Piece[] = insertedKeys.length > 0 ? [{ keys: insertedKeys, kind: "items" }] : [];
         this.pieces = compactPieces([...before, ...inserted, ...after]);
-        this.emit(previousLength, [{ deleteCount, index, insertCount, type: "splice" }]);
+        this.list.batch(() => {
+            if (deleteCount) this.list.remove(index, deleteCount);
+            if (insertCount) this.list.insert(index, insertCount);
+        });
     }
 
-    subscribe(listener: (batch: DataSourceMutationBatch) => void) {
-        this.listeners.add(listener);
-        return () => this.listeners.delete(listener);
+    subscribe(listener: Parameters<DataSource<ItemT>["subscribe"]>[0]) {
+        return this.list.subscribe(listener);
     }
 
     update(index: number, item: ItemT, layout: "invalidate" | "preserve") {
         const length = this.getLength();
         assertRange(length, index, 1);
         this.itemByKey.set(this.getKey(index), item);
-        this.emit(length, [{ count: 1, index, layout, type: "update" }]);
-    }
-
-    private emit(previousLength: number, operations: DataSourceOperation[]) {
-        const previousRevision = this.revision;
-        this.revision++;
-        const batch: DataSourceMutationBatch = {
-            length: this.getLength(),
-            operations,
-            previousLength,
-            previousRevision,
-            revision: this.revision,
-        };
-        for (const listener of this.listeners) {
-            listener(batch);
-        }
+        this.list.update(index, 1, layout);
     }
 
     private resolveIndex(index: number) {

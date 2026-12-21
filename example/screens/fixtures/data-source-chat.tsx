@@ -62,7 +62,7 @@ export default function DataSourceChatFixture() {
             </View>
             <LegendList<Message>
                 alignItemsAtEnd
-                dataSource={source}
+                dataSource={source.list}
                 estimatedItemSize={62}
                 initialScrollAtEnd
                 maintainScrollAtEnd

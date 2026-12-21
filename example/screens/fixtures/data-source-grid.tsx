@@ -48,7 +48,7 @@ export default function DataSourceGridFixture() {
             </View>
             <LegendList<Product>
                 columnWrapperStyle={styles.columnWrapper}
-                dataSource={source}
+                dataSource={source.list}
                 estimatedItemSize={116}
                 numColumns={4}
                 overrideItemLayout={variableSpans ? overrideItemLayout : undefined}
