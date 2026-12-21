@@ -89,8 +89,8 @@ export function listenerContracts(
     native.getState().listen("numContainersPooled", () => {});
     // @ts-expect-error Container count is not a viewport signal.
     web.getState().listen("numContainers", () => {});
-    // @ts-expect-error Use useIsLastItem in the row.
-    native.getState().listen("lastItemKeys", () => {});
+    native.getState().listen("lastItemKeys", (keys: string[]) => keys[0]);
+    web.getState().listen("lastItemKeys", (keys) => keys.map((key) => key.toUpperCase()));
     // @ts-expect-error Subscribe to the relevant row via listenToPosition.
     web.getState().listen("lastPositionUpdate", () => {});
 }

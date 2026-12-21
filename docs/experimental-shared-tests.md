@@ -14,7 +14,7 @@ The harness suppresses react-test-renderer's deprecation notice during mount, an
 
 ## Coverage
 
-The 17 cases below run on both implementations. The existing [viewability replacement suite](../__tests__/components/LegendList.viewabilityDataReplace.test.tsx) also runs its recorded failure and all 48 native combinations on each implementation. It replaces data during a pending visibility report and checks the current items, keys and dwell time. The original list retains its 24 additional web cases. The independent web entry runs separately in Chromium.
+The 19 cases below run on both implementations. The existing [viewability replacement suite](../__tests__/components/LegendList.viewabilityDataReplace.test.tsx) also runs its recorded failure and all 48 native combinations on each implementation. It replaces data during a pending visibility report and checks the current items, keys and dwell time. The original list retains its 24 additional web cases. The independent web entry runs separately in Chromium.
 
 ## Cases
 
@@ -28,6 +28,7 @@ The 17 cases below run on both implementations. The existing [viewability replac
 | Data changes | Appended rows appear. Replaced row contents render and old contents leave | New |
 | Same-size source edit | Changing a row from text to photo keeps its key and height and gives `renderItem` the new type | New |
 | `extraData` | Rows rerender when `extraData` changes | New |
+| Tail keys, arrays and sources | `lastItemKeys` follows data changes, column changes and source batches. Scrolling and edits after unsubscribe produce no events. | New |
 | Key extraction | `keyExtractor` runs once per row on initial load with mixed fixed sizes | [keyExtractorCalls](../__tests__/components/LegendList.keyExtractorCalls.test.tsx) |
 | `onEndReached` | Fires once when a scroll crosses the threshold, and not again nearby | New |
 | Edge loops, end and start | A callback that rerenders with a new data array and no new rows fires once | [edgeLoop](../__tests__/components/LegendList.edgeLoop.test.tsx) |

@@ -14,8 +14,8 @@ function visibleIndex(index: number) {
     return (index < 0 ? null : index) as number;
 }
 
-function sameOffsets(a: number[], b: number[]) {
-    return a.length === b.length && a.every((offset, index) => offset === b[index]);
+function sameValues(a: unknown[], b: unknown[]) {
+    return a.length === b.length && a.every((value, i) => Object.is(value, b[i]));
 }
 
 export class Controls<T> {
@@ -154,15 +154,10 @@ export class Controls<T> {
         let last = read();
         const update = () => {
             const value = read();
-            if (!seeded) {
-                seeded = true;
-                last = value;
-                return;
-            }
-            if (Object.is(last, value)) return;
-            if (Array.isArray(last) && Array.isArray(value) && sameOffsets(last, value)) return;
+            if (seeded && Object.is(last, value)) return;
             last = value;
-            callback(value);
+            if (seeded) callback(value);
+            else seeded = true;
         };
         this.watchers.add(update);
         return () => {
@@ -303,8 +298,9 @@ export class Controls<T> {
         return Promise.resolve();
     }
     position = (key: string) => {
-        const i = this.view.geometry.index(key);
-        return i === undefined ? undefined : this.view.positionAtIndex(i);
+        const v = this.view;
+        const index = v.geometry.index(key);
+        return index === undefined ? undefined : v.positionAtIndex(index);
     };
     // Resolve a key again only after a data change. Probe its old and shifted index before scanning.
     private locate(key: string) {
@@ -332,9 +328,9 @@ export class Controls<T> {
         const inverted = v.inputs?.inverted && (this.negativeRTL || v.endOffset);
         const key = [indices, v.geometry, v.geometry.revision, v.leading, inverted];
         const last = this.snap;
-        if (last && key.every((k, i) => Object.is(k, last.key[i]))) return last.value;
+        if (last && sameValues(key, last.key)) return last.value;
         const value = indices?.map((i) => this.nativeOffset(v.leading + v.positionAtIndex(i)));
-        const same = last?.value && value && sameOffsets(value, last.value);
+        const same = last?.value && value && sameValues(value, last.value);
         this.snap = { key, value: same ? last.value : value };
         return this.snap.value;
     }
@@ -355,39 +351,44 @@ export class Controls<T> {
     }
     private signal(name: string): unknown {
         const v = this.view;
+        const { geometry: g, inputs } = v;
         switch (name) {
+            case "lastItemKeys":
+                v.lastItemKeys ??= Array.from({ length: Math.min(inputs?.numColumns ?? 1, g.length) }, (_, i) =>
+                    g.key(g.length - 1 - i),
+                );
+                return v.lastItemKeys;
             case "totalSize":
-                return v.geometry.total;
+                return g.total;
             case "anchoredEndSpaceSize":
                 return v.space;
             case "headerSize":
-                return v.inputs?.header ?? 0;
+                return inputs?.header ?? 0;
             case "footerSize":
-                return v.inputs?.footer ?? 0;
+                return inputs?.footer ?? 0;
             case "otherAxisSize":
                 return this.intrinsic;
             case "readyToRender":
-                return !!v.height && (!this.inferCross || !v.geometry.length);
+                return !!v.height && (!this.inferCross || !g.length);
             case "snapToOffsets":
                 return this.snapOffsets(this.props.snapToIndices);
             case "adaptiveRender":
                 return this.mode;
         }
         const flags: Record<string, unknown> = this.flags();
-        return name in flags ? flags[name] : this.state()[name as keyof LegendListState];
+        return flags[name];
     }
     mode: "normal" | "light" = "normal";
     state = (): LegendListState => {
         const v = this.view;
         const g = v.geometry;
-        const { height, scroll, frame, start, end, startBuffered, endBuffered } = v;
+        const { height, scroll, frame } = v;
         const p = this.props;
         const host = this.host?.current;
         const external = p.useWindowScroll || ("scrollElement" in p && p.scrollElement);
         const relative = external ? host?.getRawScrollOffset?.() : undefined;
         const physical = host?.getRawScrollOffset ? undefined : host?.getCurrentScrollOffset?.();
         const observed = Number.isFinite(physical) ? physical : (this.observed ?? scroll);
-        const distanceFromEnd = Math.max(0, frame.total - height - scroll);
         return {
             ...this.flags(),
             contentLength: frame.total,
@@ -395,8 +396,8 @@ export class Controls<T> {
             dataKey: p.dataKey,
             distanceFromEnd: Math.max(0, frame.total - height - observed),
             elementAtIndex: (index) => v.elements.get(index),
-            end: visibleIndex(end),
-            endBuffered,
+            end: visibleIndex(v.end),
+            endBuffered: v.endBuffered,
             getAverageItemSizes: () => g.snapshot().averages,
             indexByKey: (key) => g.index(key),
             isEndReached: !!this.events.end?.reached,
@@ -408,7 +409,7 @@ export class Controls<T> {
                 this.watch(
                     () => this.signal(name) as import("@/state/state").ListenerTypeValueMap[K],
                     callback,
-                    !!v.height || name !== "totalSize",
+                    !!v.height || (name !== "totalSize" && name !== "lastItemKeys"),
                 ),
             listenToPosition: (key, callback) =>
                 this.watch(this.locate(key), (value) => {
@@ -417,15 +418,17 @@ export class Controls<T> {
             positionAtIndex: v.positionAtIndex,
             positionByKey: this.position,
             // A keyboard taller than the list can move the native view beyond the capped inset.
-            scroll: relative ?? (this.suppressFollow && distanceFromEnd === 0 ? Math.max(scroll, observed) : scroll),
+            scroll:
+                relative ??
+                (this.suppressFollow && scroll >= frame.total - height ? Math.max(scroll, observed) : scroll),
             scrollLength: height,
             scrollVelocity: performance.now() - this.sampleTime < 1000 ? this.velocity : 0,
             sizeAtIndex: (index) => g.known(index),
             get sizes() {
                 return g.snapshot().sizes;
             },
-            start: visibleIndex(start),
-            startBuffered,
+            start: visibleIndex(v.start),
+            startBuffered: v.startBuffered,
         };
     };
     private refresh = () => this.publish(this.view.refresh());

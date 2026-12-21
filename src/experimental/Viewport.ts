@@ -225,6 +225,7 @@ export class Viewport<T> {
     // Empty slots by the type they last rendered.
     private spare = new Map<string | undefined, number[]>();
     placed?: { revision: number; store: Geometry<T> };
+    lastItemKeys?: string[];
     dataLength = 0;
     get startsAtEnd() {
         const initial = this.inputs?.initialScrollIndex;
@@ -433,11 +434,12 @@ export class Viewport<T> {
         const refilling =
             !previous.length && previous.hasMeasurements && previous.sampled && next.estimateFromRows === "visible";
         const resized = !!before?.cross && before.cross !== next.cross;
+        const columnsChanged = next.numColumns !== before?.numColumns;
         const layoutChanged =
             (replaced && !(refilling && next.keyExtractor)) ||
             next.horizontal !== before?.horizontal ||
             next.columnWrapperStyle !== before?.columnWrapperStyle ||
-            next.numColumns !== before?.numColumns ||
+            columnsChanged ||
             next.overrideItemLayout !== before?.overrideItemLayout;
         const source = next.dataSource;
         const revision = source?.getRevision();
@@ -451,6 +453,7 @@ export class Viewport<T> {
             next.data !== before.data ||
             next.dataVersion !== before.dataVersion ||
             (source?.getLength() ?? next.data?.length) !== previous.length;
+        if (structural || columnsChanged) this.lastItemKeys = undefined;
         this.revision = revision;
         this.inputs = next;
         if (

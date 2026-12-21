@@ -57,6 +57,70 @@ describe.each(listImplementations)("$name list", ({ LegendList }) => {
         }
     });
 
+    test("lastItemKeys reports the tail on data and column changes, last key first", async () => {
+        const ref = React.createRef<LegendListRef>();
+        const mounted = await mountList(list({ data: rows(40), ref }));
+        try {
+            await mounted.layout();
+            const tails: string[][] = [];
+            const stop = ref.current!.getState().listen("lastItemKeys", (keys) => tails.push(keys));
+            await mounted.scroll(50);
+            expect(tails).toEqual([]);
+            const data = [...rows(40), "new"];
+            await mounted.update(list({ data, ref }));
+            await mounted.update(list({ data: [...rows(40), "replacement"], ref }));
+            await mounted.update(list({ data, numColumns: 3, ref }));
+            await mounted.update(list({ data, numColumns: 2, ref }));
+            await mounted.update(list({ data: ["first"], numColumns: 2, ref }));
+            await mounted.update(list({ data: [], numColumns: 2, ref }));
+            stop();
+            await mounted.update(list({ data, numColumns: 2, ref }));
+            expect(tails).toEqual([
+                ["new"],
+                ["replacement"],
+                ["new", "row39", "row38"],
+                ["new", "row39"],
+                ["first"],
+                [],
+            ]);
+        } finally {
+            await mounted.unmount();
+        }
+    });
+
+    test("lastItemKeys follows source batches even when the last key stays the same", async () => {
+        const source = createDataSource(rows(40), { keyExtractor: String });
+        const ref = React.createRef<LegendListRef>();
+        const mounted = await mountList(
+            <LegendList
+                dataSource={source}
+                estimatedItemSize={50}
+                getFixedItemSize={fixed}
+                recycleItems
+                ref={ref}
+                renderItem={({ item }) => <Text>{item}</Text>}
+            />,
+        );
+        try {
+            await mounted.layout();
+            const tails: string[][] = [];
+            const stop = ref.current!.getState().listen("lastItemKeys", (keys) => tails.push(keys));
+            await act(async () =>
+                source.batch(() => {
+                    source.append("a");
+                    source.append("b");
+                }),
+            );
+            await act(async () => source.prepend(["start"]));
+            await act(async () => source.update(0, "start", "preserve"));
+            await act(async () => source.remove(source.getLength() - 1));
+            stop();
+            expect(tails).toEqual([["b"], ["b"], ["a"]]);
+        } finally {
+            await mounted.unmount();
+        }
+    });
+
     test("a same-size edit gives renderItem the updated row type", async () => {
         const source = createDataSource([{ id: "a", kind: "text" }], { keyExtractor: (item) => item.id });
         const mounted = await mountList(

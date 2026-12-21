@@ -37,10 +37,7 @@ export type CollectionProps<P, T, K extends string | undefined, S extends ListDa
 > &
     LegendListDataSourceModeProps<T, K, S>;
 
-type ViewportSignal = Exclude<
-    LegendListListenerType,
-    "lastItemKeys" | "lastPositionUpdate" | "numContainers" | "numContainersPooled"
->;
+type ViewportSignal = Exclude<LegendListListenerType, "lastPositionUpdate" | "numContainers" | "numContainersPooled">;
 
 export type ViewportState<S> = Omit<S, "listen"> & {
     listen<K extends ViewportSignal>(name: K, callback: (value: ListenerTypeValueMap[K]) => void): () => void;

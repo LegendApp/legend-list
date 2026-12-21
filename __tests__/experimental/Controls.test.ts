@@ -277,6 +277,39 @@ test("a position callback can edit the collection and later listeners see the ne
     detach();
 });
 
+test("lastItemKeys only reads the indexed tail once per change across listeners", () => {
+    let length = 1_000_000;
+    const reads: number[] = [];
+    const dataSource = createDataSource({
+        getItem: (index) => index,
+        getKey: (index) => {
+            if (index >= 999_999) reads.push(index);
+            return String(index);
+        },
+        getLength: () => length,
+    });
+    const { controls, view, scroll } = setup({ dataSource });
+    const detach = dataSource.subscribe((edit) => controls.publish(view.mutate(dataSource, edit)));
+    const tails: string[][] = [];
+    const listen = () => controls.state().listen("lastItemKeys", (keys) => tails.push(keys));
+    expect(reads).toEqual([]);
+    const stops = [listen(), listen()];
+    scroll(10);
+    scroll(20);
+    expect(reads).toEqual([999_999]);
+    expect(tails).toEqual([]);
+    const append = () => {
+        length++;
+        dataSource.applyChanges([{ deleteCount: 0, index: length - 1, insertCount: 1, type: "splice" }]);
+    };
+    append();
+    expect(tails).toEqual([["1000000"], ["1000000"]]);
+    for (const stop of stops) stop();
+    append();
+    expect(reads).toEqual([999_999, 1_000_000]);
+    detach();
+});
+
 test("state listeners avoid snapshots and keep unchanged snap offsets", () => {
     const { controls, view, scroll } = setup({
         data: Array.from({ length: 100 }, (_, i) => i),
