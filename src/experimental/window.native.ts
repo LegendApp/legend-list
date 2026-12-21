@@ -1,9 +1,29 @@
 import type { CollectionChange } from "@/types.internal";
 import type { Controls } from "./Controls";
 import type { ListProps } from "./useViewport";
-import type { Row, Viewport } from "./Viewport";
+import type { Row, Target, Viewport } from "./Viewport";
 
 export { recordNativeScroll as recordScroll } from "@/utils/getScrollVelocity";
+
+export function nativeOffset<T>(controls: Controls<T>, value: number, width = controls.view.frame.total) {
+    if (!controls.view.inputs?.inverted) return value;
+    return controls.negativeRTL ? -value : Math.max(0, width - controls.view.height - value);
+}
+
+export function scrollTo<T>(controls: Controls<T>, offset: number, animated = false) {
+    controls.host?.current?.scrollTo({
+        [controls.props.horizontal ? "x" : "y"]: nativeOffset(controls, offset),
+        animated,
+    });
+}
+
+export function followEnd<T>(controls: Controls<T>, target: Target) {
+    const native = controls.host?.current;
+    if (!("end" in target) || !native?.scrollTo || native.getRawScrollOffset) return false;
+    scrollTo(controls, controls.view.destination(target), true);
+    return true;
+}
+
 export type WindowUpdate =
     | { generation: number; dragging: boolean }
     | { generation: number; window: NativeSample; confirm?: boolean }

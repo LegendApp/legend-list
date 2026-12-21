@@ -20,7 +20,7 @@ import { acknowledge, expectOffset, nativeMotion } from "./nativeMotion";
 import { type Pin, type StickyDriver, stickyShift, stickyTranslation, useNativeSticky } from "./nativeSticky";
 import { Position, type PositionComponent } from "./Position.native";
 import { type Signal, useRows } from "./slots";
-import { endHeld } from "./window.native";
+import { endHeld, nativeOffset, scrollTo } from "./window.native";
 
 export { internal } from "./Position.native";
 
@@ -351,10 +351,10 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     }).current;
     const write = React.useCallback((offset: number, owner: Controls<T>) => {
         receipt.awaiting = true;
-        receipt.correction = owner.active && !owner.moving ? owner.nativeOffset(offset) : undefined;
+        receipt.correction = owner.active && !owner.moving ? nativeOffset(owner, offset) : undefined;
         if (owner.motion?.write) return owner.motion.write(offset);
         if (host.current) expectOffset(owner, offset);
-        owner.scrollTo(offset);
+        scrollTo(owner, offset);
     }, []);
     const adapter = !h && (props.numColumns ?? 1) === 1 && Platform.OS !== "web" ? props.synchronous : undefined;
     const Controller = React.useMemo(() => adapter?.getController(), [adapter]);
@@ -433,7 +433,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const [initial] = React.useState(() => {
         const raw =
             props.initialScrollIndex == null && !props.initialScrollAtEnd ? props.initialScrollOffset : undefined;
-        const value = raw ?? (viewport.height && viewport.scroll ? controls.nativeOffset(viewport.scroll) : undefined);
+        const value = raw ?? (viewport.height && viewport.scroll ? nativeOffset(controls, viewport.scroll) : undefined);
         if (value !== undefined) return h ? { x: value, y: 0 } : { x: 0, y: value };
     });
     const onScroll = useScrollCallback(props.onScroll, props.scrollEventThrottle);
@@ -718,7 +718,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const custom = props.positionComponentInternal;
     const epoch = custom ? adjustment(frame) : 0;
     // The raw offset where an RTL header starts to pin, in the host's scroll coordinates.
-    const reverseOrigin = sticky && h && rtl ? controls.nativeOffset(0, frame.total) : undefined;
+    const reverseOrigin = sticky && h && rtl ? nativeOffset(controls, 0, frame.total) : undefined;
     const pixels = multi && gap && available;
     // Only the first mounted row reports the separator size used in the estimate.
     const renderSeparator = React.useMemo(
@@ -994,7 +994,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             const raw = event?.nativeEvent?.contentOffset?.[coordinate];
             const value = beforePrepend(event?.nativeEvent?.contentSize?.height)
                 ? viewport.scroll
-                : controls.nativeOffset(raw);
+                : nativeOffset(controls, raw);
             if ((viewport.deferred || suppress) && Number.isFinite(value) && value !== controls.observed)
                 observe(value);
             motion.settle(value);
@@ -1015,7 +1015,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 controls.negativeRTL = true;
                 coordinates();
             }
-            const value = controls.nativeOffset(raw, contentSize?.width);
+            const value = nativeOffset(controls, raw, contentSize?.width);
             sticky?.scroll(raw);
             // AppKit can echo the old, rounded offset between a resize and its end correction.
             const oldEnd =
@@ -1067,7 +1067,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 Number.isFinite(value) &&
                 value !== controls.observed
             ) {
-                controls.observed = controls.nativeOffset(value);
+                controls.observed = nativeOffset(controls, value);
                 observe(controls.observed);
             }
             motion.release();

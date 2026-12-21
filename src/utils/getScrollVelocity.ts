@@ -1,6 +1,6 @@
 import type { InternalState } from "@/types.internal";
 
-export const MAX_SCROLL_VELOCITY_WINDOW_MS = 1000;
+const MAX_SCROLL_VELOCITY_WINDOW_MS = 1000;
 const SCROLL_VELOCITY_HALF_LIFE_MS = 200;
 
 export type ScrollSamples = Pick<InternalState, "scrollHistory" | "nativeEventClockOffset">;
@@ -22,13 +22,12 @@ export function recordNativeScroll(state: ScrollSamples, scroll: number, current
             if (previous && time >= previous.time && time - previous.time < 4) scrollHistory.pop();
         }
     }
-    return recordScroll(state, scroll, time);
+    recordScroll(state, scroll, time);
 }
 
 export function recordScroll({ scrollHistory }: ScrollSamples, scroll: number, time: number) {
     scrollHistory.push({ scroll, time });
     if (scrollHistory.length > 5) scrollHistory.shift();
-    return time;
 }
 
 export const getScrollVelocity = (state: ScrollSamples, now = Date.now()) => {

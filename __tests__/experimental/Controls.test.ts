@@ -49,15 +49,61 @@ test("adaptive rendering uses the weighted speed instead of a single fast frame"
         scroll(16);
         now += 16;
         scroll(32);
-        now += 64;
-        scroll(288);
+        now += 32;
+        scroll(160);
         expect(controls.mode).toBe("normal");
         now += 16;
-        scroll(352);
+        scroll(224);
         expect(controls.mode).toBe("light");
     } finally {
         controls.events.dispose();
         clock.mockRestore();
+    }
+});
+
+test("a web jump over one viewport forces light mode even below the speed threshold", () => {
+    const { controls, scroll } = setup({
+        data: Array.from({ length: 100 }, (_, i) => i),
+        experimental_adaptiveRender: { enterVelocity: Infinity },
+        getFixedItemSize: () => 50,
+    });
+    try {
+        scroll(200);
+        expect(controls.mode).toBe("normal");
+        scroll(401);
+        expect(controls.mode).toBe("light");
+    } finally {
+        controls.events.dispose();
+    }
+});
+
+test.each(["macos", true, false])("only macOS adapter jumps clear the fling history (adapter %p)", (synchronous) => {
+    const { controls, scroll } = setup({
+        data: Array.from({ length: 100 }, (_, i) => i),
+        native: true,
+        synchronous,
+    });
+    let now = 1000;
+    const timer = spyOn(performance, "now").mockImplementation(() => now);
+    const velocity = () => controls.ref.getState().scrollVelocity;
+    try {
+        scroll(20);
+        now += 16;
+        scroll(420);
+        expect(velocity()).toBe(25);
+        now += 16;
+        scroll(821);
+        if (synchronous === "macos") expect(velocity()).toBe(0);
+        else expect(velocity()).toBeGreaterThan(25);
+        now += 16;
+        scroll(837);
+        if (synchronous === "macos") expect(velocity()).toBe(0);
+        else expect(velocity()).toBeGreaterThan(1);
+        now += 16;
+        scroll(805);
+        expect(velocity()).toBe(-2);
+    } finally {
+        timer.mockRestore();
     }
 });
 

@@ -26,7 +26,7 @@ export class Events<T> {
     prepare = () => {
         this.prepared = true;
     };
-    scroll(delta: number, speed: number) {
+    scroll(delta: number, speed: number, forceLight: boolean) {
         const c = this.controls;
         const config = c.props.experimental_adaptiveRender;
         if (config && this.last) {
@@ -34,7 +34,7 @@ export class Events<T> {
                 c.mode === "light"
                     ? (config.exitVelocity ?? (c.view.inputs.native ? 1 : 3))
                     : (config.enterVelocity ?? (c.view.inputs.native ? 3 : 6));
-            if (speed > limit) {
+            if (forceLight || speed > limit) {
                 this.adaptive("light", "scroll");
                 clearTimeout(this.idle);
                 const delay = config.exitDelay ?? 250;

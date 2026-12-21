@@ -2,6 +2,7 @@ import * as React from "react";
 import { Animated, type ScrollView } from "react-native";
 
 import type { Controls } from "./Controls";
+import { nativeOffset } from "./window.native";
 
 type Offset = Animated.Value & { __onAnimatedValueUpdateReceived?: (value: number) => void };
 type Binding = { detach(): void };
@@ -31,7 +32,7 @@ export function useNativeSticky<T>(
     const driver = React.useMemo((): StickyDriver | undefined => {
         if (!enabled || (!Header && !attach)) return;
         if (Header) return { connect() {}, Header, scroll() {}, settle() {}, stop() {} };
-        let value = controls.nativeOffset(controls.observed ?? controls.view.scroll);
+        let value = nativeOffset(controls, controls.observed ?? controls.view.scroll);
         const offset: Offset = new Animated.Value(value);
         let target: unknown;
         let binding: Binding | undefined;

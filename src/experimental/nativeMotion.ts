@@ -2,7 +2,7 @@ import { AccessibilityInfo, type NativeScrollEvent, type NativeSyntheticEvent, P
 
 import type { Controls } from "./Controls";
 import type { Target } from "./Viewport";
-import { previousJump } from "./window.native";
+import { previousJump, scrollTo } from "./window.native";
 
 type ScrollEvent = NativeSyntheticEvent<NativeScrollEvent>;
 
@@ -108,7 +108,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         const projected =
             Platform.OS === "ios" && !controls.active && v.jump && Math.abs(y - v.jump.origin) >= v.height;
         expectOffset(controls, y, projected ? send : undefined);
-        controls.scrollTo(y);
+        scrollTo(controls, y);
     }
     // Keep a measured start hidden until the native scroll view reaches the corrected offset.
     let reveal: (() => void) | undefined;
@@ -251,7 +251,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             commanded = to;
             reported = since = performance.now();
             fling = true;
-            controls.scrollTo(to, true);
+            scrollTo(controls, to, true);
         }
         function check() {
             const to = destination();
@@ -316,7 +316,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                         }
                     }
                 }
-                if (far) controls.scrollTo(start);
+                if (far) scrollTo(controls, start);
                 if (v.approach !== prepared) return;
             }
             controls.nextFrame(check);

@@ -25,6 +25,29 @@ describe.each(listImplementations)("$name list", ({ LegendList }) => {
         />
     );
 
+    test("a jump beyond two native viewports requests light rendering even without measured speed", async () => {
+        for (const offset of [800, 801]) {
+            const ref = React.createRef<LegendListRef>();
+            const changes: string[] = [];
+            const mounted = await mountList(
+                list({
+                    data: rows(2000),
+                    experimental_adaptiveRender: { onChange: (mode) => changes.push(mode) },
+                    ref,
+                }),
+                { height: 400 },
+            );
+            try {
+                await mounted.layout();
+                await mounted.scroll(offset);
+                expect(ref.current!.getState().scrollVelocity).toBe(0);
+                expect(changes).toEqual(offset === 800 ? [] : ["light"]);
+            } finally {
+                await mounted.unmount();
+            }
+        }
+    });
+
     test("velocity weights recent movement across irregular frames and resets on reversal", async () => {
         const ref = React.createRef<LegendListRef>();
         const mounted = await mountList(list({ data: rows(2000), ref }));

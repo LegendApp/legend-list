@@ -1,9 +1,9 @@
 import type { Insets, LegendListRef, LegendListState } from "@/types.base";
-import { getScrollVelocity, MAX_SCROLL_VELOCITY_WINDOW_MS, type ScrollSamples } from "@/utils/getScrollVelocity";
+import { getScrollVelocity, type ScrollSamples } from "@/utils/getScrollVelocity";
 import { Events } from "./Events";
 import type { ListProps } from "./useViewport";
 import type { Frame, Measurement, Target, Viewport } from "./Viewport";
-import { recordScroll } from "./window";
+import { followEnd, nativeOffset, recordScroll } from "./window";
 
 type Inset = Partial<Insets> | null | undefined;
 type Ref = LegendListRef & {
@@ -55,13 +55,6 @@ export class Controls<T> {
     occluded = 0;
     anchorOffset = 0;
     negativeRTL = false;
-    nativeOffset(value: number, width = this.view.frame.total) {
-        if (!this.view.inputs?.inverted) return value;
-        return this.negativeRTL ? -value : Math.max(0, width - this.view.height - value);
-    }
-    scrollTo(offset: number, animated = false) {
-        this.host?.current?.scrollTo({ [this.props.horizontal ? "x" : "y"]: this.nativeOffset(offset), animated });
-    }
     get moving() {
         return !!this.pending;
     }
@@ -128,17 +121,18 @@ export class Controls<T> {
     notify() {
         for (const watch of this.watchers) watch();
     }
-    private sampleTime = 0;
     private samples: ScrollSamples = { scrollHistory: [] };
-    private velocity = 0;
     scroll(delta: number, emitted?: number) {
         const now = performance.now();
         // Accumulate only motion since the corrected viewport, excluding measurement writes.
         const last = this.samples.scrollHistory.at(-1);
-        this.sampleTime = recordScroll(this.samples, (last?.scroll ?? 0) + delta, now, emitted);
-        this.velocity = getScrollVelocity(this.samples, now);
-        const speed = Math.abs(this.velocity);
-        this.events.scroll(delta, speed);
+        recordScroll(this.samples, (last?.scroll ?? 0) + delta, now, emitted);
+        const { height, inputs } = this.view;
+        const jumped = height > 0 && Math.abs(delta) > height * (inputs.native ? 2 : 1);
+        // A macOS scrollbar seek is not a fling. Native touch flings can span multiple screens.
+        if (jumped && inputs.synchronous === "macos") this.samples.scrollHistory.length = 0;
+        const speed = Math.abs(getScrollVelocity(this.samples, now));
+        this.events.scroll(delta, speed, jumped);
         return speed;
     }
     scrollWithin?: (offset: number) => boolean;
@@ -175,10 +169,7 @@ export class Controls<T> {
         view.animate = undefined;
         if (auto && !this.webAnimating) {
             if (this.moving) this.cancel();
-            const native = this.host?.current;
-            if ("end" in auto && native?.scrollTo && !native.getRawScrollOffset) {
-                this.scrollTo(view.destination(auto), true);
-            } else void this.move(auto);
+            if (!followEnd(this, auto)) void this.move(auto);
         }
         this.events.commit();
         this.notify();
@@ -257,7 +248,6 @@ export class Controls<T> {
         if (animated && interrupted) this.releaseJump(interrupted.sent.at(-1));
         else this.cancel();
         this.samples = { scrollHistory: [] };
-        this.velocity = 0;
         view.lastFastFlingAt = -Infinity;
         view.deferred = undefined;
         view.intent = undefined;
@@ -325,7 +315,7 @@ export class Controls<T> {
         const key = [indices, v.geometry, v.geometry.revision, v.leading, inverted];
         const last = this.snap;
         if (last && sameValues(key, last.key)) return last.value;
-        const value = indices?.map((i) => this.nativeOffset(v.leading + v.positionAtIndex(i)));
+        const value = indices?.map((i) => nativeOffset(this, v.leading + v.positionAtIndex(i)));
         const same = last?.value && value && sameValues(value, last.value);
         this.snap = { key, value: same ? last.value : value };
         return this.snap.value;
@@ -418,7 +408,7 @@ export class Controls<T> {
                 relative ??
                 (this.suppressFollow && scroll >= frame.total - height ? Math.max(scroll, observed) : scroll),
             scrollLength: height,
-            scrollVelocity: performance.now() - this.sampleTime <= MAX_SCROLL_VELOCITY_WINDOW_MS ? this.velocity : 0,
+            scrollVelocity: getScrollVelocity(this.samples, performance.now()),
             sizeAtIndex: (index) => g.known(index),
             get sizes() {
                 return g.snapshot().sizes;
