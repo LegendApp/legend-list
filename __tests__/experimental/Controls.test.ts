@@ -1,6 +1,6 @@
 import { createDataSource } from "@/data-source";
 import { Controls } from "@/experimental/Controls";
-import { acknowledge, expectOffset } from "@/experimental/nativeMotion";
+import { acknowledge, expectOffset, nativeMotion } from "@/experimental/nativeMotion";
 import type { ListProps } from "@/experimental/useViewport";
 import { Viewport } from "@/experimental/Viewport";
 import { expect, test } from "bun:test";
@@ -156,7 +156,7 @@ test("a native jump acknowledged before its destination measures writes the corr
         controls.commit();
     });
     controls.host = { current: { scrollTo() {} } };
-    controls.nativeWrite = () => {};
+    const unmount = nativeMotion(controls, false).mount();
     const props = {
         data: Array.from({ length: 400 }, (_, i) => i),
         estimatedItemSize: 50,
@@ -177,6 +177,7 @@ test("a native jump acknowledged before its destination measures writes the corr
     expect(acknowledge(controls, writes[0]!, 0.5)).toBe(true);
     expect(acknowledge(controls, writes.at(-1)!, 0.5)).toBe(true);
     await done;
+    unmount();
     expect(centered(view, 200, 50)).toBe(0);
 });
 

@@ -32,16 +32,15 @@ export function expectOffset<T>(c: Controls<T>, offset: number, retry?: (value: 
     }
     if (offset === c.observed) return arrived(c, offset);
     c.awaitingOffset = offset;
-    clearTimeout(c.timeout);
     // A lost native event must not block the caller or authorize a page load.
-    if (seekingStart(c)) c.timeout = setTimeout(c.resolve, 100);
-    else if (retry && sent?.length === 1 && v.request && !("end" in v.request)) {
+    if (seekingStart(c)) return c.setDeadline(100, c.resolve);
+    if (retry && sent?.length === 1 && v.request && !("end" in v.request)) {
         // Fabric can drop the command during a destination commit. Only replay an unacknowledged jump.
-        c.timeout = setTimeout(() => {
+        c.setDeadline(500, () => {
             if (v.scroll === offset) retry(offset);
             else c.finishJump();
-        }, 500);
-    } else c.timeout = setTimeout(c.finishJump, 500);
+        });
+    } else c.setDeadline(500, c.finishJump);
 }
 
 export function acknowledge<T>(c: Controls<T>, offset: number, epsilon: number, extent?: number) {
@@ -113,9 +112,8 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
     }
     // Keep a measured start hidden until the native scroll view reaches the corrected offset.
     let reveal: (() => void) | undefined;
-    let startup: number | undefined;
     function waitForInitial(show: () => void, seed?: number) {
-        const start = Date.now();
+        const start = performance.now();
         let ticks = 0;
         let goal = v.scroll;
         function check() {
@@ -130,7 +128,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             const seeded = seed === goal && ticks >= 2 && controls.observed === undefined;
             // iOS can drop a followed end write and report the top inset before a retry lands.
             const landing = v.landing?.initial || (end && !android);
-            if (!landing || !v.scroll || seeded || Date.now() - start >= 450) reveal?.();
+            if (!landing || !v.scroll || seeded || performance.now() - start >= 450) reveal?.();
             else {
                 if (android && ticks === 3) send(Math.max(0, goal - 1));
                 if (ticks === 4) send(goal);
@@ -138,15 +136,14 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             }
         }
         function clear() {
-            if (startup !== undefined) cancelAnimationFrame(startup);
-            startup = undefined;
+            cancelAnimationFrame(startup);
             reveal = undefined;
         }
         reveal = () => {
             clear();
             show();
         };
-        startup = requestAnimationFrame(check);
+        let startup = requestAnimationFrame(check);
         return clear;
     }
     function fits(y: number) {
@@ -157,8 +154,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         if (v.jump?.waitingForSize && unmountedOffset === y) return;
         clearWrite();
         if (v.fling) return;
-        const beyond = !fits(y);
-        if (beyond) {
+        if (!fits(y)) {
             unmountedOffset = y;
             v.endWrite = !!v.inputs.maintainScrollAtEnd && v.intent === true;
             release = setTimeout(() => {
@@ -199,24 +195,36 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         controls.nextFrame(check);
         return true;
     }
-    function drive(target: Target, animated: boolean): boolean {
-        // The Android animator outlives an instant scrollTo. Wait for its final receipt.
-        if (!animated) {
-            if (!android || !fling) return "offset" in target && !!controls.scrollWithin?.(target.offset);
-            return waitFor(
-                () => fling && Date.now() - reported < 500,
-                () => {
-                    fling = false;
-                    controls.land(target);
-                },
-            );
+    let committed = v.scroll;
+    let afterCommit: (() => void) | undefined;
+    function drive(target: Target, animated: boolean, interrupted?: typeof v.jump): boolean {
+        // Superseding a jump must preserve the physical window and outstanding writes.
+        if (!animated && !interrupted) {
+            // The Android animator outlives an instant scrollTo. Wait for its final receipt.
+            if (android && fling)
+                return waitFor(
+                    () => fling && performance.now() - reported < 500,
+                    () => {
+                        fling = false;
+                        controls.land(target);
+                    },
+                );
+            if ("offset" in target && controls.scrollWithin?.(target.offset)) return true;
         }
         if (!controls.host?.current?.scrollTo) return false;
+        if (!animated) {
+            // Fabric can draw Android's destination before the controller receives the command.
+            const { synchronous, ios } = v.inputs;
+            if (!synchronous || (synchronous === true && !ios)) {
+                v.jump = interrupted ?? { origin: controls.observed ?? v.scroll, sent: [] };
+            }
+            return false;
+        }
         clearWrite();
         if (android && "end" in target && extent < v.frame.total - 1) {
-            const start = Date.now();
+            const start = performance.now();
             return waitFor(
-                () => extent < v.frame.total - 1 && Date.now() - start < 500,
+                () => extent < v.frame.total - 1 && performance.now() - start < 500,
                 () => {
                     extent = Math.max(extent, v.frame.total);
                     drive(target, true);
@@ -236,29 +244,23 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
 
         let commanded = goal;
         let arrival = controls.observed ?? from;
-        let since = Date.now();
-        let elapsed = 0;
+        let since = performance.now();
         let retries = 0;
-        let prior = 0;
         function issue(to: number) {
             v.fling = true;
             commanded = to;
-            elapsed = 0;
-            reported = since = Date.now();
+            reported = since = performance.now();
             fling = true;
             controls.scrollTo(to, true);
         }
-        function check(time: number) {
-            elapsed += prior ? time - prior : 16;
-            prior = time;
+        function check() {
             const to = destination();
             const y = controls.observed ?? arrival;
             if (arrival !== y) {
                 arrival = y;
                 since = reported;
-                elapsed = 0;
             }
-            const idle = Math.max(elapsed, Date.now() - since);
+            const idle = performance.now() - since;
             const delta = Math.abs(y - to);
             const finished =
                 delta < 0.01 ||
@@ -284,10 +286,13 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         // including short jumps that start at the current scroll position.
         const glide = android && (!("offset" in target) || !v.inputs.getFixedItemSize);
         let waits = 0;
+        function prepareNextFrame() {
+            controls.nextFrame(() => prepare(destination()));
+        }
         function prepare(to: number) {
             const delta = to - v.scroll;
             const far = Math.abs(delta) > 4 * v.height;
-            if ((far || glide) && Date.now() - since < 500) {
+            if ((far || glide) && performance.now() - since < 500) {
                 const step = Math.sign(delta) * v.height;
                 const start = far ? to - 3 * step : v.scroll;
                 // Without the controller UIKit can move before JS receives the first scroll event.
@@ -297,7 +302,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                 const bottom = Math.max(start, ahead) + v.height;
                 const prepared = v.approach;
                 if (prepared?.start !== start || prepared.top > top || prepared.bottom < bottom) {
-                    controls.startMotion = () => controls.nextFrame(() => prepare(destination()));
+                    afterCommit = prepareNextFrame;
                     controls.publish(v.update({ approach: { bottom, start, top } }));
                     return;
                 }
@@ -306,7 +311,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                     const end = Math.min(g.length - 1, g.at(Math.max(0, bottom - v.leading)));
                     for (let i = g.at(Math.max(0, top - v.leading)); i <= end; i++) {
                         if (g.known(i) === undefined) {
-                            controls.nextFrame(() => prepare(destination()));
+                            prepareNextFrame();
                             return;
                         }
                     }
@@ -328,7 +333,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             });
         } else {
             controls.nextFrame(check);
-            if (v.scroll !== controls.lastOffset) controls.startMotion = () => issue(destination());
+            if (v.scroll !== committed) afterCommit = () => issue(destination());
             else issue(goal);
         }
         return true;
@@ -365,7 +370,19 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         delay = ms;
         timer = setTimeout(settle, ms);
     }
-    return {
+    const motion = {
+        cancel() {
+            afterCommit = undefined;
+            clearWrite();
+            reveal?.();
+        },
+        commit() {
+            committed = v.scroll;
+            if (v.jump || !afterCommit) return;
+            const start = afterCommit;
+            afterCommit = undefined;
+            start();
+        },
         drag() {
             reset();
             fling = false;
@@ -376,6 +393,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             controls.active = true;
             v.deferred = { growth: 0 };
         },
+        drive,
         momentum() {
             controls.active = true;
             wait(500);
@@ -383,12 +401,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         mount() {
             // Suspense disconnects layout effects without discarding the reader's gesture.
             if (delay) wait(100);
-            controls.drive = drive;
-            controls.cancelWrite = () => {
-                clearWrite();
-                reveal?.();
-            };
-            controls.nativeWrite = write;
+            controls.motion = motion;
             let requested = true;
             const subscription = AccessibilityInfo.addEventListener("screenReaderChanged", (enabled) => {
                 requested = false;
@@ -402,8 +415,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             return () => {
                 requested = false;
                 v.nativeEnd = false;
-                controls.drive = undefined;
-                controls.cancelWrite = controls.nativeWrite = undefined;
+                controls.motion = undefined;
                 clearWrite();
                 subscription.remove();
                 clearTimers();
@@ -448,7 +460,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                 reveal();
             }
             if (v.jump?.waitingForSize) return true;
-            if (fling) reported = Date.now();
+            if (fling) reported = performance.now();
             if ((unmountedOffset !== undefined || v.endWrite) && distance < 1) clearWrite();
             if (delay) wait(delay);
             if (!reader || controls.active || controls.moving || (v.landing && performance.now() < v.landing.expires)) {
@@ -485,5 +497,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             if (!reportedByReader) controls.gesture();
         },
         waitForInitial,
+        write,
     };
+    return motion;
 }

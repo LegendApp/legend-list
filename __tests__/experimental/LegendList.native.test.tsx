@@ -21,7 +21,7 @@ import {
 } from "@/experimental/react-native";
 import { type Handle, useViewport } from "@/experimental/useViewport";
 import type { AlwaysRenderConfig, SynchronousScrollControllerProps } from "@/types.base";
-import { expect, jest, test } from "bun:test";
+import { expect, jest, spyOn, test } from "bun:test";
 import { act } from "../helpers/testingLibrary";
 import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
 import { installFakeClock } from "../helpers/webScrollHarness";
@@ -1262,6 +1262,42 @@ test.each(["ios", "android"])("follows the end when native content length arrive
         expect(list.writes).toEqual(writes);
     } finally {
         list.unmount();
+        clock.restore();
+        Object.assign(Platform, { OS: saved });
+    }
+});
+
+test("native animation retries use time since the last progress even if the wall clock changes", async () => {
+    const saved = Platform.OS;
+    Object.assign(Platform, { OS: "android" });
+    const clock = installFakeClock();
+    const now = spyOn(performance, "now").mockImplementation(() => clock.now);
+    const wall = spyOn(Date, "now").mockReturnValue(1000);
+    const list = motionList({ maintainScrollAtEnd: false }, false);
+    try {
+        list.scroll(0);
+        let done = false;
+        act(() => {
+            void list.ref.current!.scrollToOffset({ animated: true, offset: 600 }).then(() => {
+                done = true;
+            });
+        });
+        wall.mockReturnValue(11000);
+        act(() => clock.tick(100));
+        expect(list.writes).toEqual([600]);
+        list.scroll(240);
+        act(() => clock.tick(499));
+        expect(list.writes).toEqual([600]);
+        act(() => clock.tick(1));
+        expect(list.writes).toEqual([600, 600]);
+        list.scroll(600);
+        act(() => clock.tick());
+        await Promise.resolve();
+        expect(done).toBe(true);
+    } finally {
+        list.unmount();
+        wall.mockRestore();
+        now.mockRestore();
         clock.restore();
         Object.assign(Platform, { OS: saved });
     }

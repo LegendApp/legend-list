@@ -7,7 +7,6 @@ const noop = () => undefined;
 const disabled = () => false;
 const zero = () => 0;
 export const applyWindow: typeof Native.applyWindow = noop;
-export const prepareJump: typeof Native.prepareJump = noop;
 export const trimAfterJump: typeof Native.trimAfterJump = noop;
 export const reserveSlots: typeof Native.reserveSlots = noop;
 export const applyShift: typeof Native.applyShift = noop;

@@ -2,7 +2,6 @@ import type { Insets, LegendListRef, LegendListState } from "@/types.base";
 import { Events } from "./Events";
 import type { ListProps } from "./useViewport";
 import type { Frame, Measurement, Target, Viewport } from "./Viewport";
-import { prepareJump } from "./window";
 
 type Inset = Partial<Insets> | null | undefined;
 type Ref = LegendListRef & {
@@ -86,11 +85,20 @@ export class Controls<T> {
     nextFrame(callback: FrameRequestCallback) {
         this.animation = requestAnimationFrame(callback);
     }
-    drive?: (target: Target, animated: boolean) => boolean;
+    motion?: {
+        drive(target: Target, animated: boolean, interrupted?: Viewport<T>["jump"]): boolean;
+        write?(offset: number): void;
+        commit?(): void;
+        cancel?(): void;
+    };
     onPhysicalScroll?: (offset: number) => void;
     // Native seeks wait for this offset. See nativeMotion.
     awaitingOffset?: number;
-    timeout?: ReturnType<typeof setTimeout>;
+    private timeout?: ReturnType<typeof setTimeout>;
+    setDeadline(ms: number, onTimeout: () => void) {
+        clearTimeout(this.timeout);
+        this.timeout = setTimeout(onTimeout, ms);
+    }
     clearWait() {
         clearTimeout(this.timeout);
         this.timeout = undefined;
@@ -101,13 +109,12 @@ export class Controls<T> {
     waitForRows() {
         const { landing, frame, geometry } = this.view;
         if (!landing || (!this.webAnimating && !frame.rows.some((row) => geometry.needsSize(row)))) return false;
-        clearTimeout(this.timeout);
         const delay = Math.max(0, Math.min(160, landing.expires - performance.now()));
-        this.timeout = setTimeout(() => {
+        this.setDeadline(delay, () => {
             this.cancel();
             // A final scroll event isn't guaranteed after motion deferred the edge callbacks.
             if (!this.detached) this.events.edges();
-        }, delay);
+        });
         return true;
     }
     resolve = () => {
@@ -137,12 +144,7 @@ export class Controls<T> {
         this.events.scroll(delta, speed);
         return speed;
     }
-    lastOffset = 0;
-    // Native motion can begin once React commits and any intermediate jump has arrived.
-    startMotion?: () => void;
-    cancelWrite?: () => void;
     scrollWithin?: (offset: number) => boolean;
-    nativeWrite?: (offset: number) => void;
     events = new Events(this);
     constructor(
         readonly view: Viewport<T>,
@@ -172,12 +174,7 @@ export class Controls<T> {
         // Keep resolving an end request while Android mounts its destination.
         if (view.jump?.waitingForSize) return;
         view.request = undefined;
-        this.lastOffset = view.scroll;
-        if (!view.jump && this.startMotion) {
-            const start = this.startMotion;
-            this.startMotion = undefined;
-            start();
-        }
+        this.motion?.commit?.();
         if (this.moving && this.awaitingOffset === undefined) {
             const busy = view.landing ? this.waitForRows() : this.animation !== undefined || this.timeout !== undefined;
             if (!busy) this.cancel();
@@ -197,11 +194,10 @@ export class Controls<T> {
     cancel = () => {
         const { view } = this;
         this.pendingKey = undefined;
-        this.cancelWrite?.();
+        this.motion?.cancel?.();
         if (this.animation !== undefined) cancelAnimationFrame(this.animation);
         this.animation = undefined;
         this.clearWait();
-        this.startMotion = undefined;
         view.jump = undefined;
         view.request = view.landing = undefined;
         view.animate = undefined;
@@ -277,9 +273,7 @@ export class Controls<T> {
         view.held = undefined;
         return new Promise<void>((done) => {
             this.setPending(done);
-            if (view.height && (animated || !interrupted) && this.drive?.(target, animated)) return;
-            if (!animated && view.height) prepareJump(this, interrupted);
-            this.land(target);
+            if (!view.height || !this.motion?.drive(target, animated, interrupted)) this.land(target);
         });
     }
     private itemIndex(item: T) {

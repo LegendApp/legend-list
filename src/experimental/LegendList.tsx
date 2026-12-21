@@ -13,7 +13,7 @@ import {
     useScrollCallback,
     useViewport,
 } from "./useViewport";
-import type { Row } from "./Viewport";
+import type { Row, Target } from "./Viewport";
 import { normalizeProps } from "./validation";
 
 type Props<T> = ListProps<T> &
@@ -163,7 +163,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         { minSize: h ? content?.minWidth : content?.minHeight },
     );
     React.useLayoutEffect(() => {
-        controls.drive = (target, animated) => {
+        const drive = (target: Target, animated: boolean) => {
             if (!animated || typeof requestAnimationFrame !== "function") return false;
             const started = performance.now(),
                 from = v.scroll;
@@ -179,8 +179,9 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             controls.nextFrame(step);
             return true;
         };
+        controls.motion = { drive };
         return () => {
-            controls.drive = undefined;
+            controls.motion = undefined;
         };
     }, [controls, v, publish]);
     // Recent input distinguishes user scrolling from browser and script animations.

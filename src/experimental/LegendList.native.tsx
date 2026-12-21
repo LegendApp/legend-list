@@ -352,7 +352,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const write = React.useCallback((offset: number, owner: Controls<T>) => {
         receipt.awaiting = true;
         receipt.correction = owner.active && !owner.moving ? owner.nativeOffset(offset) : undefined;
-        if (owner.nativeWrite) return owner.nativeWrite(offset);
+        if (owner.motion?.write) return owner.motion.write(offset);
         if (host.current) expectOffset(owner, offset);
         owner.scrollTo(offset);
     }, []);

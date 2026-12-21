@@ -1,5 +1,4 @@
 import type { CollectionChange } from "@/types.internal";
-import type { Controls } from "./Controls";
 import type { Row, Viewport } from "./Viewport";
 
 export type WindowUpdate =
@@ -261,18 +260,6 @@ function revalidate<T>(view: Viewport<T>, edit: CollectionChange | undefined, ke
                 : view.describe(index, store.offset(index), store.item(index), prior.key, prior);
         if (row && row.slot >= 0) view.released.set(row.key, row);
         else view.discard(prior.slot, prior.type);
-    }
-}
-
-export function prepareJump<T>(controls: Controls<T>, interrupted: Viewport<T>["jump"]) {
-    const { view } = controls;
-    if (
-        controls.nativeWrite &&
-        controls.host?.current?.scrollTo &&
-        // Fabric can draw Android's destination before the controller receives the command.
-        (!view.inputs.synchronous || (view.inputs.synchronous === true && !view.inputs.ios))
-    ) {
-        view.jump = interrupted ?? { origin: controls.observed ?? view.scroll, sent: [] };
     }
 }
 
