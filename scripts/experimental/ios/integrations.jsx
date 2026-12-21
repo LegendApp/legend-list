@@ -43,6 +43,25 @@ function Test({ arm, mode, finish }) {
   const composer = useSharedValue(0),
     offset = useSharedValue(0),
     shared = useMemo(() => ({ scrollOffset: offset }), [offset]);
+  // measureInWindow returns the final layout even during a transition.
+  const active = useSharedValue(0);
+  const longMoves = useSharedValue(0);
+  const tracked = useMemo(() => {
+    const build = transition.build();
+    return (values) => {
+      "worklet";
+      const animation = build(values);
+      const distance = Math.abs(values.currentOriginY - values.targetOriginY);
+      if (distance > 51) longMoves.value++;
+      if (Math.abs(distance - 50) < 1) {
+        active.value++;
+        animation.callback = () => {
+          active.value--;
+        };
+      }
+      return animation;
+    };
+  }, [active, longMoves]);
   const horizontal = mode === "rtl",
     sticky = mode === "sticky",
     keyboard = mode === "keyboard";
@@ -185,6 +204,43 @@ function Test({ arm, mode, finish }) {
         }
         await jump(3);
         result.back = await sample(3);
+        if (mode === "animated") {
+          // The two prepended rows put key 3 at y=100. Recycle the window
+          // while 3 and 4 are swapping, before their 380 ms transition ends.
+          const edited = [-2, -1, ...base];
+          [edited[5], edited[6]] = [edited[6], edited[5]];
+          const start = Date.now();
+          const initial = active.value;
+          set(edited);
+          do {
+            await frame();
+          } while (active.value <= initial && Date.now() - start < 240);
+          const prior = new Set(state.refs.values());
+          const before = longMoves.value;
+          const overlap = {
+            active: active.value - initial,
+            elapsed: Date.now() - start,
+            samples: 0,
+            missing: 0,
+            error: 0,
+          };
+          l().scrollToIndex({ index: 123, animated: false });
+          const visible = edited.slice(123, 131);
+          do {
+            await frame();
+            if (Math.abs(offset.value - 6150) > 1) continue;
+            const positions = await Promise.all(visible.map(pos));
+            overlap.samples++;
+            positions.forEach((y, i) => {
+              if (y == null) overlap.missing++;
+              else overlap.error = Math.max(overlap.error, Math.abs(y - i * 50));
+            });
+          } while (Date.now() - start < 620);
+          overlap.longMoves = longMoves.value - before;
+          overlap.reused = visible.filter((id) => prior.has(state.refs.get(id))).length;
+          overlap.settled = await sample(visible[0]);
+          result.overlap = overlap;
+        }
       }
       if (!cancelled) finish(result);
     })().catch((e) => finish({ arm, mode, error: String(e) }));
@@ -221,7 +277,7 @@ function Test({ arm, mode, finish }) {
                 maintainScrollAtEnd: true,
                 alignItemsAtEnd: true,
               }
-            : { sharedValues: shared, itemLayoutAnimation: transition })}
+            : { sharedValues: shared, itemLayoutAnimation: mode === "animated" ? tracked : transition })}
           {...(sticky
             ? {
                 stickyHeaderIndices: headers,

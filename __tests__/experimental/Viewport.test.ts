@@ -86,6 +86,31 @@ describe("experimental viewport", () => {
         expect(viewport.frame.rows.map((row) => row.key)).toEqual(["new-0", "new-1"]);
     });
 
+    test.each([true, false])("recycling waits one commit for outgoing layout animations (enabled %p)", (animated) => {
+        const v = new Viewport<number>();
+        const props = {
+            ...inputs,
+            drawDistance: 0,
+            hasItemLayoutAnimationInternal: animated,
+            native: true,
+            positionComponentInternal: () => null,
+            recycleItems: true,
+        };
+        v.update({ height: 200, inputs: props });
+        const slots = () => v.frame.rows.map((row) => row.slot).sort((a, b) => a - b);
+        const initial = slots();
+        expect(initial).toHaveLength(4);
+        for (const offset of [1500, 3000, 1500, 3000]) {
+            const before = slots();
+            v.update({ target: { offset } });
+            const current = slots();
+            expect(current).toHaveLength(4);
+            if (animated) expect(current.some((id) => before.includes(id))).toBe(false);
+            else expect(current).toEqual(initial);
+            expect(Math.max(...current)).toBeLessThan(8);
+        }
+    });
+
     test("only recycled native rows that can move in place keep a released assignment", () => {
         for (const mode of [{ recycleItems: false }, { horizontal: true }, { positionComponentInternal: () => null }]) {
             const viewport = new Viewport<number>();

@@ -40,6 +40,21 @@ def landing(trace, origin, target):
     return failures
 
 
+def overlap_failures(result):
+    """The destination must appear without inheriting an in-flight layout transition."""
+    if not result or result['active'] < 1 or result['elapsed'] >= 380:
+        return ['no active swap at jump']
+    failures = []
+    if result['reused'] or result['longMoves']:
+        failures.append(f"{result['reused']} outgoing views reused, {result['longMoves']} long transitions")
+    if result['samples'] < 2 or result['missing'] or result['error'] > 1:
+        failures.append('missing or misplaced destination rows')
+    offset, index, _, native, top = result['settled']
+    if index != 123 or top is None or max(abs(offset - 6150), abs(native - 6150), abs(top)) > 1:
+        failures.append('incorrect destination')
+    return failures
+
+
 def score(folder):
     errors = []
 
@@ -87,6 +102,8 @@ def score(folder):
                 check(r['back'][1]==3 and near(r['back'][4],100 if mode=='animated' else 0),label+' return')
                 if mode == 'animated':
                     check(near(r['swap'][-1],150),label+' swap')
+                    for failure in overlap_failures(r.get('overlap')):
+                        check(False,label+' active swap '+failure)
                     if 'landing' in r:
                         check(r['far'][1]==165 and near(r['far'][4],0),label+' far jump')
                         for failure in landing(r['landing'],1650,8250):

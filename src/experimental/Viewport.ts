@@ -49,6 +49,7 @@ export interface ListInputs<T> {
     native?: boolean;
     recycleItems?: boolean;
     positionComponentInternal?: unknown;
+    hasItemLayoutAnimationInternal?: boolean;
     nativeAnchor?: boolean | "gesture";
     anchorOffset?: number;
     rtl?: boolean;
@@ -1112,13 +1113,19 @@ export class Viewport<T> {
             edit,
             android,
         );
+        // Reanimated can still be moving the outgoing view. Give it a render without a row
+        // before assigning the slot to another key, as the original container pool does.
+        const immediate =
+            inputs.native && inputs.recycleItems && inputs.hasItemLayoutAnimationInternal ? undefined : free;
         let next = this.allocated;
         // Pair outgoing and incoming rows in the same order in either scroll direction.
         for (let i = 0; i < rows.length; i++) {
             const row = rows[forward ? i : rows.length - 1 - i];
             if (row.slot < 0)
                 row.slot =
-                    free?.get(row.type)?.pop() ?? (reclaim ? reclaim(row.type) : this.take(row.type, true)) ?? next++;
+                    immediate?.get(row.type)?.pop() ??
+                    (reclaim ? reclaim(row.type) : this.take(row.type, true)) ??
+                    next++;
         }
         if (free) for (const [type, unused] of free) for (const slot of unused) this.discard(slot, type);
         if (!this.split && this.commandPool !== undefined) trimAfterJump(this, rows.length);

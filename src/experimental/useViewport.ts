@@ -15,6 +15,7 @@ type Common<T> = Omit<
 > & {
     horizontal?: boolean;
     positionComponentInternal?: unknown;
+    hasItemLayoutAnimationInternal?: boolean;
     anchoredEndSpaceOwnerInternal?: "list" | "scroll";
     contentInset?: Partial<import("@/types.base").Insets>;
 };
@@ -156,6 +157,7 @@ const layoutKeys = [
     "experimental_hideItemsUntilMeasured",
     "getFixedItemSize",
     "getItemType",
+    "hasItemLayoutAnimationInternal",
     "initialScrollAtEnd",
     "initialScrollIndex",
     "initialScrollOffset",
