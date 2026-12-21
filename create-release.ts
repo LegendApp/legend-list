@@ -37,6 +37,8 @@ function extractChangelogNotes(): string {
 
 async function createRelease() {
     try {
+        if ((await $`git branch --show-current`.text()).trim() !== "v3") throw new Error("Expected the v3 branch");
+
         // Read package.json to get version
         const packagePath = join(process.cwd(), "package.json");
         const packageContent = readFileSync(packagePath, "utf-8");
@@ -60,7 +62,7 @@ async function createRelease() {
         console.log("Committing and pushing changes...");
 
         await $`git commit -m ${commitMessage} -- package.json CHANGELOG.md`;
-        await $`git push origin main`;
+        await $`git push origin v3`;
 
         console.log(`✅ Successfully committed and pushed changes with message: "${commitMessage}"`);
 
@@ -69,7 +71,7 @@ async function createRelease() {
         console.log(releaseNotes);
 
         // Create the GitHub release using stdin for release notes to handle special characters
-        await $`gh release create ${tagName} --title ${title} --notes-file - --latest < ${Buffer.from(releaseNotes)}`;
+        await $`gh release create ${tagName} --title ${title} --notes-file - --target v3 --latest=false < ${Buffer.from(releaseNotes)}`;
 
         console.log(`✅ Successfully created release ${tagName}`);
     } catch (error) {
