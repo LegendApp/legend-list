@@ -23,13 +23,11 @@ const reanimated = await import("../../src/integrations/reanimated?independent")
 mock.module("@legendapp/list/reanimated", () => reanimated);
 const animated = await import("../../src/integrations/animated?independent");
 const keyboard = await import("../../src/integrations/keyboard?independent");
-const legacy = await import("../../src/integrations/keyboard-legacy?independent");
 const sections = await import("../../src/section-list/SectionList?independent");
 const data = Array.from({ length: 100 }, (_, i) => String(i));
 
 const variants: Record<string, React.ElementType> = {
     Animated: animated.AnimatedLegendList,
-    KeyboardAvoiding: legacy.KeyboardAvoidingLegendList,
     KeyboardAware: keyboard.KeyboardAwareLegendList,
     Reanimated: reanimated.AnimatedLegendList,
     Sections: sections.SectionList,

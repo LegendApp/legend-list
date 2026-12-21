@@ -154,7 +154,7 @@ import { synchronousScroll } from "@legendapp/list-synchronous-scroll";
 <LegendList data={items} renderItem={renderItem} synchronous={synchronousScroll} />;
 ```
 
-The same adapter works with the native Animated, Reanimated, keyboard-aware, legacy keyboard, and SectionList exports. Omit the prop to use ordinary scrolling. The native controller is available for opted-in vertical, single-column lists on supported Fabric builds. Apps that use only `@legendapp/list` have no companion package to autolink.
+The same adapter works with the native Animated, Reanimated, keyboard-aware, and SectionList exports. Omit the prop to use ordinary scrolling. The native controller is available for opted-in vertical, single-column lists on supported Fabric builds. Apps that use only `@legendapp/list` have no companion package to autolink.
 
 During a gesture the controller can hold the viewport while JavaScript prepares an uncovered destination. A distant move may take longer to appear, especially when JavaScript is busy.
 

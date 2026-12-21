@@ -58,7 +58,7 @@ test("integration entries bind the independent web list under the browser condit
         "@legendapp/list/react-native": candidate(),
         "@legendapp/list/reanimated": require.resolve("../../src/integrations/reanimated.tsx"),
     };
-    for (const entry of ["section-list/index.ts", "integrations/reanimated.tsx", "integrations/keyboard.tsx", "integrations/keyboard-legacy.tsx"]) {
+    for (const entry of ["section-list/index.ts", "integrations/reanimated.tsx", "integrations/keyboard.tsx"]) {
         const { metafile } = await esbuild.build({
             bundle: true,
             conditions: ["browser"],

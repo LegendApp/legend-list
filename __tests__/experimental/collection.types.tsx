@@ -8,7 +8,6 @@ import {
     useDataSource,
 } from "@legendapp/list/data-source";
 import { KeyboardAwareLegendList as Keyboard } from "@legendapp/list/keyboard";
-import { KeyboardAvoidingLegendList as Legacy } from "@legendapp/list/keyboard-legacy";
 import { LegendList as Web } from "@legendapp/list/react";
 import { type LegendListDataSource, LegendList as Native } from "@legendapp/list/react-native";
 import { AnimatedLegendList as Reanimated } from "@legendapp/list/reanimated";
@@ -129,7 +128,6 @@ export function WrapperContracts({ either }: { either: ListDataSource<Row> }) {
             <Animated dataSource={common} renderItem={({ item }) => item?.id} />
             <Reanimated dataSource={either} renderItem={({ item }) => item?.id} />
             <Keyboard dataSource={either} renderItem={({ item }) => item?.id} />
-            <Legacy dataSource={either} renderItem={({ item }) => item?.id} />
             <Animated
                 data={[{ id: "a" }]}
                 renderItem={({ item }) => {
@@ -179,14 +177,6 @@ export function WrapperContracts({ either }: { either: ListDataSource<Row> }) {
                     dataSource.applyChanges([]);
                     return item?.id;
                 }}
-            />
-            <Legacy
-                dataSource={indexed}
-                renderItem={({ dataSource, item }) => {
-                    dataSource.applyChanges([]);
-                    return item?.id;
-                }}
-                safeAreaInsetBottom={20}
             />
             <Reanimated
                 dataSource={collection}

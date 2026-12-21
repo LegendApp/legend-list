@@ -1,7 +1,6 @@
 import type * as React from "react";
 
 import { KeyboardAwareLegendList } from "@legendapp/list/keyboard";
-import { KeyboardAvoidingLegendList } from "@legendapp/list/keyboard-legacy";
 import {
     LegendList as Web,
     type LegendListComponent as WebComponent,
@@ -72,11 +71,6 @@ const keyboardProps: Omit<React.ComponentProps<typeof KeyboardAwareLegendList>, 
     renderItem: ({ item }) => String(item),
 };
 const keyboard = <KeyboardAwareLegendList {...keyboardProps} />;
-const keyboardLegacyProps: Omit<React.ComponentProps<typeof KeyboardAvoidingLegendList>, "keyExtractor"> = {
-    data: [],
-    renderItem: ({ item }) => String(item),
-};
-const keyboardLegacy = <KeyboardAvoidingLegendList {...keyboardLegacyProps} />;
 
 // A handwritten v3 ref need not implement the newly added interaction method.
 declare const state: LegendListState;
@@ -128,7 +122,6 @@ void [
     animatedBase,
     animated,
     keyboard,
-    keyboardLegacy,
     mockRef,
     component,
     webComponent,
