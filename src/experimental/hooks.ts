@@ -70,18 +70,29 @@ export function useRecyclingState<T>(initial: T | ((info: LegendListRecyclingSta
     return [edit?.owner === owner ? edit.value : owner.initial, update] as const;
 }
 
-export function useRecyclingEffect(effect: (info: LegendListRecyclingState<unknown>) => void | (() => void)) {
+/**
+ * Runs on mount and when the row key or a dependency changes. Omit deps to run after every render.
+ * Only a key change supplies prevItem and prevIndex.
+ */
+export function useRecyclingEffect(
+    effect: (info: LegendListRecyclingState<unknown>) => void | (() => void),
+    deps?: React.DependencyList,
+) {
     const row = useRow();
     const previous = React.useRef<typeof row>(null);
-    const assignment = React.useMemo(() => {
-        const old = previous.current;
-        if (old && row && old.identity !== row.identity)
-            return { index: row.index, item: row.item, prevIndex: old.index, prevItem: old.item };
-    }, [row?.identity]);
-    React.useLayoutEffect(() => {
+    React.useEffect(
+        () => {
+            if (!row) return;
+            const old = previous.current;
+            const recycled = old?.identity === row.identity ? undefined : old;
+            return effect({ index: row.index, item: row.item, prevIndex: recycled?.index, prevItem: recycled?.item });
+        },
+        deps && [row?.identity, ...deps],
+    );
+    // Keep the latest committed item even when the caller's dependencies did not change.
+    React.useEffect(() => {
         previous.current = row;
     });
-    React.useEffect(() => assignment && effect(assignment), [assignment]);
 }
 
 function useRowObserver(callback: ViewabilityAmountCallback, id?: string) {

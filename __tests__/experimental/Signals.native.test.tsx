@@ -1,7 +1,13 @@
 import * as React from "react";
 import { ScrollView, View } from "react-native";
 
-import { LegendList, useIsLastItem, useViewability, useViewabilityAmount } from "@/experimental/react-native";
+import {
+    LegendList,
+    useIsLastItem,
+    useRecyclingEffect,
+    useViewability,
+    useViewabilityAmount,
+} from "@/experimental/react-native";
 import type { Handle } from "@/experimental/useViewport";
 import { expect, spyOn, test } from "bun:test";
 import { act } from "../helpers/testingLibrary";
@@ -104,6 +110,57 @@ test("keeps the last amount while a row waits for its minimum view time", () => 
         clock.restore();
         now.mockRestore();
     }
+});
+
+test("recycling effects follow React dependencies and always restart on a new row key", () => {
+    const events: string[] = [];
+    const assignments: string[] = [];
+    let renders = 0;
+    let effects = 0;
+    function Row({ revision }: { revision: number }) {
+        renders++;
+        useRecyclingEffect(() => {
+            effects++;
+        });
+        useRecyclingEffect(({ item, prevItem, prevIndex }) => {
+            assignments.push(`${prevItem}@${prevIndex} -> ${item}`);
+        }, []);
+        useRecyclingEffect(
+            ({ item, prevItem }) => {
+                events.push(`${prevItem} -> ${item}:${revision}`);
+                return () => {
+                    events.push(`clean ${item}:${revision}`);
+                };
+            },
+            [revision],
+        );
+        return null;
+    }
+    const list = (item: string, revision: number) => (
+        <LegendList
+            data={[item]}
+            getFixedItemSize={() => 50}
+            keyExtractor={(value) => value[0]}
+            recycleItems
+            renderItem={() => <Row revision={revision} />}
+        />
+    );
+    const { tree } = mount(list("A", 0));
+    try {
+        expect(events).toEqual(["undefined -> A:0"]);
+        act(() => tree.update(list("A2", 0)));
+        expect(events).toEqual(["undefined -> A:0"]);
+        act(() => tree.update(list("A3", 1)));
+        expect(events).toEqual(["undefined -> A:0", "clean A:0", "undefined -> A3:1"]);
+        act(() => tree.update(list("A4", 1)));
+        act(() => tree.update(list("B", 1)));
+        expect(assignments).toEqual(["undefined@undefined -> A", "A4@0 -> B"]);
+        expect(events.slice(3)).toEqual(["clean A3:1", "A4 -> B:1"]);
+        expect(effects).toBe(renders);
+    } finally {
+        act(() => tree.unmount());
+    }
+    expect(events.slice(5)).toEqual(["clean B:1"]);
 });
 
 test("does not deliver the previous item's viewability to a recycled row", () => {

@@ -13,7 +13,7 @@ while the total content size is still an estimate.
 | `getState().sizeAtIndex(index)` | Handle `undefined` before doing arithmetic. Zero is a valid known size. |
 | Saved scroll offsets | Save a stable item key and its offset within the viewport when the same item should stay in view across layout changes. |
 | `getState().listen(...)` | Remove subscriptions to `lastPositionUpdate`, `numContainers` and `numContainersPooled`. To track a row's position, use `getState().listenToPosition(key, callback)`. `lastItemKeys` is still supported. |
-| `useRecyclingEffect` | Move work that must run on a same-key edit or index change into a React effect with the relevant dependencies. |
+| `useRecyclingEffect` | It now runs on mount. Pass `[]` for mount and recycling, or list any extra dependencies. Omitting the array runs the effect after every render. |
 | `waitForInteraction: true` | Expect initial viewability callbacks to wait for interaction. Call `ref.current?.recordInteraction?.()` to count an interaction explicitly. |
 
 The React Native ref types now use `React.ComponentRef`. If you typed a scroll
@@ -84,11 +84,41 @@ callbacks to track when rows enter and leave the viewport.
 
 - `useRecyclingState` resets row-local state when the key changes. In v4 a
   setter captured for an earlier assignment cannot update the next item.
-- `useRecyclingEffect` runs when a mounted row receives a different key. It
-  skips the initial mount. In v3 an item, index or callback change could also
-  trigger it while the key stayed the same.
 - A prepend can call `renderItem` again for retained rows that read their index.
   Keep the renderer pure and use the key for persistent item state.
+
+### Migrating useRecyclingEffect
+
+v3 skipped the initial mount and could rerun the effect when the item, index
+or callback changed. In v4 the hook follows React's `useEffect` rules inside a
+row, with the row key as an extra dependency. Cleanup runs before the next
+setup and on unmount.
+
+| Call | When setup runs |
+| --- | --- |
+| `useRecyclingEffect(effect)` | After every committed render of the row |
+| `useRecyclingEffect(effect, [])` | On mount and when the row receives a different key |
+| `useRecyclingEffect(effect, [roomId])` | On mount, on a key change, and when `roomId` changes |
+
+Include any values the effect needs to track within the same key. For
+example, if a subscription depends on a message's channel, pass the channel
+as a dependency. React will clean up the old subscription even if the row
+stays mounted.
+
+```tsx
+useRecyclingEffect(() => subscribeToChannel(channelId), [channelId]);
+```
+
+Here `subscribeToChannel` returns an unsubscribe function. If you only want
+to reset a control on recycling, check `prevIndex` explicitly. It can be zero.
+Only a key change supplies the previous index and item, taken from the last
+committed render. An unloaded previous item can still be `undefined`.
+
+```tsx
+useRecyclingEffect(({ prevIndex }) => {
+    if (prevIndex !== undefined) swipeable.current?.close();
+}, []);
+```
 
 ## End following
 

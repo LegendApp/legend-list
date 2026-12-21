@@ -259,7 +259,7 @@ Phase 2 focuses on testing the remaining 25+ untested files containing 50+ indiv
 **Hooks to Test**:
 - `useViewability(callback, configId?)` - Viewability hook integration
 - `useViewabilityAmount(callback)` - Detailed viewability metrics
-- `useRecyclingEffect(effect)` - Container recycling lifecycle
+- `useRecyclingEffect(effect, deps?)` - Mount, dependency changes, row reassignment and cleanup
 - `useRecyclingState(valueOrFun)` - State preservation in recycled containers
 - `useIsLastItem()` - Last item detection
 - `useListScrollSize()` - Scroll container dimensions

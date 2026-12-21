@@ -2,13 +2,14 @@ import { Animated as RN } from "react-native";
 
 import { AnimatedLegendList as Animated } from "@legendapp/list/animated";
 import { KeyboardAwareLegendList as Keyboard } from "@legendapp/list/keyboard";
-import { createDataSource, useDataSource, LegendList as Web } from "@legendapp/list/react";
+import { createDataSource, useDataSource, useRecyclingEffect, LegendList as Web } from "@legendapp/list/react";
 import {
     createDataSource as createNativeSource,
     type DataSource,
     type DataSourceOptions,
     type LegendListDataSource,
     LegendList as Native,
+    useRecyclingEffect as useNativeRecyclingEffect,
     useDataSource as useNativeSource,
 } from "@legendapp/list/react-native";
 import { AnimatedLegendList as Reanimated } from "@legendapp/list/reanimated";
@@ -89,6 +90,17 @@ export function CollectionContracts({ rows }: { rows: Row[] }) {
             />
         </>
     );
+}
+
+export function useRowEffects(deps: readonly unknown[]) {
+    useRecyclingEffect(() => {});
+    useRecyclingEffect(() => {}, []);
+    useNativeRecyclingEffect(({ prevIndex }) => {
+        if (prevIndex !== undefined) prevIndex.toFixed();
+        return () => {};
+    }, deps);
+    // @ts-expect-error Dependencies must be a list.
+    useNativeRecyclingEffect(() => {}, 1);
 }
 
 export function listenerContracts(

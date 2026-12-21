@@ -4,7 +4,8 @@
 - Fix: Clamp invalid fixed sizes and measurements to zero and fall back to 100 for invalid estimates, with a development warning instead of propagating NaN or negative geometry.
 - Breaking: Replace `KeyboardAvoidingLegendList` from `@legendapp/list/keyboard-legacy` with `KeyboardAwareLegendList` from `@legendapp/list/keyboard`.
 - Breaking: `getState().listen` no longer exposes `lastPositionUpdate`, `numContainers` or `numContainersPooled`. `lastItemKeys` remains available.
-- Breaking: `useRecyclingEffect` runs only when a mounted row changes keys. Viewability now honors `waitForInteraction` and visibility hooks replay after subscription. Invalid `numColumns` values fall back to 1.
+- Breaking: `useRecyclingEffect` now runs on mount and accepts React effect dependencies. Pass `[]` for mount and key changes. Without dependencies it runs after every render. See [recycling examples](docs/v4-migration.md#migrating-userecyclingeffect).
+- Breaking: Viewability now honors `waitForInteraction` and visibility hooks replay after subscription. Invalid `numColumns` values fall back to 1.
 - Breaking: `sizeAtIndex` can return `undefined` until a size is known. Key lookups can find unrendered items and may require a linear scan. A missing `scrollToKey` target resolves without scrolling on the next list commit.
 - Breaking: Sparse layout uses a shared estimate for unknown rows. Distant offsets, total size and snap points can change as rows resolve. An array jump with `getFixedItemSize` can resolve the entire prefix through the target. See the [v4 migration guide](docs/v4-migration.md).
 - Feat: Use [`createDataSource` or `useDataSource`](docs/data-source.md) for indexed storage and incremental edits.

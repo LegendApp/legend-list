@@ -515,7 +515,7 @@ async function runPolicies(browser, reference) {
                     else if(prevItem===prevIndex && item===index && index!==prevIndex) r.recycled++;
                     else r.invalid++;
                     return ()=>r.cleaned++;
-                });
+                }, []);
                 return <div data-slot={item} data-reused={original.current!==edit} data-value={value} style={{height:50}}>
                     <button onClick={()=>edit(v=>v+1000)}>edit</button>
                     <button onClick={()=>original.current(-1)}>stale</button>
@@ -929,9 +929,18 @@ async function runPolicies(browser, reference) {
         }
         await page.evaluate(() => window.recycleTest());
         await settle();
-        checks.push(["recycling mount", await page.evaluate(() => window.reuse.mounted)]);
+        const initial = await page.evaluate(() => ({
+            mounted: window.reuse.mounted,
+            recycled: window.reuse.recycled,
+            rows: document.querySelectorAll("[data-slot]").length,
+        }));
+        assert.ok(initial.rows > 0);
+        // The pinned implementation only fires on reassignment. V4 also sets up each mounted row.
+        assert.equal(initial.mounted, reference === built ? initial.rows : 0);
+        checks.push(["recycling mount", initial.recycled]);
         await page.evaluate(() => window.slide(2200));
         await settle();
+        const beforeEdit = await page.evaluate(() => window.reuse);
         const recycled = await page.evaluate(() => {
             const cell = [...document.querySelectorAll('[data-reused="true"]')].find(
                 (c) => Number(c.dataset.slot) >= 44,
@@ -952,14 +961,20 @@ async function runPolicies(browser, reference) {
             (id) => Number(document.querySelector('[data-slot="' + id + '"]').dataset.value) - id,
             recycled,
         );
+        assert.deepEqual(await page.evaluate(() => window.reuse), beforeEdit);
         checks.push(["recycled edits", edited, preserved]);
         await page.evaluate(() => window.slide(0));
         await settle();
         const lifecycle = await page.evaluate(() => {
             const { mounted, prev, recycled, cleaned, invalid } = window.reuse;
-            return [mounted, prev, recycled > 0, cleaned > 0, invalid];
+            return { mounted, prev, recycled, cleaned, invalid, rows: document.querySelectorAll("[data-slot]").length };
         });
-        checks.push(["recycling lifecycle", lifecycle]);
+        const { mounted, prev, recycled: reuses, cleaned, invalid, rows: liveRows } = lifecycle;
+        if (reference === built) assert.equal(mounted + reuses - cleaned, liveRows);
+        else assert.equal(mounted, 0);
+        const result = [prev, reuses > 0, cleaned > 0, invalid];
+        assert.deepEqual(result, [false, true, true, 0]);
+        checks.push(["recycling lifecycle", result]);
         for (const standards of [false, true]) {
             if (standards) {
                 await page.setContent("<!doctype html><style>body{margin:0}</style><main></main>");
