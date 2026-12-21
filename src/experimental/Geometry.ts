@@ -566,6 +566,7 @@ export class Geometry<T> {
             )
                 return false;
             let count = 0,
+                largest = 0,
                 sum = 0;
             for (let index = start; index <= end; index++) {
                 const size = this.known(index);
@@ -573,11 +574,15 @@ export class Geometry<T> {
                 if (size > 0 && (!this.inputs.getFixedItemSize || this.variable?.has(index))) {
                     count++;
                     sum += size;
+                    largest = Math.max(largest, size);
                 }
             }
             if (count < 2) return false;
             this.sampled = true;
             next = sum / count;
+            // A few short rows beside a tall one can underestimate the whole list
+            // and reduce how far ahead we render. Keep the hint when the sample straddles it.
+            if (next < this.estimate && largest > this.estimate) return false;
             if (Math.abs(next - this.estimate) <= 1) return false;
         }
         if (next > height * 2 || Math.abs(next - this.estimate) < 0.01) return false;

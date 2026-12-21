@@ -94,6 +94,36 @@ test("sparse totals include both halves of a tree beyond 31 bits", () => {
     expect(g.total).toBe(g.offset(data.length - 1) + 20);
 });
 
+test("a short opening sample with a tall row keeps the supplied estimate for unseen rows", () => {
+    const geometry = new Geometry({
+        data: new Array<number>(100_000),
+        estimatedItemSize: 200,
+        estimateFromRows: "visible",
+    });
+    const start = geometry.length - 4;
+    for (const [index, size] of [80, 300, 80, 70].entries()) geometry.measure(start + index, size);
+    expect(geometry.learn(start, start + 3, 660)).toBe(false);
+    expect(geometry.size(0)).toBe(200);
+    expect(geometry.total).toBe(start * 200 + 530);
+
+    // Scrolling to a different sample must not move the rest of the list later.
+    geometry.measure(0, 70);
+    geometry.measure(1, 80);
+    expect(geometry.learn(0, 1, 660)).toBe(false);
+    expect(geometry.size(2)).toBe(200);
+});
+
+test("consistently short visible rows can still lower an overestimate", () => {
+    const geometry = new Geometry({
+        data: new Array<number>(100),
+        estimatedItemSize: 200,
+        estimateFromRows: "visible",
+    });
+    for (const [index, size] of [80, 60, 70, 300].entries()) geometry.measure(index, size);
+    expect(geometry.learn(0, 2, 660)).toBe(true);
+    expect(geometry.size(4)).toBe(70);
+});
+
 test("learning once rebases earlier measurements and keeps later updates sparse", () => {
     const data = new Array<number>(1_000_000);
     const geometry = new Geometry({ data, estimatedItemSize: 30, estimateFromRows: "visible" });
