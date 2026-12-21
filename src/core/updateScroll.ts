@@ -14,7 +14,7 @@ import { checkThresholds } from "@/utils/checkThresholds";
 import { beginReachedEdgeUserScroll, getDistanceFromStart, takeStartEdgeSeekAllowance } from "@/utils/edgeReachedGate";
 import type { DrawDistanceMode } from "@/utils/getEffectiveDrawDistance";
 import { resumeJumpBuffer, scheduleFullDrawDistancePrewarm } from "@/utils/getEffectiveDrawDistance";
-import { getScrollVelocity } from "@/utils/getScrollVelocity";
+import { getScrollVelocity, recordNativeScroll } from "@/utils/getScrollVelocity";
 import { hasActiveInitialScroll } from "@/utils/hasActiveInitialScroll";
 import { isInMVCPActiveMode } from "@/utils/isInMVCPActiveMode";
 
@@ -119,28 +119,7 @@ export function updateScroll(
         scrollingTo === undefined &&
         !(scrollHistory.length === 0 && newScroll === state.scroll)
     ) {
-        // Events queued behind a JS stall can arrive in the same millisecond. Map their native
-        // timestamps to the clock used for velocity expiry, recalibrating after a clock reset.
-        const emitted = options?.nativeTimestamp;
-        let time = currentTime;
-        if (emitted !== undefined && Number.isFinite(emitted)) {
-            const offset = state.nativeEventClockOffset;
-            if (offset === undefined || Math.abs(currentTime - (emitted + offset)) > 1000) {
-                state.nativeEventClockOffset = currentTime - emitted;
-            } else {
-                time = emitted + offset;
-                // Fabric can report layout and motion a fraction of a millisecond apart.
-                // Use the last position in that frame instead of dividing by the tiny interval.
-                const previous = scrollHistory[scrollHistory.length - 1];
-                if (previous && time >= previous.time && time - previous.time < 4) scrollHistory.pop();
-            }
-        }
-        scrollHistory.push({ scroll: newScroll, time });
-    }
-
-    // Keep only last 5 entries
-    if (scrollHistory.length > 5) {
-        scrollHistory.shift();
+        recordNativeScroll(state, newScroll, currentTime, options?.nativeTimestamp);
     }
 
     // Ignore scroll events that are closer to the previous scroll position than the target position after MVCP

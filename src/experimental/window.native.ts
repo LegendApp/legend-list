@@ -3,6 +3,7 @@ import type { Controls } from "./Controls";
 import type { ListProps } from "./useViewport";
 import type { Row, Viewport } from "./Viewport";
 
+export { recordNativeScroll as recordScroll } from "@/utils/getScrollVelocity";
 export type WindowUpdate =
     | { generation: number; dragging: boolean }
     | { generation: number; window: NativeSample; confirm?: boolean }

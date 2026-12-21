@@ -1,7 +1,9 @@
 import type { Insets, LegendListRef, LegendListState } from "@/types.base";
+import { getScrollVelocity, MAX_SCROLL_VELOCITY_WINDOW_MS, type ScrollSamples } from "@/utils/getScrollVelocity";
 import { Events } from "./Events";
 import type { ListProps } from "./useViewport";
 import type { Frame, Measurement, Target, Viewport } from "./Viewport";
+import { recordScroll } from "./window";
 
 type Inset = Partial<Insets> | null | undefined;
 type Ref = LegendListRef & {
@@ -127,19 +129,16 @@ export class Controls<T> {
         for (const watch of this.watchers) watch();
     }
     private sampleTime = performance.now();
-    private emitted?: number;
+    private samples: ScrollSamples = { scrollHistory: [] };
     private velocity = 0;
-    // Compare samples from the same clock. Native events can arrive together after a JS stall.
-    // The current layout already includes any correction since the preceding scroll event.
     scroll(delta: number, emitted?: number) {
         const now = performance.now();
-        const elapsed =
-            emitted !== undefined && this.emitted !== undefined && emitted > this.emitted
-                ? emitted - this.emitted
-                : now - this.sampleTime;
-        this.emitted = emitted;
-        this.sampleTime = now;
-        this.velocity = delta / Math.max(1, elapsed);
+        // Accumulate only motion since the corrected viewport, excluding measurement writes.
+        const last = this.samples.scrollHistory.at(-1);
+        const time = recordScroll(this.samples, (last?.scroll ?? 0) + delta, now, emitted);
+        // Keep the first movement responsive until two events establish an interval.
+        this.velocity = last ? getScrollVelocity(this.samples, now) : delta / Math.max(1, now - this.sampleTime);
+        this.sampleTime = time;
         const speed = Math.abs(this.velocity);
         this.events.scroll(delta, speed);
         return speed;
@@ -259,7 +258,7 @@ export class Controls<T> {
         const interrupted = view.jump;
         if (animated && interrupted) this.releaseJump(interrupted.sent.at(-1));
         else this.cancel();
-        this.emitted = undefined;
+        this.samples = { scrollHistory: [] };
         this.sampleTime = performance.now();
         this.velocity = 0;
         view.lastFastFlingAt = -Infinity;
@@ -422,7 +421,7 @@ export class Controls<T> {
                 relative ??
                 (this.suppressFollow && scroll >= frame.total - height ? Math.max(scroll, observed) : scroll),
             scrollLength: height,
-            scrollVelocity: performance.now() - this.sampleTime < 1000 ? this.velocity : 0,
+            scrollVelocity: performance.now() - this.sampleTime <= MAX_SCROLL_VELOCITY_WINDOW_MS ? this.velocity : 0,
             sizeAtIndex: (index) => g.known(index),
             get sizes() {
                 return g.snapshot().sizes;

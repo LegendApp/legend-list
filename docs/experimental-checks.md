@@ -44,7 +44,7 @@ Run **`bun run test:experimental:regressions`** to enforce every expectation. Ea
 - With a 50 px follow threshold, End landing 26 or 50 px short should still follow the next append. The 51 px control must stay put.
 - Reassigning an outer row must not show the previous parent's horizontal offset. An explicit `dataKey` is the passing control.
 
-[Native velocity](../__tests__/experimental/NativeVelocity.test.tsx) uses controlled scroll offsets and timestamps. It separates native movement from layout corrections, covers delayed event delivery and checks that jumps and an idle pause clear the previous speed. Run the [native window checks](../scripts/experimental/native-window/README.md) as well to verify the actual draw range between events.
+[Native velocity](../__tests__/experimental/NativeVelocity.test.tsx) uses controlled scroll offsets and timestamps. It separates native movement from layout corrections, covers delayed delivery and checks that a sub-frame event replaces the prior sample. Shared tests check the weighted speed during acceleration, deceleration and reversal. The controls tests check that an isolated fast frame does not switch to light mode and that programmatic jumps clear velocity. Run the [native window checks](../scripts/experimental/native-window/README.md) as well to verify the actual draw range between events.
 
 ## Trusted browser input
 

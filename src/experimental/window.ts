@@ -1,4 +1,6 @@
+import { recordScroll as recordSample } from "@/utils/getScrollVelocity";
 import type * as Native from "./window.native";
+export const recordScroll: typeof Native.recordScroll = recordSample;
 
 export type { NativeSample, WindowUpdate } from "./window.native";
 

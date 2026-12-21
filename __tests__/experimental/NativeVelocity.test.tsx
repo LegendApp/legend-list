@@ -129,6 +129,26 @@ test("scroll events received together after a JS stall use their native emission
     }
 });
 
+test("batched native events weight emission intervals and fold sub-frame corrections into the latest offset", () => {
+    const h = host();
+    try {
+        h.drag();
+        h.scroll(100, 50000);
+        h.advance(300);
+        h.scroll(116, 50016);
+        h.scroll(370, 50079);
+        h.scroll(372, 50080);
+        expect(h.velocity()).toBeCloseTo(2.738, 3);
+        h.scroll(388, 50096);
+        expect(h.velocity()).toBeCloseTo(2.068, 3);
+        // The newest event spent 204 ms in the queue before JS saw it.
+        h.advance(800);
+        expect(h.velocity()).toBe(0);
+    } finally {
+        h.restore();
+    }
+});
+
 test("a stopped drag expires without a new commit and a real reversal takes effect immediately", () => {
     const h = host();
     try {

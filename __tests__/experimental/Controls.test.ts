@@ -3,7 +3,7 @@ import { Controls } from "@/experimental/Controls";
 import { acknowledge, expectOffset, nativeMotion } from "@/experimental/nativeMotion";
 import type { ListProps } from "@/experimental/useViewport";
 import { Viewport } from "@/experimental/Viewport";
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 
 function setup(props: Record<string, unknown>) {
     const view = new Viewport<number>();
@@ -34,6 +34,31 @@ test("measurement batches publish only a changed layout from the current frame",
     controls.measureRows(view.frame, [[row, 60]]);
     expect(published).toEqual([160]);
     expect(view.geometry.known(0)).toBe(60);
+});
+
+test("adaptive rendering uses the weighted speed instead of a single fast frame", () => {
+    let now = 1000;
+    const clock = spyOn(performance, "now").mockImplementation(() => now);
+    const { controls, scroll } = setup({
+        data: Array.from({ length: 100 }, (_, i) => i),
+        experimental_adaptiveRender: { enterVelocity: 3 },
+        getFixedItemSize: () => 50,
+    });
+    try {
+        now += 16;
+        scroll(16);
+        now += 16;
+        scroll(32);
+        now += 64;
+        scroll(288);
+        expect(controls.mode).toBe("normal");
+        now += 16;
+        scroll(352);
+        expect(controls.mode).toBe("light");
+    } finally {
+        controls.events.dispose();
+        clock.mockRestore();
+    }
 });
 
 test.each([false, true])("instant jumps clear velocity without steering the buffer (native %p)", async (native) => {

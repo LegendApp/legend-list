@@ -25,6 +25,37 @@ describe.each(listImplementations)("$name list", ({ LegendList }) => {
         />
     );
 
+    test("velocity weights recent movement across irregular frames and resets on reversal", async () => {
+        const ref = React.createRef<LegendListRef>();
+        const mounted = await mountList(list({ data: rows(2000), ref }));
+        let now = 1000;
+        const clock = spyOn(Date, "now").mockImplementation(() => now);
+        const timer = spyOn(performance, "now").mockImplementation(() => now);
+        try {
+            await mounted.layout();
+            await mounted.scroll(100);
+            // Speeds of 1, 4, 1, 0.5 and 1 px/ms. Only the most recent four segments count.
+            for (const [elapsed, offset, expected] of [
+                [16, 116, 1],
+                [64, 372, 2.738],
+                [16, 388, 2.068],
+                [32, 404, 1.579],
+                [16, 420, 1.5],
+                [16, 388, -2],
+            ]) {
+                now += elapsed;
+                await mounted.scroll(offset);
+                expect(ref.current!.getState().scrollVelocity).toBeCloseTo(expected, 3);
+            }
+            now += 1001;
+            expect(ref.current!.getState().scrollVelocity).toBe(0);
+        } finally {
+            clock.mockRestore();
+            timer.mockRestore();
+            await mounted.unmount();
+        }
+    });
+
     test("a slowing iOS fling prepares the next swipe without a native adapter", async () => {
         const ref = React.createRef<LegendListRef>();
         const mounted = await mountList(list({ data: rows(2000), drawDistance: 250, ref }), { height: 800 });
