@@ -2910,13 +2910,27 @@ test("coalesces explicit layout requests for the assigned native rows", async ()
             const index = Number(props.nativeID.split(":")[1]);
             props.ref({ measure: () => measured.push(index) });
         }
-        await act(async () => {
+        act(() => {
             sync[1]();
             sync[1]();
             sync[3]();
-            await Promise.resolve();
         });
         expect(measured).toEqual([1, 3]);
+        const changed = tree.root.find(
+            (node) => node.type === View && node.props.nativeID === "legend-list-sync-row:2",
+        );
+        const report = () => changed.props.onLayout({ nativeEvent: { layout: { height: 75, width: 320 } } });
+        for (const layoutFirst of [true, false]) {
+            measured.length = 0;
+            act(() => {
+                if (layoutFirst) report();
+                sync[1]();
+                if (!layoutFirst) report();
+            });
+            expect(measured).toEqual([1, 2]);
+            await Promise.resolve();
+            expect(measured).toEqual([1, 2]);
+        }
         measured.length = 0;
         await act(async () => {
             for (const { props } of tree.root.findAllByType(View)) {
@@ -4010,6 +4024,57 @@ test("ignores a released row's late measurement once its slot shows another row"
         list.close();
     }
 });
+
+test.each([false, true])(
+    "measures recycling state changes in the same commit without onLayout (recycleItems: %s)",
+    (recycleItems) => {
+        const heights: number[] = [];
+        const resize: Array<(height: number) => void> = [];
+        const reads: number[] = [];
+        function Item({ index }: { index: number }) {
+            const [height, setHeight] = useRecyclingState(50);
+            resize[index] = setHeight;
+            React.useLayoutEffect(() => {
+                heights[index] = height;
+            }, [height, index]);
+            return <View testID={`cell ${index} 0`} />;
+        }
+        const list = retainingList({ recycleItems, renderItem: ({ index }) => <Item index={index} /> });
+        try {
+            for (const { item, row } of list.cells()) {
+                row.ref({
+                    measure: (done: (...values: number[]) => void) => {
+                        reads.push(item);
+                        done(0, 0, 320, heights[item]);
+                    },
+                });
+            }
+            act(() => list.ref.current!.clearCaches());
+            const oldResize = resize[2];
+            for (const height of [66, 34]) {
+                reads.length = 0;
+                act(() => {
+                    resize[1](height);
+                    resize[2](100 - height);
+                });
+                expect(reads).toEqual([1, 2]);
+                expect(list.cell(2)!.row.style.top).toBe(50 + height);
+                expect(list.cell(3)!.row.style.top).toBe(150);
+            }
+            if (recycleItems) {
+                list.scroll(0, 500);
+                expect(list.cell(2)).toBeUndefined();
+                expect(list.cell(12)).toBeDefined();
+                reads.length = 0;
+                act(() => oldResize(90));
+                expect(reads).toEqual([]);
+                expect(heights[12]).toBe(50);
+            }
+        } finally {
+            list.close();
+        }
+    },
+);
 
 test("extraData repositions adjacent rows together when their total height stays the same", () => {
     const list = retainingList({ extraData: 0 });

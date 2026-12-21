@@ -44,7 +44,7 @@ export class Controls<T> {
     active = false;
     adjustments = 0;
     hidden = false;
-    measure?: (key: string) => void;
+    measure?: (key: string, source?: "onLayout") => void;
     measureRows(frame: Frame<T>, measurements: Measurement<T>[]) {
         if (!measurements.length || frame !== this.view.frame) return;
         const next = this.view.update({ frame, measurements });

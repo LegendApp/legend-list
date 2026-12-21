@@ -245,7 +245,7 @@ const NativeRow = React.memo(function RenderNativeRow<T>(props: NativeProps<T>) 
                               controls.hidden ||
                               Math.abs(layout[axis] - controls.view.geometry.size(index)) > epsilon)
                       )
-                          controls.measure?.(identity);
+                          controls.measure?.(identity, "onLayout");
                   },
         style,
     };
@@ -329,6 +329,45 @@ function Commit<T>({
     }, [same]);
     // A newer frame commits on its own. The list commits frames it renders.
     React.useLayoutEffect(() => (own && own !== frame && own === stream.frame ? run(own) : undefined), [own]);
+    return null;
+}
+
+// Row hooks request a read alongside a state change. Wake only this component
+// so Fabric has committed the new heights before we read the requested rows.
+function MeasureRequests<T>({
+    controls,
+    measure,
+    pending,
+}: {
+    controls: Controls<T>;
+    measure: (requested?: boolean) => void;
+    pending: Set<string>;
+}) {
+    const [epoch, request] = React.useReducer((v: number) => v + 1, 0);
+    const scheduled = React.useRef(false);
+    React.useLayoutEffect(() => {
+        scheduled.current = false;
+        if (pending.size) measure(true);
+    }, [epoch]);
+    React.useLayoutEffect(() => {
+        controls.measure = (key, source) => {
+            if (controls.hidden) return measure();
+            if (source === "onLayout") {
+                // Batch native events unless a hook needs the next commit.
+                if (!pending.size)
+                    queueMicrotask(() => {
+                        if (!scheduled.current && pending.size) measure(true);
+                    });
+            } else if (!scheduled.current) {
+                scheduled.current = true;
+                request();
+            }
+            pending.add(key);
+        };
+        return () => {
+            controls.measure = undefined;
+        };
+    }, [controls, measure, pending]);
     return null;
 }
 
@@ -685,19 +724,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         committed.current = frame;
         measure();
     }, [frame, measure]);
-    React.useLayoutEffect(() => {
-        controls.measure = (key) => {
-            if (controls.hidden) return measure();
-            if (!pending.size)
-                queueMicrotask(() => {
-                    if (pending.size) measure(true);
-                });
-            pending.add(key);
-        };
-        return () => {
-            controls.measure = undefined;
-        };
-    }, [controls, measure, pending]);
     const layout = React.useCallback(
         (width: number, height: number) => {
             const cross = h ? height : width;
@@ -904,6 +930,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 />
             )}
             {rows}
+            <MeasureRequests controls={controls} measure={measure} pending={pending} />
             {props.ListHeaderComponent && (
                 <View
                     onLayout={headerOverlay ? undefined : (e) => setHeader(e.nativeEvent.layout[axis])}
