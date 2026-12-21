@@ -4011,6 +4011,28 @@ test("ignores a released row's late measurement once its slot shows another row"
     }
 });
 
+test("extraData repositions adjacent rows together when their total height stays the same", () => {
+    const list = retainingList({ extraData: 0 });
+    try {
+        const heights = [50, 50, 50, 50];
+        for (let index = 0; index < heights.length; index++) {
+            list.cell(index)!.row.ref({
+                measure: (done: (...values: number[]) => void) => done(0, 0, 320, heights[index]),
+            });
+        }
+        for (const height of [66, 34, 50]) {
+            heights[1] = height;
+            heights[2] = 100 - height;
+            // No onLayout yet. The shorter row and its neighbor must already meet.
+            act(() => list.tree.update(list.list({ extraData: height })));
+            expect(list.cell(2)!.row.style.top).toBe(50 + height);
+            expect(list.cell(3)!.row.style.top).toBe(150);
+        }
+    } finally {
+        list.close();
+    }
+});
+
 test("rerenders released native rows with a changed renderer and then reuses them unchanged", () => {
     const list = retainingList({ extraData: 1 });
     try {
