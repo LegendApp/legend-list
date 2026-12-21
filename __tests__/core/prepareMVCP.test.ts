@@ -351,6 +351,29 @@ describe("prepareMVCP", () => {
                     expect(requestAdjustSpy).toHaveBeenCalledWith(mockCtx, 80, "data");
                 });
 
+                if (platform !== "web") {
+                    it(`does not wait for a native clamp when animated following grows the content (${platform})`, () => {
+                        followEnd(platform);
+                        mockState.props.maintainScrollAtEnd = normalizeMaintainScrollAtEnd({ animated: true });
+                        const restore = expectAdjustFunction(prepareMVCP(mockCtx, true));
+                        trimFront(80);
+                        restore();
+
+                        expect(mockState.pendingNativeMVCPAdjust).toBeUndefined();
+                        expect(requestAdjustSpy).toHaveBeenCalledWith(mockCtx, -100, "data");
+                    });
+
+                    it(`waits for the native clamp when animated following shrinks the content (${platform})`, () => {
+                        followEnd(platform);
+                        mockState.props.maintainScrollAtEnd = normalizeMaintainScrollAtEnd({ animated: true });
+                        const restore = expectAdjustFunction(prepareMVCP(mockCtx, true));
+                        trimFront(-20);
+                        restore();
+
+                        expect(mockState.pendingNativeMVCPAdjust?.amount).toBe(-100);
+                    });
+                }
+
                 for (const reason of ["disabled", "append-only", "reading older content"] as const) {
                     it(`preserves the row anchor when data following is ${reason} (${platform})`, () => {
                         followEnd(platform);

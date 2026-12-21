@@ -91,13 +91,14 @@ function updateAnchorLock(
 }
 
 function shouldQueueNativeMVCPAdjust(
+    ctx: StateContext,
     dataChanged: boolean | undefined,
-    state: StateContext["state"],
     positionDiff: number,
     prevTotalSize: number,
     prevScroll: number,
     scrollTarget: number | undefined,
 ) {
+    const state = ctx.state;
     if (
         !dataChanged ||
         Platform.OS === "web" ||
@@ -109,7 +110,18 @@ function shouldQueueNativeMVCPAdjust(
     }
 
     const distanceFromEnd = prevTotalSize - prevScroll - state.scrollLength;
-    return distanceFromEnd < Math.abs(positionDiff) - MVCP_POSITION_EPSILON;
+    if (distanceFromEnd >= Math.abs(positionDiff) - MVCP_POSITION_EPSILON) {
+        return false;
+    }
+
+    // End following waits for this handoff, but native only settles it by clamping to a shrunk end. If the
+    // content still reaches the current offset, for example after deleting a visible row and appending a
+    // taller one, no clamp arrives and following would stay blocked until the user scrolls.
+    const followsEnd =
+        !!state.props.maintainScrollAtEnd &&
+        shouldMaintainScrollAtEndOnDataChange(state) &&
+        !!peek$(ctx, "isFollowingEnd");
+    return !followsEnd || getScrollRangeEnd(ctx) < prevScroll - MVCP_POSITION_EPSILON;
 }
 
 function getPredictedNativeClamp(ctx: StateContext, unresolvedAmount: number, totalSize: number) {
@@ -508,9 +520,7 @@ export function prepareMVCP(
                 positionDiff = getAdjustAfterShrinkClamp(ctx, positionDiff);
             }
 
-            if (
-                shouldQueueNativeMVCPAdjust(dataChanged, state, positionDiff, prevTotalSize, prevScroll, scrollTarget)
-            ) {
+            if (shouldQueueNativeMVCPAdjust(ctx, dataChanged, positionDiff, prevTotalSize, prevScroll, scrollTarget)) {
                 state.pendingNativeMVCPAdjust = {
                     amount: positionDiff,
                     furthestProgressTowardAmount: 0,
