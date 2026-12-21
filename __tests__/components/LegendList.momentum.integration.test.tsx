@@ -186,6 +186,28 @@ describe.each([false, true])("native end following during momentum (screen reade
             clock = undefined;
         });
 
+        it("follows after a cancelled request and a stationary release", async () => {
+            const list = await mountFollowingList();
+            try {
+                act(() => {
+                    void list.ref.current!.scrollToOffset({ animated: true, offset: 400 });
+                });
+                await flushFrames();
+                list.writes.length = 0;
+                list.beginDrag();
+                list.scroll(690);
+                list.endDrag();
+                await list.append();
+                expect(list.writes).toEqual([]);
+                // No momentum pair arrives; the bounded release window resumes following.
+                await advanceTime(150);
+                await flushFrames();
+                expect(list.writes.map(({ y }) => y)).toEqual([750]);
+            } finally {
+                list.unmount();
+            }
+        });
+
         it.each([false, true])("defers growth after finger release (momentum begins: %s)", async (begins) => {
             const list = await mountFollowingList();
             try {
@@ -917,26 +939,6 @@ describe.each([false, true])("native end following during momentum (screen reade
         list.endMomentum();
         await flushFrames();
         // The cancelled request cannot block the deferred follow.
-        expect(list.writes.map(({ y }) => y)).toEqual([750]);
-        list.unmount();
-    });
-
-    it("follows after a cancelled request and a stationary release", async () => {
-        const list = await mountFollowingList();
-        act(() => {
-            void list.ref.current!.scrollToOffset({ animated: true, offset: 400 });
-        });
-        await flushFrames();
-        list.writes.length = 0;
-        list.beginDrag();
-        list.scroll(690);
-        list.endDrag();
-        await list.append();
-        expect(list.writes).toEqual([]);
-        // No momentum pair arrives; the bounded release window resumes following.
-        await act(async () => {
-            await new Promise((resolve) => setTimeout(resolve, 150));
-        });
         expect(list.writes.map(({ y }) => y)).toEqual([750]);
         list.unmount();
     });
