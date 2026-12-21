@@ -1,6 +1,7 @@
 import * as React from "react";
 import { flushSync } from "react-dom";
 
+import type { Controls } from "./Controls";
 import { Position, type PositionComponent } from "./Position.native";
 import { useRows } from "./slots";
 import {
@@ -93,9 +94,29 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         return (edge - rect[start]) * sign;
     }, [owner, field, start, sign, h, useWindowScroll]);
     const write = React.useCallback(
-        (offset: number) => {
-            if (owner) owner[field] += (offset - local()) * sign;
-            else host.current![field] = offset * sign;
+        (offset: number, controller: Controls<T>) => {
+            if (owner) {
+                owner[field] += (offset - local()) * sign;
+                return;
+            }
+            const element = host.current!;
+            if (
+                field === "scrollTop" &&
+                controller.view.beforePrepend !== undefined &&
+                !controller.moving &&
+                offset > element.scrollTop &&
+                element.ownerDocument?.defaultView?.CSS?.supports("-webkit-touch-callout", "none")
+            ) {
+                // WebKit can restore the old offset on the next drag or momentum frame.
+                const overflow = element.style.overflowY;
+                element.style.overflowY = "hidden";
+                try {
+                    void element.offsetHeight;
+                    element.scrollTop = offset;
+                } finally {
+                    element.style.overflowY = overflow;
+                }
+            } else element[field] = offset * sign;
         },
         [field, owner, local, sign],
     );

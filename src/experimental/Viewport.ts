@@ -705,6 +705,7 @@ export class Viewport<T> {
             this.height = input.height;
             const anchor = this.applyData(next, replaced, input.edit);
             if (anchor) {
+                if (anchor.advanced && !next.native) this.beforePrepend = this.frame.total;
                 if (anchor.advanced && next.ios && !next.synchronous && this.deferred) beforePrepend = this.frame.total;
                 restored = anchor.index;
                 offset += this.geometry.offset(anchor.index) - anchor.prior;

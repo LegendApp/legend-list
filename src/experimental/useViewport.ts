@@ -515,6 +515,7 @@ export function useViewport<T>(
                 controls.commit();
                 return true;
             };
+        if (!viewport.inputs.native) viewport.beforePrepend = undefined;
         hostPosition.restore = false;
         hostPosition.extent = shown.total - height;
         if (!viewport.inputs.native) diagnostics?.web(controls.props, viewport);

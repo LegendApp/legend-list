@@ -823,3 +823,60 @@ test("refilling after page-sized scrolls stays within two draw distances", () =>
         clock.restore();
     }
 });
+
+test("iOS WebKit interrupts momentum only for a positive prepend correction on its own scroller", () => {
+    const writes: string[] = [];
+    const host = Object.assign(new EventTarget(), {
+        clientHeight: 200,
+        firstElementChild: mockListContent(),
+        ownerDocument: { defaultView: { CSS: { supports: (name: string) => name === "-webkit-touch-callout" } } },
+        style: { overflowY: "auto" },
+    });
+    let offset = 0;
+    Object.defineProperties(host, {
+        offsetHeight: {
+            get: () => {
+                writes.push(`layout:${host.style.overflowY}`);
+                return 200;
+            },
+        },
+        scrollTop: {
+            get: () => offset,
+            set(value: number) {
+                writes.push(host.style.overflowY);
+                offset = value;
+            },
+        },
+    });
+    const rows = Array.from({ length: 100 }, (_, i) => i);
+    const render = (data: number[]) => (
+        <LegendList
+            data={data}
+            estimatedListSize={{ height: 200, width: 320 }}
+            getFixedItemSize={() => 50}
+            keyExtractor={String}
+            maintainVisibleContentPosition
+            renderItem={() => null}
+        />
+    );
+    const restore = installObserver();
+    let tree!: ReactTestRenderer;
+    act(() => {
+        tree = TestRenderer.create(render(rows), { createNodeMock: mockNodes(host) });
+    });
+    try {
+        offset = 500;
+        act(() => tree.root.findAllByType("div")[0]!.props.onScroll({ currentTarget: host }));
+        writes.length = 0;
+        act(() => tree.update(render([-2, -1, ...rows])));
+        expect(offset).toBe(600);
+        expect(writes).toEqual(["layout:hidden", "hidden"]);
+        expect(host.style.overflowY).toBe("auto");
+        act(() => tree.update(render(rows)));
+        expect(offset).toBe(500);
+        expect(writes.at(-1)).toBe("auto");
+    } finally {
+        act(() => tree.unmount());
+        restore();
+    }
+});
