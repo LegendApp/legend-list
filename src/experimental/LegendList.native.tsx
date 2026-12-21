@@ -52,6 +52,20 @@ function topPadding(style?: ViewStyle) {
     return Number(style?.paddingTop ?? style?.paddingVertical ?? style?.padding) || 0;
 }
 
+function useEdgeMeasure(horizontal: boolean | undefined, setSize: (size: number) => void) {
+    return React.useCallback(
+        (node: View | null) => {
+            // Fabric can supply the size at commit. Later changes belong to onLayout.
+            let synchronous = true;
+            node?.measure?.((_x, _y, width, height) => {
+                if (synchronous) setSize(horizontal ? width : height);
+            });
+            synchronous = false;
+        },
+        [horizontal, setSize],
+    );
+}
+
 function measureHost(host: ScrollView | null) {
     return host?.getNativeScrollRef?.() ?? (host as Partial<Pick<View, "measure">> | null);
 }
@@ -430,6 +444,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             nativeAnchor,
         },
     );
+    const readHeader = useEdgeMeasure(h, setHeader);
+    const readFooter = useEdgeMeasure(h, setFooter);
     const [initial] = React.useState(() => {
         const raw =
             props.initialScrollIndex == null && !props.initialScrollAtEnd ? props.initialScrollOffset : undefined;
@@ -883,6 +899,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             {props.ListHeaderComponent && (
                 <View
                     onLayout={headerOverlay ? undefined : (e) => setHeader(e.nativeEvent.layout[axis])}
+                    ref={headerOverlay ? undefined : readHeader}
                     style={
                         headerOverlay
                             ? props.ListHeaderComponentStyle
@@ -892,10 +909,11 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     {component(props.ListHeaderComponent)}
                 </View>
             )}
-            {!viewport.geometry.length && component(props.ListEmptyComponent)}
+            {!frame.rows.length && !viewport.geometry.length && component(props.ListEmptyComponent)}
             {props.ListFooterComponent && (
                 <View
                     onLayout={footerOverlay ? undefined : (e) => setFooter(e.nativeEvent.layout[axis])}
+                    ref={footerOverlay ? undefined : readFooter}
                     style={
                         footerOverlay
                             ? props.ListFooterComponentStyle

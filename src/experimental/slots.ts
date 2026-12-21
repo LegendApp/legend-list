@@ -133,7 +133,7 @@ const Pool = React.memo(function RenderPool<T>({ slots, render }: { slots: Slots
         };
     }, [slots]);
     return React.useMemo(
-        () => slots.signals.slice(0, size).map((signal, key) => React.createElement(Slot<T>, { key, render, signal })),
+        () => slots.signals.map((signal, key) => React.createElement(Slot<T>, { key, render, signal })),
         [slots, size, render],
     );
 }) as <T>(props: { slots: Slots<T>; render: Render<T> }) => React.ReactElement;

@@ -1,4 +1,5 @@
 import * as React from "react";
+import { View } from "react-native";
 
 import { LegendList as WebList } from "@/experimental/react";
 import { LegendList } from "@/experimental/react-native";
@@ -6,7 +7,6 @@ import { Slots } from "@/experimental/slots";
 import { useViewport } from "@/experimental/useViewport";
 import { type ListInputs, Viewport } from "@/experimental/Viewport";
 import { beforeAll, describe, expect, test } from "bun:test";
-import { knownRegression } from "../helpers/knownRegression";
 import { act } from "../helpers/testingLibrary";
 import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
 import { installFakeClock, mockListContent } from "../helpers/webScrollHarness";
@@ -48,10 +48,10 @@ describe("bottom reading away from the live end", () => {
         chat = afterResize(true);
         explicit = afterResize(false, "end");
     });
-    knownRegression("end-aligned following lists keep the last visible row still on resize", () => {
+    test("end-aligned following lists keep the last visible row still on resize", () => {
         expect(chat).toEqual([-30, 150]);
     });
-    knownRegression("an end anchor works independently of end following", () => {
+    test("an end anchor works independently of end following", () => {
         expect(explicit).toEqual([-30, 150]);
     });
 });
@@ -72,10 +72,10 @@ describe("an insertion between visible rows", () => {
     test("automatic anchoring follows the list alignment on data changes", () => {
         expect([offset(false), offset(true)]).toEqual([500, 550]);
     });
-    knownRegression("a start anchor overrides an end-aligned list on insertion", () => {
+    test("a start anchor overrides an end-aligned list on insertion", () => {
         expect(fromStart).toBe(500);
     });
-    knownRegression("an end anchor overrides a start-aligned list on insertion", () => {
+    test("an end anchor overrides a start-aligned list on insertion", () => {
         expect(fromEnd).toBe(550);
     });
 });
@@ -94,7 +94,7 @@ describe("a measured header grows above the viewport", () => {
         disabled = [offset(false), offset({ size: false })];
     });
     test("compensates for header growth by default", () => expect(offset(undefined)).toBe(550));
-    knownRegression("disabling size anchoring also disables header compensation", () => {
+    test("disabling size anchoring also disables header compensation", () => {
         expect(disabled).toEqual([500, 500]);
     });
 });
@@ -136,7 +136,7 @@ describe("a shared web scroller before the first layout", () => {
             else Reflect.deleteProperty(globalThis, "ResizeObserver");
         }
     });
-    knownRegression("a following sibling sees the estimated extent on the first commit", () => {
+    test("a following sibling sees the estimated extent on the first commit", () => {
         expect(initialHeight).toBe(5000);
     });
 });
@@ -180,7 +180,7 @@ describe("showImmediately on empty to populated", () => {
             act(() => tree?.unmount());
         }
     });
-    knownRegression("visible rows mount in the commit that replaces the empty state", () => {
+    test("visible rows mount in the commit that replaces the empty state", () => {
         expect(firstFill).toEqual(expect.arrayContaining([0, 1, 2, 3]));
     });
 });
@@ -229,7 +229,7 @@ describe("iOS buffer expansion", () => {
             clock.restore();
         }
     });
-    knownRegression("the previous dataset's timer cannot widen a just-replaced window", () => {
+    test("the previous dataset's timer cannot widen a just-replaced window", () => {
         expect(afterReset).toBe(beforeReset);
     });
 });
@@ -249,7 +249,72 @@ describe("iOS spare slots for a wide draw distance", () => {
         expect(view.frame.rows.length).toBeGreaterThan(30);
         expanded = pool.signals.length;
     });
-    knownRegression("the first pool covers the expanded window without mounting additional slots", () => {
+    test("the first pool covers the expanded window without mounting additional slots", () => {
         expect(expanded).toBe(initial);
     });
+});
+
+test.each([undefined, 60])("measures a native title and footer before layout events (estimate %s)", (estimate) => {
+    const list = React.createRef<import("@/experimental/react-native").LegendListRef<number>>();
+    const title = <React.Fragment>title</React.Fragment>;
+    const footer = <React.Fragment>footer</React.Fragment>;
+    const reads: number[] = [];
+    function app(overlay: boolean) {
+        const style = overlay ? { position: "absolute" as const } : undefined;
+        return (
+            <LegendList
+                {...base}
+                estimatedHeaderSize={estimate}
+                estimatedListSize={{ height: 200, width: 320 }}
+                ListFooterComponent={footer}
+                ListFooterComponentStyle={style}
+                ListHeaderComponent={title}
+                ListHeaderComponentStyle={style}
+                ref={list}
+                renderItem={() => null}
+                showImmediately
+            />
+        );
+    }
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(app(false));
+        });
+        const edge = (child: React.ReactElement) =>
+            tree.root.findAllByType(View).find((n) => n.props.children === child)!.props;
+        // The native test host drops refs. Deliver Fabric's synchronous callback before any layout event.
+        act(() => {
+            for (const [child, size] of [
+                [title, 81],
+                [footer, 35],
+            ] as const) {
+                edge(child).ref?.({
+                    measure(callback: (...args: number[]) => void) {
+                        reads.push(size);
+                        callback(0, 0, 320, size);
+                    },
+                });
+            }
+        });
+        const length = () => list.current!.getState().contentLength;
+        expect(reads).toEqual([81, 35]);
+        expect(length()).toBe(5116);
+        const resize = (child: React.ReactElement, height: number) =>
+            tree.root
+                .findAll((n) => n.props.children === child && !!n.props.onLayout)[0]!
+                .props.onLayout({ nativeEvent: { layout: { height } } });
+        act(() => {
+            resize(title, 100);
+            resize(footer, 50);
+        });
+        expect(length()).toBe(5150);
+        act(() => tree.update(app(true)));
+        expect(length()).toBe(5000);
+        expect(edge(title).ref).toBeUndefined();
+        expect(edge(footer).ref).toBeUndefined();
+        expect(reads).toEqual([81, 35]);
+    } finally {
+        act(() => tree?.unmount());
+    }
 });

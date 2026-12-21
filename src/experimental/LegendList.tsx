@@ -686,7 +686,14 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         direction: rtl === undefined ? undefined : rtl ? "rtl" : "ltr",
         ...content,
         boxSizing: "border-box",
-        [axis]: frame.total,
+        [axis]:
+            owner && !v.height
+                ? before +
+                  after +
+                  (props.estimatedHeaderSize ?? 0) +
+                  Math.ceil((props.data?.length ?? props.dataSource?.getLength() ?? 0) / (props.numColumns ?? 1)) *
+                      (props.estimatedItemSize ?? 100)
+                : frame.total,
         ...(controls.intrinsic && { [h ? "minHeight" : "minWidth"]: controls.intrinsic + padding }),
         position: "relative",
         ...(h ? { paddingInline: 0 } : { paddingBlock: 0 }),
@@ -716,7 +723,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                             {component(props.ListHeaderComponent)}
                         </div>
                     )}
-                    {!v.geometry.length && component(props.ListEmptyComponent)}
+                    {!frame.rows.length && !v.geometry.length && component(props.ListEmptyComponent)}
                     {props.ListFooterComponent && (
                         <div
                             ref={footer}

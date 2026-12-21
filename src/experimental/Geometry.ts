@@ -28,10 +28,10 @@ export class Geometry<T> {
     private readonly sizes = new Map<number, number>();
     private byKey?: Map<string, number>;
     private readonly packing?: PackedRows;
-    private readonly gap: number;
+    readonly gap: number;
     private count: number;
     private capacity: number;
-    private readonly columns: number;
+    readonly columns: number;
     estimate: number;
     private readonly counts?: Map<number, number>;
     private positive = 0;

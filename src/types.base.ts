@@ -650,6 +650,8 @@ export type LegendListDataSourcePropsBase<
     ItemEventCallbacks<ItemT | undefined>;
 
 export interface MaintainVisibleContentPositionConfig<ItemT = any> {
+    /** Keep the first or last visible item in place. Defaults to the last for end-aligned lists following the end. */
+    anchor?: "start" | "end";
     /**
      * Which visible item stays in place when sizes or data change. "start" keeps the first visible item in place
      * and "end" keeps the last. Defaults to "end" for lists with both alignItemsAtEnd and maintainScrollAtEnd,

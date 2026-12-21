@@ -348,19 +348,27 @@ export function useViewport<T>(
         if (seed && seed > 0) view.update({ ...layout(), height: seed });
         return view;
     });
-    const [frame, setFrame] = React.useState<Frame<T>>(() =>
+    const [committed, setFrame] = React.useState<Frame<T>>(() =>
         height ? viewport.frame : { generation: 0, rows: [], total: 0 },
     );
+    // A suspended fill must leave the committed empty viewport and its subscriptions intact.
+    const filling = !!(props.showImmediately && height && data?.length && !viewport.geometry.length);
+    let frame = committed;
+    if (filling) {
+        const draft = new Viewport<T>();
+        draft.drawLimit = viewport.drawLimit;
+        frame = draft.update(layout());
+    }
     const slots = React.useMemo(() => {
         if (!props.recycleItems) return;
         const pool = new Slots<T>(viewport);
         pool.assign(frame);
         return pool;
-    }, [!!props.recycleItems]);
+    }, [!!props.recycleItems, !!(props.showImmediately && data?.length)]);
     const activeSlots = React.useRef(slots);
     React.useLayoutEffect(() => {
         activeSlots.current = slots;
-        slots?.assign(viewport.frame);
+        if (!filling) slots?.assign(viewport.frame);
     }, [slots, viewport]);
     // A native child can commit recycled assignments that leave the list's own render unchanged.
     const [stream] = React.useState(() => ({
@@ -396,7 +404,7 @@ export function useViewport<T>(
         };
         let timer = setTimeout(widen, initialDelay(props, ios));
         return () => clearTimeout(timer);
-    }, [viewport, height > 0]);
+    }, [viewport, height > 0, sourceKey]);
     const edges = offsets(controls.inset);
     const { insetStart, insetEnd, scrollInset } = edges;
     const sync = () => {
@@ -538,16 +546,17 @@ export function useViewport<T>(
     }, [controls, observe]);
 
     // Keep array replacement off the cell props until a renderer actually reads the array.
-    const cellData = access.tracked ? viewport.inputs?.data : undefined;
-    const { dataKey, dataVersion } = viewport.inputs ?? {};
+    const cellData = filling ? data : access.tracked ? viewport.inputs?.data : undefined;
+    const { dataKey, dataVersion } = filling ? props : (viewport.inputs ?? {});
     // The first render of a replacement still has the previous rows. Pair them with their renderer.
-    const renderItem =
-        data !== viewport.inputs?.data ||
-        dataSource !== viewport.inputs?.dataSource ||
-        sourceKey !== dataKey ||
-        props.dataVersion !== dataVersion
-            ? committedRender.current
-            : renderNext;
+    const renderItem = filling
+        ? renderNext
+        : data !== viewport.inputs?.data ||
+            dataSource !== viewport.inputs?.dataSource ||
+            sourceKey !== dataKey ||
+            props.dataVersion !== dataVersion
+          ? committedRender.current
+          : renderNext;
     const owner = React.useMemo(
         () => ({ controls, size: { height: horizontal ? cross : height, width: horizontal ? height : cross } }),
         [controls, height, cross, horizontal],

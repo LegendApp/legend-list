@@ -439,7 +439,10 @@ export function reserveSlots<T>(view: Viewport<T>, signals: import("./slots").Si
     // Reserve empty iOS slots before the first draw-distance expansion. No item renders until assigned.
     if (view.inputs.ios && view.drawLimit === 50 && (view.inputs.drawDistance ?? 250) > 50) {
         const used = signals.length;
-        const capacity = Math.min(view.geometry.length, Math.max(32, Math.min(3 * used, used + 64)));
+        const { estimate, columns, gap, length } = view.geometry;
+        const extent = view.height + 2 * (view.inputs.drawDistance ?? 250) + (view.inputs.estimatedItemSize ?? 0);
+        const window = (Math.floor(extent / (estimate + gap)) + 1) * columns;
+        const capacity = Math.min(length, used + 64, Math.max(32, 3 * used, window));
         while (signals.length < capacity) signals.push({});
     }
 }

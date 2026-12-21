@@ -429,6 +429,17 @@ export class Viewport<T> {
         return append ? on.dataAppend : ordinary;
     }
 
+    private get anchorFromEnd() {
+        const {
+            maintainVisibleContentPosition: keep,
+            maintainScrollAtEnd,
+            alignItemsAtEnd,
+            anchorOffset,
+        } = this.inputs;
+        const anchor = typeof keep === "object" && keep.anchor;
+        return !anchorOffset && (anchor ? anchor === "end" : alignItemsAtEnd && maintainScrollAtEnd);
+    }
+
     private applyData(next: ListInputs<T>, replaced: boolean, edit?: CollectionChange) {
         const previous = this.geometry;
         const before = this.inputs;
@@ -490,16 +501,18 @@ export class Viewport<T> {
               ? this.frame.rows.filter(
                     (row) =>
                         row.index >= anchorIndex &&
-                        previous.offset(row.index) <= top + this.height &&
+                        previous.offset(row.index) < top + this.height &&
                         (typeof keep !== "object" ||
                             keep.shouldRestorePosition?.(row.item!, row.index, before.data ?? []) !== false),
                 )
               : [];
         const pinBottom =
-            next.maintainScrollAtEnd &&
-            next.alignItemsAtEnd &&
-            !next.anchorOffset &&
-            !(next.native && edit?.operations.every((op) => op.type === "splice" && op.index <= anchorIndex));
+            this.anchorFromEnd &&
+            !(
+                !(typeof keep === "object" && keep.anchor) &&
+                next.native &&
+                edit?.operations.every((op) => op.type === "splice" && op.index <= anchorIndex)
+            );
         if (pinBottom) candidates.reverse();
         else if (!next.anchorOffset && candidates.length > 1) {
             // Allow a leading edge up to ten pixels above the viewport.
@@ -660,6 +673,7 @@ export class Viewport<T> {
         const follow = !!layout && this.shouldFollow(layout, mode);
         if (!mode || "target" in change) this.queuedEnd = false;
         const priorLeading = this.leading;
+        const priorHeader = this.inputs?.header;
         const incoming = observed ? observed.observed : this.scroll;
         let offset = this.scroll;
         let restored: number | undefined;
@@ -714,7 +728,12 @@ export class Viewport<T> {
             }
         } else if (measured) {
             if (measured.frame !== this.frame) return this.frame;
-            const anchor = this.held?.index ?? measurementAnchor(this, this.overlap, offset);
+            const bottom = offset + this.height - this.leading;
+            const anchor =
+                this.held?.index ??
+                (this.anchorFromEnd && bottom > 0
+                    ? previous.lastAt(bottom - 0.001)
+                    : measurementAnchor(this, this.overlap, offset));
             const oldTop = previous.offset(anchor);
             if (!this.measure(measured.measurements)) return this.frame;
             const keep = this.inputs.maintainVisibleContentPosition;
@@ -756,8 +775,11 @@ export class Viewport<T> {
         if (layout) this.resolveSpace();
         const layoutRevision = store.revision;
         const total = this.resolveExtent();
-        if (input && this.scroll > 0 && previous.length && this.scroll >= priorLeading && !target)
-            offset += this.leading - priorLeading;
+        if (input && this.scroll > 0 && previous.length && this.scroll >= priorLeading && !target) {
+            const keep = inputs.maintainVisibleContentPosition;
+            if (priorHeader === inputs.header || (keep !== false && (typeof keep !== "object" || keep.size !== false)))
+                offset += this.leading - priorLeading;
+        }
         if (layout && this.landing && !(this.landing.initial && this.pin?.ownsOffset)) {
             if (performance.now() < this.landing.expires) target ??= this.landing.target;
             else this.landing = undefined;
