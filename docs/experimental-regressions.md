@@ -6,6 +6,25 @@ Use [the run guide](experimental-checks.md) for commands, fixture setup and capt
 - **Guard** means the assertion protects an outcome without a verified failure on that earlier source.
 - **Device** and **browser** checks need their own runners. The normal Bun suite does not launch them.
 
+## v3 compatibility audit
+
+Compared v3.10.0 (`e08ac9299`) plus the local slot reservation change (`4987fb42e`) with the independent list at `8aac63ecf`. These cases cover changes since the histories split at `c86aae4ba`. A comparison against the synchronous branch alone misses them.
+
+Run `LIST_STRICT_REGRESSIONS=1 bun test ./__tests__/experimental/V3Parity.test.tsx` to see the outstanding [v3 cases](../__tests__/experimental/V3Parity.test.tsx). The ordinary suite marks each known failure and fails on an unexpected pass. Convert each to an ordinary test when fixed.
+
+| Behavior | Result at the audited revision |
+| --- | --- |
+| Visible row selection | v3 exposes `maintainVisibleContentPosition.anchor`. The rewrite ignores explicit choices on insertion. When a middle row grows 30 pt, even an end-aligned following list scrolled away from the end moves the last visible row down 30 pt. Automatic insertion anchoring passes in the array fixture. |
+| Header resize | Growing a header above the viewport by 50 pt moves the offset by 50 pt even with anchoring disabled or `size: false`. Default compensation passes. |
+| Shared web scroll | Before layout, 100 rows estimated at 50 px commit with zero extent. A sibling measuring in that commit expects 5,000 px. |
+| Empty list fill | With `showImmediately` and a known viewport, the first commit with data has zero mounted rows. Six appear in a subsequent commit. The v3 fixture mounted six immediately. This counts commits, not visible frames. |
+| Dataset replacement | Replacing data 96 ms into a 100 ms delay widens the new window from 5 to 10 rows after 4 ms. v3 restarts the delay. |
+| Slot reservation | In a 150 pt viewport with 750 pt draw distance, both expand from 5 to 35 rows. v3 reserves 40 slots. The rewrite grows from 32 to 35. No timing cost has been established. |
+
+Hidden web rows already retain measured sizes while visible empty rows can measure zero. The rewrite does not emit the old inaccurate-estimate warning. The two release tools use different build paths. Before maintaining v3 separately, check the v3 publish branch guard and the push target in `create-release.ts`. The v3 showcase also moved to Expo 58 and RN 0.88 while this checkout uses Expo 54 and RN 0.81.
+
+Two platform differences need direct evidence. The rewrite writes absolute web offsets but lacks v3's iOS Safari drag interruption during keyed prepends. Check a prepend during active touch and momentum. On native, v3 pixel-aligns translations on both mobile platforms. The rewrite uses an iOS transform and an Android layout position for its vertical anchor. Check repeated fractional adjustments at large offsets with the native anchor active before deciding whether to port either implementation.
+
 ## Where the historical failures reproduce
 
 | Finding | In-repository test and invariant | Earlier source or scope |
