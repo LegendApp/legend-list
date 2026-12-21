@@ -79,7 +79,7 @@ const { outputFiles, metafile } = await esbuild.build({
     `,
     },
 });
-checkGraph(metafile, false, false);
+checkGraph(metafile, false);
 const browser = await chromium.launch({ channel: process.env.LIST_BROWSER_CHANNEL ?? "chrome" });
 const failures = [];
 try {

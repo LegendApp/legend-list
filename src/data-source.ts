@@ -148,7 +148,8 @@ class Source<T> implements LegendListDataSource<T> {
     }
 }
 
-export type DataSource<T> = Source<T>;
+// Web and native emit separate declarations. Keep their handles compatible across entry points.
+export type DataSource<T> = Pick<Source<T>, keyof Source<T>>;
 
 export function createDataSource<T>(storage: DataSourceOptions<T>): DataSource<T> {
     return new Source(storage);

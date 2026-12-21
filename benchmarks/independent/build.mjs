@@ -39,7 +39,7 @@ export function verify(metafile, directory, native, arm) {
         assert.ok(!files.some((file) => file.startsWith(resolve("src/experimental") + "/")));
     } else {
         assert.ok(!files.some((file) => file.startsWith(directory + "/")));
-        checkGraph(metafile, native, !native, native);
+        checkGraph(metafile, native, native);
     }
 }
 

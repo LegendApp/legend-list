@@ -601,7 +601,7 @@ The feed scans had no gaps over two pixels in 3,204 candidate draws and 2,403 sy
 
 ### 5. Simplification
 
-The [bundle check](../example-web/tests/experimental-bundle.mjs) measures the named `LegendList` export with React and the platform renderer external. The source columns add `useDataSource` from its separate entry. All values are bytes compressed with Node 24.19.0 gzip level 9. The references use the older source API and have no equivalent collection export.
+The [bundle check](../example-web/tests/experimental-bundle.mjs) measures the named `LegendList` export with React and the platform renderer external. These historical measurements added `useDataSource` from the separate entry used at the time. All values are bytes compressed with Node 24.19.0 gzip level 9. The references use the older source API and have no equivalent collection export.
 
 | Revision | Web | Web + source | Native | Native + source |
 | --- | ---: | ---: | ---: | ---: |

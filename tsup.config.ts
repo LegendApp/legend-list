@@ -37,7 +37,6 @@ const external = [
 ];
 
 const webEntryPoints: Record<string, string> = {
-    "data-source": "src/data-source.ts",
     react: "src/react.ts",
 };
 

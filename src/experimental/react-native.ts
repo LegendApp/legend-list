@@ -32,3 +32,5 @@ export type LegendListDataSourceComponent = <T = any>(
     props: LegendListDataSourceProps<T> & React.RefAttributes<LegendListRef>,
 ) => React.ReactElement | null;
 export const LegendList = List as LegendListDataSourceComponent & LegendListComponent;
+
+export { createDataSource, type DataSource, type DataSourceOptions, useDataSource } from "@/data-source";

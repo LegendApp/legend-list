@@ -19,7 +19,7 @@ const production = {
                   name: "packaged-collection",
                   setup(build) {
                       build.onResolve({ filter: /\/src\/data-source$/ }, () => ({
-                          path: resolve("scripts/experimental/dist/data-source.mjs"),
+                          path: built,
                       }));
                   },
               },
@@ -109,7 +109,7 @@ async function run(browser, reference) {
         `,
         },
     });
-    if (!reference) checkGraph(metafile, false, true);
+    if (!reference) checkGraph(metafile, false);
     const page = await browser.newPage();
     page.setDefaultTimeout(4000);
     const errors = [];
@@ -408,7 +408,7 @@ async function runFull(browser, reference) {
             `,
         },
     });
-    if (!reference) checkGraph(metafile, false, false);
+    if (!reference) checkGraph(metafile, false);
     const page = await browser.newPage();
     page.setDefaultTimeout(5000);
     const errors = [];
@@ -802,7 +802,7 @@ async function runPolicies(browser, reference) {
         `,
         },
     });
-    if (!reference) checkGraph(metafile, false, false);
+    if (!reference) checkGraph(metafile, false);
     const page = await browser.newPage({ viewport: { width: 640, height: 640 } });
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
@@ -1336,7 +1336,7 @@ async function runRegressionPages(browser, reference) {
             },
             entryPoints: [`example-web/qa/${name}.tsx`],
         });
-        if (!reference) checkGraph(metafile, false, name === "sparse-layout");
+        if (!reference) checkGraph(metafile, false);
         const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
         const errors = [];
         page.on("pageerror", (error) => errors.push(error.message));
@@ -1448,7 +1448,7 @@ async function runLifecycle(browser, reference) {
         `,
         },
     });
-    if (!reference) checkGraph(metafile, false, true);
+    if (!reference) checkGraph(metafile, false);
     const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
@@ -1624,7 +1624,7 @@ async function runEndChanges(browser, reference) {
         },
         entryPoints: ["example-web/src/fixtures/dataChangeEndEntry.tsx"],
     });
-    if (!reference) checkGraph(metafile, false, false);
+    if (!reference) checkGraph(metafile, false);
     const results = [];
     for (const gated of [false, true]) {
         const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });

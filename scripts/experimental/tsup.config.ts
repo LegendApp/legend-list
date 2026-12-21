@@ -21,7 +21,7 @@ function guard(native: boolean): NonNullable<Options["esbuildPlugins"]>[number] 
                 assert(root, `Missing independent ${name} entry`);
                 const [path, output] = root;
                 const inputs = Object.fromEntries(Object.keys(output.inputs).map((key) => [key, metafile.inputs[key]]));
-                checkGraph({ inputs, outputs: { [path]: output } }, native, false, true);
+                checkGraph({ inputs, outputs: { [path]: output } }, native, true);
             });
         },
     };
@@ -40,7 +40,6 @@ export default (config as Options[]).map((options) => {
             ]),
         ),
         esbuildPlugins: plugins,
-        external: [...(options.external ?? []), "@legendapp/list/data-source"],
         outDir: "scripts/experimental/dist",
         tsconfig: "tsconfig.experimental.json",
     };

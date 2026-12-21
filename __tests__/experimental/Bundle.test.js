@@ -32,25 +32,26 @@ test("rejects a mixed platform graph or a fallback to the public list", async ()
     const publicList = 'export { LegendList } from "./src/react";';
     const independent = `export { LegendList as Candidate } from ${JSON.stringify(candidate())};`;
     const bothWindows = await graph(`${independent}export { previousJump } from "./src/experimental/window.native";`);
-    expect(() => checkGraph(bothWindows, false, false)).toThrow(/Unexpected window implementation/);
+    expect(() => checkGraph(bothWindows, false)).toThrow(/Unexpected window implementation/);
     for (const contents of [publicList, independent + publicList]) {
         const mixed = await graph(contents);
-        expect(() => checkGraph(mixed, false, false)).toThrow(/Independent list imported/);
+        expect(() => checkGraph(mixed, false)).toThrow(/Independent list imported/);
     }
     const withOldStore = await graph(
         `${independent}export { useDataSource } from "./src/data-source";export { createListLayout } from "./src/core/LayoutStore";`,
     );
-    expect(() => checkGraph(withOldStore, false, true)).toThrow(/Independent list imported .*LayoutStore/);
+    expect(() => checkGraph(withOldStore, false)).toThrow(/Independent list imported .*LayoutStore/);
     const hidden = await graph(`${independent}export { LegendList } from "@legendapp/list/react";`, [
         "@legendapp/list/react",
     ]);
-    expect(() => checkGraph(hidden, false, false)).toThrow(/@legendapp/);
+    expect(() => checkGraph(hidden, false)).toThrow(/@legendapp/);
     const missing = await graph('export { Geometry } from "./src/experimental/Geometry";');
-    expect(() => checkGraph(missing, false, false)).toThrow(/Missing independent implementation/);
+    expect(() => checkGraph(missing, false)).toThrow(/Missing independent implementation/);
 });
 
 test("integration entries bind the independent web list under the browser condition", async () => {
     const { exports } = require("../../package.json");
+    expect(Object.keys(exports)).not.toContain("./data-source");
     // The package maps the React Native entry to the React entry for browsers and Metro web.
     expect(exports["./react-native"].browser.import).toBe("./react.mjs");
     const entries = {

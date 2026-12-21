@@ -1,8 +1,8 @@
-import type { DataSource } from "@legendapp/list/data-source";
+import type { DataSource } from "@/data-source";
 import type { LegendListListenerType, ListenerTypeValueMap } from "@/state/state";
 import type { LegendListArrayDataModeProps, LegendListDataSourceRenderItemProps as Row } from "@/types.base";
 
-export type { DataSource as LegendListDataSource } from "@legendapp/list/data-source";
+export type { DataSource as LegendListDataSource } from "@/data-source";
 
 export type LegendListDataSourceRenderItemProps<
     T,

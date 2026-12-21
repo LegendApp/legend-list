@@ -1,6 +1,5 @@
 import { AnimatedLegendList as Animated } from "@legendapp/list/animated";
-import { createDataSource } from "@legendapp/list/data-source";
-import type { LegendListDataSource, LegendListRef } from "@legendapp/list/react-native";
+import { createDataSource, type LegendListDataSource, type LegendListRef } from "@legendapp/list/react-native";
 
 interface Item {
     id: string;

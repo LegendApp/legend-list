@@ -78,7 +78,7 @@ try {
         `,
         },
     });
-    if (!reference && !built) checkGraph(metafile, false, false);
+    if (!reference && !built) checkGraph(metafile, false);
     const page = await browser.newPage();
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));

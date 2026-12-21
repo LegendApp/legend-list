@@ -119,7 +119,7 @@ export default LegendListExample
 Pass an array as `data={items}`. If your app owns a document, paged cache or other store, use `dataSource` to read rows on demand and notify the list of edits.
 
 ```tsx
-import { useDataSource } from "@legendapp/list/data-source";
+import { LegendList, useDataSource } from "@legendapp/list/react-native";
 
 function Document({ store }: { store: LineStore }) {
     const lines = useDataSource({
@@ -139,7 +139,7 @@ function Document({ store }: { store: LineStore }) {
 }
 ```
 
-Edit the store first, then call `lines.insert(index, count)`, `lines.remove(index, count)`, `lines.move(from, to)` or `lines.update(index)`. Use `lines.batch(() => { ... })` to publish several edits together. Array-only applications can omit the data-source module.
+Edit the store first, then call `lines.insert(index, count)`, `lines.remove(index, count)`, `lines.move(from, to)` or `lines.update(index)`. Use `lines.batch(() => { ... })` to publish several edits together. On the web, import the same helpers from `@legendapp/list/react`.
 
 See the [data-source guide](docs/data-source.md) for batching, key lookup and performance considerations, and [v4 sparse layout migration](docs/v4-migration.md) for changes to distant offsets, estimates and state queries.
 

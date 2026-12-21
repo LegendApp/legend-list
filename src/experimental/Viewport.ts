@@ -1,5 +1,5 @@
-import type { DataSource } from "@legendapp/list/data-source";
 import { transformIndex } from "@/core/transformIndex";
+import type { DataSource } from "@/data-source";
 import type {
     AlwaysRenderConfig,
     AnchoredEndSpaceConfig,

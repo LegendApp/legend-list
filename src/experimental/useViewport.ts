@@ -1,6 +1,6 @@
 import * as React from "react";
 
-import type { DataSource } from "@legendapp/list/data-source";
+import type { DataSource } from "@/data-source";
 import type { LegendListPropsBase, LegendListRef } from "@/types.base";
 import { Controls } from "./Controls";
 import { Context, useRow } from "./hooks";

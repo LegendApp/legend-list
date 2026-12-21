@@ -24,4 +24,6 @@ An `update` retains keys. Report a change of identity with `remove` and `insert`
 
 A disposable React test mounted two hook callers over the same storage. After an append published to one, the lengths were 2 and 1. A separate viewport probe confirmed that two subscribers to one model handle both saw an append, and a remounted subscriber saw edits made with no views. These are lifecycle probes, not editor runs.
 
-A disposable esbuild test re-exported both helpers alongside the list from a combined entry over the built modules. ESM list-only imports had identical minified sizes, and the unused source implementation was eliminated. With a forwarding CommonJS entry, list-only gzip grew by about 1.3 KB. A factory-only CommonJS import also included the renderer. These are packaging observations for that build, not a Metro measurement. The standalone function still shares a module with the hook and imports React.
+## Platform exports
+
+Import the helpers and their types alongside `LegendList` from `@legendapp/list/react` or `@legendapp/list/react-native`. The implementation stays in a shared internal module. The [bundle check](../example-web/tests/experimental-bundle.mjs) verifies that list-only ESM imports drop it. CommonJS consumers load the platform entry as a whole, including the renderer even for a factory-only import. In the first combined build, minifying the entire CommonJS entry with esbuild and compressing with gzip level 9 added 791 bytes on web and 817 bytes on native compared with `e80ff7ed0`.

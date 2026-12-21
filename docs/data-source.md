@@ -5,8 +5,7 @@ Pass an array as `data={items}` with a list `keyExtractor`. Use `dataSource` whe
 ## Storage you already own
 
 ```tsx
-import { useDataSource } from "@legendapp/list/data-source";
-import { LegendList } from "@legendapp/list/react-native";
+import { LegendList, useDataSource } from "@legendapp/list/react-native";
 
 function Document({ store }: { store: BlockStore }) {
     const blocks = useDataSource({
@@ -67,7 +66,7 @@ Nested batches publish once at the outer boundary. An invalid range or a final l
 
 ## Migrating earlier previews
 
-For a collection created with an initial array, use the list’s `data` prop or keep the array in your own store and supply the three required reads. For an indexed source, replace `applyChanges` with the methods above. Use `DataSource<T>` from `@legendapp/list/data-source` or its alias `LegendListDataSource<T>` from the platform entry. The web, native, Animated, Reanimated and keyboard components infer the item type from the same handle. If specifying the row type explicitly, use `<LegendList<Block> ... />`.
+For a collection created with an initial array, use the list’s `data` prop or keep the array in your own store and supply the three required reads. For an indexed source, replace `applyChanges` with the methods above. Import `createDataSource`, `useDataSource`, `DataSource<T>` (also named `LegendListDataSource<T>`) and `DataSourceOptions<T>` alongside `LegendList` from `@legendapp/list/react` or `@legendapp/list/react-native`. The web, native, Animated, Reanimated and keyboard components infer the item type from the same handle. If specifying the row type explicitly, use `<LegendList<Block> ... />`.
 
 ## Performance characteristics
 

@@ -10,9 +10,13 @@ const esbuild = createRequire(require.resolve("tsup"))("esbuild");
 export const candidate = (native = false) =>
     resolve("src/experimental", native ? "react-native.ts" : "react.ts");
 
-export function checkGraph(metafile, native, collection, standalone = false) {
-    const shared = new Set(["src/core/packRows.ts", "src/core/transformIndex.ts", "src/utils/getScrollVelocity.ts"]);
-    if (collection) shared.add("src/data-source.ts");
+export function checkGraph(metafile, native, standalone = false) {
+    const shared = new Set([
+        "src/core/packRows.ts",
+        "src/core/transformIndex.ts",
+        "src/utils/getScrollVelocity.ts",
+        "src/data-source.ts",
+    ]);
     for (const [path, input] of Object.entries(metafile.inputs)) {
         for (const dependency of input.imports) {
             if (!dependency.external) continue;
@@ -61,13 +65,10 @@ export function measureReference(native, root) {
 // Compare the same export before and after the package build. Keep the source graph checks independent.
 function measurePackage(native, collection, breakdown = false) {
     const root = "scripts/experimental/dist";
-    return bundle(native, collection, resolve(root, native ? "react-native.mjs" : "react.mjs"), {
-        breakdown,
-        dataSource: root + "/data-source.mjs",
-    });
+    return bundle(native, collection, resolve(root, native ? "react-native.mjs" : "react.mjs"), { breakdown });
 }
 
-async function bundle(native, collection, entry, { independent, breakdown, dataSource = "src/data-source.ts" } = {}) {
+async function bundle(native, collection, entry, { independent, breakdown } = {}) {
     const { outputFiles, metafile } = await esbuild.build({
         bundle: true,
         minify: true,
@@ -80,15 +81,14 @@ async function bundle(native, collection, entry, { independent, breakdown, dataS
         metafile: true,
         stdin: {
             resolveDir: process.cwd(),
-            contents:
-                "export {LegendList} from " +
-                JSON.stringify(entry) +
-                ";" +
-                (collection ? `export {useDataSource} from "./${dataSource}";` : ""),
+            contents: `export {LegendList${collection ? ",useDataSource" : ""}} from ${JSON.stringify(entry)};`,
         },
     });
-    if (independent) checkGraph(metafile, native, collection, true);
-    assert.equal(dataSource in metafile.inputs, collection);
+    if (independent) {
+        checkGraph(metafile, native, true);
+        const source = Object.values(metafile.outputs)[0].inputs["src/data-source.ts"];
+        assert.equal(!!source?.bytesInOutput, collection);
+    }
     if (breakdown) console.log(await esbuild.analyzeMetafile(metafile));
     const bytes = outputFiles[0].contents;
     return [bytes.length, gzipSync(bytes, { level: 9 }).length];

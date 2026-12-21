@@ -5,6 +5,7 @@ export const LegendList = LegendListRuntime as LegendListDataSourceComponent & L
 /** @internal */
 export const internal = sharedInternal;
 
+export { createDataSource, type DataSource, type DataSourceOptions, useDataSource } from "@/data-source";
 export {
     useAdaptiveRender,
     useAdaptiveRenderChange,

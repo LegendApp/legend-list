@@ -1,15 +1,27 @@
 import { Animated as RN } from "react-native";
 
 import { AnimatedLegendList as Animated } from "@legendapp/list/animated";
-import { createDataSource, type DataSource, useDataSource } from "@legendapp/list/data-source";
 import { KeyboardAwareLegendList as Keyboard } from "@legendapp/list/keyboard";
-import { LegendList as Web } from "@legendapp/list/react";
-import { type LegendListDataSource, LegendList as Native } from "@legendapp/list/react-native";
+import { createDataSource, useDataSource, LegendList as Web } from "@legendapp/list/react";
+import {
+    createDataSource as createNativeSource,
+    type DataSource,
+    type DataSourceOptions,
+    type LegendListDataSource,
+    LegendList as Native,
+    useDataSource as useNativeSource,
+} from "@legendapp/list/react-native";
 import { AnimatedLegendList as Reanimated } from "@legendapp/list/reanimated";
 import type { LegendListDataSource as Readable } from "@/types.base";
 
 type Row = { id: string };
 declare const readable: Readable<Row>;
+export function useSharedSources(storage: DataSourceOptions<Row>) {
+    const fromWeb: DataSource<Row> = createDataSource(storage);
+    const fromNative: typeof fromWeb = useNativeSource(storage);
+    const shared: import("@legendapp/list/react").DataSource<Row> = createNativeSource(storage);
+    return [fromWeb, fromNative, shared];
+}
 export function CollectionContracts({ rows }: { rows: Row[] }) {
     const source = useDataSource({ getItem: (i) => rows.at(i), getKey: String, getLength: () => rows.length });
     const _inferred: DataSource<Row> = source;
