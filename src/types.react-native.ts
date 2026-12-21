@@ -3,9 +3,7 @@ import type {
     Insets,
     NativeScrollEvent,
     NativeSyntheticEvent,
-    ScrollResponderMixin,
     ScrollView,
-    ScrollViewComponent,
     ScrollViewProps,
     StyleProp,
     View,
@@ -74,7 +72,7 @@ type LegendListPropsOverrides<Props> = Omit<
 > & {
     anchoredEndSpace?: AnchoredEndSpaceConfig;
     onScroll?: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
-    refScrollView?: React.Ref<ScrollView>;
+    refScrollView?: React.Ref<React.ComponentRef<typeof ScrollView>>;
     renderScrollComponent?: (props: ScrollViewProps) => React.ReactElement<ScrollViewProps>;
     ListHeaderComponentStyle?: StyleProp<ViewStyle> | undefined;
     ListFooterComponentStyle?: StyleProp<ViewStyle> | undefined;
@@ -95,15 +93,15 @@ export type LegendListRef = Omit<
     "getAnimatableRef" | "getNativeScrollRef" | "getScrollResponder" | "reportContentInset"
 > & {
     /** Call cancelScroll() before scrolling it directly so end following and list scrolling stop first. */
-    getAnimatableRef(): React.ElementRef<typeof ScrollViewComponent>;
+    getAnimatableRef(): React.ComponentRef<typeof ScrollView>;
     /** Call cancelScroll() before scrolling it directly so end following and list scrolling stop first. */
-    getNativeScrollRef(): React.ElementRef<typeof ScrollViewComponent>;
-    getScrollResponder(): ScrollResponderMixin;
+    getNativeScrollRef(): React.ComponentRef<typeof ScrollView>;
+    getScrollResponder(): ReturnType<React.ComponentRef<typeof ScrollView>["getScrollResponder"]>;
     reportContentInset(inset?: Partial<Insets> | null): void;
 };
 
 export type LegendListState = Omit<LegendListStateBase, "elementAtIndex"> & {
-    elementAtIndex: (index: number) => View | null | undefined;
+    elementAtIndex: (index: number) => React.ComponentRef<typeof View> | null | undefined;
 };
 
 export type LegendListComponent = <ItemT = any>(

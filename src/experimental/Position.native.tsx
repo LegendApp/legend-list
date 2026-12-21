@@ -50,7 +50,7 @@ export type PositionComponent = React.ComponentType<
     Omit<ViewProps, "id"> & {
         id: number;
         horizontal: boolean;
-        refView: React.Ref<View>;
+        refView: React.Ref<React.ComponentRef<typeof View>>;
     }
 >;
 export function Position({
@@ -75,7 +75,7 @@ export function Position({
     active: boolean;
     epoch: number;
     moving: boolean;
-    refView: React.Ref<View>;
+    refView: React.Ref<React.ComponentRef<typeof View>>;
 }) {
     const value = { active, identity, position, ready, state: { layoutAdjustmentEpoch: epoch, scrollingTo: moving } };
     return (

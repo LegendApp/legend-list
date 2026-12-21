@@ -48,13 +48,17 @@ type Props<T> = ListProps<T> &
         contentExtentComponentInternal?: React.ComponentType<React.PropsWithChildren<{ committedSize: number }>>;
     };
 
-function topPadding(style?: ViewStyle) {
+type NativeView = React.ComponentRef<typeof View>;
+type NativeScroller = React.ComponentRef<typeof ScrollView>;
+type Mutable<T> = { -readonly [P in keyof T]: T[P] };
+
+function topPadding(style?: ViewStyle | null) {
     return Number(style?.paddingTop ?? style?.paddingVertical ?? style?.padding) || 0;
 }
 
 function useEdgeMeasure(horizontal: boolean | undefined, setSize: (size: number) => void) {
     return React.useCallback(
-        (node: View | null) => {
+        (node: NativeView | null) => {
             // Fabric can supply the size at commit. Later changes belong to onLayout.
             let synchronous = true;
             node?.measure?.((_x, _y, width, height) => {
@@ -66,10 +70,10 @@ function useEdgeMeasure(horizontal: boolean | undefined, setSize: (size: number)
     );
 }
 
-function measureHost(host: ScrollView | null) {
-    return host?.getNativeScrollRef?.() ?? (host as Partial<Pick<View, "measure">> | null);
+function measureHost(host: NativeScroller | null) {
+    return host?.getNativeScrollRef?.() ?? (host as Partial<Pick<NativeView, "measure">> | null);
 }
-function position(h: boolean | undefined, offset: number): ViewStyle {
+function position(h: boolean | undefined, offset: number): Mutable<ViewStyle> {
     return h
         ? { flexDirection: "row", height: "100%", position: "absolute", start: offset, top: 0 }
         : { position: "absolute", top: offset, width: "100%" };
@@ -77,7 +81,7 @@ function position(h: boolean | undefined, offset: number): ViewStyle {
 
 // Yoga can't represent every point past 2^24. UIKit can translate whole blocks
 // outside Yoga. AppKit still reports the untranslated frame to accessibility.
-function linePosition(style: ViewStyle, top: number) {
+function linePosition(style: Mutable<ViewStyle>, top: number) {
     if (top >= 2 ** 22 && Platform.OS === "ios") {
         const low = top % 2 ** 22;
         style.top = low;
@@ -127,7 +131,7 @@ function PlacedView<T>({
     origin: number;
     fromEnd?: boolean;
     rounding?: number;
-    refView: React.Ref<View>;
+    refView: React.Ref<NativeView>;
     style: ViewStyle;
 } & Omit<React.ComponentProps<typeof View>, "style">) {
     const [top, move] = React.useState(signal.top ?? 0);
@@ -182,7 +186,7 @@ const NativeRow = React.memo(function RenderNativeRow<T>(props: NativeProps<T>) 
     const axis = h ? "width" : "height";
     const cross = h ? "height" : "width";
     const refView = React.useCallback(
-        (node: View | null) => {
+        (node: NativeView | null) => {
             if (node) {
                 if (!props.fixed) attached.add(index);
                 controls.view.elements.set(index, node);
@@ -333,7 +337,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const android = Platform.OS === "android";
     const macos = Platform.OS === "macos";
     const normalized = normalizeProps(inputProps);
-    const host = React.useRef<ScrollView>(null);
+    const host = React.useRef<NativeScroller>(null);
     const { horizontal: h, ItemSeparatorComponent: Separator } = normalized;
     const content = StyleSheet.flatten(normalized.contentContainerStyle);
     // Rows are positioned absolutely. Geometry uses rowGap along the scroll axis on both orientations.
@@ -356,8 +360,10 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         content?.paddingHorizontal,
         content?.paddingVertical,
     );
-    const headerOverlay = StyleSheet.flatten<ViewStyle>(props.ListHeaderComponentStyle)?.position === "absolute";
-    const footerOverlay = StyleSheet.flatten<ViewStyle>(props.ListFooterComponentStyle)?.position === "absolute";
+    const headerOverlay =
+        (StyleSheet.flatten(props.ListHeaderComponentStyle) as ViewStyle | undefined)?.position === "absolute";
+    const footerOverlay =
+        (StyleSheet.flatten(props.ListFooterComponentStyle) as ViewStyle | undefined)?.position === "absolute";
     // Fabric reports momentum end for instant corrections as well as gestures.
     const receipt = React.useRef<{ awaiting: boolean; correction?: number; momentum: boolean }>({
         awaiting: false,
@@ -637,7 +643,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 });
             }
             function read(row: Row<T>) {
-                const node = viewport.elements.get(row.index) as View | undefined;
+                const node = viewport.elements.get(row.index) as NativeView | undefined;
                 node?.measure((_x, _y, width, measuredHeight) => {
                     if (shown !== viewport.frame) return;
                     if (width === 0 && measuredHeight === 0) return empty(row);
@@ -940,7 +946,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         viewport.beforePrepend = undefined;
         return false;
     };
-    const scrollProps: ScrollViewProps & React.RefAttributes<ScrollView> = {
+    const scrollProps: Mutable<ScrollViewProps> & React.RefAttributes<NativeScroller> = {
         ...hostProps(props),
         ...(props.animatedPropsInternal ? { animatedProps: props.animatedPropsInternal } : {}),
         children: (

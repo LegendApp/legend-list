@@ -22,7 +22,7 @@ export type StickyDriver =
 // An adapter header instead pins itself on the scroll host and needs no binding.
 export function useNativeSticky<T>(
     controls: Controls<T>,
-    host: React.RefObject<ScrollView | null>,
+    host: React.RefObject<React.ComponentRef<typeof ScrollView> | null>,
     horizontal: boolean,
     Header?: React.ComponentType<any>,
 ) {

@@ -124,7 +124,7 @@ interface PositionComponentInternalProps {
     id: number;
     horizontal: boolean;
     style: StyleProp<ViewStyle>;
-    refView: React.RefObject<View | null>;
+    refView: React.RefObject<React.ComponentRef<typeof View> | null>;
     onLayout: (event: LayoutChangeEvent) => void;
     stickyHeaderConfig?: StickyHeaderConfig;
     children: React.ReactNode;

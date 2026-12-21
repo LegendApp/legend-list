@@ -194,7 +194,7 @@ type KeyboardChatComposerInsetListRef = {
 };
 
 type KeyboardChatComposerRef = {
-    current: Pick<View, "measure"> | null;
+    current: Pick<React.ComponentRef<typeof View>, "measure"> | null;
 };
 
 export function useKeyboardChatComposerInset(
