@@ -45,7 +45,7 @@ const ContainersInner = /* @__PURE__ */ typedMemo(function ContainersInner({
     const [otherAxisSize, readyToRender, totalSize] = useArr$(["otherAxisSize", "readyToRender", "totalSize"]);
     const showEstimatedItems = !!props.showImmediately && !hasActiveInitialScroll(ctx.state);
     const canShowItems = !!readyToRender || showEstimatedItems;
-    const isVisible = useFreshDataTransitionVisibility(canShowItems, freshDataTransitionEpoch, isPrepared);
+    const isVisible = useFreshDataTransitionVisibility(canShowItems, freshDataTransitionEpoch);
 
     const style: React.CSSProperties = horizontal
         ? {
@@ -58,7 +58,7 @@ const ContainersInner = /* @__PURE__ */ typedMemo(function ContainersInner({
           }
         : { height: totalSize, minWidth: otherAxisSize, opacity: isVisible ? 1 : 0, position: "relative" };
 
-    if (!canShowItems && !isPrepared) {
+    if (!canShowItems) {
         style.pointerEvents = "none";
     }
 

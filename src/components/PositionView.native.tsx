@@ -74,7 +74,7 @@ const PositionViewSticky = /* @__PURE__ */ typedMemo(function PositionViewSticky
     stickyHeaderConfig?: StickyHeaderConfig;
     children: React.ReactNode;
 }) {
-    const { render: ctx } = useListContext();
+    const ctx = useStateContext();
     const [
         position = POSITION_OUT_OF_VIEW,
         alignItemsAtEndPadding = 0,

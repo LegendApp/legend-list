@@ -183,10 +183,6 @@ export function StateProvider({ children }: { children: React.ReactNode }) {
 }
 
 export function useStateContext() {
-    return useListContext().live;
-}
-
-export function useListContext() {
     return React.useContext(ContextState)!;
 }
 

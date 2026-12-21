@@ -680,16 +680,7 @@ export function calculateItemsInView(
             stickyHeadersChanged,
         });
 
-        if (preparedScroll !== undefined) {
-            result = {
-                drawDistance,
-                idsInView: state.idsInView,
-                scroll,
-                scrollBottom,
-                scrollBottomBuffered,
-                scrollTopBuffered,
-                totalSize,
-            };
+        if (hasEstimatedInitialLayout) {
             return;
         }
 
@@ -703,5 +694,4 @@ export function calculateItemsInView(
             notifySticky(activeStickyIndex);
         }
     });
-    return result;
 }

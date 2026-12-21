@@ -151,7 +151,7 @@ export const Container = /* @__PURE__ */ typedMemo(function Container<ItemT>({
         [itemKey, data, dataVersion, extraData],
     );
     const cached = renderCache.value;
-    const getItemType = renderCtx.state.props.getItemType;
+    const getItemType = ctx.state.props.getItemType;
     // A new index changes the output only if renderItem read it or the item's type changes.
     if (
         cached === undefined ||
@@ -166,14 +166,9 @@ export const Container = /* @__PURE__ */ typedMemo(function Container<ItemT>({
         renderCache.readsIndex = false;
         renderCache.value =
             itemKey !== undefined
-                ? getRenderedItem(
-                      itemKey,
-                      id,
-                      () => {
-                          renderCache.readsIndex = true;
-                      },
-                      renderCtx,
-                  )
+                ? getRenderedItem(itemKey, id, () => {
+                      renderCache.readsIndex = true;
+                  })
                 : null;
     }
     const renderedItemInfo = renderCache.value;

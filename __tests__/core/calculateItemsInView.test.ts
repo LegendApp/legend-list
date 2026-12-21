@@ -923,7 +923,6 @@ describe("calculateItemsInView", () => {
                 calculateItemsInView(mockCtx);
 
                 const numContainers = mockCtx.values.get("numContainers");
-                expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("estimatedItemSize"), expect.anything());
                 expect(numContainers).toBe(dataLength);
                 expect(mockCtx.values.get("numContainersPooled")).toBe(
                     getExpandedContainerPoolSize(dataLength, numContainers),

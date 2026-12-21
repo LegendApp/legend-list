@@ -318,7 +318,7 @@ export function updateScroll(
             state.scheduledWork.cancel(WorkKey.mvcpRecalculate);
             if (options?.fromLayoutClamp) runCalculateItems();
             else flushSync(runCalculateItems);
-            if (peek$(ctx, "readyToRender")) scheduleFullDrawDistancePrewarm(ctx);
+            scheduleFullDrawDistancePrewarm(ctx);
         } else {
             runCalculateItems();
         }

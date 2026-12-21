@@ -294,7 +294,6 @@ describe("updateScroll large user jumps", () => {
         const triggerCalculateItemsInViewSpy = spyOn(mockCtx.state, "triggerCalculateItemsInView").mockImplementation(
             () => undefined,
         );
-        mockCtx.values.set("readyToRender", true);
         mockCtx.state.props.drawDistance = 1_000;
 
         updateScroll(mockCtx, 250);
@@ -331,7 +330,6 @@ describe("updateScroll large user jumps", () => {
         const triggerCalculateItemsInViewSpy = spyOn(mockCtx.state, "triggerCalculateItemsInView").mockImplementation(
             () => undefined,
         );
-        mockCtx.values.set("readyToRender", true);
         mockCtx.state.props.drawDistance = 1_000;
 
         updateScroll(mockCtx, 250);

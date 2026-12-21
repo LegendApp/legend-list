@@ -5,13 +5,7 @@ import { Signal } from "@/state/Signal";
 import { peek$, type StateContext } from "@/state/state";
 import { isNullOrUndefined } from "@/utils/helpers";
 
-export function getRenderedItem(
-    ctx: StateContext,
-    key: string,
-    containerId: number,
-    onReadIndex?: () => void,
-    committedState = ctx.state,
-) {
+export function getRenderedItem(ctx: StateContext, key: string, containerId: number, onReadIndex?: () => void) {
     const state = ctx.state;
     if (!state) {
         return null;
@@ -46,7 +40,7 @@ export function getRenderedItem(
             // Reads after render, such as in event handlers, see the item's current index.
             get index() {
                 onReadIndex?.();
-                return isRendering ? index : (committedState.indexByKey.get(key) ?? index);
+                return isRendering ? index : (state.indexByKey.get(key) ?? index);
             },
             item,
             type,

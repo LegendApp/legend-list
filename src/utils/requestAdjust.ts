@@ -31,8 +31,7 @@ function preservesOffsetTarget(ctx: StateContext, source: ScrollAdjustmentSource
     return target && target.index === undefined && !target.isScrollToEnd;
 }
 
-export function requestAdjust(ctx: StateContext, positionDiff: number, reason?: ScrollAdjustmentSource | "prepend") {
-    const source = reason === "prepend" ? "data" : reason;
+export function requestAdjust(ctx: StateContext, positionDiff: number, source?: ScrollAdjustmentSource) {
     const state = ctx.state;
     // Measurements update layout, but must not replace an absolute offset or native Home destination.
     if (preservesOffsetTarget(ctx, source)) return;

@@ -5,7 +5,6 @@ import { useValueListener$ } from "@/hooks/useValueListener$";
 import { Signal } from "@/state/Signal";
 import { peek$, type StateContext, useStateContext } from "@/state/state";
 import { LEGEND_LIST_CONTENT_CONTAINER_CLASS } from "./webConstants";
-import { scrollAdjustBy } from "./webScrollUtils";
 
 export function getScrollAdjustAxis(horizontal: boolean) {
     return horizontal
@@ -39,6 +38,10 @@ export function getScrollAdjustTarget(ctx: StateContext, contentNode: HTMLElemen
     }
 
     return scrollElement ? { contentNode: resolvedContentNode, scrollElement } : null;
+}
+
+export function scrollAdjustBy(el: HTMLElement, left: number, top: number) {
+    el.scrollBy({ behavior: "auto", left, top });
 }
 
 export function ScrollAdjust() {
@@ -89,13 +92,7 @@ export function ScrollAdjust() {
                 const scrollDelta = intendedScroll - currentScroll;
                 const shouldScroll = !isOutsideList && Math.abs(scrollDelta) > 0.01;
                 const scrollBy = () => {
-                    const interruptMomentum =
-                        adjustKind === "prepend" &&
-                        userOffsetDelta === 0 &&
-                        !horizontal &&
-                        !isExternal &&
-                        scrollDelta > 0;
-                    scrollAdjustBy(el, axis.x * scrollDelta, axis.y * scrollDelta, interruptMomentum);
+                    scrollAdjustBy(el, axis.x * scrollDelta, axis.y * scrollDelta);
                     const after =
                         (isExternal ? scroller?.getCurrentScrollOffset?.() : undefined) ??
                         (horizontal ? el.scrollLeft : el.scrollTop);

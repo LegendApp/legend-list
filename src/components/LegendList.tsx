@@ -129,7 +129,11 @@ export const LegendList = /* @__PURE__ */ typedMemo(
                   renderItem: renderItemProp!,
               };
 
-        return <LegendListInner {...processedProps} ref={forwardedRef} />;
+        return (
+            <StateProvider>
+                <LegendListInner {...processedProps} ref={forwardedRef} />
+            </StateProvider>
+        );
     }),
 );
 
@@ -790,12 +794,9 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
 
         if (didStartFreshData) {
             resetInitialRenderState(ctx, {
-                resetInitialScroll: !!fillInitialScroll,
+                resetInitialScroll: !!initialScrollProp,
                 resetLayout: true,
             });
-        }
-        if (prepared && !didStartFreshData && previousAdaptiveRender && !experimental_adaptiveRender) {
-            resetAdaptiveRender(ctx);
         }
         if (didDataChange) {
             restoreItemSizeEstimates(
@@ -814,11 +815,6 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
             stylePaddingEnd: stylePaddingEndState,
             useBootstrapInitialScroll: usesBootstrapInitialScroll,
         });
-    };
-    useLayoutEffect(() => {
-        if (committed.isEmpty !== isEmpty) committed.isEmpty = isEmpty;
-        if (prepared) prepared.notify();
-        else commitDataChange();
     }, [
         dataLength,
         dataKey,
@@ -1012,8 +1008,8 @@ const LegendListInner = /* @__PURE__ */ typedForwardRef(function LegendListInner
 
     const fns = useMemo(
         () => ({
-            getRenderedItem: (key: string, containerId: number, onReadIndex?: () => void, from = ctx) =>
-                getRenderedItem(from, key, containerId, onReadIndex, state),
+            getRenderedItem: (key: string, containerId: number, onReadIndex?: () => void) =>
+                getRenderedItem(ctx, key, containerId, onReadIndex),
             onMomentumScrollBegin: (event: NativeSyntheticEvent<NativeScrollEvent>) => {
                 state.isMomentumScrolling = true;
                 set$(ctx, "isScrollActive", true);

@@ -35,19 +35,14 @@ function getInputs(ctx: StateContext) {
     ];
 }
 
-export function restoreItemSizeEstimates(
-    ctx: StateContext,
-    crossAxisSize: number | undefined,
-    owner?: object,
-    fillPhase?: "prepare" | "associate",
-) {
+export function restoreItemSizeEstimates(ctx: StateContext, crossAxisSize: number | undefined, owner?: object) {
     // Grid wrapping depends on cross-axis spacing; retain those measurements only within an instance.
     if (owner === undefined || ctx.state.props.numColumns > 1) return;
     const cached = itemSizesByOwner.get(owner) ?? itemSizesByOwner.get(ctx.state.props.data);
     if (!cached) return;
     itemSizesByOwner.set(ctx, cached).set(ctx.state.props.data, cached);
     // Unknown viewport dimensions cannot establish that a previous layout is compatible.
-    if (fillPhase === "associate" || crossAxisSize === undefined) return;
+    if (crossAxisSize === undefined) return;
     const inputs = getInputs(ctx);
     const { state } = ctx;
     // Data can arrive after mount or replace a loading placeholder.

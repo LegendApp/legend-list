@@ -68,7 +68,7 @@ const ContainersLayer = /* @__PURE__ */ typedMemo(function ContainersLayer({
     }, [ctx, jump]);
     const showEstimatedItems = !!props.showImmediately && !hasActiveInitialScroll(ctx.state);
     const canShowItems = !!readyToRender || showEstimatedItems;
-    const isVisible = useFreshDataTransitionVisibility(canShowItems, freshDataTransitionEpoch, isPrepared);
+    const isVisible = useFreshDataTransitionVisibility(canShowItems, freshDataTransitionEpoch);
 
     const style: Animated.WithAnimatedValue<ViewStyle> = horizontal
         ? {

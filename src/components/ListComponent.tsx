@@ -157,7 +157,7 @@ export const ListComponent = /* @__PURE__ */ typedMemo(function ListComponent<It
     }
     const autoOtherAxisStyle = getAutoOtherAxisStyle({
         horizontal,
-        needsOtherAxisSize: renderCtx.state.needsOtherAxisSize,
+        needsOtherAxisSize: ctx.state.needsOtherAxisSize,
         otherAxisSize,
         style,
     });

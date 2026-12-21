@@ -5,7 +5,6 @@ import type { IndexedData } from "@/core/IndexedData";
 import type { ListLayout } from "@/core/LayoutStore";
 import type { ScheduledWork } from "@/core/ScheduledWork";
 import type { ScrollAdjustHandler } from "@/core/ScrollAdjustHandler";
-import type { StateContext } from "@/state/state";
 import type {
     AnchoredEndSpaceConfig,
     DataSourceMutationBatch,
@@ -54,7 +53,6 @@ export interface LegendListScrollerRef {
 }
 
 export interface MaintainVisibleContentPositionNormalized<ItemT = any> {
-    anchor?: "start" | "end";
     autoscrollToTopThreshold?: number;
     data: boolean;
     size: boolean;
@@ -482,7 +480,6 @@ export type GetRenderedItem = (
     key: string,
     containerId: number,
     onReadIndex?: () => void,
-    renderContext?: StateContext,
 ) => GetRenderedItemResult<any> | null;
 
 // biome-ignore lint/complexity/noBannedTypes: This is correct

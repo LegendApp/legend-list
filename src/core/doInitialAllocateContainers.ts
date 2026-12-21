@@ -9,25 +9,7 @@ import { getInitialContainerPoolSize } from "@/utils/containerPool";
 import { getEffectiveDrawDistance } from "@/utils/getEffectiveDrawDistance";
 
 export function doInitialAllocateContainers(ctx: StateContext): boolean | undefined {
-    if (!allocateInitialContainerPool(ctx)) return;
-    const state = ctx.state;
-    if (!IsNewArchitecture || state.lastLayout || state.hasEstimatedInitialLayout) {
-        if (state.initialScroll && !state.hasEstimatedInitialLayout) {
-            requestAnimationFrame(() => {
-                // immediate render causes issues with initial index position
-                calculateItemsInView(ctx, { dataChanged: true, doMVCP: true });
-            });
-        } else {
-            // Reuse positions from the first render unless data or columns changed while waiting for layout.
-            const reuseInitialPositions =
-                !state.didLoad && state.positionsAreCurrent && !state.didDataChange && !state.didColumnsChange;
-            calculateItemsInView(ctx, { dataChanged: !reuseInitialPositions, doMVCP: true });
-        }
-    }
-    return true;
-}
-
-export function allocateInitialContainerPool(ctx: StateContext) {
+    // Allocate containers
     const state = ctx.state;
     const {
         scrollLength,

@@ -53,7 +53,6 @@ import {
     resolveScrollableNode,
     resolveScrollEventTarget,
     type ScrollEventTarget,
-    scrollAdjustBy,
 } from "./webScrollUtils";
 
 export type LayoutChangeEvent = NativeSyntheticEvent<{ layout: LayoutRectangle }>;
@@ -311,7 +310,7 @@ export const ListComponentScrollView = /* @__PURE__ */ forwardRef(function ListC
                 if (!target || typeof target.scrollBy !== "function") {
                     return;
                 }
-                scrollAdjustBy(target, x, y);
+                target.scrollBy({ behavior: "auto", left: x, top: y });
             },
             scrollTo: (options: { x?: number; y?: number; animated?: boolean }) => {
                 const { x = 0, y = 0, animated = true } = options;

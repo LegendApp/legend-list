@@ -77,7 +77,6 @@ export function handleInitialScrollDataChange(
         didDataChange: boolean;
         didStartFreshData?: boolean;
         initialScrollAtEnd: boolean;
-        reusePositions?: boolean;
         latestInitialScroll: StateContext["state"]["initialScroll"];
         stylePaddingEnd: number;
         useBootstrapInitialScroll: boolean;
