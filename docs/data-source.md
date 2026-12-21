@@ -70,12 +70,8 @@ For a collection created with an initial array, use the list’s `data` prop or 
 
 ## Performance characteristics
 
-- Ordinary single-column rendering reads items for the visible and buffered rows and any explicitly requested positions.
-- Single-column layout stores unknown ranges as aggregate runs and known measurements in packed blocks.
-- Layout work for splice, move and invalidation depends on tree depth, affected packed blocks and the materialized state. These savings concern list layout. Editing the backing array can still take linear time.
-- Regular multi-column layout derives rows and columns mathematically and keeps known measurements sparse.
-- Variable spans require explicit topology because one span can change all following row groupings. Same-length updates can repack from the affected row. Structural changes may require rebuilding the dense topology.
-- Fully materializing all one million measurements remains linear by definition. Sparse jumps and ordinary edits do not perform that pass.
-- Changing estimates updates unknown aggregate contribution without rewriting known rows.
+- For ordinary single-column scrolling, the list reads visible, buffered and pinned items on demand. A distant index jump can prepare its destination without reading all preceding items. A key lookup without `getIndex` can still scan the entire source.
+- The list tracks known measurements by index. Structural edits can require relocating those measurements. The more rows you have measured, the more work this can take. The cost of editing your storage is separate.
+- Regular grids derive rows and columns from the index. With variable spans (`overrideItemLayout`), the list can read every item to work out which items share a row. Account for that cost before using spans on a large lazy source.
 
-See [the V8 and Hermes profile](../benchmarks/engine-profile.md) for the reproducible benchmark, recorded mutation timings, heap behavior, and the explicit cost of materializing every row.
+See [the v4 migration guide](v4-migration.md#sparse-state-queries) for the difference between finding an item, estimating its position and knowing its size.

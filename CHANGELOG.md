@@ -2,10 +2,12 @@
 
 - Fix: Retain index-keyed measurements across array edits and preserve existing public wrapper and handwritten-ref types.
 - Fix: Clamp invalid fixed sizes and measurements to zero and fall back to 100 for invalid estimates, with a development warning instead of propagating NaN or negative geometry.
-- Breaking: Invalid `numColumns` values become 1 with a development warning. Viewability now honors `waitForInteraction` and uninterrupted `minimumViewTime`; visibility hook callbacks replay after subscription. See [v4 migration](docs/v4-migration.md) for runtime corrections and lazy callback evaluation.
-- Breaking: Sparse layout prepares fixed sizes lazily; array index navigation resolves fixed-size prefixes exactly with `O(unresolved prefix)` size callback work on first use, while source navigation stays target-only and other distant offsets, total size, and snap points remain approximate until prepared.
-- Breaking: Unmeasured rows use one list-wide estimate instead of per-item-type averages. Per-type averages remain available through `getState().getAverageItemSizes()`.
-- Breaking: Key-based state lookups and the known-size map cover prepared rows, rather than eagerly indexing every array item. See [v4 migration](docs/v4-migration.md).
+- Breaking: Replace `KeyboardAvoidingLegendList` from `@legendapp/list/keyboard-legacy` with `KeyboardAwareLegendList` from `@legendapp/list/keyboard`.
+- Breaking: `getState().listen` no longer exposes `lastPositionUpdate`, `numContainers` or `numContainersPooled`. `lastItemKeys` remains available.
+- Breaking: `useRecyclingEffect` runs only when a mounted row changes keys. Viewability now honors `waitForInteraction` and visibility hooks replay after subscription. Invalid `numColumns` values fall back to 1.
+- Breaking: `sizeAtIndex` can return `undefined` until a size is known. Key lookups can find unrendered items and may require a linear scan. A missing `scrollToKey` target resolves without scrolling on the next list commit.
+- Breaking: Sparse layout uses a shared estimate for unknown rows. Distant offsets, total size and snap points can change as rows resolve. An array jump with `getFixedItemSize` can resolve the entire prefix through the target. See the [v4 migration guide](docs/v4-migration.md).
+- Feat: Use [`createDataSource` or `useDataSource`](docs/data-source.md) for indexed storage and incremental edits.
 
 ## 3.10.0
 
