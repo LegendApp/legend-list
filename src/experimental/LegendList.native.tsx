@@ -20,7 +20,7 @@ import { acknowledge, expectOffset, nativeMotion } from "./nativeMotion";
 import { type Pin, type StickyDriver, stickyShift, stickyTranslation, useNativeSticky } from "./nativeSticky";
 import { Position, type PositionComponent } from "./Position.native";
 import { type Signal, useRows } from "./slots";
-import { endHeld, nativeOffset, scrollTo } from "./window.native";
+import { endHeld, markerTranslation, nativeOffset, scrollTo } from "./window.native";
 
 export { internal } from "./Position.native";
 
@@ -953,8 +953,16 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                             position: "absolute",
                             // Fabric skips markers above the live offset. Keep the origin fixed
                             // beyond long histories and apply small deltas in the transform.
-                            top: ios ? 2 ** 30 : 4194304 + viewport.shift,
-                            transform: ios ? [{ translateY: viewport.shift }] : undefined,
+                            top: ios ? 2 ** 30 : 10_000_000,
+                            transform: [
+                                {
+                                    translateY: markerTranslation(
+                                        viewport.shift,
+                                        ratio,
+                                        ios && "nativeFabricUIManager" in globalThis,
+                                    ),
+                                },
+                            ],
                             width: 0,
                         }}
                     />

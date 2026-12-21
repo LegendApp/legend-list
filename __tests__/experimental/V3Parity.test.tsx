@@ -6,6 +6,7 @@ import { LegendList } from "@/experimental/react-native";
 import { Slots } from "@/experimental/slots";
 import { useViewport } from "@/experimental/useViewport";
 import { type ListInputs, Viewport } from "@/experimental/Viewport";
+import { markerTranslation } from "@/experimental/window.native";
 import { beforeAll, describe, expect, test } from "bun:test";
 import { act } from "../helpers/testingLibrary";
 import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
@@ -316,5 +317,24 @@ test.each([undefined, 60])("measures a native title and footer before layout eve
         expect(reads).toEqual([81, 35]);
     } finally {
         act(() => tree?.unmount());
+    }
+});
+
+test("fractional corrections stay on native pixels and clear Fabric's half-point cutoff", () => {
+    for (const [scale, fabric] of [
+        [3, true],
+        [2, true],
+        [2.625, false],
+    ] as const) {
+        for (const origin of [0, 2 ** 21, -(2 ** 21)]) {
+            let previous = origin;
+            for (let i = 1; i <= 48; i++) {
+                const intended = origin + i / 8;
+                const position = Math.fround(markerTranslation(intended, scale, fabric));
+                if (position !== previous && fabric) expect(position - previous).toBeGreaterThan(0.5);
+                expect(Math.abs(position - intended)).toBeLessThanOrEqual(0.5);
+                previous = position;
+            }
+        }
     }
 });

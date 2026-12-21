@@ -5,6 +5,12 @@ import type { Row, Target, Viewport } from "./Viewport";
 
 export { recordNativeScroll as recordScroll } from "@/utils/getScrollVelocity";
 
+export function markerTranslation(shift: number, scale: number, fabricIOS: boolean) {
+    // Fabric ignores changes of half a point or less. Beyond 2^21 float32 rounds some 2/3pt steps to half a point.
+    const step = fabricIOS ? (Math.abs(shift) >= 2 ** 21 ? scale : Math.floor(scale / 2) + 1) : 1;
+    return (Math.round((shift * scale) / step) * step) / scale;
+}
+
 export function nativeOffset<T>(controls: Controls<T>, value: number, width = controls.view.frame.total) {
     if (!controls.view.inputs?.inverted) return value;
     return controls.negativeRTL ? -value : Math.max(0, width - controls.view.height - value);

@@ -1839,7 +1839,7 @@ for (const mode of ["array", "collection"]) {
 
 test("pinning a mounted row after a short reversal keeps the window and its measurements", () => {
     const data = Array.from({ length: 2000 }, (_, i) => i);
-    const keyExtractor = jest.fn((i: number) => "b" + i);
+    const keyExtractor = jest.fn((i: number) => `b${i}`);
     const props = {
         data,
         drawDistance: 100,
@@ -3534,7 +3534,10 @@ test("moves the Android collection anchor on prepend and ignores an older end re
             act(() => host.props.onScroll({ nativeEvent: { contentOffset: { y }, contentSize: { height: y + 300 } } }));
         act(() => host.props.onLayout({ nativeEvent: { layout: { height: 300, width: 350 } } }));
         expect(host.props.maintainVisibleContentPosition).toEqual({ minIndexForVisible: 0 });
-        const top = () => host.props.children.props.children[0].props.style.top;
+        const top = () => {
+            const { top: origin, transform } = host.props.children.props.children[0].props.style;
+            return origin + transform[0].translateY;
+        };
         const before = top();
         report(700);
         act(() => {
