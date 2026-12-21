@@ -715,7 +715,9 @@ test.each([true, false])(
     },
 );
 
-test("forwards one momentum end when a measured row corrects the offset during momentum", async () => {
+test("forwards one momentum end through iOS measurement corrections during and after momentum", async () => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: "ios" });
     const ends: number[] = [];
     const writes: number[] = [];
     let surface!: ScrollViewProps;
@@ -783,8 +785,24 @@ test("forwards one momentum end when a measured row corrects the offset during m
         run("onMomentumScrollBegin", 460);
         run("onMomentumScrollEnd", 460);
         expect(ends).toEqual([430, 460]);
+
+        // A second resize can arrive after deceleration has already ended.
+        height = 50;
+        await act(async () => {
+            row.onLayout({ nativeEvent: { layout: { height, width: 320 } } });
+        });
+        expect(writes).toEqual([460, 430]);
+        run("onScroll", 430);
+        run("onMomentumScrollEnd", 430);
+        expect(ends).toEqual([430, 460]);
+        run("onScrollBeginDrag", 430);
+        run("onScrollEndDrag", 430);
+        run("onMomentumScrollBegin", 430);
+        run("onMomentumScrollEnd", 430);
+        expect(ends).toEqual([430, 460, 430]);
     } finally {
         act(() => tree?.unmount());
+        Object.assign(Platform, { OS: system });
     }
 });
 

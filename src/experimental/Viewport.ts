@@ -108,6 +108,7 @@ export interface IndexTarget {
 export type Target = IndexTarget | { offset: number } | { end: true; viewOffset?: number };
 
 export interface Frame<T> {
+    measurementCorrection?: number;
     generation: number;
     rows: Row<T>[];
     total: number;
@@ -841,6 +842,8 @@ export class Viewport<T> {
             );
             changeToPublish = undefined;
             if (revision === store.revision) {
+                if (inputs.ios && measured && !target && this.scroll !== incoming)
+                    frame.measurementCorrection = this.scroll;
                 if (inputs.nativeAnchor)
                     applyShift(this, incoming, beforePrepend, extent, anchorEnd, anchor !== undefined);
                 if (target) this.intent = mode && end - this.scroll <= 1 ? true : undefined;

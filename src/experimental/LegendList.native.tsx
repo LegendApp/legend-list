@@ -371,7 +371,9 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     }).current;
     const write = React.useCallback((offset: number, owner: Controls<T>) => {
         receipt.awaiting = true;
-        receipt.correction = owner.active && !owner.moving ? nativeOffset(owner, offset) : undefined;
+        // Measurement can move the anchor again after UIKit has ended deceleration.
+        const correction = owner.active || owner.view.frame.measurementCorrection === offset;
+        receipt.correction = correction && !owner.moving ? nativeOffset(owner, offset) : undefined;
         if (owner.motion?.write) return owner.motion.write(offset);
         if (host.current) expectOffset(owner, offset);
         scrollTo(owner, offset);
