@@ -20,11 +20,11 @@ const replay = process.env.LL_FUZZ_REPLAY && JSON.parse(process.env.LL_FUZZ_REPL
 const temporary = mkdtempSync(join(tmpdir(), "list-layout-"));
 const browser = await chromium.launch({ channel: "chrome" });
 try {
-    let entry = built ? resolve("scripts/experimental/dist/react.mjs") : candidate();
+    let entry = built ? resolve("dist/react.mjs") : candidate();
     if (reference) {
         const archive = execFileSync(
             "git",
-            ["archive", "005fa3f192b7684fc5e377013b9134bccd7ddabc", "src", "tsconfig.json"],
+            ["archive", "7b6d92f449bf10933035fd1db3ef540d045b3954", "src", "tsconfig.json"],
             { maxBuffer: 5000000 },
         );
         execFileSync("tar", ["-xf", "-", "-C", temporary], { input: archive });
@@ -94,7 +94,7 @@ try {
     assert.deepEqual(errors, []);
     console.log(
         browser.version(),
-        reference ? "005fa3f1" : "rewrite",
+        reference ? "7b6d92f4" : "rewrite",
         count,
         "layouts,",
         replay?.length ?? steps,

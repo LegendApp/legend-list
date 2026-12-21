@@ -10,8 +10,8 @@ import { candidate, checkGraph, measure, measureReference } from "./experimental
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
 const require = createRequire(import.meta.url);
 const esbuild = createRequire(require.resolve("tsup"))("esbuild");
-const base = "005fa3f192b7684fc5e377013b9134bccd7ddabc";
-const built = process.argv.includes("--package") ? resolve("scripts/experimental/dist/react.mjs") : undefined;
+const base = "7b6d92f449bf10933035fd1db3ef540d045b3954";
+const built = process.argv.includes("--package") ? resolve("dist/react.mjs") : undefined;
 const production = {
     plugins: built
         ? [
@@ -1347,12 +1347,12 @@ async function runRegressionPages(browser, reference) {
                     body: '<!DOCTYPE html><div id="root"></div><pre id="results"></pre><div id="test-host"></div>',
                 }),
             );
-            await page.goto("https://fixture.invalid/?collections");
+            await page.goto("https://fixture.invalid/");
             await page.addScriptTag({ type: "module", content: outputFiles[0].text });
             await page.waitForSelector("#results[data-status]", { timeout: 65000 });
             const { results } = JSON.parse(await page.locator("#results").textContent());
             assert.deepEqual(errors, []);
-            assert.equal(results.length, name === "sparse-layout" ? 40 : 5);
+            assert.equal(results.length, name === "sparse-layout" ? 44 : 5);
             assert.deepEqual(
                 results.filter((row) => !row.passed),
                 [],

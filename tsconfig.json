@@ -40,10 +40,10 @@
                 "./src/utils/*"
             ],
             "@legendapp/list/react-native": [
-                "./src/react-native"
+                "./src/experimental/react-native"
             ],
             "@legendapp/list/react": [
-                "./src/react"
+                "./src/experimental/react"
             ],
             "@legendapp/list/animated": [
                 "./src/integrations/animated"

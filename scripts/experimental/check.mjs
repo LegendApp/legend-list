@@ -30,6 +30,7 @@ if (!process.argv.includes("--web")) {
         "__tests__/components/LegendList.viewabilityDataReplace.test.tsx",
     );
 }
-check("Experimental package", "bun", "run", "build:experimental");
+check("List package", "bun", "run", "build");
+check("Package types", "bun", "run", "tsc:package-types");
 check("Browser parity (package)", "node", "example-web/tests/experimental-list.mjs", "--package");
 check("Browser fixtures (source)", "node", "example-web/tests/experimental-fixtures.mjs");

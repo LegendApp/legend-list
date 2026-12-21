@@ -64,7 +64,7 @@ export function measureReference(native, root) {
 
 // Compare the same export before and after the package build. Keep the source graph checks independent.
 function measurePackage(native, collection, breakdown = false) {
-    const root = "scripts/experimental/dist";
+    const root = "dist";
     return bundle(native, collection, resolve(root, native ? "react-native.mjs" : "react.mjs"), { breakdown });
 }
 

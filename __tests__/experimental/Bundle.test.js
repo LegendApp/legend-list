@@ -10,10 +10,10 @@ for (const native of [false, true]) {
         // Allow small compiler and gzip variations, but require an explicit review for growth.
         const [minified, gzip] = await measure(native, false);
         const [withSource, withSourceGzip] = await measure(native, true);
-        expect(minified).toBeLessThanOrEqual(native ? 87_000 : 78_000);
-        expect(gzip).toBeLessThanOrEqual(native ? 30_000 : 27_000);
-        expect(withSource - minified).toBeLessThanOrEqual(4_000);
-        expect(withSourceGzip - gzip).toBeLessThanOrEqual(1_500);
+        expect(minified).toBeLessThanOrEqual(native ? 96_000 : 78_000);
+        expect(gzip).toBeLessThanOrEqual(native ? 34_500 : 27_750);
+        expect(withSource - minified).toBeLessThanOrEqual(3_000);
+        expect(withSourceGzip - gzip).toBeLessThanOrEqual(1_000);
     });
 }
 

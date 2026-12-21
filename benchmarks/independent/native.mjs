@@ -13,7 +13,7 @@ assert.ok(!extra.length && (!mode || Object.hasOwn(modes, mode)), "Choose one of
 const fixture = modes[mode] ?? "native";
 const defaultReference = {
     "--android": "HEAD",
-    "--uneven": process.env.LIST_UNEVEN_REFERENCE ?? "4c50ed9efe123c950627bca8b18b9c365603e79d",
+    "--uneven": process.env.LIST_UNEVEN_REFERENCE ?? base,
 };
 const commit = process.env.LIST_NATIVE_REFERENCE ?? defaultReference[mode] ?? base;
 const fixturePath = mode === "--android" ? "android/fixture.tsx" : `${fixture}.tsx`;

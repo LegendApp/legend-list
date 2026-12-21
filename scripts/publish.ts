@@ -51,6 +51,9 @@ async function release([tag, ...args]: string[]) {
         throw new Error("Expected latest, next or beta and optional --dry-run");
     }
     const dryRun = args.includes("--dry-run") || process.env.npm_config_dry_run === "true";
+    if (!dryRun && execFileSync("git", ["branch", "--show-current"], { encoding: "utf8" }).trim() !== "main") {
+        throw new Error("Publish v4 from main");
+    }
     const temp = mkdtempSync(join(tmpdir(), "legend-list-"));
     try {
         const [coreIntegrity, nativeIntegrity] = await Promise.all([
