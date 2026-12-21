@@ -1,5 +1,7 @@
 # Legend List
 
+Development on `main` targets v4. The `v3` branch carries maintenance fixes for v3.
+
 Version 4 requires React 18 or later. React Native apps must use the New Architecture (Fabric).
 
 **Legend List** is a high-performance list component for **React Native**, written purely in Typescript with no native dependencies. It is a drop-in replacement for `FlatList` and `FlashList` with better performance, especially when handling dynamically sized items.

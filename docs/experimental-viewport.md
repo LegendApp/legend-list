@@ -1,6 +1,6 @@
 # Independent viewport rewrite
 
-The candidate lives under [src/experimental](../src/experimental). Its baseline is `005fa3f192b7684fc5e377013b9134bccd7ddabc`, the synchronous list rebased on sparse layout. The published entry points still use the existing runtime. A result for those entry points says nothing about the candidate.
+The v4 package on `main` uses [src/experimental](../src/experimental). The comparison scripts read the synchronous reference sources at `7b6d92f44` from Git. The historical results below use their original baselines, starting with `005fa3f1`.
 
 ## Reproduce
 
@@ -10,13 +10,13 @@ Install the root, example and example-web dependencies, then run these commands 
 bun test __tests__/experimental
 bunx tsc --project tsconfig.experimental.json
 node example-web/tests/experimental-bundle.mjs --breakdown
-bun run build:experimental
+bun run build
 node example-web/tests/experimental-bundle.mjs --package
 node example-web/tests/experimental-list.mjs
 node example-web/tests/experimental-fixtures.mjs
 ```
 
-The [comparison](../example-web/tests/experimental-list.mjs) extracts the baseline from Git. Both sides run every scenario. The [bundle check](../example-web/tests/experimental-bundle.mjs) inspects esbuild's input graph and emitted bytes. It requires the experimental platform adapter, matching window module, React hook, controls, viewport and geometry. It rejects imports from the public runtime, including external package imports. The [bundle regression test](../__tests__/experimental/Bundle.test.js) builds both platforms with and without the collection as part of the regular suite. It also rejects mixed web and native windows, the public list alone, a mixture of both lists, an external public import and an incomplete candidate. The shared grid packer is allowed. Tests that request the optional collection can also use its module and index transform. Both sides use the same collection fixture because the baseline predates the separate export.
+The [comparison](../example-web/tests/experimental-list.mjs) extracts the baseline from Git. Both sides run every scenario. The [bundle check](../example-web/tests/experimental-bundle.mjs) inspects esbuild's input graph and emitted bytes. It requires the experimental platform adapter, matching window module, React hook, controls, viewport and geometry. It rejects imports from the reference runtime, including external package imports. The [bundle regression test](../__tests__/experimental/Bundle.test.js) builds both platforms with and without the collection as part of the regular suite. It also rejects mixed web and native windows, the public list alone, a mixture of both lists, an external public import and an incomplete candidate. The shared grid packer is allowed. Tests that request the optional collection can also use its module and index transform. Both sides use the same collection fixture because the baseline predates the separate export.
 
 The [type check](../tsconfig.experimental.json) resolves the two list entry points to the candidate while compiling the existing public inference, compatibility and wrapper cases. A collection retains its editing methods inside renderItem. Passing an arbitrary object implementing the historical subscription API is a type error.
 

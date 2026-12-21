@@ -2,7 +2,7 @@
 
 See the [regression inventory](experimental-regressions.md) for app findings, the assertions that cover them and the revisions where they failed.
 
-Run from the repository root with Bun 1.3.14, Node and a checkout containing the reference commit `005fa3f1`. Install once with the pinned web dependencies and browser.
+Run from the repository root with Bun 1.3.14, Node and a checkout containing the reference commit `7b6d92f44`. Install once with the pinned web dependencies and browser.
 
 ```sh
 bun install --frozen-lockfile
@@ -19,9 +19,9 @@ CI already runs all Bun tests with `--isolate`, so it runs only the package and 
 - [Shared behavior](experimental-shared-tests.md) exercises the same assertions against the original and independent native entries. The original here is the source in the checkout.
 - [App scenarios](../__tests__/experimental/AppScenarios.test.ts) replay list operations from App A, Markdown, Code and Settings with synthetic data. They check a chat reader's position, changing sticky indices, a shrinking and growing viewport, streaming at the end, paragraph focus and edits, a million-line indexed document with an insertion above the viewport, and the settings window releasing temporary measurement pins after a jump. A failure names the sequence. These tests do not run the apps or their native text editors.
 - [Native row tests](../__tests__/experimental/LegendList.native.test.tsx) count work on a mocked host. Two warm 30-row legs allow 60 cell renders and no mounts or unmounts. Repeated identical layouts must cause zero measurements, then resizing one message must measure only that message. Typing six characters in the Markdown scenario should publish exactly six updates to that paragraph. Four long jumps and an insertion in Code must use fewer than 1,000 key and item reads.
-- [Bundle tests](../__tests__/experimental/Bundle.test.js) check the source import graph with production flags and cap minified/gzip bytes at 78,000/27,000 on web and 87,000/30,000 on native. Adding the data source may cost up to 4,000/1,500 more. Inspect growth with `node example-web/tests/experimental-bundle.mjs --breakdown` before changing a limit.
-- To measure what an app bundles, run `bun run build:experimental` followed by `node example-web/tests/experimental-bundle.mjs --package`. This includes the package build’s private field renaming and measures whether the app bundler can remove development diagnostics. Each line gives minified and gzip bytes for the list alone and then with the data source.
-- Chromium compares the built package against `005fa3f1` in seven [browser scenarios](../example-web/tests/experimental-list.mjs) and exercises [web fixtures](../example-web/tests/experimental-fixtures.mjs) against source. Run either file directly with Node for full output. Pass `--package` to the comparison to select the package.
+- [Bundle tests](../__tests__/experimental/Bundle.test.js) check the source import graph with production flags and cap minified/gzip bytes at 78,000/27,750 on web and 96,000/34,500 on native. The old gzip limits of 27,000 and 30,000 predated the v4 compatibility work. The reviewed v4 source graph measured 76,696/27,292 and 94,680/33,807 respectively. Adding the data source may cost up to 3,000/1,000 more. Inspect growth with `node example-web/tests/experimental-bundle.mjs --breakdown` before changing a limit.
+- To measure what an app bundles, run `bun run build` followed by `node example-web/tests/experimental-bundle.mjs --package`. This includes the package build’s private field renaming and measures whether the app bundler can remove development diagnostics. Each line gives minified and gzip bytes for the list alone and then with the data source.
+- Chromium compares the built package against `7b6d92f44` in nine [browser scenarios](../example-web/tests/experimental-list.mjs) and exercises [web fixtures](../example-web/tests/experimental-fixtures.mjs) against source. Run either file directly with Node for full output. Pass `--package` to the comparison to select the package.
 
 ## App transition regressions
 
@@ -71,7 +71,7 @@ Use an Apple Silicon Mac with Xcode and an iPhone simulator. The [build script](
 
 - Set `RN_MODULES` to the absolute path of the host's `node_modules`. It needs React 19.3, React Native 0.88.1, matching codegen and `@react-native/metro-config`, and the Metro CLI.
 - The script reads the Release archives from `~/Library/Caches/ReactNative` or `RN_CACHE`. It needs `reactnative-core-0.88.1-release.tar.gz`, `reactnative-dependencies-0.88.1-release.tar.gz` and `hermes-ios-260318099.0.5-release.tar.gz`.
-- The uneven-row reference defaults to synchronous `1eab54323`. It must be available to `git archive`. Set `LIST_UNEVEN_REFERENCE` explicitly for another compatible revision. Both lists use the checkout's native adapter.
+- The uneven-row reference defaults to synchronous `7b6d92f44`. It must be available to `git archive`. Set `LIST_UNEVEN_REFERENCE` explicitly for another compatible revision. Both lists use the checkout's native adapter.
 
 Build into a fresh directory before acquiring a simulator. Rebuild after any source or native changes.
 

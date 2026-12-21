@@ -1,4 +1,6 @@
-# Should the independent viewport become the default?
+# Historical evaluation of the independent viewport
+
+The evaluation below records the earlier trial. The default build on `main` now uses the v4 viewport. See the [check guide](experimental-checks.md) for current verification.
 
 Compare the [experimental entry points](experimental-viewport.md) with the original synchronous baseline `005fa3f1` and the newer synchronous build `4c50ed9ef`. Pin each comparison to the actual code tested. Keep the current default intact during evaluation.
 

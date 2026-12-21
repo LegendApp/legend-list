@@ -8,22 +8,20 @@ Use [the run guide](experimental-checks.md) for commands, fixture setup and capt
 
 ## v3 compatibility audit
 
-Compared v3.10.0 (`e08ac9299`) plus the local slot reservation change (`4987fb42e`) with the independent list at `8aac63ecf`. These cases cover changes since the histories split at `c86aae4ba`. A comparison against the synchronous branch alone misses them.
+The [v3 parity tests](../__tests__/experimental/V3Parity.test.tsx) cover changes from v3.10.0 through `4987fb42e`. Run `bun test ./__tests__/experimental/V3Parity.test.tsx`. All cases now run as ordinary assertions.
 
-Run `LIST_STRICT_REGRESSIONS=1 bun test ./__tests__/experimental/V3Parity.test.tsx` to see the outstanding [v3 cases](../__tests__/experimental/V3Parity.test.tsx). The ordinary suite marks each known failure and fails on an unexpected pass. Convert each to an ordinary test when fixed.
-
-| Behavior | Result at the audited revision |
+| Area | What v4 preserves |
 | --- | --- |
-| Visible row selection | v3 exposes `maintainVisibleContentPosition.anchor`. The rewrite ignores explicit choices on insertion. When a middle row grows 30 pt, even an end-aligned following list scrolled away from the end moves the last visible row down 30 pt. Automatic insertion anchoring passes in the array fixture. |
-| Header resize | Growing a header above the viewport by 50 pt moves the offset by 50 pt even with anchoring disabled or `size: false`. Default compensation passes. |
-| Shared web scroll | Before layout, 100 rows estimated at 50 px commit with zero extent. A sibling measuring in that commit expects 5,000 px. |
-| Empty list fill | With `showImmediately` and a known viewport, the first commit with data has zero mounted rows. Six appear in a subsequent commit. The v3 fixture mounted six immediately. This counts commits, not visible frames. |
-| Dataset replacement | Replacing data 96 ms into a 100 ms delay widens the new window from 5 to 10 rows after 4 ms. v3 restarts the delay. |
-| Slot reservation | In a 150 pt viewport with 750 pt draw distance, both expand from 5 to 35 rows. v3 reserves 40 slots. The rewrite grows from 32 to 35. No timing cost has been established. |
+| Visible rows | Explicit start and end anchors work for insertions and resizes. An end-aligned following list preserves the bottom row even when reading older items. If all visible keys disappear, the row touching the lower boundary can hold the position. |
+| Header and footer | The initial native commit measures both edges. Disabling size anchoring also disables compensation for later header growth. |
+| Shared web scroll | A sibling measuring 100 estimated 50 px rows in the first commit sees 5,000 px of content. Hidden rows keep their sizes and visible empty rows can measure zero. |
+| Empty list fill | With a known viewport and `showImmediately`, the first commit with data contains the initial rows. |
+| Dataset replacement | Changing `dataKey` restarts the delay before the render window expands. |
+| Slot reservation | The initial iOS pool accommodates expansion from 5 to 35 rows without mounting extra slots. |
 
-Hidden web rows already retain measured sizes while visible empty rows can measure zero. The rewrite does not emit the old inaccurate-estimate warning. The two release tools use different build paths. Before maintaining v3 separately, check the v3 publish branch guard and the push target in `create-release.ts`. The v3 showcase also moved to Expo 58 and RN 0.88 while this checkout uses Expo 54 and RN 0.81.
+The platform checks exercised the fixes on an iOS 26.5 simulator and Android emulator. During four iOS Safari swipes, keyed prepends retained the offset correction through drag and momentum. Like v3, compensating for an insertion can interrupt the gesture.
 
-Two platform differences need direct evidence. The rewrite writes absolute web offsets but lacks v3's iOS Safari drag interruption during keyed prepends. Check a prepend during active touch and momentum. On native, v3 pixel-aligns translations on both mobile platforms. The rewrite uses an iOS transform and an Android layout position for its vertical anchor. Check repeated fractional adjustments at large offsets with the native anchor active before deciding whether to port either implementation.
+A native Release fixture jumped near the end of 100,000 rows of 50.25 points each and inserted rows twelve times with an end anchor. The tracked row finished 0.33 points from its starting position on iOS and at the same position on Android. Android had up to 1 dp of transient movement. The first layout measured an 81 point header and a 35 point footer to within device rounding. These checks preceded the separate fallback for removing all visible keys.
 
 ## Where the historical failures reproduce
 
