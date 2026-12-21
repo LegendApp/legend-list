@@ -222,7 +222,7 @@ test("resized array hints follow their keys but still require fresh measurements
     next.reconcile(old, [], 0, true);
     expect(next.offset(1)).toBe(80);
     expect(next.known(0)).toBeUndefined();
-    expect(next.snapshot().sizes.size).toBe(0);
+    expect(next.knownSizes.size).toBe(0);
     next.measure(0, 60, "2");
     expect(next.offset(1)).toBe(60);
     expect(next.known(0)).toBe(60);

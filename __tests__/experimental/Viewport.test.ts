@@ -1092,7 +1092,7 @@ test("a distant collection jump estimates by type only within the new window", (
     v.update({ nativeSize: v.frame.total, observed: 0 });
     expect(v.geometry.size(1)).toBe(800);
     expect(v.geometry.known(1)).toBeUndefined();
-    expect(v.geometry.snapshot().averages.large).toEqual({ average: 800, count: 1 });
+    expect(v.geometry.averages().large).toEqual({ average: 800, count: 1 });
     expect(v.positionAtIndex(2)).toBe(840);
     expect(v.geometry.size(2)).toBe(430);
     expect(v.frame.rows.map((r) => r.index)).toEqual([0, 1]);
@@ -1106,7 +1106,7 @@ test("a distant collection jump estimates by type only within the new window", (
     const message = v.frame.rows.find((r) => r.item === -1)!;
     v.update({ frame: v.frame, measurements: [[message, 810]] });
     expect(v.geometry.known(2)).toBe(810);
-    expect(v.geometry.snapshot().averages.large).toEqual({ average: 805, count: 2 });
+    expect(v.geometry.averages().large).toEqual({ average: 805, count: 2 });
     detach();
 });
 
@@ -1325,7 +1325,7 @@ describe("row estimates across list remounts", () => {
         const list = mount({ data: [...data] });
         const { frame } = list;
         expect(list.geometry.offset(1)).toBe(400);
-        expect(list.geometry.snapshot().sizes.size).toBe(0);
+        expect(list.geometry.knownSizes.size).toBe(0);
         list.update({ frame, measurements: [[frame.rows[0]!, 300]] });
         expect(list.geometry.offset(1)).toBe(300);
         expect(list.geometry.known(0)).toBe(300);

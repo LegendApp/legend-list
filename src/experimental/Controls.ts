@@ -384,7 +384,7 @@ export class Controls<T> {
             elementAtIndex: (index) => v.elements.get(index),
             end: visibleIndex(v.end),
             endBuffered: v.endBuffered,
-            getAverageItemSizes: () => g.snapshot().averages,
+            getAverageItemSizes: () => g.averages(),
             indexByKey: (key) => g.index(key),
             isEndReached: !!this.events.end?.reached,
             isStartReached: !!this.events.start?.reached,
@@ -411,7 +411,7 @@ export class Controls<T> {
             scrollVelocity: getScrollVelocity(this.samples, performance.now()),
             sizeAtIndex: (index) => g.known(index),
             get sizes() {
-                return g.snapshot().sizes;
+                return g.knownSizes;
             },
             start: visibleIndex(v.start),
             startBuffered: v.startBuffered,

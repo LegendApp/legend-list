@@ -26,6 +26,7 @@ export class Geometry<T> {
     private measured = new Map<string, number>();
     private paused?: Map<number, number>;
     private readonly sizes = new Map<number, number>();
+    private byKey?: Map<string, number>;
     private readonly packing?: PackedRows;
     private readonly gap: number;
     private count: number;
@@ -100,6 +101,7 @@ export class Geometry<T> {
     // Keep positions stable through reflow. Each row must be measured again at the new width.
     reflow(next: ListInputs<T>) {
         this.inputs = next;
+        this.byKey = undefined;
         this.hints ??= new Set();
         for (const index of this.measured.values()) this.hints.add(index);
         // Keep array keys so the next refresh can relocate these provisional heights.
@@ -134,6 +136,7 @@ export class Geometry<T> {
                     return false;
                 const shift = length - this.length;
                 if (shift && prior.every((item, i) => data[i + shift] === item)) {
+                    this.byKey = undefined;
                     this.confirmed = new Set();
                     this.prefix = 0;
                 } else {
@@ -182,6 +185,7 @@ export class Geometry<T> {
         this.length = length;
         this.inputs = next;
         if (!changed) return true;
+        this.byKey = undefined;
         // Refresh the affected tree nodes after the caller reads the old anchor offset.
         return () => {
             for (const index of changed) {
@@ -214,20 +218,30 @@ export class Geometry<T> {
         return key;
     }
 
-    snapshot() {
+    // Only callers reading getState().sizes need the second index.
+    get knownSizes() {
+        if (this.byKey) return this.byKey;
         const sizes = new Map<string, number>();
+        for (const [index, size] of this.sizes) {
+            if (this.known(index) !== undefined) sizes.set(this.key(index), size);
+        }
+        this.byKey = sizes;
+        return sizes;
+    }
+
+    averages() {
         const averages: Record<string, { count: number; average: number }> = Object.create(null);
         for (const [index, size] of this.sizes) {
             if (this.known(index) === undefined) continue;
-            const item = this.item(index);
-            sizes.set(this.key(index, item), size);
             if (!size || (this.inputs.getFixedItemSize && !this.variable?.has(index))) continue;
-            const name = (item !== undefined && this.inputs.getItemType?.(item, index)) || "default";
+            const type = this.inputs.getItemType;
+            const item = type && this.item(index);
+            const name = (item !== undefined && type?.(item, index)) || "default";
             averages[name] ??= { average: 0, count: 0 };
             const value = averages[name];
             value.average += (size - value.average) / ++value.count;
         }
-        return { averages, sizes };
+        return averages;
     }
     // Move known sizes and return the first surviving anchor in viewport priority order.
     reconcile(
@@ -400,6 +414,7 @@ export class Geometry<T> {
         this.hint(index);
     }
     private hint(index: number) {
+        this.byKey?.delete(this.key(index));
         this.hints ??= new Set();
         this.hints.add(index);
     }
@@ -407,10 +422,10 @@ export class Geometry<T> {
     fill(index: number, bottom?: number) {
         const type = this.inputs.getItemType;
         if (!type || !this.inputs.dataSource || this.columns !== 1) return;
-        let averages: ReturnType<Geometry<T>["snapshot"]>["averages"] | undefined;
+        let averages: ReturnType<Geometry<T>["averages"]> | undefined;
         for (; index < this.length && (bottom === undefined || this.offset(index) <= bottom); index++) {
             if (!this.sizes.has(index) && !this.resolve(index)) {
-                averages ??= this.snapshot().averages;
+                averages ??= this.averages();
                 const item = this.item(index);
                 const avg = item !== undefined ? averages[type(item, index) || "default"]?.average : undefined;
                 if (avg && (bottom !== undefined || avg > this.estimate)) this.guess(index, Math.round(avg * 8) / 8);
@@ -519,6 +534,7 @@ export class Geometry<T> {
     measure(index: number, size: number, key?: string) {
         if (index < 0 || index >= this.length || !Number.isFinite(size) || size < 0) return false;
         if (key !== undefined) this.measured.set(key, index);
+        this.byKey?.set(key ?? this.key(index), size);
         this.hints?.delete(index);
         if (this.confirmed) {
             this.confirmed.add(index);

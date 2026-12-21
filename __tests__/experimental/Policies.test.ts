@@ -90,6 +90,46 @@ test("a held collection key survives reinsertion and releases on deletion", () =
     detach();
 });
 
+test("size reads reuse a live key map without computing type averages", () => {
+    let types = 0;
+    const { ref, view } = mount({
+        ...inputs,
+        getItemType: () => {
+            types++;
+            return "row";
+        },
+    });
+    view.geometry.measure(0, 40, "0");
+    types = 0;
+    const sizes = ref.getState().sizes;
+    expect(sizes.get("0")).toBe(40);
+    expect(ref.getState().sizes).toBe(sizes);
+    expect(types).toBe(0);
+    view.geometry.measure(1, 50, "1");
+    view.geometry.measure(0, 0, "0");
+    expect(ref.getState().sizes).toBe(sizes);
+    expect([...sizes]).toEqual([
+        ["0", 0],
+        ["1", 50],
+    ]);
+    expect(ref.getState().getAverageItemSizes().row).toEqual({ average: 50, count: 1 });
+    view.geometry.reflow({ ...view.inputs, cross: 120 });
+    expect(ref.getState().sizes.size).toBe(0);
+    view.geometry.measure(1, 50, "1");
+    expect([...ref.getState().sizes]).toEqual([["1", 50]]);
+});
+
+test("fixed size keys are confirmed again after a prepend even at an unchanged height", () => {
+    const { ref, view } = mount({ ...inputs, getFixedItemSize: () => 50 });
+    view.geometry.resolveTarget(80);
+    expect(ref.getState().sizes.get("80")).toBe(50);
+    view.update({ inputs: { ...view.inputs, data: [-1, ...data] } });
+    const sizes = ref.getState().sizes;
+    expect(sizes.has("80")).toBe(false);
+    view.geometry.resolve(81);
+    expect(sizes.get("80")).toBe(50);
+});
+
 test("remembers a held key, reports positions and sizes, and releases subscriptions", async () => {
     const sizes: number[] = [];
     const controls = mount({ ...inputs, onItemSizeChanged: (info) => sizes.push(info.size) });
