@@ -330,14 +330,26 @@ RCTScrollViewComponentView *findScrollView(NSView *root, NSInteger tag) {
     NSClipView *clip = _clip;
     RCTUIScrollView *scroll = _scroll;
     NSView *document = _owner.containerView;
-    const CGFloat delta = _scrollbarTarget.adjustment(_targetViewport, NSMaxY(document.bounds));
-    if (delta != 0) {
-        _targetBounds = NSOffsetRect(_targetBounds, 0, delta);
-        _targetViewport = NSOffsetRect(_targetViewport, 0, delta);
-    }
     if (![self hasAttachedScroll] ||
-        !_source.update(clip.bounds, scroll.documentVisibleRect, NSMaxY(document.bounds), [self scrollAnchorY]) ||
-        !NSEqualRects(_targetBounds, [clip constrainBoundsRect:_targetBounds]) ||
+        !_source.update(clip.bounds, scroll.documentVisibleRect, NSMaxY(document.bounds), [self scrollAnchorY])) {
+        [self finishPreparation:NO];
+        return;
+    }
+
+    if (_source.scroller && _release.fraction == 1) {
+        if (_release.retargetEnd(clip, _targetBounds)) {
+            _targetViewport = [document convertRect:_targetBounds fromView:clip];
+            [self emitPrepareScroll:YES landed:NO];
+            return;
+        }
+    } else {
+        const CGFloat delta = _scrollbarTarget.adjustment(_targetViewport, NSMaxY(document.bounds));
+        if (delta != 0) {
+            _targetBounds = NSOffsetRect(_targetBounds, 0, delta);
+            _targetViewport = NSOffsetRect(_targetViewport, 0, delta);
+        }
+    }
+    if (!NSEqualRects(_targetBounds, [clip constrainBoundsRect:_targetBounds]) ||
         !NSEqualRects(_targetViewport, [document convertRect:_targetBounds fromView:clip])) {
         [self finishPreparation:NO];
         return;

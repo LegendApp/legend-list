@@ -40,6 +40,18 @@ struct ScrollerRelease {
         else queued = point;
     }
 
+    // Row measurements can move the end while its paint is pending. A queued
+    // drag point belongs to the next preparation, not the one in flight.
+    bool retargetEnd(NSClipView *clip, NSRect &target) const {
+        if (fraction != 1 || queued) return false;
+        NSRect end = target;
+        end.origin.y = NSMaxY(clip.documentView.frame) - NSHeight(end);
+        end = [clip constrainBoundsRect:end];
+        if (NSEqualRects(end, target)) return false;
+        target = end;
+        return true;
+    }
+
     bool action(NSEventType type, NSPoint location, double value) {
         const bool duplicate = type == NSEventTypeLeftMouseUp && landed && tracking &&
             std::abs(location.y - pointer.y) < 1e-6 && std::abs(value - fraction) < 1e-12;
@@ -48,7 +60,7 @@ struct ScrollerRelease {
         landed = false;
         pointer = location;
         fraction = value;
-        return duplicate;
+        return duplicate && value != 1;
     }
 };
 
