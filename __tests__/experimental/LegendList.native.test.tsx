@@ -22,6 +22,7 @@ import {
 import { type Handle, useViewport } from "@/experimental/useViewport";
 import type { AlwaysRenderConfig, SynchronousScrollControllerProps } from "@/types.base";
 import { expect, jest, spyOn, test } from "bun:test";
+import { sourceFor } from "../helpers/sourceFor";
 import { act } from "../helpers/testingLibrary";
 import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
 import { installFakeClock } from "../helpers/webScrollHarness";
@@ -404,12 +405,18 @@ test("does not issue a programmatic scroll during a coast for floating point mea
     }
 });
 
-test("the hook keeps one collection through rerenders and detaches replaced sources", () => {
+test("the hook keeps one source through rerenders and detaches replaced sources", () => {
     let source!: DataSource<number>;
-    const alternate = createDataSource([10, 11], { keyExtractor: String });
+    const sourceRows = [0, 1, 2];
+    const alternateRows = [10, 11];
+    const alternate = sourceFor(alternateRows);
     const refs = [React.createRef<Handle>(), React.createRef<Handle>()];
     function App({ swap }: { swap: boolean }) {
-        source = useDataSource(swap ? [100] : [0, 1, 2], { keyExtractor: String });
+        source = useDataSource({
+            getItem: (i) => sourceRows[i],
+            getKey: (i) => String(sourceRows[i]),
+            getLength: () => sourceRows.length,
+        });
         return (
             <>
                 {refs.map((ref, i) => (
@@ -437,14 +444,23 @@ test("the hook keeps one collection through rerenders and detaches replaced sour
             }
         });
         const first = source;
-        act(() => source.append(3));
+        act(() => {
+            sourceRows.push(3);
+            source.insert(sourceRows.length - 1);
+        });
         expect(lengths()).toEqual([200, 200]);
         act(() => tree.update(<App swap />));
         expect(source).toBe(first);
         expect(lengths()).toEqual([200, 100]);
-        act(() => source.prepend([-1]));
+        act(() => {
+            sourceRows.unshift(-1);
+            source.insert(0, 1);
+        });
         expect(lengths()).toEqual([250, 100]);
-        act(() => alternate.remove(0));
+        act(() => {
+            alternateRows.splice(0, 1);
+            alternate.remove(0);
+        });
         expect(lengths()).toEqual([250, 50]);
     } finally {
         act(() => tree?.unmount());
@@ -452,12 +468,8 @@ test("the hook keeps one collection through rerenders and detaches replaced sour
 });
 
 test("preserving layout only renders cells targeted by the edit", () => {
-    const dataSource = createDataSource(
-        Array.from({ length: 100 }, (_, id) => ({ id, label: "" })),
-        {
-            keyExtractor: (row) => String(row.id),
-        },
-    );
+    const dataSourceRows = Array.from({ length: 100 }, (_, id) => ({ id, label: "" }));
+    const dataSource = sourceFor(dataSourceRows, (row) => String(row.id));
     const rendered: string[] = [];
     let tree!: ReactTestRenderer;
     try {
@@ -478,14 +490,19 @@ test("preserving layout only renders cells targeted by the edit", () => {
         act(() => tree.root.findByType(ScrollView).props.onLayout({ nativeEvent: { layout: { height: 200 } } }));
         expect(rendered).toHaveLength(4);
         rendered.length = 0;
-        act(() => dataSource.update(99, { id: 99, label: "outside" }, "preserve"));
+        act(() => {
+            dataSourceRows[99] = { id: 99, label: "outside" };
+            dataSource.update(99, 1, "preserve");
+        });
         expect(rendered).toEqual([]);
         const row = dataSource.getItem(1)!;
         row.label = "same object";
         act(() =>
             dataSource.batch(() => {
-                dataSource.update(1, row, "preserve");
-                dataSource.update(2, { id: 2, label: "new object" }, "preserve");
+                dataSourceRows[1] = row;
+                dataSource.update(1, 1, "preserve");
+                dataSourceRows[2] = { id: 2, label: "new object" };
+                dataSource.update(2, 1, "preserve");
             }),
         );
         expect(rendered).toEqual(["same object", "new object"]);
@@ -1755,10 +1772,7 @@ for (const mode of ["array", "collection"]) {
         Object.assign(Platform, { OS: "macos" });
         const clock = installFakeClock();
         const data = Array.from({ length: 86016 }, (_, i) => i);
-        const input =
-            mode === "array"
-                ? { data, keyExtractor: String }
-                : { dataSource: createDataSource(data, { keyExtractor: String }) };
+        const input = mode === "array" ? { data, keyExtractor: String } : { dataSource: sourceFor(data) };
         const ref = React.createRef<Handle>();
         function Row(_props: { item: number | undefined }) {
             return null;
@@ -2005,10 +2019,8 @@ test("limits macOS scrollbar preparation to the two visible windows and restores
 
 test("keeps the last usable viewport, collection and inset reports through a zero-height keyboard layout", () => {
     const ref = React.createRef<Handle>();
-    const dataSource = createDataSource(
-        Array.from({ length: 20 }, (_, i) => i),
-        { keyExtractor: String },
-    );
+    const dataSourceRows = Array.from({ length: 20 }, (_, i) => i);
+    const dataSource = sourceFor(dataSourceRows);
     let tree!: ReactTestRenderer;
     try {
         act(() => {
@@ -2040,7 +2052,10 @@ test("keeps the last usable viewport, collection and inset reports through a zer
             scrollLength: 3,
             start: 19,
         });
-        act(() => dataSource.append(20));
+        act(() => {
+            dataSourceRows.push(20);
+            dataSource.insert(dataSourceRows.length - 1);
+        });
         expect(ref.current!.getState().contentLength).toBe(1386);
         resize(276);
         act(() => ref.current!.reportContentInset({ bottom: 0 }));
@@ -2878,7 +2893,8 @@ test("ignores layout and recycling edits outside a row", () => {
 for (const collection of [false, true]) {
     for (const readsIndex of [false, true]) {
         test(`only rerenders moved ${collection ? "collection" : "array"} rows when index is ${readsIndex ? "read" : "ignored"}`, () => {
-            const source = createDataSource([1, 2, 3], { keyExtractor: String });
+            const sourceRows = [1, 2, 3];
+            const source = sourceFor(sourceRows);
             const rendered: number[] = [];
             const later = new Map<number, () => number>();
             function render(info: { item: number | undefined; index: number }) {
@@ -2907,7 +2923,9 @@ for (const collection of [false, true]) {
                 act(() => {
                     if (collection)
                         source.batch(() => {
+                            sourceRows.splice(2, 0, ...sourceRows.splice(0, 1));
                             source.move(0, 2);
+                            sourceRows.splice(1, 0, ...sourceRows.splice(0, 1));
                             source.move(0, 1);
                         });
                     else tree.update(app([3, 2, 1]));
@@ -2983,7 +3001,8 @@ test("refreshes rendered data readers, dataVersion and explicit item updates", (
             renderItem={render}
         />
     );
-    const source = createDataSource(data, { keyExtractor });
+    const sourceRows = data.slice();
+    const source = sourceFor(sourceRows, keyExtractor);
     let tree!: ReactTestRenderer;
     try {
         act(() => {
@@ -3008,13 +3027,18 @@ test("refreshes rendered data readers, dataVersion and explicit item updates", (
         );
         seen.length = 0;
         data[0].label = "updated";
-        act(() => source.update(0, data[0]));
+        act(() => {
+            sourceRows[0] = data[0];
+            source.update(0);
+        });
         expect(seen).toEqual(["updated"]);
         data[0].label = "mixed";
         act(() =>
             source.batch(() => {
-                source.update(0, data[0], "preserve");
-                source.append({ id: 3, label: "new row" });
+                sourceRows[0] = data[0];
+                source.update(0, 1, "preserve");
+                sourceRows.push({ id: 3, label: "new row" });
+                source.insert(sourceRows.length - 1);
             }),
         );
         expect(seen).toEqual(["updated", "mixed", "new row"]);
@@ -3487,10 +3511,8 @@ test("commits the first measured window once and reuses only estimates on remoun
 test("moves the Android collection anchor on prepend and ignores an older end receipt during streaming", () => {
     const os = Platform.OS;
     Object.assign(Platform, { OS: "android" });
-    const dataSource = createDataSource(
-        Array.from({ length: 20 }, (_, i) => i),
-        { keyExtractor: String },
-    );
+    const dataSourceRows = Array.from({ length: 20 }, (_, i) => i);
+    const dataSource = sourceFor(dataSourceRows);
     const ref = React.createRef<Handle>();
     let tree!: ReactTestRenderer;
     try {
@@ -3515,9 +3537,15 @@ test("moves the Android collection anchor on prepend and ignores an older end re
         const top = () => host.props.children.props.children[0].props.style.top;
         const before = top();
         report(700);
-        act(() => dataSource.prepend([-2, -1]));
+        act(() => {
+            dataSourceRows.unshift(-2, -1);
+            dataSource.insert(0, 2);
+        });
         expect(top() - before).toBe(100);
-        act(() => dataSource.append(20));
+        act(() => {
+            dataSourceRows.push(20);
+            dataSource.insert(dataSourceRows.length - 1);
+        });
         report(800);
         expect(ref.current!.getState().scroll).toBe(850);
         expect(top() - before).toBe(150);
@@ -3994,10 +4022,8 @@ test("reuses the slot of a row whose type changes in place", () => {
 
 test("updates, relocates and drops released native rows with data source edits", () => {
     type Entry = { id: number; label: string };
-    const dataSource = createDataSource(
-        Array.from({ length: 40 }, (_, id) => ({ id, label: "a" })),
-        { keyExtractor: (entry: Entry) => String(entry.id) },
-    );
+    const dataSourceRows = Array.from({ length: 40 }, (_, id) => ({ id, label: "a" }));
+    const dataSource = sourceFor(dataSourceRows, (entry: Entry) => String(entry.id));
     const log: string[] = [];
     const shown = new Map<number, { label: string; renders: number; instance: number }>();
     let instances = 0;
@@ -4053,16 +4079,25 @@ test("updates, relocates and drops released native rows with data source edits",
         // An in-place content edit reaches the released row, as it would an active one.
         const entry = dataSource.getItem(2)!;
         entry.label = "edited";
-        act(() => dataSource.update(2, entry, "preserve"));
+        act(() => {
+            dataSourceRows[2] = entry;
+            dataSource.update(2, 1, "preserve");
+        });
         expect(shown.get(2)).toMatchObject({ instance, label: "edited", renders: 2 });
         // An insert above moves the released row to its new index and position.
-        act(() => dataSource.splice(0, 0, { id: -1, label: "a" }));
+        act(() => {
+            dataSourceRows.splice(0, 0, { id: -1, label: "a" });
+            dataSource.insert(0, 1);
+        });
         expect(shown.get(2)!.instance).toBe(instance);
         expect(row(2).nativeID).toBe("legend-list-sync-row:3");
         expect(row(2).style.top).toBe(150);
         expect(new Set(nativeIDs()).size).toBe(nativeIDs().length);
         // An edit that may change the row's layout drops it.
-        act(() => dataSource.update(3, { id: 2, label: "replaced" }));
+        act(() => {
+            dataSourceRows[3] = { id: 2, label: "replaced" };
+            dataSource.update(3);
+        });
         expect(row(2)).toBeUndefined();
         expect(log).toContain(`unmount ${instance}`);
         expect(new Set(nativeIDs()).size).toBe(nativeIDs().length);

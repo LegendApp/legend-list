@@ -4,7 +4,6 @@ import { Animated } from "react-native";
 
 import {
     LegendList,
-    type LegendListDataSource,
     type LegendListDataSourceProps,
     type LegendListProps,
     type LegendListRef,
@@ -18,9 +17,7 @@ type AnimatedProps<P extends { data?: unknown; dataSource?: unknown }> = Animate
     Pick<P, "data" | "dataSource">;
 
 const AnimatedLegendList = Animated.createAnimatedComponent(LegendList) as Pick<React.FC, keyof React.FC> & {
-    <T, S extends LegendListDataSource<T> = LegendListDataSource<T>>(
-        props: AnimatedProps<LegendListDataSourceProps<T, string | undefined, S>>,
-    ): React.ReactElement | null;
+    <T>(props: AnimatedProps<LegendListDataSourceProps<T>>): React.ReactElement | null;
     <T>(props: AnimatedProps<LegendListProps<T>>): React.ReactElement | null;
 };
 

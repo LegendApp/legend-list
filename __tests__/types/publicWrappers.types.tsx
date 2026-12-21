@@ -346,10 +346,14 @@ const KeyboardArray = (
 );
 void KeyboardArray;
 
-const messages = createDataSource([{ id: "one" }], { keyExtractor: (item) => item.id });
-messages.append({ id: "two" });
-// @ts-expect-error Mutations preserve the inferred item type.
-messages.update(0, { id: 1 });
+const messages = createDataSource({
+    getItem: (index) => ({ id: String(index) }),
+    getKey: String,
+    getLength: () => 2,
+});
+messages.update(0);
+// @ts-expect-error The store owns the item. Notifications only take coordinates.
+messages.update(0, { id: "two" });
 const collections = [
     <Web dataSource={messages} key="web" renderItem={({ item }) => item?.id} />,
     <Native dataSource={messages} key="native" renderItem={({ item }) => item?.id} />,

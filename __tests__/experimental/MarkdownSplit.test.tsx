@@ -3,10 +3,10 @@ import { Platform, Text } from "react-native";
 
 import * as platformScroll from "@/core/doScrollTo";
 import * as nativeScroll from "@/core/doScrollTo.native";
-import { createDataSource } from "@/data-source";
 import type { LegendListRef } from "@/types.base";
 import { beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { createRecordingScrollHost, listImplementations, type SharedLegendList } from "../helpers/sharedListHarness";
+import { sourceFor } from "../helpers/sourceFor";
 import { act } from "../helpers/testingLibrary";
 import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
 import { installFakeClock } from "../helpers/webScrollHarness";
@@ -22,10 +22,8 @@ function replay(LegendList: SharedLegendList, stepped: boolean) {
     const driver = spyOn(platformScroll, "doScrollTo").mockImplementation(nativeScroll.doScrollTo);
     const start = spyOn(platformScroll, "getScrollStart").mockImplementation(nativeScroll.getScrollStart);
     const ref = React.createRef<LegendListRef>();
-    const source = createDataSource(
-        Array.from({ length: 275 }, (_, i) => i),
-        { keyExtractor: String },
-    );
+    const sourceRows = Array.from({ length: 275 }, (_, i) => i);
+    const source = sourceFor(sourceRows);
     const { renderScrollComponent, writes } = createRecordingScrollHost();
     const calls: number[] = [];
     const layout = { height: 437, width: 880 };
@@ -83,12 +81,15 @@ function replay(LegendList: SharedLegendList, stepped: boolean) {
         const state = ref.current!.getState();
         const before = mounted();
         calls.length = 0;
-        act(() => source.update(200, 200));
+        act(() => {
+            source.update(200);
+        });
         const edit = calls.splice(0);
         act(() =>
             source.batch(() => {
-                source.update(201, 201);
-                source.splice(202, 0, 275, 276);
+                source.update(201);
+                sourceRows.splice(202, 0, 275, 276);
+                source.insert(202, 2);
             }),
         );
         return {

@@ -201,16 +201,19 @@ export function nativeMemory({
             sample("feedUnmount");
         }
         async function chat() {
-            const dataSource = createDataSource(
-                Array.from({ length: 10000 }, (_, i) => create(i)),
-                { keyExtractor: key },
-            );
+            const rows = Array.from({ length: 10000 }, (_, i) => create(i));
+            const dataSource = createDataSource({
+                getItem: (i) => rows[i],
+                getKey: (i) => key(rows[i]),
+                getLength: () => rows.length,
+            });
             sample("chatInput");
             const end = await mount({ dataSource }, "chatMount");
             if (end.last !== "bench/9999/24" || Math.abs(end.bottom) > 2) report("START_MISSED");
             const after = await measure("prepend", async () => {
                 for (let i = 0; i < 24; i++) {
-                    dataSource.prepend(Array.from({ length: 10 }, (_, j) => create(j - 10 * (i + 1))));
+                    rows.unshift(...Array.from({ length: 10 }, (_, j) => create(j - 10 * (i + 1))));
+                    dataSource.insert(0, 10);
                     await frame();
                     await frame();
                 }
@@ -218,10 +221,12 @@ export function nativeMemory({
             if (end.first !== after.first || Math.abs(end.top - after.top) > 2) report("ANCHOR_DRIFT");
             const result = await measure("stream", async () => {
                 for (let id = 10000; id < 10008; id++) {
-                    dataSource.append({ id, words: 4 });
+                    rows.push({ id, words: 4 });
+                    dataSource.insert(rows.length - 1);
                     await frame();
                     for (let i = 1; i <= 8; i++) {
-                        dataSource.update(dataSource.getLength() - 1, { id, words: 4 + i * 5 });
+                        rows[rows.length - 1] = { id, words: 4 + i * 5 };
+                        dataSource.update(rows.length - 1);
                         await frame();
                         await frame();
                     }

@@ -1,9 +1,9 @@
-import { createDataSource } from "@/data-source";
 import { Controls } from "@/experimental/Controls";
 import { Geometry } from "@/experimental/Geometry";
 import type { ListProps } from "@/experimental/useViewport";
 import { Viewport } from "@/experimental/Viewport";
 import { expect, test } from "bun:test";
+import { sourceFor } from "../helpers/sourceFor";
 
 const data = Array.from({ length: 100 }, (_, i) => i);
 const inputs = { data, drawDistance: 100, estimatedItemSize: 50, keyExtractor: String, renderItem: () => null };
@@ -74,18 +74,23 @@ test.each([false, true])("a distant prepend keeps the same row without scanning 
 });
 
 test("a held collection key survives reinsertion and releases on deletion", () => {
-    const dataSource = createDataSource(data, { keyExtractor: String });
+    const dataSourceRows = data.slice();
+    const dataSource = sourceFor(dataSourceRows);
     const { view, ref } = mount({ dataSource, estimatedItemSize: 50, renderItem: () => null });
     const detach = dataSource.subscribe((edit) => view.mutate(dataSource, edit));
     view.update({ target: { offset: 512 } });
     expect(ref.anchorVisibleContent()).toEqual({ key: "10", offset: 12 });
     dataSource.batch(() => {
+        dataSourceRows.splice(10, 1);
         dataSource.remove(10);
-        dataSource.splice(20, 0, 10);
+        dataSourceRows.splice(20, 0, 10);
+        dataSource.insert(20, 1);
     });
     expect(view.scroll).toBe(1012);
+    dataSourceRows.splice(20, 1);
     dataSource.remove(20);
-    dataSource.prepend([-1]);
+    dataSourceRows.unshift(-1);
+    dataSource.insert(0, 1);
     expect(view.scroll).toBe(1012);
     detach();
 });

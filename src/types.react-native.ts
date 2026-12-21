@@ -14,7 +14,6 @@ import type {
 
 import type {
     AnchoredEndSpaceConfig,
-    LegendListDataSource,
     LegendListDataSourcePropsBase,
     LegendListPropsBase,
     LegendListRef as LegendListRefBase,
@@ -28,8 +27,6 @@ export type {
     AlwaysRenderConfig,
     AnchoredEndSpaceConfig,
     ColumnWrapperStyle,
-    DataSourceMutationBatch,
-    DataSourceOperation,
     Insets,
     LayoutRectangle,
     LegendListArrayDataModeProps,
@@ -91,8 +88,7 @@ export type LegendListProps<
 export type LegendListDataSourceProps<
     ItemT = any,
     TItemType extends string | undefined = string | undefined,
-    S extends LegendListDataSource<ItemT> = LegendListDataSource<ItemT>,
-> = LegendListPropsOverrides<LegendListDataSourcePropsBase<ItemT, ScrollViewProps, TItemType, S>>;
+> = LegendListPropsOverrides<LegendListDataSourcePropsBase<ItemT, ScrollViewProps, TItemType>>;
 
 export type LegendListRef = Omit<
     LegendListRefBase,

@@ -1,11 +1,11 @@
 import * as React from "react";
 
-import { createDataSource } from "@/data-source";
 import { internal, LegendList, useIsLastItem } from "@/experimental/react";
 import { Slots, useRows } from "@/experimental/slots";
 import type { Handle } from "@/experimental/useViewport";
 import { type Row, Viewport } from "@/experimental/Viewport";
 import { expect, test } from "bun:test";
+import { sourceFor } from "../helpers/sourceFor";
 import { act } from "../helpers/testingLibrary";
 import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
 import { installFakeClock, mockListContent } from "../helpers/webScrollHarness";
@@ -58,10 +58,8 @@ test("synchronizes web scroll events and imperative jumps and releases observers
         expect(host.scrollTop).toBe(4800);
         expect(tree.root.findAllByType("span").at(-1)!.props.children).toBe(99);
 
-        const source = createDataSource(
-            Array.from({ length: 100 }, (_, i) => i),
-            { keyExtractor: String },
-        );
+        const sourceRows = Array.from({ length: 100 }, (_, i) => i);
+        const source = sourceFor(sourceRows);
         host.scrollTop = 0;
         act(() =>
             tree.update(
@@ -80,6 +78,7 @@ test("synchronizes web scroll events and imperative jumps and releases observers
         });
         expect(host.scrollTop).toBe(1500);
         act(() => {
+            sourceRows.splice(40, 0, ...sourceRows.splice(30, 1));
             source.move(30, 40);
             // The previous scroll write can dispatch before the move commits.
             tree.root.findAllByType("div")[0]!.props.onScroll({ currentTarget: host });
@@ -199,7 +198,8 @@ test("reobserves a row resized while an edit to its content awaits commit", () =
         firstElementChild: mockListContent(children),
         scrollTop: 0,
     });
-    const source = createDataSource(["a", "b", "c", "d", "e", "f"], { keyExtractor: String });
+    const sourceRows = ["a", "b", "c", "d", "e", "f"];
+    const source = sourceFor(sourceRows);
     const ref = React.createRef<Handle>();
     let tree!: ReactTestRenderer;
     Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: Observer });
@@ -220,7 +220,8 @@ test("reobserves a row resized while an edit to its content awaits commit", () =
         bindings.length = 0;
         act(() => {
             // The second element still shows "b". After the prepend, index 1 is "a".
-            source.prepend(["z"]);
+            sourceRows.unshift("z");
+            source.insert(0, 1);
             measures([children[1]], 90);
             expect(ref.current!.getState().sizeAtIndex(1)).toBe(50);
             expect(ref.current!.getState().sizeAtIndex(2)).toBe(50);

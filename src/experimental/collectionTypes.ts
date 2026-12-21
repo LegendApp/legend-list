@@ -1,27 +1,21 @@
-import type { ListDataSource } from "@legendapp/list/data-source";
+import type { DataSource } from "@legendapp/list/data-source";
 import type { LegendListListenerType, ListenerTypeValueMap } from "@/state/state";
-import type {
-    LegendListArrayDataModeProps,
-    LegendListDataSourceModeProps as Mode,
-    LegendListDataSourceRenderItemProps as Row,
-} from "@/types.base";
+import type { LegendListArrayDataModeProps, LegendListDataSourceRenderItemProps as Row } from "@/types.base";
 
-export type {
-    IndexedDataSource as LegendListIndexedDataSource,
-    ListDataSource as LegendListDataSource,
-} from "@legendapp/list/data-source";
+export type { DataSource as LegendListDataSource } from "@legendapp/list/data-source";
 
 export type LegendListDataSourceRenderItemProps<
     T,
     K extends string | number | undefined = string | number | undefined,
-    S extends ListDataSource<T> = ListDataSource<T>,
-> = Row<T, K, S>;
+> = Omit<Row<T, K>, "dataSource"> & { dataSource: DataSource<T> };
 
-export type LegendListDataSourceModeProps<
-    T,
-    K extends string | undefined,
-    S extends ListDataSource<T> = ListDataSource<T>,
-> = Mode<T, K, S> & { keyExtractor?: never };
+export interface LegendListDataSourceModeProps<T, K extends string | undefined> {
+    children?: never;
+    data?: never;
+    keyExtractor?: never;
+    dataSource: DataSource<T>;
+    renderItem: (props: LegendListDataSourceRenderItemProps<T, K>) => React.ReactNode;
+}
 
 export type LegendListDataMode<T, K extends string | undefined = string | undefined> =
     | LegendListArrayDataModeProps<T, K>

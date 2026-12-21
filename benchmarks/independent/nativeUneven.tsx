@@ -266,7 +266,14 @@ export function nativeUneven(options: Options) {
                 await nextFrame();
                 nodes.clear();
                 lastOffset = 0;
-                const source = mode === "collection" ? createDataSource(data, { keyExtractor }) : undefined;
+                const source =
+                    mode === "collection"
+                        ? createDataSource({
+                              getItem: (i) => data[i],
+                              getKey: (i) => keyExtractor(data[i]),
+                              getLength: () => data.length,
+                          })
+                        : undefined;
                 setInput({ arm, key: ++key, mode, source });
                 for (let i = 0; i < 120 && !nodes.has(3); i++) await nextFrame();
                 if (!nodes.has(3)) throw Error("Initial rows missing");

@@ -1,6 +1,7 @@
 import { createDataSource } from "@/data-source";
 import { Viewport } from "@/experimental/Viewport";
 import { describe, expect, test } from "bun:test";
+import { sourceFor } from "../helpers/sourceFor";
 
 const inputs = {
     data: Array.from({ length: 100 }, (_, i) => i),
@@ -126,7 +127,8 @@ describe("experimental viewport", () => {
     test.each([false, true])(
         "web keeps adjacent rows through a chat edit without growing the window (recycle %p)",
         (recycleItems) => {
-            const source = createDataSource(inputs.data, { keyExtractor: String });
+            const sourceRows = inputs.data.slice();
+            const source = sourceFor(sourceRows);
             const v = new Viewport<number>();
             const detach = source.subscribe((edit) => v.mutate(source, edit));
             v.update({
@@ -143,7 +145,7 @@ describe("experimental viewport", () => {
             const slots = () => v.frame.rows.map((row) => [row.index, row.slot]);
             const initial = slots();
             for (const size of [200, 50, 150, 50]) {
-                source.update(98, 98, "invalidate");
+                source.update(98);
                 expect(slots()).toEqual(initial);
                 const frame = v.frame;
                 v.update({ frame, measurements: [[frame.rows.find((row) => row.index === 98)!, size]] });
@@ -452,7 +454,8 @@ describe("experimental viewport", () => {
     });
 
     test("only resolves new rows when the scroll window overlaps a prepared range", () => {
-        const source = createDataSource(inputs.data, { keyExtractor: String });
+        const sourceRows = inputs.data.slice();
+        const source = sourceFor(sourceRows);
         const types: number[] = [];
         const viewport = new Viewport<number>();
         const props = {
@@ -727,15 +730,11 @@ test("does not duplicate an incomplete final grid row in overlapping prepared ra
 test("mutations relocate source measurements and the anchor without loading a distant prefix", () => {
     const viewport = new Viewport<number>();
     let reads = 0;
-    const source = createDataSource(
-        Array.from({ length: 1000000 }, (_, i) => i),
-        {
-            keyExtractor: (item) => {
-                reads++;
-                return String(item);
-            },
-        },
-    );
+    const sourceRows = Array.from({ length: 1000000 }, (_, i) => i);
+    const source = sourceFor(sourceRows, (item) => {
+        reads++;
+        return String(item);
+    });
     const detach = source.subscribe((edit) => viewport.mutate(source, edit));
     const frame = viewport.update({
         height: 200,
@@ -750,12 +749,15 @@ test("mutations relocate source measurements and the anchor without loading a di
     });
     viewport.update({ frame, measurements: [[frame.rows[0]!, 100]] });
     expect(viewport.scroll).toBe(45000050);
-    source.prepend([-2, -1]);
+    sourceRows.unshift(-2, -1);
+    source.insert(0, 2);
     expect(viewport.scroll).toBe(45000150);
+    sourceRows.splice(900012, 0, ...sourceRows.splice(900002, 1));
     source.move(900002, 900012);
     expect(viewport.scroll).toBe(45000650);
     expect(viewport.frame.rows.find((row) => row.top === viewport.scroll)?.item).toBe(900000);
-    source.update(900001, 899999);
+    sourceRows[900001] = 899999;
+    source.update(900001);
     expect(viewport.scroll).toBe(45000600);
     expect(viewport.frame.total).toBe(50000100);
     expect(reads).toBeLessThan(60);
@@ -826,10 +828,8 @@ test("preserves a distant fixed anchor without remeasuring the prefix after edit
 
 test("realigns sparse targets after resolving different fixed sizes in the landing window", () => {
     const viewport = new Viewport<number>();
-    const source = createDataSource(
-        Array.from({ length: 100_000 }, (_, i) => i),
-        { keyExtractor: String },
-    );
+    const sourceRows = Array.from({ length: 100_000 }, (_, i) => i);
+    const source = sourceFor(sourceRows);
     let calls = 0;
     viewport.update({
         height: 500,
@@ -1053,10 +1053,8 @@ test("holds surviving chat rows while an upward input discovers both fixed and m
 
 test("a distant collection jump estimates by type only within the new window", () => {
     const v = new Viewport<number>();
-    const source = createDataSource(
-        Array.from({ length: 2000 }, (_, i) => i),
-        { keyExtractor: String },
-    );
+    const sourceRows = Array.from({ length: 2000 }, (_, i) => i);
+    const source = sourceFor(sourceRows);
     const detach = source.subscribe((edit) => v.mutate(source, edit));
     const frame = v.update({
         height: 300,
@@ -1083,7 +1081,9 @@ test("a distant collection jump estimates by type only within the new window", (
     v.update({ observed: 3000 });
     const start = v.start;
     const row = v.positionAtIndex(start) - v.scroll;
-    source.prepend([-2, -1, ...Array.from({ length: 40 }, (_, i) => -3 - i)]);
+    const added = [-2, -1, ...Array.from({ length: 40 }, (_, i) => -3 - i)];
+    sourceRows.unshift(...added);
+    source.insert(0, added.length);
     expect(v.positionAtIndex(start + 42) - v.scroll).toBe(row);
     expect(v.geometry.size(1)).toBe(430);
     v.update({ nativeSize: v.frame.total + 1, observed: 0 });
@@ -1096,9 +1096,10 @@ test("a distant collection jump estimates by type only within the new window", (
     expect(v.positionAtIndex(2)).toBe(840);
     expect(v.geometry.size(2)).toBe(430);
     expect(v.frame.rows.map((r) => r.index)).toEqual([0, 1]);
-    source.prepend([-99]);
+    sourceRows.unshift(-99);
+    source.insert(0, 1);
     expect(v.geometry.size(2)).toBe(800);
-    source.update(2, -1, "invalidate");
+    source.update(2);
     expect(v.geometry.size(2)).toBe(430);
     v.update({ target: { offset: 3000 } });
     v.update({ target: { offset: 0 } });
@@ -1112,10 +1113,8 @@ test("a distant collection jump estimates by type only within the new window", (
 
 test("a collection prepend preserves fixed deviations without rereading the uniform rows", () => {
     const v = new Viewport<number>();
-    const source = createDataSource(
-        Array.from({ length: 100000 }, (_, i) => i),
-        { keyExtractor: String },
-    );
+    const sourceRows = Array.from({ length: 100000 }, (_, i) => i);
+    const source = sourceFor(sourceRows);
     const detach = source.subscribe((edit) => v.mutate(source, edit));
     let reads = 0;
     v.update({
@@ -1136,7 +1135,8 @@ test("a collection prepend preserves fixed deviations without rereading the unif
     for (let i = 10; i <= 10000; i += 10) v.update({ observed: 50 * i - 20 });
     expect(v.start).toBe(10000);
     reads = 0;
-    source.prepend([-1]);
+    sourceRows.unshift(-1);
+    source.insert(0, 1);
     expect(v.scroll).toBe(500030);
     expect(v.shift).toBe(50);
     expect(v.start).toBe(10001);
@@ -1250,10 +1250,8 @@ test.each(["observed", "imperative"])(
 );
 
 test("tail edits preserve sparse fixed and measured heights without revisiting earlier windows", () => {
-    const source = createDataSource(
-        Array.from({ length: 10000 }, (_, i) => i),
-        { keyExtractor: String },
-    );
+    const sourceRows = Array.from({ length: 10000 }, (_, i) => i);
+    const source = sourceFor(sourceRows);
     const v = new Viewport<number>();
     let calls = 0;
     const props = {
@@ -1273,14 +1271,20 @@ test("tail edits preserve sparse fixed and measured heights without revisiting e
     const before = v.frame.total;
     const start = v.start;
     calls = 0;
-    for (let i = 0; i < 12; i++) source.append(10000 + i);
+    for (let i = 0; i < 12; i++) {
+        sourceRows.push(10000 + i);
+        source.insert(sourceRows.length - 1);
+    }
     expect(calls).toBe(0);
     expect(v.frame.total).toBe(before + 600);
     expect(v.start).toBe(start);
     expect(v.geometry.known(2)).toBe(76);
     source.batch(() => {
-        source.append(10012);
-        source.splice(1, 1, 12926);
+        sourceRows.push(10012);
+        source.insert(sourceRows.length - 1);
+        sourceRows.splice(1, 1, 12926);
+        source.remove(1, 1);
+        source.insert(1, 1);
     });
     v.update({ target: { offset: 0 } });
     expect(v.geometry.known(1)).toBe(40);
@@ -1377,10 +1381,8 @@ test("keeps an already drawn forward row when measuring its neighbour pushes it 
 });
 
 test("keeps the leading chat buffer mounted while a streaming message is remeasured", () => {
-    const source = createDataSource(
-        Array.from({ length: 20 }, (_, id) => ({ id })),
-        { keyExtractor: (item) => String(item.id) },
-    );
+    const sourceRows = Array.from({ length: 20 }, (_, id) => ({ id }));
+    const source = sourceFor(sourceRows, (item) => String(item.id));
     const v = new Viewport<{ id: number }>();
     const detach = source.subscribe((edit) => v.mutate(source, edit));
     v.update({
@@ -1395,13 +1397,15 @@ test("keeps the leading chat buffer mounted while a streaming message is remeasu
     });
     v.update({ target: { end: true } });
     const first = v.frame.rows[0];
-    source.append({ id: 20 });
+    sourceRows.push({ id: 20 });
+    source.insert(sourceRows.length - 1);
     expect(v.frame.rows[0].key).toBe(first.key);
     const measure = (height: number) => v.update({ frame: v.frame, measurements: [[v.frame.rows.at(-1)!, height]] });
     measure(25);
     const top = v.frame.rows[0];
     for (const height of [25, 40, 55]) {
-        source.update(20, { id: 20 }, "invalidate");
+        sourceRows[20] = { id: 20 };
+        source.update(20);
         expect(v.geometry.known(20)).toBeUndefined();
         expect(v.geometry.size(20)).toBe(height);
         expect(v.frame.rows[0].slot).toBe(top.slot);
@@ -1410,7 +1414,11 @@ test("keeps the leading chat buffer mounted while a streaming message is remeasu
         expect(v.geometry.known(20)).toBe(height + 15);
         expect(v.scroll).toBe(v.frame.total - 200);
     }
-    source.update(20, { id: 21 }, "invalidate");
+    sourceRows[20] = { id: 21 };
+    source.batch(() => {
+        source.remove(20);
+        source.insert(20);
+    });
     expect(v.geometry.size(20)).toBe(100);
     detach();
 });
@@ -1422,9 +1430,7 @@ test.each([false, true])(
         const data = Array.from({ length: 1000 }, (_, i) => i);
         const props = {
             ...inputs,
-            ...(collection
-                ? { data: undefined, dataSource: createDataSource(data, { keyExtractor: String }) }
-                : { data }),
+            ...(collection ? { data: undefined, dataSource: sourceFor(data) } : { data }),
             synchronous: "macos" as const,
         };
         viewport.update({ height: 200, inputs: props });

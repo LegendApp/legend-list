@@ -254,14 +254,14 @@ Performance testing is complete with gaps. The Android memory difference, draw i
 
 #### Consumer migration
 
-The [list types](../src/experimental/collectionTypes.ts) accept both handles from [`createDataSource` and `useDataSource`](../src/data-source.ts). For imperative edits, start empty with `{ keyExtractor }` or supply an initial array. For [indexed storage](data-source.md#storage-you-already-own), supply `getLength`, `getItem` and a stable key for each row. The factory manages revisions, subscriptions and batching. Existing hand-written sources still fail the [type check](../__tests__/experimental/collection.types.tsx) even if a JavaScript swap works.
+The [list types](../src/experimental/collectionTypes.ts) accept a single handle from [`createDataSource` or `useDataSource`](../src/data-source.ts). Arrays use `data`. For [caller-owned storage](data-source.md#storage-you-already-own), supply `getLength`, `getItem` and `getKey`. The factory manages revisions, subscriptions and batching. Existing hand-written sources still fail the [type check](../__tests__/experimental/collection.types.tsx) even if a JavaScript swap works.
 
 A source inventory at Legend Apps `3990de35` found 14 class declarations implementing the old contract, including a test example. This counts declarations, not affected screens. Two production callers illustrate the migration cost.
 
 - Markdown passes `MarkdownBlockDataSource` to the list. Its indexed mode reads block IDs from the document adapter on demand and can look up a block by ID without storing the whole document in JavaScript.
 - The source editor passes `SourceLineDataSource`. It can represent a run of lines by the first ID and a count, and split runs on edits.
 
-Both editors can keep their existing storage. Pass `getKey` for rows whose contents are unloaded, then call `applyChanges` with ordered operations after each storage edit. Keep the synchronous entry available until first paint, memory and editing have been checked in the apps. For App A's chat, the keyboard wrapper already receives an array via the `data` prop. That path needs no source conversion.
+Both editors can keep their existing storage. Report each edit with the source methods and group related changes in `batch`. Keep the synchronous entry available until first paint, memory and editing have been checked in the apps. For App A's chat, the keyboard wrapper already receives an array via the `data` prop. That path needs no source conversion.
 
 The native example app confirms this boundary. In an isolated copy at `412bb3595` with the pending native changes and complete example dependencies, `tsc:example` passed with the usual entry points. Pointing the two list aliases at `src/experimental` and the collection alias at `src/data-source.ts` produced four diagnostics. The [fixture source](../example/screens/fixtures/MutationDataSource.ts) has a different `splice` contract and the chat, grid and million-row Markdown fixtures pass that source to the list. No other diagnostics remained. Preserve the million-row fixture's lazy item creation when assessing any migration.
 

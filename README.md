@@ -116,13 +116,17 @@ export default LegendListExample
 
 ### Mutation-aware data sources
 
-Use `data={items}` for immutable snapshots. For frequent edits, import `useDataSource` from the optional collection entry point. The same collection works with web, native, Reanimated and keyboard-aware lists.
+Pass an array as `data={items}`. If your app owns a document, paged cache or other store, use `dataSource` to read rows on demand and notify the list of edits.
 
 ```tsx
 import { useDataSource } from "@legendapp/list/data-source";
 
-function Document({ initialLines }: { initialLines: LineData[] }) {
-    const lines = useDataSource(initialLines, { keyExtractor: line => line.id });
+function Document({ store }: { store: LineStore }) {
+    const lines = useDataSource({
+        getLength: () => store.lineCount,
+        getItem: index => store.getLine(index),
+        getKey: index => store.getLineId(index),
+    });
 
     return (
         <LegendList
@@ -135,7 +139,7 @@ function Document({ initialLines }: { initialLines: LineData[] }) {
 }
 ```
 
-Call `lines.prepend(olderLines)`, `lines.append(newLine)` or `lines.update(index, editedLine)` from an event handler. The collection sends the changed ranges to the list. Array-only applications can leave out the collection module.
+Edit the store first, then call `lines.insert(index, count)`, `lines.remove(index, count)`, `lines.move(from, to)` or `lines.update(index)`. Use `lines.batch(() => { ... })` to publish several edits together. Array-only applications can omit the data-source module.
 
 See the [data-source guide](docs/data-source.md) for batching, key lookup and performance considerations, and [v4 sparse layout migration](docs/v4-migration.md) for changes to distant offsets, estimates and state queries.
 

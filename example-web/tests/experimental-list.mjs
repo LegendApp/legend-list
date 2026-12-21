@@ -64,13 +64,15 @@ async function run(browser, reference) {
                     style={{height:400,width:360}} renderItem={renderItem} />);
             }
             let reads = 0;
-            const initial = data.slice();
+            const initial = window.sourceRows = data.slice();
             initial[9000] = undefined;
             function Source() {
-                const source = useDataSource(initial, {
-                    keyExtractor(item) {
+                const source = useDataSource({
+                    getLength: () => initial.length,
+                    getItem: i => initial[i],
+                    getKey(i) {
                         if (++reads > 2000) throw new Error("scanned source");
-                        return String(item ?? 9000);
+                        return String(initial[i] ?? 9000);
                     },
                 });
                 window.source = source;
@@ -261,12 +263,13 @@ async function run(browser, reference) {
     await page.evaluate(() => window.list.ref.current.scrollToIndex({ index: 9000, animated: false }));
     for (const [id, index, edit] of [
         ["unloaded", 9000, null],
-        ["unloaded", 9003, () => window.source.prepend([-3, -2, -1])],
-        ["9000", 9003, () => window.source.update(9003, 9000, "preserve")],
+        ["unloaded", 9003, () => { window.sourceRows.unshift(-3, -2, -1); window.source.insert(0, 3); }],
+        ["9000", 9003, () => { window.sourceRows[9003] = 9000; window.source.update(9003, 1, "preserve"); }],
         [
             "9000",
             9013,
             () => {
+                window.sourceRows.splice(9013, 0, ...window.sourceRows.splice(9003, 1));
                 window.source.move(9003, 9013);
                 window.list.ref.current.getScrollableNode().dispatchEvent(new Event("scroll"));
             },
@@ -276,9 +279,13 @@ async function run(browser, reference) {
             9011,
             () =>
                 window.source.batch(() => {
+                    const rows = window.sourceRows;
+                    rows.splice(0, 3);
+                    rows.splice(1, 0, -4);
+                    rows.push(10000);
                     window.source.remove(0, 3);
-                    window.source.splice(1, 0, -4);
-                    window.source.append(10000);
+                    window.source.insert(1);
+                    window.source.insert(rows.length - 1);
                 }),
         ],
     ]) {
@@ -314,7 +321,8 @@ async function run(browser, reference) {
     assert.equal(
         await page.evaluate(() => {
             const before = window.list.reads();
-            window.source.prepend([-5]);
+            window.sourceRows.unshift(-5);
+            window.source.insert(0);
             return window.list.reads() - before;
         }),
         0,
@@ -1376,7 +1384,7 @@ async function runLifecycle(browser, reference) {
             import {createRoot} from "react-dom/client";
             import {LegendList,useAdaptiveRender,useAdaptiveRenderChange} from "@legendapp/list/react";
             import {createDataSource} from "./src/data-source";
-            window.source=data=>createDataSource(data,{keyExtractor:String});
+            window.source=data=>createDataSource({getLength:()=>data.length,getItem:i=>data[i],getKey:i=>String(data[i])});
             const root=createRoot(document.querySelector("main"));
             const ref=React.createRef();
             const data=Array.from({length:100},(_,i)=>i);
@@ -1519,7 +1527,8 @@ async function runLifecycle(browser, reference) {
             for (const kind of ["array", "replace", "batch"]) {
                 for (const move of [true, false]) {
                     const key = kind + String(move);
-                    const source = kind === "array" ? undefined : window.source(items);
+                    const store = items.slice();
+                    const source = kind === "array" ? undefined : window.source(store);
                     const mount = (data) =>
                         window.draw(key, "some", {
                             data: source ? undefined : data,
@@ -1534,19 +1543,21 @@ async function runLifecycle(browser, reference) {
                     const after = items.slice();
                     if (move) after.splice(5, 0, ...after.splice(11, 1));
                     else after.splice(12, 1);
+                    if (source) store.splice(0, store.length, ...after);
                     if (kind === "batch")
                         source.batch(() => {
                             if (move) source.move(11, 5);
                             else source.remove(12, 1);
                         });
-                    else if (source) source.replace(after);
+                    else if (source) source.reset();
                     else mount(after);
                     await settle();
                     rows.push([key, window.offset(), window.node().scrollTop]);
                 }
             }
             for (const offset of [500, 505, 510, 511, 525]) {
-                const source = window.source(items);
+                const store = items.slice();
+                const source = window.source(store);
                 const marks = [];
                 window.draw("batch" + offset, "some", {
                     data: undefined,
@@ -1556,16 +1567,20 @@ async function runLifecycle(browser, reference) {
                 });
                 await settle();
                 marks.push(window.offset());
-                source.replace(items.map((i) => i - 2));
+                store.splice(0, store.length, ...items.map((i) => i - 2));
+                source.reset();
                 await settle();
                 marks.push(window.offset());
-                source.prepend([-4, -3]);
+                store.unshift(-4, -3);
+                source.insert(0, 2);
                 await settle();
                 marks.push(window.offset());
                 source.batch(() => {
+                    store.splice(0, 2);
+                    store.splice(5, 0, ...store.splice(12, 1));
                     source.remove(0, 2);
                     source.move(12, 5);
-                    source.update(5, 10, "preserve");
+                    source.update(5, 1, "preserve");
                 });
                 await settle();
                 rows.push(["subsequent" + offset, marks, window.offset(), window.node().scrollTop]);

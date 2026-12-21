@@ -54,7 +54,8 @@ async function runCase(sourceMode: boolean, horizontal: boolean, strict: boolean
         },
     };
     const keyExtractor = (item: Item) => item.id;
-    const makeCollection = () => createDataSource(items, { keyExtractor });
+    const makeCollection = () =>
+        createDataSource({ getItem: source.getItem, getKey: source.getKey, getLength: source.getLength });
     let collection = collections && sourceMode ? makeCollection() : undefined;
     let activeSource = source;
     const root = createRoot(host);
@@ -68,7 +69,6 @@ async function runCase(sourceMode: boolean, horizontal: boolean, strict: boolean
             estimatedItemSize: 50,
             extraData,
             horizontal,
-            keyExtractor,
             ListFooterComponent: footer,
             maintainVisibleContentPosition: false,
             onViewableItemsChanged: callback,
@@ -93,7 +93,7 @@ async function runCase(sourceMode: boolean, horizontal: boolean, strict: boolean
         const list = sourceMode ? (
             <LegendList dataSource={collection ?? activeSource} {...props} />
         ) : (
-            <LegendList data={items} {...props} />
+            <LegendList data={items} keyExtractor={keyExtractor} {...props} />
         );
         root.render(strict ? <React.StrictMode>{list}</React.StrictMode> : list);
     };
@@ -132,7 +132,7 @@ async function runCase(sourceMode: boolean, horizontal: boolean, strict: boolean
         if (scenario !== "scrolling") {
             for (const size of [90, 35]) {
                 items = items.map((item, index) => (index === 0 ? { ...item, size } : item));
-                if (collection) collection.update(0, items[0]);
+                if (collection) collection.update(0);
                 else if (sourceMode) notify(false);
                 else render(size);
                 await until(
@@ -145,7 +145,7 @@ async function runCase(sourceMode: boolean, horizontal: boolean, strict: boolean
                         else activeSource = { ...source };
                         render(size);
                     } else if (collection) {
-                        collection.replace(items);
+                        collection.reset();
                     } else {
                         notify(true, scenario === "revision-gap");
                     }

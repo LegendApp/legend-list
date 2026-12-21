@@ -161,9 +161,8 @@ export interface LegendListDataSource<ItemT> {
 export interface LegendListDataSourceRenderItemProps<
     ItemT,
     TItemType extends string | number | undefined = string | number | undefined,
-    S extends LegendListDataSource<ItemT> = LegendListDataSource<ItemT>,
 > {
-    dataSource: S;
+    dataSource: LegendListDataSource<ItemT>;
     extraData: any;
     index: number;
     item: ItemT | undefined;
@@ -188,24 +187,19 @@ export interface LegendListArrayDataModeProps<ItemT, TItemType extends string | 
     dataSource?: never;
 }
 
-export interface LegendListDataSourceModeProps<
-    ItemT,
-    TItemType extends string | undefined,
-    S extends LegendListDataSource<ItemT> = LegendListDataSource<ItemT>,
-> {
+export interface LegendListDataSourceModeProps<ItemT, TItemType extends string | undefined> {
     children?: never;
     data?: never;
 
-    // Infer ItemT from the readable interface and S from the exact handle passed by the caller.
     /**
      * Indexed source that owns logical item access, stable identity, and precise mutation notifications.
      */
-    dataSource: LegendListDataSource<ItemT> & S;
+    dataSource: LegendListDataSource<ItemT>;
 
     /**
      * Renders a loaded item or an unloaded logical item represented by `item: undefined`.
      */
-    renderItem: (props: LegendListDataSourceRenderItemProps<ItemT, TItemType, S>) => React.ReactNode;
+    renderItem: (props: LegendListDataSourceRenderItemProps<ItemT, TItemType>) => React.ReactNode;
 }
 
 export type LegendListDataMode<ItemT, TItemType extends string | undefined = string | undefined> =
@@ -650,10 +644,9 @@ export type LegendListDataSourcePropsBase<
     ItemT,
     TScrollViewProps = Record<string, any>,
     TItemType extends string | undefined = string | undefined,
-    S extends LegendListDataSource<ItemT> = LegendListDataSource<ItemT>,
 > = BaseScrollViewProps<TScrollViewProps> &
     Omit<LegendListSpecificProps<ItemT, TItemType>, ItemEventCallbackKeys> &
-    LegendListDataSourceModeProps<ItemT, TItemType, S> &
+    LegendListDataSourceModeProps<ItemT, TItemType> &
     ItemEventCallbacks<ItemT | undefined>;
 
 export interface MaintainVisibleContentPositionConfig<ItemT = any> {

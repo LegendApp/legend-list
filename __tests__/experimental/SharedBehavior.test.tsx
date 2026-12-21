@@ -1,10 +1,10 @@
 import * as React from "react";
 import { Text } from "react-native";
 
-import { createDataSource } from "@/data-source";
 import type { LegendListRef, ViewToken } from "@/types.base";
 import { describe, expect, spyOn, test } from "bun:test";
 import { createRecordingScrollHost, listImplementations, mountList } from "../helpers/sharedListHarness";
+import { sourceFor } from "../helpers/sourceFor";
 import { act } from "../helpers/testingLibrary";
 
 // Public behavior that the original and the independent list must share. See docs/experimental-shared-tests.md.
@@ -149,7 +149,8 @@ describe.each(listImplementations)("$name list", ({ LegendList }) => {
     });
 
     test("lastItemKeys follows source batches even when the last key stays the same", async () => {
-        const source = createDataSource(rows(40), { keyExtractor: String });
+        const sourceRows = rows(40);
+        const source = sourceFor(sourceRows);
         const ref = React.createRef<LegendListRef>();
         const mounted = await mountList(
             <LegendList
@@ -167,13 +168,24 @@ describe.each(listImplementations)("$name list", ({ LegendList }) => {
             const stop = ref.current!.getState().listen("lastItemKeys", (keys) => tails.push(keys));
             await act(async () =>
                 source.batch(() => {
-                    source.append("a");
-                    source.append("b");
+                    sourceRows.push("a");
+                    source.insert(sourceRows.length - 1);
+                    sourceRows.push("b");
+                    source.insert(sourceRows.length - 1);
                 }),
             );
-            await act(async () => source.prepend(["start"]));
-            await act(async () => source.update(0, "start", "preserve"));
-            await act(async () => source.remove(source.getLength() - 1));
+            await act(async () => {
+                sourceRows.unshift("start");
+                source.insert(0, 1);
+            });
+            await act(async () => {
+                sourceRows[0] = "start";
+                source.update(0, 1, "preserve");
+            });
+            await act(async () => {
+                sourceRows.splice(source.getLength() - 1, 1);
+                source.remove(source.getLength() - 1);
+            });
             stop();
             expect(tails).toEqual([["b"], ["b"], ["a"]]);
         } finally {
@@ -182,7 +194,8 @@ describe.each(listImplementations)("$name list", ({ LegendList }) => {
     });
 
     test("a same-size edit gives renderItem the updated row type", async () => {
-        const source = createDataSource([{ id: "a", kind: "text" }], { keyExtractor: (item) => item.id });
+        const sourceRows = [{ id: "a", kind: "text" }];
+        const source = sourceFor(sourceRows, (item) => item.id);
         const mounted = await mountList(
             <LegendList
                 dataSource={source}
@@ -196,7 +209,10 @@ describe.each(listImplementations)("$name list", ({ LegendList }) => {
         try {
             await mounted.layout();
             expect(mounted.texts()).toEqual(["text/text"]);
-            await act(async () => source.update(0, { id: "a", kind: "photo" }, "preserve"));
+            await act(async () => {
+                sourceRows[0] = { id: "a", kind: "photo" };
+                source.update(0, 1, "preserve");
+            });
             await mounted.flush();
             expect(mounted.texts()).toEqual(["photo/photo"]);
         } finally {

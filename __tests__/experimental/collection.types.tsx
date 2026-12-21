@@ -1,12 +1,7 @@
 import { Animated as RN } from "react-native";
 
 import { AnimatedLegendList as Animated } from "@legendapp/list/animated";
-import {
-    createDataSource,
-    type IndexedDataSource,
-    type ListDataSource,
-    useDataSource,
-} from "@legendapp/list/data-source";
+import { createDataSource, type DataSource, useDataSource } from "@legendapp/list/data-source";
 import { KeyboardAwareLegendList as Keyboard } from "@legendapp/list/keyboard";
 import { LegendList as Web } from "@legendapp/list/react";
 import { type LegendListDataSource, LegendList as Native } from "@legendapp/list/react-native";
@@ -16,23 +11,18 @@ import type { LegendListDataSource as Readable } from "@/types.base";
 type Row = { id: string };
 declare const readable: Readable<Row>;
 export function CollectionContracts({ rows }: { rows: Row[] }) {
-    const source: LegendListDataSource<Row> = useDataSource(rows, { keyExtractor: (row) => row.id });
-    const empty = useDataSource<Row>({ keyExtractor: (row) => row.id });
-    // Item and key types are inferred from storage reads.
-    const indexed = useDataSource({ getItem: (i: number) => rows[i], getKey: String, getLength: () => rows.length });
-    const keyed = createDataSource({
-        getItem: (i: number) => rows[i],
-        getLength: () => 0,
-        keyExtractor: (r) => r.id,
-    });
-    const _inferred: IndexedDataSource<Row> = keyed;
-    // @ts-expect-error Unloaded rows need keys independent of their contents.
-    createDataSource<Row>({ getItem: (i) => rows.at(i), getLength: () => rows.length, keyExtractor: (r) => r.id });
-    // @ts-expect-error Indexed storage changes are described, not performed through array edits.
-    indexed.append(rows[0]);
-    // @ts-expect-error Collections apply their own edits.
-    empty.applyChanges([]);
-    // @ts-expect-error A key comes from either the item or the index, not both.
+    const source = useDataSource({ getItem: (i) => rows.at(i), getKey: String, getLength: () => rows.length });
+    const _inferred: DataSource<Row> = source;
+    const _same: LegendListDataSource<Row> = source;
+    // @ts-expect-error Arrays belong on the list's data prop.
+    createDataSource(rows, { keyExtractor: String });
+    // @ts-expect-error Unloaded rows must have stable keys.
+    createDataSource<Row>({ getItem: (i) => rows.at(i), getLength: () => rows.length });
+    // @ts-expect-error Edits are notifications, not array mutations.
+    source.append(rows[0]);
+    // @ts-expect-error Operations are internal.
+    source.applyChanges([]);
+    // @ts-expect-error A source owns its keys.
     createDataSource({ getItem: (i: number) => rows[i], getKey: String, getLength: () => 0, keyExtractor: String });
     // @ts-expect-error Storage reads are required.
     createDataSource<Row>({ getKey: String });
@@ -60,21 +50,21 @@ export function CollectionContracts({ rows }: { rows: Row[] }) {
                 }}
             />
             <Web
-                dataSource={empty}
+                dataSource={source}
                 renderItem={({ item, dataSource }) => {
-                    const same: typeof empty = dataSource;
+                    const same: typeof source = dataSource;
                     return same && item?.id;
                 }}
             />
             <Native
-                dataSource={indexed}
+                dataSource={source}
                 onScroll={(event) => {
                     event.nativeEvent.contentOffset.y.toFixed();
                     // @ts-expect-error Scroll offsets are numbers.
                     event.nativeEvent.contentOffset.y.toUpperCase();
                 }}
                 renderItem={({ item, dataSource }) => {
-                    const same: IndexedDataSource<Row> = dataSource;
+                    const same: DataSource<Row> = dataSource;
                     return same && item?.id;
                 }}
             />
@@ -105,29 +95,19 @@ export function listenerContracts(
     web.getState().listen("lastPositionUpdate", () => {});
 }
 
-export function WrapperContracts({ either }: { either: ListDataSource<Row> }) {
-    const collection = createDataSource<Row>({ keyExtractor: (row) => row.id });
-    const indexed = createDataSource<Row>({ getItem: () => undefined, getKey: String, getLength: () => 50 });
-    const common: LegendListDataSource<Row> = either;
-    // @ts-expect-error A general handle may be indexed.
-    common.append({ id: "a" });
+export function WrapperContracts({ source }: { source: DataSource<Row> }) {
     const opacity = new RN.Value(1);
-
     // @ts-expect-error Web sources supply their own keys.
-    const _webKeys = <Web dataSource={collection} keyExtractor={String} renderItem={() => null} />;
+    const _webKeys = <Web dataSource={source} keyExtractor={String} renderItem={() => null} />;
     // @ts-expect-error Identity belongs to the source.
-    const _keys = <Reanimated dataSource={indexed} keyExtractor={String} renderItem={() => null} />;
+    const _keys = <Reanimated dataSource={source} keyExtractor={String} renderItem={() => null} />;
     // @ts-expect-error Animated props must not turn a raw reader into a factory handle.
     const _raw = <Animated dataSource={readable} renderItem={() => null} />;
     // @ts-expect-error The array and the source are exclusive even through Animated.
-    const _mixed = <Animated data={[]} dataSource={collection} renderItem={() => null} />;
+    const _mixed = <Animated data={[]} dataSource={source} renderItem={() => null} />;
     return (
         <>
-            <Web dataSource={either} renderItem={({ item }) => item?.id} />
-            <Native dataSource={either} renderItem={({ item }) => item?.id} />
-            <Animated dataSource={common} renderItem={({ item }) => item?.id} />
-            <Reanimated dataSource={either} renderItem={({ item }) => item?.id} />
-            <Keyboard dataSource={either} renderItem={({ item }) => item?.id} />
+            <Keyboard dataSource={source} renderItem={({ item }) => item?.id} />
             <Animated
                 data={[{ id: "a" }]}
                 renderItem={({ item }) => {
@@ -138,50 +118,34 @@ export function WrapperContracts({ either }: { either: ListDataSource<Row> }) {
                 style={{ opacity }}
             />
             <Animated
-                dataSource={collection}
-                renderItem={({ dataSource, item }) => {
-                    dataSource.append({ id: "a" });
-                    // @ts-expect-error Collection edits must preserve the item type.
-                    dataSource.append({ id: 1 });
-                    return item?.id;
-                }}
-            />
-            <Animated
-                dataSource={indexed}
+                dataSource={source}
                 onFirstVisibleItemChanged={({ item }) => {
                     // @ts-expect-error An indexed item may still be unloaded.
                     item.id;
                     return item?.id;
                 }}
                 renderItem={({ dataSource, item }) => {
-                    dataSource.applyChanges([]);
-                    // @ts-expect-error An indexed source has no collection edits.
+                    dataSource.update(0);
+                    // @ts-expect-error A source cannot edit the underlying store.
                     dataSource.append({ id: "a" });
                     return item?.id;
                 }}
                 style={{ opacity }}
             />
             <Reanimated
-                dataSource={indexed}
+                dataSource={source}
                 renderItem={({ dataSource, item }) => {
-                    dataSource.applyChanges([]);
+                    dataSource.update(0);
                     // @ts-expect-error Preserve row inference through the wrapper.
                     item?.missing;
                     return item?.id;
                 }}
             />
-            <Keyboard<Row, typeof indexed>
-                dataSource={indexed}
+            <Keyboard<Row>
+                dataSource={source}
                 keyboardOffset={20}
                 renderItem={({ dataSource, item }) => {
-                    dataSource.applyChanges([]);
-                    return item?.id;
-                }}
-            />
-            <Reanimated
-                dataSource={collection}
-                renderItem={({ dataSource, item }) => {
-                    dataSource.append({ id: "a" });
+                    dataSource.update(0);
                     return item?.id;
                 }}
             />

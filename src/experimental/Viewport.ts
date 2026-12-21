@@ -1,4 +1,4 @@
-import type { ListDataSource } from "@legendapp/list/data-source";
+import type { DataSource } from "@legendapp/list/data-source";
 import { transformIndex } from "@/core/transformIndex";
 import type {
     AlwaysRenderConfig,
@@ -31,7 +31,7 @@ import {
 
 export interface ListInputs<T> {
     data?: readonly T[];
-    dataSource?: ListDataSource<T>;
+    dataSource?: DataSource<T>;
     dataVersion?: React.Key;
     drawDistance?: number;
     synchronous?: boolean | "macos";
@@ -338,7 +338,7 @@ export class Viewport<T> {
         return item === undefined ? undefined : this.inputs.getItemType?.(item, index);
     }
 
-    mutate(source: ListDataSource<T>, edit: DataSourceMutationBatch) {
+    mutate(source: DataSource<T>, edit: DataSourceMutationBatch) {
         if (this.inputs?.dataSource !== source) return this.frame;
         if (this.revision !== edit.previousRevision) return this.update({ height: this.height, inputs: this.inputs });
         // Content edits from any source rerender retained rows in place and keep every measurement.
@@ -373,7 +373,7 @@ export class Viewport<T> {
             if (rows) this.frame = { ...frame, rows };
             return this.frame;
         }
-        // The public operations describe the same row changes for every source.
+        // Apply each edit in order to find the new position of a retained row.
         const relocate: CollectionChange["relocate"] = operations.some((op) => op.type === "reset")
             ? undefined
             : (index, purpose) => {

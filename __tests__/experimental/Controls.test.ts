@@ -4,6 +4,7 @@ import { acknowledge, expectOffset, nativeMotion } from "@/experimental/nativeMo
 import type { ListProps } from "@/experimental/useViewport";
 import { Viewport } from "@/experimental/Viewport";
 import { expect, spyOn, test } from "bun:test";
+import { sourceFor } from "../helpers/sourceFor";
 
 function setup(props: Record<string, unknown>) {
     const view = new Viewport<number>();
@@ -201,15 +202,11 @@ test.each([false, true])(
 
 test("aligning a distant indexed jump does not scan the collection for its own key", async () => {
     let reads = 0;
-    const dataSource = createDataSource(
-        Array.from({ length: 10_000 }, (_, i) => i),
-        {
-            keyExtractor: (item) => {
-                reads++;
-                return String(item);
-            },
-        },
-    );
+    const dataSourceRows = Array.from({ length: 10_000 }, (_, i) => i);
+    const dataSource = sourceFor(dataSourceRows, (item) => {
+        reads++;
+        return String(item);
+    });
     const { controls, view } = setup({ dataSource, native: false });
     const done = controls.ref.scrollToIndex({ animated: false, index: 9000, viewPosition: 0.5 });
     measureRows(controls, view, () => 60);
@@ -271,7 +268,8 @@ test.each([false, true])("resolves a position listener's key only after data cha
         return item === -3 ? "late" : String(item);
     };
     const values = Array.from({ length: 10000 }, (_, i) => i);
-    const source = createDataSource(values, { keyExtractor });
+    const sourceRows = values.slice();
+    const source = sourceFor(sourceRows, keyExtractor);
     const base = { estimatedItemSize: 50 };
     const list = (data: number[]) => (collection ? { ...base, dataSource: source } : { ...base, data, keyExtractor });
     const { apply, controls, scroll } = setup(list(values));
@@ -286,7 +284,10 @@ test.each([false, true])("resolves a position listener's key only after data cha
 
     // A prepend shifts the cached index. Only the probes and the missing key read keys.
     const prepended = [-2, -1, ...values];
-    if (collection) source.prepend([-2, -1]);
+    if (collection) {
+        sourceRows.unshift(-2, -1);
+        source.insert(0, 2);
+    }
     apply(list(prepended));
     expect(positions).toEqual(["9999@500050"]);
     const scan = reads;
@@ -297,11 +298,17 @@ test.each([false, true])("resolves a position listener's key only after data cha
 
     // A late key appears, and a removed key stops reporting until it returns.
     const late = [...prepended, -3];
-    if (collection) source.append(-3);
+    if (collection) {
+        sourceRows.push(-3);
+        source.insert(sourceRows.length - 1);
+    }
     apply(list(late));
     expect(positions.at(-1)).toBe(`late@${(late.length - 1) * 50}`);
     const removed = late.filter((item) => item !== 9999);
-    if (collection) source.remove(late.indexOf(9999));
+    if (collection) {
+        sourceRows.splice(late.indexOf(9999), 1);
+        source.remove(late.indexOf(9999));
+    }
     apply(list(removed));
     const count = positions.length;
     reads = 0;
@@ -331,7 +338,7 @@ test("a position listener follows a distant key without loading its row", () => 
     const positions: number[] = [];
     const stop = controls.ref.getState().listenToPosition("9999", (y) => positions.push(y));
     added = 2;
-    source.applyChanges([{ deleteCount: 0, index: 0, insertCount: added, type: "splice" }]);
+    source.insert(0, added);
     expect(positions).toEqual([500050]);
     expect(loaded).toEqual([]);
     stop();
@@ -339,7 +346,8 @@ test("a position listener follows a distant key without loading its row", () => 
 });
 
 test("a position callback can edit the collection and later listeners see the new layout", () => {
-    const source = createDataSource([0, 1, 2, 3, 4], { keyExtractor: String });
+    const sourceRows = [0, 1, 2, 3, 4];
+    const source = sourceFor(sourceRows);
     const { controls, view } = setup({ dataSource: source, estimatedItemSize: 50 });
     const detach = source.subscribe((edit) => {
         view.mutate(source, edit);
@@ -350,11 +358,15 @@ test("a position callback can edit the collection and later listeners see the ne
     const stops = [
         state.listenToPosition("4", (y) => {
             seen.push(`4@${y}`);
-            if (y === 350) source.prepend([-1]);
+            if (y === 350) {
+                sourceRows.unshift(-1);
+                source.insert(0, 1);
+            }
         }),
         state.listenToPosition("3", (y) => seen.push(`3@${y}`)),
     ];
-    source.prepend([-2, -3, -4]);
+    sourceRows.unshift(-2, -3, -4);
+    source.insert(0, 3);
     expect(seen).toEqual(["4@350", "4@400", "3@350"]);
     for (const stop of stops) stop();
     detach();
@@ -383,7 +395,7 @@ test("lastItemKeys only reads the indexed tail once per change across listeners"
     expect(tails).toEqual([]);
     const append = () => {
         length++;
-        dataSource.applyChanges([{ deleteCount: 0, index: length - 1, insertCount: 1, type: "splice" }]);
+        dataSource.insert(length - 1, 1);
     };
     append();
     expect(tails).toEqual([["1000000"], ["1000000"]]);

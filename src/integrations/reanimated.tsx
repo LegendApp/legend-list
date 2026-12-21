@@ -14,7 +14,6 @@ import Reanimated, { type SharedValue, useAnimatedRef, useScrollViewOffset } fro
 import {
     internal,
     LegendList,
-    type LegendListDataSource,
     type LegendListDataSourceProps,
     type LegendListProps,
     type LegendListRef,
@@ -379,14 +378,12 @@ const AnimatedLegendListComponent = Reanimated.createAnimatedComponent(LegendLis
 
 type AnimatedLegendListProps<ItemT> = Omit<PropsBase<ItemT>, "refScrollView"> & AnimatedLegendListAdditionalProps;
 
-export type AnimatedLegendListDataSourceProps<
-    ItemT,
-    S extends LegendListDataSource<ItemT> = LegendListDataSource<ItemT>,
-> = Omit<LegendListDataSourceProps<ItemT, string | undefined, S>, "refScrollView"> & AnimatedLegendListAdditionalProps;
+export type AnimatedLegendListDataSourceProps<ItemT> = Omit<LegendListDataSourceProps<ItemT>, "refScrollView"> &
+    AnimatedLegendListAdditionalProps;
 
 type AnimatedLegendListDefinition = {
-    <ItemT, S extends LegendListDataSource<ItemT> = LegendListDataSource<ItemT>>(
-        props: AnimatedLegendListDataSourceProps<ItemT, S> & React.RefAttributes<LegendListRef>,
+    <ItemT>(
+        props: AnimatedLegendListDataSourceProps<ItemT> & React.RefAttributes<LegendListRef>,
     ): React.ReactElement | null;
     <ItemT>(props: AnimatedLegendListProps<ItemT> & React.RefAttributes<LegendListRef>): React.ReactElement | null;
 };

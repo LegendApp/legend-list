@@ -103,7 +103,12 @@ export async function run(stage: string, name: string, windows: number) {
         case "warm":
             mode = name;
             rows = Array.from({ length: 2000 }, (_, i) => i);
-            if (mode === "collection") source = createDataSource(rows, { keyExtractor });
+            if (mode === "collection")
+                source = createDataSource({
+                    getItem: (i) => rows[i],
+                    getKey: (i) => keyExtractor(rows[i]),
+                    getLength: () => rows.length,
+                });
             mount();
             await settle();
             await walk(1, 8, 40);
@@ -115,8 +120,11 @@ export async function run(stage: string, name: string, windows: number) {
         case "input":
             rows = Array.from({ length: count }, (_, i) => i);
             if (mode === "collection") {
-                source = createDataSource(rows, { keyExtractor });
-                rows = [];
+                source = createDataSource({
+                    getItem: (i) => rows[i],
+                    getKey: (i) => keyExtractor(rows[i]),
+                    getLength: () => rows.length,
+                });
             }
             input = new WeakRef(source ?? rows);
             break;
@@ -141,7 +149,8 @@ export async function run(stage: string, name: string, windows: number) {
             if (!source) throw Error("Missing collection");
             for (let i = 0; i < 24; i++) {
                 const value = anchor + (i % 2 ? 0 : count);
-                source.update(anchor, value, "preserve");
+                rows[anchor] = value;
+                source.update(anchor, 1, "preserve");
                 await settle();
                 if (document.elementFromPoint(10, 1)?.textContent !== String(value)) throw Error("Stale update");
             }
@@ -150,8 +159,10 @@ export async function run(stage: string, name: string, windows: number) {
             for (let i = 0; i < 8; i++) {
                 const items = [-prepended - 2, -prepended - 1];
                 prepended += 2;
-                if (source) source.prepend(items);
-                else {
+                if (source) {
+                    rows.unshift(...items);
+                    source.insert(0, items.length);
+                } else {
                     rows = items.concat(rows);
                     mount();
                 }

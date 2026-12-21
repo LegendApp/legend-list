@@ -141,25 +141,26 @@ async function measure(stage: string) {
             const before = performance.now();
             if (stage === "prepend") {
                 const items = [makeItem(-2 * i), makeItem(-2 * i + 1)];
-                if (source) source.prepend(items);
-                else rows = items.concat(rows);
+                if (source) {
+                    rows.unshift(...items);
+                    source.insert(0, items.length);
+                } else rows = items.concat(rows);
             } else if (stage === "append") {
                 const item = makeItem(100000 + i);
-                if (source) source.append(item);
-                else rows = rows.concat(item);
+                if (source) {
+                    rows.push(item);
+                    source.insert(rows.length - 1);
+                } else rows = rows.concat(item);
             } else {
                 const visible = makeItem(anchor, i);
                 const distant = makeItem(anchor + 50000, i);
-                if (source)
-                    source.batch(() => {
-                        source!.update(startIndex, visible, "preserve");
-                        source!.update(startIndex + 50000, distant, "preserve");
-                    });
-                else {
-                    rows = rows.slice();
-                    rows[startIndex] = visible;
-                    rows[startIndex + 50000] = distant;
-                }
+                if (!source) rows = rows.slice();
+                rows[startIndex] = visible;
+                rows[startIndex + 50000] = distant;
+                source?.batch(() => {
+                    source!.update(startIndex, 1, "preserve");
+                    source!.update(startIndex + 50000, 1, "preserve");
+                });
             }
             if (!source) mount();
             await next();
@@ -198,6 +199,13 @@ export const bench = {
     prepare(name: string) {
         mode = name;
         rows = Array.from({ length: 100000 }, (_, i) => makeItem(i));
-        source = name === "collection" ? createDataSource(rows, { keyExtractor: extract }) : undefined;
+        source =
+            name === "collection"
+                ? createDataSource({
+                      getItem: (i) => rows[i],
+                      getKey: (i) => extract(rows[i]),
+                      getLength: () => rows.length,
+                  })
+                : undefined;
     },
 };

@@ -16,4 +16,5 @@ export {
     useViewability,
     useViewabilityAmount,
 } from "@/entrypoints/shared";
+export type { DataSourceMutationBatch, DataSourceOperation } from "@/types.base";
 export * from "@/types.react-native";

@@ -4,12 +4,11 @@ import { createDataSource } from "@/data-source";
 import { Viewport } from "@/experimental/Viewport";
 import type { DataSourceMutationBatch } from "@/types.base";
 import { expect, test } from "bun:test";
+import { sourceFor } from "../helpers/sourceFor";
 
-const options = { keyExtractor: String };
-
-test("collection edits publish one consistent batch to the existing runtime and the rewrite", () => {
-    const initial = [0, 1, 2, 3];
-    const source = createDataSource(initial, options);
+test("one batch reaches the existing runtime and the rewrite after the store has changed", () => {
+    const rows = [0, 1, 2, 3];
+    const source = sourceFor(rows);
     const batches: DataSourceMutationBatch[] = [];
     const stop = observeDataSource(
         new DataSourceAdapter(source),
@@ -17,92 +16,100 @@ test("collection edits publish one consistent batch to the existing runtime and 
             expect(reason).toBeUndefined();
             batches.push(batch);
         },
-        initial.length,
+        rows.length,
         0,
     );
     const viewport = new Viewport<number>();
     viewport.update({ height: 200, inputs: { dataSource: source, estimatedItemSize: 10 } });
     const detach = source.subscribe((edit) => viewport.mutate(source, edit));
+    rows.splice(0, rows.length, 2, 5, 6, 0, 1, 4);
     source.batch(() => {
-        source.prepend([-1]);
+        source.move(0, 2, 2);
         source.batch(() => {
-            source.move(1, 3, 2);
-            source.append(4);
+            source.remove(1);
+            source.insert(1, 2);
         });
-        source.remove(0);
-        source.splice(1, 1, 5, 6);
-        source.update(0, 2, "preserve");
+        source.insert(5);
+        source.update(0, 1, "preserve");
+        expect(batches).toHaveLength(0);
     });
-    expect(initial).toEqual([0, 1, 2, 3]);
-    expect(viewport.frame.rows.map((row) => row.item)).toEqual([2, 5, 6, 0, 1, 4]);
-    expect(batches).toHaveLength(1);
-    expect(batches[0]).toMatchObject({ length: 6, previousLength: 4, previousRevision: 0, revision: 1 });
-    expect(batches[0].operations.map((op) => op.type)).toEqual([
-        "splice",
-        "move",
-        "splice",
-        "splice",
-        "splice",
-        "update",
+    expect(viewport.frame.rows.map((row) => row.item)).toEqual(rows);
+    expect(batches).toEqual([
+        {
+            length: 6,
+            operations: [
+                { count: 2, from: 0, to: 2, type: "move" },
+                { deleteCount: 1, index: 1, insertCount: 2, type: "splice" },
+                { deleteCount: 0, index: 5, insertCount: 1, type: "splice" },
+                { count: 1, index: 0, layout: "preserve", type: "update" },
+            ],
+            previousLength: 4,
+            previousRevision: 0,
+            revision: 1,
+        },
     ]);
-    source.move(3, 0, 2);
-    expect(viewport.frame.rows.map((row) => row.item)).toEqual([0, 1, 2, 5, 6, 4]);
-    source.update(3, 7);
-    expect(batches[2].operations).toEqual([{ deleteCount: 1, index: 3, insertCount: 1, type: "splice" }]);
     detach();
     source.batch(() => {
-        source.remove(0);
-        source.replace([1]);
-        source.append(2);
+        rows.pop();
+        source.remove(5);
+        rows.length = 0;
+        source.reset();
+        rows.push(2);
+        source.insert(0);
     });
-    expect(batches[3].operations).toEqual([{ type: "reset" }]);
-    expect(source.getIndex("2")).toBe(1);
-    expect(source.getIndex("7")).toBeUndefined();
+    expect(batches[1].operations).toEqual([{ type: "reset" }]);
+    expect(source.getIndex("2")).toBe(0);
     expect(viewport.frame.total).toBe(60);
     stop();
-    source.append(3);
-    expect(batches).toHaveLength(4);
+    source.update(0);
+    expect(batches).toHaveLength(2);
 });
 
-test("invalid edits do not corrupt the collection or leave a batch open", () => {
-    const source = createDataSource([1, 2, 3], options);
+test("invalid ranges reset the list and a thrown batch closes after reporting completed edits", () => {
+    const rows = [1, 2, 3];
+    const source = sourceFor(rows);
+    const batches: DataSourceMutationBatch[] = [];
+    source.subscribe((batch) => batches.push(batch));
     for (const edit of [
         () => source.move(1, 2, 2),
         () => source.move(-1, 0),
         () => source.remove(2, 2),
-        () => source.splice(1.5, 0, 4),
-        () => source.update(3, 4),
-    ])
+        () => source.insert(1.5),
+        () => source.insert(0, -1),
+        () => source.update(3),
+    ]) {
         expect(edit).toThrow(RangeError);
+        expect(batches.at(-1)?.operations).toEqual([{ type: "reset" }]);
+    }
+    const revision = source.getRevision();
     source.batch(() => {
         source.move(0, 0);
-        source.prepend([]);
+        source.insert(0, 0);
         source.remove(2, 0);
+        source.update(3, 0);
     });
-    expect(source.getRevision()).toBe(0);
+    expect(source.getRevision()).toBe(revision);
     expect(() =>
         source.batch(() => {
-            source.append(4);
+            rows.push(4);
+            source.insert(3);
             throw new Error("interrupted");
         }),
     ).toThrow("interrupted");
-    expect(source.getRevision()).toBe(1);
-    source.append(5);
-    expect(source.getRevision()).toBe(2);
-    expect(Array.from({ length: source.getLength() }, (_, i) => source.getItem(i))).toEqual([1, 2, 3, 4, 5]);
+    expect(source.getRevision()).toBe(revision + 1);
+    rows.push(5);
+    source.insert(4);
+    expect(source.getRevision()).toBe(revision + 2);
+    expect(source.getItem(4)).toBe(5);
 });
 
 test("content edits touch only mounted matches and leave the measured layout and pending destination intact", () => {
     let keys = 0;
-    const dataSource = createDataSource(
-        Array.from({ length: 10000 }, (_, id) => ({ id, text: "" })),
-        {
-            keyExtractor(item) {
-                keys++;
-                return String(item.id);
-            },
-        },
-    );
+    const dataSourceRows = Array.from({ length: 10000 }, (_, id) => ({ id, text: "" }));
+    const dataSource = sourceFor(dataSourceRows, (item) => {
+        keys++;
+        return String(item.id);
+    });
     const viewport = new Viewport<{ id: number; text: string }>();
     const inputs = { dataSource, drawDistance: 0, estimatedItemSize: 50 };
     viewport.update({ height: 200, inputs });
@@ -115,18 +122,21 @@ test("content edits touch only mounted matches and leave the measured layout and
     const first = prepared.rows[0];
     const last = prepared.rows.at(-1)!;
     keys = 0;
-    dataSource.update(100, { id: 100, text: "offscreen" }, "preserve");
+    dataSourceRows[100] = { id: 100, text: "offscreen" };
+    dataSource.update(100, 1, "preserve");
     expect(viewport.frame).toBe(prepared);
     dataSource.batch(() => {
-        dataSource.update(first.index, { id: first.index, text: "visible" }, "preserve");
-        dataSource.update(last.index, { id: last.index, text: "destination" }, "preserve");
+        dataSourceRows[first.index] = { id: first.index, text: "visible" };
+        dataSource.update(first.index, 1, "preserve");
+        dataSourceRows[last.index] = { id: last.index, text: "destination" };
+        dataSource.update(last.index, 1, "preserve");
     });
     expect(viewport.frame.rows[0].item?.text).toBe("visible");
     expect(viewport.frame.rows.at(-1)?.item?.text).toBe("destination");
     expect(viewport.frame.rows[1]).toBe(prepared.rows[1]);
     expect(viewport.frame.total).toBe(prepared.total);
     expect(viewport.generation).toBe(prepared.generation);
-    expect(keys).toBe(6);
+    expect(keys).toBe(0);
     expect(viewport.update({ height: 200, inputs }).total).toBe(prepared.total);
     expect(viewport.update({ target: { index: 100 } }).rows[0].item?.text).toBe("offscreen");
     detach();
@@ -159,7 +169,7 @@ test("a released placeholder gets its loaded type before returning to the window
     const slot = view.released.get("2")!.slot;
     const detach = dataSource.subscribe((edit) => view.mutate(dataSource, edit));
     items[2] = { kind: "photo" };
-    dataSource.applyChanges([{ count: 1, index: 2, layout: "preserve", type: "update" }]);
+    dataSource.update(2, 1, "preserve");
     detach();
     expect(view.released.get("2")).toMatchObject({ slot, type: "photo" });
     expect(view.geometry.known(2)).toBe(50);
@@ -169,11 +179,10 @@ test("a released placeholder gets its loaded type before returning to the window
 test("a replacement searches once for the first surviving visible key", () => {
     let reads = 0;
     const rows = Array.from({ length: 10000 }, (_, i) => i);
-    const source = createDataSource(rows, {
-        keyExtractor(item) {
-            reads++;
-            return String(item);
-        },
+    const sourceRows = rows.slice();
+    const source = sourceFor(sourceRows, (item) => {
+        reads++;
+        return String(item);
     });
     const view = new Viewport<number>();
     view.update({
@@ -187,17 +196,16 @@ test("a replacement searches once for the first surviving visible key", () => {
     next.splice(100, 3, -1, -2, -3);
     next[9000] = 102;
     reads = 0;
-    source.replace(next);
+    sourceRows.splice(0, sourceRows.length, ...next);
+    source.reset();
     expect(view.positionAtIndex(9000) - view.scroll).toBe(95);
     expect(reads).toBeLessThan(rows.length + 50);
     detach();
 });
 
 test("a replacement or missed edit finds the anchor again before applying later batches", () => {
-    const source = createDataSource(
-        Array.from({ length: 100 }, (_, i) => i),
-        options,
-    );
+    const sourceRows = Array.from({ length: 100 }, (_, i) => i);
+    const source = sourceFor(sourceRows);
     const viewport = new Viewport<number>();
     const inputs = {
         dataSource: source,
@@ -208,17 +216,23 @@ test("a replacement or missed edit finds the anchor again before applying later 
     viewport.update({ height: 200, inputs });
     const attach = () => source.subscribe((edit) => viewport.mutate(source, edit));
     const stop = attach();
-    source.replace(Array.from({ length: 100 }, (_, i) => i - 2));
+    sourceRows.splice(0, sourceRows.length, ...Array.from({ length: 100 }, (_, i) => i - 2));
+    source.reset();
     expect(viewport.scroll).toBe(605);
     stop();
-    source.prepend([-4, -3]);
+    sourceRows.unshift(-4, -3);
+    source.insert(0, 2);
     const detach = attach();
-    source.update(0, -4, "preserve");
+    sourceRows[0] = -4;
+    source.update(0, 1, "preserve");
     expect(viewport.scroll).toBe(705);
     source.batch(() => {
+        sourceRows.splice(0, 2);
         source.remove(0, 2);
+        sourceRows.splice(5, 0, ...sourceRows.splice(12, 1));
         source.move(12, 5);
-        source.update(5, 10, "preserve");
+        sourceRows[5] = 10;
+        source.update(5, 1, "preserve");
     });
     expect(viewport.scroll).toBe(255);
     expect(viewport.frame.rows.find((row) => row.top === 250)?.item).toBe(10);
@@ -226,10 +240,8 @@ test("a replacement or missed edit finds the anchor again before applying later 
 });
 
 test("pins keys from a source without getIndex and scans its keys once across scrolls", () => {
-    const collection = createDataSource(
-        Array.from({ length: 1000 }, (_, i) => i),
-        options,
-    );
+    const collectionRows = Array.from({ length: 1000 }, (_, i) => i);
+    const collection = sourceFor(collectionRows);
     let reads = 0;
     const source = {
         getItem: (index: number) => collection.getItem(index),
@@ -345,27 +357,6 @@ test("edits from a source without relocation details keep measurements and the v
     detach();
 });
 
-test("an options-only collection starts empty and supports every edit", () => {
-    type Line = { id: string; text: string };
-    const lines = createDataSource<Line>({ keyExtractor: (line) => line.id });
-    const batches: DataSourceMutationBatch[] = [];
-    lines.subscribe((batch) => batches.push(batch));
-    expect(lines.getLength()).toBe(0);
-    lines.batch(() => {
-        lines.append({ id: "b", text: "" });
-        lines.prepend([{ id: "a", text: "" }]);
-        lines.splice(2, 0, { id: "c", text: "" });
-    });
-    lines.move(0, 2);
-    lines.update(0, { id: "b", text: "edited" }, "preserve");
-    lines.remove(1);
-    expect(batches.map((batch) => batch.length)).toEqual([3, 3, 3, 2]);
-    expect(lines.getItem(0)).toEqual({ id: "b", text: "edited" });
-    expect(lines.getIndex("a")).toBe(1);
-    lines.replace([]);
-    expect(lines.getLength()).toBe(0);
-});
-
 // External rows created on first read, like parsed Markdown blocks.
 function blockStore(length: number) {
     const ids = Array.from({ length }, (_, i) => `b${i}`);
@@ -431,7 +422,7 @@ test("a million logical rows need no backing array, even for a pinned unloaded k
     expect(source.getItem(1_000_000)).toBeUndefined();
     expect(source.getIndex("1000000")).toBeUndefined();
     expect(reads).toBe(before);
-    source.applyChanges([{ deleteCount: 0, index: 1_000_000, insertCount: 1, type: "splice" }]);
+    source.insert(1_000_000, 1);
     expect(source.getIndex("1000000")).toBe(1_000_000);
     expect(source.getKey(1_000_000)).toBe("1000000");
 });
@@ -441,35 +432,34 @@ test("indexed changes publish one checked batch, and a mismatch resets before th
     const batches: DataSourceMutationBatch[] = [];
     source.subscribe((batch) => batches.push(batch));
     ids.splice(1, 1, "x", "y");
-    [ids[0], ids[3]] = [ids[3], ids[0]];
+    ids.splice(2, 0, ...ids.splice(0, 1));
     source.batch(() => {
-        source.applyChanges([{ deleteCount: 1, index: 1, insertCount: 2, type: "splice" }]);
-        source.applyChanges([
-            { count: 1, from: 0, to: 2, type: "move" },
-            { count: 2, index: 0, layout: "preserve", type: "update" },
-        ]);
+        source.remove(1);
+        source.insert(1, 2);
+        source.move(0, 2);
+        source.update(0, 2, "preserve");
     });
     expect(batches).toHaveLength(1);
     expect(batches[0]).toMatchObject({ length: 6, previousLength: 5, previousRevision: 0, revision: 1 });
     expect(batches[0].operations.map((op) => op.type)).toEqual(["splice", "move", "update"]);
-    source.applyChanges([]);
+    source.batch(() => {});
     expect(batches).toHaveLength(1);
 
     ids.pop();
-    expect(() => source.applyChanges([])).toThrow(RangeError);
-    expect(() => source.applyChanges([{ count: 1, index: 5, layout: "preserve", type: "update" }])).toThrow(RangeError);
+    expect(() => source.batch(() => {})).toThrow(RangeError);
+    expect(() => source.update(5, 1, "preserve")).toThrow(RangeError);
     expect(batches.slice(1).map((batch) => [batch.previousLength, batch.length, batch.operations])).toEqual([
         [6, 5, [{ type: "reset" }]],
         [5, 5, [{ type: "reset" }]],
     ]);
     ids.push("z");
-    source.applyChanges([{ type: "reset" }]);
+    source.reset();
     expect(source.getLength()).toBe(6);
 
     const keyed = createDataSource({
         getItem: (i: number) => ids[i],
+        getKey: (i) => String(ids[i]),
         getLength: () => ids.length,
-        keyExtractor: String,
     });
     expect(keyed.getIndex("z")).toBe(5);
     expect(keyed.getIndex("missing")).toBeUndefined();
@@ -496,13 +486,13 @@ test("Markdown-style edits keep measurements, the anchor and pinned blocks", () 
 
     loaded.set("b101", { id: "b101", text: "typed" });
     counts.items = 0;
-    source.applyChanges([{ count: 1, index: 101, layout: "preserve", type: "update" }]);
+    source.update(101, 1, "preserve");
     expect(viewport.frame.rows.find((row) => row.key === "b101")?.item?.text).toBe("typed");
     expect(viewport.frame.total).toBe(total);
     expect(counts.items).toBe(1);
 
     ids.splice(10, 0, "n1", "n2");
-    source.applyChanges([{ deleteCount: 0, index: 10, insertCount: 2, type: "splice" }]);
+    source.insert(10, 2);
     const moved = viewport.frame.rows.find((row) => row.key === "b101")!;
     expect(moved.index).toBe(103);
     expect(moved.top - viewport.scroll).toBe(offset);

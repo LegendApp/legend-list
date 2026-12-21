@@ -1,7 +1,7 @@
-import { createDataSource } from "@/data-source";
 import type { ListInputs } from "@/experimental/Viewport";
 import { Viewport } from "@/experimental/Viewport";
 import { expect, test } from "bun:test";
+import { sourceFor } from "../helpers/sourceFor";
 
 const N = 20_000;
 const far = N - 10;
@@ -135,10 +135,8 @@ test("a missed key is found once it is appended, and a cleared cache keeps resol
 });
 
 test("collection moves, removals and inserts keep a pinned key at its current index", () => {
-    const source = createDataSource(
-        Array.from({ length: 1000 }, (_, i) => i),
-        { keyExtractor: (item: number) => `row-${item}` },
-    );
+    const sourceRows = Array.from({ length: 1000 }, (_, i) => i);
+    const source = sourceFor(sourceRows, (item: number) => `row-${item}`);
     const viewport = new Viewport<number>();
     viewport.update({
         height: 200,
@@ -147,28 +145,32 @@ test("collection moves, removals and inserts keep a pinned key at its current in
     const detach = source.subscribe((edit) => viewport.mutate(source, edit));
     const pinned = () => rendered(viewport, "row-900")?.index;
     expect(pinned()).toBe(900);
-    source.prepend([-1, -2]);
+    sourceRows.unshift(-1, -2);
+    source.insert(0, 2);
     expect(pinned()).toBe(902);
+    sourceRows.splice(10, 0, ...sourceRows.splice(902, 1));
     source.move(902, 10);
     expect(pinned()).toBe(10);
     expect(position(viewport, "row-900")).toBe(viewport.positionAtIndex(10));
+    sourceRows.splice(10, 1);
     source.remove(10);
     expect(pinned()).toBeUndefined();
     expect(viewport.geometry.index("row-900")).toBeUndefined();
-    source.splice(500, 0, 900);
+    sourceRows.splice(500, 0, 900);
+    source.insert(500, 1);
     expect(pinned()).toBe(500);
-    source.update(500, 900, "preserve");
+    sourceRows[500] = 900;
+    source.update(500, 1, "preserve");
     expect(pinned()).toBe(500);
-    source.replace([900]);
+    sourceRows.splice(0, sourceRows.length, 900);
+    source.reset();
     expect(pinned()).toBe(0);
     detach();
 });
 
 test("a pinned key missing from a source does not rescan on every frame, and appears after an edit", () => {
-    const collection = createDataSource(
-        Array.from({ length: N }, (_, i) => i),
-        { keyExtractor: String },
-    );
+    const collectionRows = Array.from({ length: N }, (_, i) => i);
+    const collection = sourceFor(collectionRows);
     let reads = 0;
     const source = {
         getItem: (index: number) => collection.getItem(index),
@@ -196,10 +198,12 @@ test("a pinned key missing from a source does not rescan on every frame, and app
     for (let y = 10; y <= 2000; y += 10) viewport.update({ observed: y });
     expect(reads - before).toBeLessThan(N / 10);
     expect(rendered(viewport, String(N + 1))).toBeUndefined();
-    collection.append(N);
-    collection.append(N + 1);
+    collectionRows.push(N);
+    collection.insert(collectionRows.length - 1);
+    collectionRows.push(N + 1);
+    collection.insert(collectionRows.length - 1);
     expect(rendered(viewport, String(N + 1))?.index).toBe(N + 1);
-    collection.update(0, 0, "preserve");
+    collection.update(0, 1, "preserve");
     expect(rendered(viewport, String(far))?.index).toBe(far);
     detach();
 });

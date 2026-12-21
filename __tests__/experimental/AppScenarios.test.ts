@@ -2,10 +2,12 @@ import { createDataSource } from "@/data-source";
 import { Slots } from "@/experimental/slots";
 import { Viewport } from "@/experimental/Viewport";
 import { expect, test } from "bun:test";
+import { sourceFor } from "../helpers/sourceFor";
 
 test("App A chat keeps the reader's message through paging and follows streaming only at the end", () => {
     const messages = (start: number, count: number) => Array.from({ length: count }, (_, i) => start + i);
-    const source = createDataSource(messages(0, 112), { keyExtractor: String });
+    const sourceRows = messages(0, 112);
+    const source = sourceFor(sourceRows);
     const view = new Viewport<number>();
     const inputs = {
         alignItemsAtEnd: true,
@@ -28,10 +30,13 @@ test("App A chat keeps the reader's message through paging and follows streaming
     const messageY = () => view.frame.rows.find((row) => row.item === 92)!.top - view.scroll;
     const y = messageY();
     expect(view.activeStickyIndex).toBe(41);
-    source.prepend(messages(-30, 30));
+    const older = messages(-30, 30);
+    sourceRows.unshift(...older);
+    source.insert(0, older.length);
     const paged = { ...inputs, stickyHeaderIndices: [0, 30, 71, 132] };
     view.update({ height: 600, inputs: paged });
-    source.append(112);
+    sourceRows.push(112);
+    source.insert(sourceRows.length - 1);
     expect(messageY()).toBe(y);
     expect(view.activeStickyIndex).toBe(71);
     view.update({ target: { end: true } });
@@ -128,13 +133,13 @@ test("Markdown focus, typing and splitting keep the paragraph still and only pub
     });
     for (const letter of "STYPED") {
         blocks[1202] = { id: "1202", text: blocks[1202].text + letter };
-        source.applyChanges([{ count: 1, index: 1202, layout: "preserve", type: "update" }]);
+        source.update(1202, 1, "preserve");
         expect(paragraph().item?.text).toBe(blocks[1202].text);
         expect(paragraph().top - view.scroll).toBe(y);
     }
     expect(published).toEqual(Array(6).fill("1202"));
     blocks.splice(1203, 0, { id: "split", text: "" });
-    source.applyChanges([{ deleteCount: 0, index: 1203, insertCount: 1, type: "splice" }]);
+    source.insert(1203, 1);
     expect(view.frame.rows.find((r) => r.index === 1203)?.key).toBe("split");
     expect(paragraph().top - view.scroll).toBe(y);
     detach();
@@ -173,7 +178,7 @@ test("Code jumps and inserts in a million lines stay sparse, including a distant
         expect(view.frame.rows.find((r) => r.top === view.scroll)?.item).toBe(`line ${index}`);
     }
     inserted++;
-    source.applyChanges([{ deleteCount: 0, index: 0, insertCount: 1, type: "splice" }]);
+    source.insert(0, 1);
     expect(view.frame.rows.find((r) => r.top === view.scroll)?.item).toBe("line 500000");
     expect(view.frame.rows.find((r) => r.key === "999999")?.index).toBe(1_000_000);
     expect(reads).toBeLessThan(1000);

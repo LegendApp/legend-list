@@ -4,7 +4,6 @@ import type { ScrollViewMethods } from "@/components/ListComponentScrollView";
 import type { LooseLayoutChangeEvent, LooseScrollViewProps } from "@/platform/scrollview-types";
 import type {
     AnchoredEndSpaceConfig,
-    LegendListDataSource,
     LegendListDataSourcePropsBase,
     LegendListPropsBase,
     LegendListRef as LegendListRefBase,
@@ -20,8 +19,6 @@ export type {
     AlwaysRenderConfig,
     AnchoredEndSpaceConfig,
     ColumnWrapperStyle,
-    DataSourceMutationBatch,
-    DataSourceOperation,
     Insets,
     LayoutRectangle,
     LegendListArrayDataModeProps,
@@ -108,8 +105,7 @@ export type LegendListProps<
 export type LegendListDataSourceProps<
     ItemT = any,
     TItemType extends string | undefined = string | undefined,
-    S extends LegendListDataSource<ItemT> = LegendListDataSource<ItemT>,
-> = LegendListPropsOverrides<LegendListDataSourcePropsBase<ItemT, ScrollViewPropsWeb, TItemType, S>>;
+> = LegendListPropsOverrides<LegendListDataSourcePropsBase<ItemT, ScrollViewPropsWeb, TItemType>>;
 
 export type LegendListRef = Omit<
     LegendListRefBase,

@@ -504,7 +504,14 @@ export function nativeBenchmark(options: Options) {
                         for (const mode of modes) {
                             if (!running) return;
                             const data = Array.from({ length: 10000 }, (_, i) => id(i));
-                            const source = mode === "collection" ? createDataSource(data, { keyExtractor }) : undefined;
+                            const source =
+                                mode === "collection"
+                                    ? createDataSource({
+                                          getItem: (i) => data[i],
+                                          getKey: (i) => keyExtractor(data[i]),
+                                          getLength: () => data.length,
+                                      })
+                                    : undefined;
                             let current = { arm, data, mode, round, source };
                             const tag = [round, arm, mode].join(" ");
                             setStatus(tag);
@@ -555,8 +562,10 @@ export function nativeBenchmark(options: Options) {
                                     for (let i = 1; i <= 8; i++) {
                                         const before = clock();
                                         const added = [id(-2 * i), id(-2 * i + 1)];
-                                        if (source) source.prepend(added);
-                                        else {
+                                        if (source) {
+                                            data.unshift(...added);
+                                            source.insert(0, added.length);
+                                        } else {
                                             current = { ...current, data: added.concat(current.data) };
                                             setInput(current);
                                         }
