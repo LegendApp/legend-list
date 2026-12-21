@@ -13,6 +13,7 @@ const styles = StyleSheet.create({
 });
 
 export function Controller({
+    cacheRowGeometry,
     generation,
     prepareCommands,
     suppressScrollEvents,
@@ -63,6 +64,7 @@ export function Controller({
         : createElement(NativeController, {
               estimatedSize,
               generation,
+              nativeID: cacheRowGeometry ? "legend-list-sync-cache" : undefined,
               onPrepareScroll: ({ nativeEvent }) => {
                   if (Platform.OS !== "macos" && nativeEvent.epoch != null && nativeEvent.epoch !== (generation ?? 0))
                       return;

@@ -11,6 +11,8 @@ export type SynchronousScrollControllerProps = {
     onScrollbarDrag?: (dragging: boolean) => void;
     /** @internal Latest applied offset for a matching data generation and viewport. */
     readOffsetRef?: { current: ((generation: number, height: number) => number | null) | null };
+    /** @internal Only list-owned iOS containers have fully observable layout changes. */
+    cacheRowGeometry?: boolean;
     prepareCommands?: boolean;
     suppressScrollEvents?: boolean;
     windowDistance?: number;

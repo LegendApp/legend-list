@@ -278,6 +278,51 @@ test("resolves a synchronous controller in parent layout when the host ref attac
     }
 });
 
+test("only opts list-owned iOS row layouts into native geometry reuse", () => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: "ios" });
+    let tree!: ReactTestRenderer;
+    function Controller(_props: SynchronousScrollControllerProps) {
+        return null;
+    }
+    const synchronous = { getController: () => Controller };
+    const app = (
+        extra: Pick<ScrollViewProps, "contentContainerStyle"> & {
+            renderScrollComponent?: (props: ScrollViewProps) => React.ReactElement;
+        } = {},
+    ) => (
+        <LegendList
+            data={[1, 2, 3]}
+            keyExtractor={String}
+            recycleItems
+            renderItem={() => null}
+            synchronous={synchronous}
+            {...extra}
+        />
+    );
+    const cached = () => tree.root.findByType(Controller).props.cacheRowGeometry;
+    try {
+        act(() => {
+            tree = TestRenderer.create(app());
+        });
+        act(() =>
+            tree.root.findByType(ScrollView).props.onLayout({ nativeEvent: { layout: { height: 200, width: 320 } } }),
+        );
+        expect(cached()).toBe(true);
+        act(() => tree.update(app({ contentContainerStyle: { transform: [{ scaleY: 1.2 }] } })));
+        expect(cached()).toBe(false);
+        act(() => tree.update(app({ contentContainerStyle: { overflow: "hidden" } })));
+        expect(cached()).toBe(false);
+        act(() => tree.update(app({ renderScrollComponent: (props) => <ScrollView {...props} /> })));
+        expect(cached()).toBe(false);
+        act(() => tree.update(app()));
+        expect(cached()).toBe(true);
+    } finally {
+        act(() => tree?.unmount());
+        Object.assign(Platform, { OS: system });
+    }
+});
+
 test("keeps native preparation attached to committed inputs and expires missing landings", () => {
     const clock = installFakeClock();
     let controller!: SynchronousScrollControllerProps;

@@ -976,6 +976,16 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 {Extent ? <Extent committedSize={committedSize}>{layer}</Extent> : layer}
                 {Controller && generation > 0 && (
                     <Controller
+                        cacheRowGeometry={
+                            ios &&
+                            !custom &&
+                            !Extent &&
+                            !props.renderScrollComponent &&
+                            !props.animatedPropsInternal &&
+                            !content?.transform &&
+                            !content?.overflow &&
+                            (!needsHeader || !!Header)
+                        }
                         estimatedSize={props.estimatedItemSize}
                         generation={generation}
                         onPrepareScroll={preparation.onPrepareScroll}

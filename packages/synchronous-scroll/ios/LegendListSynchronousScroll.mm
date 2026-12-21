@@ -58,6 +58,7 @@ constexpr CGFloat motionViewportFraction = .85;
 struct Coverage {
     std::vector<Row> rows;
     CGRect rowExtent = CGRectNull;
+    __weak UIView *layer = nil;
 };
 
 std::optional<Row> rowAtOffset(const Coverage &coverage, CGFloat y) {
@@ -87,6 +88,7 @@ void collectCoverage(UIView *view, UIScrollView *scroll, CGRect clip, Coverage &
     const bool layer = [identifier isEqualToString:@"legend-list-sync-row-layer"];
     CGRect frame = CGRectNull;
     if (layer) {
+        coverage.layer = view;
         frame = [view convertRect:view.bounds toView:scroll];
         if (CGRectGetHeight(frame) > 0) coverage.rowExtent = frame;
     }
@@ -132,6 +134,18 @@ Coverage coverageInScrollView(RCTScrollViewComponentView *owner) {
     collectCoverage(owner.containerView, owner.scrollView, CGRectInfinite, coverage);
     legendlist::orderRows(coverage.rows);
     return coverage;
+}
+
+// Scrolling changes the bounds origin, but leaves the layer in content coordinates.
+// UIKit can change the clip or transform above the rows between Fabric transactions.
+bool canReuseLayer(const Coverage &coverage, UIScrollView *scroll) {
+    UIView *layer = coverage.layer;
+    for (UIView *v = layer; v != scroll; v = v.superview) {
+        if (!v || v.hidden || v.alpha <= .01 || v.clipsToBounds ||
+            !CATransform3DIsIdentity(v.layer.transform) || !CATransform3DIsIdentity(v.layer.sublayerTransform) ||
+            v.layer.animationKeys.count) return false;
+    }
+    return layer && CGRectEqualToRect(coverage.rowExtent, [layer convertRect:layer.bounds toView:scroll]);
 }
 
 CGFloat clampOffset(UIScrollView *scroll, CGFloat y) {
@@ -331,6 +345,9 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
     CGSize _windowSize;
     UIEdgeInsets _windowInsets;
     BOOL _mounting;
+    Coverage _cache;
+    bool _valid;
+    CGSize _boundsSize, _contentSize;
     BOOL _applyingOffset;
     BOOL _limitCoastStep;
     BOOL _hasCoveredViewport;
@@ -465,6 +482,7 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
 }
 
 - (void)detachScroll {
+    _valid = false;
     [self cancelMotion];
     UIScrollView *scroll = _scroll;
     if (scroll && controllerForScroll(scroll) == self) {
@@ -562,6 +580,18 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
 - (void)mountingTransactionWillMount:(const MountingTransaction &)transaction
                 withSurfaceTelemetry:(const SurfaceTelemetry &)telemetry {
     _mounting = YES;
+    if (_valid) {
+        // A recycled view can change identity without changing its size or the number of children.
+        auto relevant = [](const ShadowView &v) {
+            return v.props && v.props->nativeId.starts_with("legend-list-sync-row");
+        };
+        for (const auto &m : transaction.getMutations()) {
+            if (relevant(m.oldChildShadowView) || relevant(m.newChildShadowView)) {
+                _valid = false;
+                break;
+            }
+        }
+    }
     if (_sourceAnchor) _coastMountedSinceStep = YES;
 }
 
@@ -696,6 +726,21 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
     _awaitingSourcePresentation = YES;
 }
 
+- (const Coverage &)rows {
+    UIScrollView *scroll = _scroll;
+    const CGSize bounds = scroll.bounds.size, content = scroll.contentSize;
+    const bool ordinary = [self.nativeId isEqualToString:@"legend-list-sync-cache"] &&
+        scroll.minimumZoomScale == 1 && scroll.maximumZoomScale == 1;
+    if (_valid && !canReuseLayer(_cache, scroll)) _valid = false;
+    if (!_valid || !CGSizeEqualToSize(bounds, _boundsSize) || !CGSizeEqualToSize(content, _contentSize) || !ordinary) {
+        _cache = coverageInScrollView(_owner);
+        _boundsSize = bounds;
+        _contentSize = content;
+        _valid = ordinary && !_mounting && canReuseLayer(_cache, scroll);
+    }
+    return _cache;
+}
+
 - (std::optional<Row>)mountedCoastAnchor:(CGPoint)offset scroll:(UIScrollView *)scroll {
     if (!_sourceAnchor || offset.x != _sourceOffset.x || !CGSizeEqualToSize(_viewportSize, scroll.bounds.size) ||
         !UIEdgeInsetsEqualToEdgeInsets(_insets, scroll.adjustedContentInset)) return std::nullopt;
@@ -704,7 +749,7 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
     const CGFloat target = _target + delta;
     if (!isWithinScrollBounds(scroll, offset.y) || (_prepareTimer && target != clampOffset(scroll, target))) return std::nullopt;
     if (!scroll.decelerating || scroll.tracking || scroll.panGestureRecognizer.numberOfTouches) return std::nullopt;
-    auto coverage = coverageInScrollView(_owner);
+    const auto &coverage = [self rows];
     if (!coversViewport(coverage, scroll, offset.y)) return std::nullopt;
     const CGFloat scale = scroll.window.screen.scale;
     const CGFloat pixel = 1 / scale;
@@ -815,7 +860,7 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
         _awaitingSourcePresentation = NO;
     }
 
-    auto coverage = coverageInScrollView(_owner);
+    const auto &coverage = [self rows];
     if ([self waitForCoastResize:coverage scroll:scroll]) return;
     if (!coversViewport(coverage, scroll, _sourceOffset.y)) {
         if (_sourceAnchor) [self awaitCoastLayout];
@@ -913,7 +958,7 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
         }
     }
 
-    auto coverage = coverageInScrollView(_owner);
+    const auto &coverage = [self rows];
     const CGFloat stride = CGRectGetHeight(scroll.bounds) * motionViewportFraction;
     const CGFloat proposed = _limitCoastStep && coast && _coast.behind ?
         std::clamp(offset.y, y - stride, y + stride) : offset.y;
