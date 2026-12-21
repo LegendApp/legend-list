@@ -1,41 +1,31 @@
-import type * as React from "react";
-
-import type { DataSource, IndexedDataSource, ListDataSource } from "@legendapp/list/data-source";
+import type { ListDataSource } from "@legendapp/list/data-source";
 import type { LegendListListenerType, ListenerTypeValueMap } from "@/state/state";
-import type { LegendListArrayDataModeProps, LegendListDataSourceRenderItemProps as Row } from "@/types.base";
+import type {
+    LegendListArrayDataModeProps,
+    LegendListDataSourceModeProps as Mode,
+    LegendListDataSourceRenderItemProps as Row,
+} from "@/types.base";
 
 export type {
-    DataSource as LegendListDataSource,
     IndexedDataSource as LegendListIndexedDataSource,
+    ListDataSource as LegendListDataSource,
 } from "@legendapp/list/data-source";
 
 export type LegendListDataSourceRenderItemProps<
     T,
     K extends string | number | undefined = string | number | undefined,
-    S extends ListDataSource<T> = DataSource<T>,
-> = Omit<Row<T, K>, "dataSource"> & { dataSource: S };
+    S extends ListDataSource<T> = ListDataSource<T>,
+> = Row<T, K, S>;
 
 export type LegendListDataSourceModeProps<
     T,
     K extends string | undefined,
-    S extends ListDataSource<T> = DataSource<T>,
-> = {
-    data?: never;
-    children?: never;
-    dataSource: S;
-    renderItem: (info: LegendListDataSourceRenderItemProps<T, K, S>) => React.ReactNode;
-};
+    S extends ListDataSource<T> = ListDataSource<T>,
+> = Mode<T, K, S> & { keyExtractor?: never };
 
 export type LegendListDataMode<T, K extends string | undefined = string | undefined> =
     | LegendListArrayDataModeProps<T, K>
-    | LegendListDataSourceModeProps<T, K>
-    | LegendListDataSourceModeProps<T, K, IndexedDataSource<T>>;
-
-export type CollectionProps<P, T, K extends string | undefined, S extends ListDataSource<T> = DataSource<T>> = Omit<
-    P,
-    "dataSource" | "renderItem"
-> &
-    LegendListDataSourceModeProps<T, K, S>;
+    | LegendListDataSourceModeProps<T, K>;
 
 type ViewportSignal = Exclude<LegendListListenerType, "lastPositionUpdate" | "numContainers" | "numContainersPooled">;
 

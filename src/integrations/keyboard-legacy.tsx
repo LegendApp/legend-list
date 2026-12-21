@@ -16,7 +16,12 @@ import {
     useSharedValue,
 } from "react-native-reanimated";
 
-import { internal, type LegendListMetrics, type LegendListRef } from "@legendapp/list/react-native";
+import {
+    internal,
+    type LegendListDataSource,
+    type LegendListMetrics,
+    type LegendListRef,
+} from "@legendapp/list/react-native";
 import {
     AnimatedLegendList,
     type AnimatedLegendListDataSourceProps,
@@ -42,9 +47,10 @@ type KeyboardControllerLegendListPropsOverrides<Props> = Omit<
 type KeyboardControllerLegendListProps<ItemT> = KeyboardControllerLegendListPropsOverrides<
     AnimatedLegendListProps<ItemT>
 >;
-type KeyboardControllerLegendListDataSourceProps<ItemT> = KeyboardControllerLegendListPropsOverrides<
-    AnimatedLegendListDataSourceProps<ItemT>
->;
+type KeyboardControllerLegendListDataSourceProps<
+    ItemT,
+    S extends LegendListDataSource<ItemT> = LegendListDataSource<ItemT>,
+> = KeyboardControllerLegendListPropsOverrides<AnimatedLegendListDataSourceProps<ItemT, S>>;
 
 const clampProgress = (progress: number) => {
     "worklet";
@@ -600,8 +606,8 @@ export const KeyboardAvoidingLegendList = typedForwardRef(function KeyboardAvoid
         />
     );
 }) as {
-    <ItemT>(
-        props: KeyboardControllerLegendListDataSourceProps<ItemT> & React.RefAttributes<LegendListRef>,
+    <ItemT, S extends LegendListDataSource<ItemT> = LegendListDataSource<ItemT>>(
+        props: KeyboardControllerLegendListDataSourceProps<ItemT, S> & React.RefAttributes<LegendListRef>,
     ): React.ReactElement | null;
     <ItemT>(
         props: KeyboardControllerLegendListProps<ItemT> & React.RefAttributes<LegendListRef>,

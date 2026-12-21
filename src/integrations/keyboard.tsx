@@ -32,7 +32,7 @@ import Reanimated, {
 } from "react-native-reanimated";
 
 import type { AnchoredEndSpaceConfig } from "@legendapp/list/react";
-import type { LegendListRef } from "@legendapp/list/react-native";
+import type { LegendListDataSource, LegendListRef } from "@legendapp/list/react-native";
 import { internal } from "@legendapp/list/react-native";
 import {
     AnimatedLegendList,
@@ -160,9 +160,10 @@ type KeyboardAwareLegendListPropsOverrides<Props> = Omit<
     };
 
 type KeyboardAwareLegendListProps<ItemT> = KeyboardAwareLegendListPropsOverrides<AnimatedLegendListProps<ItemT>>;
-type KeyboardAwareLegendListDataSourceProps<ItemT> = KeyboardAwareLegendListPropsOverrides<
-    AnimatedLegendListDataSourceProps<ItemT>
->;
+type KeyboardAwareLegendListDataSourceProps<
+    ItemT,
+    S extends LegendListDataSource<ItemT> = LegendListDataSource<ItemT>,
+> = KeyboardAwareLegendListPropsOverrides<AnimatedLegendListDataSourceProps<ItemT, S>>;
 
 type KeyboardChatScrollViewContentInsets = Parameters<
     NonNullable<KeyboardChatScrollViewProps["onContentInsetChange"]>
@@ -554,8 +555,8 @@ export const KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLeg
         </HoldContentShrinkContext.Provider>
     );
 }) as {
-    <ItemT>(
-        props: KeyboardAwareLegendListDataSourceProps<ItemT> & React.RefAttributes<LegendListRef>,
+    <ItemT, S extends LegendListDataSource<ItemT> = LegendListDataSource<ItemT>>(
+        props: KeyboardAwareLegendListDataSourceProps<ItemT, S> & React.RefAttributes<LegendListRef>,
     ): React.ReactElement | null;
     <ItemT>(props: KeyboardAwareLegendListProps<ItemT> & React.RefAttributes<LegendListRef>): React.ReactElement | null;
 };

@@ -1,10 +1,34 @@
+import { AnimatedLegendList as Animated } from "@legendapp/list/animated";
 import { createDataSource } from "@legendapp/list/data-source";
-import type { LegendListDataSource } from "@legendapp/list/react-native";
+import type { LegendListDataSource, LegendListRef } from "@legendapp/list/react-native";
 
 interface Item {
     id: string;
 }
 declare const source: LegendListDataSource<Item>;
+declare const ref: React.RefObject<LegendListRef | null>;
+
+const animatedName: string | undefined = Animated.displayName;
+void animatedName;
+const animated = [
+    <Animated<Item> dataSource={source} key="explicit" ref={ref} renderItem={({ item }) => item?.id} />,
+    <Animated
+        dataSource={source}
+        key="inferred"
+        onViewableItemsChanged={({ viewableItems }) => {
+            // @ts-expect-error A visible row can be unloaded.
+            const value: Item = viewableItems[0].item;
+            void value;
+        }}
+        renderItem={({ dataSource, index, item }) => {
+            // @ts-expect-error The inferred source item is not any.
+            item?.missing;
+            return item?.id ?? dataSource.getKey(index);
+        }}
+    />,
+    <Animated data={[{ id: "a" }]} key="array" renderItem={({ item }) => item.id} />,
+];
+void animated;
 
 import { LegendList as Web } from "@legendapp/list/react";
 

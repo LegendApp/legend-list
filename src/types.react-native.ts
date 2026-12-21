@@ -14,6 +14,7 @@ import type {
 
 import type {
     AnchoredEndSpaceConfig,
+    LegendListDataSource,
     LegendListDataSourcePropsBase,
     LegendListPropsBase,
     LegendListRef as LegendListRefBase,
@@ -90,7 +91,8 @@ export type LegendListProps<
 export type LegendListDataSourceProps<
     ItemT = any,
     TItemType extends string | undefined = string | undefined,
-> = LegendListPropsOverrides<LegendListDataSourcePropsBase<ItemT, ScrollViewProps, TItemType>>;
+    S extends LegendListDataSource<ItemT> = LegendListDataSource<ItemT>,
+> = LegendListPropsOverrides<LegendListDataSourcePropsBase<ItemT, ScrollViewProps, TItemType, S>>;
 
 export type LegendListRef = Omit<
     LegendListRefBase,

@@ -66,6 +66,14 @@ Pass `blocks` as the list’s `dataSource`. Change the store first, then describ
 
 Operations use the same `splice`, `move`, `update` and `reset` shapes as list mutation batches, and each one uses the indexes left by the previous one. One call publishes one batch, and `batch` groups several calls. The handle reports the length from the last `applyChanges`. If the operations do not lead to the store's current length or leave its bounds, the handle publishes a `reset` so lists resynchronize, then throws a `RangeError`. Pass `[{ type: "reset" }]` when a precise description is unavailable.
 
+## Source types in the independent list
+
+The React and React Native lists, Animated, Reanimated and both keyboard wrappers accept either kind of source. The source supplies the keys, so omit the list's `keyExtractor`. Keep using `keyExtractor` on the list for ordinary arrays.
+
+Use `ListDataSource<Row>` from `@legendapp/list/data-source` or `LegendListDataSource<Row>` from the platform entry when a component accepts either handle. For code that edits the source, use `DataSource<Row>` for a collection or `IndexedDataSource<Row>` for external storage.
+
+Let JSX infer the types from `dataSource={blocks}` to keep the handle's specific methods inside `renderItem`. If you specify the row type explicitly, supply the handle type too, as in `<LegendList<Block, typeof blocks> ... />`. With only `<LegendList<Block> ... />`, the callback sees the methods common to both handles. A source row can be `undefined` until it loads.
+
 ## Moving from an array
 
 1. Pass the initial array and its stable key extractor to `useDataSource`. Use the returned collection as `dataSource`. Remove the list's `data` and `keyExtractor` props.
