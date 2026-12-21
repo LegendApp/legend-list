@@ -3,6 +3,23 @@
 #include "../../packages/synchronous-scroll/ios/RowCoverage.h"
 #include <cassert>
 
+static void testRecycledRowOrder() {
+    using legendlist::coversRows;
+    using legendlist::orderRows;
+    // A distant row is still mounted. The empty row shares its top with the next row.
+    std::vector<legendlist::Row> rows{
+        {160, 240, 13, 1}, {80, 160, 12, 2}, {80000, 80080, 1000, 3}, {0, 80, 10, 4}, {80, 80, 11, 5}};
+    orderRows(rows);
+    assert(rows[0].tag == 4 && rows[1].tag == 5 && rows.back().index == 1000);
+    assert(coversRows(rows, 0, 240, 3, true));
+    assert(!coversRows(rows, 160, 80080, 0, false));
+
+    // Following only consecutive indices would overlook the stale slot in the middle.
+    rows.push_back({81, 161, 80, 6});
+    orderRows(rows);
+    assert(!coversRows(rows, 0, 240, 0, false));
+}
+
 static void testRowCoverage() {
     using legendlist::coversRows;
     // The 100k chat: adjacent mounted rows have independently rounded tops and heights.
@@ -32,6 +49,7 @@ static void testRowCoverage() {
 }
 
 int main() {
+    testRecycledRowOrder();
     testRowCoverage();
     using legendlist::matchesCoastTranslation;
     for (double sign : {-1., 1.}) {

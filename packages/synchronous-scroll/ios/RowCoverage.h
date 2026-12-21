@@ -3,6 +3,7 @@
 #ifdef __cplusplus
 
 #include <cmath>
+#include <cstdlib>
 #include <vector>
 
 namespace legendlist {
@@ -14,6 +15,18 @@ struct Row {
     long index;
     long tag;
 };
+
+// Slot order can differ from both index and screen order during recycling.
+// Keep intervening rows visible to the coverage check, including zero-height rows.
+inline void orderRows(std::vector<Row> &rows) {
+    if (rows.size() < 2) return;
+    std::qsort(rows.data(), rows.size(), sizeof(Row), [](const void *lhs, const void *rhs) {
+        const auto &a = *static_cast<const Row *>(lhs);
+        const auto &b = *static_cast<const Row *>(rhs);
+        if (a.y != b.y) return a.y < b.y ? -1 : 1;
+        return (a.index > b.index) - (a.index < b.index);
+    });
+}
 
 // Fabric positions adjacent rows independently using float coordinates. Above 2^24
 // points their shared edge can differ by one float step even after both rows mount.

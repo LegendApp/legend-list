@@ -67,52 +67,70 @@ std::optional<Row> rowAtOffset(const Coverage &coverage, CGFloat y) {
     return std::nullopt;
 }
 
-void collectCoverage(UIView *view, UIScrollView *scroll, CGRect clip, Coverage &coverage) {
+// Share one coordinate conversion across ordinary rows. Transformed layers use UIKit per row.
+std::optional<CGPoint> rowLayerOrigin(UIView *layer, UIScrollView *scroll, CGRect frame) {
+    for (UIView *view = layer; view != scroll; view = view.superview) {
+        if (!view || !CATransform3DIsIdentity(view.layer.transform) ||
+            !CATransform3DIsIdentity(view.layer.sublayerTransform)) return std::nullopt;
+    }
+    const CGPoint origin = layer.bounds.origin;
+    return CGPointMake(frame.origin.x - origin.x, frame.origin.y - origin.y);
+}
+
+void collectCoverage(UIView *view, UIScrollView *scroll, CGRect clip, Coverage &coverage,
+                     std::optional<CGPoint> origin = std::nullopt) {
     if ([view isKindOfClass:UIScrollView.class] ||
         [view isKindOfClass:RCTScrollViewComponentView.class]) return;
 
-    CGRect frame = [view convertRect:view.bounds toView:scroll];
     NSString *identifier = [view isKindOfClass:RCTViewComponentView.class] ?
         ((RCTViewComponentView *)view).nativeId : nil;
-    if ([identifier isEqualToString:@"legend-list-sync-row-layer"] && CGRectGetHeight(frame) > 0) {
-        coverage.rowExtent = frame;
+    const bool layer = [identifier isEqualToString:@"legend-list-sync-row-layer"];
+    CGRect frame = CGRectNull;
+    if (layer) {
+        frame = [view convertRect:view.bounds toView:scroll];
+        if (CGRectGetHeight(frame) > 0) coverage.rowExtent = frame;
     }
-
     if (view.hidden || view.alpha <= .01) return;
+
     NSString *prefix = @"legend-list-sync-row:";
     if ([identifier hasPrefix:prefix]) {
-        NSString *index = [identifier substringFromIndex:prefix.length];
-        const NSRange separator = [index rangeOfString:@":"];
-        if (separator.location != NSNotFound) {
-            // A pinned header can be far from its inline row.
-            // The marker carries the committed position in the row layer.
+        char *suffix;
+        const long index = std::strtol(identifier.UTF8String + prefix.length, &suffix, 10);
+        if (*suffix == ':') {
+            // The marker carries a pinned header's inline position in the row layer.
             const CGRect bounds = view.bounds;
             const CGFloat x = view.layer.position.x - CGRectGetWidth(bounds) * view.layer.anchorPoint.x;
-            const CGFloat y = [[index substringFromIndex:NSMaxRange(separator)] doubleValue];
+            const CGFloat y = std::strtod(suffix + 1, nullptr);
             frame = [view.superview convertRect:CGRectMake(x, y, CGRectGetWidth(bounds), CGRectGetHeight(bounds))
                                          toView:scroll];
+        } else if (origin && CATransform3DIsIdentity(view.layer.transform)) {
+            frame = CGRectOffset(view.frame, origin->x, origin->y);
+        } else {
+            frame = [view convertRect:view.bounds toView:scroll];
         }
         const bool emptyRow = CGRectGetHeight(frame) == 0 && CGRectGetWidth(frame) > 0 &&
             CGRectGetMinY(frame) >= CGRectGetMinY(clip) && CGRectGetMinY(frame) <= CGRectGetMaxY(clip) &&
             CGRectGetMaxX(frame) > CGRectGetMinX(clip) && CGRectGetMinX(frame) < CGRectGetMaxX(clip);
         if (!emptyRow) frame = CGRectIntersection(frame, clip);
         if (emptyRow || !CGRectIsEmpty(frame)) {
-            coverage.rows.push_back({CGRectGetMinY(frame), CGRectGetMaxY(frame), index.integerValue, view.tag});
+            coverage.rows.push_back({CGRectGetMinY(frame), CGRectGetMaxY(frame), index, view.tag});
         }
         return;
     }
 
-    if (view.clipsToBounds) clip = CGRectIntersection(clip, frame);
+    if (view.clipsToBounds) {
+        if (!layer) frame = [view convertRect:view.bounds toView:scroll];
+        clip = CGRectIntersection(clip, frame);
+    }
     if (CGRectIsEmpty(clip)) return;
-    for (UIView *child in view.subviews) collectCoverage(child, scroll, clip, coverage);
+    const auto childOrigin = layer ? rowLayerOrigin(view, scroll, frame) : std::nullopt;
+    for (UIView *child in view.subviews) collectCoverage(child, scroll, clip, coverage, childOrigin);
 }
 
 Coverage coverageInScrollView(RCTScrollViewComponentView *owner) {
     Coverage coverage;
     collectCoverage(owner.containerView, owner.scrollView, CGRectInfinite, coverage);
-    std::sort(coverage.rows.begin(), coverage.rows.end(), [](const Row &a, const Row &b) {
-        return a.y < b.y || (a.y == b.y && a.index < b.index);
-    });
+    legendlist::orderRows(coverage.rows);
     return coverage;
 }
 
