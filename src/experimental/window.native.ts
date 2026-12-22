@@ -163,7 +163,7 @@ export function initialDelay<T>(props: ListProps<T>, ios?: boolean) {
     return painted ? 16 : 100;
 }
 
-export function waitingForLayout<T>({ view, props }: Controls<T>, first: boolean) {
+export function waitingForLayout<T>({ view, props, placing }: Controls<T>, first: boolean) {
     if (!view.inputs.native) return false;
     // Estimated bounds can mount cells before the host reports a real layout.
     if (props.showImmediately && !view.inputs.cross) return true;
@@ -172,7 +172,7 @@ export function waitingForLayout<T>({ view, props }: Controls<T>, first: boolean
     view.awaitingRows = view.frame.rows.some(
         (row) => row.index >= start && row.index <= end && geometry.needsSize(row),
     );
-    return view.awaitingRows;
+    return placing || view.awaitingRows;
 }
 
 // UIKit can consume the normal draw margin while React measures a batch.

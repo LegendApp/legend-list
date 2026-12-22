@@ -887,14 +887,17 @@ test.each(["mixed", "fixed", "immediate"] as const)(
                 return;
             }
             expect(writes.at(-1)).toBe(700);
+            expect(surface.contentOffset?.y).toBe(700);
             expect(opacity()).toBe(0);
             // A pinned banner shrinks the host before onLayout delivers its new height.
             hostHeight = 252;
             scroll(700, 300);
             expect(opacity()).toBe(0);
             expect(writes.at(-1)).toBe(748);
+            expect(surface.contentOffset?.y).toBe(748);
             scroll(748, 252);
             expect(opacity()).toBe(1);
+            expect(surface.contentOffset?.y).toBe(748);
         } finally {
             act(() => tree?.unmount());
             clock.restore();

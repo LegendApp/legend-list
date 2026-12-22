@@ -86,6 +86,7 @@ test("opens a measured chat at its end rendering each row once and writing one l
         return <View style={{ height: rows[index].height }} />;
     };
     const onLoad = () => {
+        expect(native).toBe(ref.current!.getState().scroll);
         loads.push(writes.length);
         queueMicrotask(() => tree.update(app(LOADED_DRAW)));
     };

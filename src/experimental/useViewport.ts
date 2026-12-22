@@ -212,6 +212,7 @@ export function useViewport<T>(
     windowSize?: () => number,
     {
         minSize,
+        placing = false,
         ios,
         inverted,
         nativeAnchor,
@@ -221,6 +222,7 @@ export function useViewport<T>(
         headerOverlay?: boolean;
         footerOverlay?: boolean;
         minSize?: unknown;
+        placing?: boolean;
         ios?: boolean;
         inverted?: boolean;
         nativeAnchor?: ListInputs<T>["nativeAnchor"];
@@ -411,6 +413,7 @@ export function useViewport<T>(
         access.current = data;
         committedRender.current = renderNext;
         diagnostics?.props(props, controls.props);
+        controls.placing = placing;
         controls.props = props;
         controls.host = host;
         if (!props.experimental_adaptiveRender && controls.mode !== "normal")
@@ -521,7 +524,7 @@ export function useViewport<T>(
         if (!viewport.inputs.native) diagnostics?.web(controls.props, viewport);
         controls.commit();
     };
-    React.useLayoutEffect(() => commit(frame), [frame, viewport, write, controls, height]);
+    React.useLayoutEffect(() => commit(frame), [frame, viewport, write, controls, height, placing]);
 
     const observe = React.useCallback(
         (observed: number, nativeSize?: number, timestamp?: number) => {

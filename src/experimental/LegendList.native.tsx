@@ -454,6 +454,14 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             !!props.getFixedItemSize ||
             (android && !!props.dataSource) ||
             (ios && !Controller && !props.renderScrollComponent && "gesture"));
+    const [visible, reveal] = React.useReducer(
+        () => true,
+        !!(
+            props.showImmediately ||
+            (props.getFixedItemSize && !ios) ||
+            (!props.initialScrollAtEnd && props.initialScrollIndex == null)
+        ),
+    );
     const {
         adjustment,
         commit,
@@ -489,6 +497,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             ios,
             minSize: h ? content?.minWidth : content?.minHeight,
             nativeAnchor,
+            placing: ios && !visible,
         },
     );
     const readHeader = useEdgeMeasure(h, setHeader);
@@ -502,14 +511,12 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const onScroll = useScrollCallback(props.onScroll, props.scrollEventThrottle);
     const [, coordinates] = React.useReducer((n: number) => n + 1, 0);
     const generation = frame.generation;
-    const [visible, reveal] = React.useReducer(
-        () => true,
-        !!(
-            props.showImmediately ||
-            (props.getFixedItemSize && !ios) ||
-            (!props.initialScrollAtEnd && props.initialScrollIndex == null)
-        ),
-    );
+    // Mount the iOS offset with the measured rows. After reveal UIKit owns the offset.
+    const placed = React.useRef(initial);
+    const mountOffset = ios && !visible && !h && generation ? { x: 0, y: viewport.scroll } : placed.current;
+    React.useLayoutEffect(() => {
+        placed.current = mountOffset;
+    }, [mountOffset]);
     const motion = React.useMemo(() => nativeMotion(controls, !!h), [controls, h]);
     React.useLayoutEffect(() => {
         if (visible || !generation) return;
@@ -1040,7 +1047,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         ],
         contentInset: props.contentInset,
         contentInsetAdjustmentBehavior: "never",
-        ...(initial && { contentOffset: initial }),
+        ...(mountOffset && { contentOffset: mountOffset }),
         horizontal: h,
         maintainVisibleContentPosition: nativeAnchor ? { minIndexForVisible: 0 } : undefined,
         nativeID: Controller

@@ -22,6 +22,7 @@ function sameValues(a: unknown[], b: unknown[]) {
 
 export class Controls<T> {
     props!: ListProps<T>;
+    placing = false;
     host?: React.RefObject<any>;
     observed?: number;
     intrinsic = 0;
