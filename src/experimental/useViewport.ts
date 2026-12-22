@@ -230,16 +230,25 @@ export function useViewport<T>(
         nativeAnchor?: ListInputs<T>["nativeAnchor"];
     } = {},
 ) {
-    const { dataSource, extraData, horizontal, renderItem: render } = props;
+    const {
+        children: listChildren,
+        data: items,
+        dataSource,
+        estimatedItemSize,
+        extraData,
+        getFixedItemSize,
+        horizontal,
+        renderItem: render,
+        showImmediately,
+    } = props;
+    const estimatedExtent = props.estimatedListSize?.[horizontal ? "width" : "height"];
     const parent = useRow();
     const sourceKey = props.dataKey ?? parent?.identity;
     // Commit the measured host and its first rows together.
     const [box] = React.useState(() => ({
         collapsed: false,
         cross: 0,
-        height: props.showImmediately
-            ? (props.estimatedListSize?.[horizontal ? "width" : "height"] ?? windowSize?.() ?? 0)
-            : 0,
+        height: showImmediately ? (estimatedExtent ?? windowSize?.() ?? 0) : 0,
         layout: undefined as (() => void) | undefined,
     }));
     const { height, cross } = box;
@@ -261,8 +270,8 @@ export function useViewport<T>(
     const [separator, setSeparator] = React.useState(0);
 
     const data = React.useMemo(
-        () => props.data ?? (dataSource ? undefined : (React.Children.toArray(props.children) as T[])),
-        [props.data, dataSource, props.children],
+        () => items ?? (dataSource ? undefined : (React.Children.toArray(listChildren) as T[])),
+        [items, dataSource, listChildren],
     );
     const [access] = React.useState(() => ({ current: data, tracked: false }));
     const renderNext = React.useCallback(
@@ -304,7 +313,7 @@ export function useViewport<T>(
     const measuredFooter = props.ListFooterComponent && !footerOverlay ? footer : 0;
     const headerSize = measuredHeader ?? props.estimatedHeaderSize ?? 0;
     const footerSize = measuredFooter ?? 0;
-    const estimate = (props.estimatedItemSize ?? 100) + (props.ItemSeparatorComponent ? separator : 0);
+    const estimate = (estimatedItemSize ?? 100) + (props.ItemSeparatorComponent ? separator : 0);
     function offsets(report?: Partial<import("@/types.base").Insets> | null) {
         const end = horizontal ? (inverted ? "left" : "right") : "bottom";
         const native = ios ? props.contentInset : undefined;
@@ -330,7 +339,7 @@ export function useViewport<T>(
                 data,
                 dataKey: sourceKey,
                 estimatedItemSize: estimate,
-                estimateFromRows: !props.estimatedItemSize && !props.getFixedItemSize ? true : ("visible" as const),
+                estimateFromRows: !estimatedItemSize && !getFixedItemSize ? true : ("visible" as const),
                 footer: footerSize,
                 header: headerSize,
                 ios,
@@ -357,16 +366,24 @@ export function useViewport<T>(
             height ||
             (ios !== undefined &&
                 (props.initialScrollAtEnd || initial != null) &&
-                (props.estimatedListSize?.[horizontal ? "width" : "height"] ??
-                    (ios && !horizontal ? windowSize?.() : undefined)));
+                (estimatedExtent ?? (ios && !horizontal ? windowSize?.() : undefined)));
         if (seed && seed > 0) view.update({ ...layout(), height: seed });
         return view;
     });
-    const [committed, setFrame] = React.useState<Frame<T>>(() =>
-        height || seedRows ? viewport.frame : { generation: 0, rows: [], total: 0 },
-    );
+    const [committed, setFrame] = React.useState<Frame<T>>(() => {
+        // Avoid mounting a screenful of variable rows before the host can report its height.
+        // The native end offset still applies when the measured window mounts.
+        if (height) return viewport.frame;
+        if (
+            seedRows &&
+            (!dataSource || estimatedExtent || estimatedItemSize || viewport.frame.rows.every((row) => row.fixed))
+        ) {
+            return viewport.frame;
+        }
+        return { generation: 0, rows: [], total: 0 };
+    });
     // A suspended fill must leave the committed empty viewport and its subscriptions intact.
-    const filling = !!(props.showImmediately && height && data?.length && !viewport.geometry.length);
+    const filling = !!(showImmediately && height && data?.length && !viewport.geometry.length);
     let frame = committed;
     if (filling) {
         const draft = new Viewport<T>();
@@ -378,7 +395,7 @@ export function useViewport<T>(
         const pool = new Slots<T>(viewport);
         pool.assign(frame);
         return pool;
-    }, [!!props.recycleItems, !!(props.showImmediately && data?.length)]);
+    }, [!!props.recycleItems, !!(showImmediately && data?.length)]);
     const activeSlots = React.useRef(slots);
     React.useLayoutEffect(() => {
         activeSlots.current = slots;
@@ -400,7 +417,7 @@ export function useViewport<T>(
     }, []);
     const [controls] = React.useState(() => {
         const owner = new Controls(viewport, publish);
-        if (ios !== undefined && (props.showImmediately || !props.getFixedItemSize))
+        if (ios !== undefined && (showImmediately || !getFixedItemSize))
             owner.mode = props.experimental_adaptiveRender?.initialMode ?? "normal";
         return owner;
     });

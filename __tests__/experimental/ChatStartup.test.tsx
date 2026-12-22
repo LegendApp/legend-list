@@ -69,7 +69,10 @@ test("opens a measured chat at its end rendering each row once and writing one l
 test("mounts the last chat row early without queuing a scroll over the native landing", () =>
     openChat("ios", last, false, fixedSize, "seed"));
 
-test("mounts the last data source row early and accepts native confirmation", () =>
+test("mounts an estimated data source early and accepts native confirmation", () =>
+    openChat("ios", last, false, fixedSize, "source", 100));
+
+test("waits for the host before rendering unestimated data source rows and still lands natively", () =>
     openChat("ios", last, false, fixedSize, "source"));
 
 test("checks a data source end target without reading its rows", () => {
@@ -124,6 +127,7 @@ async function openChat(
     exact = false,
     getFixedItemSize = os === "ios" ? fixedSize : undefined,
     synchronous?: "confirm" | "seed" | "retry" | "source",
+    estimatedItemSize?: number,
 ) {
     const seed = synchronous === "seed" || synchronous === "retry" || synchronous === "source";
     const data = synchronous === "source" ? { dataSource: chatSource() } : { data: rows, keyExtractor: keyOf };
@@ -159,7 +163,7 @@ async function openChat(
             measure: (read: (...v: number[]) => void) => {
                 if (!measured) {
                     measured = true;
-                    expect(renders.has(last)).toBe(seed);
+                    expect(renders.has(last)).toBe(seed && (synchronous !== "source" || !!estimatedItemSize));
                 }
                 read(0, 0, WIDTH, VIEWPORT);
             },
@@ -187,6 +191,7 @@ async function openChat(
             contentContainerStyle={padding}
             {...data}
             drawDistance={drawDistance}
+            estimatedItemSize={estimatedItemSize}
             experimental_hideItemsUntilMeasured
             getFixedItemSize={getFixedItemSize}
             getItemType={itemType}
