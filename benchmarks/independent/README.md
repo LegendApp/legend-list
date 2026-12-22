@@ -187,3 +187,9 @@ The scorer uses ffprobe frame timestamps and ffmpeg grayscale images scaled to o
 - `messageMs` identifies the first of two consecutive frames matching both rows at the same vertical displacement. It allows right-edge clipping and searches ±64 pt vertically. `shiftPt` measures this initial displacement from the final positions. Positive values mean the messages started too low. `alignedMs` is the first confirmed zero displacement.
 - `finalRowMs` and `fullListMs` require 90% of sampled contrast edges to stay at their final positions. These include the navigation animation.
 - Choose the displacement budget from a matched control. The 20 pt example separates an observed 48 pt jump from a 13 pt adjustment. It is a diagnostic threshold for this fixture. The test cannot detect movement before enough content is visible to match, or reliably distinguish repeated identical rows.
+
+## Structural edits in measured documents
+
+Run `bun benchmarks/independent/structural-edits.ts` to compare a text update, a paragraph split, a join and a single-block move. The document always has 20,000 blocks. The first 1,000 or 10,000 have measured heights. Each workload edits near the beginning, middle or end of that measured range. This distinguishes edits that shift most known positions from those that leave nearly all positions unchanged.
+
+The median covers source notification through the viewport update. It excludes changes to backing storage, React rendering and platform layout. Four warmup cycles precede twelve measured cycles with two opposite moves per cycle. The benchmark checks the visible keys, heights, anchor, distant measurement, total and key-read budget. Timing is diagnostic.
