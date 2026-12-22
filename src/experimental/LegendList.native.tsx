@@ -1,4 +1,5 @@
 import * as React from "react";
+import * as ReactNative from "react-native";
 import {
     Animated,
     Dimensions,
@@ -10,6 +11,7 @@ import {
     ScrollView,
     type ScrollViewProps,
     StyleSheet,
+    UIManager,
     View,
     type ViewStyle,
 } from "react-native";
@@ -79,15 +81,42 @@ function position(h: boolean | undefined, offset: number): Mutable<ViewStyle> {
         : { position: "absolute", top: offset, width: "100%" };
 }
 
-// Yoga can't represent every point past 2^24. UIKit can translate whole blocks
-// outside Yoga. AppKit still reports the untranslated frame to accessibility.
-function linePosition(style: Mutable<ViewStyle>, top: number) {
-    if (top >= 2 ** 22 && Platform.OS === "ios") {
+// AppKit ignores layer translations for accessibility. The optional native row
+// adds the block to its frame after Yoga has laid out the subtree near zero.
+type BlockView = React.ComponentType<React.ComponentPropsWithRef<typeof View> & { blockOffset: number }>;
+type MacNative = { NativeComponentRegistry: { get(name: string, config: () => object): BlockView } };
+let macRow: BlockView | null | undefined;
+function lineView(
+    props: React.ComponentProps<typeof View> & { style: Mutable<ViewStyle> },
+    ref: React.Ref<NativeView>,
+) {
+    const { style } = props;
+    const top = style.top;
+    if (typeof top === "number" && top >= 2 ** 22) {
         const low = top % 2 ** 22;
-        style.top = low;
-        style.transform = [{ translateY: top - low }];
+        const block = top - low;
+        if (Platform.OS === "ios") {
+            style.top = low;
+            style.transform = [{ translateY: block }];
+        } else if (Platform.OS === "macos") {
+            if (macRow === undefined) {
+                const name = "LegendListRowBlock";
+                // A Fabric-only view has no legacy view manager to supply its prop config.
+                macRow = UIManager.hasViewManagerConfig(name)
+                    ? (ReactNative as unknown as MacNative).NativeComponentRegistry.get(name, () => ({
+                          uiViewClassName: name,
+                          validAttributes: { blockOffset: true },
+                      }))
+                    : null;
+            }
+            const Block = macRow;
+            if (Block) {
+                style.top = low;
+                return <Block {...props} blockOffset={block} ref={ref} />;
+            }
+        }
     }
-    return style;
+    return <View {...props} ref={ref} />;
 }
 
 type NativeProps<T> = Omit<Row<T>, "key" | "left" | "width" | "lastRow"> &
@@ -144,17 +173,8 @@ function PlacedView<T>({
     }, [signal]);
     const y = origin + top;
     const offset = rounding ? Math.round(y * rounding) / rounding : y;
-    return (
-        <View
-            {...props}
-            ref={refView}
-            style={
-                fromEnd
-                    ? { ...props.style, marginTop: offset, top: "100%" }
-                    : linePosition({ ...props.style, top: offset }, offset)
-            }
-        />
-    );
+    props.style = fromEnd ? { ...props.style, marginTop: offset, top: "100%" } : { ...props.style, top: offset };
+    return lineView(props, refView);
 }
 
 const NativeRow = React.memo(function RenderNativeRow<T>(props: NativeProps<T>) {
@@ -299,8 +319,7 @@ const NativeRow = React.memo(function RenderNativeRow<T>(props: NativeProps<T>) 
                 signal={props.signal}
             />
         );
-    if (!h) linePosition(style, top);
-    return <View {...attributes} ref={refView} />;
+    return lineView(attributes, refView);
 }) as <T>(props: NativeProps<T>) => React.ReactElement;
 
 // Commits recycled assignments that leave the list's own render unchanged, so the

@@ -38,6 +38,12 @@ components must forward the list's children and scroll ref.
 
 The adapter uses ordinary scrolling when its native controller is unavailable.
 
+On macOS, installing the package also enables precise placement of distant
+vertical rows, even when synchronous scrolling is off. Rebuild both packages
+together. LegendList keeps the row and its children near zero in Yoga, then
+positions the row in AppKit so drawing, hit testing and accessibility share
+the same frame. Older native builds continue to use ordinary row positioning.
+
 On iOS 17.4 and later, a fling can keep moving through already mounted rows
 while React prepares the next viewport. The list can resume as soon as the
 visible rows are ready, even if the offscreen buffer is still rendering.

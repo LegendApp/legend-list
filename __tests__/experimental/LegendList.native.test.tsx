@@ -3912,6 +3912,7 @@ test("moves the Android collection anchor on prepend and ignores an older end re
 test.each([
     ["ios", false],
     ["ios", true],
+    ["macos", false],
     ["macos", true],
 ] as const)("positions 21pt editor lines at the float boundary on %s (recycle %p)", (platform, recycleItems) => {
     const os = Platform.OS;
@@ -3942,14 +3943,17 @@ test.each([
             }),
         );
         for (let i = 0; i < 10; i++) {
-            const { style } = tree.root.find(
-                (row) => row.type === View && row.props.nativeID === `legend-list-sync-row:${i}`,
+            const { style, blockOffset } = tree.root.find(
+                (row) => typeof row.type === "string" && row.props.nativeID === `legend-list-sync-row:${i}`,
             ).props;
             const y = paddingTop + 21 * i;
             if (platform === "macos") {
-                // AppKit ignores the layer transform when exposing the row to accessibility.
                 expect(style.transform).toBeUndefined();
-                expect(style.top).toBe(y);
+                expect(style.top).toBeLessThan(2 ** 22);
+                const start = Math.fround(style.top);
+                const end = Math.fround(start + 21);
+                expect(blockOffset + start).toBe(y);
+                expect(blockOffset + end).toBe(y + 21);
             } else {
                 // Yoga and the transform matrix each store their coordinates in single precision.
                 expect(Math.fround(style.top) + Math.fround(style.transform?.[0].translateY ?? 0)).toBe(y);

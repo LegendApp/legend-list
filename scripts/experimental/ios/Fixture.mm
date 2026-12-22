@@ -16,7 +16,7 @@
     Class controller = NSClassFromString(@"LegendListSynchronousScroll");
     Class sticky = NSClassFromString(@"LegendListStickyHeader");
     if (!controller || !sticky) return @{};
-    return @{@"LegendListSynchronousScroll": controller, @"LegendListStickyHeader": sticky};
+    return @{@"LegendListSynchronousScroll": controller, @"LegendListStickyHeader": sticky, @"LegendListRowBlock": NSClassFromString(@"LegendListRowBlock")};
 }
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {

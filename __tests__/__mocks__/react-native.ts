@@ -133,3 +133,15 @@ export function codegenNativeComponent(name: string) {
 export function findNodeHandle(view: { tag: number } | null) {
     return view?.tag ?? null;
 }
+
+export const UIManager = {
+    hasViewManagerConfig: (name: string) => name === "LegendListRowBlock",
+};
+
+export const NativeComponentRegistry = {
+    get(name: string, config: () => { uiViewClassName: string; validAttributes: Record<string, boolean> }) {
+        const { uiViewClassName, validAttributes } = config();
+        if (uiViewClassName !== name || !validAttributes.blockOffset) throw new Error("Invalid row block config");
+        return createHostComponent(name);
+    },
+};

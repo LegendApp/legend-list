@@ -53,7 +53,7 @@ xcrun --sdk iphonesimulator clang++ -target arm64-apple-ios16.4-simulator \
     -I"$deps/ReactNativeDependenciesHeaders.xcframework/$variant/Headers" \
     -framework React -framework ReactNativeDependencies -framework hermesvm -framework UIKit \
     -framework QuartzCore -framework CoreGraphics -Wl,-rpath,@executable_path/Frameworks \
-    "$pkg/ios/LegendListSynchronousScroll.mm" "$pkg/ios/LegendListStickyHeader.mm" \
+    "$pkg/ios/LegendListSynchronousScroll.mm" "$pkg/ios/LegendListStickyHeader.mm" "$pkg/ios/LegendListRowBlock.mm" \
     "$dest/gen"/react/renderer/components/LegendListSynchronousScrollSpec/{ComponentDescriptors,EventEmitters,Props,ShadowNodes}.cpp \
     "$dest/Fixture.mm" "$dest/Probe.mm" -o "$app/ListCoverage"
 plutil -create xml1 "$app/Info.plist"

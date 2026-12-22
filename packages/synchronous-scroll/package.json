@@ -59,6 +59,7 @@
         },
         "ios": {
             "componentProvider": {
+                "LegendListRowBlock": "LegendListRowBlock",
                 "LegendListStickyHeader": "LegendListStickyHeader",
                 "LegendListSynchronousScroll": "LegendListSynchronousScroll"
             }
