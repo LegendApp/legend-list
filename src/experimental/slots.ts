@@ -67,7 +67,13 @@ function place<T>(signal: Signal<T>, row: Row<T>, origin: number, layoutChanged 
         signal.top = top;
         signal.move?.(top);
     }
-    if (layoutChanged || !prior || (!signal.move && moved) || (prior !== row && !unchanged(prior, row)))
+    // A native header is placed from the start even when its list is aligned to the end.
+    if (
+        layoutChanged ||
+        !prior ||
+        (!signal.move && (moved || (isNative && prior.top !== row.top))) ||
+        (prior !== row && !unchanged(prior, row))
+    )
         signal.notify?.(prior === row ? { ...row } : row);
 }
 

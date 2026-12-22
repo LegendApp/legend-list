@@ -208,10 +208,19 @@ test("copies the last native offset once before a header mounts during a gesture
     }
 });
 
-test.each(["settled", "drag"])(
-    "keeps a remeasured Animated header aligned with its previous curve (%s)",
-    async (phase) => {
-        const list = mountList({ synchronous: sync() });
+test.each([
+    ["settled", false],
+    ["drag", false],
+    ["settled", true],
+    ["drag", true],
+] as const)(
+    "keeps a remeasured Animated header aligned with its previous curve (%s, end-aligned last header %j)",
+    async (phase, last) => {
+        const list = mountList({
+            alignItemsAtEnd: last,
+            stickyHeaderIndices: last ? [0, 4] : [0, 4, 8],
+            synchronous: sync(),
+        });
         try {
             list.run("onScroll", 220);
             act(() => list.clock.advance(200));
