@@ -116,6 +116,42 @@ Each round reverses the order of the four list and adapter combinations. Each co
 
 For each failed jump, compare the visible row intervals at the last sample before the display tick with the next layout. A correct final position can hide a one-refresh gap. A recording can confirm which gaps reached the screen. The [deterministic replay](../__tests__/experimental/JumpCoverage.test.ts) exercises the observer against a captured boundary without relying on the simulator producing the same scheduling delay.
 
+### Check app behavior across input and scrolling modes
+
+Run `bun test __tests__/experimental/AppScenarios.test.ts` for the fast viewport checks.
+The App A case runs all four combinations of array or factory source and synchronous scrolling on or off.
+It checks the sticky date and message position after loading older messages, appending while reading,
+resizing the keyboard area and changing the height of the last message.
+
+The [Release fixture](../scripts/experimental/appMatrix.js) runs 16 cases on each platform.
+It checks chat startup, append and prepend, feed jumps and returns, Markdown block resizing and splitting,
+and Code seeking and insertion in a 10,000-line document. Each runs with both inputs and both adapter settings.
+It measures mounted rows in window coordinates over four consecutive samples. Use the native window
+checks for transient blank frames. Keep the desktop million-line and app navigation checks separate.
+
+Build with the iOS prerequisites above or the Android Fabric host below. Both require the synchronous
+adapter from this checkout and Release Hermes. Set `LIST_NATIVE_REFERENCE` to a compatible reference
+for the shared benchmark builder. Only the local implementation runs in this fixture.
+
+```sh
+export LIST_APP_MATRIX=1 LIST_NATIVE_REFERENCE=fd00f33cc
+# iOS
+bash scripts/experimental/ios/build.sh "$OUT"
+# Android, in a host with the adapter at node_modules/@legendapp/list-synchronous-scroll
+node benchmarks/independent/native.mjs "$HOST" --uneven
+cp scripts/experimental/appMatrix.js "$HOST/index.js"
+```
+
+Bundle the Android entry as component `main`. After installing the matching Release app, set `BOUND`
+to the device command for that session. Set `ANDROID_FIXTURE_ID` if using a custom application ID.
+
+```sh
+bash scripts/experimental/run-app-matrix.sh ios
+bash scripts/experimental/run-app-matrix.sh android
+```
+
+The runner checks all 16 distinct outcomes and prints the snapshot. Pass `--snapshot FILE` to rescore it offline.
+
 ### Replay mixed-size files, chat paging and horizontal layout on iOS
 
 With the same dependencies and simulator workflow, build a separate app and run it with the matching flag.

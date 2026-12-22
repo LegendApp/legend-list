@@ -15,7 +15,9 @@ mkdir -p "$app/Frameworks" "$pkg" "$dest/core" "$dest/deps" "$dest/hermes"
 cp -R packages/synchronous-scroll/{src,ios,package.json} "$pkg"
 cp "$src"/{Fixture,Probe}.mm "$dest/"
 cp "$src"/{metro.config.js,coverage.js} "$host/"
-if [[ ${LIST_WINDOW:-0} == 1 ]]; then
+if [[ ${LIST_APP_MATRIX:-0} == 1 ]]; then
+    cp "$src/../appMatrix.js" "$host/index.js"
+elif [[ ${LIST_WINDOW:-0} == 1 ]]; then
     cp "$src"/../native-window/{index.js,score.js,scroll-transformer.cjs,metro.config.js} "$host/"
 elif [[ ${LIST_STARTUP:-0} == 1 ]]; then
     cp "$src/startup.js" "$host/index.js"

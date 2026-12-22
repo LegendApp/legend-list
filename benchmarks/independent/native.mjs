@@ -22,7 +22,7 @@ try {
     console.log("Reference", commit);
     for (const [name, entry, symbol] of [
         ["base", join(directory, "src/react-native.ts"), "LegendList"],
-        ["rewrite", candidate(true), "LegendList"],
+        ["rewrite", candidate(true), process.env.LIST_APP_MATRIX === "1" ? "LegendList, createDataSource" : "LegendList"],
         ["fixture", resolve("benchmarks/independent", fixturePath), mode ? fixture : "nativeBenchmark"],
     ]) {
         const { outputFiles, metafile } = await esbuild.build({

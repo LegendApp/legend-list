@@ -4,53 +4,63 @@ import { Viewport } from "@/experimental/Viewport";
 import { expect, test } from "bun:test";
 import { sourceFor } from "../helpers/sourceFor";
 
-test("App A chat keeps the reader's message through paging and follows streaming only at the end", () => {
-    const messages = (start: number, count: number) => Array.from({ length: count }, (_, i) => start + i);
-    const sourceRows = messages(0, 112);
-    const source = sourceFor(sourceRows);
-    const view = new Viewport<number>();
-    const inputs = {
-        alignItemsAtEnd: true,
-        dataSource: source,
-        drawDistance: 250,
-        estimatedItemSize: 60,
-        initialScrollAtEnd: true,
-        maintainScrollAtEnd: true,
-        maintainVisibleContentPosition: true,
-        native: true,
-        recycleItems: true,
-        stickyHeaderIndices: [0, 41, 102],
-    };
-    view.update({ height: 600, inputs });
-    const detach = source.subscribe((edit) => view.mutate(source, edit));
-    const atEnd = () => expect(view.frame.total - view.scroll).toBe(view.height);
-    atEnd();
-    expect(view.activeStickyIndex).toBe(102);
-    view.update({ target: { index: 92 } });
-    const messageY = () => view.frame.rows.find((row) => row.item === 92)!.top - view.scroll;
-    const y = messageY();
-    expect(view.activeStickyIndex).toBe(41);
-    const older = messages(-30, 30);
-    sourceRows.unshift(...older);
-    source.insert(0, older.length);
-    const paged = { ...inputs, stickyHeaderIndices: [0, 30, 71, 132] };
-    view.update({ height: 600, inputs: paged });
-    sourceRows.push(112);
-    source.insert(sourceRows.length - 1);
-    expect(messageY()).toBe(y);
-    expect(view.activeStickyIndex).toBe(71);
-    view.update({ target: { end: true } });
-    expect(view.activeStickyIndex).toBe(132);
-    for (const height of [340, 600]) {
-        view.update({ height, inputs: paged });
-        atEnd();
-        const tail = view.frame.rows.find((row) => row.item === 112)!;
-        expect(tail.item).toBe(112);
-        view.update({ frame: view.frame, measurements: [[tail, height === 340 ? 108 : 146]] });
-        atEnd();
+for (const synchronous of [false, true]) {
+    for (const mode of ["data", "dataSource"]) {
+        test(`App A chat keeps the reader's message through paging and follows streaming only at the end (${mode}, synchronous=${synchronous})`, () => {
+            const messages = (start: number, count: number) => Array.from({ length: count }, (_, i) => start + i);
+            const sourceRows = messages(0, 112);
+            const source = mode === "dataSource" ? sourceFor(sourceRows) : undefined;
+            const items = () => (source ? { dataSource: source } : { data: sourceRows.slice(), keyExtractor: String });
+            const view = new Viewport<number>();
+            const inputs = {
+                alignItemsAtEnd: true,
+                ...items(),
+                drawDistance: 250,
+                estimatedItemSize: 60,
+                initialScrollAtEnd: true,
+                maintainScrollAtEnd: true,
+                maintainVisibleContentPosition: true,
+                native: true,
+                recycleItems: true,
+                stickyHeaderIndices: [0, 41, 102],
+                synchronous,
+            };
+            view.update({ height: 600, inputs });
+            const detach = source?.subscribe((edit) => view.mutate(source, edit));
+            const atEnd = () => expect(view.frame.total - view.scroll).toBe(view.height);
+            atEnd();
+            expect(view.activeStickyIndex).toBe(102);
+            view.update({ target: { index: 92 } });
+            const messageY = () => view.frame.rows.find((row) => row.item === 92)!.top - view.scroll;
+            const y = messageY();
+            expect(view.activeStickyIndex).toBe(41);
+            const older = messages(-30, 30);
+            sourceRows.unshift(...older);
+            source?.insert(0, older.length);
+            let paged = { ...inputs, ...items(), stickyHeaderIndices: [0, 30, 71, 132] };
+            view.update({ height: 600, inputs: paged });
+            sourceRows.push(112);
+            if (source) source.insert(sourceRows.length - 1);
+            else {
+                paged = { ...paged, ...items() };
+                view.update({ height: 600, inputs: paged });
+            }
+            expect(messageY()).toBe(y);
+            expect(view.activeStickyIndex).toBe(71);
+            view.update({ target: { end: true } });
+            expect(view.activeStickyIndex).toBe(132);
+            for (const height of [340, 600]) {
+                view.update({ height, inputs: paged });
+                atEnd();
+                const tail = view.frame.rows.find((row) => row.item === 112)!;
+                expect(tail.item).toBe(112);
+                view.update({ frame: view.frame, measurements: [[tail, height === 340 ? 108 : 146]] });
+                atEnd();
+            }
+            detach?.();
+        });
     }
-    detach();
-});
+}
 
 test("Chat History preserves wheel travel and the first visible turn while the reply grows", () => {
     const inputs = {
