@@ -486,3 +486,52 @@ test("end listeners match snapshots as a reader enters and leaves the follow thr
         isWithinMaintainScrollAtEndThreshold: [true, false],
     });
 });
+
+test("a macOS end jump follows wrapped source heights after the first native receipt", async () => {
+    const { Platform } = await import("react-native");
+    const os = Platform.OS;
+    Object.assign(Platform, { OS: "macos" });
+    const view = new Viewport<number>();
+    const writes: number[] = [];
+    const controls = new Controls(view, () => {
+        if (controls.moving && view.scroll !== writes.at(-1)) {
+            writes.push(view.scroll);
+            expectOffset(controls, view.scroll);
+        }
+        controls.commit();
+    });
+    controls.host = { current: { scrollTo() {} } };
+    const unmount = nativeMotion(controls, false).mount();
+    const source = createDataSource({
+        getItem: (i) => i,
+        getKey: String,
+        getLength: () => 1_000_000,
+    });
+    let wrapped = false;
+    const props = {
+        dataSource: source,
+        estimatedItemSize: 21,
+        getFixedItemSize: (item: number) => (wrapped && item === 999_997 ? 63 : 21),
+        native: true,
+        renderItem: () => null,
+    };
+    const stop = source.subscribe((edit) => controls.publish(view.mutate(source, edit)));
+    try {
+        controls.props = props as unknown as ListProps<number>;
+        view.update({ height: 564, inputs: props });
+        controls.commit();
+        const done = controls.ref.scrollToIndex({ animated: false, index: 999_998 });
+        expect(acknowledge(controls, writes[0]!, 0.5)).toBe(true);
+        wrapped = true;
+        source.update(999_997);
+        expect(writes.at(-1)).toBe(writes[0]! + 42);
+        expect(screenTop(view, 999_998)).toBe(522);
+        controls.gesture();
+        expect(controls.moving).toBe(false);
+        await done;
+    } finally {
+        stop();
+        unmount();
+        Object.assign(Platform, { OS: os });
+    }
+});

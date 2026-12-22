@@ -82,6 +82,7 @@ export class Controls<T> {
         this.animation = requestAnimationFrame(callback);
     }
     motion?: {
+        waitForEndLayout?(): boolean;
         drive(target: Target, animated: boolean, interrupted?: Viewport<T>["jump"]): boolean;
         write?(offset: number): void;
         commit?(): void;
@@ -104,7 +105,13 @@ export class Controls<T> {
     // for the destination to measure before releasing an instant jump.
     waitForRows() {
         const { landing, frame, geometry } = this.view;
-        if (!landing || (!this.webAnimating && !frame.rows.some((row) => geometry.needsSize(row)))) return false;
+        if (
+            !landing ||
+            (!this.webAnimating &&
+                !this.motion?.waitForEndLayout?.() &&
+                !frame.rows.some((row) => geometry.needsSize(row)))
+        )
+            return false;
         const delay = Math.max(0, Math.min(160, landing.expires - performance.now()));
         this.setDeadline(delay, () => {
             this.cancel();

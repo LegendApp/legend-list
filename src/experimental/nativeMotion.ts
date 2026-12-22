@@ -514,6 +514,10 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             reset();
             if (!reportedByReader) controls.gesture();
         },
+        // AppKit can acknowledge the clamped end before a distant document supplies
+        // wrapped heights. Let those updates correct the existing jump.
+        waitForEndLayout: () =>
+            Platform.OS === "macos" && !!v.inputs.dataSource && v.scroll >= 2 ** 22 && v.scroll === v.endOffset,
         waitForInitial,
         write,
     };
