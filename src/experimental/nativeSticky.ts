@@ -141,7 +141,7 @@ export function stickyShift(
     // An RTL host can change coordinate systems between curves. Only align forward curves.
     if (!prior || pin.reverseOrigin !== undefined || prior.pin.reverseOrigin !== undefined) return 0;
     if (programmatic) return gesture ? 0 : prior.shift;
-    if (gesture && !(pinned(prior.pin, scroll) && pinned(pin, scroll))) return 0;
+    if (gesture && !(pinned(prior.pin, scroll) && pinned(pin, scroll))) return prior.shift;
     return prior.shift + pinAt(pin, scroll) - pinAt(prior.pin, scroll);
 }
 

@@ -303,3 +303,19 @@ test("aligns only curves that are pinned while the list moves", () => {
     expect(stickyShift({ pin: old, shift: 5 }, next, 260, true, true)).toBe(0);
     expect(stickyShift({ pin: { ...old, reverseOrigin: 900 }, shift: 5 }, next, 260, false, false)).toBe(0);
 });
+
+test("an inline header keeps its position while Fabric still applies the old native transform", () => {
+    const original = { distance: Infinity, start: 100 };
+    const measured = { distance: Infinity, start: 200 };
+    const shift = stickyShift({ pin: original, shift: 0 }, measured, 220, false, false);
+
+    // The reader drags back above the header. A second measurement changes its inline position.
+    const scroll = 180;
+    const applied = pinAt(measured, scroll) - shift;
+    const inline = { distance: Infinity, start: 210 };
+    const updated = stickyShift({ pin: measured, shift }, inline, scroll, true, false);
+    const top = inline.start + updated;
+
+    expect(top + applied).toBe(inline.start);
+    expect(top + pinAt(inline, scroll) - updated).toBe(inline.start);
+});
