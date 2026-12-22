@@ -65,9 +65,11 @@ test("opens a measured chat at its end rendering each row once and writing one l
     const loads: number[] = [];
     let native = 0;
     let surface: any;
+    let mountOffset: number | undefined;
     let tree!: ReactTestRenderer;
     // The native host records writes and reports each one back as a scroll event on the next frame.
     const Host = React.forwardRef((props: any, forwarded) => {
+        if (!surface) mountOffset = props.contentOffset?.y;
         surface = props;
         React.useImperativeHandle(forwarded, () => ({
             getScrollableNode: () => ({}),
@@ -154,6 +156,7 @@ test("opens a measured chat at its end rendering each row once and writing one l
         act(() => {
             tree = TestRenderer.create(app(INITIAL_DRAW));
         });
+        expect(mountOffset).toBeGreaterThan(0);
         await act(async () => surface.onLayout({ nativeEvent: { layout: { height: VIEWPORT, width: WIDTH } } }));
         for (let frame = 0; frame < 8; frame++) await nativeFrame();
         const state = ref.current!.getState();

@@ -346,7 +346,8 @@ export function useViewport<T>(
             height ||
             (ios !== undefined &&
                 (props.initialScrollAtEnd || initial != null) &&
-                props.estimatedListSize?.[horizontal ? "width" : "height"]);
+                (props.estimatedListSize?.[horizontal ? "width" : "height"] ??
+                    (ios && !horizontal ? windowSize?.() : undefined)));
         if (seed && seed > 0) view.update({ ...layout(), height: seed });
         return view;
     });

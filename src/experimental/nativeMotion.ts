@@ -459,6 +459,20 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                 }
                 reveal();
             }
+            // A late end event from the previous content size must not cancel initial alignment.
+            if (
+                v.inputs?.ios &&
+                !v.inputs.horizontal &&
+                v.landing?.initial &&
+                performance.now() < v.landing.expires &&
+                !controls.active &&
+                !controls.moving &&
+                distance >= 1 &&
+                Math.abs(e.contentSize?.height - v.frame.total) >= 1 &&
+                Math.abs(v.scroll - v.endOffset) < 1 &&
+                Math.abs(y + e.layoutMeasurement?.[axis] - e.contentSize?.[axis]) < 1
+            )
+                return true;
             if (v.jump?.waitingForSize) return true;
             if (fling) reported = performance.now();
             if ((unmountedOffset !== undefined || v.endWrite) && distance < 1) clearWrite();

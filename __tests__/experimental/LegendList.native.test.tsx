@@ -1,6 +1,7 @@
 import * as React from "react";
 import {
     AccessibilityInfo,
+    Dimensions,
     PixelRatio,
     Platform,
     RefreshControl,
@@ -905,6 +906,53 @@ test.each(["mixed", "fixed", "immediate"] as const)(
         }
     },
 );
+
+test.each([
+    [{ initialScrollAtEnd: true }, 10000 - Dimensions.get("window").height],
+    [{ estimatedListSize: { height: 320, width: 300 }, initialScrollAtEnd: true }, 9680],
+    [{ initialScrollIndex: 40 }, 4000],
+    [{ initialScrollOffset: 123 }, 123],
+] as const)("seeds the iOS scroll host before layout for %p", (initial, offset) => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: "ios" });
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    {...initial}
+                    data={Array.from({ length: 100 }, (_, i) => i)}
+                    estimatedItemSize={100}
+                    renderItem={() => null}
+                />,
+            );
+        });
+        expect(tree.root.findByType(ScrollView).props.contentOffset).toEqual({ x: 0, y: offset });
+    } finally {
+        act(() => tree?.unmount());
+        Object.assign(Platform, { OS: system });
+    }
+});
+
+test("ignores the old iOS end after measuring rows and follows the opening resize without animation", () => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: "ios" });
+    const list = motionList({
+        initialScrollIndex: { index: 19, viewPosition: 1 },
+        maintainScrollAtEnd: { animated: true },
+    });
+    try {
+        list.scroll(741, 1041);
+        expect(list.ref.current!.getState().scroll).toBe(700);
+        list.scroll(700);
+        act(() => list.resize(252));
+        expect(list.writes.at(-1)).toBe(748);
+        expect(list.animations.at(-1)).toBe(false);
+    } finally {
+        list.unmount();
+        Object.assign(Platform, { OS: system });
+    }
+});
 
 test("keeps the pending initial chat offset through a resize and stale native scroll events", () => {
     const list = motionList({ initialScrollIndex: { index: 19, viewPosition: 1 } });
