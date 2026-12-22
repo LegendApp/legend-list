@@ -340,7 +340,14 @@ export function useViewport<T>(
     const [viewport] = React.useState(() => {
         const view = new Viewport<T>();
         const initial = props.initialScrollIndex;
-        view.drawLimit = typeof initial === "object" && initial?.viewPosition ? Infinity : 50;
+        // Android can still be settling an interior target when the first scroll starts.
+        const keepBuffer =
+            ios === false &&
+            typeof initial === "object" &&
+            initial?.viewPosition &&
+            initial.index !== (dataSource?.getLength() ?? data?.length ?? 0) - 1;
+        // Apps that start with a small buffer can widen it themselves without a second delay.
+        view.drawLimit = keepBuffer || (props.drawDistance ?? 250) <= 50 ? Infinity : 50;
         // A native host can start at an estimated offset even while its first rows wait for layout.
         const seed =
             height ||

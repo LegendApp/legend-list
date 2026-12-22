@@ -2379,6 +2379,52 @@ test("does not schedule another overscan commit for less than one estimated row"
     }
 });
 
+test.each([
+    ["ios", 50, 0.5, true],
+    ["ios", 50, 1, true],
+    ["android", 99, 1, true],
+    ["android", 50, 1, false],
+] as const)("stages the initial buffer on %s at index %s with viewPosition %s", (os, index, viewPosition, deferred) => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: os });
+    const clock = installFakeClock();
+    const ref = React.createRef<Handle>();
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    data={Array.from({ length: 100 }, (_, i) => i)}
+                    drawDistance={350}
+                    estimatedItemSize={50}
+                    getFixedItemSize={() => 50}
+                    initialScrollIndex={{ index, viewPosition }}
+                    ref={ref}
+                    renderItem={() => null}
+                />,
+            );
+        });
+        act(() =>
+            tree.root.findByType(ScrollView).props.onLayout({ nativeEvent: { layout: { height: 200, width: 320 } } }),
+        );
+        const state = () => ref.current!.getState();
+        const span = () => state().endBuffered - state().startBuffered;
+        const initial = span();
+        const scroll = index * 50 - 150 * viewPosition;
+        expect(state().scroll).toBe(scroll);
+        act(() => clock.advance(99));
+        expect(span()).toBe(initial);
+        act(() => clock.advance(1));
+        if (deferred) expect(span()).toBeGreaterThan(initial);
+        else expect(span()).toBe(initial);
+        expect(state().scroll).toBe(scroll);
+    } finally {
+        act(() => tree?.unmount());
+        clock.restore();
+        Object.assign(Platform, { OS: system });
+    }
+});
+
 test.each([false, true])("widens the initial render window in steps (synchronous %s)", (synchronous) => {
     const Item = () => null;
     const clock = installFakeClock();
