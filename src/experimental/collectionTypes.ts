@@ -1,28 +1,20 @@
+import type { DataSource } from "@/data-source";
 import type { LegendListListenerType, ListenerTypeValueMap } from "@/state/state";
-import type {
-    LegendListArrayDataModeProps,
-    LegendListDataSource,
-    LegendListDataSourceRenderItemProps as Row,
-} from "@/types.base";
+import type { LegendListArrayDataModeProps, LegendListDataSourceRenderItemProps as Row } from "@/types.base";
 
-export type { DataSourceMutationBatch, DataSourceOperation, LegendListDataSource } from "@/types.base";
+export type { DataSource as LegendListDataSource } from "@/data-source";
 
 export type LegendListDataSourceRenderItemProps<
     T,
     K extends string | number | undefined = string | number | undefined,
-    S extends LegendListDataSource<T> = LegendListDataSource<T>,
-> = Omit<Row<T, K>, "dataSource"> & { dataSource: S };
+> = Omit<Row<T, K>, "dataSource"> & { dataSource: DataSource<T> };
 
-export interface LegendListDataSourceModeProps<
-    T,
-    K extends string | undefined,
-    S extends LegendListDataSource<T> = LegendListDataSource<T>,
-> {
+export interface LegendListDataSourceModeProps<T, K extends string | undefined> {
     children?: never;
     data?: never;
     keyExtractor?: never;
-    dataSource: S;
-    renderItem: (props: LegendListDataSourceRenderItemProps<T, K, S>) => React.ReactNode;
+    dataSource: DataSource<T>;
+    renderItem: (props: LegendListDataSourceRenderItemProps<T, K>) => React.ReactNode;
 }
 
 export type LegendListDataMode<T, K extends string | undefined = string | undefined> =

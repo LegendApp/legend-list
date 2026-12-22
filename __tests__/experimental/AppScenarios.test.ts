@@ -218,23 +218,3 @@ test("settings pages release their measurement pins without moving a short last 
     select(0);
     select(last);
 });
-
-test("a handwritten source can update rows and resolve keys without an index lookup", () => {
-    const rows = ["first", "second"];
-    const store = sourceFor(rows);
-    const source = {
-        getItem: (index: number) => rows[index],
-        getKey: (index: number) => `row-${index}`,
-        getLength: () => rows.length,
-        getRevision: () => store.getRevision(),
-        subscribe: store.subscribe.bind(store),
-    };
-    const view = new Viewport<string>();
-    view.update({ height: 200, inputs: { dataSource: source, estimatedItemSize: 60 } });
-    const detach = source.subscribe((batch) => view.mutate(source, batch));
-    rows[1] = "changed";
-    store.update(1);
-    expect(view.geometry.index("row-1")).toBe(1);
-    expect(view.frame.rows[1].item).toBe("changed");
-    detach();
-});

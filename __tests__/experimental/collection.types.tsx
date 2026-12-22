@@ -3,7 +3,6 @@ import { Animated as RN } from "react-native";
 import { AnimatedLegendList as Animated } from "@legendapp/list/animated";
 import { KeyboardAwareLegendList as Keyboard } from "@legendapp/list/keyboard";
 import { createDataSource, useDataSource, useRecyclingEffect, LegendList as Web } from "@legendapp/list/react";
-import type { DataSourceMutationBatch, DataSourceOperation } from "@legendapp/list/react-native";
 import {
     createDataSource as createNativeSource,
     type DataSource,
@@ -14,18 +13,10 @@ import {
     useDataSource as useNativeSource,
 } from "@legendapp/list/react-native";
 import { AnimatedLegendList as Reanimated } from "@legendapp/list/reanimated";
+import type { LegendListDataSource as Readable } from "@/types.base";
 
 type Row = { id: string };
-const readable: LegendListDataSource<Row> = {
-    getItem: (index) => ({ id: String(index) }),
-    getKey: String,
-    getLength: () => 1,
-    getRevision: () => 0,
-    subscribe: (_listener: (batch: DataSourceMutationBatch) => void) => () => {},
-};
-export function operations(batch: import("@legendapp/list/react").DataSourceMutationBatch): DataSourceOperation[] {
-    return batch.operations;
-}
+declare const readable: Readable<Row>;
 export function useSharedSources(storage: DataSourceOptions<Row>) {
     const fromWeb: DataSource<Row> = createDataSource(storage);
     const fromNative: typeof fromWeb = useNativeSource(storage);
@@ -48,17 +39,8 @@ export function CollectionContracts({ rows }: { rows: Row[] }) {
     createDataSource({ getItem: (i: number) => rows[i], getKey: String, getLength: () => 0, keyExtractor: String });
     // @ts-expect-error Storage reads are required.
     createDataSource<Row>({ getKey: String });
-    const _reader = (
-        <Web
-            dataSource={readable}
-            renderItem={({ dataSource, item }) => {
-                // @ts-expect-error A handwritten reader does not promise edit methods.
-                dataSource.update(0);
-                return item?.id;
-            }}
-        />
-    );
-    const _native = <Native dataSource={readable} renderItem={({ item }) => item?.id} />;
+    // @ts-expect-error Only factory handles own the edit stream required by the viewport.
+    const _invalid = <Web dataSource={readable} renderItem={() => null} />;
     // @ts-expect-error A source and an array cannot both own the rows.
     const _mixed = <Native data={rows} dataSource={source} renderItem={() => null} />;
     // @ts-expect-error Like the references, web supports custom scroll hosts only for the wrappers.
@@ -143,6 +125,7 @@ export function WrapperContracts({ source }: { source: DataSource<Row> }) {
     const _webKeys = <Web dataSource={source} keyExtractor={String} renderItem={() => null} />;
     // @ts-expect-error Identity belongs to the source.
     const _keys = <Reanimated dataSource={source} keyExtractor={String} renderItem={() => null} />;
+    // @ts-expect-error Animated props must not turn a raw reader into a factory handle.
     const _raw = <Animated dataSource={readable} renderItem={() => null} />;
     // @ts-expect-error The array and the source are exclusive even through Animated.
     const _mixed = <Animated data={[]} dataSource={source} renderItem={() => null} />;

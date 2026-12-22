@@ -1,6 +1,7 @@
 import * as React from "react";
 
-import type { LegendListDataSource, LegendListPropsBase, LegendListRef } from "@/types.base";
+import type { DataSource } from "@/data-source";
+import type { LegendListPropsBase, LegendListRef } from "@/types.base";
 import { Controls } from "./Controls";
 import { Context, useRow } from "./hooks";
 import { Slots } from "./slots";
@@ -29,9 +30,9 @@ export type ListProps<T> = Common<T> &
           }
         | {
               data?: never;
-              dataSource: LegendListDataSource<T>;
+              dataSource: DataSource<T>;
               children?: never;
-              renderItem: (info: Info<T | undefined> & { dataSource: LegendListDataSource<T> }) => React.ReactNode;
+              renderItem: (info: Info<T | undefined> & { dataSource: DataSource<T> }) => React.ReactNode;
           }
         | { data?: never; dataSource?: never; children: React.ReactNode; renderItem?: never }
     );
