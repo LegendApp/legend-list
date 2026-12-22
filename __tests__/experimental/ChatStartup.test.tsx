@@ -61,7 +61,15 @@ test("waits for Android to reach a measured interior index before calling onLoad
 
 test("reports Android readiness when recycled rows match their estimates", () => openChat("android", 53, true));
 
-async function openChat(os: "ios" | "android", target: number, exact = false) {
+test("waits for Android placement when only the sticky date pills have fixed sizes", () =>
+    openChat("android", 53, false, fixedSize));
+
+async function openChat(
+    os: "ios" | "android",
+    target: number,
+    exact = false,
+    getFixedItemSize = os === "ios" ? fixedSize : undefined,
+) {
     const rowHeight = (index: number) => (exact ? 100 : rows[index].height);
     const system = Platform.OS;
     Object.assign(Platform, { OS: os });
@@ -107,7 +115,7 @@ async function openChat(os: "ios" | "android", target: number, exact = false) {
             data={rows}
             drawDistance={drawDistance}
             experimental_hideItemsUntilMeasured
-            getFixedItemSize={os === "ios" ? fixedSize : undefined}
+            getFixedItemSize={getFixedItemSize}
             getItemType={itemType}
             initialScrollIndex={{ index: target, viewPosition: 1 }}
             keyExtractor={keyOf}

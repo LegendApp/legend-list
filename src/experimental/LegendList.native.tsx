@@ -458,7 +458,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         () => true,
         !!(
             props.showImmediately ||
-            (props.getFixedItemSize && !ios) ||
+            (props.getFixedItemSize && !ios && !android) ||
             (!props.initialScrollAtEnd && props.initialScrollIndex == null)
         ),
     );
