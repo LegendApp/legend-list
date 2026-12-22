@@ -380,13 +380,12 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const { horizontal: h, ItemSeparatorComponent: Separator } = normalized;
     const content = StyleSheet.flatten(normalized.contentContainerStyle);
     // Rows are positioned absolutely. Geometry uses rowGap along the scroll axis on both orientations.
-    const mainGap = (h ? content?.columnGap : content?.rowGap) ?? content?.gap;
-    const crossGap = (h ? content?.rowGap : content?.columnGap) ?? content?.gap;
     const spacing = React.useMemo(() => {
-        const rowGap = typeof mainGap === "number" && Number.isFinite(mainGap) ? mainGap : 0;
-        const columnGap = typeof crossGap === "number" && Number.isFinite(crossGap) ? crossGap : 0;
-        if (rowGap || columnGap) return { columnGap, rowGap };
-    }, [mainGap, crossGap]);
+        const gap = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+        const rowGap = gap(content?.rowGap ?? content?.gap);
+        const columnGap = gap(content?.columnGap ?? content?.gap);
+        if (rowGap || columnGap) return h ? { columnGap: rowGap, rowGap: columnGap } : { columnGap, rowGap };
+    }, [h, content?.rowGap, content?.columnGap, content?.gap]);
     const props: Props<T> =
         spacing && !normalized.columnWrapperStyle ? { ...normalized, columnWrapperStyle: spacing } : normalized;
     const rtl = props.rtl ?? I18nManager?.isRTL;
@@ -454,13 +453,10 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             !!getFixedItemSize ||
             (android && !!props.dataSource) ||
             (ios && !Controller && !props.renderScrollComponent && "gesture"));
+    const anchored = props.initialScrollAtEnd || props.initialScrollIndex != null;
     const [visible, reveal] = React.useReducer(
         () => true,
-        !!(
-            props.showImmediately ||
-            (getFixedItemSize && !ios && !android) ||
-            (!props.initialScrollAtEnd && props.initialScrollIndex == null)
-        ),
+        !!(props.showImmediately || (getFixedItemSize && !ios && !android) || !anchored),
     );
     const placing = ios && !visible;
     const initialEnd = placing && Controller ? adapter?.getInitialEnd?.(props, after) : undefined;
@@ -506,9 +502,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const readHeader = useEdgeMeasure(h, setHeader);
     const readFooter = useEdgeMeasure(h, setFooter);
     const [initial] = React.useState(() => {
-        const raw =
-            props.initialScrollIndex == null && !props.initialScrollAtEnd ? props.initialScrollOffset : undefined;
-        const value = raw ?? (viewport.height && viewport.scroll ? nativeOffset(controls, viewport.scroll) : undefined);
+        let value = anchored ? undefined : props.initialScrollOffset;
+        if (value == null && viewport.height && viewport.scroll) value = nativeOffset(controls, viewport.scroll);
         if (value !== undefined) return h ? { x: value, y: 0 } : { x: 0, y: value };
     });
     const onScroll = useScrollCallback(props.onScroll, props.scrollEventThrottle);
@@ -517,9 +512,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     // Mount the iOS offset with the measured rows. After reveal UIKit owns the offset.
     const placed = React.useRef(initial);
     const mountOffset = placing && !h && generation ? { x: 0, y: viewport.scroll } : placed.current;
-    React.useLayoutEffect(() => {
-        placed.current = mountOffset;
-    }, [mountOffset]);
     const motion = React.useMemo(() => nativeMotion(controls, !!h), [controls, h]);
     React.useLayoutEffect(() => {
         if (visible || !generation) return;
@@ -540,9 +532,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     }, [controls, nativeWindow]);
     const windowDistance = nativeWindow ? distance : 0;
     const windowing = React.useRef({ confirm: false, reach: 0 });
-    React.useLayoutEffect(() => {
-        windowing.current = { confirm: suppress, reach: windowDistance };
-    });
 
     const [attach, preparation] = React.useMemo(() => {
         let timeout: ReturnType<typeof setTimeout>;
@@ -637,8 +626,11 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     }, [generation, viewport, publish, Controller, nativeWindow]);
     React.useLayoutEffect(attach, [attach]);
 
+    const { resolveScrollTagRef } = preparation;
     React.useLayoutEffect(() => {
-        preparation.resolveScrollTagRef.current?.();
+        placed.current = mountOffset;
+        windowing.current = { confirm: suppress, reach: windowDistance };
+        resolveScrollTagRef.current?.();
     });
 
     const followEnd = (shown: Frame<T>) => {
@@ -926,7 +918,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const run = (next: Frame<T>) => {
         sync();
         commit(next);
-        preparation.resolveScrollTagRef.current?.();
+        resolveScrollTagRef.current?.();
         const cancel = followEnd(next);
         committed.current = next;
         measure();
@@ -1056,17 +1048,23 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                         generation={generation}
                         initialEnd={initialEnd}
                         initialPlacement={
-                            ios && (!visible || anchorInitialEnd)
+                            placing || anchorInitialEnd
                                 ? {
                                       content: frame.total,
                                       follow: anchorInitialEnd,
                                       height: viewport.height,
                                       offset: viewport.scroll,
-                                      pending: !visible && !needsInitialRows(viewport),
+                                      pending: placing && !needsInitialRows(viewport),
                                   }
                                 : undefined
                         }
-                        onInitialPlacement={reveal}
+                        onInitialPlacement={() => {
+                            if (!controls.placing || viewport.frame !== frame) return;
+                            // Native has revealed this frame. Deliver readiness before React takes over opacity.
+                            controls.placing = false;
+                            reveal();
+                            controls.events.commit();
+                        }}
                         prepareCommands={nativeWindow && android}
                         scrollViewRef={host}
                         suppressScrollEvents={suppress}

@@ -204,7 +204,12 @@ async function openChat(
             native = queued.shift()!;
             if (synchronous && !loads.length) {
                 if (controller.initialPlacement?.pending && native === controller.initialPlacement.offset)
-                    await act(async () => controller.onInitialPlacement?.());
+                    await act(async () => {
+                        controller.onInitialPlacement?.();
+                        // The native layer is visible already. No React commit or scroll receipt is needed.
+                        expect(loads).toHaveLength(1);
+                        controller.onInitialPlacement?.();
+                    });
                 continue;
             }
             await act(async () =>
