@@ -1,10 +1,10 @@
 import { transformIndex } from "@/core/transformIndex";
-import type { DataSource } from "@/data-source";
 import type {
     AlwaysRenderConfig,
     AnchoredEndSpaceConfig,
     ColumnWrapperStyle,
     DataSourceMutationBatch,
+    LegendListDataSource,
     MaintainScrollAtEndOptions,
     MaintainVisibleContentPositionConfig,
     StickyHeaderConfig,
@@ -31,7 +31,7 @@ import {
 
 export interface ListInputs<T> {
     data?: readonly T[];
-    dataSource?: DataSource<T>;
+    dataSource?: LegendListDataSource<T>;
     dataVersion?: React.Key;
     drawDistance?: number;
     synchronous?: boolean | "macos";
@@ -339,7 +339,7 @@ export class Viewport<T> {
         return item === undefined ? undefined : this.inputs.getItemType?.(item, index);
     }
 
-    mutate(source: DataSource<T>, edit: DataSourceMutationBatch) {
+    mutate(source: LegendListDataSource<T>, edit: DataSourceMutationBatch) {
         if (this.inputs?.dataSource !== source) return this.frame;
         if (this.revision !== edit.previousRevision) return this.update({ height: this.height, inputs: this.inputs });
         // Content edits from any source rerender retained rows in place and keep every measurement.

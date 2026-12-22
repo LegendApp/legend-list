@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import Reanimated, { type SharedValue, useAnimatedRef, useScrollViewOffset } from "react-native-reanimated";
 
+import type { DataSource, LegendListDataSource } from "@legendapp/list/react-native";
 import {
     internal,
     LegendList,
@@ -378,10 +379,15 @@ const AnimatedLegendListComponent = Reanimated.createAnimatedComponent(LegendLis
 
 type AnimatedLegendListProps<ItemT> = Omit<PropsBase<ItemT>, "refScrollView"> & AnimatedLegendListAdditionalProps;
 
-export type AnimatedLegendListDataSourceProps<ItemT> = Omit<LegendListDataSourceProps<ItemT>, "refScrollView"> &
-    AnimatedLegendListAdditionalProps;
+export type AnimatedLegendListDataSourceProps<
+    ItemT,
+    S extends LegendListDataSource<ItemT> = LegendListDataSource<ItemT>,
+> = Omit<LegendListDataSourceProps<ItemT, string | undefined, S>, "refScrollView"> & AnimatedLegendListAdditionalProps;
 
 type AnimatedLegendListDefinition = {
+    <ItemT>(
+        props: AnimatedLegendListDataSourceProps<ItemT, DataSource<ItemT>> & React.RefAttributes<LegendListRef>,
+    ): React.ReactElement | null;
     <ItemT>(
         props: AnimatedLegendListDataSourceProps<ItemT> & React.RefAttributes<LegendListRef>,
     ): React.ReactElement | null;
@@ -424,6 +430,6 @@ const AnimatedLegendList = typedMemo(
 
         return <AnimatedLegendListComponentTyped {...forwardedProps} ref={refScrollView} />;
     }),
-) as AnimatedLegendListDefinition;
+) as unknown as AnimatedLegendListDefinition;
 
 export { AnimatedLegendList, type AnimatedLegendListProps };
