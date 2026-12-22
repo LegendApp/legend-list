@@ -59,8 +59,11 @@ const indexIn = (node: any, depth = 0): number | undefined => {
 test("opens a measured chat at its end rendering each row once and writing one landing per measured batch", () =>
     openChat("ios", last));
 
-test("mounts the last chat row before the first host measurement", () =>
-    openChat("ios", last, false, fixedSize, true, true));
+test("mounts the last chat row early without queuing a scroll over the native landing", () =>
+    openChat("ios", last, false, fixedSize, "seed"));
+
+test("retries a seeded landing when neither the native confirmation nor the first scroll arrives", () =>
+    openChat("ios", last, false, fixedSize, "retry"));
 
 test("seeds only supported vertical end openings", () => {
     const canSeed = (options: object) => synchronousScroll.getOpening!(options, true)?.seed;
@@ -77,7 +80,7 @@ test("seeds only supported vertical end openings", () => {
 });
 
 test("accepts a native landing after measurement without waiting for a JS scroll receipt", () =>
-    openChat("ios", last, false, fixedSize, true));
+    openChat("ios", last, false, fixedSize, "confirm"));
 
 test("waits for Android to reach a measured interior index before calling onLoad", () => openChat("android", 53));
 
@@ -91,9 +94,9 @@ async function openChat(
     target: number,
     exact = false,
     getFixedItemSize = os === "ios" ? fixedSize : undefined,
-    synchronous = false,
-    seed = false,
+    synchronous?: "confirm" | "seed" | "retry",
 ) {
+    const seed = synchronous === "seed" || synchronous === "retry";
     const rowHeight = (index: number) => (exact ? 100 : rows[index].height);
     let controller!: SynchronousScrollControllerProps;
     function Controller(props: SynchronousScrollControllerProps) {
@@ -194,10 +197,20 @@ async function openChat(
                     node.props.onLayout({ nativeEvent: { layout: { height, width: WIDTH, x: 0, y: 0 } } });
                 }
             });
+        if (seed && controller.initialPlacement?.pending && !loads.length) {
+            // Fabric commits contentOffset before dispatching queued scroll commands.
+            expect(surface.contentOffset.y).toBe(controller.initialPlacement.offset);
+            expect(queued).toEqual([]);
+            if (synchronous === "seed") {
+                native = surface.contentOffset.y;
+                await act(async () => controller.onInitialPlacement?.());
+                expect(loads).toHaveLength(1);
+            }
+        }
         await act(async () => clock.tick(16));
         while (queued.length) {
             native = queued.shift()!;
-            if (synchronous && !loads.length) {
+            if (synchronous === "confirm" && !loads.length) {
                 if (controller.initialPlacement?.pending && native === controller.initialPlacement.offset)
                     await act(async () => {
                         controller.onInitialPlacement?.();
@@ -244,7 +257,8 @@ async function openChat(
 
         // onLoad ran once, right after the measured landing replaced the estimated one.
         expect(loads).toHaveLength(1);
-        expect(loads[0]).toBeLessThanOrEqual(2);
+        if (seed) expect(loads[0]).toBe(synchronous === "retry" ? 1 : 0);
+        else expect(loads[0]).toBeLessThanOrEqual(2);
 
         // Each row rendered once, across the open and the drawDistance widening. Pills are fixed and may
         // also render as pinned headers, so only message rows are compared with the draw window.

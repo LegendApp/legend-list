@@ -489,6 +489,17 @@ export function useViewport<T>(
     }).current;
     const placement = (shown: Frame<T>) => {
         let expected = hostPosition.offset + viewport.shift - hostPosition.shift;
+        // Fabric applies the seeded end via contentOffset in this mount. A queued scrollTo
+        // can arrive after UIKit has already followed a smaller viewport.
+        if (
+            seedRows &&
+            placing &&
+            !controls.moving &&
+            !controls.active &&
+            !hostPosition.restore &&
+            Math.abs(viewport.scroll - viewport.endOffset) < 1
+        )
+            expected = viewport.scroll;
         if (endHeld(viewport) && expected > shown.total - height)
             expected = Math.max(viewport.minOffset, shown.total - height);
         // Another list can move a shared web scroll owner without changing our clamped offset.
