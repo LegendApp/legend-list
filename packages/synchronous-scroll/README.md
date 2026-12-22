@@ -32,7 +32,7 @@ components must forward the list's children and scroll ref.
 ### Platform setup
 
 - **iOS and macOS.** Install the app’s CocoaPods dependencies and rebuild with Fabric.
-- **Android.** Use the [Expo plugin](#android-with-expo-prebuild) or [manual registration](#android-registration). Set `synchronous` on
+- **Android.** Use the [Expo plugin](#expo-prebuild) or [manual registration](#android-registration). Set `synchronous` on
   the first mount so Android can create the opted-in native scroll view.
 - **Windows and web.** Lists use ordinary scrolling.
 
@@ -57,24 +57,21 @@ app after updating the adapter. Older clients keep using Animated headers.
 Layouts with gaps, padding, headers, or footers can limit where the controller
 can verify viewport coverage.
 
-### Android with Expo Prebuild
+### Expo Prebuild
 
-Add the adapter to `expo.plugins` in `app.json`. Keep any plugins you already use.
-
-```json
-{
-    "expo": {
-        "plugins": ["@legendapp/list-synchronous-scroll"]
-    }
-}
+```sh
+npx expo install @legendapp/list@next @legendapp/list-synchronous-scroll@next
 ```
 
-The plugin registers the Android scroll manager during prebuild. You can skip the manual Android setup.
+Expo CLI adds the plugin to `app.json` automatically. During prebuild, the plugin registers the Android scroll manager for you.
 
-- **Local builds** — Run `npx expo prebuild --platform android`, then `npx expo run:android`.
+If you use `app.config.js` or `app.config.ts`, or installed the packages directly with npm, Bun, Yarn or pnpm, add `"@legendapp/list-synchronous-scroll"` to the `plugins` array in your Expo config. Keep any existing plugins.
+
+Rebuild your development app. Expo Go does not include the adapter.
+
+- **Local Android build** — Run `npx expo prebuild --platform android`, then `npx expo run:android`.
+- **Local iOS build** — Run `npx expo run:ios`.
 - **EAS Build** — If EAS generates your native project, start a new development build.
-
-Expo Go does not include the adapter.
 
 ### Android registration
 

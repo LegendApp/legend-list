@@ -22,32 +22,29 @@ The demo used an array on 3.9.4 and `dataSource` on both 4.0 modes. We recorded 
 
 ## Install the preview
 
+Use React 19 or later and React Native 0.81.5 or later with Fabric enabled.
+
+### Expo Prebuild
+
+```sh
+npx expo install @legendapp/list@next @legendapp/list-synchronous-scroll@next
+```
+
+Expo CLI adds the plugin to `app.json` automatically. During prebuild, the plugin registers the Android scroll manager for you.
+
+If you use `app.config.js` or `app.config.ts`, or installed the packages directly with npm, Bun, Yarn or pnpm, add `"@legendapp/list-synchronous-scroll"` to the `plugins` array in your Expo config. Keep any existing plugins.
+
+Rebuild your development app. Expo Go does not include the adapter.
+
+- **Local Android build** — Run `npx expo prebuild --platform android`, then `npx expo run:android`.
+- **Local iOS build** — Run `npx expo run:ios`.
+- **EAS Build** — If EAS generates your native project, start a new development build.
+
+### Without Expo Prebuild
+
 ```sh
 npm install @legendapp/list@next @legendapp/list-synchronous-scroll@next
 ```
-
-Use React 19 or later and React Native 0.81.5 or later with Fabric enabled. Rebuild your native app after installation.
-
-### Android with Expo Prebuild
-
-Add the adapter to `expo.plugins` in `app.json`. Keep any plugins you already use.
-
-```json
-{
-    "expo": {
-        "plugins": ["@legendapp/list-synchronous-scroll"]
-    }
-}
-```
-
-The plugin registers the Android scroll manager during prebuild. You can skip the manual Android setup.
-
-- **Local builds** — Run `npx expo prebuild --platform android`, then `npx expo run:android`.
-- **EAS Build** — If EAS generates your native project, start a new development build.
-
-Expo Go does not include the adapter.
-
-### Native projects
 
 - **iOS and macOS** — Install pods in the app’s native project and rebuild.
 - **Android** — In `MainApplication.kt`, import `dev.legendapp.synchronousscroll.SynchronousScrollPackage`. Register it first in the existing package list, then rebuild.
