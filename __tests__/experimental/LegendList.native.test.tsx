@@ -23,6 +23,7 @@ import {
 import { type Handle, useViewport } from "@/experimental/useViewport";
 import type { AlwaysRenderConfig, SynchronousScrollControllerProps } from "@/types.base";
 import { expect, jest, spyOn, test } from "bun:test";
+import { synchronousScroll } from "../../packages/synchronous-scroll/src/index.native";
 import { sourceFor } from "../helpers/sourceFor";
 import { act } from "../helpers/testingLibrary";
 import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
@@ -562,6 +563,9 @@ function motionList(
         React.ComponentProps<typeof LegendList>,
         | "onScroll"
         | "synchronous"
+        | "ListFooterComponent"
+        | "ListHeaderComponent"
+        | "contentContainerStyle"
         | "initialScrollAtEnd"
         | "initialScrollIndex"
         | "getFixedItemSize"
@@ -637,6 +641,10 @@ function motionList(
         extent: (height: number) => act(() => surface.onContentSizeChange(300, height)),
         gestures: () => gestures,
         grow: (count: number, suspend = false) => act(() => tree.update(app(20 + count, suspend))),
+        measureEdge: (type: React.ComponentType, height: number) => {
+            const wrapper = tree.root.find((n) => n.props.children?.type === type && !!n.props.onLayout);
+            act(() => wrapper.props.onLayout({ nativeEvent: { layout: { height, width: 300 } } }));
+        },
         ref,
         resize: (height: number) => surface.onLayout({ nativeEvent: { layout: { height, width: 300 } } }),
         run: (name: string, y?: number) =>
@@ -938,6 +946,7 @@ test.each([
 test.each([
     { initialScrollIndex: 5 },
     { initialScrollAtEnd: true, maintainScrollAtEnd: false },
+    { initialScrollIndex: { index: 19, viewPosition: 1 }, maintainScrollAtEnd: { animated: true } },
     { initialScrollAtEnd: true, maintainScrollAtEnd: { on: { layout: false } } },
 ])("does not request a native opening correction for %p", (options) => {
     const system = Platform.OS;
@@ -947,7 +956,10 @@ test.each([
         controller = props;
         return null;
     }
-    const list = motionList({ ...options, synchronous: { getController: () => Controller } }, false);
+    const list = motionList(
+        { ...options, synchronous: { getController: () => Controller, getOpening: synchronousScroll.getOpening } },
+        false,
+    );
     try {
         expect(controller.initialPlacement?.follow).not.toBe(true);
     } finally {
@@ -970,7 +982,7 @@ test.each([
         Object.assign(Platform, { OS: "ios" });
         const list = motionList({
             initialScrollIndex: { index: 19, viewPosition: 1 },
-            synchronous: { getController: () => () => null },
+            synchronous: { getController: () => () => null, getOpening: synchronousScroll.getOpening },
         });
         try {
             act(() => {
@@ -979,6 +991,93 @@ test.each([
             });
             expect(list.writes).toEqual(write ? [748] : []);
             expect(list.ref.current!.getState().scroll).toBe(748);
+        } finally {
+            list.unmount();
+            Object.assign(Platform, { OS: system });
+        }
+    },
+);
+
+test.each([300, 500])("waits for the real %p-point host before revealing seeded fixed rows", (height) => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: "ios" });
+    const ref = React.createRef<Handle>();
+    let tree!: ReactTestRenderer;
+    let controller!: SynchronousScrollControllerProps;
+    const events: string[] = [];
+    const rendered = new Set<number>();
+    function Controller(props: SynchronousScrollControllerProps) {
+        controller = props;
+        return null;
+    }
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    data={Array.from({ length: 20 }, (_, i) => i)}
+                    estimatedListSize={{ height: 500, width: 300 }}
+                    getFixedItemSize={() => 50}
+                    initialScrollAtEnd
+                    onLoad={() => events.push("load")}
+                    onReady={() => events.push("ready")}
+                    ref={ref}
+                    renderItem={({ index }) => {
+                        rendered.add(index);
+                        return null;
+                    }}
+                    synchronous={{ getController: () => Controller, getOpening: synchronousScroll.getOpening }}
+                />,
+            );
+        });
+        const host = tree.root.findByType(ScrollView);
+        const opacity = () =>
+            tree.root.find((node) => node.props.nativeID === "legend-list-sync-row-layer").props.style.opacity;
+        expect(rendered.has(19)).toBe(true);
+        expect(opacity()).toBe(0);
+        expect(controller.initialPlacement?.pending).not.toBe(true);
+        expect(events).toEqual([]);
+        const layout = (size: number) =>
+            act(() => host.props.onLayout({ nativeEvent: { layout: { height: size, width: 300 } } }));
+        layout(0);
+        expect(opacity()).toBe(0);
+        expect(events).toEqual([]);
+        layout(height);
+        expect(ref.current!.getState().scroll).toBe(1000 - height);
+        expect(host.props.contentOffset.y).toBe(1000 - height);
+        expect(opacity()).toBe(1);
+        layout(height);
+        expect(events).toEqual(["load", "ready"]);
+    } finally {
+        act(() => tree?.unmount());
+        Object.assign(Platform, { OS: system });
+    }
+});
+
+test.each(["ListHeaderComponent", "ListFooterComponent"] as const)(
+    "does not confirm fixed rows before measuring %s",
+    (edge) => {
+        const system = Platform.OS;
+        Object.assign(Platform, { OS: "ios" });
+        const placements: SynchronousScrollControllerProps["initialPlacement"][] = [];
+        function Controller(props: SynchronousScrollControllerProps) {
+            placements.push(props.initialPlacement);
+            return null;
+        }
+        const Edge = () => <View style={{ height: 32 }} />;
+        const list = motionList(
+            {
+                [edge]: Edge,
+                initialScrollAtEnd: true,
+                synchronous: { getController: () => Controller, getOpening: synchronousScroll.getOpening },
+            },
+            false,
+        );
+        try {
+            expect(placements.length).toBeGreaterThan(0);
+            expect(placements.some((request) => request?.pending)).toBe(false);
+            list.measureEdge(Edge, 32);
+            expect(placements.filter((request) => request?.pending).map((request) => request?.content)).toContain(1032);
+            expect(placements.some((request) => request?.pending && request.content !== 1032)).toBe(false);
         } finally {
             list.unmount();
             Object.assign(Platform, { OS: system });
@@ -996,7 +1095,7 @@ test("updates the synchronous opening target when the host resizes", () => {
     }
     const list = motionList({
         initialScrollIndex: { index: 19, viewPosition: 1 },
-        synchronous: { getController: () => Controller },
+        synchronous: { getController: () => Controller, getOpening: synchronousScroll.getOpening },
     });
     try {
         expect(controller.initialPlacement).toMatchObject({ content: 1000, follow: true, height: 300, offset: 700 });

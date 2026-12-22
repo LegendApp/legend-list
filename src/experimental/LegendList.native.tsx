@@ -459,7 +459,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         !!(props.showImmediately || (getFixedItemSize && !ios && !android) || !anchored),
     );
     const placing = ios && !visible;
-    const initialEnd = placing && Controller ? adapter?.getInitialEnd?.(props, after) : undefined;
+    const opening = nativeWindow && ios ? adapter?.getOpening?.(props, placing, content?.minHeight) : undefined;
     const {
         adjustment,
         commit,
@@ -477,6 +477,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         setFooter,
         setSeparator,
         footerSize,
+        ready,
         stream,
         sync,
     } = useViewport(
@@ -496,7 +497,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             minSize: h ? content?.minWidth : content?.minHeight,
             nativeAnchor,
             placing: !visible,
-            seedRows: !!initialEnd,
+            seedRows: opening?.seed,
         },
     );
     const readHeader = useEdgeMeasure(h, setHeader);
@@ -514,11 +515,11 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const mountOffset = placing && !h && generation ? { x: 0, y: viewport.scroll } : placed.current;
     const motion = React.useMemo(() => nativeMotion(controls, !!h), [controls, h]);
     React.useLayoutEffect(() => {
-        if (visible || !generation) return;
+        if (visible || !ready) return;
         // A size callback may only cover separators in an otherwise measured chat.
         if (frame.rows.length && frame.rows.every((row) => row.fixed)) return reveal();
         return motion.waitForInitial(reveal, initial?.[coordinate]);
-    }, [motion, visible, generation > 0, initial, h]);
+    }, [motion, visible, ready, initial, h]);
     React.useLayoutEffect(motion.mount, [motion]);
 
     React.useLayoutEffect(() => {
@@ -731,12 +732,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         committed.current = frame;
         measure();
     }, [frame, measure]);
-    const follow = props.maintainScrollAtEnd;
-    const anchorInitialEnd = !!(
-        nativeWindow &&
-        ios &&
-        follow &&
-        (typeof follow !== "object" || !follow.on || follow.on.layout) &&
+    const followNativeEnd = !!(
+        opening?.follow &&
         (props.initialScrollAtEnd || viewport.landing?.initial) &&
         Math.abs(viewport.scroll - viewport.endOffset) < 1
     );
@@ -929,7 +926,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const layerID = Controller ? "legend-list-sync-row-layer" : undefined;
     const markRows = layerID && macos && !h && committedSize !== viewport.geometry.total;
     function edge(
-        name: string,
         child: Props<T>["ListHeaderComponent"],
         style: Props<T>["ListHeaderComponentStyle"],
         overlay: boolean,
@@ -940,7 +936,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         return (
             child && (
                 <View
-                    nativeID={initialEnd ? `ll-${name}` : undefined}
                     onLayout={overlay ? undefined : (e) => setSize(e.nativeEvent.layout[axis])}
                     ref={overlay ? undefined : readEdge}
                     style={overlay ? style : [position(h, offset), style]}
@@ -971,7 +966,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             {rows}
             <MeasureRequests controls={controls} measure={measure} pending={pending} />
             {edge(
-                "header",
                 props.ListHeaderComponent,
                 props.ListHeaderComponentStyle,
                 headerOverlay,
@@ -981,7 +975,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             )}
             {!frame.rows.length && !viewport.geometry.length && component(props.ListEmptyComponent)}
             {edge(
-                "footer",
                 props.ListFooterComponent,
                 props.ListFooterComponentStyle,
                 footerOverlay,
@@ -1046,15 +1039,14 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                         }
                         estimatedSize={props.estimatedItemSize}
                         generation={generation}
-                        initialEnd={initialEnd}
                         initialPlacement={
-                            placing || anchorInitialEnd
+                            placing || followNativeEnd
                                 ? {
                                       content: frame.total,
-                                      follow: anchorInitialEnd,
+                                      follow: followNativeEnd,
                                       height: viewport.height,
                                       offset: viewport.scroll,
-                                      pending: placing && !needsInitialRows(viewport),
+                                      pending: placing && ready && !needsInitialRows(viewport),
                                   }
                                 : undefined
                         }
@@ -1145,7 +1137,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             if (placing && Math.abs(value - viewport.scroll) < 1) readHostLayout();
             // UIKit can follow the opening resize before the layout effect issues its correction.
             if (
-                anchorInitialEnd &&
+                followNativeEnd &&
                 idle &&
                 Math.abs(value - viewport.scroll) < 1 &&
                 Math.abs(layoutMeasurement?.height - viewport.height) < 1 &&

@@ -257,7 +257,7 @@ export function useViewport<T>(
         [box, horizontal],
     );
     const [header, setHeader] = React.useState<number>();
-    const [footer, setFooter] = React.useState(0);
+    const [footer, setFooter] = React.useState<number>();
     const [separator, setSeparator] = React.useState(0);
 
     const data = React.useMemo(
@@ -300,8 +300,10 @@ export function useViewport<T>(
     );
     const committedRender = React.useRef(renderNext);
     // An absolute overlay can span the entire content. Counting it as content would grow the list on every layout.
-    const headerSize = props.ListHeaderComponent && !headerOverlay ? (header ?? props.estimatedHeaderSize ?? 0) : 0;
-    const footerSize = props.ListFooterComponent && !footerOverlay ? footer : 0;
+    const measuredHeader = props.ListHeaderComponent && !headerOverlay ? header : 0;
+    const measuredFooter = props.ListFooterComponent && !footerOverlay ? footer : 0;
+    const headerSize = measuredHeader ?? props.estimatedHeaderSize ?? 0;
+    const footerSize = measuredFooter ?? 0;
     const estimate = (props.estimatedItemSize ?? 100) + (props.ItemSeparatorComponent ? separator : 0);
     function offsets(report?: Partial<import("@/types.base").Insets> | null) {
         const end = horizontal ? (inverted ? "left" : "right") : "bottom";
@@ -611,6 +613,12 @@ export function useViewport<T>(
         observe,
         provide: (children: React.ReactNode) => React.createElement(Context.Provider, { value: owner }, children),
         publish,
+        // Zero is a measured edge. An estimate cannot authorize the opening reveal.
+        ready:
+            height > 0 &&
+            !!frame.generation &&
+            measuredHeader === viewport.inputs?.header &&
+            measuredFooter === viewport.inputs?.footer,
         resize,
         setFooter,
         setHeader,

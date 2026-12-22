@@ -348,7 +348,6 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
     BOOL _mounting;
     CFTimeInterval _placementUntil;
     BOOL _confirmedPlacement;
-    NSMapTable<UIView *, NSArray *> *_preview;
     __weak UIView *_revealedLayer;
     Coverage _cache;
     bool _valid;
@@ -510,10 +509,11 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
     _hasCoveredViewport = NO;
 }
 
+// A Fabric transaction can finish before the scroll delegate attaches to a window.
 - (RCTScrollViewComponentView *)scrollOwner {
+    if (!_scrollTag) return nil;
     UIView *candidate = self.superview;
-    while (candidate && (_scrollTag ? candidate.tag != _scrollTag :
-                         ![candidate isKindOfClass:RCTScrollViewComponentView.class])) candidate = candidate.superview;
+    while (candidate && candidate.tag != _scrollTag) candidate = candidate.superview;
     return [candidate isKindOfClass:RCTScrollViewComponentView.class] ? (RCTScrollViewComponentView *)candidate : nil;
 }
 
@@ -522,8 +522,7 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
         [self isDescendantOfView:_owner]) return;
 
     [self detachScroll];
-    if (!self.window || !_scrollTag) return;
-
+    if (!self.window) return;
     RCTScrollViewComponentView *owner = [self scrollOwner];
     if (!owner) return;
     UIScrollView *scroll = owner.scrollView;
@@ -561,10 +560,10 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
 }
 
 - (void)prepareForRecycle {
-    [self clearInitialPreview];
     [self detachScroll];
     _placementUntil = 0;
     _revealedLayer = nil;
+    _confirmedPlacement = NO;
     _scrollTag = 0;
     _generation = 0;
     _mounting = NO;
@@ -574,13 +573,13 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
 - (void)updateProps:(const Props::Shared &)props oldProps:(const Props::Shared &)oldProps {
     const auto &previous = static_cast<const LegendListSynchronousScrollProps &>(*_props);
     const auto &next = static_cast<const LegendListSynchronousScrollProps &>(*props);
-    if (previous.initialPlacement.offset != next.initialPlacement.offset ||
+    if ((!previous.initialPlacement.pending && next.initialPlacement.pending) ||
+        previous.initialPlacement.offset != next.initialPlacement.offset ||
         previous.initialPlacement.height != next.initialPlacement.height ||
         previous.initialPlacement.content != next.initialPlacement.content || _generation != next.generation) {
         if (next.initialPlacement.pending) _revealedLayer.alpha = 0;
         _confirmedPlacement = NO;
     }
-    if (!previous.initialEnd.count && next.initialEnd.count) _placementUntil = CACurrentMediaTime() + .45;
     [super updateProps:props oldProps:oldProps];
     if (_distance != next.windowDistance || _estimatedSize != next.estimatedSize) {
         _pendingWindow = NO;
@@ -594,7 +593,8 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
         [self cancelMotion];
         _generation = next.generation;
     }
-    if (!next.initialPlacement.pending) _revealedLayer = nil;
+    // Remeasuring an edge can temporarily clear pending before JS acknowledges the reveal.
+    if (!next.initialPlacement.height) _revealedLayer = nil;
     if (_scrollTag != next.scrollTag) {
         _confirmedPlacement = NO;
         _placementUntil = next.initialPlacement.height > 0 ? CACurrentMediaTime() + .45 : 0;
@@ -607,7 +607,6 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
 - (void)mountingTransactionWillMount:(const MountingTransaction &)transaction
                 withSurfaceTelemetry:(const SurfaceTelemetry &)telemetry {
     _mounting = YES;
-    [self clearInitialPreview];
     if (_valid) {
         // A recycled view can change identity without changing its size or the number of children.
         auto relevant = [](const ShadowView &v) {
@@ -632,104 +631,13 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
     [self scheduleAdvance];
 }
 
-// Only change presentation between Fabric transactions. Restore the exact
-// previous values before Fabric measures, recycles or repositions any row.
-- (void)clearInitialPreview {
-    for (UIView *view in _preview) {
-        NSArray *original = [_preview objectForKey:view];
-        view.center = [original[0] CGPointValue];
-        view.alpha = [original[1] doubleValue];
-    }
-    _preview = nil;
-}
-
-- (void)previewView:(UIView *)view at:(CGFloat)y {
-    [_preview setObject:@[[NSValue valueWithCGPoint:view.center], @(view.alpha)] forKey:view];
-    view.center = CGPointMake(view.center.x, y + view.bounds.size.height * .5);
-    view.alpha = 1;
-}
-
-- (void)previewInitialEnd:(RCTScrollViewComponentView *)owner {
-    const auto &props = static_cast<const LegendListSynchronousScrollProps &>(*_props);
-    const auto &seed = props.initialEnd;
-    if (!seed.count || _preview) return;
-    UIScrollView *scroll = owner.scrollView;
-    UIView *layer = coverageInScrollView(owner).layer;
-    const CGFloat height = scroll.bounds.size.height;
-    const CGFloat content = scroll.contentSize.height;
-    if (!layer || layer.alpha != 0 || !UIEdgeInsetsEqualToEdgeInsets(scroll.adjustedContentInset, UIEdgeInsetsZero) ||
-        !legendlist::atInitialTarget(layer.bounds.size.height, content) ||
-        !rowLayerOrigin(layer, scroll, [layer convertRect:layer.bounds toView:scroll]) ||
-        !legendlist::atInitialTarget([layer convertPoint:CGPointZero toView:scroll].y, 0)) return;
-
-    NSMutableDictionary<NSNumber *, UIView *> *rows = [NSMutableDictionary dictionary];
-    NSMutableIndexSet *sticky = [NSMutableIndexSet indexSet];
-    UIView *header = nil;
-    UIView *footer = nil;
-    for (UIView *view in layer.subviews) {
-        if (![view isKindOfClass:RCTViewComponentView.class] || view.hidden || view.bounds.size.width <= 0) return;
-        NSString *name = ((RCTViewComponentView *)view).nativeId;
-        if (!CGAffineTransformIsIdentity(view.transform) &&
-            ![view isKindOfClass:NSClassFromString(@"LegendListStickyHeader")]) return;
-        if ([name isEqualToString:@"ll-header"]) header = view;
-        else if ([name isEqualToString:@"ll-footer"]) footer = view;
-        else if ([name hasPrefix:@"legend-list-sync-row:"]) {
-            NSArray<NSString *> *parts = [name componentsSeparatedByString:@":"];
-            NSNumber *key = @(parts[1].integerValue);
-            if (rows[key] || key.integerValue < 0 || key.integerValue >= seed.count) return;
-            if (parts.count == 3) [sticky addIndex:key.unsignedIntegerValue];
-            rows[key] = view;
-        } else return;
-    }
-    if (seed.header != (header != nil) || seed.footer != (footer != nil)) return;
-    // A pinned date can be mounted far before the measured suffix. It belongs
-    // to the sticky controller and contributes no inline height here.
-    int first = seed.count;
-    while (first && rows[@(first - 1)]) --first;
-    for (NSNumber *index in rows)
-        if (index.integerValue < first && ![sticky containsIndex:index.unsignedIntegerValue]) return;
-    std::vector<double> sizes;
-    for (int i = first; i < seed.count; ++i) {
-        UIView *row = rows[@(i)];
-        if (!row || row.bounds.size.width < scroll.bounds.size.width - 1) return;
-        sizes.push_back(row.bounds.size.height);
-    }
-    const CGFloat edge = footer.bounds.size.height;
-    const auto top = legendlist::initialSuffixTop(height, content, seed.bottom,
-        header ? CGRectGetMaxY(header.frame) : 0, edge, seed.count, sizes);
-    if (!top) return;
-    const CGFloat target = content - height;
-    // Fabric may coalesce JS measurements into the first mount. In that case
-    // leave row positions to Fabric and confirm only a matching end request.
-    if (props.initialPlacement.pending) {
-        const auto &placement = props.initialPlacement;
-        auto issued = legendlist::initialTarget(placement.offset, placement.height, placement.content,
-                                                height, content, placement.follow);
-        if (!issued || !legendlist::atInitialTarget(*issued, target)) return;
-    }
-    if (!legendlist::atInitialTarget(scroll.contentOffset.y, target))
-        [scroll setContentOffset:CGPointMake(scroll.contentOffset.x, target) animated:NO];
-    if (props.initialPlacement.pending || !legendlist::atInitialTarget(scroll.contentOffset.y, target)) return;
-    _preview = [NSMapTable weakToStrongObjectsMapTable];
-    CGFloat y = *top;
-    for (int i = first; i < seed.count; ++i) {
-        UIView *row = rows[@(i)];
-        const CGFloat pinned = [sticky containsIndex:i] ? std::max(y, target) : y;
-        [self previewView:row at:pinned - row.transform.ty];
-        y += row.bounds.size.height;
-    }
-    if (footer) [self previewView:footer at:y];
-    [self previewView:layer at:layer.frame.origin.y];
-}
-
 // Fabric can attach the controller after the viewport has already resized.
-- (void)checkInitialPlacement:(BOOL)resize {
+- (void)checkInitialPlacement:(BOOL)mayMove {
     if (!_placementUntil || _mounting || !_eventEmitter) return;
     if (CACurrentMediaTime() >= _placementUntil) {
         _placementUntil = 0;
         return;
     }
-    // Rows can already be laid out before the scroll delegate attaches to the window.
     RCTScrollViewComponentView *owner = _owner ?: [self scrollOwner];
     UIScrollView *scroll = owner.scrollView;
     if (!scroll) return;
@@ -739,13 +647,18 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
     }
     const auto &placement = static_cast<const LegendListSynchronousScrollProps &>(*_props).initialPlacement;
     const CGFloat height = scroll.bounds.size.height;
-    if (resize && !_confirmedPlacement) [self previewInitialEnd:owner];
     const auto goal = legendlist::initialTarget(placement.offset, placement.height, placement.content, height,
                                                scroll.contentSize.height,
                                                placement.follow && scroll.adjustedContentInset.bottom == 0);
     if (!goal) return;
     const CGFloat target = *goal;
-    if (resize && target != placement.offset && legendlist::atInitialTarget(scroll.contentOffset.y, placement.offset)) {
+    // Fabric can commit the measured rows before UIKit applies the opening offset.
+    // Once revealed, only retarget a resize if the previous offset still matches.
+    const bool openingEnd = placement.pending && !_confirmedPlacement &&
+        UIEdgeInsetsEqualToEdgeInsets(scroll.adjustedContentInset, UIEdgeInsetsZero) &&
+        legendlist::atInitialTarget(target + height, scroll.contentSize.height);
+    const bool resized = target != placement.offset && legendlist::atInitialTarget(scroll.contentOffset.y, placement.offset);
+    if (mayMove && (openingEnd || resized) && !legendlist::atInitialTarget(scroll.contentOffset.y, target)) {
         [scroll setContentOffset:CGPointMake(scroll.contentOffset.x, target) animated:NO];
     }
     if (!placement.pending || _confirmedPlacement || !legendlist::atInitialTarget(scroll.contentOffset.y, target)) return;

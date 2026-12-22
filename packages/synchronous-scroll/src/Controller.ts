@@ -13,7 +13,6 @@ const styles = StyleSheet.create({
 });
 
 export function Controller({
-    initialEnd,
     initialPlacement,
     onInitialPlacement,
     cacheRowGeometry,
@@ -62,12 +61,11 @@ export function Controller({
         };
     }, [scrollTag, readOffsetRef]);
 
-    return scrollTag === null && !initialEnd
+    return scrollTag === null
         ? null
         : createElement(NativeController, {
               estimatedSize,
               generation,
-              initialEnd,
               initialPlacement,
               nativeID: cacheRowGeometry ? "legend-list-sync-cache" : undefined,
               onInitialPlacement: ({ nativeEvent: event }) => {
@@ -91,7 +89,7 @@ export function Controller({
               onScrollbarDrag: ({ nativeEvent }) => onScrollbarDrag?.(nativeEvent.dragging),
               pointerEvents: "none",
               prepareCommands,
-              scrollTag: scrollTag ?? 0,
+              scrollTag,
               style: styles.controller,
               suppressScrollEvents,
               windowDistance,

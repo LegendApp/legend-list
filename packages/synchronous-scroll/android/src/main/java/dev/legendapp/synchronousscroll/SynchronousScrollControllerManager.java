@@ -1,5 +1,6 @@
 package dev.legendapp.synchronousscroll;
 
+import com.facebook.react.bridge.ReadableMap;
 import com.facebook.react.uimanager.SimpleViewManager;
 import com.facebook.react.uimanager.ThemedReactContext;
 import com.facebook.react.uimanager.ViewManagerDelegate;
@@ -35,10 +36,9 @@ public final class SynchronousScrollControllerManager extends SimpleViewManager<
         view.setScrollTag(tag);
     }
 
+    // Only iOS handles initial placement. Android codegen still requires the setter.
     @Override
-    public void setInitialPlacement(SynchronousScrollController view, com.facebook.react.bridge.ReadableMap placement) {
-        // Initial placement is currently handled on iOS.
-    }
+    public void setInitialPlacement(SynchronousScrollController view, ReadableMap placement) {}
 
     @Override
     public void setPrepareCommands(SynchronousScrollController view, boolean enabled) {

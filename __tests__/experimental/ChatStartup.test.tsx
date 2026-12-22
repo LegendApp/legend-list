@@ -59,26 +59,21 @@ const indexIn = (node: any, depth = 0): number | undefined => {
 test("opens a measured chat at its end rendering each row once and writing one landing per measured batch", () =>
     openChat("ios", last));
 
-test("mounts the measured suffix candidate before the first host measurement", () =>
+test("mounts the last chat row before the first host measurement", () =>
     openChat("ios", last, false, fixedSize, true, true));
 
-test("allows a keyboard extent wrapper but leaves held blank space to JS", () => {
+test("seeds only supported vertical end openings", () => {
+    const canSeed = (options: object) => synchronousScroll.getOpening!(options, true)?.seed;
     const props = { contentExtentComponentInternal: View, data: rows, initialScrollAtEnd: true };
-    const getEnd = synchronousScroll.getInitialEnd!;
-    expect(getEnd(props, 16)?.count).toBe(rows.length);
-    expect(getEnd({ ...props, anchoredEndSpace: {} }, 16)).toBeUndefined();
-});
-
-test("declines uncertain or non-end opening geometry", () => {
-    const getEnd = synchronousScroll.getInitialEnd!;
-    expect(getEnd({ data: rows, initialScrollIndex: { index: last - 1, viewPosition: 1 } }, 16)).toBeUndefined();
-    expect(
-        getEnd({ data: rows, initialScrollIndex: { index: last, viewOffset: 1, viewPosition: 1 } }, 16),
-    ).toBeUndefined();
-    expect(getEnd({ data: rows, initialScrollAtEnd: true, ListHeaderComponentStyle: { top: 2 } }, 16)).toBeUndefined();
-    expect(
-        getEnd({ data: rows, initialScrollAtEnd: true, ListFooterComponent: View, ListHeaderComponent: View }, 16),
-    ).toEqual({ bottom: 16, count: rows.length, footer: true, header: true });
+    expect(canSeed(props)).toBe(true);
+    expect(synchronousScroll.getOpening!(props, true, 1040)?.seed).toBe(false);
+    expect(canSeed({ ...props, horizontal: true })).toBe(false);
+    expect(canSeed({ ...props, columnWrapperStyle: { rowGap: 8 } })).toBe(false);
+    expect(canSeed({ ...props, anchoredEndSpace: {} })).toBe(false);
+    expect(canSeed({ ...props, ListHeaderComponentStyle: { top: 2 } })).toBe(false);
+    expect(canSeed({ data: rows, initialScrollIndex: { index: last - 1, viewPosition: 1 } })).toBe(false);
+    expect(canSeed({ data: rows, initialScrollIndex: { index: last, viewOffset: 1, viewPosition: 1 } })).toBe(false);
+    expect(canSeed({ data: rows, initialScrollIndex: { index: last, viewPosition: 1 } })).toBe(true);
 });
 
 test("accepts a native landing after measurement without waiting for a JS scroll receipt", () =>
@@ -107,7 +102,7 @@ async function openChat(
     }
     const adapter = {
         getController: () => Controller,
-        getInitialEnd: seed ? synchronousScroll.getInitialEnd : undefined,
+        getOpening: seed ? synchronousScroll.getOpening : undefined,
     };
     const system = Platform.OS;
     Object.assign(Platform, { OS: os });
@@ -230,8 +225,6 @@ async function openChat(
         });
         if (os === "ios") expect(mountOffset).toBeGreaterThan(0);
         if (synchronous) expect(controller.initialPlacement?.pending).toBe(false);
-        if (seed)
-            expect(controller.initialEnd).toEqual({ bottom: 16, count: rows.length, footer: false, header: false });
         await act(async () => surface.onLayout({ nativeEvent: { layout: { height: VIEWPORT, width: WIDTH } } }));
         for (let frame = 0; frame < 8; frame++) await nativeFrame();
         const state = ref.current!.getState();
