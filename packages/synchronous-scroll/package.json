@@ -18,9 +18,11 @@
             "react-native": "./src/index.native.ts",
             "default": "./dist/index.js"
         },
+        "./app.plugin.js": "./app.plugin.js",
         "./package.json": "./package.json"
     },
     "files": [
+        "app.plugin.js",
         "dist/index.js",
         "dist/index.d.ts",
         "ios",
@@ -36,10 +38,14 @@
         "prepack": "npm run build"
     },
     "peerDependencies": {
+        "expo": "*",
         "react": ">=19",
         "react-native": ">=0.81.5"
     },
     "peerDependenciesMeta": {
+        "expo": {
+            "optional": true
+        },
         "react-native": {
             "optional": true
         }

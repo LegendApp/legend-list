@@ -32,7 +32,7 @@ components must forward the list's children and scroll ref.
 ### Platform setup
 
 - **iOS and macOS.** Install the app’s CocoaPods dependencies and rebuild with Fabric.
-- **Android.** Use the explicit registration below. Set `synchronous` on
+- **Android.** Use the [Expo plugin](#android-with-expo-prebuild) or [manual registration](#android-registration). Set `synchronous` on
   the first mount so Android can create the opted-in native scroll view.
 - **Windows and web.** Lists use ordinary scrolling.
 
@@ -56,6 +56,25 @@ header view pins each row using the scroll view’s current offset. Rebuild the
 app after updating the adapter. Older clients keep using Animated headers.
 Layouts with gaps, padding, headers, or footers can limit where the controller
 can verify viewport coverage.
+
+### Android with Expo Prebuild
+
+Add the adapter to `expo.plugins` in `app.json`. Keep any plugins you already use.
+
+```json
+{
+    "expo": {
+        "plugins": ["@legendapp/list-synchronous-scroll"]
+    }
+}
+```
+
+The plugin registers the Android scroll manager during prebuild. You can skip the manual Android setup.
+
+- **Local builds** — Run `npx expo prebuild --platform android`, then `npx expo run:android`.
+- **EAS Build** — If EAS generates your native project, start a new development build.
+
+Expo Go does not include the adapter.
 
 ### Android registration
 

@@ -151,7 +151,11 @@ See the [data-source guide](docs/data-source.md) for batching, key lookup and pe
 
 [Try synchronous scrolling in Legend List 4](SYNCHRONOUS.md) for a walkthrough and the 10,000-message chat example.
 
-Synchronous scrolling is optional. To enable it, install the exact adapter version listed in the List release’s optional peer dependencies and rebuild your native app. For example, to check the version for the next release, run `npm view @legendapp/list@next peerDependencies`. See the [companion setup](https://www.npmjs.com/package/@legendapp/list-synchronous-scroll) for platform requirements.
+Install the optional adapter and follow the [platform setup](SYNCHRONOUS.md#install-the-preview) before rebuilding your native app. With Expo Prebuild, add `@legendapp/list-synchronous-scroll` to `expo.plugins` to register the Android scroll manager automatically.
+
+```sh
+npm install @legendapp/list@next @legendapp/list-synchronous-scroll@next
+```
 
 ```tsx
 import { LegendList } from "@legendapp/list/react-native";

@@ -22,13 +22,32 @@ The demo used an array on 3.9.4 and `dataSource` on both 4.0 modes. We recorded 
 
 ## Install the preview
 
-These versions work together. The adapter is optional and has its own version number.
-
 ```sh
-npm install @legendapp/list@4.0.0-next.7 @legendapp/list-synchronous-scroll@0.2.0
+npm install @legendapp/list@next @legendapp/list-synchronous-scroll@next
 ```
 
-Use React 19 or later and React Native 0.81.5 or later with Fabric enabled. Rebuild your native app after installation. For Expo, use a development build that includes the adapter.
+Use React 19 or later and React Native 0.81.5 or later with Fabric enabled. Rebuild your native app after installation.
+
+### Android with Expo Prebuild
+
+Add the adapter to `expo.plugins` in `app.json`. Keep any plugins you already use.
+
+```json
+{
+    "expo": {
+        "plugins": ["@legendapp/list-synchronous-scroll"]
+    }
+}
+```
+
+The plugin registers the Android scroll manager during prebuild. You can skip the manual Android setup.
+
+- **Local builds** — Run `npx expo prebuild --platform android`, then `npx expo run:android`.
+- **EAS Build** — If EAS generates your native project, start a new development build.
+
+Expo Go does not include the adapter.
+
+### Native projects
 
 - **iOS and macOS** — Install pods in the app’s native project and rebuild.
 - **Android** — In `MainApplication.kt`, import `dev.legendapp.synchronousscroll.SynchronousScrollPackage`. Register it first in the existing package list, then rebuild.
