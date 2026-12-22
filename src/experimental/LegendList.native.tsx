@@ -462,6 +462,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             (!props.initialScrollAtEnd && props.initialScrollIndex == null)
         ),
     );
+    const placing = ios && !visible;
+    const initialEnd = placing && Controller ? adapter?.getInitialEnd?.(props, after) : undefined;
     const {
         adjustment,
         commit,
@@ -498,6 +500,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             minSize: h ? content?.minWidth : content?.minHeight,
             nativeAnchor,
             placing: !visible,
+            seedRows: !!initialEnd,
         },
     );
     const readHeader = useEdgeMeasure(h, setHeader);
@@ -513,7 +516,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const generation = frame.generation;
     // Mount the iOS offset with the measured rows. After reveal UIKit owns the offset.
     const placed = React.useRef(initial);
-    const mountOffset = ios && !visible && !h && generation ? { x: 0, y: viewport.scroll } : placed.current;
+    const mountOffset = placing && !h && generation ? { x: 0, y: viewport.scroll } : placed.current;
     React.useLayoutEffect(() => {
         placed.current = mountOffset;
     }, [mountOffset]);
@@ -928,6 +931,28 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     // The scroll extent also includes padding, headers, and footers.
     const layerID = Controller ? "legend-list-sync-row-layer" : undefined;
     const markRows = layerID && macos && !h && committedSize !== viewport.geometry.total;
+    function edge(
+        name: string,
+        child: Props<T>["ListHeaderComponent"],
+        style: Props<T>["ListHeaderComponentStyle"],
+        overlay: boolean,
+        offset: number,
+        readEdge: typeof readHeader,
+        setSize: (size: number) => void,
+    ) {
+        return (
+            child && (
+                <View
+                    nativeID={initialEnd ? `ll-${name}` : undefined}
+                    onLayout={overlay ? undefined : (e) => setSize(e.nativeEvent.layout[axis])}
+                    ref={overlay ? undefined : readEdge}
+                    style={overlay ? style : [position(h, offset), style]}
+                >
+                    {component(child)}
+                </View>
+            )
+        );
+    }
     const layer = (
         <View
             nativeID={markRows ? undefined : layerID}
@@ -948,35 +973,24 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             )}
             {rows}
             <MeasureRequests controls={controls} measure={measure} pending={pending} />
-            {props.ListHeaderComponent && (
-                <View
-                    onLayout={headerOverlay ? undefined : (e) => setHeader(e.nativeEvent.layout[axis])}
-                    ref={headerOverlay ? undefined : readHeader}
-                    style={
-                        headerOverlay
-                            ? props.ListHeaderComponentStyle
-                            : [position(h, before), props.ListHeaderComponentStyle]
-                    }
-                >
-                    {component(props.ListHeaderComponent)}
-                </View>
+            {edge(
+                "header",
+                props.ListHeaderComponent,
+                props.ListHeaderComponentStyle,
+                headerOverlay,
+                before,
+                readHeader,
+                setHeader,
             )}
             {!frame.rows.length && !viewport.geometry.length && component(props.ListEmptyComponent)}
-            {props.ListFooterComponent && (
-                <View
-                    onLayout={footerOverlay ? undefined : (e) => setFooter(e.nativeEvent.layout[axis])}
-                    ref={footerOverlay ? undefined : readFooter}
-                    style={
-                        footerOverlay
-                            ? props.ListFooterComponentStyle
-                            : [
-                                  position(h, viewport.content - viewport.trailing - after - footerSize),
-                                  props.ListFooterComponentStyle,
-                              ]
-                    }
-                >
-                    {component(props.ListFooterComponent)}
-                </View>
+            {edge(
+                "footer",
+                props.ListFooterComponent,
+                props.ListFooterComponentStyle,
+                footerOverlay,
+                viewport.content - viewport.trailing - after - footerSize,
+                readFooter,
+                setFooter,
             )}
         </View>
     );
@@ -1034,6 +1048,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                         }
                         estimatedSize={props.estimatedItemSize}
                         generation={generation}
+                        initialEnd={initialEnd}
                         initialPlacement={
                             ios && (!visible || anchorInitialEnd)
                                 ? {
@@ -1128,7 +1143,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 Math.abs(value - controls.observed) <= epsilon;
             if (controls.enabled && Number.isFinite(value)) controls.observed = value;
             // Fabric may deliver the old scroll receipt before the resized host's onLayout.
-            if (!visible && ios && Math.abs(value - viewport.scroll) < 1) readHostLayout();
+            if (placing && Math.abs(value - viewport.scroll) < 1) readHostLayout();
             const settling = motion.scroll(value, event);
             // A resize can retarget initial placement before React commits the new offset.
             const pendingInitial = viewport.landing?.initial && hostPosition.offset !== viewport.scroll;

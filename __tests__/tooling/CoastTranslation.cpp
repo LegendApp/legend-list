@@ -52,6 +52,12 @@ static void testRowCoverage() {
 static void testInitialPlacement() {
     using legendlist::atInitialTarget;
     using legendlist::initialTarget;
+    using legendlist::initialSuffixTop;
+    assert(initialSuffixTop(100, 500, 10, 25, 15, 20, {40, 35}) == 400);
+    assert(!initialSuffixTop(101, 500, 10, 25, 15, 20, {40, 35}));
+    assert(!initialSuffixTop(100, 500, 10, 25, 15, 20, {0, 90}));
+    assert(!initialSuffixTop(100, 500, 10, 25, 15, 20, {460}));
+    assert(!initialSuffixTop(100, 500, 10, 25, 15, 1, {40, 35}));
     assert(initialTarget(500, 658, 7910, 658, 7910, false) == 500);
     assert(!atInitialTarget(499, 500));
     assert(!atInitialTarget(501, 500));

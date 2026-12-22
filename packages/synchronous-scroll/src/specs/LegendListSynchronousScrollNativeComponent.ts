@@ -15,6 +15,12 @@ type PrepareScrollEvent = Readonly<{
 }>;
 
 export interface NativeProps extends ViewProps {
+    initialEnd?: Readonly<{
+        count: CodegenTypes.Int32;
+        bottom: CodegenTypes.Double;
+        header: boolean;
+        footer: boolean;
+    }>;
     initialPlacement?: Readonly<{
         offset: CodegenTypes.Double;
         height: CodegenTypes.Double;

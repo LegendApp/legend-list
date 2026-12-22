@@ -212,6 +212,7 @@ export function useViewport<T>(
     windowSize?: () => number,
     {
         minSize,
+        seedRows = false,
         placing = false,
         ios,
         inverted,
@@ -222,6 +223,7 @@ export function useViewport<T>(
         headerOverlay?: boolean;
         footerOverlay?: boolean;
         minSize?: unknown;
+        seedRows?: boolean;
         placing?: boolean;
         ios?: boolean;
         inverted?: boolean;
@@ -359,7 +361,7 @@ export function useViewport<T>(
         return view;
     });
     const [committed, setFrame] = React.useState<Frame<T>>(() =>
-        height ? viewport.frame : { generation: 0, rows: [], total: 0 },
+        height || seedRows ? viewport.frame : { generation: 0, rows: [], total: 0 },
     );
     // A suspended fill must leave the committed empty viewport and its subscriptions intact.
     const filling = !!(props.showImmediately && height && data?.length && !viewport.geometry.length);
@@ -507,7 +509,7 @@ export function useViewport<T>(
         controls.pendingKey?.();
         // Revealing Suspense can replace the frame before layout effects reconnect.
         if (controls.detached) hostPosition.restore = true;
-        if (viewport.frame !== shown || !viewport.height) return;
+        if (viewport.frame !== shown || !viewport.height || (seedRows && !height)) return;
         const { expected, writes } = placement(shown);
         const request = viewport.initialOffset ?? viewport.scroll;
         viewport.initialOffset = undefined;

@@ -9,7 +9,8 @@ export interface SynchronousScrollControllerProps {
     readOffsetRef?: { current: ((generation: number, height: number) => number | null) | null };
     /** @internal Only list-owned iOS containers have fully observable layout changes. */
     cacheRowGeometry?: boolean;
-    /** @internal Measured opening target, in native scroll coordinates. */
+    /** @internal End anchor for the first unmeasured iOS mount. */
+    initialEnd?: { count: number; bottom: number; header: boolean; footer: boolean };
     initialPlacement?: { offset: number; height: number; content: number; follow: boolean; pending: boolean };
     onInitialPlacement?: () => void;
     prepareCommands?: boolean;
@@ -31,6 +32,8 @@ export interface SynchronousScrollControllerProps {
 }
 
 export interface SynchronousScrollAdapter {
+    /** @internal Select end-aligned openings supported by this controller. */
+    getInitialEnd?(props: object, bottom: number): SynchronousScrollControllerProps["initialEnd"];
     getController(): ComponentType<SynchronousScrollControllerProps> | undefined;
     /** @internal Pin sticky rows directly on the scroll host when supported. */
     getStickyHeader?(): ComponentType<any> | undefined;

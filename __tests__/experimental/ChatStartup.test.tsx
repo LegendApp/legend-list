@@ -5,6 +5,7 @@ import { LegendList } from "@/experimental/react-native";
 import type { Handle } from "@/experimental/useViewport";
 import type { SynchronousScrollControllerProps } from "@/types.base";
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { synchronousScroll } from "../../packages/synchronous-scroll/src/index.native";
 import { act } from "../helpers/testingLibrary";
 import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
 import { installFakeClock } from "../helpers/webScrollHarness";
@@ -58,6 +59,28 @@ const indexIn = (node: any, depth = 0): number | undefined => {
 test("opens a measured chat at its end rendering each row once and writing one landing per measured batch", () =>
     openChat("ios", last));
 
+test("mounts the measured suffix candidate before the first host measurement", () =>
+    openChat("ios", last, false, fixedSize, true, true));
+
+test("allows a keyboard extent wrapper but leaves held blank space to JS", () => {
+    const props = { contentExtentComponentInternal: View, data: rows, initialScrollAtEnd: true };
+    const getEnd = synchronousScroll.getInitialEnd!;
+    expect(getEnd(props, 16)?.count).toBe(rows.length);
+    expect(getEnd({ ...props, anchoredEndSpace: {} }, 16)).toBeUndefined();
+});
+
+test("declines uncertain or non-end opening geometry", () => {
+    const getEnd = synchronousScroll.getInitialEnd!;
+    expect(getEnd({ data: rows, initialScrollIndex: { index: last - 1, viewPosition: 1 } }, 16)).toBeUndefined();
+    expect(
+        getEnd({ data: rows, initialScrollIndex: { index: last, viewOffset: 1, viewPosition: 1 } }, 16),
+    ).toBeUndefined();
+    expect(getEnd({ data: rows, initialScrollAtEnd: true, ListHeaderComponentStyle: { top: 2 } }, 16)).toBeUndefined();
+    expect(
+        getEnd({ data: rows, initialScrollAtEnd: true, ListFooterComponent: View, ListHeaderComponent: View }, 16),
+    ).toEqual({ bottom: 16, count: rows.length, footer: true, header: true });
+});
+
 test("accepts a native landing after measurement without waiting for a JS scroll receipt", () =>
     openChat("ios", last, false, fixedSize, true));
 
@@ -74,6 +97,7 @@ async function openChat(
     exact = false,
     getFixedItemSize = os === "ios" ? fixedSize : undefined,
     synchronous = false,
+    seed = false,
 ) {
     const rowHeight = (index: number) => (exact ? 100 : rows[index].height);
     let controller!: SynchronousScrollControllerProps;
@@ -81,7 +105,10 @@ async function openChat(
         controller = props;
         return null;
     }
-    const adapter = { getController: () => Controller };
+    const adapter = {
+        getController: () => Controller,
+        getInitialEnd: seed ? synchronousScroll.getInitialEnd : undefined,
+    };
     const system = Platform.OS;
     Object.assign(Platform, { OS: os });
     const clock = installFakeClock();
@@ -92,6 +119,7 @@ async function openChat(
     const loads: number[] = [];
     let native = 0;
     let surface: any;
+    let measured = false;
     let mountOffset: number | undefined;
     let tree!: ReactTestRenderer;
     // The native host records writes and reports each one back as a scroll event on the next frame.
@@ -100,7 +128,13 @@ async function openChat(
         surface = props;
         React.useImperativeHandle(forwarded, () => ({
             getScrollableNode: () => ({}),
-            measure: (read: (...v: number[]) => void) => read(0, 0, WIDTH, VIEWPORT),
+            measure: (read: (...v: number[]) => void) => {
+                if (!measured) {
+                    measured = true;
+                    expect(renders.has(last)).toBe(seed);
+                }
+                read(0, 0, WIDTH, VIEWPORT);
+            },
             scrollTo: ({ y }: { y: number }) => {
                 writes.push(y);
                 queued.push(y);
@@ -191,6 +225,8 @@ async function openChat(
         });
         if (os === "ios") expect(mountOffset).toBeGreaterThan(0);
         if (synchronous) expect(controller.initialPlacement?.pending).toBe(false);
+        if (seed)
+            expect(controller.initialEnd).toEqual({ bottom: 16, count: rows.length, footer: false, header: false });
         await act(async () => surface.onLayout({ nativeEvent: { layout: { height: VIEWPORT, width: WIDTH } } }));
         for (let frame = 0; frame < 8; frame++) await nativeFrame();
         const state = ref.current!.getState();
@@ -227,7 +263,7 @@ async function openChat(
         expect(drawn.filter((i) => !renders.has(i))).toEqual([]);
         // Opening on estimates can briefly include extra rows before the first measurements land.
         expect(rendered.length - drawn.length).toBeLessThanOrEqual(4);
-        expect(batches).toBeLessThanOrEqual(2);
+        expect(batches).toBeLessThanOrEqual(seed ? 3 : 2);
         expect(writes.length).toBeLessThanOrEqual(1 + batches);
         expect(new Set(writes).size).toBe(writes.length);
     } finally {

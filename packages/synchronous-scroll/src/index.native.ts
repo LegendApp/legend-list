@@ -17,6 +17,45 @@ export const synchronousScroll: SynchronousScrollAdapter = {
         }
         return (require("./Controller") as typeof import("./Controller")).Controller;
     },
+    getInitialEnd(props, bottom) {
+        const list = props as {
+            data?: readonly unknown[];
+            initialScrollIndex?:
+                | number
+                | { index: number; viewPosition?: number; viewOffset?: number; viewPositionFallback?: string };
+            initialScrollAtEnd?: boolean;
+            dataSource?: unknown;
+            positionComponentInternal?: unknown;
+            anchoredEndSpace?: unknown;
+            ListHeaderComponent?: unknown;
+            ListFooterComponent?: unknown;
+            ListHeaderComponentStyle?: unknown;
+            ListFooterComponentStyle?: unknown;
+        };
+        const target = list.initialScrollIndex;
+        const count = list.data?.length;
+        if (
+            !count ||
+            list.dataSource ||
+            list.positionComponentInternal ||
+            list.anchoredEndSpace ||
+            list.ListHeaderComponentStyle ||
+            list.ListFooterComponentStyle
+        )
+            return;
+        if (
+            !list.initialScrollAtEnd &&
+            !(
+                typeof target === "object" &&
+                target?.index === count - 1 &&
+                target.viewPosition === 1 &&
+                target.viewOffset == null &&
+                !target.viewPositionFallback
+            )
+        )
+            return;
+        return { bottom, count, footer: !!list.ListFooterComponent, header: !!list.ListHeaderComponent };
+    },
     getScrollViewNativeID(nativeID) {
         const { Platform } = require("react-native") as typeof import("react-native");
         if (Platform.OS !== "android") return nativeID;
