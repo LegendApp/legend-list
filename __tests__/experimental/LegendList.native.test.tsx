@@ -566,6 +566,7 @@ function motionList(
         | "ListFooterComponent"
         | "ListHeaderComponent"
         | "contentContainerStyle"
+        | "estimatedListSize"
         | "initialScrollAtEnd"
         | "initialScrollIndex"
         | "getFixedItemSize"
@@ -634,6 +635,7 @@ function motionList(
                 },
             }),
         );
+    const openingWrites = writes.slice();
     if (startAtEnd) scroll(700);
     writes.length = animations.length = 0;
     return {
@@ -645,6 +647,7 @@ function motionList(
             const wrapper = tree.root.find((n) => n.props.children?.type === type && !!n.props.onLayout);
             act(() => wrapper.props.onLayout({ nativeEvent: { layout: { height, width: 300 } } }));
         },
+        openingWrites,
         ref,
         resize: (height: number) => surface.onLayout({ nativeEvent: { layout: { height, width: 300 } } }),
         run: (name: string, y?: number) =>
@@ -997,6 +1000,29 @@ test.each([
         }
     },
 );
+
+test.each([200, 300, 500])("lands seeded fixed rows when the iOS height estimate is %p", (estimate) => {
+    const os = Platform.OS;
+    Object.assign(Platform, { OS: "ios" });
+    const list = motionList(
+        {
+            estimatedListSize: { height: estimate, width: 300 },
+            initialScrollAtEnd: true,
+            synchronous: { getController: () => () => null, getOpening: synchronousScroll.getOpening },
+        },
+        false,
+    );
+    try {
+        // UIKit can retain the first contentOffset when Fabric mounts the measured rows and reveals them together.
+        expect(list.openingWrites).toEqual(estimate === 300 ? [] : [700]);
+        expect(list.ref.current!.getState().scroll).toBe(700);
+        list.resize(300);
+        expect(list.writes).toEqual([]);
+    } finally {
+        list.unmount();
+        Object.assign(Platform, { OS: os });
+    }
+});
 
 test.each([300, 500])("waits for the real %p-point host before revealing seeded fixed rows", (height) => {
     const system = Platform.OS;

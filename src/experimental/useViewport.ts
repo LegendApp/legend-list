@@ -493,11 +493,13 @@ export function useViewport<T>(
     }).current;
     const placement = (shown: Frame<T>) => {
         let expected = hostPosition.offset + viewport.shift - hostPosition.shift;
-        // Fabric applies the seeded end via contentOffset in this mount. A queued scrollTo
-        // can arrive after UIKit has already followed a smaller viewport.
+        // Fixed rows reveal immediately. UIKit can keep the offset from the estimated height,
+        // so write the measured end when it differs. While rows still need measurement,
+        // let UIKit land first to avoid a queued write undoing a later resize.
         if (
             isNative &&
             seedRows &&
+            !shown.rows.every((row) => row.fixed) &&
             placing &&
             !controls.moving &&
             !controls.active &&
