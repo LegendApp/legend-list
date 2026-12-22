@@ -18,14 +18,14 @@ Watch the top of each list as older messages come into view. Across 11 fast swip
 
 We recorded one run per mode on an iOS simulator in Release, adding 12 ms of work per row to make gaps easier to see. The counter tracks gaps where mounted rows leave more than 1% of the viewport uncovered.
 
-The demo used an array on 3.9.4 and `dataSource` on both 4.0 modes. We recorded 4.0 at `77dd2033a`, a newer build than the npm preview below.
+The demo used an array on 3.9.4 and `dataSource` on both 4.0 modes. We recorded 4.0 at `77dd2033a`.
 
 ## Install the preview
 
 These versions work together. The adapter is optional and has its own version number.
 
 ```sh
-npm install @legendapp/list@4.0.0-next.7 @legendapp/list-synchronous-scroll@0.1.1
+npm install @legendapp/list@4.0.0-next.7 @legendapp/list-synchronous-scroll@0.1.2
 ```
 
 Use React 19 or later and React Native 0.81.5 or later with Fabric enabled. Rebuild your native app after installation. For Expo, use a development build that includes the adapter.
