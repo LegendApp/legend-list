@@ -4,10 +4,11 @@ import type { DataSource } from "@/data-source";
 import type { LegendListPropsBase, LegendListRef } from "@/types.base";
 import { Controls } from "./Controls";
 import { Context, useRow } from "./hooks";
-import { Slots } from "./slots";
+import { isNative } from "./host";
+import { Slots, type Stream } from "./slots";
 import { type Frame, type ListInputs, type Row, Viewport } from "./Viewport";
 import { diagnostics } from "./validation";
-import { endHeld, initialDelay, iosLookahead } from "./window";
+import { endHeld, initialDelay, scrollLookahead } from "./window";
 
 type Common<T> = Omit<
     LegendListPropsBase<T, object>,
@@ -179,17 +180,15 @@ const layoutKeys = [
 ] as const satisfies readonly (keyof ListProps<unknown>)[];
 const listKeys = new Set<string>([
     ...layoutKeys,
-    ...`
-    data dataSource dataKey children renderItem extraData alwaysRender synchronous estimatedListSize
-    ItemSeparatorComponent ListEmptyComponent ListFooterComponent ListFooterComponentStyle ListHeaderComponent
-    ListHeaderComponentStyle estimatedHeaderSize contentInsetEndAdjustment onEndReached onEndReachedThreshold
-    onLoad onReady onMetricsChange onFirstVisibleItemChanged experimental_adaptiveRender onRefresh onUserScroll
-    onStartReached onStartReachedThreshold onStickyHeaderChange onViewableItemsChanged progressViewOffset
-    showImmediately refScrollView refreshing renderScrollComponent snapToIndices useWindowScroll contentInset
-    contentContainerStyle contentContainerClassName scrollElement horizontal onLayout onScroll
-`
-        .trim()
-        .split(/\s+/),
+    ...(
+        "data dataSource dataKey children renderItem extraData alwaysRender synchronous estimatedListSize " +
+        "ItemSeparatorComponent ListEmptyComponent ListFooterComponent ListFooterComponentStyle ListHeaderComponent " +
+        "ListHeaderComponentStyle estimatedHeaderSize contentInsetEndAdjustment onEndReached onEndReachedThreshold " +
+        "onLoad onReady onMetricsChange onFirstVisibleItemChanged experimental_adaptiveRender onRefresh onUserScroll " +
+        "onStartReached onStartReachedThreshold onStickyHeaderChange onViewableItemsChanged progressViewOffset " +
+        "showImmediately refScrollView refreshing renderScrollComponent snapToIndices useWindowScroll contentInset " +
+        "contentContainerStyle contentContainerClassName scrollElement horizontal onLayout onScroll"
+    ).split(" "),
 ]);
 export function hostProps<P extends object>(props: P) {
     const result: Record<string, unknown> = {};
@@ -316,17 +315,17 @@ export function useViewport<T>(
     const estimate = (estimatedItemSize ?? 100) + (props.ItemSeparatorComponent ? separator : 0);
     function offsets(report?: Partial<import("@/types.base").Insets> | null) {
         const end = horizontal ? (inverted ? "left" : "right") : "bottom";
-        const native = ios ? props.contentInset : undefined;
+        const native = isNative && ios ? props.contentInset : undefined;
         const inset = (report?.[end] ?? native?.[end] ?? 0) + Math.max(0, props.contentInsetEndAdjustment ?? 0);
         const owned = props.anchoredEndSpaceOwnerInternal === "scroll";
         return {
             insetEnd: paddingEnd,
             insetStart: paddingStart,
-            insetTop: ios && !horizontal ? Math.max(0, report?.top ?? native?.top ?? 0) : 0,
+            insetTop: isNative && ios && !horizontal ? Math.max(0, report?.top ?? native?.top ?? 0) : 0,
             inverted,
             minimum: typeof minSize === "number" && Number.isFinite(minSize) ? minSize : 0,
-            outside: !owned && !inverted && ios !== undefined ? inset : 0,
-            scrollInset: owned || inverted || ios === undefined ? inset : 0,
+            outside: isNative && !owned && !inverted ? inset : 0,
+            scrollInset: !isNative || owned || inverted ? inset : 0,
         };
     }
     function layout(bounds = offsets(), anchorOffset = 0, current = props) {
@@ -343,7 +342,6 @@ export function useViewport<T>(
                 footer: footerSize,
                 header: headerSize,
                 ios,
-                native: ios !== undefined,
                 nativeAnchor,
                 ...bounds,
                 synchronous,
@@ -355,6 +353,7 @@ export function useViewport<T>(
         const initial = props.initialScrollIndex;
         // Android can still be settling an interior target when the first scroll starts.
         const keepBuffer =
+            isNative &&
             ios === false &&
             typeof initial === "object" &&
             initial?.viewPosition &&
@@ -364,27 +363,25 @@ export function useViewport<T>(
         // A native host can start at an estimated offset even while its first rows wait for layout.
         const seed =
             height ||
-            (ios !== undefined &&
+            (isNative &&
                 (props.initialScrollAtEnd || initial != null) &&
                 (estimatedExtent ?? (ios && !horizontal ? windowSize?.() : undefined)));
         if (seed && seed > 0) view.update({ ...layout(), height: seed });
         return view;
     });
-    const [committed, setFrame] = React.useState<Frame<T>>(() => {
+    const [stream] = React.useState((): Stream<T> => {
         // Avoid mounting a screenful of variable rows before the host can report its height.
         // The native end offset still applies when the measured window mounts.
-        if (height) return viewport.frame;
-        if (
+        const seeded =
+            isNative &&
             seedRows &&
-            (!dataSource || estimatedExtent || estimatedItemSize || viewport.frame.rows.every((row) => row.fixed))
-        ) {
-            return viewport.frame;
-        }
-        return { generation: 0, rows: [], total: 0 };
+            (!dataSource || estimatedExtent || estimatedItemSize || viewport.frame.rows.every((row) => row.fixed));
+        return { frame: height || seeded ? viewport.frame : { generation: 0, rows: [], total: 0 } };
     });
+    const [, renderList] = React.useState<Frame<T>>();
     // A suspended fill must leave the committed empty viewport and its subscriptions intact.
     const filling = !!(showImmediately && height && data?.length && !viewport.geometry.length);
-    let frame = committed;
+    let { frame } = stream;
     if (filling) {
         const draft = new Viewport<T>();
         draft.drawLimit = viewport.drawLimit;
@@ -399,25 +396,21 @@ export function useViewport<T>(
     const activeSlots = React.useRef(slots);
     React.useLayoutEffect(() => {
         activeSlots.current = slots;
-        if (!filling) slots?.assign(viewport.frame);
+        if (!filling) slots?.assign(viewport.frame, stream.place?.(viewport, stream.frame));
     }, [slots, viewport]);
-    // A native child can commit recycled assignments that leave the list's own render unchanged.
-    const [stream] = React.useState(() => ({
-        frame,
-        notify: undefined as ((next: Frame<T>) => void) | undefined,
-        queued: false,
-        same: undefined as ((next: Frame<T>) => boolean) | undefined,
-    }));
     const publish = React.useCallback((next: Frame<T>) => {
-        activeSlots.current?.assign(next);
+        const origin = stream.place?.(viewport, next);
+        activeSlots.current?.assign(next, origin);
+        if (next === stream.frame) return;
         stream.frame = next;
+        // A native child can commit frames that leave the list's own render unchanged.
         if (stream.notify && !stream.queued && stream.same?.(next)) return stream.notify(next);
         stream.queued = !!stream.notify;
-        setFrame(next);
+        renderList(next);
     }, []);
     const [controls] = React.useState(() => {
         const owner = new Controls(viewport, publish);
-        if (ios !== undefined && (showImmediately || !getFixedItemSize))
+        if (isNative && (showImmediately || !getFixedItemSize))
             owner.mode = props.experimental_adaptiveRender?.initialMode ?? "normal";
         return owner;
     });
@@ -425,7 +418,7 @@ export function useViewport<T>(
         if (!height || viewport.drawLimit === Infinity) return;
         const widen = () => {
             if (viewport.drawLimit === Infinity) return;
-            const distance = Math.max(viewport.inputs.drawDistance ?? 250, iosLookahead(viewport) / 1.5);
+            const distance = Math.max(viewport.inputs.drawDistance ?? 250, scrollLookahead(viewport) / 1.5);
             const next = viewport.drawLimit! + Math.max(1, viewport.height / 2);
             // Both ends grow at once. Fold a final fraction of a row into this commit.
             viewport.drawLimit = (distance - next) * 2 > viewport.geometry.estimate ? next : Infinity;
@@ -437,7 +430,6 @@ export function useViewport<T>(
         return () => clearTimeout(timer);
     }, [viewport, height > 0, sourceKey]);
     const edges = offsets(controls.inset);
-    const { insetStart, insetEnd, scrollInset } = edges;
     const sync = () => {
         access.current = data;
         committedRender.current = renderNext;
@@ -456,7 +448,8 @@ export function useViewport<T>(
                     viewport.update({
                         ...layout(edges, controls.anchorOffset, controls.props),
                         suppressFollow:
-                            box.collapsed || (controls.suppressFollow && viewport.inputs?.scrollInset !== scrollInset),
+                            box.collapsed ||
+                            (controls.suppressFollow && viewport.inputs?.scrollInset !== edges.scrollInset),
                     }),
                 );
         };
@@ -468,14 +461,8 @@ export function useViewport<T>(
         box,
         headerSize,
         footerSize,
-        insetStart,
-        insetEnd,
         estimate,
-        scrollInset,
-        edges.minimum,
-        edges.insetTop,
-        edges.outside,
-        edges.inverted,
+        ...Object.values(edges),
         nativeAnchor,
         controls.anchorOffset,
         horizontal,
@@ -500,7 +487,7 @@ export function useViewport<T>(
 
     const hostPosition = React.useRef({
         extent: 0,
-        offset: ios !== undefined ? viewport.scroll : 0,
+        offset: isNative ? viewport.scroll : 0,
         restore: false,
         shift: 0,
     }).current;
@@ -509,6 +496,7 @@ export function useViewport<T>(
         // Fabric applies the seeded end via contentOffset in this mount. A queued scrollTo
         // can arrive after UIKit has already followed a smaller viewport.
         if (
+            isNative &&
             seedRows &&
             placing &&
             !controls.moving &&
@@ -517,16 +505,16 @@ export function useViewport<T>(
             Math.abs(viewport.scroll - viewport.endOffset) < 1
         )
             expected = viewport.scroll;
-        if (endHeld(viewport) && expected > shown.total - height)
+        if (isNative && endHeld(viewport) && expected > shown.total - height)
             expected = Math.max(viewport.minOffset, shown.total - height);
         // Another list can move a shared web scroll owner without changing our clamped offset.
         const writes =
-            (hostPosition.restore &&
-                viewport.inputs.native &&
+            (isNative &&
+                hostPosition.restore &&
                 !controls.active &&
                 viewport.inputs.maintainScrollAtEnd &&
                 (viewport.intent ?? viewport.nearEnd())) ||
-            (viewport.inputs.inverted && hostPosition.extent !== shown.total - height) ||
+            (isNative && viewport.inputs.inverted && hostPosition.extent !== shown.total - height) ||
             (controls.moving && (viewport.request || controls.host?.current?.getRawScrollOffset)) ||
             Math.abs((viewport.initialOffset ?? viewport.scroll) - expected) >= 0.001;
         return { expected, writes };
@@ -539,7 +527,7 @@ export function useViewport<T>(
         controls.pendingKey?.();
         // Revealing Suspense can replace the frame before layout effects reconnect.
         if (controls.detached) hostPosition.restore = true;
-        if (viewport.frame !== shown || !viewport.height || (seedRows && !height)) return;
+        if (viewport.frame !== shown || !viewport.height || (isNative && seedRows && !height)) return;
         const { expected, writes } = placement(shown);
         const request = viewport.initialOffset ?? viewport.scroll;
         viewport.initialOffset = undefined;
@@ -550,7 +538,7 @@ export function useViewport<T>(
             write(request, controls);
             hostPosition.offset = viewport.scroll;
         }
-        if (viewport.inputs.native)
+        if (isNative)
             controls.scrollWithin = (offset) => {
                 if (viewport.frame !== shown || !viewport.scrollWithin(offset)) return false;
                 write(offset, controls);
@@ -558,13 +546,15 @@ export function useViewport<T>(
                 controls.commit();
                 return true;
             };
-        if (!viewport.inputs.native) viewport.beforePrepend = undefined;
+        if (!isNative) viewport.beforePrepend = undefined;
         hostPosition.restore = false;
         hostPosition.extent = shown.total - height;
-        if (!viewport.inputs.native) diagnostics?.web(controls.props, viewport);
+        if (!isNative) diagnostics?.web(controls.props, viewport);
         controls.commit();
     };
-    React.useLayoutEffect(() => commit(frame), [frame, viewport, write, controls, height, placing]);
+    React.useLayoutEffect(() => {
+        if (stream.ran !== frame) commit(frame);
+    }, [frame, viewport, write, controls, height, placing]);
 
     const observe = React.useCallback(
         (observed: number, nativeSize?: number, timestamp?: number) => {

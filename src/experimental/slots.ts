@@ -1,5 +1,6 @@
 import * as React from "react";
 
+import { isNative } from "./host";
 import { type Frame, type Row, stickyTravel, type Viewport } from "./Viewport";
 import { reserveSlots } from "./window";
 
@@ -13,22 +14,32 @@ export type Signal<T> = {
 };
 type Render<T> = (row: Row<T>) => React.ReactElement;
 
+// Lets a store outside React update one mounted component.
+export function useListener<K extends string, V>(
+    target: { [P in K]?: V },
+    name: K,
+    set: V & {},
+    mounted?: () => unknown,
+) {
+    React.useLayoutEffect(() => {
+        target[name] = set;
+        mounted?.();
+        return () => {
+            target[name] = undefined;
+        };
+    }, [target]);
+}
+
 type SlotProps<T> = { signal: Signal<T>; render: Render<T> };
 
 const Slot = React.memo(function RenderSlot<T>({ signal, render }: SlotProps<T>) {
     const [row, setRow] = React.useState(signal.row);
-    React.useLayoutEffect(() => {
-        signal.notify = setRow;
-        // A layout effect in another row can publish before this subscription attaches.
-        if (signal.row !== row) setRow(signal.row);
-        return () => {
-            signal.notify = undefined;
-        };
-    }, [signal]);
+    // A layout effect in another row can publish before this subscription attaches.
+    useListener(signal, "notify", setRow, () => signal.row !== row && setRow(signal.row));
     if (!row) return null;
-    // If the renderer changes, include moves delivered directly to the host.
+    // If the renderer changes, include moves delivered directly to the host or its origin.
     const current = signal.row;
-    return render(signal.move && current && unchanged(row, current) ? current : row);
+    return render(current && unchanged(row, current) ? current : row);
 }) as <T>(props: SlotProps<T>) => React.ReactElement | null;
 
 function unchanged<T>(a: Row<T>, b: Row<T>) {
@@ -51,12 +62,12 @@ function place<T>(signal: Signal<T>, row: Row<T>, origin: number, layoutChanged 
     const prior = signal.row;
     signal.row = row;
     const top = row.top - origin;
-    if (signal.top === undefined || Math.abs(signal.top - top) > 1e-7) {
+    const moved = signal.top === undefined || Math.abs(signal.top - top) > 1e-7;
+    if (moved) {
         signal.top = top;
         signal.move?.(top);
     }
-    if (prior === row && !layoutChanged) return;
-    if (layoutChanged || !prior || (!signal.move && prior.top !== row.top) || !unchanged(prior, row))
+    if (layoutChanged || !prior || (!signal.move && moved) || (prior !== row && !unchanged(prior, row)))
         signal.notify?.(prior === row ? { ...row } : row);
 }
 
@@ -69,7 +80,7 @@ export class Slots<T> {
 
     constructor(private view?: Viewport<T>) {}
 
-    assign(frame: Frame<T>) {
+    assign(frame: Frame<T>, origin = this.view?.inputs?.alignItemsAtEnd ? frame.total : 0) {
         if (frame.rows === this.rows) return;
         this.rows = frame.rows;
         this.needsMeasurement = false;
@@ -77,7 +88,6 @@ export class Slots<T> {
         const count = signals.length;
         const epoch = ++this.epoch;
         const view = this.view;
-        const origin = view?.inputs?.alignItemsAtEnd ? frame.total : 0;
         for (const row of frame.rows) {
             while (signals.length <= row.slot) signals.push({});
             const signal = signals[row.slot];
@@ -87,7 +97,7 @@ export class Slots<T> {
             const unknown = view?.geometry.needsSize(row);
             if (unknown) this.needsMeasurement = true;
             // Web headers pin with CSS. Only native rows need their push boundary.
-            const following = view?.inputs.native ? view.headers?.next.get(row.index) : undefined;
+            const following = isNative ? view?.headers?.next.get(row.index) : undefined;
             const layout =
                 unknown && view?.inputs.experimental_hideItemsUntilMeasured
                     ? false
@@ -111,39 +121,77 @@ export class Slots<T> {
             const signal = signals[slot];
             const row = signal.row;
             if (!row || signal.epoch === epoch) continue;
-            const kept = signal.move && released?.get(row.key);
-            if (!kept || kept.slot !== slot) {
+            const kept = isNative && signal.move ? released?.get(row.key) : undefined;
+            if (isNative && kept?.slot === slot) place(signal, kept, origin);
+            else {
                 signal.row = undefined;
                 signal.notify?.(undefined);
-                continue;
             }
-            place(signal, kept, origin);
         }
     }
 }
 
 // A larger pool mounts its new slots without rendering the list.
-const Pool = React.memo(function RenderPool<T>({ slots, render }: { slots: Slots<T>; render: Render<T> }) {
+export const Pool = React.memo(function RenderPool<T>({ slots, render }: { slots: Slots<T>; render: Render<T> }) {
     const [size, grow] = React.useState(slots.signals.length);
-    React.useLayoutEffect(() => {
-        slots.grow = grow;
-        grow(slots.signals.length);
-        return () => {
-            slots.grow = undefined;
-        };
-    }, [slots]);
+    useListener(slots, "grow", grow, () => grow(slots.signals.length));
     return React.useMemo(
         () => slots.signals.map((signal, key) => React.createElement(Slot<T>, { key, render, signal })),
         [slots, size, render],
     );
 }) as <T>(props: { slots: Slots<T>; render: Render<T> }) => React.ReactElement;
 
-// Individual slot updates and the list frame share React's update priority.
-export function useRows<T>(slots: Slots<T> | undefined, frame: Frame<T>, render: Render<T>, reverse = false) {
-    const direct = slots ? undefined : frame.rows;
-    return React.useMemo(() => {
-        if (slots) return React.createElement(Pool<T>, { render, slots });
-        const rows = reverse ? direct!.slice().sort((a, b) => a.slot - b.slot) : direct!;
-        return rows.map(render);
-    }, [slots, render, direct, reverse]);
+type LineProps<T> = { render: Render<T>; row: Row<T>; state: unknown };
+// A retained row object has not changed. Its element stays until the renderer or the other state it reads does.
+export const Line = React.memo(function RenderLine<T>({ render, row }: LineProps<T>) {
+    return render(row);
+}) as <T>(props: LineProps<T>) => React.ReactElement;
+
+// The latest published frame, read by the list and its commits as they render.
+export type Stream<T> = {
+    frame: Frame<T>;
+    // The frame a native child last committed. A later list render must not run it again.
+    ran?: Frame<T>;
+    // Web rows are placed from an origin, so a size change before them moves one element.
+    place?: (view: Viewport<T>, next: Frame<T>) => number;
+    notify?: (next: Frame<T>) => void;
+    // The list has a render queued, which also commits any newer frame.
+    queued?: boolean;
+    same?: (next: Frame<T>) => boolean;
+};
+
+// Commits frames that leave the list's own render unchanged, so the list and its
+// scroll wrapper only render when their props or shape change.
+export function Commit<T>({
+    stream,
+    frame,
+    same,
+    run,
+    children,
+}: {
+    stream: Stream<T>;
+    frame: Frame<T>;
+    same: (next: Frame<T>) => boolean;
+    run: (frame: Frame<T>) => (() => void) | undefined | void;
+    children: (frame: Frame<T>) => React.ReactNode;
+}) {
+    const [own, setOwn] = React.useState<Frame<T>>();
+    const shown = own === stream.frame ? own : frame;
+    useListener(stream, "notify", setOwn);
+    React.useLayoutEffect(() => {
+        stream.same = same;
+        stream.queued = false;
+    }, [same]);
+    // A newer frame commits on its own. The list commits frames it renders.
+    React.useLayoutEffect(() => {
+        if (shown === frame) return;
+        stream.ran = shown;
+        const cancel = run(shown);
+        return () => {
+            // Revealing a hidden list runs its frame again.
+            stream.ran = undefined;
+            cancel?.();
+        };
+    }, [shown]);
+    return children(shown);
 }

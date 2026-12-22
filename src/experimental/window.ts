@@ -7,7 +7,6 @@ export type { NativeSample, WindowUpdate } from "./window.native";
 // A DOM scroll owner reports offsets directly and needs no native preparation or compensation.
 const noop = () => undefined;
 const disabled = () => false;
-const zero = () => 0;
 export const applyWindow: typeof Native.applyWindow = noop;
 export const trimAfterJump: typeof Native.trimAfterJump = noop;
 export const reserveSlots: typeof Native.reserveSlots = noop;
@@ -23,7 +22,12 @@ export const observeMotion: typeof Native.observeMotion = (view, _offset, delta)
 };
 export const initialDelay: typeof Native.initialDelay = () => 100;
 export const waitingForLayout: typeof Native.waitingForLayout = disabled;
-export const iosLookahead: typeof Native.iosLookahead = zero;
+
+// Preserve room for a compositor step even when the last wheel delta was small.
+const compositorMargin = (requested: number, height: number) =>
+    Math.max(requested, Math.min(requested * 1.5, (height * 2) / 3));
+export const scrollLookahead: typeof Native.scrollLookahead = (view) =>
+    view.inputs.horizontal ? 0 : compositorMargin(view.inputs.drawDistance ?? 250, view.height);
 
 export const releaseRows: typeof Native.releaseRows = (_view, available, discard) => {
     available.forEach(discard);
@@ -42,9 +46,11 @@ export const drawBounds: typeof Native.drawBounds = (view, offset) => {
     const { inputs, height, drawLimit, geometry } = view;
     const requested = inputs.drawDistance ?? 250;
     const settled = drawLimit === Infinity && view.forward !== undefined && !view.request && !view.landing;
-    // The compositor can reverse one step before JS sees it. Cover that step on either side.
+    // Only a vertical list without sticky headers reuses this extra space.
+    // Keep the initial window small and bound extra rows on lists with a large draw distance.
     const buffer = settled
-        ? Math.max(requested, Math.min(requested * 1.5, (height * 2) / 3))
+        ? compositorMargin(requested, height) +
+          (inputs.horizontal || inputs.stickyHeaderIndices?.length ? 0 : Math.min(requested / 3, height / 4))
         : Math.min(drawLimit ?? requested, requested);
     const bounds = settled
         ? { bottom: offset + height + buffer, top: offset - buffer }

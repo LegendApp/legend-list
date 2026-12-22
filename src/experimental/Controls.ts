@@ -1,8 +1,10 @@
 import type { Insets, LegendListRef, LegendListState } from "@/types.base";
 import { getScrollVelocity, type ScrollSamples } from "@/utils/getScrollVelocity";
 import { Events } from "./Events";
+import { isNative } from "./host";
 import type { ListProps } from "./useViewport";
 import type { Frame, Measurement, Target, Viewport } from "./Viewport";
+import { sameValues } from "./validation";
 import { followEnd, nativeOffset, recordScroll } from "./window";
 
 type Inset = Partial<Insets> | null | undefined;
@@ -14,10 +16,6 @@ type Ref = LegendListRef & {
 // The public ref returns null when no row is on screen, despite its historical number type.
 function visibleIndex(index: number) {
     return (index < 0 ? null : index) as number;
-}
-
-function sameValues(a: unknown[], b: unknown[]) {
-    return a.length === b.length && a.every((value, i) => Object.is(value, b[i]));
 }
 
 export class Controls<T> {
@@ -136,9 +134,9 @@ export class Controls<T> {
         const last = this.samples.scrollHistory.at(-1);
         recordScroll(this.samples, (last?.scroll ?? 0) + delta, now, emitted);
         const { height, inputs } = this.view;
-        const jumped = height > 0 && Math.abs(delta) > height * (inputs.native ? 2 : 1);
+        const jumped = height > 0 && Math.abs(delta) > height * (isNative ? 2 : 1);
         // A macOS scrollbar seek is not a fling. Native touch flings can span multiple screens.
-        if (jumped && inputs.synchronous === "macos") this.samples.scrollHistory.length = 0;
+        if (isNative && jumped && inputs.synchronous === "macos") this.samples.scrollHistory.length = 0;
         const speed = Math.abs(getScrollVelocity(this.samples, now));
         this.events.scroll(delta, speed, jumped);
         return speed;
@@ -166,7 +164,7 @@ export class Controls<T> {
     commit() {
         const { view } = this;
         // Keep resolving an end request while Android mounts its destination.
-        if (view.jump?.waitingForSize) return;
+        if (isNative && view.jump?.waitingForSize) return;
         view.request = undefined;
         this.motion?.commit?.();
         if (this.moving && this.awaitingOffset === undefined) {
@@ -203,7 +201,7 @@ export class Controls<T> {
     private releaseJump(issued?: number) {
         const jump = this.view.jump;
         this.cancel();
-        if (jump && !this.detached) this.onPhysicalScroll?.(issued ?? this.observed ?? jump.origin);
+        if (isNative && jump && !this.detached) this.onPhysicalScroll?.(issued ?? this.observed ?? jump.origin);
     }
     private interrupt = () => {
         this.releaseJump();
@@ -253,7 +251,7 @@ export class Controls<T> {
         if (this.detached) return Promise.resolve();
         const view = this.view;
         const interrupted = view.jump;
-        if (animated && interrupted) this.releaseJump(interrupted.sent.at(-1));
+        if (isNative && animated && interrupted) this.releaseJump(interrupted.sent.at(-1));
         else this.cancel();
         this.samples = { scrollHistory: [] };
         view.lastFastFlingAt = -Infinity;
@@ -334,7 +332,8 @@ export class Controls<T> {
         const p = this.props;
         const remaining = Math.max(0, v.endOffset - v.scroll);
         return {
-            activeStickyIndex: v.jump ? (this.events.last?.sticky ?? v.activeStickyIndex) : v.activeStickyIndex,
+            activeStickyIndex:
+                isNative && v.jump ? (this.events.last?.sticky ?? v.activeStickyIndex) : v.activeStickyIndex,
             isAtEnd: remaining <= 1,
             isAtStart: v.scroll <= 1,
             isFollowingEnd: !!v.intent,

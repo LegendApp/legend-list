@@ -5,6 +5,7 @@ import type { ListProps } from "@/experimental/useViewport";
 import { Viewport } from "@/experimental/Viewport";
 import { expect, spyOn, test } from "bun:test";
 import { sourceFor } from "../helpers/sourceFor";
+import { useWebHost } from "../helpers/useWebHost";
 
 function setup(props: Record<string, unknown>) {
     const view = new Viewport<number>();
@@ -63,6 +64,7 @@ test("adaptive rendering uses the weighted speed instead of a single fast frame"
 });
 
 test("a web jump over one viewport forces light mode even below the speed threshold", () => {
+    useWebHost();
     const { controls, scroll } = setup({
         data: Array.from({ length: 100 }, (_, i) => i),
         experimental_adaptiveRender: { enterVelocity: Infinity },

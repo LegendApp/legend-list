@@ -11,18 +11,19 @@ import type {
 } from "@/types.base";
 import type { CollectionChange } from "@/types.internal";
 import { Geometry, sameSizing } from "./Geometry";
+import { isNative } from "./host";
 import {
     applyShift,
     applyWindow,
     drawBounds,
     endHeld,
-    iosLookahead,
     measurementAnchor,
     type NativeSample,
     observeMotion,
     reached,
     releaseRows,
     reposition,
+    scrollLookahead,
     trimAfterJump,
     type WindowUpdate,
     windowBounds,
@@ -173,6 +174,10 @@ function keepSize<T>(keep: ListInputs<T>["maintainVisibleContentPosition"]) {
     return keep !== false && (typeof keep !== "object" || keep.size !== false);
 }
 
+function appends(edit: CollectionChange, length: number) {
+    return edit.operations.every((op) => op.type === "splice" && op.index >= length);
+}
+
 function eachPin(pin: AlwaysRenderConfig, length: number, include: (id: number | string) => void) {
     for (let i = 0; i < Math.min(pin.top ?? 0, length); i++) include(i);
     for (let i = 0; i < Math.min(pin.bottom ?? 0, length); i++) include(length - 1 - i);
@@ -251,7 +256,7 @@ export class Viewport<T> {
     nativeSticky = false;
     // Only the native fallback positions the active header on each scroll.
     get hostSticky() {
-        return this.nativeSticky || !this.inputs.native;
+        return !isNative || this.nativeSticky;
     }
     startBuffered = 0;
     endBuffered = -1;
@@ -300,6 +305,7 @@ export class Viewport<T> {
         return this.frame.total - this.height;
     }
     get minOffset() {
+        if (!isNative) return 0;
         const inset = this.inputs?.insetTop || this.nativeInset;
         return inset ? -inset : 0;
     }
@@ -373,7 +379,7 @@ export class Viewport<T> {
                 rows[i] = row;
             }
             // Released native rows keep showing their item, so they update with it.
-            for (const prior of this.released.values()) {
+            for (const prior of isNative ? this.released.values() : []) {
                 const row = refresh(prior);
                 if (!row) continue;
                 this.released.set(row.key, row);
@@ -509,7 +515,7 @@ export class Viewport<T> {
             this.anchorFromEnd &&
             !(
                 !(typeof keep === "object" && keep.anchor) &&
-                next.native &&
+                isNative &&
                 edit?.operations.every((op) => op.type === "splice" && op.index <= anchorIndex)
             );
         // When every visible key disappears, the next row can still hold the trailing edge in place.
@@ -533,7 +539,7 @@ export class Viewport<T> {
         }
 
         const oldLength = previous.length;
-        const appendOnly = edit?.operations.every((op) => op.type === "splice" && op.index >= oldLength);
+        const appendOnly = edit && appends(edit, oldLength);
         const repacked = resized || layoutChanged;
         const reused = !repacked && previous.reuse(next, appendOnly);
         const store = reused
@@ -725,8 +731,9 @@ export class Viewport<T> {
             this.height = input.height;
             const anchor = this.applyData(next, replaced, input.edit);
             if (anchor) {
-                if (anchor.advanced && !next.native) this.beforePrepend = this.frame.total;
-                if (anchor.advanced && next.ios && !next.synchronous && this.deferred) beforePrepend = this.frame.total;
+                if (anchor.advanced && !isNative) this.beforePrepend = this.frame.total;
+                if (isNative && anchor.advanced && next.ios && !next.synchronous && this.deferred)
+                    beforePrepend = this.frame.total;
                 restored = anchor.index;
                 offset += this.geometry.offset(anchor.index) - anchor.prior;
             }
@@ -763,32 +770,32 @@ export class Viewport<T> {
             if (
                 !this.fling &&
                 !this.browserMotion &&
-                !this.pin?.ownsOffset &&
-                !(this.inputs.synchronous === "macos" && (this.pin || follow)) &&
+                !(
+                    isNative &&
+                    (this.pin?.ownsOffset || (this.inputs.synchronous === "macos" && (this.pin || follow)))
+                ) &&
                 anchor < previous.length &&
                 (this.held || keepSize(keep))
             ) {
-                if (this.seek !== undefined) this.seek += moved;
+                if (isNative && this.seek !== undefined) this.seek += moved;
                 offset += moved;
-                if (this.sample) this.sample.offset += moved;
+                if (isNative && this.sample) this.sample.offset += moved;
                 restored = anchor;
             }
-        } else if ("approach" in change || "target" in change) {
+        } else if ((isNative && "approach" in change) || "target" in change) {
             this.lastFastFlingAt = -Infinity;
             this.beforePrepend = undefined;
             this.initialOffset = undefined;
-            this.pin = undefined;
-            this.seek = undefined;
-            this.sample = undefined;
+            if (isNative) this.pin = this.seek = this.sample = undefined;
             if (this.landing?.initial) this.landing = undefined;
-            if ("approach" in change) this.approach = change.approach;
-            else target = change.target;
+            if (isNative && "approach" in change) this.approach = change.approach;
+            else target = (change as { target: Target }).target;
         } else if (observed) {
             offset = observed.observed;
             this.trackSeek(offset);
             if (this.observe(offset, observed.nativeSize, oldEnd, observed.speed)) return this.frame;
             restored = this.overlap;
-        } else if ("generation" in change) {
+        } else if (isNative && "generation" in change) {
             const confirmed = applyWindow(this, change);
             if (confirmed === undefined) return this.frame;
             offset = confirmed;
@@ -802,7 +809,7 @@ export class Viewport<T> {
             const keep = inputs.maintainVisibleContentPosition;
             if (priorHeader === inputs.header || keepSize(keep)) offset += this.leading - priorLeading;
         }
-        if (layout && this.landing && !(this.landing.initial && this.pin?.ownsOffset)) {
+        if (layout && this.landing && !(isNative && this.landing.initial && this.pin?.ownsOffset)) {
             if (performance.now() < this.landing.expires) target ??= this.landing.target;
             else this.landing = undefined;
         }
@@ -822,10 +829,10 @@ export class Viewport<T> {
         let anchorEnd = false;
         if (follow && !target && !this.animate && (!this.pin || inputs.synchronous)) {
             const end = total - height;
-            if (this.deferred) {
+            if (isNative && this.deferred) {
                 // The anchor may already have absorbed part of the growth during a drag.
                 this.deferred.growth = Math.max(0, this.deferred.growth + end - oldEnd - (offset - this.scroll));
-            } else if (end > offset && (inputs.synchronous === "macos" || endHeld(this))) {
+            } else if (isNative && end > offset && (inputs.synchronous === "macos" || endHeld(this))) {
                 // A scrollbar jump or native animation can still leave the end without a drag.
                 this.queuedEnd = true;
             } else if (end > offset && typeof mode === "object" && mode.animated) {
@@ -834,11 +841,11 @@ export class Viewport<T> {
                 target = endTarget;
                 // Android clamps a shrinking extent itself. Grow the anchor in the same
                 // Fabric commit as the rows instead of waiting for onContentSizeChange.
-                anchorEnd = this.nativeEnd && end > incoming && (!!measured || !!input?.edit);
+                anchorEnd = isNative && this.nativeEnd && end > incoming && (!!measured || !!input?.edit);
             }
         }
         // A delayed measurement or buffer expansion can run after UIKit has moved again.
-        if ((measured || refill) && !target && !this.pin && offset === incoming) this.refreshSample?.();
+        if (isNative && (measured || refill) && !target && !this.pin && offset === incoming) this.refreshSample?.();
         let changeToPublish = input;
         // A fixed-size callback can move the end while discovering rows in this window.
         for (;;) {
@@ -860,9 +867,9 @@ export class Viewport<T> {
             );
             changeToPublish = undefined;
             if (revision === store.revision) {
-                if (inputs.ios && measured && !target && this.scroll !== incoming)
+                if (isNative && inputs.ios && measured && !target && this.scroll !== incoming)
                     frame.measurementCorrection = this.scroll;
-                if (inputs.nativeAnchor)
+                if (isNative && inputs.nativeAnchor)
                     applyShift(this, incoming, beforePrepend, extent, anchorEnd, anchor !== undefined);
                 if (target) this.intent = mode && end - this.scroll <= 1 ? true : undefined;
                 return frame;
@@ -925,11 +932,10 @@ export class Viewport<T> {
         const distance = inputs.drawDistance ?? 250;
         const step = Math.abs(offset - scroll);
         if (
-            (!inputs.native && !inputs.horizontal) ||
             rows.length === this.extraPins ||
             this.split ||
             step >= distance ||
-            (observed && (drawLimit !== Infinity || (inputs.numColumns ?? 1) > 1)) ||
+            (observed && (drawLimit !== Infinity || (isNative && (inputs.numColumns ?? 1) > 1))) ||
             inputs.stickyHeaderIndices?.length ||
             (!observed && inputs.alwaysRender) ||
             this.pin ||
@@ -944,10 +950,10 @@ export class Viewport<T> {
         const first = rows[0],
             last = rows[rows.length - 1 - this.extraPins];
         const top = offset - this.leading;
-        // A native draw can advance another step before the replacement rows commit.
+        // The host can advance another step before replacement rows commit.
         // Pinned windows do not retain adjacent rows, so keep the full margin ahead.
         const margin = observed
-            ? Math.max(inputs.alwaysRender ? distance : distance / 2, step + this.stride, iosLookahead(this))
+            ? Math.max(inputs.alwaysRender ? distance : distance / 2, step + this.stride, scrollLookahead(this))
             : Math.min(distance, drawLimit ?? Infinity) / 2;
         if (
             top < first.top + (offset < scroll ? margin : 0) ||
@@ -999,7 +1005,7 @@ export class Viewport<T> {
         const available = new Map<number | string, Row<T>>();
         for (const row of previous.rows) available.set(reuse ? row.index : row.key, row);
         const released = this.released;
-        const android = inputs.synchronous === true && !inputs.ios;
+        const android = isNative && inputs.synchronous === true && !inputs.ios;
         const pool = android ? previous.rows.length + released.size : this.allocated;
         const append = (index: number, y: number) => {
             const retained = reuse && available.get(index);
@@ -1014,8 +1020,8 @@ export class Viewport<T> {
             const item = store.item(index);
             const key = store.key(index, item, true);
             // A released row that returns keeps its slot and mounted content.
-            const prior = available.get(key) ?? released.get(key);
-            if (!available.delete(key)) released.delete(key);
+            const prior = available.get(key) ?? (isNative ? released.get(key) : undefined);
+            if (!available.delete(key) && isNative) released.delete(key);
             const row = this.describe(index, y, item, key, prior, edit);
             // The key shows in one place. Its old slot holds nothing it can reuse.
             if (prior && row.slot < 0) this.discard(prior.slot, prior.type);
@@ -1027,7 +1033,7 @@ export class Viewport<T> {
         const headers = this.headers;
         // Pages can arrive before the web buffer expands again after a large scroll step.
         const retainAdjacent =
-            (inputs.native
+            (isNative
                 ? reuse && inputs.recycleItems
                 : !headers && (reuse || (edit ? edit.operations.every((op) => op.type === "update") : this.fling))) &&
             numColumns === 1 &&
@@ -1035,11 +1041,11 @@ export class Viewport<T> {
             !this.split &&
             windows.length === 1;
         // Android protects both ends of a raw scrollTo until native confirms the move.
-        const command = android && this.pin?.ownsOffset;
-        if (command) this.commandPool ??= pool;
+        const command = isNative && android && this.pin?.ownsOffset;
+        if (isNative && command) this.commandPool ??= pool;
         // A split frame can have a gap even when its first and last rows cover the new bounds.
-        this.split = windows.length > 1;
-        if (this.split) windows.sort((a, b) => a - b);
+        this.split = isNative && windows.length > 1;
+        if (isNative && this.split) windows.sort((a, b) => a - b);
         let through = -1;
         for (const start of windows) {
             const { top, bottom } = windowBounds(this, start, scroll, end, measured, command);
@@ -1055,7 +1061,7 @@ export class Viewport<T> {
                 first === this.startBuffered + 1 &&
                 numColumns === 1 &&
                 store.length > edit.previousLength &&
-                edit.operations.every((op) => op.type === "splice" && op.index >= edit.previousLength)
+                appends(edit, edit.previousLength)
             )
                 first--;
             if (start === scroll) {
@@ -1083,13 +1089,13 @@ export class Viewport<T> {
                 // The preceding header may have a different height from its estimate.
                 // Resolve the pair even when a fling skipped the entire section.
                 for (const y of windows) {
-                    if (!jump && y !== scroll && y !== approach) continue;
+                    if (isNative && !jump && y !== scroll && y !== approach) continue;
                     const pos = headers.at(store, y - leading);
                     if (pos < 0) continue;
                     const current = headers.indices[pos];
-                    if (y !== approach) include(headers.indices[pos - 1]);
+                    if (!isNative || y !== approach) include(headers.indices[pos - 1]);
                     include(current);
-                    if (y === scroll) {
+                    if (!isNative || y === scroll) {
                         this.activeStickyIndex = current;
                         const next = headers.indices[pos + 1];
                         if (!this.nativeSticky && next !== undefined) nextTop = store.offset(next);
@@ -1131,7 +1137,7 @@ export class Viewport<T> {
                 if (step < 0) rows.reverse();
             }
         }
-        const moved = reuse && reposition(this);
+        const moved = isNative && reuse && reposition(this);
         // Recycled views are ordered by slot. A row can leave the buffer but
         // stay mounted unchanged, even if its position in this array changes.
         if (
@@ -1161,8 +1167,7 @@ export class Viewport<T> {
         );
         // Reanimated can still be moving the outgoing view. Give it a render without a row
         // before assigning the slot to another key, as the original container pool does.
-        const immediate =
-            inputs.native && inputs.recycleItems && inputs.hasItemLayoutAnimationInternal ? undefined : free;
+        const immediate = isNative && inputs.recycleItems && inputs.hasItemLayoutAnimationInternal ? undefined : free;
         let next = this.allocated;
         // Pair outgoing and incoming rows in the same order in either scroll direction.
         for (let i = 0; i < rows.length; i++) {
@@ -1174,7 +1179,7 @@ export class Viewport<T> {
                     next++;
         }
         if (free) for (const [type, unused] of free) for (const slot of unused) this.discard(slot, type);
-        if (!this.split && this.commandPool !== undefined) trimAfterJump(this, rows.length);
+        if (isNative && !this.split && this.commandPool !== undefined) trimAfterJump(this, rows.length);
         this.allocated = next;
         this.frame = { generation: this.generation, rows, total };
         return this.frame;

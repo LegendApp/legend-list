@@ -11,6 +11,10 @@ function warn(key: string, message: string) {
     console.warn(`[legend-list] ${message}`);
 }
 
+export function sameValues(a: unknown[], b: unknown[]) {
+    return a.length === b.length && a.every((value, i) => Object.is(value, b[i]));
+}
+
 export function layoutSize(value: number, fallback = 0) {
     if (Number.isFinite(value) && value >= 0) return value;
     diagnostics?.size(value, fallback);

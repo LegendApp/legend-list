@@ -1,7 +1,7 @@
 import { PackedRows } from "@/core/packRows";
 import type { CollectionChange } from "@/types.internal";
 import type { ListInputs } from "./Viewport";
-import { layoutSize } from "./validation";
+import { layoutSize, sameValues } from "./validation";
 
 type SavedRow = { item: unknown; index: number; last: boolean; size: number; inputs: unknown[] };
 const saved = new WeakMap<object, Map<string, SavedRow>>();
@@ -390,7 +390,7 @@ export class Geometry<T> {
                 data[i] === row.item &&
                 this.known(i) === undefined &&
                 row.last === (i === this.length - 1) &&
-                inputs.every((input, k) => Object.is(input, row.inputs[k])) &&
+                sameValues(inputs, row.inputs) &&
                 this.key(i, data[i]) === key &&
                 !this.resolve(i, data[i])
             )

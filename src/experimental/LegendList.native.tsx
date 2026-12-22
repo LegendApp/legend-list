@@ -21,7 +21,7 @@ import type { Controls } from "./Controls";
 import { acknowledge, expectOffset, nativeMotion } from "./nativeMotion";
 import { type Pin, type StickyDriver, stickyShift, stickyTranslation, useNativeSticky } from "./nativeSticky";
 import { Position, type PositionComponent } from "./Position.native";
-import { type Signal, useRows } from "./slots";
+import { Commit, Line, Pool, type Signal, useListener } from "./slots";
 import { endHeld, markerTranslation, nativeOffset, needsInitialRows, scrollTo } from "./window.native";
 
 export { internal } from "./Position.native";
@@ -38,7 +38,7 @@ import {
     useViewport,
 } from "./useViewport";
 import { type Frame, type Row, stickyTravel } from "./Viewport";
-import { normalizeProps } from "./validation";
+import { normalizeProps, sameValues } from "./validation";
 
 type NativeWindow = Parameters<NonNullable<SynchronousScrollControllerProps["onWindow"]>>[0];
 
@@ -164,13 +164,8 @@ function PlacedView<T>({
     style: ViewStyle;
 } & Omit<React.ComponentProps<typeof View>, "style">) {
     const [top, move] = React.useState(signal.top ?? 0);
-    React.useLayoutEffect(() => {
-        signal.move = move;
-        if (signal.top !== undefined && signal.top !== top) move(signal.top);
-        return () => {
-            signal.move = undefined;
-        };
-    }, [signal]);
+    // Setting an unchanged position on mount can cost a commit.
+    useListener(signal, "move", move, () => signal.top !== undefined && signal.top !== top && move(signal.top));
     const y = origin + top;
     const offset = rounding ? Math.round(y * rounding) / rounding : y;
     props.style = fromEnd ? { ...props.style, marginTop: offset, top: "100%" } : { ...props.style, top: offset };
@@ -321,35 +316,6 @@ const NativeRow = React.memo(function RenderNativeRow<T>(props: NativeProps<T>) 
         );
     return lineView(attributes, refView);
 }) as <T>(props: NativeProps<T>) => React.ReactElement;
-
-// Commits recycled assignments that leave the list's own render unchanged, so the
-// list and its scroll wrapper only render when their props, pool or extent change.
-function Commit<T>({
-    stream,
-    frame,
-    same,
-    run,
-}: {
-    stream: ReturnType<typeof useViewport<T>>["stream"];
-    frame: Frame<T>;
-    same: (next: Frame<T>) => boolean;
-    run: (frame: Frame<T>) => (() => void) | undefined;
-}) {
-    const [own, setOwn] = React.useState<Frame<T>>();
-    React.useLayoutEffect(() => {
-        stream.notify = setOwn;
-        return () => {
-            stream.notify = undefined;
-        };
-    }, [stream]);
-    React.useLayoutEffect(() => {
-        stream.same = same;
-        stream.queued = false;
-    }, [same]);
-    // A newer frame commits on its own. The list commits frames it renders.
-    React.useLayoutEffect(() => (own && own !== frame && own === stream.frame ? run(own) : undefined), [own]);
-    return null;
-}
 
 // Row hooks request a read alongside a state change. Wake only this component
 // so Fabric has committed the new heights before we read the requested rows.
@@ -674,7 +640,10 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         });
         return () => cancelAnimationFrame(ticket);
     };
-    React.useLayoutEffect(() => followEnd(frame), [controls, frame, publish, viewport, write]);
+    React.useLayoutEffect(
+        () => (stream.ran !== frame ? followEnd(frame) : undefined),
+        [controls, frame, publish, viewport, write],
+    );
 
     const ratio = PixelRatio.get();
     const epsilon = 1 / ratio + 0.01;
@@ -755,7 +724,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     };
     React.useLayoutEffect(() => {
         committed.current = frame;
-        measure();
+        if (stream.ran !== frame) measure();
     }, [frame, measure]);
     const followNativeEnd = !!(
         opening?.follow &&
@@ -790,15 +759,16 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     );
     const { driver: sticky, epoch: stickyEpoch } = useNativeSticky(controls, host, !!h, Header);
     const Extent = !h && props.contentExtentComponentInternal;
-    const committedSize = Math.max(
-        0,
-        frame.total -
-            (viewport.inputs?.outside ?? 0) -
-            (props.anchoredEndSpaceOwnerInternal === "scroll" ? viewport.trailing : 0),
-    );
+    const sizeOf = ({ total }: Frame<T>) =>
+        Math.max(
+            0,
+            total -
+                (viewport.inputs?.outside ?? 0) -
+                (props.anchoredEndSpaceOwnerInternal === "scroll" ? viewport.trailing : 0),
+        );
     // The percentage resolves against the row layer. Insets outside it belong in the offset.
     const fromEnd = !!viewport.inputs?.alignItemsAtEnd;
-    const origin = viewport.leading + (fromEnd ? frame.total - committedSize : 0);
+    const origin = viewport.leading + (fromEnd ? frame.total - sizeOf(frame) : 0);
     const multi = columns > 1;
     const gap = props.columnWrapperStyle?.columnGap ?? props.columnWrapperStyle?.gap ?? 0;
     const available = viewport.inputs?.cross ?? 0;
@@ -888,7 +858,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             sticky,
             stickyEpoch,
             reverseOrigin,
-            !slots && sticky && viewport.geometry.revision,
             h,
             rtl,
             custom,
@@ -901,7 +870,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             props.stickyHeaderConfig?.offset,
             props.recycleItems,
             hideUntilMeasured,
-            !slots && hideUntilMeasured && frame.rows,
             distant,
             ratio,
             rowEpsilon,
@@ -914,15 +882,15 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             Controller,
         ],
     );
-    const rows = useRows(slots, frame, renderRow, viewport.startsAtEnd);
     // Everything this render reads from a frame and the state published with it.
+    // The row layer renders its own size, so most lists don't render again when the total changes.
+    const readsTotal = !!Extent || fromEnd || followNativeEnd || reverseOrigin !== undefined;
     const shapeOf = (next: Frame<T>) => [
         next.generation,
-        next.total,
+        readsTotal && next.total,
         viewport.inputs,
         viewport.height,
         viewport.leading,
-        viewport.content,
         viewport.trailing,
         viewport.shift,
         viewport.headers,
@@ -936,7 +904,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     ];
     const shape = shapeOf(frame);
     // Until reveal, keep the parent frame current so its layout effect can deliver readiness.
-    const same = (next: Frame<T>) => visible && shapeOf(next).every((value, i) => Object.is(value, shape[i]));
+    const same = (next: Frame<T>) => visible && !custom && sameValues(shapeOf(next), shape);
     const run = (next: Frame<T>) => {
         sync();
         commit(next);
@@ -949,7 +917,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     // AppKit checks for continuous row coverage before releasing a scrollbar jump.
     // The scroll extent also includes padding, headers, and footers.
     const layerID = Controller ? "legend-list-sync-row-layer" : undefined;
-    const markRows = layerID && macos && !h && committedSize !== viewport.geometry.total;
     function edge(
         child: Props<T>["ListHeaderComponent"],
         style: Props<T>["ListHeaderComponentStyle"],
@@ -970,44 +937,67 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             )
         );
     }
+    const pool = slots && <Pool render={renderRow} slots={slots} />;
+    const requests = <MeasureRequests controls={controls} measure={measure} pending={pending} />;
+    const header = edge(
+        props.ListHeaderComponent,
+        props.ListHeaderComponentStyle,
+        headerOverlay,
+        before,
+        readHeader,
+        setHeader,
+    );
+    const placeholder = !frame.rows.length && !viewport.geometry.length && component(props.ListEmptyComponent);
+    const footer = component(props.ListFooterComponent);
     const layer = (
-        <View
-            nativeID={markRows ? undefined : layerID}
-            onLayout={remeasure}
-            style={{
-                [axis]: committedSize,
-                opacity: visible ? 1 : 0,
-                [h ? "minHeight" : "minWidth"]: controls.intrinsic,
-                direction: rtl ? "rtl" : "ltr",
+        <Commit frame={frame} run={run} same={same} stream={stream}>
+            {(shown) => {
+                const markRows = layerID && macos && !h && sizeOf(shown) !== viewport.geometry.total;
+                return (
+                    <View
+                        nativeID={markRows ? undefined : layerID}
+                        onLayout={remeasure}
+                        style={{
+                            [axis]: sizeOf(shown),
+                            opacity: visible ? 1 : 0,
+                            [h ? "minHeight" : "minWidth"]: controls.intrinsic,
+                            direction: rtl ? "rtl" : "ltr",
+                        }}
+                    >
+                        {markRows && (
+                            <View
+                                nativeID={layerID}
+                                pointerEvents="none"
+                                style={{ ...position(false, viewport.leading), height: viewport.geometry.total }}
+                            />
+                        )}
+                        {pool}
+                        {!slots &&
+                            (viewport.startsAtEnd ? [...shown.rows].sort((a, b) => a.slot - b.slot) : shown.rows).map(
+                                (row) => (
+                                    <Line
+                                        key={row.key}
+                                        render={renderRow}
+                                        row={row}
+                                        state={hideUntilMeasured ? shown.rows : sticky && viewport.geometry.revision}
+                                    />
+                                ),
+                            )}
+                        {requests}
+                        {header}
+                        {placeholder}
+                        {edge(
+                            footer,
+                            props.ListFooterComponentStyle,
+                            footerOverlay,
+                            viewport.content - viewport.trailing - after - footerSize,
+                            readFooter,
+                            setFooter,
+                        )}
+                    </View>
+                );
             }}
-        >
-            {markRows && (
-                <View
-                    nativeID={layerID}
-                    pointerEvents="none"
-                    style={{ ...position(false, viewport.leading), height: viewport.geometry.total }}
-                />
-            )}
-            {rows}
-            <MeasureRequests controls={controls} measure={measure} pending={pending} />
-            {edge(
-                props.ListHeaderComponent,
-                props.ListHeaderComponentStyle,
-                headerOverlay,
-                before,
-                readHeader,
-                setHeader,
-            )}
-            {!frame.rows.length && !viewport.geometry.length && component(props.ListEmptyComponent)}
-            {edge(
-                props.ListFooterComponent,
-                props.ListFooterComponentStyle,
-                footerOverlay,
-                viewport.content - viewport.trailing - after - footerSize,
-                readFooter,
-                setFooter,
-            )}
-        </View>
+        </Commit>
     );
     const refresh = props.refreshControl as React.ReactElement<{ progressViewOffset?: number }> | undefined;
     const refreshPadding =
@@ -1048,7 +1038,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                         }}
                     />
                 )}
-                {Extent ? <Extent committedSize={committedSize}>{layer}</Extent> : layer}
+                {Extent ? <Extent committedSize={sizeOf(frame)}>{layer}</Extent> : layer}
                 {Controller && generation > 0 && (
                     <Controller
                         {...preparation}
@@ -1088,7 +1078,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                         windowDistance={windowDistance}
                     />
                 )}
-                {slots && !custom && <Commit frame={frame} run={run} same={same} stream={stream} />}
             </>
         ),
         contentContainerStyle: [

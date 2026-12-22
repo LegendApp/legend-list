@@ -1,10 +1,13 @@
 import * as React from "react";
 
 import { type LegendListRef as Handle, LegendList } from "@/experimental/react";
-import { beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { act } from "../helpers/testingLibrary";
 import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
+import { useWebHost } from "../helpers/useWebHost";
 import { installFakeClock, mockListContent } from "../helpers/webScrollHarness";
+
+beforeEach(useWebHost);
 
 interface BrowserDriver {
     advance(ms: number): void;
@@ -131,7 +134,7 @@ function withList(run: (driver: BrowserDriver) => void, columns = 1) {
             scroll: (y: number) =>
                 act(() => {
                     host.scrollTop = y;
-                    tree.root.findAllByType("div")[0]!.props.onScroll({ currentTarget: host });
+                    host.dispatchEvent(new Event("scroll"));
                 }),
             state: () => ref.current!.getState(),
         };

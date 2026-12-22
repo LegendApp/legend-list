@@ -2,6 +2,7 @@ import { createDataSource } from "@/data-source";
 import { Viewport } from "@/experimental/Viewport";
 import { describe, expect, test } from "bun:test";
 import { sourceFor } from "../helpers/sourceFor";
+import { useWebHost } from "../helpers/useWebHost";
 
 const inputs = {
     data: Array.from({ length: 100 }, (_, i) => i),
@@ -127,6 +128,7 @@ describe("experimental viewport", () => {
     test.each([false, true])(
         "web keeps adjacent rows through a chat edit without growing the window (recycle %p)",
         (recycleItems) => {
+            useWebHost();
             const sourceRows = inputs.data.slice();
             const source = sourceFor(sourceRows);
             const v = new Viewport<number>();

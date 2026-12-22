@@ -41,6 +41,7 @@ globalThis.cancelAnimationFrame = originalCancelAnimationFrame ?? testCancelAnim
 
 // Force Bun's resolver to use React Native specific entry points like Metro does
 const nativeModuleOverrides: Array<[string, string]> = [
+    ["@/experimental/host", "../src/experimental/host.native.ts"],
     ["@/experimental/window", "../src/experimental/window.native.ts"],
     ["@/hooks/useOnLayoutSync", "../src/hooks/useOnLayoutSync.native.tsx"],
     ["@/core/measureContainersInLayoutEffect", "../src/core/measureContainersInLayoutEffect.native.ts"],

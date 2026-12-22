@@ -1,5 +1,6 @@
 import type { AdaptiveRender, ViewAmountToken, ViewabilityConfigCallbackPair, ViewToken } from "@/types.base";
 import type { Controls } from "./Controls";
+import { isNative } from "./host";
 import { waitingForLayout } from "./window";
 
 type Observer = { key: string; id?: string; notify: (value: ViewAmountToken) => void };
@@ -32,8 +33,8 @@ export class Events<T> {
         if (config && this.last) {
             const limit =
                 c.mode === "light"
-                    ? (config.exitVelocity ?? (c.view.inputs.native ? 1 : 3))
-                    : (config.enterVelocity ?? (c.view.inputs.native ? 3 : 6));
+                    ? (config.exitVelocity ?? (isNative ? 1 : 3))
+                    : (config.enterVelocity ?? (isNative ? 3 : 6));
             if (forceLight || speed > limit) {
                 this.adaptive("light", "scroll");
                 clearTimeout(this.idle);
@@ -51,7 +52,7 @@ export class Events<T> {
     }
     edges() {
         const { props: p, view: v, moving } = this.controls;
-        if (v.jump) this.prepared = false;
+        if (isNative && v.jump) this.prepared = false;
         const data = p.dataSource ?? p.data;
         const revision = p.dataSource?.getRevision();
         const { total } = v.frame;
@@ -66,14 +67,14 @@ export class Events<T> {
             // A final empty page may retain real padding, a header or a footer.
             const { insetStart, insetEnd, header, footer } = v.inputs;
             const emptyPage = !start && previous?.length && (insetStart || insetEnd || header || footer);
-            if (v.jump) {
+            if (isNative && v.jump) {
                 if (previous) previous.reached = inside;
                 continue;
             }
             if ((!length && !emptyPage) || !inside) {
                 if (previous) previous.reached = false;
                 // A prepend can move the logical start before native reports the matching correction.
-                if (start && previous && length && this.controls.observed === 0) {
+                if (isNative && start && previous && length && this.controls.observed === 0) {
                     Object.assign(previous, { data, length, revision, total });
                     continue;
                 }
@@ -106,7 +107,8 @@ export class Events<T> {
                 if (typeof result?.then !== "function") sent.pending = false;
             }
             // A synchronous callback can leave its own edge before the drag-end echo arrives.
-            if (v.jump && !sent.pending && Math.abs(distanceToEdge()) >= 1.3 * threshold) this[side] = undefined;
+            if (isNative && v.jump && !sent.pending && Math.abs(distanceToEdge()) >= 1.3 * threshold)
+                this[side] = undefined;
             if (sent.pending) {
                 const settle = () => {
                     sent.pending = false;
@@ -233,7 +235,7 @@ export class Events<T> {
         if (first || this.source !== p.dataSource) this.groups.clear();
         this.source = p.dataSource;
         this.visibility();
-        if (is >= 0 && (first || prev.sticky !== is) && !(first && v.inputs.native && v.landing?.initial))
+        if (is >= 0 && (first || prev.sticky !== is) && !(isNative && first && v.landing?.initial))
             p.onStickyHeaderChange?.({ index: is, item: g.item(is) });
     }
     relativeOffset?: () => number;

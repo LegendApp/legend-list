@@ -1,5 +1,6 @@
 import type { CollectionChange } from "@/types.internal";
 import type { Controls } from "./Controls";
+import { isNative } from "./host";
 import type { ListProps } from "./useViewport";
 import type { Row, Target, Viewport } from "./Viewport";
 
@@ -114,7 +115,6 @@ export function observeMotion<T>(view: Viewport<T>, offset: number, delta: numbe
     const { scroll, deferred } = view;
     view.sample = undefined;
     if (view.inputs.synchronous && delta) view.drawLimit = Infinity;
-    const native = view.inputs.native;
     const step = Math.abs(delta);
     // A resize or a delayed drag event can reverse the apparent direction.
     const previousOffset = deferred?.observed ?? scroll;
@@ -123,7 +123,7 @@ export function observeMotion<T>(view: Viewport<T>, offset: number, delta: numbe
     if (size !== undefined) view.nativeSize = size;
     if (
         (!resized || view.forward === undefined) &&
-        step >= (native ? 1 : 0.001) &&
+        step >= (isNative ? 1 : 0.001) &&
         delta * (offset - previousOffset) > 0
     )
         view.forward = delta > 0;
@@ -133,7 +133,7 @@ export function observeMotion<T>(view: Viewport<T>, offset: number, delta: numbe
 
 function scrollStride<T>(view: Viewport<T>, delta: number, resized: boolean, speed?: number) {
     const { inputs, height, headers, pin } = view;
-    const { ios, native, synchronous, drawDistance = 250 } = inputs;
+    const { ios, synchronous, drawDistance = 250 } = inputs;
     const step = Math.abs(delta);
     // On iOS without native preparation, use deceleration to fill ahead for the next swipe.
     if (ios && !synchronous && view.drawLimit === Infinity) {
@@ -150,7 +150,8 @@ function scrollStride<T>(view: Viewport<T>, delta: number, resized: boolean, spe
     }
     // Android can draw a second step before the first step's rows mount.
     const ahead =
-        synchronous === true || (native && !synchronous && !headers && !inputs.alwaysRender && step > drawDistance / 4);
+        synchronous === true ||
+        (isNative && !synchronous && !headers && !inputs.alwaysRender && step > drawDistance / 4);
     return ahead && !ios && !view.fling && !pin && !view.jump && step < drawDistance ? step : 0;
 }
 
@@ -175,7 +176,7 @@ export function needsInitialRows<T>(view: Viewport<T>) {
 }
 
 export function waitingForLayout<T>({ view, props, placing }: Controls<T>, first: boolean) {
-    if (!view.inputs.native) return false;
+    if (!isNative) return false;
     // Estimated bounds can mount cells before the host reports a real layout.
     if (props.showImmediately && !view.inputs.cross) return true;
     if (!first || !(props.onLoad || props.onReady || props.experimental_adaptiveRender)) return false;
@@ -185,7 +186,7 @@ export function waitingForLayout<T>({ view, props, placing }: Controls<T>, first
 
 // UIKit can consume the normal draw margin while React measures a batch.
 // Keep the first paint and controller-owned windows on their existing paths.
-export function iosLookahead<T>(view: Viewport<T>) {
+export function scrollLookahead<T>(view: Viewport<T>) {
     const { inputs, height } = view;
     const distance = inputs.drawDistance ?? 250;
     const initial = inputs.initialScrollIndex;
@@ -227,7 +228,7 @@ export function drawBounds<T>(view: Viewport<T>, offset: number, native?: Native
     // Extend the existing lead, including the deceleration stride, without stacking them.
     // Limit the extra work when rows are much shorter than the estimate.
     const lead =
-        drawLimit !== undefined && drawLimit > 50 && buffer ? Math.min(iosLookahead(view), 1.5 * drawLimit) : 0;
+        drawLimit !== undefined && drawLimit > 50 && buffer ? Math.min(scrollLookahead(view), 1.5 * drawLimit) : 0;
     if (lead) {
         const store = view.geometry;
         if (offset + height >= store.total - 1 || (view.forward === false && offset > 0)) {
@@ -245,7 +246,7 @@ export function drawBounds<T>(view: Viewport<T>, offset: number, native?: Native
         else top = Math.min(top, offset - 1.5 * height);
     }
     // Known native rows at the viewport boundary can be committed without extra measurements.
-    if (inputs.native && inputs.getFixedItemSize && !inputs.synchronous && !buffer) bottom += 0.001;
+    if (isNative && inputs.getFixedItemSize && !inputs.synchronous && !buffer) bottom += 0.001;
     return { bottom, top: Math.max(0, top) };
 }
 
@@ -273,7 +274,7 @@ export function releaseRows<T>(
 ) {
     const { inputs, geometry: store, released } = view;
     // Native vertical rows keep their content where it was until another row claims the slot.
-    const keep = !!inputs.native && !!inputs.recycleItems && !inputs.horizontal && !inputs.positionComponentInternal;
+    const keep = !!isNative && !!inputs.recycleItems && !inputs.horizontal && !inputs.positionComponentInternal;
 
     for (const row of available.values()) {
         if (keep && !row.sticky) {
@@ -401,7 +402,7 @@ export function windowBounds<T>(
     // Keep it for the next forward step without growing the window unboundedly.
     if (
         measured &&
-        inputs.native &&
+        isNative &&
         view.forward &&
         !view.split &&
         !inputs.alwaysRender &&
