@@ -441,6 +441,11 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                 else if (v.nativeEnd && Math.abs(y + v.height - event.nativeEvent.contentSize?.[axis]) < 1) return true;
             }
             const e = event.nativeEvent;
+            const landing = v.landing && performance.now() < v.landing.expires;
+            const atNativeEnd =
+                distance >= 1 &&
+                (reveal || landing) &&
+                Math.abs(y + e.layoutMeasurement?.[axis] - e.contentSize?.[axis]) < 1;
             if (reveal) {
                 if (distance >= 1) {
                     // Fabric rounds to two-point steps above 2^24. Confirm the physical end
@@ -450,7 +455,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                         v.inputs.initialScrollAtEnd &&
                         v.scroll >= 2 ** 24 &&
                         distance < 2 &&
-                        Math.abs(y + e.layoutMeasurement[axis] - e.contentSize[axis]) < 1
+                        atNativeEnd
                     ) {
                         clearWrite();
                         reveal();
@@ -463,21 +468,20 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             if (
                 v.inputs?.ios &&
                 !v.inputs.horizontal &&
+                landing &&
                 v.landing?.initial &&
-                performance.now() < v.landing.expires &&
                 !controls.active &&
                 !controls.moving &&
-                distance >= 1 &&
+                atNativeEnd &&
                 Math.abs(e.contentSize?.height - v.frame.total) >= 1 &&
-                Math.abs(v.scroll - v.endOffset) < 1 &&
-                Math.abs(y + e.layoutMeasurement?.[axis] - e.contentSize?.[axis]) < 1
+                Math.abs(v.scroll - v.endOffset) < 1
             )
                 return true;
             if (v.jump?.waitingForSize) return true;
             if (fling) reported = performance.now();
             if ((unmountedOffset !== undefined || v.endWrite) && distance < 1) clearWrite();
             if (delay) wait(delay);
-            if (!reader || controls.active || controls.moving || (v.landing && performance.now() < v.landing.expires)) {
+            if (!reader || controls.active || controls.moving || landing) {
                 sample = undefined;
                 return;
             }

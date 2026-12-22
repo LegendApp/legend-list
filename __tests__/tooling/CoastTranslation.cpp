@@ -1,5 +1,6 @@
 #include "../../packages/synchronous-scroll/ios/CoastPacing.h"
 #include "../../packages/synchronous-scroll/ios/CoastTranslation.h"
+#include "../../packages/synchronous-scroll/ios/InitialPlacement.h"
 #include "../../packages/synchronous-scroll/ios/RowCoverage.h"
 #include <cassert>
 
@@ -48,7 +49,24 @@ static void testRowCoverage() {
     assert(coversRows({{0, 99, 0, 1}, {100, 200, 1, 2}}, 50, 150, 0, true));
 }
 
+static void testInitialPlacement() {
+    using legendlist::atInitialTarget;
+    using legendlist::initialTarget;
+    assert(initialTarget(500, 658, 7910, 658, 7910, false) == 500);
+    assert(!atInitialTarget(499, 500));
+    assert(!atInitialTarget(501, 500));
+    assert(atInitialTarget(500.33, 500));
+    // The host shrinks while the initial end is still being placed.
+    assert(initialTarget(7252, 658, 7910, 610, 7910, true) == 7300);
+    assert(!initialTarget(7252, 658, 7910, 610, 7910, false));
+    assert(!initialTarget(7252, 658, 7910, 610, 7869, true));
+    assert(!initialTarget(7252, 658, 7910, 300, 7910, true));
+    assert(!initialTarget(500, 658, 7910, 610, 7910, true));
+    assert(!initialTarget(7252, 658, 7910, 700, 7910, true));
+}
+
 int main() {
+    testInitialPlacement();
     testRecycledRowOrder();
     testRowCoverage();
     using legendlist::matchesCoastTranslation;

@@ -3,6 +3,7 @@ import { Animated, Platform, View } from "react-native";
 
 import { LegendList } from "@/experimental/react-native";
 import type { Handle } from "@/experimental/useViewport";
+import type { SynchronousScrollControllerProps } from "@/types.base";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { act } from "../helpers/testingLibrary";
 import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
@@ -20,7 +21,7 @@ afterAll(() => {
 });
 
 // A synthetic chat with the props of the measured app chat open: 112 rows, fixed-size sticky date pills,
-// measured message rows of mixed heights, no synchronous adapter, opened at the last row with
+// measured message rows of mixed heights, opened at the last row with
 // viewPosition 1. The app widens drawDistance from 50 to 350 in onLoad.
 type Row = { id: string; pill: boolean; height: number };
 const HEIGHTS = [66, 94, 203, 73, 66, 36];
@@ -57,6 +58,9 @@ const indexIn = (node: any, depth = 0): number | undefined => {
 test("opens a measured chat at its end rendering each row once and writing one landing per measured batch", () =>
     openChat("ios", last));
 
+test("accepts a native landing after measurement without waiting for a JS scroll receipt", () =>
+    openChat("ios", last, false, fixedSize, true));
+
 test("waits for Android to reach a measured interior index before calling onLoad", () => openChat("android", 53));
 
 test("reports Android readiness when recycled rows match their estimates", () => openChat("android", 53, true));
@@ -69,8 +73,15 @@ async function openChat(
     target: number,
     exact = false,
     getFixedItemSize = os === "ios" ? fixedSize : undefined,
+    synchronous = false,
 ) {
     const rowHeight = (index: number) => (exact ? 100 : rows[index].height);
+    let controller!: SynchronousScrollControllerProps;
+    function Controller(props: SynchronousScrollControllerProps) {
+        controller = props;
+        return null;
+    }
+    const adapter = { getController: () => Controller };
     const system = Platform.OS;
     Object.assign(Platform, { OS: os });
     const clock = installFakeClock();
@@ -127,6 +138,7 @@ async function openChat(
             renderItem={renderItem}
             renderScrollComponent={renderScrollComponent}
             stickyHeaderIndices={exact ? undefined : sticky}
+            synchronous={synchronous ? adapter : undefined}
         />
     );
     // Fabric attaches the rows of one commit and sends their onLayout events together.
@@ -156,6 +168,11 @@ async function openChat(
         await act(async () => clock.tick(16));
         while (queued.length) {
             native = queued.shift()!;
+            if (synchronous && !loads.length) {
+                if (controller.initialPlacement?.pending && native === controller.initialPlacement.offset)
+                    await act(async () => controller.onInitialPlacement?.());
+                continue;
+            }
             await act(async () =>
                 surface.onScroll({
                     nativeEvent: {
@@ -173,6 +190,7 @@ async function openChat(
             tree = TestRenderer.create(app(exact ? LOADED_DRAW : INITIAL_DRAW));
         });
         if (os === "ios") expect(mountOffset).toBeGreaterThan(0);
+        if (synchronous) expect(controller.initialPlacement?.pending).toBe(false);
         await act(async () => surface.onLayout({ nativeEvent: { layout: { height: VIEWPORT, width: WIDTH } } }));
         for (let frame = 0; frame < 8; frame++) await nativeFrame();
         const state = ref.current!.getState();

@@ -561,6 +561,7 @@ function motionList(
     overrides: Pick<
         React.ComponentProps<typeof LegendList>,
         | "onScroll"
+        | "synchronous"
         | "initialScrollAtEnd"
         | "initialScrollIndex"
         | "getFixedItemSize"
@@ -591,7 +592,7 @@ function motionList(
                 animations.push(animated);
             },
         }));
-        return null;
+        return overrides.synchronous ? <View>{surface.children}</View> : null;
     });
     const pending = new Promise<never>(() => {});
     function Gate(): never {
@@ -930,6 +931,50 @@ test.each([
         expect(tree.root.findByType(ScrollView).props.contentOffset).toEqual({ x: 0, y: offset });
     } finally {
         act(() => tree?.unmount());
+        Object.assign(Platform, { OS: system });
+    }
+});
+
+test.each([
+    { initialScrollIndex: 5 },
+    { initialScrollAtEnd: true, maintainScrollAtEnd: false },
+    { initialScrollAtEnd: true, maintainScrollAtEnd: { on: { layout: false } } },
+])("does not request a native opening correction for %p", (options) => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: "ios" });
+    let controller!: SynchronousScrollControllerProps;
+    function Controller(props: SynchronousScrollControllerProps) {
+        controller = props;
+        return null;
+    }
+    const list = motionList({ ...options, synchronous: { getController: () => Controller } }, false);
+    try {
+        expect(controller.initialPlacement?.follow).not.toBe(true);
+    } finally {
+        list.unmount();
+        Object.assign(Platform, { OS: system });
+    }
+});
+
+test("updates the synchronous opening target when the host resizes", () => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: "ios" });
+    let controller!: SynchronousScrollControllerProps;
+    function Controller(props: SynchronousScrollControllerProps) {
+        controller = props;
+        return null;
+    }
+    const list = motionList({
+        initialScrollIndex: { index: 19, viewPosition: 1 },
+        synchronous: { getController: () => Controller },
+    });
+    try {
+        expect(controller.initialPlacement).toMatchObject({ content: 1000, follow: true, height: 300, offset: 700 });
+        act(() => list.resize(252));
+        expect(list.ref.current!.getState().scroll).toBe(748);
+        expect(controller.initialPlacement).toMatchObject({ content: 1000, follow: true, height: 252, offset: 748 });
+    } finally {
+        list.unmount();
         Object.assign(Platform, { OS: system });
     }
 });

@@ -169,15 +169,17 @@ export function initialDelay<T>(props: ListProps<T>, ios?: boolean) {
     return painted ? 16 : 100;
 }
 
+export function needsInitialRows<T>(view: Viewport<T>) {
+    const { start, end, geometry } = view;
+    return view.frame.rows.some((row) => row.index >= start && row.index <= end && geometry.needsSize(row));
+}
+
 export function waitingForLayout<T>({ view, props, placing }: Controls<T>, first: boolean) {
     if (!view.inputs.native) return false;
     // Estimated bounds can mount cells before the host reports a real layout.
     if (props.showImmediately && !view.inputs.cross) return true;
     if (!first || !(props.onLoad || props.onReady || props.experimental_adaptiveRender)) return false;
-    const { start, end, geometry } = view;
-    view.awaitingRows = view.frame.rows.some(
-        (row) => row.index >= start && row.index <= end && geometry.needsSize(row),
-    );
+    view.awaitingRows = needsInitialRows(view);
     return placing || view.awaitingRows;
 }
 

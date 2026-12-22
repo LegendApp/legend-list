@@ -36,6 +36,11 @@ public final class SynchronousScrollControllerManager extends SimpleViewManager<
     }
 
     @Override
+    public void setInitialPlacement(SynchronousScrollController view, com.facebook.react.bridge.ReadableMap placement) {
+        // Initial placement is currently handled on iOS.
+    }
+
+    @Override
     public void setPrepareCommands(SynchronousScrollController view, boolean enabled) {
         view.prepareCommands = enabled;
     }

@@ -15,6 +15,21 @@ type PrepareScrollEvent = Readonly<{
 }>;
 
 export interface NativeProps extends ViewProps {
+    initialPlacement?: Readonly<{
+        offset: CodegenTypes.Double;
+        height: CodegenTypes.Double;
+        content: CodegenTypes.Double;
+        follow: boolean;
+        pending: boolean;
+    }>;
+    onInitialPlacement?: CodegenTypes.DirectEventHandler<
+        Readonly<{
+            generation: CodegenTypes.Double;
+            offset: CodegenTypes.Double;
+            height: CodegenTypes.Double;
+            content: CodegenTypes.Double;
+        }>
+    >;
     prepareCommands?: boolean;
     suppressScrollEvents?: boolean;
     windowDistance?: CodegenTypes.Double;

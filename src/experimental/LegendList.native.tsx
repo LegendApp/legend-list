@@ -20,7 +20,7 @@ import { acknowledge, expectOffset, nativeMotion } from "./nativeMotion";
 import { type Pin, type StickyDriver, stickyShift, stickyTranslation, useNativeSticky } from "./nativeSticky";
 import { Position, type PositionComponent } from "./Position.native";
 import { type Signal, useRows } from "./slots";
-import { endHeld, markerTranslation, nativeOffset, scrollTo } from "./window.native";
+import { endHeld, markerTranslation, nativeOffset, needsInitialRows, scrollTo } from "./window.native";
 
 export { internal } from "./Position.native";
 
@@ -731,6 +731,15 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         committed.current = frame;
         measure();
     }, [frame, measure]);
+    const follow = props.maintainScrollAtEnd;
+    const anchorInitialEnd = !!(
+        nativeWindow &&
+        ios &&
+        follow &&
+        (typeof follow !== "object" || !follow.on || follow.on.layout) &&
+        (props.initialScrollAtEnd || viewport.landing?.initial) &&
+        Math.abs(viewport.scroll - viewport.endOffset) < 1
+    );
     const layout = React.useCallback(
         (width: number, height: number) => {
             const cross = h ? height : width;
@@ -1025,6 +1034,18 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                         }
                         estimatedSize={props.estimatedItemSize}
                         generation={generation}
+                        initialPlacement={
+                            ios && (!visible || anchorInitialEnd)
+                                ? {
+                                      content: frame.total,
+                                      follow: anchorInitialEnd,
+                                      height: viewport.height,
+                                      offset: viewport.scroll,
+                                      pending: !visible && !needsInitialRows(viewport),
+                                  }
+                                : undefined
+                        }
+                        onInitialPlacement={reveal}
                         onPrepareScroll={preparation.onPrepareScroll}
                         onScrollbarDrag={preparation.onScrollbarDrag}
                         onWindow={preparation.onWindow}

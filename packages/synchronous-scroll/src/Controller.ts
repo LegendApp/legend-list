@@ -13,6 +13,8 @@ const styles = StyleSheet.create({
 });
 
 export function Controller({
+    initialPlacement,
+    onInitialPlacement,
     cacheRowGeometry,
     generation,
     prepareCommands,
@@ -64,7 +66,18 @@ export function Controller({
         : createElement(NativeController, {
               estimatedSize,
               generation,
+              initialPlacement,
               nativeID: cacheRowGeometry ? "legend-list-sync-cache" : undefined,
+              onInitialPlacement: ({ nativeEvent: event }) => {
+                  if (
+                      initialPlacement?.pending &&
+                      event.generation === generation &&
+                      event.offset === initialPlacement.offset &&
+                      event.content === initialPlacement.content &&
+                      Math.abs(event.height - initialPlacement.height) < 1
+                  )
+                      onInitialPlacement?.();
+              },
               onPrepareScroll: ({ nativeEvent }) => {
                   if (Platform.OS !== "macos" && nativeEvent.epoch != null && nativeEvent.epoch !== (generation ?? 0))
                       return;

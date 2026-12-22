@@ -9,6 +9,9 @@ export interface SynchronousScrollControllerProps {
     readOffsetRef?: { current: ((generation: number, height: number) => number | null) | null };
     /** @internal Only list-owned iOS containers have fully observable layout changes. */
     cacheRowGeometry?: boolean;
+    /** @internal Measured opening target, in native scroll coordinates. */
+    initialPlacement?: { offset: number; height: number; content: number; follow: boolean; pending: boolean };
+    onInitialPlacement?: () => void;
     prepareCommands?: boolean;
     suppressScrollEvents?: boolean;
     windowDistance?: number;

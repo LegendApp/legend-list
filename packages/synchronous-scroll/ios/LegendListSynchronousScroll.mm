@@ -12,6 +12,7 @@
 #include <mutex>
 #include <unordered_map>
 #include "CoastPacing.h"
+#include "InitialPlacement.h"
 #include "CoastTranslation.h"
 #include "RowCoverage.h"
 #include <algorithm>
@@ -345,6 +346,9 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
     CGSize _windowSize;
     UIEdgeInsets _windowInsets;
     BOOL _mounting;
+    CFTimeInterval _placementUntil;
+    BOOL _confirmedPlacement;
+    __weak UIView *_revealedLayer;
     Coverage _cache;
     bool _valid;
     CGSize _boundsSize, _contentSize;
@@ -505,19 +509,21 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
     _hasCoveredViewport = NO;
 }
 
+- (RCTScrollViewComponentView *)scrollOwner {
+    UIView *candidate = self.superview;
+    while (candidate && candidate.tag != _scrollTag) candidate = candidate.superview;
+    return [candidate isKindOfClass:RCTScrollViewComponentView.class] ? (RCTScrollViewComponentView *)candidate : nil;
+}
+
 - (void)resolveScroll {
-    UIView *parent = self.superview;
     if (self.window && _owner && _owner.tag == _scrollTag && _owner.window == self.window &&
         [self isDescendantOfView:_owner]) return;
 
     [self detachScroll];
     if (!self.window || !_scrollTag) return;
 
-    UIView *candidate = parent;
-    while (candidate && candidate.tag != _scrollTag) candidate = candidate.superview;
-    if (![candidate isKindOfClass:RCTScrollViewComponentView.class]) return;
-
-    RCTScrollViewComponentView *owner = (RCTScrollViewComponentView *)candidate;
+    RCTScrollViewComponentView *owner = [self scrollOwner];
+    if (!owner) return;
     UIScrollView *scroll = owner.scrollView;
     Class base = NSClassFromString(@"RCTEnhancedScrollView");
     RCTGenericDelegateSplitter *splitter = owner.scrollViewDelegateSplitter;
@@ -538,17 +544,24 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
     _touchObserver = [LegendListScrollTouchObserver new];
     _touchObserver.cancelsTouchesInView = NO;
     __weak LegendListSynchronousScroll *weakSelf = self;
-    _touchObserver.onTouch = ^{ [weakSelf cancelMotion]; };
+    _touchObserver.onTouch = ^{
+        LegendListSynchronousScroll *controller = weakSelf;
+        if (controller) controller->_placementUntil = 0;
+        [controller cancelMotion];
+    };
     [scroll addGestureRecognizer:_touchObserver];
 }
 
 - (void)didMoveToWindow {
     [super didMoveToWindow];
     [self resolveScroll];
+    [self checkInitialPlacement:YES];
 }
 
 - (void)prepareForRecycle {
     [self detachScroll];
+    _placementUntil = 0;
+    _revealedLayer = nil;
     _scrollTag = 0;
     _generation = 0;
     _mounting = NO;
@@ -556,8 +569,15 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
 }
 
 - (void)updateProps:(const Props::Shared &)props oldProps:(const Props::Shared &)oldProps {
-    [super updateProps:props oldProps:oldProps];
+    const auto &previous = static_cast<const LegendListSynchronousScrollProps &>(*_props);
     const auto &next = static_cast<const LegendListSynchronousScrollProps &>(*props);
+    if (previous.initialPlacement.offset != next.initialPlacement.offset ||
+        previous.initialPlacement.height != next.initialPlacement.height ||
+        previous.initialPlacement.content != next.initialPlacement.content || _generation != next.generation) {
+        if (next.initialPlacement.pending) _revealedLayer.alpha = 0;
+        _confirmedPlacement = NO;
+    }
+    [super updateProps:props oldProps:oldProps];
     if (_distance != next.windowDistance || _estimatedSize != next.estimatedSize) {
         _pendingWindow = NO;
         _samples = 0;
@@ -570,7 +590,10 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
         [self cancelMotion];
         _generation = next.generation;
     }
+    if (!next.initialPlacement.pending) _revealedLayer = nil;
     if (_scrollTag != next.scrollTag) {
+        _confirmedPlacement = NO;
+        _placementUntil = next.initialPlacement.height > 0 ? CACurrentMediaTime() + .45 : 0;
         [self detachScroll];
         _scrollTag = next.scrollTag;
         [self resolveScroll];
@@ -599,8 +622,46 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
                withSurfaceTelemetry:(const SurfaceTelemetry &)telemetry {
     _mounting = NO;
     [self resolveScroll];
+    [self checkInitialPlacement:YES];
     if (_scroll) [self scrollViewDidScroll:_scroll];
     [self scheduleAdvance];
+}
+
+// Fabric can attach the controller after the viewport has already resized.
+- (void)checkInitialPlacement:(BOOL)resize {
+    if (!_placementUntil || _mounting || !_eventEmitter) return;
+    if (CACurrentMediaTime() >= _placementUntil) {
+        _placementUntil = 0;
+        return;
+    }
+    // Rows can already be laid out before the scroll delegate attaches to the window.
+    RCTScrollViewComponentView *owner = _owner ?: [self scrollOwner];
+    UIScrollView *scroll = owner.scrollView;
+    if (!scroll) return;
+    if (scroll.tracking || scroll.decelerating || isAnimatedScroll(scroll)) {
+        _placementUntil = 0;
+        return;
+    }
+    const auto &placement = static_cast<const LegendListSynchronousScrollProps &>(*_props).initialPlacement;
+    const CGFloat height = scroll.bounds.size.height;
+    const auto goal = legendlist::initialTarget(placement.offset, placement.height, placement.content, height,
+                                               scroll.contentSize.height,
+                                               placement.follow && scroll.adjustedContentInset.bottom == 0);
+    if (!goal) return;
+    const CGFloat target = *goal;
+    if (resize && target != placement.offset && legendlist::atInitialTarget(scroll.contentOffset.y, placement.offset)) {
+        [scroll setContentOffset:CGPointMake(scroll.contentOffset.x, target) animated:NO];
+    }
+    if (!placement.pending || _confirmedPlacement || !legendlist::atInitialTarget(scroll.contentOffset.y, target)) return;
+    UIView *layer = coverageInScrollView(owner).layer;
+    if (!layer) return;
+    // Reveal in the confirmed mount. React takes over opacity on acknowledgement.
+    layer.alpha = 1;
+    _revealedLayer = layer;
+    _confirmedPlacement = YES;
+    static_cast<const LegendListSynchronousScrollEventEmitter &>(*_eventEmitter).onInitialPlacement({
+        .generation = _generation, .offset = placement.offset, .height = height, .content = placement.content,
+    });
 }
 
 - (void)scheduleAdvance {
@@ -618,6 +679,7 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
 
 - (void)scrollViewDidScroll:(UIScrollView *)scroll {
     if (scroll != _scroll || !_scrollTag) return;
+    if (_placementUntil && !_confirmedPlacement) [self checkInitialPlacement:NO];
     const ScrollSample sample{_generation, scroll.bounds.size.height, scroll.contentOffset.y};
     std::lock_guard<std::mutex> guard(sampleLock);
     samples[_scrollTag] = sample;
