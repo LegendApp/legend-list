@@ -169,6 +169,10 @@ class StickyHeaders {
     }
 }
 
+function keepSize<T>(keep: ListInputs<T>["maintainVisibleContentPosition"]) {
+    return keep !== false && (typeof keep !== "object" || keep.size !== false);
+}
+
 function eachPin(pin: AlwaysRenderConfig, length: number, include: (id: number | string) => void) {
     for (let i = 0; i < Math.min(pin.top ?? 0, length); i++) include(i);
     for (let i = 0; i < Math.min(pin.bottom ?? 0, length); i++) include(length - 1 - i);
@@ -214,6 +218,10 @@ export class Viewport<T> {
     shift = 0;
     // A mounted host supplies a directional overscan budget and widens it after paint.
     drawLimit?: number;
+    seek?: number;
+    trackSeek(offset: number) {
+        if (!this.pin && this.seek !== undefined && Math.abs(offset - this.seek) > 1) this.seek = undefined;
+    }
     // The synchronous controller pins both windows until the physical scroll arrives.
     pin?: { source: number; destination: number; landing?: number; ownsOffset: boolean };
     // The last native window until a scroll sample, a jump or a change of coordinates.
@@ -485,6 +493,7 @@ export class Viewport<T> {
             this.lastFastFlingAt = -Infinity;
             this.generation++;
             this.pin = undefined;
+            this.seek = undefined;
             if (replaced) this.forward = undefined;
         }
         const retainSample =
@@ -574,13 +583,18 @@ export class Viewport<T> {
         return position;
     }
 
-    private measure(measurements: Measurement<T>[]) {
+    private measure(measurements: Measurement<T>[], anchor: number) {
         const { geometry, inputs, frame } = this;
         const sample = !geometry.sampled && inputs.estimateFromRows === "visible";
         const start = sample ? this.start : -1;
         let end = sample ? this.end : -1;
         // A row touching only the trailing edge can be outside the mounted range at zero overscan.
         if (end > start && !frame.rows.some((row) => row.index === end)) end--;
+        // After an absolute Android jump, first measurements can arrive from both windows.
+        // Only resizes of already measured rows should move the destination.
+        const absolute = this.seek !== undefined && !this.pin;
+        const oldTop = geometry.offset(anchor);
+        let resized = 0;
         let changed = false;
         for (const [{ fixed, index, key }, size] of measurements) {
             if (fixed || !Number.isFinite(size) || size < 0) continue;
@@ -601,9 +615,12 @@ export class Viewport<T> {
                     previous: known ?? geometry.estimate,
                     size,
                 });
+            const prior = absolute && known !== undefined && known !== size ? geometry.offset(anchor) : undefined;
             if (geometry.measure(index, size, key)) changed = true;
+            if (prior !== undefined) resized += geometry.offset(anchor) - prior;
         }
-        return geometry.learn(start, end, this.height) || changed;
+        if (!geometry.learn(start, end, this.height) && !changed) return;
+        return absolute ? resized : geometry.offset(anchor) - oldTop;
     }
 
     // Record host motion, returning true when the existing window still covers it.
@@ -738,8 +755,8 @@ export class Viewport<T> {
                 (this.anchorFromEnd && bottom > 0
                     ? previous.lastAt(bottom - 0.001)
                     : measurementAnchor(this, this.overlap, offset));
-            const oldTop = previous.offset(anchor);
-            if (!this.measure(measured.measurements)) return this.frame;
+            const moved = this.measure(measured.measurements, anchor);
+            if (moved === undefined) return this.frame;
             const keep = this.inputs.maintainVisibleContentPosition;
             // AppKit defers end following until the next frame. A second, top-row correction
             // would make a late report of the old end look like a reversal.
@@ -749,9 +766,9 @@ export class Viewport<T> {
                 !this.pin?.ownsOffset &&
                 !(this.inputs.synchronous === "macos" && (this.pin || follow)) &&
                 anchor < previous.length &&
-                (this.held || (keep !== false && (typeof keep !== "object" || keep.size !== false)))
+                (this.held || keepSize(keep))
             ) {
-                const moved = previous.offset(anchor) - oldTop;
+                if (this.seek !== undefined) this.seek += moved;
                 offset += moved;
                 if (this.sample) this.sample.offset += moved;
                 restored = anchor;
@@ -761,12 +778,14 @@ export class Viewport<T> {
             this.beforePrepend = undefined;
             this.initialOffset = undefined;
             this.pin = undefined;
+            this.seek = undefined;
             this.sample = undefined;
             if (this.landing?.initial) this.landing = undefined;
             if ("approach" in change) this.approach = change.approach;
             else target = change.target;
         } else if (observed) {
             offset = observed.observed;
+            this.trackSeek(offset);
             if (this.observe(offset, observed.nativeSize, oldEnd, observed.speed)) return this.frame;
             restored = this.overlap;
         } else if ("generation" in change) {
@@ -781,8 +800,7 @@ export class Viewport<T> {
         const total = this.resolveExtent();
         if (input && this.scroll > 0 && previous.length && this.scroll >= priorLeading && !target) {
             const keep = inputs.maintainVisibleContentPosition;
-            if (priorHeader === inputs.header || (keep !== false && (typeof keep !== "object" || keep.size !== false)))
-                offset += this.leading - priorLeading;
+            if (priorHeader === inputs.header || keepSize(keep)) offset += this.leading - priorLeading;
         }
         if (layout && this.landing && !(this.landing.initial && this.pin?.ownsOffset)) {
             if (performance.now() < this.landing.expires) target ??= this.landing.target;

@@ -1580,3 +1580,50 @@ test.each([false, true])("native animation owns the offset as rows measure (init
     view.update({ frame: view.frame, measurements: [[view.frame.rows[0], 70]] });
     expect(view.scroll).toBe(1020);
 });
+
+test.each([false, true])(
+    "Android raw jumps keep their absolute offset through first measurements (quiet %s)",
+    (quiet) => {
+        const view = new Viewport<number>();
+        view.update({ height: 200, inputs: { ...inputs, drawDistance: 250, native: true, synchronous: true } });
+        const generation = view.generation;
+        const destination = 4000;
+        view.update({ currentOffset: 0, generation, prepare: 2500 });
+        view.update({ generation, prepare: null });
+        view.update({ currentOffset: 0, generation, prepare: destination });
+        if (!quiet) view.update({ observed: destination });
+        view.update({
+            confirm: quiet,
+            currentOffset: destination,
+            generation,
+            prepare: null,
+            window: { after: 250, before: 250, generation, offset: destination, viewport: 200 },
+        });
+        const row = (index: number) => view.frame.rows.find((item) => item.index === index)!;
+        view.update({ frame: view.frame, measurements: [[row(77), 62]] });
+        expect(view.geometry.size(77)).toBe(62);
+        expect(view.scroll).toBe(destination);
+        view.update({
+            frame: view.frame,
+            measurements: [
+                [row(78), 38],
+                [row(77), 82],
+            ],
+        });
+        expect(view.scroll).toBe(destination + 20);
+        view.update({ observed: 3000 });
+        view.update({ frame: view.frame, measurements: [[row(59), 65]] });
+        expect(view.scroll).toBe(3015);
+    },
+);
+
+test("a cancelled Android command does not suppress size anchoring", () => {
+    const view = new Viewport<number>();
+    view.update({ height: 200, inputs: { ...inputs, native: true, synchronous: true } });
+    const generation = view.generation;
+    view.update({ currentOffset: 0, generation, prepare: 1000 });
+    view.update({ generation, prepare: null });
+    const frame = view.update({ observed: 1000 });
+    view.update({ frame, measurements: [[frame.rows.find((row) => row.index === 19)!, 65]] });
+    expect(view.scroll).toBe(1015);
+});

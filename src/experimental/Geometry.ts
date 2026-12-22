@@ -233,7 +233,7 @@ export class Geometry<T> {
         const averages: Record<string, { count: number; average: number }> = Object.create(null);
         for (const [index, size] of this.sizes) {
             if (this.known(index) === undefined) continue;
-            if (!size || (this.inputs.getFixedItemSize && !this.variable?.has(index))) continue;
+            if (!size || (this.fixed && !this.variable?.has(index))) continue;
             const type = this.inputs.getItemType;
             const item = type && this.item(index);
             const name = (item !== undefined && type?.(item, index)) || "default";
@@ -265,7 +265,7 @@ export class Geometry<T> {
             return;
         }
         const retain = (key: string, prior: number, index: number) => {
-            if (index < 0 || (this.inputs.getFixedItemSize && this.resolve(index))) return;
+            if (index < 0 || (this.fixed && this.resolve(index))) return;
             this.measure(index, previous.paused?.get(prior) ?? previous.size(prior), key);
             if (previous.hints?.has(prior)) this.hint(index);
         };
@@ -279,7 +279,7 @@ export class Geometry<T> {
         };
         if (carry) {
             if (relocate) this.carry(previous, relocate);
-            else if (!source && this.inputs.getFixedItemSize && previous.inputs.getFixedItemSize) {
+            else if (!source && this.fixed && previous.fixed) {
                 // Recompute only the fixed rows already contributing to the old offsets.
                 for (const i of previous.sizes.keys()) {
                     if (i < this.length && !previous.variable?.has(i)) this.resolve(i);
@@ -292,7 +292,7 @@ export class Geometry<T> {
                     index === -1 &&
                     this.inputs.maintainScrollAtEnd &&
                     prior === this.length - 1 &&
-                    !this.inputs.getFixedItemSize &&
+                    !this.fixed &&
                     this.has(prior, key, true) &&
                     previous.size(prior) > 0
                 )
@@ -330,18 +330,10 @@ export class Geometry<T> {
 
     // Only deviations can change the position of a retained row outside the next window.
     private carry(previous: Geometry<T>, relocate: (i: number, kind: "size") => number) {
-        if (
-            (!previous.revision && previous.estimate === this.estimate) ||
-            !(previous.inputs.getFixedItemSize || previous.hints)
-        )
-            return;
+        if ((!previous.revision && previous.estimate === this.estimate) || !(previous.fixed || previous.hints)) return;
         for (const [prior, size] of previous.sizes) {
             const hint = previous.hints?.has(prior);
-            if (
-                size === this.estimate ||
-                (!hint && (!previous.inputs.getFixedItemSize || previous.variable?.has(prior)))
-            )
-                continue;
+            if (size === this.estimate || (!hint && (!previous.fixed || previous.variable?.has(prior)))) continue;
             const i = relocate(prior, "size");
             if (i >= 0 && !this.resolve(i) && hint) this.guess(i, size);
         }
@@ -508,6 +500,10 @@ export class Geometry<T> {
         return height;
     }
 
+    private get fixed() {
+        return this.inputs.getFixedItemSize;
+    }
+
     private fixedSize(index: number, item: T | undefined, type?: string) {
         const inputs = this.inputs;
         const size = inputs.getFixedItemSize!(item!, index, type ?? inputs.getItemType?.(item!, index) ?? "");
@@ -516,7 +512,7 @@ export class Geometry<T> {
         this.variable.add(index);
     }
     resolve(index: number, item?: T, type?: string) {
-        if (!this.inputs.getFixedItemSize || this.variable?.has(index)) return false;
+        if (!this.fixed || this.variable?.has(index)) return false;
         if (this.known(index) !== undefined) return true;
         if (item === undefined) item = this.item(index);
         if (this.inputs.dataSource && item === undefined) return false;
@@ -526,7 +522,7 @@ export class Geometry<T> {
     }
 
     resolveTarget(index: number, initial = false) {
-        if (!this.inputs.getFixedItemSize) return;
+        if (!this.fixed) return;
         if (initial || this.inputs.dataSource) this.resolve(index);
         else while (this.prefix <= index) this.resolve(this.prefix++);
     }
@@ -587,7 +583,7 @@ export class Geometry<T> {
             for (let index = start; index <= end; index++) {
                 const size = this.known(index);
                 if (size === undefined) return false;
-                if (size > 0 && (!this.inputs.getFixedItemSize || this.variable?.has(index))) {
+                if (size > 0 && (!this.fixed || this.variable?.has(index))) {
                     count++;
                     sum += size;
                     largest = Math.max(largest, size);

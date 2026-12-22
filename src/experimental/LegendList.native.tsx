@@ -420,6 +420,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const adapter = !h && (props.numColumns ?? 1) === 1 && Platform.OS !== "web" ? props.synchronous : undefined;
     const Controller = React.useMemo(() => adapter?.getController(), [adapter]);
     // Native windows replace JS scroll samples for choosing rows. Observers and imperative scrolls still need samples.
+    const { experimental_hideItemsUntilMeasured: hideUntilMeasured, getFixedItemSize } = props;
+    const observesRange = props.onFirstVisibleItemChanged || props.onStartReached || props.onEndReached;
     const distance = props.drawDistance ?? 250;
     const nativeWindow = !!Controller && distance > 0 && (ios || android);
     const [sampled, setSampled] = React.useState(false);
@@ -436,12 +438,10 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         !props.onScroll &&
         !props.onUserScroll &&
         !props.onMetricsChange &&
-        !props.onFirstVisibleItemChanged &&
+        !observesRange &&
         !props.onViewableItemsChanged &&
         !props.viewabilityConfig &&
         !props.onStickyHeaderChange &&
-        !props.onStartReached &&
-        !props.onEndReached &&
         !props.maintainScrollAtEnd &&
         !props.experimental_adaptiveRender;
     // Native can move within a prepared window without a JS sample. Shift the live offset
@@ -451,14 +451,14 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         !macos &&
         props.maintainVisibleContentPosition !== false &&
         (suppress ||
-            !!props.getFixedItemSize ||
+            !!getFixedItemSize ||
             (android && !!props.dataSource) ||
             (ios && !Controller && !props.renderScrollComponent && "gesture"));
     const [visible, reveal] = React.useReducer(
         () => true,
         !!(
             props.showImmediately ||
-            (props.getFixedItemSize && !ios && !android) ||
+            (getFixedItemSize && !ios && !android) ||
             (!props.initialScrollAtEnd && props.initialScrollIndex == null)
         ),
     );
@@ -829,7 +829,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     last={row.last}
                     moving={!!custom && controls.moving}
                     pinStart={driver ? top - inset : undefined}
-                    ready={!props.experimental_hideItemsUntilMeasured || !viewport.geometry.needsSize(row)}
+                    ready={!hideUntilMeasured || !viewport.geometry.needsSize(row)}
                     release={exit > 0 ? travel! + exit : undefined}
                     reverseOrigin={driver && h && rtl ? reverseOrigin : undefined}
                     rounding={signal && distant ? ratio : undefined}
@@ -869,8 +869,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             props.stickyHeaderConfig?.backdropComponent,
             props.stickyHeaderConfig?.offset,
             props.recycleItems,
-            props.experimental_hideItemsUntilMeasured,
-            !slots && props.experimental_hideItemsUntilMeasured && frame.rows,
+            hideUntilMeasured,
+            !slots && hideUntilMeasured && frame.rows,
             distant,
             ratio,
             rowEpsilon,
@@ -1124,12 +1124,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             ) {
                 const scrollFrame = viewport.frame;
                 observe(value, contentSize?.[axis], (event.nativeEvent as { timestamp?: number }).timestamp);
-                if (
-                    onScroll &&
-                    viewport.frame !== scrollFrame &&
-                    (props.onFirstVisibleItemChanged || props.onStartReached || props.onEndReached)
-                )
-                    controls.events.commit();
+                if (onScroll && viewport.frame !== scrollFrame && observesRange) controls.events.commit();
             }
             onScroll?.(event);
         },

@@ -58,24 +58,29 @@ export function applyWindow<T>(view: Viewport<T>, change: WindowUpdate) {
     let offset = view.scroll;
     if ("dragging" in change) {
         if (change.dragging === (view.dragGeneration === view.generation)) return;
-        if (change.dragging) view.drawLimit = Infinity;
+        if (change.dragging) {
+            view.seek = undefined;
+            view.drawLimit = Infinity;
+        }
         view.dragGeneration = change.dragging ? view.generation : undefined;
         if (view.pin || change.dragging) return;
     } else if ("prepare" in change) {
         if (change.prepare === null && !view.pin) return;
         const { prepare, currentOffset } = change;
-        const pin = view.pin;
+        const { pin, inputs } = view;
+        if (prepare === null && currentOffset === undefined) view.seek = undefined;
         if (prepare === null && endHeld(view) && pin && currentOffset !== undefined && currentOffset < pin.source - 1) {
             view.queuedEnd = false;
             view.intent = false;
         }
         if (prepare !== null) {
             // A native seek can arrive before the first post-paint buffer expansion.
-            if (view.inputs.synchronous) view.drawLimit = Infinity;
+            if (inputs.synchronous) view.drawLimit = Infinity;
             const source = currentOffset ?? offset;
             // A correction at the source would supersede the host's pending scroll command.
-            const android = view.inputs.synchronous === true && !view.inputs.ios;
+            const android = inputs.synchronous === true && !inputs.ios;
             const ownsOffset = !!change.animated || (android && Math.abs(prepare - source) > view.height);
+            view.seek = ownsOffset && !change.animated ? prepare : undefined;
             view.pin = { destination: prepare, ownsOffset, source };
         } else if (
             pin &&
@@ -97,6 +102,7 @@ export function applyWindow<T>(view: Viewport<T>, change: WindowUpdate) {
         view.sample = sample;
         if (sample && change.confirm) {
             offset = sample.offset;
+            view.trackSeek(offset);
             if (sample.speed && view.deferred) view.forward = sample.speed > 0;
         }
     }
@@ -443,10 +449,11 @@ export function trimAfterJump<T>(view: Viewport<T>, count: number) {
 
 export function reserveSlots<T>(view: Viewport<T>, signals: import("./slots").Signal<T>[]) {
     // Reserve empty iOS slots before the first draw-distance expansion. No item renders until assigned.
-    if (view.inputs.ios && view.drawLimit === 50 && (view.inputs.drawDistance ?? 250) > 50) {
+    const { ios, drawDistance = 250, estimatedItemSize = 0 } = view.inputs;
+    if (ios && view.drawLimit === 50 && drawDistance > 50) {
         const used = signals.length;
         const { estimate, columns, gap, length } = view.geometry;
-        const extent = view.height + 2 * (view.inputs.drawDistance ?? 250) + (view.inputs.estimatedItemSize ?? 0);
+        const extent = view.height + 2 * drawDistance + estimatedItemSize;
         const window = (Math.floor(extent / (estimate + gap)) + 1) * columns;
         const capacity = Math.min(length, used + 64, Math.max(32, 3 * used, window));
         while (signals.length < capacity) signals.push({});
