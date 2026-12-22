@@ -35,7 +35,7 @@ try {
         const [file] = outputFiles;
         if (name !== "fixture") verify(metafile, directory, true, name);
         for (const dep of Object.values(metafile.outputs)[0].imports)
-            if (dep.external) assert.match(dep.path, /^react(?:-native|\/jsx-runtime)?$/);
+            if (dep.external && dep.path !== "use-sync-external-store/shim") assert.match(dep.path, /^react(?:-native|\/jsx-runtime)?$/);
         const path = join(destination, `perf-${name}.js`);
         writeFileSync(path, file.contents);
         console.log(sha(file.contents), path);
