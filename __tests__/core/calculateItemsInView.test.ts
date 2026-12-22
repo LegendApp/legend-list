@@ -2864,6 +2864,36 @@ describe("calculateItemsInView", () => {
             expect(mockState.idsInView).toEqual(["item_2"]);
         });
 
+        it.each([
+            { active: 0, change: "grow", from: 0, previous: 1, to: 100 },
+            { active: 1, change: "shrink", from: 100, previous: 0, to: 0 },
+        ])(
+            "should activate the header at the new positions when rows $change without a scroll or data change",
+            ({ active, from, previous, to }) => {
+                const onStickyHeaderChange = mock();
+                setupStickyScenario();
+                mockState.props.onStickyHeaderChange = onStickyHeaderChange;
+                setLayoutValue(mockState, "positions", "item_1", from);
+                setLayoutValue(mockState, "positions", "item_2", from + 100);
+                mockCtx.values.set("activeStickyIndex", previous);
+                mockState.scroll = 0;
+
+                // updateItemSizes stores the measured size, then requests new positions from that row.
+                mockState.sizes.set("item_0", to);
+                mockState.sizesKnown.set("item_0", to);
+                mockState.positionRecalculationStartIndex = 0;
+                calculateItemsInView(mockCtx);
+
+                expect(mockState.positions[1]).toBe(to);
+                expect(mockCtx.values.get("activeStickyIndex")).toBe(active);
+                expect(onStickyHeaderChange).toHaveBeenCalledTimes(1);
+                expect(onStickyHeaderChange).toHaveBeenCalledWith({
+                    index: active,
+                    item: mockState.props.data[active],
+                });
+            },
+        );
+
         it("should not call onStickyHeaderChange when the sticky index remains the same", () => {
             const onStickyHeaderChange = mock();
             setupStickyScenario();

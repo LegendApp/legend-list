@@ -498,7 +498,9 @@ export function calculateItemsInView(
                     : undefined,
             };
         };
-        let stickyState = dataChanged ? undefined : resolveStickyState();
+        // New data and resized rows move the headers, so resolve those passes after the positions update.
+        const willMoveHeaders = dataChanged || positionRecalculationStartIndex !== undefined;
+        let stickyState = willMoveHeaders ? undefined : resolveStickyState();
 
         let scrollBufferTop = drawDistance;
         let scrollBufferBottom = drawDistance;
@@ -663,7 +665,7 @@ export function calculateItemsInView(
             updateScrollRange();
         }
 
-        if (dataChanged) {
+        if (willMoveHeaders) {
             stickyState = resolveStickyState();
         }
 
