@@ -564,6 +564,8 @@ export function calculateItemsInView(
             !suppressInitialScrollSideEffects &&
             !dataChanged &&
             !forceFullItemPositions &&
+            // An offscreen setItemSize keeps the cached range but still moves the rows after it.
+            positionRecalculationStartIndex === undefined &&
             scrollForNextCalculateItemsInView
         ) {
             const { top, bottom } = scrollForNextCalculateItemsInView;

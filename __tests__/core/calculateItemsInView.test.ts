@@ -2894,6 +2894,31 @@ describe("calculateItemsInView", () => {
             },
         );
 
+        it("should activate the header inside the cached scroll range after an offscreen row was resized", () => {
+            const onStickyHeaderChange = mock();
+            setupStickyScenario();
+            mockState.props.onStickyHeaderChange = onStickyHeaderChange;
+            mockState.scrollForNextCalculateItemsInView = {
+                bottom: 2000,
+                top: -1000,
+            };
+            mockCtx.values.set("activeStickyIndex", 0);
+
+            // setItemSize on a row outside the buffered range keeps the cached range.
+            mockState.sizes.set("item_2", 150);
+            mockState.sizesKnown.set("item_2", 150);
+            mockState.positionRecalculationStartIndex = 2;
+            mockState.scroll = 150; // Should activate sticky index 1
+            calculateItemsInView(mockCtx);
+
+            expect(mockCtx.values.get("activeStickyIndex")).toBe(1);
+            expect(onStickyHeaderChange).toHaveBeenCalledTimes(1);
+            expect(onStickyHeaderChange).toHaveBeenCalledWith({
+                index: 1,
+                item: mockState.props.data[1],
+            });
+        });
+
         it("should not call onStickyHeaderChange when the sticky index remains the same", () => {
             const onStickyHeaderChange = mock();
             setupStickyScenario();
