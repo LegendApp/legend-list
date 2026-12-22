@@ -956,6 +956,36 @@ test.each([
     }
 });
 
+test.each([
+    [748, 1000, 252, false],
+    [748.25, 1000, 252, false],
+    [748, 1048, 300, true],
+    [748, 1000, 300, true],
+    [748, 1048, 252, true],
+    [700, 1000, 252, true],
+] as const)(
+    "checks the synchronous resize receipt at %p for extent %p and height %p",
+    (offset, extent, height, write) => {
+        const system = Platform.OS;
+        Object.assign(Platform, { OS: "ios" });
+        const list = motionList({
+            initialScrollIndex: { index: 19, viewPosition: 1 },
+            synchronous: { getController: () => () => null },
+        });
+        try {
+            act(() => {
+                list.resize(252);
+                list.scroll(offset, extent, height);
+            });
+            expect(list.writes).toEqual(write ? [748] : []);
+            expect(list.ref.current!.getState().scroll).toBe(748);
+        } finally {
+            list.unmount();
+            Object.assign(Platform, { OS: system });
+        }
+    },
+);
+
 test("updates the synchronous opening target when the host resizes", () => {
     const system = Platform.OS;
     Object.assign(Platform, { OS: "ios" });

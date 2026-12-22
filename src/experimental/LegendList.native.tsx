@@ -544,7 +544,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         windowing.current = { confirm: suppress, reach: windowDistance };
     });
 
-    const preparation = React.useMemo(() => {
+    const [attach, preparation] = React.useMemo(() => {
         let timeout: ReturnType<typeof setTimeout>;
         let active = false;
         const readOffsetRef: SynchronousScrollControllerProps["readOffsetRef"] =
@@ -570,8 +570,9 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             controls.observed = offset;
             hostPosition.offset = viewport.scroll;
         };
-        return {
-            attach() {
+        return [
+            function attachController() {
+                if (!Controller) return;
                 active = true;
                 if (readOffsetRef) viewport.refreshSample = refreshSample;
                 return () => {
@@ -582,55 +583,59 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     release();
                 };
             },
-            onPrepareScroll(prepare: number | null, reported?: number, animated?: boolean) {
-                if (!active) return;
-                clearTimeout(timeout);
-                const { confirm: confirmed, reach } = windowing.current;
-                const currentOffset = readOffset() ?? reported;
-                const record = !!reach && currentOffset !== undefined && !controls.moving;
-                const window = record ? sampleAt(currentOffset) : undefined;
-                publish(viewport.update({ animated, confirm: confirmed, currentOffset, generation, prepare, window }));
-                if (record && confirmed && viewport.sample === window) confirm(currentOffset);
-                if (prepare === null && record) return;
-                // Native refreshes the pin during a stall. A lost acknowledgement must not retain both windows.
-                timeout = setTimeout(release, 500);
+            {
+                onPrepareScroll(prepare: number | null, reported?: number, animated?: boolean) {
+                    if (!active) return;
+                    clearTimeout(timeout);
+                    const { confirm: confirmed, reach } = windowing.current;
+                    const currentOffset = readOffset() ?? reported;
+                    const record = !!reach && currentOffset !== undefined && !controls.moving;
+                    const window = record ? sampleAt(currentOffset) : undefined;
+                    publish(
+                        viewport.update({ animated, confirm: confirmed, currentOffset, generation, prepare, window }),
+                    );
+                    if (record && confirmed && viewport.sample === window) confirm(currentOffset);
+                    if (prepare === null && record) return;
+                    // Native refreshes the pin during a stall. A lost acknowledgement must not retain both windows.
+                    timeout = setTimeout(release, 500);
+                },
+                onScrollbarDrag(dragging: boolean) {
+                    if (active) publish(viewport.update({ dragging, generation }));
+                },
+                onWindow(request: NativeWindow) {
+                    const { confirm: confirmed, reach } = windowing.current;
+                    if (
+                        !active ||
+                        !reach ||
+                        controls.moving ||
+                        !Number.isFinite(request.currentOffset) ||
+                        Math.abs(request.viewport - viewport.height) >= 1
+                    )
+                        return;
+                    const shown = viewport.frame;
+                    // A second swipe can overtake an event queued on the JS thread.
+                    const at = readOffset() ?? request.currentOffset;
+                    // Keep the actual viewport as well as the requested buffer.
+                    const step = request.offset - request.currentOffset;
+                    const travel = at - request.currentOffset;
+                    const window = {
+                        after: Math.max(0, request.after + step - Math.max(0, travel)),
+                        before: Math.max(0, request.before - step + Math.min(0, travel)),
+                        generation,
+                        offset: at,
+                        speed: request.speed,
+                        viewport: request.viewport,
+                    };
+                    const next = viewport.update({ confirm: confirmed, generation, window });
+                    if (confirmed && viewport.sample === window) confirm(at);
+                    if (next !== shown) publish(next);
+                },
+                readOffsetRef,
+                resolveScrollTagRef: { current: null as (() => void) | null },
             },
-            onScrollbarDrag(dragging: boolean) {
-                if (active) publish(viewport.update({ dragging, generation }));
-            },
-            onWindow(request: NativeWindow) {
-                const { confirm: confirmed, reach } = windowing.current;
-                if (
-                    !active ||
-                    !reach ||
-                    controls.moving ||
-                    !Number.isFinite(request.currentOffset) ||
-                    Math.abs(request.viewport - viewport.height) >= 1
-                )
-                    return;
-                const shown = viewport.frame;
-                // A second swipe can overtake an event queued on the JS thread.
-                const at = readOffset() ?? request.currentOffset;
-                // Keep the actual viewport as well as the requested buffer.
-                const step = request.offset - request.currentOffset;
-                const travel = at - request.currentOffset;
-                const window = {
-                    after: Math.max(0, request.after + step - Math.max(0, travel)),
-                    before: Math.max(0, request.before - step + Math.min(0, travel)),
-                    generation,
-                    offset: at,
-                    speed: request.speed,
-                    viewport: request.viewport,
-                };
-                const next = viewport.update({ confirm: confirmed, generation, window });
-                if (confirmed && viewport.sample === window) confirm(at);
-                if (next !== shown) publish(next);
-            },
-            readOffsetRef,
-            resolveScrollTagRef: { current: null as (() => void) | null },
-        };
+        ] as const;
     }, [generation, viewport, publish, Controller, nativeWindow]);
-    React.useLayoutEffect(() => (Controller ? preparation.attach() : undefined), [Controller, preparation]);
+    React.useLayoutEffect(attach, [attach]);
 
     React.useLayoutEffect(() => {
         preparation.resolveScrollTagRef.current?.();
@@ -1036,6 +1041,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 {Extent ? <Extent committedSize={committedSize}>{layer}</Extent> : layer}
                 {Controller && generation > 0 && (
                     <Controller
+                        {...preparation}
                         cacheRowGeometry={
                             ios &&
                             !custom &&
@@ -1061,12 +1067,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                                 : undefined
                         }
                         onInitialPlacement={reveal}
-                        onPrepareScroll={preparation.onPrepareScroll}
-                        onScrollbarDrag={preparation.onScrollbarDrag}
-                        onWindow={preparation.onWindow}
                         prepareCommands={nativeWindow && android}
-                        readOffsetRef={preparation.readOffsetRef}
-                        resolveScrollTagRef={preparation.resolveScrollTagRef}
                         scrollViewRef={host}
                         suppressScrollEvents={suppress}
                         windowDistance={windowDistance}
@@ -1121,7 +1122,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             else props.onMomentumScrollEnd?.(event);
         },
         onScroll: (event) => {
-            const { contentInset, contentOffset, contentSize } = event.nativeEvent;
+            const { contentInset, contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
             if (beforePrepend(contentSize?.height)) return onScroll?.(event);
             if (!h && !props.contentInset && !controls.inset) viewport.nativeInset = contentInset?.top;
             const raw = contentOffset[coordinate];
@@ -1133,17 +1134,26 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             const value = nativeOffset(controls, raw, contentSize?.width);
             sticky?.scroll(raw);
             // AppKit can echo the old, rounded offset between a resize and its end correction.
+            const idle = !controls.active && !controls.moving;
             const oldEnd =
                 macos &&
                 receipt.awaiting &&
                 viewport.intent &&
-                !controls.active &&
-                !controls.moving &&
+                idle &&
                 controls.observed !== undefined &&
                 Math.abs(value - controls.observed) <= epsilon;
             if (controls.enabled && Number.isFinite(value)) controls.observed = value;
             // Fabric may deliver the old scroll receipt before the resized host's onLayout.
             if (placing && Math.abs(value - viewport.scroll) < 1) readHostLayout();
+            // UIKit can follow the opening resize before the layout effect issues its correction.
+            if (
+                anchorInitialEnd &&
+                idle &&
+                Math.abs(value - viewport.scroll) < 1 &&
+                Math.abs(layoutMeasurement?.height - viewport.height) < 1 &&
+                Math.abs(contentSize?.height - viewport.frame.total) < 1
+            )
+                hostPosition.offset = viewport.scroll;
             const settling = motion.scroll(value, event);
             // A resize can retarget initial placement before React commits the new offset.
             const pendingInitial = viewport.landing?.initial && hostPosition.offset !== viewport.scroll;
