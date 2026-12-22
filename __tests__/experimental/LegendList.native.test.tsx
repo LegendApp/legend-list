@@ -700,7 +700,9 @@ test.each([true, false])(
             act(() => host.props.onScrollEndDrag(event(offset + 100)));
             act(() => host.props.onMomentumScrollBegin(event(offset + 100)));
             act(() => host.props.onScroll(event(offset)));
-            const marker = () => host.props.children.props.children[0].props.style;
+            const marker = () =>
+                tree.root.find((r) => r.type === View && r.props.style?.width === 0 && r.props.style.transform).props
+                    .style;
             expect(host.props.maintainVisibleContentPosition).toEqual({ minIndexForVisible: 0 });
             expect(marker().top).toBeGreaterThan(offset);
             const before = marker().transform[0].translateY;
@@ -2961,7 +2963,7 @@ test("preserves a row resize queued in the same native event batch as a scroll",
     }
 });
 
-test("recycles and adds rows without rendering the list or its scroll wrapper until the extent changes", async () => {
+test("recycles, adds and measures rows without rendering the list or its scroll wrapper", async () => {
     const ref = React.createRef<Handle>();
     let tree!: ReactTestRenderer;
     let hosts = 0;
@@ -3044,7 +3046,7 @@ test("recycles and adds rows without rendering the list or its scroll wrapper un
         await act(async () => Promise.resolve());
         expect(viewable.length).toBeGreaterThan(0);
 
-        // Measuring a row that a recycled assignment revealed changes the extent and renders the list.
+        // Measuring a row that a recycled assignment revealed changes the extent. Only the row layer renders.
         attach();
         heights.set(6, 80);
         await act(async () => {
@@ -3055,7 +3057,7 @@ test("recycles and adds rows without rendering the list or its scroll wrapper un
         expect(measured.sizeAtIndex(6)).toBe(80);
         expect(measured.positionAtIndex(7) - measured.positionAtIndex(6)).toBe(80);
         expect(measured.contentLength).not.toBe(total);
-        expect(hosts).toBeGreaterThan(before);
+        expect(hosts).toBe(before);
         expect(row(2).style.marginTop).toBe(measured.positionAtIndex(2) - measured.contentLength);
 
         // Pending keys resolve through recycled commits.
@@ -3909,7 +3911,9 @@ test("moves the Android collection anchor on prepend and ignores an older end re
         act(() => host.props.onLayout({ nativeEvent: { layout: { height: 300, width: 350 } } }));
         expect(host.props.maintainVisibleContentPosition).toEqual({ minIndexForVisible: 0 });
         const top = () => {
-            const { top: origin, transform } = host.props.children.props.children[0].props.style;
+            const { top: origin, transform } = tree.root.find(
+                (r) => r.type === View && r.props.style?.width === 0 && r.props.style.transform,
+            ).props.style;
             return origin + transform[0].translateY;
         };
         const before = top();

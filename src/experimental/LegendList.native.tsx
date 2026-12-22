@@ -759,16 +759,13 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     );
     const { driver: sticky, epoch: stickyEpoch } = useNativeSticky(controls, host, !!h, Header);
     const Extent = !h && props.contentExtentComponentInternal;
-    const sizeOf = ({ total }: Frame<T>) =>
-        Math.max(
-            0,
-            total -
-                (viewport.inputs?.outside ?? 0) -
-                (props.anchoredEndSpaceOwnerInternal === "scroll" ? viewport.trailing : 0),
-        );
+    const outer = () =>
+        (viewport.inputs?.outside ?? 0) + (props.anchoredEndSpaceOwnerInternal === "scroll" ? viewport.trailing : 0);
+    const sizeOf = ({ total }: Frame<T>) => Math.max(0, total - outer());
     // The percentage resolves against the row layer. Insets outside it belong in the offset.
     const fromEnd = !!viewport.inputs?.alignItemsAtEnd;
-    const origin = viewport.leading + (fromEnd ? frame.total - sizeOf(frame) : 0);
+    // The total always includes the outer space, so a new total alone never moves the origin.
+    const origin = viewport.leading + (fromEnd ? outer() : 0);
     const multi = columns > 1;
     const gap = props.columnWrapperStyle?.columnGap ?? props.columnWrapperStyle?.gap ?? 0;
     const available = viewport.inputs?.cross ?? 0;
@@ -884,7 +881,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     );
     // Everything this render reads from a frame and the state published with it.
     // The row layer renders its own size, so most lists don't render again when the total changes.
-    const readsTotal = !!Extent || fromEnd || followNativeEnd || reverseOrigin !== undefined;
+    const readsTotal = followNativeEnd || reverseOrigin !== undefined;
     const shapeOf = (next: Frame<T>) => [
         next.generation,
         readsTotal && next.total,
@@ -892,7 +889,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         viewport.height,
         viewport.leading,
         viewport.trailing,
-        viewport.shift,
         viewport.headers,
         viewport.geometry.length > 0,
         controls.snapOffsets(props.snapToIndices),
@@ -952,13 +948,14 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const layer = (
         <Commit frame={frame} run={run} same={same} stream={stream}>
             {(shown) => {
-                const markRows = layerID && macos && !h && sizeOf(shown) !== viewport.geometry.total;
-                return (
+                const extent = sizeOf(shown);
+                const markRows = layerID && macos && !h && extent !== viewport.geometry.total;
+                const rows = (
                     <View
                         nativeID={markRows ? undefined : layerID}
                         onLayout={remeasure}
                         style={{
-                            [axis]: sizeOf(shown),
+                            [axis]: extent,
                             opacity: visible ? 1 : 0,
                             [h ? "minHeight" : "minWidth"]: controls.intrinsic,
                             direction: rtl ? "rtl" : "ltr",
@@ -996,6 +993,33 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                         )}
                     </View>
                 );
+                return (
+                    <>
+                        {nativeAnchor && (
+                            <View
+                                collapsable={false}
+                                style={{
+                                    height: 0,
+                                    position: "absolute",
+                                    // Fabric skips markers above the live offset. Keep the origin fixed
+                                    // beyond long histories and apply small deltas in the transform.
+                                    top: ios ? 2 ** 30 : 10_000_000,
+                                    transform: [
+                                        {
+                                            translateY: markerTranslation(
+                                                viewport.shift,
+                                                ratio,
+                                                ios && "nativeFabricUIManager" in globalThis,
+                                            ),
+                                        },
+                                    ],
+                                    width: 0,
+                                }}
+                            />
+                        )}
+                        {Extent ? <Extent committedSize={extent}>{rows}</Extent> : rows}
+                    </>
+                );
             }}
         </Commit>
     );
@@ -1016,29 +1040,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         ...(animatedPropsInternal ? { animatedProps: animatedPropsInternal } : {}),
         children: (
             <>
-                {nativeAnchor && (
-                    <View
-                        collapsable={false}
-                        style={{
-                            height: 0,
-                            position: "absolute",
-                            // Fabric skips markers above the live offset. Keep the origin fixed
-                            // beyond long histories and apply small deltas in the transform.
-                            top: ios ? 2 ** 30 : 10_000_000,
-                            transform: [
-                                {
-                                    translateY: markerTranslation(
-                                        viewport.shift,
-                                        ratio,
-                                        ios && "nativeFabricUIManager" in globalThis,
-                                    ),
-                                },
-                            ],
-                            width: 0,
-                        }}
-                    />
-                )}
-                {Extent ? <Extent committedSize={sizeOf(frame)}>{layer}</Extent> : layer}
+                {layer}
                 {Controller && generation > 0 && (
                     <Controller
                         {...preparation}

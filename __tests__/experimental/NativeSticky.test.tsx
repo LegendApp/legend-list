@@ -54,8 +54,10 @@ function mountList(props: Partial<React.ComponentProps<typeof LegendList>> = {})
     const attach = spyOn(api, "attachNativeEvent");
     attach.mockImplementation(() => ({ detach() {} }));
     const writes: number[] = [];
+    let renders = 0;
     let surface!: ScrollViewProps;
     const Host = React.forwardRef((p: ScrollViewProps, forwarded) => {
+        renders++;
         surface = p;
         React.useImperativeHandle(forwarded, () => ({
             getScrollableNode: () => 1,
@@ -102,6 +104,7 @@ function mountList(props: Partial<React.ComponentProps<typeof LegendList>> = {})
         header,
         headers,
         offset,
+        renders: () => renders,
         rerender: (extra: typeof props) => act(() => tree.update(app({ ...props, ...extra }))),
         run,
         tree,
@@ -203,6 +206,35 @@ test("copies the last native offset once before a header mounts during a gesture
         expect(copies).toEqual([400]);
         expect(write).not.toHaveBeenCalled();
         write.mockRestore();
+    } finally {
+        list.unmount();
+    }
+});
+
+test("resizes a wrapped chat with its measured rows without rendering the scroll host", async () => {
+    let extent = 0;
+    const list = mountList({
+        alignItemsAtEnd: true,
+        anchoredEndSpaceOwnerInternal: "scroll",
+        contentExtentComponentInternal({ children, committedSize }) {
+            extent = committedSize;
+            return <View>{children}</View>;
+        },
+        stickyHeaderIndices: [0, 20],
+        synchronous: sync(),
+    });
+    try {
+        list.run("onScrollBeginDrag", 0);
+        list.run("onScroll", 1000);
+        const renders = list.renders();
+        const initial = extent;
+        const row = list.tree.root.find((r) => r.type === View && r.props.nativeID === "legend-list-sync-row:24").props;
+        for (const height of [90, 32]) {
+            act(() => row.ref({ measure: (callback: (...values: number[]) => void) => callback(0, 0, 300, height) }));
+            await act(async () => row.onLayout({ nativeEvent: { layout: { height, width: 300 } } }));
+            expect(extent).toBe(initial + height - 50);
+            expect(list.renders()).toBe(renders);
+        }
     } finally {
         list.unmount();
     }
