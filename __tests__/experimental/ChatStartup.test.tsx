@@ -1,7 +1,7 @@
 import * as React from "react";
 import { Animated, Platform, View } from "react-native";
 
-import { LegendList } from "@/experimental/react-native";
+import { createDataSource, LegendList } from "@/experimental/react-native";
 import type { Handle } from "@/experimental/useViewport";
 import type { SynchronousScrollControllerProps } from "@/types.base";
 import { afterAll, beforeAll, expect, test } from "bun:test";
@@ -35,6 +35,13 @@ const sticky = rows.flatMap((row, i) => (row.pill ? [i] : []));
 const fixedSize = (row: Row) => (row.pill ? row.height : undefined);
 const itemType = (row: Row) => (row.pill ? "pill" : "message");
 const keyOf = (row: Row) => row.id;
+const chatSource = () =>
+    createDataSource({
+        getIndex: (key) => Number(key.slice(1)),
+        getItem: (index) => rows[index],
+        getKey: (index) => keyOf(rows[index]),
+        getLength: () => rows.length,
+    });
 const padding = { paddingBottom: 16 };
 const VIEWPORT = 610;
 const WIDTH = 402;
@@ -61,6 +68,28 @@ test("opens a measured chat at its end rendering each row once and writing one l
 
 test("mounts the last chat row early without queuing a scroll over the native landing", () =>
     openChat("ios", last, false, fixedSize, "seed"));
+
+test("mounts the last data source row early and accepts native confirmation", () =>
+    openChat("ios", last, false, fixedSize, "source"));
+
+test("checks a data source end target without reading its rows", () => {
+    const dataSource = createDataSource({
+        getIndex: Number,
+        getItem: () => {
+            throw new Error("Unexpected row read");
+        },
+        getKey: String,
+        getLength: () => 100_000,
+    });
+    const seed = (index: number) =>
+        synchronousScroll.getOpening!({ dataSource, initialScrollIndex: { index, viewPosition: 1 } }, true)?.seed;
+    expect(seed(99_999)).toBe(true);
+    expect(seed(50_000)).toBe(false);
+    expect(synchronousScroll.getOpening!({ dataSource, initialScrollAtEnd: true }, true)?.seed).toBe(true);
+    expect(
+        synchronousScroll.getOpening!({ dataSource: { getLength: () => 0 }, initialScrollAtEnd: true }, true)?.seed,
+    ).toBe(false);
+});
 
 test("retries a seeded landing when neither the native confirmation nor the first scroll arrives", () =>
     openChat("ios", last, false, fixedSize, "retry"));
@@ -94,9 +123,10 @@ async function openChat(
     target: number,
     exact = false,
     getFixedItemSize = os === "ios" ? fixedSize : undefined,
-    synchronous?: "confirm" | "seed" | "retry",
+    synchronous?: "confirm" | "seed" | "retry" | "source",
 ) {
-    const seed = synchronous === "seed" || synchronous === "retry";
+    const seed = synchronous === "seed" || synchronous === "retry" || synchronous === "source";
+    const data = synchronous === "source" ? { dataSource: chatSource() } : { data: rows, keyExtractor: keyOf };
     const rowHeight = (index: number) => (exact ? 100 : rows[index].height);
     let controller!: SynchronousScrollControllerProps;
     function Controller(props: SynchronousScrollControllerProps) {
@@ -155,13 +185,12 @@ async function openChat(
         <LegendList
             alignItemsAtEnd
             contentContainerStyle={padding}
-            data={rows}
+            {...data}
             drawDistance={drawDistance}
             experimental_hideItemsUntilMeasured
             getFixedItemSize={getFixedItemSize}
             getItemType={itemType}
             initialScrollIndex={{ index: target, viewPosition: 1 }}
-            keyExtractor={keyOf}
             maintainScrollAtEnd
             maintainVisibleContentPosition
             onLoad={onLoad}
@@ -201,7 +230,7 @@ async function openChat(
             // Fabric commits contentOffset before dispatching queued scroll commands.
             expect(surface.contentOffset.y).toBe(controller.initialPlacement.offset);
             expect(queued).toEqual([]);
-            if (synchronous === "seed") {
+            if (synchronous !== "retry") {
                 native = surface.contentOffset.y;
                 await act(async () => controller.onInitialPlacement?.());
                 expect(loads).toHaveLength(1);

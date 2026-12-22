@@ -26,7 +26,7 @@ export const synchronousScroll: SynchronousScrollAdapter = {
             initialScrollAtEnd?: boolean;
             horizontal?: boolean;
             maintainScrollAtEnd?: boolean | { animated?: boolean; on?: { layout?: boolean } };
-            dataSource?: unknown;
+            dataSource?: { getLength(): number };
             positionComponentInternal?: unknown;
             anchoredEndSpace?: unknown;
             columnWrapperStyle?: { rowGap?: number; gap?: number };
@@ -38,7 +38,7 @@ export const synchronousScroll: SynchronousScrollAdapter = {
         const follow = !!(mode && (mode === true || ((!mode.on || mode.on.layout) && (placing || !mode.animated))));
         if (!placing && !follow) return;
         const target = list.initialScrollIndex;
-        const count = list.data?.length;
+        const count = placing ? (list.dataSource?.getLength() ?? list.data?.length) : 0;
         const lastRow =
             count &&
             typeof target === "object" &&
@@ -53,7 +53,6 @@ export const synchronousScroll: SynchronousScrollAdapter = {
             (list.initialScrollAtEnd || lastRow) &&
             !minHeight &&
             !list.horizontal &&
-            !list.dataSource &&
             !list.positionComponentInternal &&
             !list.anchoredEndSpace &&
             !(list.columnWrapperStyle?.rowGap ?? list.columnWrapperStyle?.gap) &&
