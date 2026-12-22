@@ -54,9 +54,17 @@ const indexIn = (node: any, depth = 0): number | undefined => {
     return indexIn(props.children, depth + 1);
 };
 
-test("opens a measured chat at its end rendering each row once and writing one landing per measured batch", async () => {
+test("opens a measured chat at its end rendering each row once and writing one landing per measured batch", () =>
+    openChat("ios", last));
+
+test("waits for Android to reach a measured interior index before calling onLoad", () => openChat("android", 53));
+
+test("reports Android readiness when recycled rows match their estimates", () => openChat("android", 53, true));
+
+async function openChat(os: "ios" | "android", target: number, exact = false) {
+    const rowHeight = (index: number) => (exact ? 100 : rows[index].height);
     const system = Platform.OS;
-    Object.assign(Platform, { OS: "ios" });
+    Object.assign(Platform, { OS: os });
     const clock = installFakeClock();
     const ref = React.createRef<Handle>();
     const renders = new Map<number, number>();
@@ -85,7 +93,7 @@ test("opens a measured chat at its end rendering each row once and writing one l
     const renderScrollComponent = (props: object) => <Host {...props} />;
     const renderItem = ({ index }: { index: number }) => {
         renders.set(index, (renders.get(index) ?? 0) + 1);
-        return <View style={{ height: rows[index].height }} />;
+        return <View style={{ height: rowHeight(index) }} />;
     };
     const onLoad = () => {
         expect(native).toBe(ref.current!.getState().scroll);
@@ -99,9 +107,9 @@ test("opens a measured chat at its end rendering each row once and writing one l
             data={rows}
             drawDistance={drawDistance}
             experimental_hideItemsUntilMeasured
-            getFixedItemSize={fixedSize}
+            getFixedItemSize={os === "ios" ? fixedSize : undefined}
             getItemType={itemType}
-            initialScrollIndex={{ index: last, viewPosition: 1 }}
+            initialScrollIndex={{ index: target, viewPosition: 1 }}
             keyExtractor={keyOf}
             maintainScrollAtEnd
             maintainVisibleContentPosition
@@ -110,7 +118,7 @@ test("opens a measured chat at its end rendering each row once and writing one l
             ref={ref as never}
             renderItem={renderItem}
             renderScrollComponent={renderScrollComponent}
-            stickyHeaderIndices={sticky}
+            stickyHeaderIndices={exact ? undefined : sticky}
         />
     );
     // Fabric attaches the rows of one commit and sends their onLayout events together.
@@ -132,7 +140,7 @@ test("opens a measured chat at its end rendering each row once and writing one l
         if (fresh.length)
             await act(async () => {
                 for (const [node, index] of fresh) {
-                    const height = rows[index].height;
+                    const height = rowHeight(index);
                     node.props.ref({ measure: (read: (...v: number[]) => void) => read(0, 0, WIDTH, height) });
                     node.props.onLayout({ nativeEvent: { layout: { height, width: WIDTH, x: 0, y: 0 } } });
                 }
@@ -154,13 +162,20 @@ test("opens a measured chat at its end rendering each row once and writing one l
     };
     try {
         act(() => {
-            tree = TestRenderer.create(app(INITIAL_DRAW));
+            tree = TestRenderer.create(app(exact ? LOADED_DRAW : INITIAL_DRAW));
         });
-        expect(mountOffset).toBeGreaterThan(0);
+        if (os === "ios") expect(mountOffset).toBeGreaterThan(0);
         await act(async () => surface.onLayout({ nativeEvent: { layout: { height: VIEWPORT, width: WIDTH } } }));
         for (let frame = 0; frame < 8; frame++) await nativeFrame();
         const state = ref.current!.getState();
         const bottom = (index: number) => state.positionAtIndex(index) + (state.sizeAtIndex(index) ?? 0);
+
+        if (target !== last) {
+            expect(loads).toHaveLength(1);
+            expect(native).toBe(state.scroll);
+            expect(native + VIEWPORT - bottom(target)).toBe(padding.paddingBottom);
+            return;
+        }
 
         // Settled at the end: the last row ends one bottom padding above the native viewport's bottom.
         expect(state.isAtEnd).toBe(true);
@@ -194,4 +209,4 @@ test("opens a measured chat at its end rendering each row once and writing one l
         clock.restore();
         Object.assign(Platform, { OS: system });
     }
-});
+}

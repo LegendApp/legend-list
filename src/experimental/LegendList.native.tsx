@@ -497,7 +497,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             ios,
             minSize: h ? content?.minWidth : content?.minHeight,
             nativeAnchor,
-            placing: ios && !visible,
+            placing: !visible,
         },
     );
     const readHeader = useEdgeMeasure(h, setHeader);
@@ -904,7 +904,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         controls.anchorOffset,
     ];
     const shape = shapeOf(frame);
-    const same = (next: Frame<T>) => shapeOf(next).every((value, i) => Object.is(value, shape[i]));
+    // Until reveal, keep the parent frame current so its layout effect can deliver readiness.
+    const same = (next: Frame<T>) => visible && shapeOf(next).every((value, i) => Object.is(value, shape[i]));
     const run = (next: Frame<T>) => {
         sync();
         commit(next);
