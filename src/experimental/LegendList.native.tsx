@@ -1139,12 +1139,11 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             }
             const value = nativeOffset(controls, raw, contentSize?.width);
             sticky?.scroll(raw);
-            // AppKit can echo the old, rounded offset between a resize and its end correction.
+            // AppKit can echo the rounded pre-resize offset before a change in row heights takes effect.
             const idle = !controls.active && !controls.moving;
-            const oldEnd =
+            const oldOffset =
                 macos &&
                 receipt.awaiting &&
-                viewport.intent &&
                 idle &&
                 controls.observed !== undefined &&
                 Math.abs(value - controls.observed) <= epsilon;
@@ -1169,7 +1168,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             if (
                 Number.isFinite(value) &&
                 !settling &&
-                !oldEnd &&
+                !oldOffset &&
                 !acknowledge(controls, value, epsilon, contentSize?.[axis]) &&
                 Math.abs(value - viewport.scroll) > tolerance &&
                 (controls.active || (!pendingInitial && Math.abs(value - hostPosition.offset) > tolerance))

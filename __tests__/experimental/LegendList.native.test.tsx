@@ -821,6 +821,30 @@ test("forwards one momentum end through iOS measurement corrections during and a
     }
 });
 
+test("a macOS transcript keeps its place when AppKit echoes the offset before reflow", () => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: "macos" });
+    const list = motionList({ getFixedItemSize: undefined }, false);
+    try {
+        const state = () => list.ref.current!.getState();
+        list.scroll(350.2);
+        act(() => list.ref.current!.setItemSize("5", { height: 150, width: 300 }));
+        expect(list.writes.at(-1)).toBeCloseTo(450.2);
+        list.scroll(350);
+        expect(state().scroll).toBeCloseTo(450.2);
+        list.scroll(450.2, 1100);
+        expect(state().start).toBe(7);
+
+        // A scrollbar drag may arrive without onScrollBeginDrag.
+        act(() => list.ref.current!.setItemSize("5", { height: 200, width: 300 }));
+        list.scroll(320, 1150);
+        expect(state().scroll).toBe(320);
+    } finally {
+        list.unmount();
+        Object.assign(Platform, { OS: system });
+    }
+});
+
 test("a macOS transcript stays at the end when resize reports the previous offset before the write lands", () => {
     const system = Platform.OS;
     Object.assign(Platform, { OS: "macos" });
