@@ -416,10 +416,16 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         if (host.current) expectOffset(owner, offset);
         scrollTo(owner, offset);
     }, []);
-    const adapter = !h && (props.numColumns ?? 1) === 1 && Platform.OS !== "web" ? props.synchronous : undefined;
+    const columns = props.numColumns ?? 1;
+    const adapter = !h && columns === 1 && Platform.OS !== "web" ? props.synchronous : undefined;
     const Controller = React.useMemo(() => adapter?.getController(), [adapter]);
     // Native windows replace JS scroll samples for choosing rows. Observers and imperative scrolls still need samples.
-    const { experimental_hideItemsUntilMeasured: hideUntilMeasured, getFixedItemSize } = props;
+    const {
+        experimental_hideItemsUntilMeasured: hideUntilMeasured,
+        getFixedItemSize,
+        renderScrollComponent,
+        animatedPropsInternal,
+    } = props;
     const observesRange = props.onFirstVisibleItemChanged || props.onStartReached || props.onEndReached;
     const distance = props.drawDistance ?? 250;
     const nativeWindow = !!Controller && distance > 0 && (ios || android);
@@ -427,13 +433,13 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const suppress =
         nativeWindow &&
         !sampled &&
-        !props.renderScrollComponent &&
+        !renderScrollComponent &&
         !props.snapToIndices &&
         !props.stickyHeaderIndices?.length &&
         !props.viewabilityConfigCallbackPairs?.length &&
         !props.automaticallyAdjustKeyboardInsets &&
         !props.anchoredEndSpace &&
-        !props.animatedPropsInternal &&
+        !animatedPropsInternal &&
         !props.onScroll &&
         !props.onUserScroll &&
         !props.onMetricsChange &&
@@ -452,7 +458,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         (suppress ||
             !!getFixedItemSize ||
             (android && !!props.dataSource) ||
-            (ios && !Controller && !props.renderScrollComponent && "gesture"));
+            (ios && !Controller && !renderScrollComponent && "gesture"));
     const anchored = props.initialScrollAtEnd || props.initialScrollIndex != null;
     const [visible, reveal] = React.useReducer(
         () => true,
@@ -774,10 +780,10 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     // The percentage resolves against the row layer. Insets outside it belong in the offset.
     const fromEnd = !!viewport.inputs?.alignItemsAtEnd;
     const origin = viewport.leading + (fromEnd ? frame.total - committedSize : 0);
-    const multi = (props.numColumns ?? 1) > 1;
+    const multi = columns > 1;
     const gap = props.columnWrapperStyle?.columnGap ?? props.columnWrapperStyle?.gap ?? 0;
     const available = viewport.inputs?.cross ?? 0;
-    const unit = (available + gap) / (props.numColumns ?? 1);
+    const unit = (available + gap) / columns;
     const custom = props.positionComponentInternal;
     const epoch = custom ? adjustment(frame) : 0;
     // The raw offset where an RTL header starts to pin, in the host's scroll coordinates.
@@ -998,7 +1004,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     };
     const scrollProps: Mutable<ScrollViewProps> & React.RefAttributes<NativeScroller> = {
         ...hostProps(props),
-        ...(props.animatedPropsInternal ? { animatedProps: props.animatedPropsInternal } : {}),
+        ...(animatedPropsInternal ? { animatedProps: animatedPropsInternal } : {}),
         children: (
             <>
                 {nativeAnchor && (
@@ -1031,8 +1037,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                             ios &&
                             !custom &&
                             !Extent &&
-                            !props.renderScrollComponent &&
-                            !props.animatedPropsInternal &&
+                            !renderScrollComponent &&
+                            !animatedPropsInternal &&
                             !content?.transform &&
                             !content?.overflow &&
                             (!needsHeader || !!Header)
@@ -1209,8 +1215,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     };
     if (suppress) scrollProps.onScroll = undefined;
     return provide(
-        props.renderScrollComponent ? (
-            <CustomScroll options={scrollProps} render={props.renderScrollComponent} />
+        renderScrollComponent ? (
+            <CustomScroll options={scrollProps} render={renderScrollComponent} />
         ) : (
             <ScrollView {...scrollProps} />
         ),

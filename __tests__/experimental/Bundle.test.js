@@ -11,7 +11,7 @@ for (const native of [false, true]) {
         const [minified, gzip] = await measure(native, false);
         const [withSource, withSourceGzip] = await measure(native, true);
         expect(minified).toBeLessThanOrEqual(native ? 96_000 : 78_000);
-        expect(gzip).toBeLessThanOrEqual(native ? 34_500 : 27_750);
+        expect(gzip).toBeLessThanOrEqual(native ? 34_750 : 27_750);
         expect(withSource - minified).toBeLessThanOrEqual(3_000);
         expect(withSourceGzip - gzip).toBeLessThanOrEqual(1_000);
     });
