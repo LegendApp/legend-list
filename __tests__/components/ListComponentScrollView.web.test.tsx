@@ -993,6 +993,79 @@ describe("ListComponentScrollView (web)", () => {
         }
     });
 
+    it("observes the content children of a horizontal list, because they overflow the content element", async () => {
+        resetMocks();
+        const { ListComponentScrollView } = await import(
+            "../../src/components/ListComponentScrollView?web-horizontal-content-size-change"
+        );
+        const originalResizeObserver = globalThis.ResizeObserver;
+        const originalMutationObserver = globalThis.MutationObserver;
+        const observed = new Set<unknown>();
+        let deliverResize = () => {};
+        let deliverMutation: (() => void) | undefined;
+        globalThis.ResizeObserver = class {
+            constructor(callback: () => void) {
+                deliverResize = callback;
+            }
+            observe(target: unknown) {
+                observed.add(target);
+            }
+            disconnect() {
+                observed.clear();
+            }
+        } as unknown as typeof ResizeObserver;
+        globalThis.MutationObserver = class {
+            constructor(callback: () => void) {
+                deliverMutation = callback;
+            }
+            observe() {}
+            disconnect() {
+                deliverMutation = undefined;
+            }
+        } as unknown as typeof MutationObserver;
+        const strip = {};
+        const footer = {};
+        const content = { children: [strip], className: "content" };
+        const onContentSizeChange = mock((_width: number, _height: number) => {});
+        let renderer: TestRenderer.ReactTestRenderer | undefined;
+        try {
+            act(() => {
+                renderer = TestRenderer.create(
+                    <ListComponentScrollView
+                        contentContainerClassName="content"
+                        horizontal
+                        onContentSizeChange={onContentSizeChange}
+                        onLayout={() => {}}
+                        style={{}}
+                    >
+                        <div />
+                    </ListComponentScrollView>,
+                    {
+                        createNodeMock: ({ props }) =>
+                            (props as { className?: string }).className?.includes("content") ? content : {},
+                    },
+                );
+            });
+            expect([...observed]).toEqual([content, strip]);
+
+            contentSize = { height: 240, width: 2700 };
+            act(() => deliverResize());
+            expect(onContentSizeChange.mock.calls).toEqual([[2700, 240]]);
+
+            content.children.push(footer);
+            act(() => deliverMutation?.());
+            expect(observed.has(footer)).toBe(true);
+
+            act(() => renderer!.unmount());
+            expect(observed.size).toBe(0);
+            expect(deliverMutation).toBeUndefined();
+        } finally {
+            globalThis.ResizeObserver = originalResizeObserver;
+            globalThis.MutationObserver = originalMutationObserver;
+            contentSize = { height: 0, width: 0 };
+        }
+    });
+
     it("interrupts end following only for a wheel gesture away from the end and cleans up the listener", async () => {
         resetMocks();
         const interrupt = spyOn(cancellationModule, "interruptUserScroll").mockImplementation(() => false);

@@ -733,8 +733,22 @@ export const ListComponentScrollView = forwardRef(function ListComponentScrollVi
             }
         });
         observer.observe(content, { box: "border-box" });
-        return () => observer.disconnect();
-    }, [shouldReportContentSize]);
+        if (!horizontal) return () => observer.disconnect();
+
+        // Horizontal children overflow the content element without resizing it, so observe them too.
+        const observeChildren = () => {
+            for (const child of Array.from(content.children)) {
+                observer.observe(child, { box: "border-box" });
+            }
+        };
+        observeChildren();
+        const childObserver = new MutationObserver(observeChildren);
+        childObserver.observe(content, { childList: true });
+        return () => {
+            childObserver.disconnect();
+            observer.disconnect();
+        };
+    }, [horizontal, shouldReportContentSize]);
 
     const hiddenScrollIndicatorClassName =
         !isExternalScroll &&
