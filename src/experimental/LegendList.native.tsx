@@ -442,8 +442,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         !props.onStickyHeaderChange &&
         !props.maintainScrollAtEnd &&
         !props.experimental_adaptiveRender;
-    // Native can move within a prepared window without a JS sample. Shift the live offset
-    // through Fabric so a correction never rewinds that unobserved travel.
+    // Let Fabric shift the live offset so we keep travel since the last sample.
+    // On iOS even an accurate scrollTo during a gesture can end deceleration.
     const nativeAnchor =
         !h &&
         !macos &&
@@ -451,7 +451,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         (suppress ||
             !!getFixedItemSize ||
             (android && !!props.dataSource) ||
-            (ios && !Controller && !renderScrollComponent && "gesture"));
+            (ios && !renderScrollComponent && "gesture"));
     const anchored = props.initialScrollAtEnd || props.initialScrollIndex != null;
     const [visible, reveal] = useReducer(
         () => true,

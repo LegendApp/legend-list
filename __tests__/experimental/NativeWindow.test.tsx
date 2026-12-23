@@ -418,9 +418,12 @@ describe.each(listImplementations)("$name list", ({ LegendList, name }) => {
             }
         });
 
-        test.each(["prepend", "resize"])(
-            "%s between window requests shifts the live finger position by the size change",
-            async (edit) => {
+        const edits = ["prepend", "resize"].map((edit) => ({ edit, report: false }));
+        if (platform === "ios" && name === "independent")
+            edits.push(...edits.map(({ edit }) => ({ edit, report: true })));
+        test.each(edits)(
+            "$edit between window requests shifts the live finger position by the size change (onScroll $report)",
+            async ({ edit, report }) => {
                 const list = await mount(platform, { maintainVisibleContentPosition: true, onScroll: () => {} });
                 // Fabric moves the scroll view by the change in its first visible child's origin.
                 function origin() {
@@ -438,20 +441,21 @@ describe.each(listImplementations)("$name list", ({ LegendList, name }) => {
                     await list.measureRows(ROW, list.mounted());
                     await list.scroll(1000);
                     await list.measureRows(ROW, list.mounted());
-                    await list.update({ maintainVisibleContentPosition: true });
-                    expect(list.controller!.suppressScrollEvents).toBe(true);
+                    const options = { maintainVisibleContentPosition: true, onScroll: report ? () => {} : undefined };
+                    await list.update(options);
+                    expect(list.controller!.suppressScrollEvents).toBe(!report);
                     await act(async () =>
                         list.host().props.onScrollBeginDrag({ nativeEvent: { contentOffset: { y: 1000 } } }),
                     );
                     await act(async () => list.controller!.onWindow!(window(1000, 1000, 200)));
                     await list.flush();
                     const before = origin();
-                    // Native travels another 100 points within the buffer, without sending a new window.
+                    // Native travels another 100 points within the buffer, before another report reaches JS.
                     const live = 1100;
                     if (edit === "prepend") {
                         await list.update({
                             data: ["new0", "new1", ...rows(200)],
-                            maintainVisibleContentPosition: true,
+                            ...options,
                         });
                     } else {
                         await list.measureRows(ROW + 25, [18]);
