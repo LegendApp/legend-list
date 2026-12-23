@@ -3811,13 +3811,13 @@ test.each(["cancel", "land", "reverse", "queued", "clamp", "ios", "animated", "i
     },
 );
 
-test("commits the first measured window once and reuses only estimates on remount", () => {
+test.each(["array", "source"])("reuses only estimates on remount (%s)", (mode) => {
     const data = Array.from({ length: 40 }, (_, id) => ({ id }));
+    const keyExtractor = (item: { id: number }) => String(item.id);
     const props = {
-        data,
+        ...(mode === "array" ? { data, keyExtractor } : { dataSource: sourceFor(data, keyExtractor) }),
         drawDistance: 0,
         estimatedItemSize: 50,
-        keyExtractor: (item: { id: number }) => String(item.id),
         renderItem: () => null,
     };
     let host!: ReturnType<typeof useViewport<{ id: number }>>;

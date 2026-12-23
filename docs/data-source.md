@@ -32,6 +32,12 @@ The hook captures the callbacks once. Use a stable store and remount the compone
 - `getKey(index)` must return a stable unique string even for an unloaded row. Omit the list’s `keyExtractor` in source mode.
 - `getIndex(key)` is optional. Provide it for efficient `scrollToKey` and pinned keys. Without it, a lookup can scan every key.
 
+## Reusing measurements on remount
+
+Both arrays and data sources can reuse up to 1,000 measured sizes as estimates when a single-column list without an item separator remounts. The list measures visible rows again. This helps when returning to a view with the same layout.
+
+Keep the same data source handle and a stable `renderItem` across mounts to allow reuse. The source revision and layout inputs, including the available width for a vertical list, must still match. Report changes even while the list is unmounted. The list can then reject stale estimates without loading offscreen rows.
+
 ## Report changes
 
 Change the store first. Then notify the source using row indexes and counts. Counts default to one.
