@@ -1,5 +1,6 @@
 import { append as recordSample } from "@/utils/getScrollVelocity";
 import { abs, max, min } from "./math";
+import type { Row } from "./Viewport";
 import type * as Native from "./window.native";
 export const recordScroll: typeof Native.recordScroll = (history, scroll, now) => {
     recordSample(history, scroll, now);
@@ -31,6 +32,41 @@ export const waitingForLayout: typeof Native.waitingForLayout = disabled;
 const compositorMargin = (requested: number, height: number) => max(requested, min(requested * 1.5, (height * 2) / 3));
 export const scrollLookahead: typeof Native.scrollLookahead = (view) =>
     view.inputs.horizontal ? 0 : compositorMargin(view.distance, view.height);
+
+// Mounted rows usually keep their order. Finding each one beside the last is faster than mapping them all on every
+// scroll step. Consecutive rows are found by position. The first new key maps the rest, so replacing them all stays linear.
+export const previousRows: typeof Native.previousRows = <T>(
+    before: Row<T>[],
+    byIndex: boolean,
+    forward: boolean,
+    consecutive: boolean,
+) => {
+    const rows: (Row<T> | undefined)[] = [...before];
+    const id = (row?: Row<T>) => (byIndex ? row?.index : row?.key);
+    let last = 0;
+    let positions: Map<number | string | undefined, number> | undefined;
+    return {
+        delete() {
+            rows[last] = undefined;
+            return true;
+        },
+        forEach(visit: (row: Row<T>) => void) {
+            if (forward) rows.reverse();
+            for (const row of rows) if (row) visit(row);
+        },
+        get(wanted: number | string) {
+            let at: number | undefined = last;
+            if (byIndex && consecutive) at = rows.length && typeof wanted === "number" ? wanted - before[0].index : -1;
+            else if (id(rows[at]) !== wanted && id(rows[++at]) !== wanted) {
+                positions ??= new Map(before.map((row, i) => [id(row), i]));
+                at = positions.get(wanted);
+            }
+            if (at === undefined) return;
+            last = at;
+            return rows[at];
+        },
+    };
+};
 
 export const releaseRows: typeof Native.releaseRows = (_view, available, discard) => {
     available.forEach(discard);

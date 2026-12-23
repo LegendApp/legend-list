@@ -39,6 +39,17 @@ export function listLength<T>({ dataSource, data }: Pick<ListInputs<T>, "dataSou
     return length;
 }
 
+// The last position that passes, or -1. Every position before it must also pass.
+export function lastWhere(length: number, passes: (i: number) => boolean) {
+    let i = 0;
+    while (i < length) {
+        const m = (i + length) >>> 1;
+        if (passes(m)) i = m + 1;
+        else length = m;
+    }
+    return i - 1;
+}
+
 export class Geometry<T> {
     private blocks: Block[] = [];
 
@@ -287,14 +298,14 @@ export class Geometry<T> {
 
     // Only callers reading getState().sizes need the second index.
     get knownSizes() {
-        if (!this.byKey) {
-            const sizes = new Map<string, number>();
+        let sizes = this.byKey;
+        if (!sizes) {
+            this.byKey = sizes = new Map<string, number>();
             this.each((index, { size }) => {
-                sizes.set(this.key(index), size);
+                sizes!.set(this.key(index), size);
             });
-            this.byKey = sizes;
         }
-        return this.byKey;
+        return sizes;
     }
 
     averages() {
@@ -506,7 +517,7 @@ export class Geometry<T> {
     }
 
     row(index: number) {
-        return this.packing?.row[index] ?? Math.floor(index / this.columns);
+        return this.columns === 1 ? index : (this.packing?.row[index] ?? Math.floor(index / this.columns));
     }
 
     first(row: number) {
@@ -514,18 +525,12 @@ export class Geometry<T> {
     }
 
     private find(row: number, blocks = this.blocks) {
-        let i = 0,
-            j = blocks.length;
+        const j = blocks.length;
         if (j && blocks[j - 1].start <= row) return j - 1;
         // Try the dense-list position before falling back to binary search after an edit or gap.
         const group = row >>> 5;
         if (group + 1 < j && blocks[group].start <= row && blocks[group + 1].start > row) return group;
-        while (i < j) {
-            const m = (i + j) >>> 1;
-            if (blocks[m].start <= row) i = m + 1;
-            else j = m;
-        }
-        return i - 1;
+        return lastWhere(j, (m) => blocks[m].start <= row);
     }
     private raw(i: number): Cell | undefined {
         const b = this.cells[this.find(i, this.cells)];
@@ -610,14 +615,15 @@ export class Geometry<T> {
             this.ordered.push(row);
         b.rows[i] = cell;
         b.time = max(b.time, cell.time);
-        const diff = cell.size - (old?.size ?? 0);
+        const before = old?.size ?? 0;
+        const diff = cell.size - before;
         b.sum += diff;
         if (blocks !== this.blocks) return false;
         if (!old) {
             this.samples++;
             b.known++;
         }
-        this.positive += +!!cell.size - +!!old?.size;
+        this.positive += +!!cell.size - +!!before;
         this.sum += diff;
         for (let k = j + 1; k <= this.indexed; k += k & -k) {
             blocks[k - 1].top += diff;
@@ -702,11 +708,13 @@ export class Geometry<T> {
     // so a new estimate changes no cached totals.
     private place(rows: number, known: number, sum: number) {
         const unknown = rows - known;
-        return sum + rows * this.gap + unknown * this.estimate + min(unknown, this.free) * (this.above - this.estimate);
+        const { above, estimate, free } = this;
+        const end = sum + rows * this.gap + unknown * estimate;
+        return free ? end + min(unknown, free) * (above - estimate) : end;
     }
     // The offset of a row, or the row at an offset.
     private position(target: number, byHeight?: boolean) {
-        const a = this.blocks;
+        const { above, blocks: a, estimate, free, gap } = this;
         while (this.indexed < a.length) {
             // Add the preceding totals that this one covers.
             const b = a[this.indexed];
@@ -737,30 +745,33 @@ export class Geometry<T> {
                 sum += a[i - 1].top;
             }
         }
-        const b = a[n];
-        const inside = b && (byHeight ? this.place(b.start, known, sum) : b.start) <= target;
-        let row = inside ? b.start : 0;
-        let unknown = row - known;
-        let y = this.place(row, known, sum);
-        if (inside) {
-            const end = min(row + b.rows.length, byHeight ? Infinity : target);
-            for (; row < end; row++) {
-                const next =
-                    y +
-                    (b.rows[row - b.start]?.size ?? (unknown++ < this.free ? this.above : this.estimate)) +
-                    this.gap;
-                if (byHeight && next > target) return row;
+        let row = 0;
+        let unknown = 0;
+        let y = 0;
+        // Only unmeasured rows can precede the first block.
+        const b = byHeight && !n && a.length && this.place(a[0].start, 0, 0) > target ? undefined : a[n];
+        if (b) {
+            const { rows, start } = b;
+            unknown = start - known;
+            y = this.place(start, known, sum);
+            const length = byHeight ? rows.length : min(rows.length, target - start);
+            for (; row < length; row++) {
+                const cell = rows[row];
+                const next = y + gap + (cell ? cell.size : unknown < free ? above : estimate);
+                if (byHeight && next > target) return start + row;
+                if (!cell) unknown++;
                 y = next;
             }
+            row += start;
         }
         // Only unmeasured rows remain before the next block. The first of them can use the size above the reader.
         if (!byHeight) {
             this.unknown = unknown + target - row;
             return y - this.place(row, row - unknown, 0) + this.place(target, row - unknown, 0);
         }
-        const first = max(0, this.free - unknown);
-        const rest = target - y - first * (this.above + this.gap);
-        return max(0, Math.floor(row + first + rest / ((rest < 0 ? this.above : this.estimate) + this.gap)));
+        const first = max(0, free - unknown);
+        const rest = target - y - first * (above + gap);
+        return max(0, Math.floor(row + first + rest / ((rest < 0 ? above : estimate) + gap)));
     }
     offset(index: number) {
         return index >= this.length ? this.total : this.position(this.row(index));
@@ -796,11 +807,11 @@ export class Geometry<T> {
         const a = this.blocks;
         let n = this.find(row);
         for (; row < this.count && y < bottom; row++) {
-            const end = this.first(row + 1);
+            const end = this.columns > 1 ? this.first(row + 1) : row + 1;
             for (; index < end; index++) emit(index, y);
             if (a[n + 1]?.start === row) n++;
-            const b = a[n];
-            y += (b?.rows[row - b.start]?.size ?? (free++ < this.free ? this.above : this.estimate)) + this.gap;
+            const cell = a[n]?.rows[row - a[n].start];
+            y += this.gap + (cell ? cell.size : free++ < this.free ? this.above : this.estimate);
         }
     }
 }

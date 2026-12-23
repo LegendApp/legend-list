@@ -1656,3 +1656,22 @@ test("a cancelled Android command does not suppress size anchoring", () => {
     view.update({ frame, measurements: [[frame.rows.find((row) => row.index === 19)!, 65]] });
     expect(view.scroll).toBe(1015);
 });
+
+test("an unordered sticky header is active as soon as its grid row reaches the top", () => {
+    for (const [numColumns, stickyHeaderIndices] of [
+        [1, [19, 0, 60, 7]],
+        [2, [19, 0, 60, 7]],
+        [2, [0, 7, 19, 60]],
+    ] as const) {
+        const viewport = new Viewport<number>();
+        const data = Array.from({ length: 200 }, (_, i) => i);
+        const grid = { data, estimatedItemSize: 50, numColumns, stickyHeaderIndices: [...stickyHeaderIndices] };
+        viewport.update({ height: 400, inputs: grid });
+        for (let offset = 0; offset < 4000; offset += 10) {
+            viewport.update({ observed: offset });
+            // In an unordered array the last eligible entry wins.
+            const expected = grid.stickyHeaderIndices.findLast((i) => viewport.geometry.offset(i) <= offset);
+            expect(viewport.activeStickyIndex).toBe(expected!);
+        }
+    }
+});

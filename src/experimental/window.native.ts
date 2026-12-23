@@ -262,9 +262,27 @@ export function reached(offset: number, source: number, landing: number) {
     return (offset - landing) * Math.sign(landing - source) >= -1;
 }
 
+// The rows of the last frame that this one hasn't used, by index while scrolling and otherwise by key.
+// Delete a row only right after getting it.
+export type PreviousRows<T> = {
+    delete(id: number | string): boolean;
+    forEach(visit: (row: Row<T>) => void): void;
+    get(id: number | string): Row<T> | undefined;
+};
+export function previousRows<T>(
+    rows: Row<T>[],
+    byIndex: boolean,
+    forward: boolean,
+    _consecutive: boolean,
+): PreviousRows<T> {
+    const available = new Map<number | string, Row<T>>();
+    for (const row of forward ? [...rows].reverse() : rows) available.set(byIndex ? row.index : row.key, row);
+    return available;
+}
+
 export function releaseRows<T>(
     view: Viewport<T>,
-    available: Map<number | string, Row<T>>,
+    available: PreviousRows<T>,
     discard: (row: Row<T>) => void,
     reuse: boolean,
     edit: DataSourceMutationBatch | undefined,
@@ -274,21 +292,18 @@ export function releaseRows<T>(
     // Native vertical rows keep their content where it was until another row claims the slot.
     const keep = isNative && !!inputs.recycleItems && !inputs.horizontal && !inputs.positionComponentInternal;
 
-    for (const row of available.values()) {
-        if (keep && !row.sticky) released.set(row.key, row);
-        else discard(row);
-    }
+    available.forEach((row) => (keep && !row.sticky ? released.set(row.key, row) : discard(row)));
     if (!reuse) revalidate(view, edit, keep);
     // Reclaim a row of the same type first. Only rows released before this pass may change type.
     let candidates: Row<T>[] | undefined;
     function take(type?: string, older?: boolean) {
         const middle = (view.startBuffered + view.endBuffered) / 2;
         candidates ??= [...released.values()].sort((a, b) => abs(b.index - middle) - abs(a.index - middle));
-        const at = candidates.findIndex((entry) =>
-            older ? !available.has(reuse ? entry.index : entry.key) : entry.type === type,
+        const row = candidates.find((entry) =>
+            older ? !available.get(reuse ? entry.index : entry.key) : entry.type === type,
         );
-        if (at < 0) return;
-        const [row] = candidates.splice(at, 1);
+        if (!row) return;
+        candidates.splice(candidates.indexOf(row), 1);
         released.delete(row.key);
         return row.slot;
     }
@@ -309,7 +324,7 @@ function revalidate<T>(view: Viewport<T>, edit: DataSourceMutationBatch | undefi
         const index = keep ? store.matchIndex(prior.key, next, edit ? 0 : shift) : undefined;
         const row =
             index !== undefined && view.describe(index, store.offset(index), store.item(index), prior.key, prior);
-        if (row && row.slot >= 0) view.released.set(row.key, row);
+        if (row && row.slot >= 0) view.released.set(prior.key, row);
         else view.discard(prior.slot, prior.type);
     }
 }

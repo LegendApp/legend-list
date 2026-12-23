@@ -9,7 +9,7 @@ import type {
     StickyHeaderConfig,
 } from "@/types.base";
 import { timestamp } from "./clock";
-import { type Anchor, Geometry, inclusive, listLength, sameSizing } from "./Geometry";
+import { type Anchor, Geometry, inclusive, lastWhere, listLength, sameSizing } from "./Geometry";
 import { getOptions } from "./getOptions";
 import { isNative, isWeb } from "./host";
 import { abs, finite, max, min } from "./math";
@@ -22,6 +22,7 @@ import {
     measurementAnchor,
     type NativeSample,
     observeMotion,
+    previousRows,
     reached,
     releaseRows,
     scrollLookahead,
@@ -160,19 +161,12 @@ class StickyHeaders {
 
     at<T>(store: Geometry<T>, offset: number) {
         const indices = this.indices;
-        // For an unordered array the last eligible entry wins.
-        let lo = 0,
-            hi = indices.length;
-        if (!this.sorted) {
-            while (hi-- && store.offset(indices[hi]) > offset);
-            return hi;
-        }
-        while (lo < hi) {
-            const mid = (lo + hi) >>> 1;
-            if (store.offset(indices[mid]) <= offset) lo = mid + 1;
-            else hi = mid;
-        }
-        return lo - 1;
+        const started = (at: number) => store.offset(indices[at]) <= offset;
+        let i = indices.length;
+        if (this.sorted) return lastWhere(i, started);
+        // In an unordered array the last eligible entry wins.
+        while (i-- && !started(i));
+        return i;
     }
 }
 
@@ -389,12 +383,12 @@ export class Viewport<T> {
         if ("measurements" in change && this.endWrite) return true;
         if (!mode || !this.followingEnd) return false;
         const on = getOptions(mode)?.on;
-        if ("measurements" in change) return !on || !!on.itemLayout;
+        if ("measurements" in change) return !on || on.itemLayout;
         if (change.suppressFollow || change.inputs.dataKey !== this.inputs.dataKey) return false;
         if (!on) return true;
-        if (change.height !== this.height) return !!on.layout;
+        if (change.height !== this.height) return on.layout;
         const next = change.inputs;
-        if (next.footer !== this.inputs.footer) return !!on.footerLayout;
+        if (next.footer !== this.inputs.footer) return on.footerLayout;
         const ordinary = !!on.dataChange;
         const previous = this.geometry;
         if (on.dataAppend === undefined || on.dataAppend === ordinary || listLength(next) <= previous.length)
@@ -574,7 +568,7 @@ export class Viewport<T> {
                     size,
                 });
             // Only a row before the anchor moves it.
-            if (known !== undefined && index < anchor) resized += size - known;
+            if (index < anchor) resized += size - (known ?? size);
             if (geometry.measure(index, size, key)) changed = true;
         }
         if (!geometry.learn(start, end, this.height) && !changed) return;
@@ -659,7 +653,7 @@ export class Viewport<T> {
         const previous = this.geometry;
         const oldEnd = max(0, this.endOffset);
         const mode = (input?.inputs ?? this.inputs)?.maintainScrollAtEnd;
-        const follow = !!layout && this.shouldFollow(layout, mode);
+        const follow = layout && this.shouldFollow(layout, mode);
         if (isNative && (!mode || "target" in change)) this.queuedEnd = false;
         const priorLeading = this.leading;
         const priorHeader = this.inputs?.header;
@@ -942,8 +936,10 @@ export class Viewport<T> {
             const bias = (this.forward ?? offset < max(50, buffer)) ? buffer / 2 : -buffer / 2;
             top += bias;
             bottom += bias;
-            if (isNative && this.forward) bottom += this.stride;
-            else if (isNative) top -= this.stride;
+            if (isNative) {
+                if (this.forward) bottom += this.stride;
+                else top -= this.stride;
+            }
             // Once the first rows paint, use each step's unused leading buffer at the end.
             if (top < 0 && drawLimit > 50 && this.distance > 50)
                 bottom = max(bottom, height + 2 * buffer + (inputs.estimatedItemSize ?? 0) + 0.001);
@@ -970,11 +966,9 @@ export class Viewport<T> {
         // Scrolling and measurement keep the item and its slot. Sticky rows can change role in place.
         const reuse = !change && previous.generation === this.generation;
         let retainedCount = 0;
-        const available = new Map<number | string, Row<T>>();
         const forward = this.forward ?? !this.startsAtEnd;
-        // Slots are a stack. Add rows in reverse of the order we'll assign them.
-        for (const row of forward ? [...previous.rows].reverse() : previous.rows)
-            available.set(reuse ? row.index : row.key, row);
+        // Slots are a stack. List rows in reverse of the order we'll assign them.
+        const available = previousRows(previous.rows, reuse, forward, !pin && !sticky?.length);
         const released = this.released;
         const pool =
             isNative && inputs.synchronous === true && !inputs.ios
@@ -984,17 +978,16 @@ export class Viewport<T> {
             const retained = reuse && available.get(index);
             if (retained) {
                 available.delete(index);
-                if (!retained.sticky && abs(retained.top - y) < 1e-7) {
-                    rows.push(retained);
-                    retainedCount++;
-                } else rows.push({ ...retained, sticky: undefined, top: y });
+                const same = !retained.sticky && abs(retained.top - y) < 1e-7;
+                retainedCount += +same;
+                rows.push(same ? retained : { ...retained, sticky: undefined, top: y });
                 return;
             }
             const item = store.item(index);
             const key = store.key(index, item, true);
             // A released row that returns keeps its slot and mounted content.
             const prior = available.get(key) ?? (isNative ? released.get(key) : undefined);
-            if (!available.delete(key) && isNative) released.delete(key);
+            if (prior && !available.delete(key)) released.delete(key);
             const row = this.describe(index, y, item, key, prior, edit);
             // The key shows in one place. Its old slot holds nothing it can reuse.
             if (prior && row.slot < 0) this.discard(prior.slot, prior.type);
@@ -1088,7 +1081,7 @@ export class Viewport<T> {
         }
         // Keep adjacent rows in spare slots. An animated scroll can also keep its
         // source as it mounts the destination, bounded to one buffered viewport.
-        if (retainAdjacent && first !== undefined && available.size) {
+        if (retainAdjacent && first !== undefined) {
             const start = min(scroll - leading, store.total - height);
             const distance = this.distance;
             const limit = distance > 0 ? height + 2 * distance : 0;
@@ -1100,7 +1093,7 @@ export class Viewport<T> {
                 while (rows.length < capacity) {
                     index += step;
                     if (mounted?.has(index)) continue;
-                    if (index < 0 || index >= store.length || !available.has(reuse ? index : store.key(index))) break;
+                    if (index < 0 || index >= store.length || !available.get(reuse ? index : store.key(index))) break;
                     const top = store.offset(index);
                     if (top < start - limit || top >= start + height + limit) break;
                     append(index, top);
@@ -1117,7 +1110,7 @@ export class Viewport<T> {
             previousSticky === this.activeStickyIndex &&
             total === previous.total &&
             retainedCount === rows.length &&
-            !available.size &&
+            rows.length === previous.rows.length &&
             rows[0] === previous.rows[0]
         )
             return previous;
@@ -1135,7 +1128,7 @@ export class Viewport<T> {
                     immediate?.get(row.type)?.pop() ??
                     (isNative ? reclaim!(row.type) : this.take(row.type, true)) ??
                     next++;
-        for (const [type, unused] of free) for (const slot of unused) this.discard(slot, type);
+        free.forEach((unused, type) => unused.forEach((slot) => this.discard(slot, type)));
         if (isNative && !this.split) trimAfterJump(this, rows.length);
         this.allocated = next;
         this.frame = { generation: this.generation, rows, total };
@@ -1154,6 +1147,7 @@ export class Viewport<T> {
         const store = this.geometry;
         const { columns } = store;
         const type = this.itemType(item, index);
+        const last = index >= store.length - columns;
         const old = prior?.item;
         if (old !== undefined && item !== undefined && data && itemsAreEqual?.(old, item, index, data)) item = old;
         return {
@@ -1161,15 +1155,15 @@ export class Viewport<T> {
             index,
             item,
             key,
-            last: index >= store.length - columns,
+            last,
             // The final physical row can contain fewer items than the other rows.
-            lastRow: store.row(index) === store.row(store.length - 1),
-            left: `${(store.column(index) * 100) / columns}%`,
+            lastRow: columns > 1 ? store.row(index) === store.row(store.length - 1) : last,
+            left: columns > 1 ? `${(store.column(index) * 100) / columns}%` : "0%",
             slot: prior && type === prior.type ? prior.slot : -1,
             top: y,
             type,
             version: edit && prior && !(store.relocate?.(prior.index)! >= 0) ? edit.revision : prior?.version,
-            width: `${(store.span(index) * 100) / columns}%`,
+            width: columns > 1 ? `${(store.span(index) * 100) / columns}%` : "100%",
         };
     }
 
