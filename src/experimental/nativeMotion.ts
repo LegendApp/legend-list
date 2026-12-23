@@ -2,6 +2,7 @@ import { AccessibilityInfo, type NativeScrollEvent, type NativeSyntheticEvent, P
 
 import type { Controls } from "./Controls";
 import { timestamp } from "./clock";
+import { getOptions } from "./getOptions";
 import { abs, finite, max, min } from "./math";
 import type { Target } from "./Viewport";
 import { previousJump, scrollTo } from "./window.native";
@@ -366,8 +367,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         clearTimers();
         delay = 0;
         controls.active = false;
-        v.deferred = undefined;
-        sample = undefined;
+        v.deferred = sample = undefined;
         last = -Infinity;
     }
     function settle() {
@@ -380,7 +380,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                 followFrame = undefined;
                 const mode = controls.props.maintainScrollAtEnd;
                 if (mode && v.intent && !controls.active && !controls.moving)
-                    void controls.ref.scrollToEnd({ animated: typeof mode === "object" && mode.animated === true });
+                    void controls.ref.scrollToEnd({ animated: !!getOptions(mode)?.animated });
             });
         }
     }

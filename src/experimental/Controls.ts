@@ -175,7 +175,7 @@ export class Controls<T> {
         }
         const auto = view.animate;
         view.animate = undefined;
-        if (auto && (isNative || !this.webAnimating)) {
+        if ((isNative || !this.webAnimating) && auto) {
             if (this.moving) this.cancel();
             if (!followEnd(this, auto)) void this.move(auto);
         }
@@ -189,10 +189,9 @@ export class Controls<T> {
         if (this.animation !== undefined) cancelAnimationFrame(this.animation);
         this.animation = undefined;
         this.clearWait();
-        view.jump = view.request = view.landing = view.animate = undefined;
+        view.jump = view.approach = view.request = view.landing = view.animate = undefined;
         this.resolve();
         if (!isNative) this.webAnimating = false;
-        view.approach = undefined;
         view.fling = false;
     };
     finishJump = () => {
@@ -223,7 +222,7 @@ export class Controls<T> {
     land(target: Target) {
         const { view } = this;
         // Rows above or at the destination can measure after the first scroll write.
-        if (!("offset" in target) && !(!isNative && this.webAnimating && view.inputs.getFixedItemSize)) {
+        if (!("offset" in target) && (isNative || !this.webAnimating || !view.inputs.getFixedItemSize)) {
             view.landing = { expires: timestamp() + 1000, target: this.follow(target) };
         }
         this.animation = undefined;
@@ -255,8 +254,7 @@ export class Controls<T> {
         else this.cancel();
         this.samples = { scrollHistory: [] };
         view.lastFastFlingAt = -Infinity;
-        view.deferred = view.intent = undefined;
-        view.held = undefined;
+        view.deferred = view.intent = view.held = undefined;
         return new Promise<void>((done) => {
             this.setPending(done);
             if (!view.height || !this.motion?.drive(target, animated, interrupted)) this.land(target);
@@ -277,13 +275,9 @@ export class Controls<T> {
         const v = this.view;
         if (index < 0 || index >= v.geometry.length) return Promise.resolve();
         v.geometry.resolveTarget(index);
-        const start = v.leading + v.positionAtIndex(index) + itemOffset - (viewportMargin?.start ?? 0);
-        const end =
-            start +
-            (viewportMargin?.start ?? 0) +
-            (itemLength ?? v.geometry.size(index) - itemOffset) +
-            (viewportMargin?.end ?? 0) -
-            v.height;
+        const top = v.leading + v.positionAtIndex(index) + itemOffset;
+        const start = top - (viewportMargin?.start ?? 0);
+        const end = top + (itemLength ?? v.geometry.size(index) - itemOffset) + (viewportMargin?.end ?? 0) - v.height;
         if (start < v.scroll || end > v.scroll)
             return this.move({ offset: start < v.scroll ? start : min(start, end) }, animated);
         return Promise.resolve();
@@ -321,8 +315,7 @@ export class Controls<T> {
         const last = this.snap;
         if (last && sameValues(key, last.key)) return last.value;
         const value = indices?.map((i) => nativeOffset(this, v.leading + v.positionAtIndex(i)));
-        const same = last?.value && value && sameValues(value, last.value);
-        this.snap = { key, value: same ? last.value : value };
+        this.snap = { key, value: last?.value && value && sameValues(value, last.value) ? last.value : value };
         return this.snap.value;
     }
     // The listenable values that getState also returns.
@@ -369,8 +362,10 @@ export class Controls<T> {
         const { height, scroll, frame } = v;
         const p = this.props;
         const host = this.host?.current;
-        const external = !isNative && (p.useWindowScroll || ("scrollElement" in p && p.scrollElement));
-        const relative = isNative || !external ? undefined : host?.getRawScrollOffset?.();
+        const relative =
+            isNative || !(p.useWindowScroll || ("scrollElement" in p && p.scrollElement))
+                ? undefined
+                : host?.getRawScrollOffset?.();
         const physical = isNative || !host?.getRawScrollOffset ? host?.getCurrentScrollOffset?.() : undefined;
         const observed = finite(physical) ? physical : (this.observed ?? scroll);
         return {

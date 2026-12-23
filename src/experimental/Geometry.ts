@@ -537,7 +537,7 @@ export class Geometry<T> {
     }
 
     measure(index: number, size: number, key?: string) {
-        if (index < 0 || index >= this.length || !finite(size) || size < 0) return false;
+        if (!(index >= 0 && index < this.length && size >= 0 && finite(size))) return false;
         if (key !== undefined) this.measured.set(key, index);
         this.byKey?.set(key ?? this.key(index), size);
         this.hints?.delete(index);
@@ -618,7 +618,8 @@ export class Geometry<T> {
         if (this.columns !== 1 || !this.sampled || this.inputs.synchronous === "macos") return;
         const rising = this.estimate > (this.inputs.estimatedItemSize ?? 100);
         if (first !== undefined) {
-            // Three matching rows before the target suggest a different section. Pairs are common in photo feeds.
+            // At the initial position, the rows before the target can belong to a different section.
+            // Use their size above the window when they agree with each other but differ from the average.
             const size = this.known(first);
             if (size && size === this.known(first + 1) && size === this.known(first + 2) && size !== this.known(at)) {
                 this.free = this.offset(first, true);

@@ -216,7 +216,7 @@ export function drawBounds<T>(view: Viewport<T>, offset: number, native?: Native
         (view.dragGeneration === view.generation || (pin && abs(pin.destination - pin.source) > height));
     const requested = view.distance;
     const buffer = compact ? 0 : min(drawLimit ?? requested, requested);
-    let { top, bottom } = view.bufferedBounds(offset, buffer);
+    let { top, bottom } = view.bounds(offset, buffer);
     // A fast reversal can expose the trailing side before the next commit.
     // Opening in the middle, either side can become the leading edge.
     if (inputs.ios && inputs.synchronous && drawLimit === Infinity && buffer > 0) {
@@ -272,7 +272,7 @@ export function releaseRows<T>(
 ) {
     const { inputs, released } = view;
     // Native vertical rows keep their content where it was until another row claims the slot.
-    const keep = !!isNative && !!inputs.recycleItems && !inputs.horizontal && !inputs.positionComponentInternal;
+    const keep = isNative && !!inputs.recycleItems && !inputs.horizontal && !inputs.positionComponentInternal;
 
     for (const row of available.values()) {
         if (keep && !row.sticky) released.set(row.key, row);

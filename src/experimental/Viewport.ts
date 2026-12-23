@@ -111,7 +111,7 @@ export interface IndexTarget {
 export type Target = IndexTarget | { offset: number } | { end: true; viewOffset?: number };
 
 export interface Frame<T> {
-    measurementCorrection?: number;
+    correction?: number;
     generation: number;
     rows: Row<T>[];
     total: number;
@@ -736,7 +736,7 @@ export class Viewport<T> {
             this.height = input.height;
             const anchor = this.applyData(next, replaced, input.edit);
             if (anchor) {
-                if (anchor.advanced && !isNative) this.beforePrepend = this.frame.total;
+                if (!isNative && anchor.advanced) this.beforePrepend = this.frame.total;
                 if (isNative && anchor.advanced && next.ios && !next.synchronous && this.deferred)
                     beforePrepend = this.frame.total;
                 restored = anchor.index;
@@ -872,7 +872,7 @@ export class Viewport<T> {
             changeToPublish = undefined;
             if (revision === store.revision) {
                 if (isNative && inputs.ios && measured && !target && this.scroll !== incoming)
-                    frame.measurementCorrection = this.scroll;
+                    frame.correction = this.scroll;
                 if (isNative && inputs.nativeAnchor)
                     applyShift(this, incoming, beforePrepend, extent, anchorEnd, anchor !== undefined);
                 if (target) this.intent = mode && end - this.scroll <= 1 ? true : undefined;
@@ -974,7 +974,7 @@ export class Viewport<T> {
         return true;
     }
 
-    bufferedBounds(offset: number, buffer: number) {
+    bounds(offset: number, buffer: number) {
         const { inputs, height, drawLimit } = this;
         let top = offset - buffer;
         let bottom = offset + height + buffer;

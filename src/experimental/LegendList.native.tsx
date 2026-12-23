@@ -403,7 +403,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const write = useCallback((offset: number, owner: Controls<T>) => {
         receipt.awaiting = true;
         // Measurement can move the anchor again after UIKit has ended deceleration.
-        const correction = owner.active || owner.view.frame.measurementCorrection === offset;
+        const correction = owner.active || owner.view.frame.correction === offset;
         receipt.correction = correction && !owner.moving ? nativeOffset(owner, offset) : undefined;
         if (owner.motion?.write) return owner.motion.write(offset);
         if (host.current) expectOffset(owner, offset);

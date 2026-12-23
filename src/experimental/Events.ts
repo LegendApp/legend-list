@@ -212,8 +212,10 @@ export class Events<T> {
             this.adaptive("normal", "ready");
         }
         if (!prev) p.onLoad?.({ elapsedTimeInMs: timestamp() - this.started });
-        if (first) p.onReady?.();
-        if (first) this.start = this.end = undefined;
+        if (first) {
+            p.onReady?.();
+            this.start = this.end = undefined;
+        }
         this.edges();
         const { header: headerSize = 0, footer: footerSize = 0 } = v.inputs;
         if (headerSize !== this.metrics?.headerSize || footerSize !== this.metrics?.footerSize) {

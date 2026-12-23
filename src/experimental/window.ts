@@ -51,9 +51,7 @@ export const drawBounds: typeof Native.drawBounds = (view, offset) => {
         ? compositorMargin(requested, height) +
           (inputs.horizontal || inputs.stickyHeaderIndices?.length ? 0 : min(requested / 3, height / 4))
         : min(drawLimit ?? requested, requested);
-    const bounds = settled
-        ? { bottom: offset + height + buffer, top: offset - buffer }
-        : view.bufferedBounds(offset, buffer);
+    const bounds = settled ? { bottom: offset + height + buffer, top: offset - buffer } : view.bounds(offset, buffer);
     if (inputs.maintainScrollAtEnd && bounds.bottom > geometry.total)
         bounds.top = min(bounds.top, geometry.total - height - 2 * buffer);
     bounds.top = max(0, bounds.top);
