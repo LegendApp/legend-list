@@ -214,6 +214,30 @@ describe.each(listImplementations)("$name list", ({ LegendList, name }) => {
         }
     });
 
+    // The original list reads the live offset on another path.
+    test.if(name === "independent")(
+        "iOS without scroll events still renders the live viewport after an instant scroll",
+        async () => {
+            const list = await mount("ios");
+            try {
+                const c = list.controller!;
+                await act(async () => void list.ref.current!.scrollToOffset({ animated: false, offset: 3000 }));
+                // The reader takes over. No scroll event ever confirms the write.
+                await act(async () =>
+                    list.host().props.onScrollBeginDrag?.({ nativeEvent: { contentOffset: { x: 0, y: 3000 } } }),
+                );
+                await act(async () => c.onWindow!(window(3000)));
+                const before = list.mounted();
+                expect(before).toContain(60);
+                if (c.readOffsetRef) c.readOffsetRef.current = () => 6000;
+                await list.measureRows(51, before);
+                expect(list.mounted()).toContain(120);
+            } finally {
+                await list.unmount();
+            }
+        },
+    );
+
     test("Android releases temporary jump rows before repeating the same feed walk", async () => {
         const list = await mount("android");
         try {

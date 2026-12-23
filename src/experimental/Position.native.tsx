@@ -2,6 +2,7 @@ import * as React from "react";
 import type { View, ViewProps } from "react-native";
 
 import type { TypedForwardRef, TypedMemo } from "@/types.internal";
+import { createContext, memo, useCallback, useContext } from "./reactHooks";
 
 type PositionState = {
     state: { layoutAdjustmentEpoch: number; scrollingTo: boolean };
@@ -10,12 +11,12 @@ type PositionState = {
     ready: boolean;
     active: boolean;
 };
-const PositionContext = React.createContext<PositionState | null>(null);
-const useStateContext = () => React.useContext(PositionContext)!;
+const PositionContext = createContext<PositionState | null>(null);
+const useStateContext = () => useContext(PositionContext)!;
 const peek$ = (ctx: PositionState, _key: `containerItemKey${number}`) => ctx.identity;
 
 function useCombinedRef<T>(first?: React.Ref<T>, second?: React.Ref<T>) {
-    return React.useCallback(
+    return useCallback(
         (node: T | null) => {
             for (const ref of [first, second]) {
                 if (typeof ref === "function") ref(node);
@@ -32,7 +33,7 @@ export const internal = {
     POSITION_OUT_OF_VIEW: -1e6,
     peek$,
     typedForwardRef: React.forwardRef as TypedForwardRef,
-    typedMemo: React.memo as TypedMemo,
+    typedMemo: memo as TypedMemo,
     useArr$(
         keys: [
             `containerPosition${number}`,

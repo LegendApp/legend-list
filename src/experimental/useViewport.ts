@@ -3,8 +3,22 @@ import * as React from "react";
 import type { DataSource } from "@/data-source";
 import type { LegendListPropsBase, LegendListRef } from "@/types.base";
 import { Controls } from "./Controls";
+import { listLength } from "./Geometry";
 import { Context, useRow } from "./hooks";
 import { isNative } from "./host";
+import { abs, finite, max } from "./math";
+import {
+    createElement,
+    isValidElement,
+    memo,
+    useCallback,
+    useEffect,
+    useImperativeHandle,
+    useLayoutEffect,
+    useMemo,
+    useRef,
+    useState,
+} from "./reactHooks";
 import { Slots, type Stream } from "./slots";
 import { type Frame, type ListInputs, type Row, Viewport } from "./Viewport";
 import { diagnostics } from "./validation";
@@ -57,10 +71,10 @@ type CellProps<T> = Pick<Row<T>, "item" | "index" | "type"> & {
 export type RenderSeparator<T> = (item: T, index: number) => React.ReactNode;
 type RowRead<T> = { index: number; data?: readonly T[]; indexRead?: boolean; dataRead?: boolean; live?: boolean };
 
-export const Cell = React.memo(function RenderItem<T>(props: CellProps<T>) {
+export const Cell = memo(function RenderItem<T>(props: CellProps<T>) {
     const { item, index, type, renderItem } = props;
     const data = props.data ?? props.controls.view.inputs?.data;
-    const committed = React.useRef<{ props: CellProps<T>; read: RowRead<T>; content: React.ReactNode } | null>(null);
+    const committed = useRef<{ props: CellProps<T>; read: RowRead<T>; content: React.ReactNode } | null>(null);
     let result = committed.current;
     const prior = result?.props;
     if (
@@ -82,32 +96,32 @@ export const Cell = React.memo(function RenderItem<T>(props: CellProps<T>) {
     // Capturing unread data in the effect keeps the entire previous array on recycled cells.
     const observedData = result.read.dataRead ? data : undefined;
     // Event handlers can read a moved row later. Don't expose a speculative render.
-    React.useLayoutEffect(() => {
+    useLayoutEffect(() => {
         result.read.index = index;
         result.read.live = true;
         result.read.data = observedData;
         committed.current = { ...result, props };
     });
     return props.separator
-        ? React.createElement(Context.Provider, { value: props }, result.content, props.separator(item!, index))
-        : React.createElement(Context.Provider, { value: props }, result.content);
+        ? createElement(Context.Provider, { value: props }, result.content, props.separator(item!, index))
+        : createElement(Context.Provider, { value: props }, result.content);
 }) as <T>(props: CellProps<T>) => React.ReactElement;
 
 // Layout always sees every native event. Only the consumer's callback is throttled.
 export function useScrollCallback<E>(send: ((event: E) => void) | undefined, interval = 0) {
     const enabled = !!send && interval > 0;
-    const [state] = React.useState(() => ({
+    const [state] = useState(() => ({
         last: -Infinity,
         timer: undefined as ReturnType<typeof setTimeout> | undefined,
     }));
-    React.useLayoutEffect(
+    useLayoutEffect(
         () => () => {
             clearTimeout(state.timer);
             state.last = -Infinity;
         },
         [state, enabled, interval],
     );
-    return React.useMemo(() => {
+    return useMemo(() => {
         if (!enabled) return send;
         return (event: E) => {
             const deliver = () => {
@@ -199,7 +213,7 @@ export function hostProps<P extends object>(props: P) {
 }
 
 export function component(value: ListProps<unknown>["ListHeaderComponent"]) {
-    return !value || React.isValidElement(value) ? value : React.createElement(value);
+    return !value || isValidElement(value) ? value : createElement(value);
 }
 
 export function useViewport<T>(
@@ -246,14 +260,14 @@ export function useViewport<T>(
     const parent = useRow();
     const sourceKey = props.dataKey ?? parent?.identity;
     // Commit the measured host and its first rows together.
-    const [box] = React.useState(() => ({
+    const [box] = useState(() => ({
         collapsed: false,
         cross: 0,
         height: showImmediately ? (estimatedExtent ?? windowSize?.() ?? 0) : 0,
         layout: undefined as (() => void) | undefined,
     }));
     const { height, cross } = box;
-    const resize = React.useCallback(
+    const resize = useCallback(
         (value: number, span = box.cross) => {
             // Keep tracking content while the keyboard temporarily collapses the host.
             if (value === 0) diagnostics?.empty(!!horizontal);
@@ -266,27 +280,24 @@ export function useViewport<T>(
         },
         [box, horizontal],
     );
-    const [header, setHeader] = React.useState<number>();
-    const [footer, setFooter] = React.useState<number>();
-    const [separator, setSeparator] = React.useState(0);
+    const [header, setHeader] = useState<number>();
+    const [footer, setFooter] = useState<number>();
+    const [separator, setSeparator] = useState(0);
 
-    const data = React.useMemo(
+    const data = useMemo(
         () => items ?? (dataSource ? undefined : (React.Children.toArray(listChildren) as T[])),
         [items, dataSource, listChildren],
     );
-    const [access] = React.useState(() => ({ current: data, tracked: false }));
-    const renderNext = React.useCallback(
+    const [access] = useState(() => ({ current: data, tracked: false }));
+    const renderNext = useCallback(
         (read: RowRead<T>, item: T | undefined, type?: string) => {
-            const index = () => {
-                read.indexRead = true;
-                return read.index;
-            };
             if (dataSource) {
                 return render({
                     dataSource,
                     extraData,
                     get index() {
-                        return index();
+                        read.indexRead = true;
+                        return read.index;
                     },
                     item,
                     type,
@@ -300,7 +311,8 @@ export function useViewport<T>(
                 },
                 extraData,
                 get index() {
-                    return index();
+                    read.indexRead = true;
+                    return read.index;
                 },
                 item: item!,
                 type,
@@ -308,7 +320,7 @@ export function useViewport<T>(
         },
         [render, dataSource, extraData, access],
     );
-    const committedRender = React.useRef(renderNext);
+    const committedRender = useRef(renderNext);
     // An absolute overlay can span the entire content. Counting it as content would grow the list on every layout.
     const measuredHeader = props.ListHeaderComponent && !headerOverlay ? header : 0;
     const measuredFooter = props.ListFooterComponent && !footerOverlay ? footer : 0;
@@ -318,16 +330,16 @@ export function useViewport<T>(
     function offsets(report?: Partial<import("@/types.base").Insets> | null) {
         const end = horizontal ? (inverted ? "left" : "right") : "bottom";
         const native = isNative && ios ? props.contentInset : undefined;
-        const inset = (report?.[end] ?? native?.[end] ?? 0) + Math.max(0, props.contentInsetEndAdjustment ?? 0);
-        const owned = props.anchoredEndSpaceOwnerInternal === "scroll";
+        const inset = (report?.[end] ?? native?.[end] ?? 0) + max(0, props.contentInsetEndAdjustment ?? 0);
+        const outside = isNative && props.anchoredEndSpaceOwnerInternal !== "scroll" && !inverted;
         return {
             insetEnd: paddingEnd,
             insetStart: paddingStart,
-            insetTop: isNative && ios && !horizontal ? Math.max(0, report?.top ?? native?.top ?? 0) : 0,
+            insetTop: isNative && ios && !horizontal ? max(0, report?.top ?? native?.top ?? 0) : 0,
             inverted,
-            minimum: typeof minSize === "number" && Number.isFinite(minSize) ? minSize : 0,
-            outside: isNative && !owned && !inverted ? inset : 0,
-            scrollInset: !isNative || owned || inverted ? inset : 0,
+            minimum: typeof minSize === "number" && finite(minSize) ? minSize : 0,
+            outside: outside ? inset : 0,
+            scrollInset: outside ? 0 : inset,
         };
     }
     function layout(bounds = offsets(), anchorOffset = 0, current = props) {
@@ -350,7 +362,7 @@ export function useViewport<T>(
             },
         };
     }
-    const [viewport] = React.useState(() => {
+    const [viewport] = useState(() => {
         const view = new Viewport<T>();
         const initial = props.initialScrollIndex;
         // Android can still be settling an interior target when the first scroll starts.
@@ -359,7 +371,7 @@ export function useViewport<T>(
             ios === false &&
             typeof initial === "object" &&
             initial?.viewPosition &&
-            initial.index !== (dataSource?.getLength() ?? data?.length ?? 0) - 1;
+            initial.index !== listLength({ data, dataSource }) - 1;
         // Apps that start with a small buffer can widen it themselves without a second delay.
         view.drawLimit = keepBuffer || (props.drawDistance ?? 250) <= 50 ? Infinity : 50;
         // A native host can start at an estimated offset even while its first rows wait for layout.
@@ -371,7 +383,7 @@ export function useViewport<T>(
         if (seed && seed > 0) view.update({ ...layout(), height: seed });
         return view;
     });
-    const [stream] = React.useState((): Stream<T> => {
+    const [stream] = useState((): Stream<T> => {
         // Avoid mounting a screenful of variable rows before the host can report its height.
         // The native end offset still applies when the measured window mounts.
         const seeded =
@@ -380,7 +392,7 @@ export function useViewport<T>(
             (!dataSource || estimatedExtent || estimatedItemSize || viewport.frame.rows.every((row) => row.fixed));
         return { frame: height || seeded ? viewport.frame : { generation: 0, rows: [], total: 0 } };
     });
-    const [, renderList] = React.useState<Frame<T>>();
+    const [, renderList] = useState<Frame<T>>();
     // A suspended fill must leave the committed empty viewport and its subscriptions intact.
     const filling = !!(showImmediately && height && data?.length && !viewport.geometry.length);
     let { frame } = stream;
@@ -389,19 +401,19 @@ export function useViewport<T>(
         draft.drawLimit = viewport.drawLimit;
         frame = draft.update(layout());
     }
-    const slots = React.useMemo(() => {
+    const slots = useMemo(() => {
         if (!props.recycleItems) return;
         const pool = new Slots<T>(viewport);
         pool.assign(frame);
         return pool;
     }, [!!props.recycleItems, !!(showImmediately && data?.length)]);
-    const activeSlots = React.useRef(slots);
-    React.useLayoutEffect(() => {
+    const activeSlots = useRef(slots);
+    useLayoutEffect(() => {
         activeSlots.current = slots;
-        if (!filling) slots?.assign(viewport.frame, stream.place?.(viewport, stream.frame));
+        if (!filling) slots?.assign(viewport.frame, isNative ? undefined : stream.place?.(viewport, stream.frame));
     }, [slots, viewport]);
-    const publish = React.useCallback((next: Frame<T>) => {
-        const origin = stream.place?.(viewport, next);
+    const publish = useCallback((next: Frame<T>) => {
+        const origin = isNative ? undefined : stream.place?.(viewport, next);
         activeSlots.current?.assign(next, origin);
         if (next === stream.frame) return;
         stream.frame = next;
@@ -410,18 +422,18 @@ export function useViewport<T>(
         stream.queued = !!stream.notify;
         renderList(next);
     }, []);
-    const [controls] = React.useState(() => {
+    const [controls] = useState(() => {
         const owner = new Controls(viewport, publish);
         if (isNative && (showImmediately || !getFixedItemSize))
             owner.mode = props.experimental_adaptiveRender?.initialMode ?? "normal";
         return owner;
     });
-    React.useEffect(() => {
+    useEffect(() => {
         if (!height || viewport.drawLimit === Infinity) return;
         const widen = () => {
             if (viewport.drawLimit === Infinity) return;
-            const distance = Math.max(viewport.inputs.drawDistance ?? 250, scrollLookahead(viewport) / 1.5);
-            const next = viewport.drawLimit! + Math.max(1, viewport.height / 2);
+            const distance = max(viewport.distance, scrollLookahead(viewport) / 1.5);
+            const next = viewport.drawLimit! + max(1, viewport.height / 2);
             // Both ends grow at once. Fold a final fraction of a row into this commit.
             viewport.drawLimit = (distance - next) * 2 > viewport.geometry.estimate ? next : Infinity;
             if (distance > 50)
@@ -442,8 +454,8 @@ export function useViewport<T>(
         if (!props.experimental_adaptiveRender && controls.mode !== "normal")
             controls.events.adaptive("normal", "initial");
     };
-    React.useLayoutEffect(sync);
-    React.useLayoutEffect(() => {
+    useLayoutEffect(sync);
+    useLayoutEffect(() => {
         box.layout = () => {
             if (box.height > 0)
                 publish(
@@ -476,18 +488,18 @@ export function useViewport<T>(
         extraData,
         ...layoutKeys.map((key) => props[key]),
     ]);
-    React.useLayoutEffect(() => {
+    useLayoutEffect(() => {
         const pin = props.alwaysRender;
         if (!viewport.inputs || viewport.inputs.alwaysRender === pin) return;
         if (viewport.pinsFit(pin)) viewport.inputs.alwaysRender = pin;
         else box.layout?.();
     }, [box, viewport, props.alwaysRender]);
-    React.useLayoutEffect(() => {
+    useLayoutEffect(() => {
         if (!dataSource || !height) return;
         return dataSource.subscribe((edit) => publish(viewport.mutate(dataSource, edit)));
     }, [dataSource, viewport, height > 0]);
 
-    const hostPosition = React.useRef({
+    const hostPosition = useRef({
         extent: 0,
         offset: isNative ? viewport.scroll : 0,
         restore: false,
@@ -506,11 +518,11 @@ export function useViewport<T>(
             !controls.moving &&
             !controls.active &&
             !hostPosition.restore &&
-            Math.abs(viewport.scroll - viewport.endOffset) < 1
+            viewport.atEnd
         )
             expected = viewport.scroll;
         if (isNative && endHeld(viewport) && expected > shown.total - height)
-            expected = Math.max(viewport.minOffset, shown.total - height);
+            expected = max(viewport.minOffset, shown.total - height);
         // Another list can move a shared web scroll owner without changing our clamped offset.
         const writes =
             (isNative &&
@@ -519,8 +531,9 @@ export function useViewport<T>(
                 viewport.inputs.maintainScrollAtEnd &&
                 (viewport.intent ?? viewport.nearEnd())) ||
             (isNative && viewport.inputs.inverted && hostPosition.extent !== shown.total - height) ||
-            (controls.moving && (viewport.request || controls.host?.current?.getRawScrollOffset)) ||
-            Math.abs((viewport.initialOffset ?? viewport.scroll) - expected) >= placementTolerance;
+            (controls.moving &&
+                (isNative ? viewport.request : viewport.request || controls.host?.current?.getRawScrollOffset)) ||
+            abs((viewport.initialOffset ?? viewport.scroll) - expected) >= placementTolerance;
         return { expected, writes };
     };
     // Rows moved by a scroll correction render with the epoch that commit assigns to it.
@@ -556,11 +569,11 @@ export function useViewport<T>(
         if (!isNative) diagnostics?.web(controls.props, viewport);
         controls.commit();
     };
-    React.useLayoutEffect(() => {
+    useLayoutEffect(() => {
         if (stream.ran !== frame) commit(frame);
     }, [frame, viewport, write, controls, height, placing]);
 
-    const observe = React.useCallback(
+    const observe = useCallback(
         (observed: number, nativeSize?: number, timestamp?: number) => {
             if (viewport.generation === 0 || !controls.enabled) return;
             const before = viewport.frame;
@@ -577,8 +590,8 @@ export function useViewport<T>(
         },
         [viewport, controls],
     );
-    React.useImperativeHandle(listRef, () => controls.ref, [controls]);
-    React.useLayoutEffect(() => {
+    useImperativeHandle(listRef, () => controls.ref, [controls]);
+    useLayoutEffect(() => {
         controls.onPhysicalScroll = observe;
         return controls.attach();
     }, [controls, observe]);
@@ -595,17 +608,17 @@ export function useViewport<T>(
             props.dataVersion !== dataVersion
           ? committedRender.current
           : renderNext;
-    const owner = React.useMemo(
+    const owner = useMemo(
         () => ({ controls, size: { height: horizontal ? cross : height, width: horizontal ? height : cross } }),
         [controls, height, cross, horizontal],
     );
-    const cell = React.useCallback(
+    const cell = useCallback(
         (
             row: Pick<Row<T>, "index" | "item" | "type" | "version" | "last">,
             identity: string,
             renderSeparator?: RenderSeparator<T>,
         ) => {
-            return React.createElement(Cell<T>, {
+            return createElement(Cell<T>, {
                 controls,
                 data: cellData,
                 dataKey,
@@ -623,7 +636,7 @@ export function useViewport<T>(
         },
         [cellData, dataKey, dataVersion, controls, owner, renderItem],
     );
-    React.useImperativeHandle(props.refScrollView, () => host?.current, [host]);
+    useImperativeHandle(props.refScrollView, () => host?.current, [host]);
     return {
         adjustment,
         cell,
@@ -633,7 +646,7 @@ export function useViewport<T>(
         frame,
         hostPosition,
         observe,
-        provide: (children: React.ReactNode) => React.createElement(Context.Provider, { value: owner }, children),
+        provide: (children: React.ReactNode) => createElement(Context.Provider, { value: owner }, children),
         publish,
         // Zero is a measured edge. An estimate cannot authorize the opening reveal.
         ready:

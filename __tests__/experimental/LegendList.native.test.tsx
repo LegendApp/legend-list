@@ -1641,6 +1641,31 @@ test.each(["ios", "android"])("follows the end when native content length arrive
     }
 });
 
+test("Android still sends a waiting end write after the total changes by a rounding error", () => {
+    const saved = Platform.OS;
+    Object.assign(Platform, { OS: "android" });
+    const clock = installFakeClock();
+    const list = motionList({ getFixedItemSize: undefined });
+    try {
+        list.extent(1000);
+        list.grow(2);
+        act(() => clock.advance(64));
+        expect(list.writes).toEqual([]);
+        const total = list.ref.current!.getState().contentLength;
+        act(() => list.ref.current!.setItemSize("0", { height: 50 + 1e-9, width: 300 }));
+        const next = list.ref.current!.getState().contentLength;
+        expect(next).not.toBe(total);
+        list.extent(next);
+        act(() => clock.advance(64));
+        expect(list.writes).toHaveLength(1);
+        expect(list.writes[0]).toBeCloseTo(total - 300, 5);
+    } finally {
+        list.unmount();
+        clock.restore();
+        Object.assign(Platform, { OS: saved });
+    }
+});
+
 test("native animation retries use time since the last progress even if the wall clock changes", async () => {
     const saved = Platform.OS;
     Object.assign(Platform, { OS: "android" });

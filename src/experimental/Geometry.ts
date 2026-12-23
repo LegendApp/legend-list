@@ -1,5 +1,6 @@
 import { PackedRows } from "@/core/packRows";
 import type { CollectionChange } from "@/types.internal";
+import { abs, finite, max, min } from "./math";
 import type { ListInputs } from "./Viewport";
 import { layoutSize, sameValues } from "./validation";
 
@@ -7,6 +8,10 @@ type SavedRow = { item: unknown; index: number; last: boolean; size: number; inp
 const saved = new WeakMap<object, Map<string, SavedRow>>();
 const limit = 1000;
 const requested = 128;
+
+export function listLength({ data, dataSource }: Pick<ListInputs<unknown>, "data" | "dataSource">) {
+    return dataSource?.getLength() ?? data?.length ?? 0;
+}
 
 // Measured sizes survive an extraData change. A fixed-size callback can depend on it.
 export function sameSizing<T>(before: ListInputs<T>, next: ListInputs<T>) {
@@ -19,10 +24,11 @@ export function sameSizing<T>(before: ListInputs<T>, next: ListInputs<T>) {
     );
 }
 
-// A Fenwick tree stores only deviations from the estimate. Its indexes are one-based rows.
+// A sparse Fenwick tree stores measured totals and counts by one-based row. For grids it stores the
+// change from each estimated row maximum instead, since one item won't determine the row height.
 // Plain lists and uniform grids need no per-item storage until an item is measured.
 export class Geometry<T> {
-    private readonly deltas = new Map<number, number>();
+    private readonly tree = new Map<number, { sum: number; count: number }>();
     private measured = new Map<string, number>();
     private paused?: Map<number, number>;
     private readonly sizes = new Map<number, number>();
@@ -33,11 +39,14 @@ export class Geometry<T> {
     private capacity: number;
     readonly columns: number;
     estimate: number;
-    private readonly counts?: Map<number, number>;
+    // The first `free` unmeasured rows are above the reader. They have their own size, which keeps the rows on screen
+    // in place while the estimate below follows the measured average.
+    private above = 0;
+    private free = 0;
     private positive = 0;
     // Single-column lists accumulate exact sizes. Grids accumulate changes to each estimated row maximum.
     private sum = 0;
-    sampled = false;
+    sampled?: boolean;
     length: number;
 
     // Only mixed layouts need to remember which callbacks declined a fixed size.
@@ -54,13 +63,12 @@ export class Geometry<T> {
         this.inputs = inputs;
         const columns = inputs.numColumns ?? 1;
         this.columns = columns;
-        if (columns === 1 && inputs.estimateFromRows === true) this.counts = new Map();
-        const length = inputs.dataSource?.getLength() ?? inputs.data?.length ?? 0;
-        if (!Number.isInteger(length) || length < 0 || length > 0xffffffff) throw new RangeError("Invalid length");
+        const length = listLength(inputs);
+        if (!(Number.isInteger(length) && length >= 0 && length <= 0xffffffff)) throw new RangeError("Invalid length");
         this.length = length;
         this.estimate = initial ? (inputs.estimatedItemSize ?? 100) : 0;
         this.gap = inputs.columnWrapperStyle?.rowGap ?? inputs.columnWrapperStyle?.gap ?? 0;
-        if (!(this.estimate >= 0 && Number.isFinite(this.estimate))) throw new RangeError("Invalid estimate");
+        if (!(this.estimate >= 0 && finite(this.estimate))) throw new RangeError("Invalid estimate");
         if (columns < 1 || !Number.isInteger(columns)) throw new RangeError("Invalid column count");
         if (columns > 1 && inputs.overrideItemLayout) {
             this.packing = new PackedRows(length, columns);
@@ -73,11 +81,11 @@ export class Geometry<T> {
             });
         }
         this.count = this.packing?.first.length ?? Math.ceil(length / columns);
-        this.capacity = 2 ** Math.ceil(Math.log2(Math.max(1, this.count)));
+        this.capacity = 2 ** Math.ceil(Math.log2(max(1, this.count)));
         // An array can supply a better estimate without reading every row up to an initial index.
         const sample =
             inputs.data && inputs.getFixedItemSize && inputs.estimateFromRows
-                ? Array.from({ length: Math.min(length, 20) }, (_, i) => this.fixedSize(i, this.item(i)))
+                ? Array.from({ length: min(length, 20) }, (_, i) => this.fixedSize(i, this.item(i)))
                 : undefined;
         if (sample && !this.variable) {
             const sum = sample.reduce<number>((n, size) => n + size!, 0);
@@ -112,15 +120,15 @@ export class Geometry<T> {
     reuse(next: ListInputs<T>, appendOnly = false) {
         const before = this.inputs;
         const data = next.data;
-        const length = data?.length ?? next.dataSource?.getLength() ?? 0;
+        const length = listLength(next);
         const count = Math.ceil(length / this.columns);
         if (!this.length || length < this.length) return false;
         let changed: number[] | undefined;
         if (data && before.data) {
             const prior = before.data;
             if (
-                data === prior ||
                 this.hints?.size ||
+                data === prior ||
                 next.dataVersion !== before.dataVersion ||
                 !sameSizing(before, next)
             )
@@ -169,8 +177,8 @@ export class Geometry<T> {
         } else if (!appendOnly || next !== before || this.columns !== 1) return false;
         // A new Fenwick root covers the entire old tree.
         while (count > this.capacity) {
-            this.deltas.set(this.capacity * 2, this.deltas.get(this.capacity) ?? 0);
-            this.counts?.set(this.capacity * 2, this.counts.get(this.capacity) ?? 0);
+            const root = this.tree.get(this.capacity);
+            if (root) this.tree.set(this.capacity * 2, { ...root });
             this.capacity *= 2;
         }
         // An incomplete last row can grow when a new cell joins it.
@@ -232,8 +240,7 @@ export class Geometry<T> {
     averages() {
         const averages: Record<string, { count: number; average: number }> = Object.create(null);
         for (const [index, size] of this.sizes) {
-            if (this.known(index) === undefined) continue;
-            if (!size || (this.fixed && !this.variable?.has(index))) continue;
+            if (!this.known(index) || (this.fixed && !this.variable?.has(index))) continue;
             const type = this.inputs.getItemType;
             const item = type && this.item(index);
             const name = (item !== undefined && type?.(item, index)) || "default";
@@ -485,18 +492,20 @@ export class Geometry<T> {
     }
 
     first(row: number) {
-        return this.packing ? (this.packing.first[row] ?? this.length) : Math.min(this.length, row * this.columns);
+        return this.packing ? (this.packing.first[row] ?? this.length) : min(this.length, row * this.columns);
     }
 
     size(index: number) {
-        return this.sizes.get(index) ?? this.estimate;
+        return (
+            this.sizes.get(index) ?? (this.free && this.offset(index, true) < this.free ? this.above : this.estimate)
+        );
     }
 
     private height(row: number) {
         if (this.columns === 1) return this.size(row);
         let height = 0;
         const end = this.first(row + 1);
-        for (let i = this.first(row); i < end; i++) height = Math.max(height, this.size(i));
+        for (let i = this.first(row); i < end; i++) height = max(height, this.size(i));
         return height;
     }
 
@@ -528,7 +537,7 @@ export class Geometry<T> {
     }
 
     measure(index: number, size: number, key?: string) {
-        if (index < 0 || index >= this.length || !Number.isFinite(size) || size < 0) return false;
+        if (index < 0 || index >= this.length || !finite(size) || size < 0) return false;
         if (key !== undefined) this.measured.set(key, index);
         this.byKey?.set(key ?? this.key(index), size);
         this.hints?.delete(index);
@@ -542,41 +551,41 @@ export class Geometry<T> {
         const before = this.height(row);
         this.sizes.set(index, size);
         const change = this.height(row) - before;
-        this.sum += this.columns === 1 ? size - (known ?? 0) : change;
-        if (this.counts) this.positive += Number(size > 0) - Number((known ?? 0) > 0);
-        if (change || this.counts) this.add(row, this.counts ? size - (known ?? 0) : change, known === undefined);
+        const added = this.columns === 1 ? size - (known ?? 0) : change;
+        this.sum += added;
+        this.positive += Number(!!size) - Number(!!known);
+        this.add(row, added, +(this.columns === 1 && known === undefined));
         if (!change) return false;
         this.revision++;
         return true;
     }
 
-    private add(row: number, delta: number, first = false) {
+    private add(row: number, delta: number, first = 0) {
         for (let i = row + 1; i <= this.capacity && i < 0x100000000; i += (i & -i) >>> 0) {
-            if (first && this.counts) this.counts.set(i, (this.counts.get(i) ?? 0) + 1);
-            // Keep zero sums. Cancelling rows would otherwise delete and reinsert the same nodes, which is very slow.
-            this.deltas.set(i, (this.deltas.get(i) ?? 0) + delta);
+            const node = this.tree.get(i);
+            if (node) {
+                node.sum += delta;
+                node.count += first;
+            } else this.tree.set(i, { count: first, sum: delta });
         }
     }
 
     get total() {
-        const estimated = this.columns === 1 ? this.count - this.sizes.size : this.count;
-        return this.sum + estimated * this.estimate + Math.max(0, this.count - 1) * this.gap;
+        const estimated = this.count - (this.columns === 1 ? this.sizes.size : 0);
+        return this.place(this.count, estimated, this.sum) - (this.count && this.gap);
     }
 
     learn(start = -1, end = -1, height = Infinity) {
+        // A far jump leaves unmeasured rows above that were laid out with the estimate before this change.
+        if (this.columns !== 1) return false;
+        if (!this.free) this.above = this.estimate;
         let next: number;
-        if (this.counts) {
+        if (this.inputs.estimateFromRows === true) {
             if (!this.positive) return false;
+            this.sampled = true;
             next = this.sum / this.positive;
         } else {
-            if (
-                this.columns !== 1 ||
-                this.sampled ||
-                this.inputs.estimateFromRows !== "visible" ||
-                start < 0 ||
-                end <= start
-            )
-                return false;
+            if (this.sampled || !this.inputs.estimateFromRows || start < 0 || end <= start) return false;
             let count = 0,
                 largest = 0,
                 sum = 0;
@@ -586,7 +595,7 @@ export class Geometry<T> {
                 if (size > 0 && (!this.fixed || this.variable?.has(index))) {
                     count++;
                     sum += size;
-                    largest = Math.max(largest, size);
+                    largest = max(largest, size);
                 }
             }
             if (count < 2) return false;
@@ -595,43 +604,76 @@ export class Geometry<T> {
             // A few short rows beside a tall one can underestimate the whole list
             // and reduce how far ahead we render. Keep the hint when the sample straddles it.
             if (next < this.estimate && largest > this.estimate) return false;
-            if (Math.abs(next - this.estimate) <= 1) return false;
+            if (abs(next - this.estimate) <= 1) return false;
         }
-        if (next > height * 2 || Math.abs(next - this.estimate) < 0.01) return false;
-        if (!this.counts) {
-            // A visible sample changes the estimate once. Rebase the sparse tree instead
-            // of retaining a second tree of counts for every subsequent measurement.
-            this.deltas.clear();
-            for (const [index, size] of this.sizes) if (size !== next) this.add(index, size - next);
-        }
+        // Every change commits a new length. Small ones can wait while the rows above the reader keep their own size.
+        if (next > height * 2 || abs(next - this.estimate) < (this.free ? next / 50 : 0.01)) return false;
         this.estimate = next;
         this.revision++;
         return true;
     }
-    private delta(row: number) {
-        return (this.deltas.get(row) ?? 0) - (this.counts?.get(row) ?? 0) * this.estimate;
+    // Keep a row in place by sharing the error among the unmeasured rows above it. Avoid an offset write
+    // during native deceleration, which can end the fling. Limit the adjustment so the scrollbar stays usable.
+    hold(index: number, top: number, first?: number, at = index) {
+        if (this.columns !== 1 || !this.sampled || this.inputs.synchronous === "macos") return;
+        const rising = this.estimate > (this.inputs.estimatedItemSize ?? 100);
+        if (first !== undefined) {
+            // Three matching rows before the target suggest a different section. Pairs are common in photo feeds.
+            const size = this.known(first);
+            if (size && size === this.known(first + 1) && size === this.known(first + 2) && size !== this.known(at)) {
+                this.free = this.offset(first, true);
+                this.above = size;
+                return;
+            }
+            if (!rising) return;
+        }
+        this.free = this.offset(index, true);
+        if (this.free) {
+            const above = this.above + (top - this.offset(index)) / this.free;
+            if (above > this.estimate / (rising ? 4 : 3) && above < this.estimate * 3) this.above = above;
+        }
     }
-    offset(index: number) {
-        if (index >= this.length) return this.total;
-        let row = this.row(index);
-        let y = row * (this.estimate + this.gap);
-        for (; row > 0; row -= (row & -row) >>> 0) y += this.delta(row);
-        return y;
+    // An edit preserves the accumulated adjustment. Inserted rows start at the current average.
+    keep(previous: Geometry<T>, index: number, prior = index) {
+        const rows = previous.offset(prior, true);
+        this.hold(index, this.offset(index) + previous.place(0, rows, 0) - rows * this.estimate);
+    }
+    // The end of a prefix of rows, from its measured sizes and its number of unmeasured rows.
+    private place(rows: number, free: number, sum: number) {
+        return sum + rows * this.gap + free * this.estimate + min(free, this.free) * (this.above - this.estimate);
+    }
+    offset(index: number, countOnly = false) {
+        if (index >= this.length && !countOnly) return this.total;
+        const rows = this.row(index);
+        let sum = 0;
+        let free = rows;
+        for (let row = rows; row > 0; row -= (row & -row) >>> 0) {
+            const node = this.tree.get(row);
+            if (node) {
+                sum += node.sum;
+                free -= node.count;
+            }
+        }
+        return countOnly ? free : this.place(rows, free, sum);
     }
 
     at(y: number) {
         if (y >= this.total) return this.length;
         let row = 0;
-        let top = 0;
+        let free = 0;
+        let sum = 0;
         // offset() sums the same terms in another order. A row starting at y must own it.
-        const reach = y + Math.abs(y) * 2 ** -40;
-        for (let step = 2 ** Math.floor(Math.log2(this.count)); step >= 1; step /= 2) {
+        const reach = y + abs(y) * 2 ** -40;
+        for (let step = this.capacity; step >= 1; step /= 2) {
             const next = row + step;
             if (next > this.count) continue;
-            const bottom = top + step * (this.estimate + this.gap) + this.delta(next);
-            if (bottom <= reach) {
+            const node = this.tree.get(next);
+            const above = free + step - (node?.count ?? 0);
+            const size = sum + (node?.sum ?? 0);
+            if (this.place(next, above, size) <= reach) {
                 row = next;
-                top = bottom;
+                free = above;
+                sum = size;
             }
         }
         return this.first(row);

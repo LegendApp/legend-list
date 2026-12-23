@@ -1,6 +1,8 @@
 import { AccessibilityInfo, type NativeScrollEvent, type NativeSyntheticEvent, Platform } from "react-native";
 
 import type { Controls } from "./Controls";
+import { timestamp } from "./clock";
+import { abs, finite, max, min } from "./math";
 import type { Target } from "./Viewport";
 import { previousJump, scrollTo } from "./window.native";
 
@@ -13,7 +15,10 @@ function seekingStart<T>(c: Controls<T>) {
 function arrived<T>(c: Controls<T>, offset: number) {
     const v = c.view;
     // Another jump can start before finishJump releases this one on the next frame.
-    if (v.jump) v.jump.origin = offset;
+    if (v.jump) {
+        v.jump.origin = offset;
+        v.jump.reported = undefined;
+    }
     c.clearWait();
     if (c.waitForRows()) return;
     v.landing = undefined;
@@ -43,35 +48,48 @@ export function expectOffset<T>(c: Controls<T>, offset: number, retry?: (value: 
     } else c.setDeadline(500, c.finishJump);
 }
 
-export function acknowledge<T>(c: Controls<T>, offset: number, epsilon: number, extent?: number) {
+export function acknowledge<T>(c: Controls<T>, offset: number, epsilon: number, extent = Infinity) {
     const { awaitingOffset, view } = c;
-    const jump = view.jump;
-    if (
-        jump &&
-        extent !== undefined &&
-        extent < view.frame.total - epsilon &&
-        Math.abs(extent - view.height - offset) <= epsilon
-    ) {
-        c.cancel();
-        return false;
-    }
+    const { jump, request } = view;
+    const waiting = awaitingOffset !== undefined;
+    if (!jump && !waiting) return false;
+    const near = (y: number) => abs(offset - y) <= epsilon;
+    // Until native applies a write it can still report where the jump began, or the fling that the jump interrupts.
+    const before =
+        jump && waiting && (near(jump.start) || (c.active && abs(offset - jump.start) < abs(offset - awaitingOffset)));
     // Native can report earlier writes even after acknowledging the last one in a batch.
-    if (awaitingOffset !== undefined && Math.abs(offset - awaitingOffset) <= epsilon) {
-        arrived(c, offset);
-    } else if (
-        jump?.sent.some((y, i, all) => (view.request || i < all.length - 1) && Math.abs(offset - y) <= epsilon)
-    ) {
-        // A superseded write can move the screen until the winning jump lands.
-        if ((view.request || awaitingOffset !== undefined) && jump.origin !== offset) {
-            jump.origin = offset;
-            if (offset !== previousJump(view)) c.publish(view.update({ refreshJump: true }));
+    const earlier = before || jump?.sent.some((y, i, all) => (request || i < all.length - 1) && near(y));
+    // A row can measure before the first receipt. That receipt has the previous size and isn't a clamp.
+    const clamped =
+        jump &&
+        !(before || (earlier && view.landing)) &&
+        extent < view.frame.total - epsilon &&
+        near(extent - view.height);
+    if (!clamped) {
+        if (waiting && near(awaitingOffset)) {
+            arrived(c, offset);
+            return true;
         }
-    } else if (awaitingOffset === undefined) return false;
-    else if (jump && (!c.moving || !seekingStart(c)) && Math.abs(jump.origin - offset) > epsilon) {
-        c.cancel();
-        return false;
+        if (jump && earlier) {
+            if (before) jump.start = offset;
+            // A late report after the landing changes nothing.
+            if (request || waiting) {
+                jump.reported = offset;
+                // A superseded write can move the screen until the winning jump lands.
+                if (jump.origin !== offset) {
+                    jump.origin = offset;
+                    if (offset !== previousJump(view)) c.publish(view.update({ refreshJump: true }));
+                }
+            }
+            return true;
+        }
+        // The reader can move on while rows at the destination are still being measured. A repeat of the starting
+        // offset can also be a late report. Accept it, but keep landing.
+        if (!jump || near(jump.origin) || (!waiting ? request || near(jump.start) : c.moving && seekingStart(c)))
+            return waiting;
     }
-    return true;
+    c.cancel();
+    return false;
 }
 
 export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
@@ -105,15 +123,14 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             v.jump.waitingForSize = false;
             v.request = undefined;
         }
-        const projected =
-            Platform.OS === "ios" && !controls.active && v.jump && Math.abs(y - v.jump.origin) >= v.height;
+        const projected = Platform.OS === "ios" && !controls.active && v.jump && abs(y - v.jump.origin) >= v.height;
         expectOffset(controls, y, projected ? send : undefined);
         scrollTo(controls, y);
     }
     // Keep a measured start hidden until the native scroll view reaches the corrected offset.
     let reveal: (() => void) | undefined;
     function waitForInitial(show: () => void, seed?: number) {
-        const start = performance.now();
+        const start = timestamp();
         let ticks = 0;
         let goal = v.scroll;
         function check() {
@@ -128,9 +145,9 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             const seeded = seed === goal && ticks >= 2 && controls.observed === undefined;
             // iOS can drop a followed end write and report the top inset before a retry lands.
             const landing = v.landing?.initial || (end && !android);
-            if (!landing || !v.scroll || seeded || performance.now() - start >= 450) reveal?.();
+            if (!landing || !v.scroll || seeded || timestamp() - start >= 450) reveal?.();
             else {
-                if (android && ticks === 3) send(Math.max(0, goal - 1));
+                if (android && ticks === 3) send(max(0, goal - 1));
                 if (ticks === 4) send(goal);
                 startup = requestAnimationFrame(check);
             }
@@ -182,7 +199,8 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                 retry = undefined;
                 if (y !== undefined && fits(y)) {
                     unmountedOffset = undefined;
-                    if (v.scroll === y) send(y);
+                    // Totals with the same rows can differ by rounding.
+                    if (abs(v.scroll - y) < 0.01) send(y);
                 }
             });
         }
@@ -203,7 +221,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             // The Android animator outlives an instant scrollTo. Wait for its final receipt.
             if (android && fling)
                 return waitFor(
-                    () => fling && performance.now() - reported < 500,
+                    () => fling && timestamp() - reported < 500,
                     () => {
                         fling = false;
                         controls.land(target);
@@ -216,17 +234,18 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             // Fabric can draw Android's destination before the controller receives the command.
             const { synchronous, ios } = v.inputs;
             if (!synchronous || (synchronous === true && !ios)) {
-                v.jump = interrupted ?? { origin: controls.observed ?? v.scroll, sent: [] };
+                const origin = controls.observed ?? v.scroll;
+                v.jump = interrupted ?? { origin, sent: [], start: origin };
             }
             return false;
         }
         clearWrite();
         if (android && "end" in target && extent < v.frame.total - 1) {
-            const start = performance.now();
+            const start = timestamp();
             return waitFor(
-                () => extent < v.frame.total - 1 && performance.now() - start < 500,
+                () => extent < v.frame.total - 1 && timestamp() - start < 500,
                 () => {
-                    extent = Math.max(extent, v.frame.total);
+                    extent = max(extent, v.frame.total);
                     drive(target, true);
                 },
             );
@@ -238,18 +257,18 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                 target = { ...target, index: v.geometry.index(target.key) ?? target.index };
                 generation = v.generation;
             }
-            return Math.min(Math.max(0, v.endOffset), Math.max(v.minOffset, v.destination(target)));
+            return min(max(0, v.endOffset), max(v.minOffset, v.destination(target)));
         }
         const goal = destination();
 
         let commanded = goal;
         let arrival = controls.observed ?? from;
-        let since = performance.now();
+        let since = timestamp();
         let retries = 0;
         function issue(to: number) {
             v.fling = true;
             commanded = to;
-            reported = since = performance.now();
+            reported = since = timestamp();
             fling = true;
             scrollTo(controls, to, true);
         }
@@ -260,8 +279,8 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                 arrival = y;
                 since = reported;
             }
-            const idle = performance.now() - since;
-            const delta = Math.abs(y - to);
+            const idle = timestamp() - since;
+            const delta = abs(y - to);
             const finished =
                 delta < 0.01 ||
                 (!fling && delta <= 1) ||
@@ -269,7 +288,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                 (idle >= 500 && delta < 2) ||
                 (retries > 0 && idle >= 1000);
             const needsRetry =
-                (to !== commanded && (to === 0 || Math.abs(y - commanded) < 1)) ||
+                (to !== commanded && (to === 0 || abs(y - commanded) < 1)) ||
                 idle >= (delta <= 1 ? 96 : retries ? 1000 : 500);
             if (finished || (needsRetry && retries >= 2)) {
                 fling = false;
@@ -291,15 +310,15 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         }
         function prepare(to: number) {
             const delta = to - v.scroll;
-            const far = Math.abs(delta) > 4 * v.height;
-            if ((far || glide) && performance.now() - since < 500) {
+            const far = abs(delta) > 4 * v.height;
+            if ((far || glide) && timestamp() - since < 500) {
                 const step = Math.sign(delta) * v.height;
                 const start = far ? to - 3 * step : v.scroll;
                 // Without the controller UIKit can move before JS receives the first scroll event.
                 const ahead = glide ? to : !android && !v.inputs.synchronous ? start + step : start;
-                const margin = glide ? 1.5 * (v.inputs.drawDistance ?? 250) : 0;
-                const top = Math.max(0, Math.min(start, ahead) - margin);
-                const bottom = Math.max(start, ahead) + v.height;
+                const margin = glide ? 1.5 * v.distance : 0;
+                const top = max(0, min(start, ahead) - margin);
+                const bottom = max(start, ahead) + v.height;
                 const prepared = v.approach;
                 if (prepared?.start !== start || prepared.top > top || prepared.bottom < bottom) {
                     afterCommit = prepareNextFrame;
@@ -308,8 +327,8 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                 }
                 if (glide && waits++ < 6) {
                     const g = v.geometry;
-                    const end = Math.min(g.length - 1, g.at(Math.max(0, bottom - v.leading)));
-                    for (let i = g.at(Math.max(0, top - v.leading)); i <= end; i++) {
+                    const end = min(g.length - 1, g.at(max(0, bottom - v.leading)));
+                    for (let i = g.at(max(0, top - v.leading)); i <= end; i++) {
                         if (g.known(i) === undefined) {
                             prepareNextFrame();
                             return;
@@ -324,12 +343,12 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         }
         // A short animation can start immediately if the host has not supplied row sizes.
         const screens = glide && v.geometry.revision ? 1 : 4;
-        if ((android || Platform.OS === "ios") && Math.abs(goal - from) > screens * v.height) {
+        if ((android || Platform.OS === "ios") && abs(goal - from) > screens * v.height) {
             prepare(goal);
         } else if ("index" in target || ("end" in target && !android)) {
             controls.nextFrame(() => {
                 controls.nextFrame(check);
-                issue("end" in target ? Math.min(goal, destination()) : destination());
+                issue("end" in target ? min(goal, destination()) : destination());
             });
         } else {
             controls.nextFrame(check);
@@ -426,7 +445,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             if (v.deferred) wait(100);
         },
         scroll(y: number, event: ScrollEvent) {
-            const distance = Math.abs(y - v.scroll);
+            const distance = abs(y - v.scroll);
             if (
                 android &&
                 v.inputs?.dataSource &&
@@ -438,14 +457,14 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                 // Only shift an end position that actually reached the host. A receipt for an
                 // earlier extent can arrive after the next streaming update has committed.
                 if (distance < 1) v.nativeEnd = true;
-                else if (v.nativeEnd && Math.abs(y + v.height - event.nativeEvent.contentSize?.[axis]) < 1) return true;
+                else if (v.nativeEnd && abs(y + v.height - event.nativeEvent.contentSize?.[axis]) < 1) return true;
             }
             const e = event.nativeEvent;
-            const landing = v.landing && performance.now() < v.landing.expires;
+            const landing = v.landing && timestamp() < v.landing.expires;
             const atNativeEnd =
                 distance >= 1 &&
                 (reveal || landing) &&
-                Math.abs(y + e.layoutMeasurement?.[axis] - e.contentSize?.[axis]) < 1;
+                abs(y + e.layoutMeasurement?.[axis] - e.contentSize?.[axis]) < 1;
             if (reveal) {
                 if (distance >= 1) {
                     // Fabric rounds to two-point steps above 2^24. Confirm the physical end
@@ -473,12 +492,12 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                 !controls.active &&
                 !controls.moving &&
                 atNativeEnd &&
-                Math.abs(e.contentSize?.height - v.frame.total) >= 1 &&
-                Math.abs(v.scroll - v.endOffset) < 1
+                abs(e.contentSize?.height - v.frame.total) >= 1 &&
+                v.atEnd
             )
                 return true;
             if (v.jump?.waitingForSize) return true;
-            if (fling) reported = performance.now();
+            if (fling) reported = timestamp();
             if ((unmountedOffset !== undefined || v.endWrite) && distance < 1) clearWrite();
             if (delay) wait(delay);
             if (!reader || controls.active || controls.moving || landing) {
@@ -490,15 +509,9 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                 size = e.layoutMeasurement[axis],
                 epoch = controls.adjustments;
             sample = { epoch, length, size, y };
-            if (
-                !prev ||
-                prev.epoch !== epoch ||
-                prev.length !== length ||
-                prev.size !== size ||
-                Math.abs(y - prev.y) <= 1
-            )
+            if (!prev || prev.epoch !== epoch || prev.length !== length || prev.size !== size || abs(y - prev.y) <= 1)
                 return;
-            const now = performance.now();
+            const now = timestamp();
             const sign = Math.sign(y - prev.y);
             if (sign !== direction || now - last > 250) controls.gesture(sign < 0);
             direction = sign;
@@ -506,7 +519,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         },
         settle(y: number) {
             fling = false;
-            if (Number.isFinite(y)) controls.observed = y;
+            if (finite(y)) controls.observed = y;
             settle();
         },
         toTop() {

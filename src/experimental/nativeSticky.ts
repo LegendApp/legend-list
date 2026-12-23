@@ -1,7 +1,9 @@
-import * as React from "react";
+import type * as React from "react";
 import { Animated, type ScrollView } from "react-native";
 
 import type { Controls } from "./Controls";
+import { finite, max, min } from "./math";
+import { useLayoutEffect, useMemo, useReducer } from "./reactHooks";
 import { nativeOffset } from "./window.native";
 
 type Offset = Animated.Value & { __onAnimatedValueUpdateReceived?: (value: number) => void };
@@ -27,9 +29,9 @@ export function useNativeSticky<T>(
     Header?: React.ComponentType<any>,
 ) {
     const attach = animation.attachNativeEvent;
-    const [epoch, commit] = React.useReducer((n) => n + 1, 0);
+    const [epoch, commit] = useReducer((n) => n + 1, 0);
     const enabled = !!controls.view.headers?.next.size;
-    const driver = React.useMemo((): StickyDriver | undefined => {
+    const driver = useMemo((): StickyDriver | undefined => {
         if (!enabled || (!Header && !attach)) return;
         if (Header) return { connect() {}, Header, scroll() {}, settle() {}, stop() {} };
         let value = nativeOffset(controls, controls.observed ?? controls.view.scroll);
@@ -84,7 +86,7 @@ export function useNativeSticky<T>(
                 if (stale && last !== undefined && offset.__onAnimatedValueUpdateReceived) copy(last);
             },
             scroll(raw: number) {
-                if (!Number.isFinite(raw)) return;
+                if (!finite(raw)) return;
                 if (connect() || !binding) {
                     offset.setValue(raw);
                     value = raw;
@@ -98,11 +100,11 @@ export function useNativeSticky<T>(
             stop,
         };
     }, [enabled, controls, host, horizontal, attach, Header]);
-    React.useLayoutEffect(() => {
+    useLayoutEffect(() => {
         controls.view.nativeSticky = !!driver;
         driver?.connect();
     });
-    React.useLayoutEffect(() => driver?.stop, [driver]);
+    useLayoutEffect(() => driver?.stop, [driver]);
     return { driver, epoch };
 }
 
@@ -115,9 +117,9 @@ export function pinAt(pin: Pin, scroll: number) {
     const { distance, release, reverseOrigin } = pin;
     if (distance <= 0) return 0;
     const p = progress(pin, scroll);
-    const translation = Math.min(distance, Math.max(0, p));
+    const translation = min(distance, max(0, p));
     if (reverseOrigin !== undefined) return -translation;
-    return release !== undefined && p > release ? translation * Math.max(0, release + 1 - p) : translation;
+    return release !== undefined && p > release ? translation * max(0, release + 1 - p) : translation;
 }
 
 // Both curves share a slope only while each one is pinned.
@@ -148,8 +150,8 @@ export function stickyShift(
 export function stickyTranslation(offset: Animated.Value, pin: Pin) {
     const { start, distance, release, reverseOrigin } = pin;
     if (distance <= 0) return 0;
-    const right = Number.isFinite(distance) ? "clamp" : "extend";
-    const d = Number.isFinite(distance) ? distance : 1;
+    const right = finite(distance) ? "clamp" : "extend";
+    const d = finite(distance) ? distance : 1;
     if (reverseOrigin !== undefined) {
         const edge = reverseOrigin - start;
         return offset.interpolate({
@@ -159,7 +161,7 @@ export function stickyTranslation(offset: Animated.Value, pin: Pin) {
             outputRange: [-d, 0],
         });
     }
-    if (release !== undefined && Number.isFinite(distance))
+    if (release !== undefined && finite(distance))
         // Return a pushed header inline once it has left the viewport.
         return offset.interpolate({
             extrapolateLeft: "clamp",

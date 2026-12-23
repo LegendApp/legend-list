@@ -1,13 +1,15 @@
 import type { AdaptiveRender, ViewAmountToken, ViewabilityConfigCallbackPair, ViewToken } from "@/types.base";
 import type { Controls } from "./Controls";
+import { timestamp } from "./clock";
 import { isNative } from "./host";
+import { abs, finite, max, min } from "./math";
 import { waitingForLayout } from "./window";
 
 type Observer = { key: string; id?: string; notify: (value: ViewAmountToken) => void };
 type Group = { visible: Map<string, ViewAmountToken>; since: Map<string, number> };
 
 function startOffset(value = 0) {
-    return Number.isFinite(value) && value > 0 ? value : 0;
+    return finite(value) && value > 0 ? value : 0;
 }
 
 type Delivery = {
@@ -23,7 +25,7 @@ type Delivery = {
 export class Events<T> {
     start?: Delivery;
     end?: Delivery;
-    private prepared = false;
+    private prepared?: boolean;
     prepare = () => {
         this.prepared = true;
     };
@@ -63,7 +65,7 @@ export class Events<T> {
             const distanceToEdge = () => (start ? v.scroll : v.endOffset - v.scroll);
             const distance = distanceToEdge();
             const previous = this[side];
-            const inside = (!start && total < v.height) || (threshold > 0 && Math.abs(distance) <= threshold);
+            const inside = (!start && total < v.height) || (threshold > 0 && abs(distance) <= threshold);
             // A final empty page may retain real padding, a header or a footer.
             const { insetStart, insetEnd, header, footer } = v.inputs;
             const emptyPage = !start && previous?.length && (insetStart || insetEnd || header || footer);
@@ -78,7 +80,13 @@ export class Events<T> {
                     Object.assign(previous, { data, length, revision, total });
                     continue;
                 }
-                if (!length || (Math.abs(distance) >= 1.3 * threshold && !previous?.pending)) this[side] = undefined;
+                if (
+                    !length ||
+                    (abs(distance) >= 1.3 * threshold &&
+                        !previous?.pending &&
+                        !(isNative && start && v.forward === false))
+                )
+                    this[side] = undefined;
                 continue;
             }
             if (moving || !(start ? p.onStartReached : p.onEndReached) || previous?.pending) continue;
@@ -107,8 +115,7 @@ export class Events<T> {
                 if (typeof result?.then !== "function") sent.pending = false;
             }
             // A synchronous callback can leave its own edge before the drag-end echo arrives.
-            if (isNative && v.jump && !sent.pending && Math.abs(distanceToEdge()) >= 1.3 * threshold)
-                this[side] = undefined;
+            if (isNative && v.jump && !sent.pending && abs(distanceToEdge()) >= 1.3 * threshold) this[side] = undefined;
             if (sent.pending) {
                 const settle = () => {
                     sent.pending = false;
@@ -122,7 +129,7 @@ export class Events<T> {
         }
     }
 
-    private started = performance.now();
+    private started = timestamp();
     last?: { dataKey?: React.Key; sticky: number };
     private firstVisible?: { index: number; key: string };
     private source?: Controls<T>["props"]["dataSource"];
@@ -206,7 +213,7 @@ export class Events<T> {
             c.mode = p.experimental_adaptiveRender.initialMode ?? "normal";
             this.adaptive("normal", "ready");
         }
-        if (!prev) p.onLoad?.({ elapsedTimeInMs: performance.now() - this.started });
+        if (!prev) p.onLoad?.({ elapsedTimeInMs: timestamp() - this.started });
         if (first) p.onReady?.();
         if (first) this.start = this.end = undefined;
         this.edges();
@@ -228,10 +235,7 @@ export class Events<T> {
                 anchor.onReady?.({ anchorIndex: i, anchorKey: key, size: v.space });
             this.readyIndex = v.spaceReady ? i : undefined;
             this.anchor = key;
-        } else {
-            this.space = undefined;
-            this.readyIndex = undefined;
-        }
+        } else this.space = this.readyIndex = undefined;
         if (first || this.source !== p.dataSource) this.groups.clear();
         this.source = p.dataSource;
         this.visibility();
@@ -246,11 +250,11 @@ export class Events<T> {
         const { view: v, props: p } = c;
         const previous = this.groups;
         this.groups = new Map();
-        const now = performance.now();
+        const now = timestamp();
         let wait = Infinity;
         const amounts = new Map<string, ViewAmountToken>();
         // An external viewport can move past either end while layout remains clamped.
-        const offset = this.relativeOffset?.() ?? v.scroll;
+        const offset = (isNative ? undefined : this.relativeOffset?.()) ?? v.scroll;
         const process = (
             { viewabilityConfig: cfg, onViewableItemsChanged }: ViewabilityConfigCallbackPair<T>,
             pair?: number,
@@ -262,14 +266,14 @@ export class Events<T> {
             const since = new Map<string, number>();
             const changed: ViewToken<T>[] = [];
             const skip = startOffset(cfg.startOffset);
-            const scrollSize = Math.max(0, v.height - c.occluded - skip);
+            const scrollSize = max(0, v.height - c.occluded - skip);
             const area = cfg.viewAreaCoveragePercentThreshold;
             const threshold = area ?? cfg.itemVisiblePercentThreshold ?? 0;
-            const dwell = Math.max(0, cfg.minimumViewTime || 0);
+            const dwell = max(0, cfg.minimumViewTime || 0);
             for (const { index, item, slot, key } of v.frame.rows) {
                 const size = v.geometry.size(index);
                 const top = v.leading + v.positionAtIndex(index) - offset - skip;
-                const sizeVisible = Math.min(scrollSize, top + size) - Math.max(0, top);
+                const sizeVisible = min(scrollSize, top + size) - max(0, top);
                 if (top + size <= -skip || top > scrollSize + c.occluded) continue;
                 const percentOfScroller = scrollSize ? 100 * (sizeVisible / scrollSize) : 0;
                 const percentVisible = size ? 100 * (sizeVisible / size) : 0;
@@ -283,7 +287,7 @@ export class Events<T> {
                     since.set(key, time);
                     const delay = dwell - (now - time);
                     if (delay > 0) {
-                        wait = Math.min(wait, delay);
+                        wait = min(wait, delay);
                         // A row waiting to become viewable keeps its last amount.
                         const last = this.amounts?.get(key);
                         if (pair === undefined && last) amounts.set(key, last);
@@ -310,13 +314,12 @@ export class Events<T> {
             for (const [key, t] of visible) if (!prior?.visible.has(key)) changed.push(t);
             this.groups.set(id, { since, visible });
             if (changed.length) {
-                const { start, end, startBuffered, endBuffered } = v;
                 onViewableItemsChanged?.({
                     changed,
-                    end,
-                    endBuffered,
-                    start,
-                    startBuffered,
+                    end: v.end,
+                    endBuffered: v.endBuffered,
+                    start: v.start,
+                    startBuffered: v.startBuffered,
                     viewableItems: Array.from(visible.values()),
                 });
                 for (const observer of this.observers)
@@ -356,6 +359,6 @@ export class Events<T> {
                     sizeVisible: -1,
                 });
         }
-        if (wait < Infinity) this.timer = setTimeout(this.visibility, Math.min(2147483647, Math.ceil(wait)));
+        if (wait < Infinity) this.timer = setTimeout(this.visibility, min(2147483647, Math.ceil(wait)));
     };
 }

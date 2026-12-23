@@ -1,3 +1,4 @@
+import { finite } from "./math";
 import type { ListProps } from "./useViewport";
 import type { Viewport } from "./Viewport";
 
@@ -16,7 +17,7 @@ export function sameValues(a: unknown[], b: unknown[]) {
 }
 
 export function layoutSize(value: number, fallback = 0) {
-    if (Number.isFinite(value) && value >= 0) return value;
+    if (finite(value) && value >= 0) return value;
     diagnostics?.size(value, fallback);
     return fallback;
 }

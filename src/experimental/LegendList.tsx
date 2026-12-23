@@ -2,7 +2,11 @@ import * as React from "react";
 import { flushSync } from "react-dom";
 
 import type { Controls } from "./Controls";
+import { timestamp } from "./clock";
+import { listLength } from "./Geometry";
+import { abs, min } from "./math";
 import { Position, type PositionComponent } from "./Position.native";
+import { useCallback, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState } from "./reactHooks";
 import { Commit, Line, Pool } from "./slots";
 import {
     CustomScroll,
@@ -58,13 +62,13 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const content = flat(props.contentContainerStyle);
     const outer = flat(props.style);
     const { showsHorizontalScrollIndicator: showX = true, showsVerticalScrollIndicator: showY = true } = props;
-    const host = React.useRef<HTMLElement | null>(null);
-    const layer = React.useRef<HTMLDivElement>(null);
+    const host = useRef<HTMLElement | null>(null);
+    const layer = useRef<HTMLDivElement>(null);
     const custom = props.renderScrollComponent;
     const placement = props.positionComponentInternal;
-    const header = React.useRef<HTMLDivElement>(null);
-    const footer = React.useRef<HTMLDivElement>(null);
-    const [sign, setSign] = React.useState(1);
+    const header = useRef<HTMLDivElement>(null);
+    const footer = useRef<HTMLDivElement>(null);
+    const [sign, setSign] = useState(1);
     const axis = h ? "width" : "height";
     const start = h ? (rtl ? "right" : "left") : "top";
     const { before, after, padding } = contentPadding(content, h, rtl, content?.paddingInline, content?.paddingBlock);
@@ -75,11 +79,11 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         : useWindowScroll && typeof document !== "undefined"
           ? document.scrollingElement
           : props.scrollElement;
-    React.useLayoutEffect(() => {
+    useLayoutEffect(() => {
         setSign(h && rtl && getComputedStyle(owner ?? host.current!).direction === "rtl" ? -1 : 1);
     }, [owner, h, rtl, props.dir, outer?.direction]);
     const field = h ? "scrollLeft" : "scrollTop";
-    const local = React.useCallback(() => {
+    const local = useCallback(() => {
         const node = host.current!;
         if (!owner) return node[field] * sign;
         const rect = node.getBoundingClientRect();
@@ -88,7 +92,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             : owner.getBoundingClientRect()[start] + (h ? owner.clientLeft : owner.clientTop);
         return (edge - rect[start]) * sign;
     }, [owner, field, start, sign, h, useWindowScroll]);
-    const write = React.useCallback(
+    const write = useCallback(
         (offset: number, controller: Controls<T>) => {
             if (owner) {
                 owner[field] += (offset - local()) * sign;
@@ -118,7 +122,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const windowSize = () => (typeof window === "undefined" ? 0 : h ? window.innerWidth : window.innerHeight);
     const viewportSize = (el: Element | null) =>
         useWindowScroll ? windowSize() : (el?.[h ? "clientWidth" : "clientHeight"] ?? 0);
-    const scrollRef = React.useMemo(() => {
+    const scrollRef = useMemo(() => {
         const node = () => (owner ?? host.current) as HTMLElement | null;
         const target = () => (useWindowScroll ? window : node());
         const contentNode = () => layer.current;
@@ -126,7 +130,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             const el = owner ? contentNode() : host.current;
             return Math.max(0, (el?.[h ? "scrollWidth" : "scrollHeight"] ?? 0) - viewportSize(node()));
         };
-        const clamp = (value: number) => sign * Math.max(0, Math.min(max(), value * sign));
+        const clamp = (value: number) => sign * Math.max(0, min(max(), value * sign));
         const raw = () => (host.current ? sign * local() : 0);
         const move = (offset: number, animated = true) => {
             const dest = clamp(offset) + (owner ? owner[field] - raw() : 0);
@@ -141,7 +145,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             getScrollableNode: node,
             getScrollEventTarget: target,
             getScrollResponder: node,
-            isScrollInRange: () => !owner || Math.abs(raw() - clamp(raw())) <= 1,
+            isScrollInRange: () => !owner || abs(raw() - clamp(raw())) <= 1,
             isWindowScroll: () => !!useWindowScroll,
             scrollBy: (x, y) => target()?.scrollBy(x, y),
             scrollTo: ({ x = 0, y = 0, animated }) => move(h ? x : y, animated),
@@ -182,7 +186,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         { minSize: h ? content?.minWidth : content?.minHeight },
     );
     // Most mounted rows keep their distance from the middle one, so place rows from there.
-    const origin = React.useRef(0);
+    const origin = useRef(0);
     stream.place ??= (view, { rows, total }) => {
         const row = rows[rows.length >> 1];
         const prior = row && stream.frame.rows.find(({ key }) => key === row.key);
@@ -193,13 +197,13 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             origin.current = 0;
         return origin.current;
     };
-    React.useLayoutEffect(() => {
+    useLayoutEffect(() => {
         const drive = (target: Target, animated: boolean) => {
             if (!animated || typeof requestAnimationFrame !== "function") return false;
-            const started = performance.now(),
+            const started = timestamp(),
                 from = v.scroll;
             const step = () => {
-                const t = Math.min(1, (performance.now() - started) / 250);
+                const t = min(1, (timestamp() - started) / 250);
                 if (t < 1) {
                     const to = v.destination(target);
                     publish(v.update({ target: { offset: to + (from - to) * (1 - t) ** 3 } }));
@@ -216,14 +220,14 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         };
     }, [controls, v, publish]);
     // Recent input distinguishes user scrolling from browser and script animations.
-    const input = React.useRef<{
+    const input = useRef<{
         at: number;
         held: boolean;
         endLanding?: typeof v.landing;
         refill?: ReturnType<typeof setTimeout>;
         motion?: ReturnType<typeof setTimeout>;
     }>({ at: -Infinity, held: false }).current;
-    React.useLayoutEffect(() => {
+    useLayoutEffect(() => {
         if (props.scrollEnabled === false) return;
         const node = owner ?? host.current!;
         const target: EventTarget = useWindowScroll ? window : node;
@@ -262,8 +266,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             if (event instanceof WheelEvent) {
                 if (event.ctrlKey) return;
                 delta = h ? event.deltaX * sign || (event.shiftKey ? event.deltaY : 0) : event.deltaY;
-                const fresh =
-                    event.timeStamp - last > 150 || delta * previous < 0 || Math.abs(delta) > Math.abs(previous) * 2;
+                const fresh = event.timeStamp - last > 150 || delta * previous < 0 || abs(delta) > abs(previous) * 2;
                 if (fresh && !owns(event, delta)) {
                     last = -Infinity;
                     return;
@@ -337,39 +340,39 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         };
     }, [props.scrollEnabled, useWindowScroll, owner, local, h, sign, v, controls, input]);
     const onScroll = useScrollCallback(props.onScroll, props.scrollEventThrottle);
-    React.useEffect(
+    useEffect(
         () => () => {
             clearTimeout(input.refill);
             clearTimeout(input.motion);
         },
         [input],
     );
-    const scroll = React.useCallback(() => {
+    const scroll = useCallback(() => {
         if (!v.height) return;
         const value = local();
         if (owner && (value >= v.frame.total || value <= -v.height)) return controls.events.visibility();
         const end = v.endOffset;
-        const offset = owner ? Math.max(0, Math.min(value, end)) : value;
+        const offset = owner ? Math.max(0, min(value, end)) : value;
         if (v.landing === input.endLanding && offset < end - 1) v.landing = undefined;
         // A scroll event for the last write can arrive while a newer anchor awaits commit.
-        if (offset !== v.scroll && Math.abs(offset - hostPosition.offset) >= 0.5) {
+        if (offset !== v.scroll && abs(offset - hostPosition.offset) >= 0.5) {
             // Without recent user input this may be a browser smooth scroll.
             // Writing a measurement correction would cancel it.
             clearTimeout(input.motion);
-            v.browserMotion = !input.held && performance.now() - input.at > 300;
+            v.browserMotion = !input.held && timestamp() - input.at > 300;
             if (v.browserMotion)
                 input.motion = setTimeout(() => {
                     v.browserMotion = false;
                 }, 100);
             // A scrollbar jump can expose a completely blank viewport before React commits.
             // Fill the landing window now and defer extra rows until the jumps stop.
-            const distance = Math.abs(offset - v.scroll);
+            const distance = abs(offset - v.scroll);
             const jump = distance > v.height;
             if (jump || input.refill !== undefined || (!owner && !h && distance > (v.height * 2) / 3)) {
                 // Rows reached by jumping to the end were positioned from estimates. Keep the
                 // end, not the first visible row, while they measure.
                 if (jump && offset >= end - 1 && !v.request)
-                    v.landing = input.endLanding = { expires: performance.now() + 1000, target: { end: true } };
+                    v.landing = input.endLanding = { expires: timestamp() + 1000, target: { end: true } };
                 clearTimeout(input.refill);
                 // A measurement correction would cancel the browser's Home/End animation.
                 v.fling = true;
@@ -403,7 +406,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         });
     }, [local, owner, onScroll, h, sign, observe, v, hostPosition, controls, publish, input]);
     const revision = () => v.inputs?.dataSource?.getRevision();
-    const [sizes] = React.useState(() => ({
+    const [sizes] = useState(() => ({
         cells: new Map<Element, Row<T> | null>(),
         frame: undefined as Frame<T> | undefined,
         layout: undefined as typeof v.inputs | undefined,
@@ -416,7 +419,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         revision: undefined as number | undefined,
         separator: null as Element | null,
     }));
-    React.useLayoutEffect(() => {
+    useLayoutEffect(() => {
         if (!custom && props.scrollElement === null) return;
         const node = host.current!;
         const target = owner ?? node;
@@ -477,7 +480,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         axis,
         v,
     ]);
-    React.useLayoutEffect(() => {
+    useLayoutEffect(() => {
         if (!owner) return;
         controls.events.relativeOffset = local;
         const target = useWindowScroll ? window : owner;
@@ -501,7 +504,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     }, [owner, scroll, v, useWindowScroll, controls, local]);
 
     // Custom hosts may consume onScroll themselves, so read the DOM event directly.
-    React.useLayoutEffect(() => {
+    useLayoutEffect(() => {
         if (owner) return;
         const node = host.current!;
         node.addEventListener("scroll", scroll);
@@ -513,7 +516,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         if (!row.fixed && node?.getClientRects().length)
             batch.push([row, Number.parseFloat(getComputedStyle(node)[axis])]);
     }
-    React.useLayoutEffect(() => {
+    useLayoutEffect(() => {
         let pending: number | undefined;
         const requested = new Set<string>();
         controls.measure = (key) => {
@@ -589,10 +592,10 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             controls.measureRows(shown, measurements);
         }
     };
-    React.useLayoutEffect(() => bind(frame));
+    useLayoutEffect(() => bind(frame));
     const hidden = !owner && !custom && !(h ? showX : showY);
     const indicator = hidden ? `legend-list-scrollbar-${h ? "x" : "y"}-hidden` : "";
-    React.useInsertionEffect(() => {
+    useInsertionEffect(() => {
         if (!indicator || document.getElementById(indicator)) return;
         const style = document.createElement("style");
         style.id = indicator;
@@ -617,7 +620,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     });
     const gap = props.columnWrapperStyle?.columnGap ?? props.columnWrapperStyle?.gap ?? 0;
     const epoch = placement ? adjustment(frame) : 0;
-    const renderSeparator = React.useMemo(
+    const renderSeparator = useMemo(
         () =>
             Separator &&
             ((item: T) => (
@@ -630,7 +633,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     // Pinned and animated rows need the content's own coordinates.
     const absolute = !!(v.headers || placement);
     const base = absolute ? v.leading : 0;
-    const renderRow = React.useCallback(
+    const renderRow = useCallback(
         (row: Row<T>) => {
             const isHeader = v.headers?.next.has(row.index);
             const column = h
@@ -720,8 +723,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 ? before +
                   after +
                   (props.estimatedHeaderSize ?? 0) +
-                  Math.ceil((props.data?.length ?? props.dataSource?.getLength() ?? 0) / (props.numColumns ?? 1)) *
-                      (props.estimatedItemSize ?? 100)
+                  Math.ceil(listLength(props) / (props.numColumns ?? 1)) * (props.estimatedItemSize ?? 100)
                 : frame.total,
         ...(controls.intrinsic && { [h ? "minHeight" : "minWidth"]: controls.intrinsic + padding }),
         position: "relative",
@@ -832,7 +834,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         scrollSnapType: props.snapToIndices ? (h ? "x mandatory" : "y mandatory") : undefined,
     };
     const { refScrollView } = props;
-    const attach = React.useCallback(
+    const attach = useCallback(
         (instance: unknown) => {
             // React Native Web hosts forward their scrolling element with getScrollableNode.
             const scrollable = instance as { getScrollableNode?(): HTMLElement | null } | null;

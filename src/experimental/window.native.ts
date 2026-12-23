@@ -1,6 +1,9 @@
 import type { CollectionChange } from "@/types.internal";
 import type { Controls } from "./Controls";
+import { timestamp } from "./clock";
+import { getOptions } from "./getOptions";
 import { isNative } from "./host";
+import { abs, max, min } from "./math";
 import type { ListProps } from "./useViewport";
 import type { Row, Target, Viewport } from "./Viewport";
 
@@ -8,13 +11,13 @@ export { recordNativeScroll as recordScroll } from "@/utils/getScrollVelocity";
 
 export function markerTranslation(shift: number, scale: number, fabricIOS: boolean) {
     // Fabric ignores changes of half a point or less. Beyond 2^21 float32 rounds some 2/3pt steps to half a point.
-    const step = fabricIOS ? (Math.abs(shift) >= 2 ** 21 ? scale : Math.floor(scale / 2) + 1) : 1;
+    const step = fabricIOS ? (abs(shift) >= 2 ** 21 ? scale : Math.floor(scale / 2) + 1) : 1;
     return (Math.round((shift * scale) / step) * step) / scale;
 }
 
 export function nativeOffset<T>(controls: Controls<T>, value: number, width = controls.view.frame.total) {
     if (!controls.view.inputs?.inverted) return value;
-    return controls.negativeRTL ? -value : Math.max(0, width - controls.view.height - value);
+    return controls.negativeRTL ? -value : max(0, width - controls.view.height - value);
 }
 
 export function scrollTo<T>(controls: Controls<T>, offset: number, animated = false) {
@@ -26,7 +29,7 @@ export function scrollTo<T>(controls: Controls<T>, offset: number, animated = fa
 
 export function followEnd<T>(controls: Controls<T>, target: Target) {
     const native = controls.host?.current;
-    if (!("end" in target) || !native?.scrollTo || native.getRawScrollOffset) return false;
+    if (!("end" in target) || !native?.scrollTo) return false;
     scrollTo(controls, controls.view.destination(target), true);
     return true;
 }
@@ -71,8 +74,7 @@ export function applyWindow<T>(view: Viewport<T>, change: WindowUpdate) {
         const { pin, inputs } = view;
         if (prepare === null && currentOffset === undefined) view.seek = undefined;
         if (prepare === null && endHeld(view) && pin && currentOffset !== undefined && currentOffset < pin.source - 1) {
-            view.queuedEnd = false;
-            view.intent = false;
+            view.queuedEnd = view.intent = false;
         }
         if (prepare !== null) {
             // A native seek can arrive before the first post-paint buffer expansion.
@@ -80,7 +82,7 @@ export function applyWindow<T>(view: Viewport<T>, change: WindowUpdate) {
             const source = currentOffset ?? offset;
             // A correction at the source would supersede the host's pending scroll command.
             const android = inputs.synchronous === true && !inputs.ios;
-            const ownsOffset = !!change.animated || (android && Math.abs(prepare - source) > view.height);
+            const ownsOffset = !!change.animated || (android && abs(prepare - source) > view.height);
             view.seek = ownsOffset && !change.animated ? prepare : undefined;
             view.pin = { destination: prepare, ownsOffset, source };
         } else if (
@@ -112,39 +114,30 @@ export function applyWindow<T>(view: Viewport<T>, change: WindowUpdate) {
 }
 
 export function observeMotion<T>(view: Viewport<T>, offset: number, delta: number, size?: number, speed?: number) {
-    const { scroll, deferred } = view;
+    const { scroll, deferred, forward, inputs, height, headers, pin, fling, jump } = view;
     view.sample = undefined;
-    if (view.inputs.synchronous && delta) view.drawLimit = Infinity;
-    const step = Math.abs(delta);
+    if (inputs.synchronous && delta) view.drawLimit = Infinity;
+    const step = abs(delta);
     // A resize or a delayed drag event can reverse the apparent direction.
     const previousOffset = deferred?.observed ?? scroll;
     const resized = size !== undefined && view.nativeSize !== undefined && size !== view.nativeSize;
-    const stride = scrollStride(view, delta, resized, speed);
+    view.lastStep = step < height && !fling && !jump && !pin ? step : 0;
     if (size !== undefined) view.nativeSize = size;
-    if (
-        (!resized || view.forward === undefined) &&
-        step >= (isNative ? 1 : 0.001) &&
-        delta * (offset - previousOffset) > 0
-    )
+    if ((!resized || forward === undefined) && step >= (isNative ? 1 : 0.001) && delta * (offset - previousOffset) > 0)
         view.forward = delta > 0;
     if (deferred) deferred.observed = offset;
-    return stride;
-}
-
-function scrollStride<T>(view: Viewport<T>, delta: number, resized: boolean, speed?: number) {
-    const { inputs, height, headers, pin } = view;
-    const { ios, synchronous, drawDistance = 250 } = inputs;
-    const step = Math.abs(delta);
+    const { ios, synchronous } = inputs;
+    const drawDistance = view.distance;
     // On iOS without native preparation, use deceleration to fill ahead for the next swipe.
     if (ios && !synchronous && view.drawLimit === Infinity) {
-        if (view.fling || step > 2 * height || view.forward !== delta > 0) view.lastFastFlingAt = -Infinity;
+        if (fling || step > 2 * height || forward !== delta > 0) view.lastFastFlingAt = -Infinity;
         else if (!resized && speed !== undefined && !view.landing) {
-            const now = performance.now();
+            const now = timestamp();
             if (speed > 8) view.lastFastFlingAt = now;
             else if (speed <= 5) {
                 const elapsed = now - view.lastFastFlingAt;
                 if (elapsed >= 125 && elapsed < 1000)
-                    return Math.max(0, Math.min(3 * drawDistance, 1.25 * height) - 1.5 * drawDistance);
+                    return max(0, min(3 * drawDistance, 1.25 * height) - 1.5 * drawDistance);
             }
         }
     }
@@ -152,7 +145,7 @@ function scrollStride<T>(view: Viewport<T>, delta: number, resized: boolean, spe
     const ahead =
         synchronous === true ||
         (isNative && !synchronous && !headers && !inputs.alwaysRender && step > drawDistance / 4);
-    return ahead && !ios && !view.fling && !pin && !view.jump && step < drawDistance ? step : 0;
+    return ahead && !ios && !fling && !pin && !jump && step < drawDistance ? step : 0;
 }
 
 export function initialDelay<T>(props: ListProps<T>, ios?: boolean) {
@@ -188,7 +181,7 @@ export function waitingForLayout<T>({ view, props, placing }: Controls<T>, first
 // Keep the first paint and controller-owned windows on their existing paths.
 export function scrollLookahead<T>(view: Viewport<T>) {
     const { inputs, height } = view;
-    const distance = inputs.drawDistance ?? 250;
+    const distance = view.distance;
     const initial = inputs.initialScrollIndex;
     if (
         !inputs.ios ||
@@ -203,51 +196,56 @@ export function scrollLookahead<T>(view: Viewport<T>) {
         view.jump ||
         view.fling ||
         view.approach ||
-        (view.forward === undefined && typeof initial === "object" && initial?.viewPosition)
+        (view.forward === undefined && getOptions(initial)?.viewPosition)
     )
         return 0;
     // Keep the normal margin if it fits three rows. A tall first sample shouldn't
     // increase the render budget beyond the caller's estimate.
     const measured = view.geometry.estimate;
-    const estimate =
-        inputs.estimateFromRows === true ? measured : Math.min(inputs.estimatedItemSize ?? measured, measured);
+    const estimate = inputs.estimateFromRows === true ? measured : min(inputs.estimatedItemSize ?? measured, measured);
     if (distance >= 2 * estimate) return 0;
-    const target = Math.min(2 * height, 6 * estimate, 5 * distance);
+    const target = min(2 * height, 6 * estimate, 5 * distance);
     return target > 1.5 * distance ? target : 0;
 }
 
 export function drawBounds<T>(view: Viewport<T>, offset: number, native?: NativeSample) {
-    if (native) return { bottom: offset + view.height + native.after, top: Math.max(0, offset - native.before) };
+    if (native) return { bottom: offset + view.height + native.after, top: max(0, offset - native.before) };
     const { inputs, height, drawLimit, pin } = view;
     const compact =
         inputs.synchronous === "macos" &&
-        (view.dragGeneration === view.generation || (pin && Math.abs(pin.destination - pin.source) > height));
-    const requested = inputs.drawDistance ?? 250;
-    const buffer = compact ? 0 : Math.min(drawLimit ?? requested, requested);
+        (view.dragGeneration === view.generation || (pin && abs(pin.destination - pin.source) > height));
+    const requested = view.distance;
+    const buffer = compact ? 0 : min(drawLimit ?? requested, requested);
     let { top, bottom } = view.bufferedBounds(offset, buffer);
+    // A fast reversal can expose the trailing side before the next commit.
+    // Opening in the middle, either side can become the leading edge.
+    if (inputs.ios && inputs.synchronous && drawLimit === Infinity && buffer > 0) {
+        const step = view.forward === undefined && inputs.initialScrollIndex != null ? buffer : view.lastStep;
+        const cover = min(2 * buffer, 1.5 * step);
+        top = min(top, offset - cover);
+        bottom = max(bottom, offset + height + cover);
+    }
     // Extend the existing lead, including the deceleration stride, without stacking them.
     // Limit the extra work when rows are much shorter than the estimate.
-    const lead =
-        drawLimit !== undefined && drawLimit > 50 && buffer ? Math.min(scrollLookahead(view), 1.5 * drawLimit) : 0;
+    const lead = drawLimit !== undefined && drawLimit > 50 && buffer ? min(scrollLookahead(view), 1.5 * drawLimit) : 0;
     if (lead) {
         const store = view.geometry;
         if (offset + height >= store.total - 1 || (view.forward === false && offset > 0)) {
-            if (offset - lead < top && top > 0)
-                top = Math.max(offset - lead, store.offset(Math.max(0, store.at(top) - 4)));
+            if (offset - lead < top && top > 0) top = max(offset - lead, store.offset(max(0, store.at(top) - 4)));
         } else if (offset + height + lead > bottom && bottom < store.total) {
             // Keep fractional measurement noise from including the next row.
             const limit = store.offset(store.at(bottom - 0.001) + 5) - 0.001;
-            bottom = Math.max(bottom, Math.min(offset + height + lead, limit));
+            bottom = max(bottom, min(offset + height + lead, limit));
         }
     }
     // Without a preparation adapter UIKit can advance a full screen before Fabric commits.
     if (view.fling && inputs.ios && !inputs.synchronous && buffer) {
-        if (view.forward) bottom = Math.max(bottom, offset + 2.5 * height);
-        else top = Math.min(top, offset - 1.5 * height);
+        if (view.forward) bottom = max(bottom, offset + 2.5 * height);
+        else top = min(top, offset - 1.5 * height);
     }
     // Known native rows at the viewport boundary can be committed without extra measurements.
     if (isNative && inputs.getFixedItemSize && !inputs.synchronous && !buffer) bottom += 0.001;
-    return { bottom, top: Math.max(0, top) };
+    return { bottom, top: max(0, top) };
 }
 
 export function endHeld<T>(view: Viewport<T>) {
@@ -272,66 +270,36 @@ export function releaseRows<T>(
     edit: CollectionChange | undefined,
     android: boolean,
 ) {
-    const { inputs, geometry: store, released } = view;
+    const { inputs, released } = view;
     // Native vertical rows keep their content where it was until another row claims the slot.
     const keep = !!isNative && !!inputs.recycleItems && !inputs.horizontal && !inputs.positionComponentInternal;
 
     for (const row of available.values()) {
-        if (keep && !row.sticky) {
-            // A measurement in this update can move a row as it leaves.
-            const top = store.offset(row.index);
-            released.set(row.key, Math.abs(top - row.top) < 1e-7 ? row : { ...row, top });
-        } else {
-            discard(row);
-        }
+        if (keep && !row.sticky) released.set(row.key, row);
+        else discard(row);
     }
     if (!reuse) revalidate(view, edit, keep);
     if (!released.size) return;
+    // Reclaim a row of the same type first. Only rows released before this pass may change type.
     let candidates: Row<T>[] | undefined;
-    // On Android, reuse a warm row before touching empty slots left by a jump.
-    // Other types can only reuse rows released before this update.
-    return (type: string | undefined) => {
-        if (!android) {
-            const spare = view.take(type);
-            if (spare !== undefined) return spare;
-        }
-        if (!candidates) {
-            const distance = (entry: Row<T>) =>
-                Math.max(view.startBuffered - entry.index, entry.index - view.endBuffered);
-            candidates = [...released.values()].sort((a, b) => distance(b) - distance(a));
-        }
-        let i = candidates.findIndex((entry) => entry.type === type);
-        if (i < 0) {
-            const other = view.take(type, true);
-            if (other !== undefined) return other;
-            i = candidates.findIndex((entry) => !available.has(reuse ? entry.index : entry.key));
-            if (i < 0) return;
-        }
-        const [taken] = candidates.splice(i, 1);
-        released.delete(taken.key);
-        return taken.slot;
-    };
-}
-
-// A measurement above a released row moves it with the content.
-export function reposition<T>(view: Viewport<T>) {
-    const store = view.geometry;
-    if (store === view.placed?.store && store.revision === view.placed.revision) return false;
-    view.placed = { revision: store.revision, store };
-    let moved = false;
-    for (const row of view.released.values()) {
-        const top = store.offset(row.index);
-        if (Math.abs(top - row.top) < 1e-7) continue;
-        view.released.set(row.key, { ...row, top });
-        moved = true;
+    function take(type?: string, older?: boolean) {
+        const middle = (view.startBuffered + view.endBuffered) / 2;
+        candidates ??= [...released.values()].sort((a, b) => abs(b.index - middle) - abs(a.index - middle));
+        const at = candidates.findIndex((entry) =>
+            older ? !available.has(reuse ? entry.index : entry.key) : entry.type === type,
+        );
+        if (at < 0) return;
+        const row = at ? candidates.splice(at, 1)[0] : candidates.shift()!;
+        released.delete(row.key);
+        return row.slot;
     }
-    return moved;
+    return (type: string | undefined) =>
+        (android ? undefined : view.take(type)) ?? take(type) ?? view.take(type, true) ?? take(type, true);
 }
 
 // Follow each released row into new data and inputs. A row that cannot be followed empties its slot.
 function revalidate<T>(view: Viewport<T>, edit: CollectionChange | undefined, keep: boolean) {
     const store = view.geometry;
-    view.placed = undefined;
     // Array changes usually append or prepend. Other keys are not searched.
     const shift = store.length - view.dataLength;
     view.dataLength = store.length;
@@ -358,7 +326,7 @@ export function previousJump<T>(view: Viewport<T>) {
 
 export function windowOffsets<T>(view: Viewport<T>) {
     let native = view.sample;
-    if (native && (native.generation !== view.generation || Math.abs(native.viewport - view.height) >= 1))
+    if (native && (native.generation !== view.generation || abs(native.viewport - view.height) >= 1))
         native = view.sample = undefined;
     // Rows follow the native window. Observed motion and callbacks still use view.scroll.
     const scroll = native?.offset ?? view.scroll;
@@ -389,8 +357,8 @@ export function windowBounds<T>(
     // prefix on the next commit can otherwise move the native scroll away from the end.
     const projected =
         (command && native) ||
-        (jump && (start !== scroll || (inputs.ios && start !== end && Math.abs(start - jump.origin) > height)));
-    const at = Math.max(0, Math.min(start, end)) - leading;
+        (jump && (start !== scroll || (inputs.ios && start !== end && abs(start - jump.origin) > height)));
+    const at = max(0, min(start, end)) - leading;
     const bounds =
         start === approach?.start
             ? { bottom: approach.bottom - leading, top: approach.top - leading }
@@ -410,8 +378,7 @@ export function windowBounds<T>(
         previous.rows.length
     ) {
         const last = store.offset(previous.rows.at(-1)!.index);
-        if (last >= bounds.bottom && last - bounds.bottom < (inputs.drawDistance ?? 250) / 2)
-            bounds.bottom = last + 0.001;
+        if (last >= bounds.bottom && last - bounds.bottom < view.distance / 2) bounds.bottom = last + 0.001;
     }
 
     return bounds;
@@ -420,20 +387,12 @@ export function windowBounds<T>(
 export function measurementAnchor<T>(view: Viewport<T>, overlap: number | undefined, offset: number) {
     const { inputs, geometry: previous, leading } = view;
     const anchor = overlap ?? previous.at(offset - leading + (inputs.anchorOffset ?? 0));
-    // During a reverse fling the leading row can be a new estimate. Its own
-    // height change must not displace a measured row already on screen.
-    if (
-        inputs.nativeAnchor === "gesture" &&
-        view.deferred &&
-        view.forward === false &&
-        (inputs.numColumns ?? 1) === 1 &&
-        previous.known(anchor) === undefined
-    ) {
+    // Scrolling back, the leading row can be a new estimate. Its own height
+    // change must not displace a measured row already on screen.
+    if (view.forward === false && (inputs.numColumns ?? 1) === 1 && previous.known(anchor) === undefined) {
         const bottom = offset + view.height - leading;
         for (let i = anchor + 1; i < previous.length && previous.offset(i) < bottom; i++) {
-            if (previous.known(i) !== undefined) {
-                return i;
-            }
+            if (previous.known(i) !== undefined) return i;
         }
     }
     return anchor;
@@ -452,13 +411,14 @@ export function trimAfterJump<T>(view: Viewport<T>, count: number) {
 
 export function reserveSlots<T>(view: Viewport<T>, signals: import("./slots").Signal<T>[]) {
     // Reserve empty iOS slots before the first draw-distance expansion. No item renders until assigned.
-    const { ios, drawDistance = 250, estimatedItemSize = 0 } = view.inputs;
+    const { ios, estimatedItemSize = 0 } = view.inputs;
+    const drawDistance = view.distance;
     if (ios && view.drawLimit === 50 && drawDistance > 50) {
         const used = signals.length;
         const { estimate, columns, gap, length } = view.geometry;
         const extent = view.height + 2 * drawDistance + estimatedItemSize;
         const window = (Math.floor(extent / (estimate + gap)) + 1) * columns;
-        const capacity = Math.min(length, used + 64, Math.max(32, 3 * used, window));
+        const capacity = min(length, used + 64, max(32, 3 * used, window));
         while (signals.length < capacity) signals.push({});
     }
 }
