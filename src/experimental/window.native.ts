@@ -436,6 +436,8 @@ export function applyShift<T>(
         (inputs.nativeAnchor === true || view.deferred) &&
         (anchorEnd || ((view.overlap !== undefined || view.deferred || inputs.dataSource) && restored))
     ) {
+        // The host can stop forwarding position changes during the gesture.
+        if (typeof inputs.nativeAnchor === "function" && !inputs.nativeAnchor()) return;
         if (beforePrepend !== undefined && view.scroll > incoming && extent > beforePrepend)
             view.beforePrepend = beforePrepend;
         view.shift += view.scroll - incoming;

@@ -451,7 +451,12 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         (suppress || !!getFixedItemSize || (android && !!props.dataSource) || (ios && "gesture"));
     const wrapped = anchor === "gesture" && renderScrollComponent;
     const [forwarded, setForwarded] = useState(false);
-    const nativeAnchor = (!wrapped || forwarded) && anchor;
+    // A wrapper can replace its scroll responder without rendering List.
+    const forwardsAnchor = useCallback(() => {
+        const view: Pick<Handle, "getScrollResponder"> | null = host.current;
+        return view?.getScrollResponder?.()?.props?.maintainVisibleContentPosition?.minIndexForVisible === 0;
+    }, []);
+    const nativeAnchor = wrapped ? forwarded && forwardsAnchor : anchor;
     const anchored = props.initialScrollAtEnd || props.initialScrollIndex != null;
     const [visible, reveal] = useReducer(
         () => true,
@@ -499,14 +504,9 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             seedRows: opening?.seed,
         },
     );
-    // A custom host may implement scrollTo without passing position anchoring to ScrollView.
-    useLayoutEffect(() => {
-        if (wrapped)
-            setForwarded(
-                controls.host?.current?.getScrollResponder?.()?.props?.maintainVisibleContentPosition
-                    ?.minIndexForVisible === 0,
-            );
-    }, [controls, wrapped]);
+    const checkAnchor = () => {
+        if (wrapped) setForwarded(forwardsAnchor());
+    };
     const readHeader = useEdgeMeasure(h, setHeader);
     const readFooter = useEdgeMeasure(h, setFooter);
     const [initial] = useState(() => {
@@ -1109,6 +1109,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         },
         onLayout: (event) => {
             const { width, height } = event.nativeEvent.layout;
+            checkAnchor();
             layout(width, height);
             remeasure();
             props.onLayout?.(event);
@@ -1194,6 +1195,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         },
         onScrollBeginDrag: (event) => {
             receipt.correction = undefined;
+            checkAnchor();
             motion.drag();
             props.onScrollBeginDrag?.(event);
         },

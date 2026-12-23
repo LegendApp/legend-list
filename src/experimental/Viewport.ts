@@ -53,7 +53,7 @@ export interface ListInputs<T> {
     recycleItems?: boolean;
     positionComponentInternal?: unknown;
     hasItemLayoutAnimationInternal?: boolean;
-    nativeAnchor?: boolean | "gesture";
+    nativeAnchor?: boolean | "gesture" | (() => boolean);
     anchorOffset?: number;
     rtl?: boolean;
     columnWrapperStyle?: ColumnWrapperStyle;
@@ -871,7 +871,7 @@ export class Viewport<T> {
             if (revision === store.revision) {
                 if (isNative && inputs.ios && measured && !target && this.scroll !== incoming)
                     frame.correction = this.scroll;
-                if (isNative && inputs.nativeAnchor)
+                if (isNative && this.scroll !== incoming && inputs.nativeAnchor)
                     applyShift(this, incoming, beforePrepend, extent, anchorEnd, anchor !== undefined);
                 if (target) this.intent = mode && end - this.scroll <= 1 ? true : undefined;
                 return frame;

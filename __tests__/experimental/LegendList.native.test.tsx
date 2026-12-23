@@ -4884,19 +4884,37 @@ test.each([
     },
 );
 
-test.each([true, false])("iOS shifts a custom scroll view only if it forwards native anchoring (%p)", (forward) => {
+test.each([
+    [true, true, "initial"],
+    [false, false, "initial"],
+    [true, false, "before drag"],
+    [false, true, "before drag"],
+    [true, false, "during drag"],
+    [false, true, "during drag"],
+] as const)("iOS custom scroll view forwarding %p to %p (%s)", (initial, forward, change) => {
     const system = Platform.OS;
     Object.assign(Platform, { OS: "ios" });
     let tree!: ReactTestRenderer;
     let surface!: ScrollViewProps;
     const ref = React.createRef<Handle>();
     const writes: number[] = [];
+    let switchHost!: (enabled: boolean) => void;
     const Host = React.forwardRef((props: ScrollViewProps, forwarded) => {
+        const [enabled, set] = React.useState(initial);
+        switchHost = set;
+        const current = React.useRef<ScrollViewProps | undefined>(undefined);
+        React.useLayoutEffect(() => {
+            current.current = enabled ? props : undefined;
+        });
         surface = props;
-        React.useImperativeHandle(forwarded, () => ({
-            getScrollResponder: () => ({ props: forward ? props : {} }),
-            scrollTo: ({ y }: { y: number }) => writes.push(y),
-        }));
+        React.useImperativeHandle(
+            forwarded,
+            () => ({
+                getScrollResponder: () => ({ props: current.current }),
+                scrollTo: ({ y }: { y: number }) => writes.push(y),
+            }),
+            [],
+        );
         return <View>{props.children}</View>;
     });
     try {
@@ -4913,6 +4931,7 @@ test.each([true, false])("iOS shifts a custom scroll view only if it forwards na
             );
         });
         act(() => surface.onLayout!({ nativeEvent: { layout: { height: 200, width: 320 } } } as never));
+        if (change === "before drag") act(() => switchHost(forward));
         const event = { nativeEvent: { contentOffset: { y: 400 } } } as never;
         act(() => surface.onScrollBeginDrag!(event));
         act(() => surface.onScroll!(event));
@@ -4922,10 +4941,14 @@ test.each([true, false])("iOS shifts a custom scroll view only if it forwards na
             tree.root.findAll((r) => r.type === View && r.props.style?.width === 0 && r.props.style.transform)[0]?.props
                 .style.transform[0].translateY;
         const before = marker();
+        if (change === "during drag") act(() => switchHost(forward));
+        // An anchor that appears midway through the gesture has no starting position.
+        const anchored = forward && (change !== "during drag" || initial);
         act(() => ref.current!.setItemSize("7", { height: 80, width: 320 }));
         expect(ref.current!.getState().scroll).toBe(430);
-        expect(writes).toEqual(forward ? [] : [430]);
-        if (forward) expect(marker() - before).toBe(30);
+        expect(writes).toEqual(anchored ? [] : [430]);
+        if (anchored) expect(marker() - before).toBe(30);
+        else if (change === "during drag") expect(marker()).toBe(before);
         else expect(marker()).toBeUndefined();
     } finally {
         act(() => tree?.unmount());
