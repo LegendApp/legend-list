@@ -288,7 +288,7 @@ export class Geometry<T> {
         if (known !== undefined) return known;
         const key = inputs.dataSource
             ? inputs.dataSource.getKey(index)
-            : inputs.keyExtractor!(item === undefined ? inputs.data![index] : item, index);
+            : inputs.keyExtractor!(item ?? inputs.data![index], index);
         // Key lookups are disposable. Only measurements must survive a long scroll.
         if (remember) {
             if (this.keys.size >= limit) this.keys.clear();
@@ -316,8 +316,8 @@ export class Geometry<T> {
             const type = this.inputs.getItemType;
             const item = type && this.item(index);
             const name = (item !== undefined && type?.(item, index)) || "default";
-            averages[name] ??= { average: 0, count: 0 };
-            const value = averages[name];
+            const value = averages[name] ?? { average: 0, count: 0 };
+            averages[name] = value;
             value.average += (size - value.average) / ++value.count;
         });
         return averages;
@@ -557,7 +557,7 @@ export class Geometry<T> {
     resolve(index: number, item?: T, type?: string, filling?: boolean) {
         if (!this.fixed || this.variable?.has(index)) return false;
         if (this.known(index) !== undefined) return true;
-        if (item === undefined) item = this.item(index);
+        item ??= this.item(index);
         if (this.inputs.dataSource && item === undefined) return false;
         const size = this.fixed(item!, index, type ?? this.inputs.getItemType?.(item!, index) ?? "");
         if (size === undefined) {

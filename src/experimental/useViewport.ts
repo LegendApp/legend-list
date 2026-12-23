@@ -165,8 +165,8 @@ const listKeys = new Set<string>(
         "ListHeaderComponentStyle estimatedHeaderSize contentInsetEndAdjustment onEndReached onEndReachedThreshold " +
         "onLoad onReady onMetricsChange onFirstVisibleItemChanged experimental_adaptiveRender onRefresh onUserScroll " +
         "onStartReached onStartReachedThreshold onStickyHeaderChange onViewableItemsChanged progressViewOffset " +
-        "showImmediately refScrollView refreshing renderScrollComponent snapToIndices useWindowScroll contentInset " +
-        "contentContainerStyle contentContainerClassName scrollElement horizontal onLayout onScroll"
+        "showImmediately refScrollView refreshing renderScrollComponent snapToIndices useWindowScroll " +
+        "contentContainerStyle contentContainerClassName scrollElement onLayout onScroll"
     ).split(" "),
 );
 export function hostProps<P extends object>(props: P) {
@@ -594,6 +594,8 @@ export function useViewport<T>(
         hostPosition,
         observe,
         outdated,
+        // Without rows, the header, empty component and footer flow one after another.
+        placeholder: !listLength({ data, dataSource }) && component(props.ListEmptyComponent),
         provide: (children: React.ReactNode) => createElement(Context.Provider, { value: owner }, children),
         publish,
         // Zero is a measured edge. An estimate cannot authorize the opening reveal.

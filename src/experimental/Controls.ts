@@ -127,7 +127,7 @@ export class Controls<T> {
     webAnimating?: boolean;
     private watchers = new Set<() => void>();
     notify() {
-        for (const watch of this.watchers) watch();
+        this.watchers.forEach((watch) => watch());
     }
     private history: ScrollSamples["scrollHistory"] = [];
     private clock?: number;
@@ -315,7 +315,7 @@ export class Controls<T> {
     // The host's snap offsets in its scroll coordinates. Unchanged offsets keep their array.
     snapOffsets(indices: number[] | undefined) {
         if (!indices) return;
-        const v = this.view;
+        const { view: v } = this;
         const inverted = v.inputs?.inverted && (this.negativeRTL || v.endOffset);
         const key = [indices, v.geometry, v.geometry.revision, v.leading, inverted];
         const last = this.snap;

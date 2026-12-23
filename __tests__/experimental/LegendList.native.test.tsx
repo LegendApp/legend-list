@@ -7,6 +7,7 @@ import {
     RefreshControl,
     ScrollView,
     type ScrollViewProps,
+    StyleSheet,
     Text,
     View,
 } from "react-native";
@@ -28,6 +29,63 @@ import { sourceFor } from "../helpers/sourceFor";
 import { act } from "../helpers/testingLibrary";
 import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
 import { installFakeClock } from "../helpers/webScrollHarness";
+
+test.each([false, true])("flows the empty component between the header and footer (horizontal: %s)", async (h) => {
+    const start = h ? "paddingLeft" : "paddingTop";
+    const list = (data: number[], overlay = false) => (
+        <LegendList
+            contentContainerStyle={{ flexGrow: 1, justifyContent: "center", [start]: 286 }}
+            contentOffset={{ x: 1, y: 2 }}
+            data={data}
+            getFixedItemSize={() => 50}
+            horizontal={h}
+            keyExtractor={String}
+            ListEmptyComponent={<Text>empty</Text>}
+            ListFooterComponent={<Text>footer</Text>}
+            ListHeaderComponent={<Text>header</Text>}
+            ListHeaderComponentStyle={overlay ? { position: "absolute", top: 7 } : { opacity: 0.5 }}
+            recycleItems
+            renderItem={({ item }) => <Text>{item}</Text>}
+        />
+    );
+    let tree!: ReactTestRenderer;
+    const text = (value: string) => tree.root.find((node) => node.type === Text && node.props.children === value);
+    const wrapper = (value: string) => {
+        let node = text(value).parent!;
+        while (!node.props.style) node = node.parent!;
+        return StyleSheet.flatten(node.props.style);
+    };
+    const host = () => tree.root.findByType(ScrollView).props;
+    const padding = () => StyleSheet.flatten(host().contentContainerStyle)[start];
+    try {
+        act(() => {
+            tree = TestRenderer.create(list([]));
+        });
+        act(() =>
+            tree.root.findByType(ScrollView).props.onLayout({ nativeEvent: { layout: { height: 400, width: 400 } } }),
+        );
+        expect(padding()).toBe(286);
+        expect(host()).toMatchObject({ contentOffset: { x: 1, y: 2 }, horizontal: h });
+        expect(StyleSheet.flatten(host().contentContainerStyle).flexGrow).toBe(1);
+        for (const edge of ["header", "footer"]) expect(wrapper(edge).position).toBeUndefined();
+        expect(wrapper("header").opacity).toBe(0.5);
+        const flow = wrapper("empty");
+        expect(flow).toMatchObject({ flexGrow: 1, justifyContent: "center", opacity: 1 });
+        expect(flow[h ? "width" : "height"]).toBeUndefined();
+        expect(flow.flexDirection).toBe(h ? "row" : undefined);
+
+        act(() => tree.update(list([], true)));
+        expect(wrapper("header")).toEqual({ position: "absolute", top: 7 });
+
+        // Rows take the padding into their own offsets again.
+        act(() => tree.update(list([1])));
+        expect(padding()).toBe(0);
+        expect(wrapper("header")).toMatchObject({ [h ? "start" : "top"]: 286, position: "absolute" });
+        expect(wrapper("footer").position).toBe("absolute");
+    } finally {
+        act(() => tree.unmount());
+    }
+});
 
 test.each([false, true])("offsets the refresh indicator by both top paddings (custom control: %s)", (custom) => {
     const onRefresh = jest.fn();

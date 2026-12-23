@@ -388,10 +388,11 @@ export class Viewport<T> {
     // Decide against the old layout. Only the position changes once new sizes are known.
     private shouldFollow(change: LayoutChange<T>, mode: ListInputs<T>["maintainScrollAtEnd"]) {
         if (this.fling || this.approach !== undefined || this.request || !this.inputs) return false;
-        if ("measurements" in change && this.endWrite) return true;
+        const measured = "measurements" in change;
+        if (measured && this.endWrite) return true;
         if (!mode || !this.followingEnd) return false;
         const on = getOptions(mode)?.on;
-        if ("measurements" in change) return !on || on.itemLayout;
+        if (measured) return !on || on.itemLayout;
         if (change.suppressFollow || change.inputs.dataKey !== this.inputs.dataKey) return false;
         if (!on) return true;
         if (change.height !== this.height) return on.layout;
@@ -412,14 +413,11 @@ export class Viewport<T> {
     }
 
     private get anchorFromEnd() {
-        const {
-            maintainVisibleContentPosition: keep,
-            maintainScrollAtEnd,
-            alignItemsAtEnd,
-            anchorOffset,
-        } = this.inputs;
-        const anchor = getOptions(keep)?.anchor;
-        return !anchorOffset && (anchor ? anchor === "end" : alignItemsAtEnd && maintainScrollAtEnd);
+        const { inputs } = this;
+        const anchor = getOptions(inputs.maintainVisibleContentPosition)?.anchor;
+        return (
+            !inputs.anchorOffset && (anchor ? anchor === "end" : inputs.alignItemsAtEnd && inputs.maintainScrollAtEnd)
+        );
     }
 
     private applyData(next: ListInputs<T>, replaced: boolean, edit?: DataSourceMutationBatch) {

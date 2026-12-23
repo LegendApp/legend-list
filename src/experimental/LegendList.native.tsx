@@ -471,6 +471,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         setHeader,
         setFooter,
         setSeparator,
+        placeholder,
         ready,
         stream,
     } = useViewport(
@@ -520,7 +521,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     // Mount the iOS offset with the measured rows. After reveal UIKit owns the offset.
     const placed = useRef(initial);
     const mountOffset = placing && !h && generation ? { x: 0, y: viewport.scroll } : placed.current;
-    const motion = useMemo(() => nativeMotion(controls, !!h), [controls, h]);
+    const motion = useMemo(() => nativeMotion(controls, !!h), [h]);
     useLayoutEffect(() => {
         if (visible || !ready) return;
         // A followed end can still receive the old screen-sized offset after the host shrinks.
@@ -748,7 +749,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 finite(declared) && declared > 0 && abs(cross - declared) <= epsilon ? declared : cross,
             );
         },
-        [h, padding, resize, declared, epsilon],
+        [padding, resize, declared, epsilon],
     );
     const readHostLayout = useCallback(() => {
         measureNow(controls.ref.getAnimatableRef(), (width, height) => {
@@ -859,7 +860,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             cell,
             props.stickyHeaderConfig?.backdropComponent,
             props.stickyHeaderConfig?.offset,
-            props.recycleItems,
             hideUntilMeasured,
             distant,
             ratio,
@@ -915,7 +915,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     ) {
         return (
             child && (
-                <View {...(!overlay && size)} style={overlay ? style : [position(h, offset), style]}>
+                <View {...(!overlay && size)} style={[!overlay && !placeholder && position(h, offset), style]}>
                     {component(child)}
                 </View>
             )
@@ -923,7 +923,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     }
     const pool = slots && <Pool render={renderRow} slots={slots} />;
     const header = edge(props.ListHeaderComponent, props.ListHeaderComponentStyle, headerOverlay, before, headerSize);
-    const placeholder = !frame.rows.length && !viewport.geometry.length && component(props.ListEmptyComponent);
     const footer = component(props.ListFooterComponent);
     const layer = (
         <Commit frame={frame} outdated={outdated} run={run} same={same} stream={stream}>
@@ -935,7 +934,13 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                         nativeID={markRows ? undefined : layerID}
                         onLayout={remeasure}
                         style={{
-                            [axis]: extent,
+                            ...(h && { flexDirection: "row" }),
+                            ...(placeholder
+                                ? {
+                                      flexGrow: 1,
+                                      justifyContent: props.alignItemsAtEnd ? "flex-end" : content?.justifyContent,
+                                  }
+                                : { [axis]: extent }),
                             opacity: visible ? 1 : 0,
                             [h ? "minHeight" : "minWidth"]: controls.intrinsic,
                             direction: rtl ? "rtl" : "ltr",
@@ -945,7 +950,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                             <View
                                 nativeID={layerID}
                                 pointerEvents="none"
-                                style={{ ...position(false, viewport.leading), height: viewport.geometry.total }}
+                                style={{ ...position(false, origin), height: viewport.geometry.total }}
                             />
                         )}
                         {hold(
@@ -970,7 +975,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                             footer,
                             props.ListFooterComponentStyle,
                             footerOverlay,
-                            viewport.leading + viewport.geometry.total,
+                            origin + viewport.geometry.total,
                             footerSize,
                         )}
                     </View>
@@ -1006,7 +1011,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         </Commit>
     );
     const refresh = props.refreshControl as React.ReactElement<{ progressViewOffset?: number }> | undefined;
-    const refreshPadding = topPadding(StyleSheet.flatten(props.style)) + topPadding(content);
+    const refreshPadding = topPadding(StyleSheet.flatten(props.style)) + before;
     // An event sent before Fabric mounts shifted rows still has the old offset and content height.
     // Keep forwarding callbacks, but don't move the rows back for it.
     const beforeShift = (size: number | undefined, offset: number) => {
@@ -1086,14 +1091,14 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         contentContainerStyle: [
             content,
             spacing && { columnGap: 0, gap: 0, rowGap: 0 },
-            h
-                ? { paddingHorizontal: 0, paddingLeft: 0, paddingRight: 0 }
-                : { paddingBottom: 0, paddingTop: 0, paddingVertical: 0 },
+            placeholder
+                ? props.alignItemsAtEnd && { flexGrow: 1 }
+                : h
+                  ? { paddingHorizontal: 0, paddingLeft: 0, paddingRight: 0 }
+                  : { paddingBottom: 0, paddingTop: 0, paddingVertical: 0 },
         ],
-        contentInset: props.contentInset,
         contentInsetAdjustmentBehavior: "never",
         ...(mountOffset && { contentOffset: mountOffset }),
-        horizontal: h,
         maintainVisibleContentPosition: anchor ? { minIndexForVisible: 0 } : undefined,
         nativeID: (Controller && adapter?.getScrollViewNativeID?.(props.nativeID)) ?? props.nativeID,
         onContentSizeChange: (width, height) => {

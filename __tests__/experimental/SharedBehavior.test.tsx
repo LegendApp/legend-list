@@ -264,6 +264,24 @@ describe.each(listImplementations)("$name list", ({ LegendList }) => {
         }
     });
 
+    test("never mounts the empty component while opening with data", async () => {
+        let mounts = 0;
+        const Empty = () => {
+            mounts++;
+            return <Text>empty</Text>;
+        };
+        const mounted = await mountList(list({ data: rows(2), ListEmptyComponent: Empty }));
+        await mounted.layout();
+        try {
+            expect(mounts).toBe(0);
+            await mounted.update(list({ data: [], ListEmptyComponent: Empty }));
+            await mounted.flush();
+            expect(mounted.texts()).toEqual(["empty"]);
+        } finally {
+            await mounted.unmount();
+        }
+    });
+
     test("renders separators between rows but not after the last row", async () => {
         const Separator = ({ leadingItem }: { leadingItem: string }) => <Text>{`after-${leadingItem}`}</Text>;
         const mounted = await mountList(list({ data: rows(3), ItemSeparatorComponent: Separator as never }));

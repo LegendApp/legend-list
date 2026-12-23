@@ -117,9 +117,7 @@ export class Slots<T> {
             const layout =
                 unknown && view?.inputs.experimental_hideItemsUntilMeasured
                     ? -1
-                    : following !== undefined
-                      ? stickyTravel(view!.geometry, row.index, following, 0)
-                      : undefined;
+                    : following && stickyTravel(view!.geometry, row.index, following, 0);
             const prior = signal.row;
             const pin = signal.pin;
             // A header reads the live geometry as it renders, so only the committed curve can be out of date.
