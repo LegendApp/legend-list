@@ -17,7 +17,7 @@ import {
     useRef,
     useState,
 } from "./reactHooks";
-import { diagnostics } from "./validation";
+import { diagnostics, isDev } from "./validation";
 
 type Owner = { controls: Controls<any>; size: { width: number; height: number } };
 type RowOwner = Owner & { identity: string; index: number; item: unknown; last: boolean };
@@ -117,7 +117,7 @@ function useRowObserver(callback: ViewabilityAmountCallback, id?: string) {
     });
     useEffect(() => {
         if (!row) return;
-        diagnostics?.observer(row.controls.props, id);
+        if (isDev) diagnostics!.observer(row.controls.props, id);
         const events = row.controls.events;
         const key = row.identity;
         const observer = {

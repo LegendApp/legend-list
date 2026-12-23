@@ -296,7 +296,6 @@ const viewportFields = [
     "hasMeasurements",
     "headers",
     "held",
-    "hostSticky",
     "inferCross",
     "initialOffset",
     "inputs",

@@ -520,7 +520,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         if (value !== undefined) return { x: h ? value : 0, y: h ? 0 : value };
     });
     const onScroll = useScrollCallback(props.onScroll, props.scrollEventThrottle);
-    const [, coordinates] = useReducer((n: number) => n + 1, 0);
+    const [coordinateEpoch, refreshCoordinates] = useReducer((n: number) => n + 1, 0);
     const generation = frame.generation;
     // Mount the iOS offset with the measured rows. After reveal UIKit owns the offset.
     const placed = useRef(initial);
@@ -778,7 +778,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     // Keep recycled native views in their original slots as the visible range moves.
     const needsHeader = !!Controller && !!props.stickyHeaderIndices?.length;
     const Header = useMemo(() => (needsHeader ? adapter?.getStickyHeader?.() : undefined), [needsHeader, adapter]);
-    const { driver: sticky, epoch: stickyEpoch } = useNativeSticky(controls, host, !!h, Header);
+    const sticky = useNativeSticky(controls, host, !!h, refreshCoordinates, Header);
     const Extent = !h && props.contentExtentComponentInternal;
     const outer = () =>
         (viewport.inputs?.outside ?? 0) + (props.anchoredEndSpaceOwnerInternal === "scroll" ? viewport.trailing : 0);
@@ -835,7 +835,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     controls={controls}
                     custom={custom}
                     driver={driver}
-                    epoch={driver ? stickyEpoch : epoch}
+                    epoch={driver ? coordinateEpoch : epoch}
                     epsilon={rowEpsilon}
                     fromEnd={fromEnd}
                     h={!!h}
@@ -867,7 +867,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             slots,
             viewport.headers,
             sticky,
-            stickyEpoch,
+            coordinateEpoch,
             reverseOrigin,
             h,
             rtl,
@@ -1162,7 +1162,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             if (h && rtl && raw < 0 && !controls.negativeRTL) {
                 // Sticky headers and snap offsets use the host's coordinates.
                 controls.negativeRTL = true;
-                coordinates();
+                refreshCoordinates();
             }
             const value = nativeOffset(controls, raw, contentSize?.width);
             sticky?.scroll?.(raw);

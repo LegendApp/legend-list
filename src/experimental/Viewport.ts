@@ -13,7 +13,7 @@ import type { CollectionChange } from "@/types.internal";
 import { timestamp } from "./clock";
 import { Geometry, listLength, sameSizing } from "./Geometry";
 import { getOptions } from "./getOptions";
-import { isNative } from "./host";
+import { isNative, isWeb } from "./host";
 import { abs, finite, max, min } from "./math";
 import {
     applyShift,
@@ -257,10 +257,6 @@ export class Viewport<T> {
     activeStickyIndex = -1;
     headers?: StickyHeaders;
     nativeSticky?: boolean;
-    // Only the native fallback positions the active header on each scroll.
-    get hostSticky() {
-        return !isNative || this.nativeSticky;
-    }
     startBuffered = 0;
     endBuffered = -1;
     held?: { key: string; index: number };
@@ -565,6 +561,7 @@ export class Viewport<T> {
         store.learn();
         if (anchor) {
             const { index, prior } = anchor;
+            if (isWeb && index > prior) this.beforeShift = this.frame.total;
             if (store !== previous && this.forward !== undefined) store.keep(previous, index, prior);
             // After a prepend, a new row can occupy the old leading padding.
             // Keep the restored row as the measurement anchor until the next scroll.
@@ -580,7 +577,6 @@ export class Viewport<T> {
         } else this.held = undefined;
         const position = anchor && {
             ...anchor,
-            advanced: anchor.index > anchor.prior,
             prior: previous.offset(anchor.prior),
         };
         if (typeof reused === "function") reused();
@@ -658,7 +654,7 @@ export class Viewport<T> {
 
         if (this.scrollWithin(offset, true)) return true;
         const local = offset - leading;
-        if (!this.split && !pin && (!headers || this.hostSticky) && offset >= 0 && offset <= end) {
+        if (!this.split && !pin && (isWeb || !headers || this.nativeSticky) && offset >= 0 && offset <= end) {
             // Pinned and retained rows can sit outside the contiguous draw window.
             const { rows } = this.frame;
             const last = headers ? headers.last : rows[rows.length - 1 - this.extraPins];
@@ -735,7 +731,6 @@ export class Viewport<T> {
             this.height = input.height;
             const anchor = this.applyData(next, replaced, input.edit);
             if (anchor) {
-                if (!isNative && anchor.advanced) this.beforeShift = this.frame.total;
                 restored = anchor.index;
                 offset += this.geometry.offset(anchor.index) - anchor.prior;
             }
@@ -769,8 +764,8 @@ export class Viewport<T> {
             // AppKit defers end following until the next frame. A second, top-row correction
             // would make a late report of the old end look like a reversal.
             if (
-                !this.fling &&
                 (isNative || !this.browserMotion) &&
+                !this.fling &&
                 !(
                     isNative &&
                     (this.pin?.ownsOffset || (this.inputs.synchronous === "macos" && (this.pin || follow)))
@@ -1103,9 +1098,9 @@ export class Viewport<T> {
                     const pos = headers.at(store, y - leading);
                     if (pos < 0) continue;
                     const current = headers.indices[pos];
-                    if (!isNative || y !== approach) include(headers.indices[pos - 1]);
+                    if (isWeb || y !== approach) include(headers.indices[pos - 1]);
                     include(current);
-                    if (!isNative || y === scroll) {
+                    if (isWeb || y === scroll) {
                         this.activeStickyIndex = current;
                         const next = headers.indices[pos + 1];
                         if (!this.nativeSticky && next !== undefined) nextTop = store.offset(next);
@@ -1121,7 +1116,8 @@ export class Viewport<T> {
             if (current >= 0 && !this.nativeSticky) {
                 const i = rows.findIndex((entry) => entry.index === current);
                 const line = scroll + (stickyHeaderConfig?.offset ?? 0) - leading;
-                const top = this.hostSticky ? rows[i].top : min(line, nextTop - store.size(current));
+                // Only the native fallback positions the active header on each scroll.
+                const top = isWeb ? rows[i].top : min(line, nextTop - store.size(current));
                 rows[i] = { ...rows[i], sticky: true, top };
             }
         }

@@ -1,8 +1,13 @@
-import { finite } from "./math";
 import type { ListProps } from "./useViewport";
 import type { Viewport } from "./Viewport";
 
 declare const __DEV__: boolean;
+
+// Keep this module free of runtime imports so esbuild can remove the development checks at each call site.
+export const isDev = (
+    typeof __DEV__ !== "undefined" ? __DEV__ : typeof process !== "undefined" && process.env.NODE_ENV !== "production"
+) as boolean;
+
 let warned: Set<string> | undefined;
 
 function warn(key: string, message: string) {
@@ -17,8 +22,8 @@ export function sameValues(a: unknown[], b: unknown[]) {
 }
 
 export function layoutSize(value: number, fallback = 0) {
-    if (finite(value) && value >= 0) return value;
-    diagnostics?.size(value, fallback);
+    if (Number.isFinite(value) && value >= 0) return value;
+    if (isDev) diagnostics!.size(value, fallback);
     return fallback;
 }
 
@@ -26,7 +31,7 @@ export function normalizeProps<P extends { numColumns?: number; estimatedItemSiz
     const { numColumns, estimatedItemSize } = props;
     const estimate = estimatedItemSize === undefined ? undefined : layoutSize(estimatedItemSize, 100);
     const invalid = numColumns != null && (!Number.isInteger(numColumns) || numColumns < 1);
-    if (invalid) diagnostics?.columns(numColumns);
+    if (isDev && invalid) diagnostics!.columns(numColumns);
     return invalid || estimate !== estimatedItemSize
         ? { ...props, estimatedItemSize: estimate, numColumns: invalid ? 1 : numColumns }
         : props;
@@ -41,11 +46,7 @@ type Options<T> = ListProps<T> & {
 };
 
 // Keep development-only messages out of the production entry points.
-export const diagnostics = (
-    typeof __DEV__ !== "undefined"
-        ? __DEV__
-        : typeof process !== "undefined" && process.env.NODE_ENV !== "production"
-)
+export const diagnostics = isDev
     ? {
           columns(numColumns: number) {
               warn("columns", `numColumns must be a positive integer. Received ${numColumns}; using 1 instead.`);

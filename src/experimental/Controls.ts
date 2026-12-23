@@ -224,7 +224,7 @@ export class Controls<T> {
     land(target: Target) {
         const { view } = this;
         // Rows above or at the destination can measure after the first scroll write.
-        if (!("offset" in target) && (isNative || !this.webAnimating || !view.inputs.getFixedItemSize)) {
+        if ((isNative || !this.webAnimating || !view.inputs.getFixedItemSize) && !("offset" in target)) {
             view.landing = { expires: timestamp() + 1000, target: this.follow(target) };
         }
         this.animation = undefined;

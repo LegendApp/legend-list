@@ -213,6 +213,25 @@ test("copies the last native offset once before a header mounts during a gesture
     }
 });
 
+test("commits the pinned transform for Fabric measurements when scrolling settles", () => {
+    const list = mountList({ drawDistance: 50, getFixedItemSize: () => 50, synchronous: sync() });
+    try {
+        act(() => list.clock.advance(200));
+        list.run("onScroll", 80);
+        const scrolling = list.header(0).props.style;
+        act(() => list.clock.advance(200));
+
+        // The native driver moves the pixels. measureInWindow reads the last committed style.
+        const settled = list.header(0).props.style;
+        expect(settled).not.toBe(scrolling);
+        expect(settled[1].transform[0].translateY.at()).toBe(80);
+        act(() => list.clock.advance(500));
+        expect(list.header(0).props.style).toBe(settled);
+    } finally {
+        list.unmount();
+    }
+});
+
 test("resizes a wrapped chat with its measured rows without rendering the scroll host", async () => {
     let extent = 0;
     const list = mountList({

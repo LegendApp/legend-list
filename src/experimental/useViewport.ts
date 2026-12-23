@@ -21,7 +21,7 @@ import {
 } from "./reactHooks";
 import { Slots, type Stream } from "./slots";
 import { type Frame, type ListInputs, type Row, Viewport } from "./Viewport";
-import { diagnostics } from "./validation";
+import { diagnostics, isDev } from "./validation";
 import { endHeld, initialDelay, scrollLookahead } from "./window";
 
 export const placementTolerance = 0.001;
@@ -241,7 +241,7 @@ export function useViewport<T>(
     const resize = useCallback(
         (value: number, span = box.cross) => {
             // Keep tracking content while the keyboard temporarily collapses the host.
-            if (value === 0) diagnostics?.empty(!!horizontal);
+            if (isDev && value === 0) diagnostics!.empty(!!horizontal);
             box.collapsed = value <= 0;
             const extent = value > 0 ? value : box.height;
             if (extent === box.height && span === box.cross) return;
@@ -417,7 +417,7 @@ export function useViewport<T>(
     const edges = offsets(controls.inset);
     const sync = () => {
         access.current = data;
-        diagnostics?.props(props, controls.props);
+        if (isDev) diagnostics!.props(props, controls.props);
         controls.placing = placing;
         controls.props = props;
         controls.host = host;
@@ -536,7 +536,7 @@ export function useViewport<T>(
         if (!isNative) viewport.beforeShift = undefined;
         hostPosition.restore = false;
         hostPosition.extent = shown.total - height;
-        if (!isNative) diagnostics?.web(controls.props, viewport);
+        if (isDev && !isNative) diagnostics!.web(controls.props, viewport);
         controls.commit();
     };
     useLayoutEffect(() => {

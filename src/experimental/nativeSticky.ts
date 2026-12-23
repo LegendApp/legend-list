@@ -3,7 +3,7 @@ import { Animated, type ScrollView } from "react-native";
 
 import type { Controls } from "./Controls";
 import { finite, max, min } from "./math";
-import { useLayoutEffect, useMemo, useReducer } from "./reactHooks";
+import { useLayoutEffect, useMemo } from "./reactHooks";
 import { nativeOffset } from "./window.native";
 
 type Offset = Animated.Value & { __onAnimatedValueUpdateReceived?: (value: number) => void };
@@ -26,10 +26,10 @@ export function useNativeSticky<T>(
     controls: Controls<T>,
     host: React.RefObject<React.ComponentRef<typeof ScrollView> | null>,
     horizontal: boolean,
+    commit: () => void,
     Header?: React.ComponentType<any>,
 ) {
     const attach = animation.attachNativeEvent;
-    const [epoch, commit] = useReducer((n) => n + 1, 0);
     const enabled = !!controls.view.headers?.next.size;
     const driver = useMemo((): StickyDriver | undefined => {
         if (!enabled || (!Header && !attach)) return;
@@ -39,13 +39,11 @@ export function useNativeSticky<T>(
         let target: unknown;
         let binding: Binding | undefined;
         let last: number | undefined;
-        let stale = false;
         let timer: ReturnType<typeof setTimeout> | undefined;
         function copy(raw: number) {
             if (offset.__onAnimatedValueUpdateReceived) offset.__onAnimatedValueUpdateReceived(raw);
             else offset.setValue(raw);
             value = raw;
-            stale = false;
         }
         function stop() {
             clearTimeout(timer);
@@ -80,7 +78,7 @@ export function useNativeSticky<T>(
             // Animated derives a new curve's first transform from its JS value. Copy the
             // last event once before a header renders while the native driver moves it.
             current() {
-                if (stale && last !== undefined && offset.__onAnimatedValueUpdateReceived) copy(last);
+                if (last !== undefined && last !== value && offset.__onAnimatedValueUpdateReceived) copy(last);
                 return last ?? value;
             },
             /** The offset the native driver has applied. */
@@ -92,20 +90,19 @@ export function useNativeSticky<T>(
                     value = raw;
                 }
                 last = raw;
-                stale = true;
                 clearTimeout(timer);
                 timer = setTimeout(settle, 110);
             },
             settle,
             stop,
         };
-    }, [enabled, controls, host, horizontal, attach, Header]);
+    }, [enabled, controls, host, horizontal, attach, commit, Header]);
     useLayoutEffect(() => {
         controls.view.nativeSticky = !!driver;
         driver?.connect?.();
     });
     useLayoutEffect(() => driver?.stop, [driver]);
-    return { driver, epoch };
+    return driver;
 }
 
 // How far past its pin start the offset is, in the direction the header pins.
