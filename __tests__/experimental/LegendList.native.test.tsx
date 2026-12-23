@@ -4883,3 +4883,52 @@ test.each([
         }
     },
 );
+
+test.each([true, false])("iOS shifts a custom scroll view only if it forwards native anchoring (%p)", (forward) => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: "ios" });
+    let tree!: ReactTestRenderer;
+    let surface!: ScrollViewProps;
+    const ref = React.createRef<Handle>();
+    const writes: number[] = [];
+    const Host = React.forwardRef((props: ScrollViewProps, forwarded) => {
+        surface = props;
+        React.useImperativeHandle(forwarded, () => ({
+            getScrollResponder: () => ({ props: forward ? props : {} }),
+            scrollTo: ({ y }: { y: number }) => writes.push(y),
+        }));
+        return <View>{props.children}</View>;
+    });
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    data={Array.from({ length: 60 }, (_, i) => i)}
+                    estimatedItemSize={50}
+                    keyExtractor={String}
+                    ref={ref}
+                    renderItem={() => null}
+                    renderScrollComponent={(props) => <Host {...props} />}
+                />,
+            );
+        });
+        act(() => surface.onLayout!({ nativeEvent: { layout: { height: 200, width: 320 } } } as never));
+        const event = { nativeEvent: { contentOffset: { y: 400 } } } as never;
+        act(() => surface.onScrollBeginDrag!(event));
+        act(() => surface.onScroll!(event));
+        act(() => surface.onScrollEndDrag!(event));
+        act(() => surface.onMomentumScrollBegin!(event));
+        const marker = () =>
+            tree.root.findAll((r) => r.type === View && r.props.style?.width === 0 && r.props.style.transform)[0]?.props
+                .style.transform[0].translateY;
+        const before = marker();
+        act(() => ref.current!.setItemSize("7", { height: 80, width: 320 }));
+        expect(ref.current!.getState().scroll).toBe(430);
+        expect(writes).toEqual(forward ? [] : [430]);
+        if (forward) expect(marker() - before).toBe(30);
+        else expect(marker()).toBeUndefined();
+    } finally {
+        act(() => tree?.unmount());
+        Object.assign(Platform, { OS: system });
+    }
+});

@@ -442,16 +442,16 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         !props.onStickyHeaderChange &&
         !props.maintainScrollAtEnd &&
         !props.experimental_adaptiveRender;
-    // Let Fabric shift the live offset so we keep travel since the last sample.
     // On iOS even an accurate scrollTo during a gesture can end deceleration.
-    const nativeAnchor =
+    // Let Fabric shift the live offset so we keep travel since the last sample.
+    const anchor =
         !h &&
         !macos &&
         props.maintainVisibleContentPosition !== false &&
-        (suppress ||
-            !!getFixedItemSize ||
-            (android && !!props.dataSource) ||
-            (ios && !renderScrollComponent && "gesture"));
+        (suppress || !!getFixedItemSize || (android && !!props.dataSource) || (ios && "gesture"));
+    const wrapped = anchor === "gesture" && renderScrollComponent;
+    const [forwarded, setForwarded] = useState(false);
+    const nativeAnchor = (!wrapped || forwarded) && anchor;
     const anchored = props.initialScrollAtEnd || props.initialScrollIndex != null;
     const [visible, reveal] = useReducer(
         () => true,
@@ -499,6 +499,14 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             seedRows: opening?.seed,
         },
     );
+    // A custom host may implement scrollTo without passing position anchoring to ScrollView.
+    useLayoutEffect(() => {
+        if (wrapped)
+            setForwarded(
+                controls.host?.current?.getScrollResponder?.()?.props?.maintainVisibleContentPosition
+                    ?.minIndexForVisible === 0,
+            );
+    }, [controls, wrapped]);
     const readHeader = useEdgeMeasure(h, setHeader);
     const readFooter = useEdgeMeasure(h, setFooter);
     const [initial] = useState(() => {
@@ -1091,7 +1099,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         contentInsetAdjustmentBehavior: "never",
         ...(mountOffset && { contentOffset: mountOffset }),
         horizontal: h,
-        maintainVisibleContentPosition: nativeAnchor ? { minIndexForVisible: 0 } : undefined,
+        maintainVisibleContentPosition: anchor ? { minIndexForVisible: 0 } : undefined,
         nativeID: Controller
             ? (props.synchronous?.getScrollViewNativeID?.(props.nativeID) ?? props.nativeID)
             : props.nativeID,
