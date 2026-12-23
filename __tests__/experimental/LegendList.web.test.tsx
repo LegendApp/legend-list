@@ -1096,9 +1096,14 @@ test("iOS WebKit interrupts momentum only for a positive prepend correction on i
     }
 });
 
-test.each([true, false])(
-    "showImmediately fills an empty list in the commit that replaces its data (recycled %p)",
-    (recycled) => {
+test.each([
+    ["array", true],
+    ["array", false],
+    ["source", true],
+    ["source", false],
+] as const)(
+    "showImmediately fills an empty list in the commit that replaces its %s (recycled %p)",
+    (form, recycled) => {
         const observer = Object.getOwnPropertyDescriptor(globalThis, "ResizeObserver");
         class Observer {
             observe() {}
@@ -1126,10 +1131,9 @@ test.each([true, false])(
             }, [data]);
             return (
                 <LegendList
-                    data={data}
+                    {...(form === "array" ? { data, keyExtractor: String } : { dataSource: sourceFor(data) })}
                     estimatedItemSize={50}
                     estimatedListSize={{ height: 200, width: 300 }}
-                    keyExtractor={String}
                     recycleItems={recycled}
                     renderItem={({ index }) => <Tracked index={index} />}
                     showImmediately

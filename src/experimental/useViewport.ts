@@ -346,7 +346,7 @@ export function useViewport<T>(
     });
     const [, renderList] = useState<Frame<T>>();
     // A suspended fill must leave the committed empty viewport and its subscriptions intact.
-    const filling = !!(showImmediately && height && data?.length && !viewport.geometry.length);
+    const filling = !!(showImmediately && height && listLength({ data, dataSource }) && !viewport.geometry.length);
     let { frame } = stream;
     if (filling) {
         const draft = new Viewport<T>();
@@ -358,7 +358,7 @@ export function useViewport<T>(
         const pool = new Slots<T>(viewport);
         pool.assign(frame);
         return pool;
-    }, [!!props.recycleItems, !!(showImmediately && data?.length)]);
+    }, [!!props.recycleItems, !!(showImmediately && listLength({ data, dataSource }))]);
     const activeSlots = useRef(slots);
     useLayoutEffect(() => {
         activeSlots.current = slots;

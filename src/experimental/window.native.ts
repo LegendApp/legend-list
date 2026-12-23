@@ -159,7 +159,6 @@ export function initialDelay<T>(props: ListProps<T>, ios?: boolean) {
         !props.horizontal &&
         (props.numColumns ?? 1) === 1 &&
         props.getFixedItemSize &&
-        !props.dataSource &&
         !props.initialScrollAtEnd &&
         (props.initialScrollIndex ?? props.initialScrollOffset) == null;
     return painted ? 16 : 100;

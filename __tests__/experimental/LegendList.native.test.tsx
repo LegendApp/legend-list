@@ -2762,19 +2762,25 @@ test.each([false, true])("widens the initial render window in steps (synchronous
     }
 });
 
-test.each([true, false])(
-    "widens fixed iOS rows after the first paint only on immediate mount (%p)",
-    (showImmediately) => {
+test.each([
+    ["array", true],
+    ["array", false],
+    ["source", true],
+    ["source", false],
+] as const)(
+    "widens fixed iOS rows from an %s after the first paint only on immediate mount (%p)",
+    (form, showImmediately) => {
         const system = Platform.OS;
         Object.assign(Platform, { OS: "ios" });
         const clock = installFakeClock();
+        const rows = Array.from({ length: 100 }, (_, i) => i);
         const ref = React.createRef<Handle>();
         let tree!: ReactTestRenderer;
         try {
             act(() => {
                 tree = TestRenderer.create(
                     <LegendList
-                        data={Array.from({ length: 100 }, (_, i) => i)}
+                        {...(form === "array" ? { data: rows } : { dataSource: sourceFor(rows) })}
                         drawDistance={300}
                         estimatedItemSize={50}
                         estimatedListSize={{ height: 150, width: 320 }}
