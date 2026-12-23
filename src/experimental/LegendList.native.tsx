@@ -96,7 +96,8 @@ function lineView(
         if (Platform.OS === "ios") {
             style.top = low;
             style.transform = [{ translateY: block }];
-        } else if (Platform.OS === "macos") {
+        }
+        if (Platform.OS === "macos") {
             if (macRow === undefined) {
                 const name = "LegendListRowBlock";
                 // A Fabric-only view has no legacy view manager to supply its prop config.
@@ -501,12 +502,12 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         const enabled = read();
         setForwarded((last) => (enabled ? (last ?? read) : undefined));
     };
-    const [readHeader, readFooter] = useMemo(
+    const [headerSize, footerSize] = useMemo(
         () =>
-            [setHeader, setFooter].map(
-                (setSize) => (node: NativeView | null) =>
-                    measureNow(node, (width, height) => setSize(h ? width : height)),
-            ),
+            [setHeader, setFooter].map((setSize) => ({
+                onLayout: (event: LayoutChangeEvent) => setSize(event.nativeEvent.layout[axis]),
+                ref: (node: NativeView | null) => measureNow(node, (width, height) => setSize(h ? width : height)),
+            })),
         [h],
     );
     const [initial] = useState(() => {
@@ -858,7 +859,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             coordinateEpoch,
             reverseOrigin,
             h,
-            rtl,
             custom,
             custom && controls.active,
             epoch,
@@ -870,7 +870,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             hideUntilMeasured,
             distant,
             ratio,
-            rowEpsilon,
             controls.inferCross,
             multi,
             renderSeparator,
@@ -919,30 +918,18 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         style: Props<T>["ListHeaderComponentStyle"],
         overlay: boolean,
         offset: number,
-        readEdge: typeof readHeader,
-        setSize: (size: number) => void,
+        size: typeof headerSize,
     ) {
         return (
             child && (
-                <View
-                    onLayout={overlay ? undefined : (e) => setSize(e.nativeEvent.layout[axis])}
-                    ref={overlay ? undefined : readEdge}
-                    style={overlay ? style : [position(h, offset), style]}
-                >
+                <View {...(!overlay && size)} style={overlay ? style : [position(h, offset), style]}>
                     {component(child)}
                 </View>
             )
         );
     }
     const pool = slots && <Pool render={renderRow} slots={slots} />;
-    const header = edge(
-        props.ListHeaderComponent,
-        props.ListHeaderComponentStyle,
-        headerOverlay,
-        before,
-        readHeader,
-        setHeader,
-    );
+    const header = edge(props.ListHeaderComponent, props.ListHeaderComponentStyle, headerOverlay, before, headerSize);
     const placeholder = !frame.rows.length && !viewport.geometry.length && component(props.ListEmptyComponent);
     const footer = component(props.ListFooterComponent);
     const layer = (
@@ -991,8 +978,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                             props.ListFooterComponentStyle,
                             footerOverlay,
                             viewport.leading + viewport.geometry.total,
-                            readFooter,
-                            setFooter,
+                            footerSize,
                         )}
                     </View>
                 );

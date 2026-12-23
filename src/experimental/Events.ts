@@ -70,8 +70,8 @@ export class Events<T> {
             const previous = this[side];
             const inside = (!start && total < v.height) || (threshold > 0 && abs(distance) <= threshold);
             // A final empty page may retain real padding, a header or a footer.
-            const { insetStart, insetEnd, header, footer } = v.inputs;
-            const emptyPage = !start && previous?.length && (insetStart || insetEnd || header || footer);
+            const i = v.inputs;
+            const emptyPage = !start && previous?.length && (i.insetStart || i.insetEnd || i.header || i.footer);
             if (isNative && v.jump) {
                 if (previous) previous.reached = inside;
                 continue;
@@ -122,10 +122,9 @@ export class Events<T> {
             if (sent.pending) {
                 const settle = () => {
                     sent.pending = false;
-                    if (this[side] === sent)
-                        requestAnimationFrame(() => {
-                            if (this[side] === sent) this.edges();
-                        });
+                    requestAnimationFrame(() => {
+                        if (this[side] === sent) this.edges();
+                    });
                 };
                 result!.then(settle, settle);
             }

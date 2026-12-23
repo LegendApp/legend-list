@@ -255,23 +255,12 @@ export function useViewport<T>(
     const renderNext = useCallback(
         (read: RowRead<T>, item: T | undefined, type?: string) => {
             if (!render) return item as React.ReactNode;
-            if (dataSource) {
-                return render({
-                    dataSource,
-                    extraData,
-                    get index() {
-                        read.indexRead = true;
-                        return read.index;
-                    },
-                    item,
-                    type,
-                });
-            }
             return render({
                 get data() {
                     read.dataRead = access.tracked = true;
                     return (read.live ? access.current : read.data)!;
                 },
+                dataSource,
                 extraData,
                 get index() {
                     read.indexRead = true;
@@ -279,7 +268,7 @@ export function useViewport<T>(
                 },
                 item: item!,
                 type,
-            });
+            } as never);
         },
         // A new key or version renders every row again.
         [render, dataSource, extraData, sourceKey, props.dataVersion],
