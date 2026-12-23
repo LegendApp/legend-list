@@ -3,15 +3,22 @@ import { Animated, ScrollView } from "react-native";
 
 import { Controls } from "@/experimental/Controls";
 import { LegendList, type LegendListRef } from "@/experimental/react-native";
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
 import { act } from "../helpers/testingLibrary";
 import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
 import { installFakeClock } from "../helpers/webScrollHarness";
 
-// The shared mock has no interpolation, which pinned headers need.
-Object.assign(Animated.Value.prototype, { interpolate: () => 0 });
 const commit = spyOn(Controls.prototype, "commit");
+const animated: { interpolate?: unknown } = Animated.Value.prototype;
+beforeAll(() => {
+    // The shared mock has no interpolation, which pinned headers need.
+    animated.interpolate = () => 0;
+});
 afterEach(() => commit.mockClear());
+afterAll(() => {
+    commit.mockRestore();
+    delete animated.interpolate;
+});
 
 const data = Array.from({ length: 500 }, (_, i) => i);
 const size = (item: number) => 60 + ((item * 37) % 80);
