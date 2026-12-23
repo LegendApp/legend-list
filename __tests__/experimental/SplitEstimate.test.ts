@@ -1,3 +1,4 @@
+import { createDataSource } from "@/data-source";
 import { Geometry } from "@/experimental/Geometry";
 import { type ListInputs, Viewport } from "@/experimental/Viewport";
 import { expect, test } from "bun:test";
@@ -319,3 +320,44 @@ test.each([
         expect(position()).toBeCloseTo(start - i * 42, 2);
     }
 });
+
+for (const estimateFromRows of [true, "visible"] as const) {
+    test(`clearing measurements near the end of a million lines retains both estimates with ${estimateFromRows}`, () => {
+        const v = new Viewport<number>();
+        const dataSource = createDataSource({
+            getItem: (index) => index,
+            getKey: String,
+            getLength: () => 1_000_000,
+        });
+        v.update({
+            height: 864,
+            inputs: {
+                dataSource,
+                estimatedItemSize: 21,
+                estimateFromRows,
+                getFixedItemSize: () => undefined,
+                maintainVisibleContentPosition: true,
+            },
+        });
+        v.update({ target: { index: 999_950, viewPosition: 0 } });
+        v.update({ observed: v.scroll + 1 });
+        const { frame } = v;
+        v.update({ frame, measurements: frame.rows.map((row) => [row, 27]) });
+        const { scroll, start } = v;
+        expect(v.geometry.known(start)).toBe(27);
+        expect(v.geometry.estimate).toBe(27);
+        expect(v.geometry.size(0)).toBeCloseTo(21, 3);
+
+        // A native resize can report the old offset after clearCaches moves the window.
+        v.reset("sizes");
+        expect(v.geometry.known(start)).toBeUndefined();
+        expect(v.geometry.estimate).toBe(27);
+        expect(v.scroll).toBeCloseTo(scroll, 3);
+        v.update({ observed: scroll });
+        expect(v.start).toBe(start);
+
+        v.reset("full");
+        expect(v.geometry.estimate).toBe(21);
+        expect(v.geometry.size(0)).toBe(21);
+    });
+}

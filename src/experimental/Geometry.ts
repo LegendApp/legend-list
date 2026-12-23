@@ -58,7 +58,7 @@ export class Geometry<T> {
     revision = 0;
 
     private inputs: ListInputs<T>;
-    constructor(initial?: ListInputs<T>) {
+    constructor(initial?: ListInputs<T>, previous?: Geometry<T>) {
         const inputs = initial ?? {};
         this.inputs = inputs;
         const columns = inputs.numColumns ?? 1;
@@ -66,7 +66,12 @@ export class Geometry<T> {
         const length = listLength(inputs);
         if (!(Number.isInteger(length) && length >= 0 && length <= 0xffffffff)) throw new RangeError("Invalid length");
         this.length = length;
-        this.estimate = initial ? (inputs.estimatedItemSize ?? 100) : 0;
+        this.estimate = previous?.estimate ?? (initial ? (inputs.estimatedItemSize ?? 100) : 0);
+        // Clearing measured sizes keeps both estimates, including the one above the reader.
+        if (previous) {
+            this.above = previous.above;
+            this.free = previous.free;
+        }
         this.gap = inputs.columnWrapperStyle?.rowGap ?? inputs.columnWrapperStyle?.gap ?? 0;
         if (!(this.estimate >= 0 && finite(this.estimate))) throw new RangeError("Invalid estimate");
         if (columns < 1 || !Number.isInteger(columns)) throw new RangeError("Invalid column count");

@@ -346,9 +346,7 @@ export class Viewport<T> {
         else if (index >= 0)
             target = { index, viewOffset: this.leading + previous.offset(index) - this.scroll, viewPosition: 0 };
         previous.forget();
-        this.geometry = new Geometry(
-            mode === "full" ? this.inputs : { ...this.inputs, estimatedItemSize: previous.estimate },
-        );
+        this.geometry = new Geometry(this.inputs, mode === "sizes" ? previous : undefined);
         this.geometry.inherit(previous, 0);
         this.generation++;
         this.pin = undefined;
