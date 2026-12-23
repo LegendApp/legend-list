@@ -103,10 +103,11 @@ export class Geometry<T> {
         this.length = length;
         this.estimate = previous?.estimate ?? inputs.estimatedItemSize ?? 100;
         if (previous) this.keep(previous);
-        this.gap = inputs.columnWrapperStyle?.rowGap ?? inputs.columnWrapperStyle?.gap ?? 0;
-        if (columns > 1 && inputs.overrideItemLayout) {
+        const wrapper = inputs.columnWrapperStyle;
+        this.gap = wrapper?.rowGap ?? wrapper?.gap ?? 0;
+        const override = inputs.overrideItemLayout;
+        if (columns > 1 && override) {
             this.packing = new PackedRows(length, columns);
-            const override = inputs.overrideItemLayout;
             this.packing.pack(columns, (index) => {
                 const layout: { span?: number } = {};
                 const item = this.item(index);
@@ -392,20 +393,23 @@ export class Geometry<T> {
     }
 
     // Use the revision seen by the viewport. The source may have changed before cleanup.
-    history(mode: "save" | "restore" | "clear", revision?: number) {
-        const p = this.inputs;
+    history(mode: "save" | "restore" | "clear", revision?: number, cross?: number) {
+        const { inputs: p, length } = this;
         const { data, dataSource } = p;
         const owner = dataSource ?? data;
-        if (!owner || this.columns !== 1 || p.ItemSeparatorComponent || !p.cross) return;
+        if (!owner || this.columns !== 1 || p.ItemSeparatorComponent) return;
         const cacheKey = dataSource ?? p.keyExtractor ?? owner;
-        const rows =
-            saved.get(cacheKey) ?? saved.get(owner) ?? (mode === "save" ? new Map<string, SavedRow>() : undefined);
-        if (!rows) return;
+        let rows = saved.get(cacheKey) ?? saved.get(owner);
+        if (mode === "clear") return rows?.clear();
+        if (!cross || !length) return;
+        if (mode === "save") {
+            rows ??= new Map();
+            saved.set(cacheKey, rows);
+        } else if (!rows) return;
         saved.set(owner, rows);
-        if (mode === "clear") return rows.clear();
         const inputs = [
             revision,
-            p.cross,
+            cross,
             p.horizontal,
             p.dataKey,
             p.dataVersion,
@@ -418,8 +422,6 @@ export class Geometry<T> {
             p.insetEnd,
         ];
         if (mode === "save") {
-            if (!this.length) return;
-            saved.set(cacheKey, rows);
             // Source edits shift whole blocks. Collect their current positions only on detach.
             const indices = this.ordered.slice(-limit);
             if (dataSource) this.each((i, cell) => cell.key !== undefined && indices.push(i) === limit);
@@ -427,18 +429,18 @@ export class Geometry<T> {
                 const { key, time, size } = this.raw(index)!;
                 if (time <= this.invalidated) continue;
                 rows.delete(key!);
-                rows.set(key!, [index, size, data?.[index], index === this.length - 1, inputs]);
+                rows.set(key!, [index, size, data?.[index], index === length - 1, inputs]);
                 if (rows.size > limit) rows.delete(rows.keys().next().value!);
             }
         } else {
             for (const [key, [i, size, item, last, layout]] of rows) {
                 if (
-                    i < this.length &&
+                    i < length &&
                     this.known(i) === undefined &&
-                    last === (i === this.length - 1) &&
+                    last === (i === length - 1) &&
                     sameValues(inputs, layout) &&
                     // A matching source revision validates every position without fetching offscreen items.
-                    (!data || (data[i] === item && this.key(i, data[i]) === key && !this.resolve(i, data[i])))
+                    (!data || (data[i] === item && this.key(i) === key && !this.resolve(i)))
                 )
                     this.guess(i, size);
             }

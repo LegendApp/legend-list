@@ -4011,6 +4011,77 @@ test.each(["array", "source"])("reuses only estimates on remount (%s)", (mode) =
     }
 });
 
+for (const mode of ["array", "source"] as const) {
+    test.each(["immediate", "native end"])(`restores provisional row sizes before layout (%s, ${mode})`, (opening) => {
+        const data = Array.from({ length: 40 }, (_, i) => i);
+        const input = mode === "array" ? { data, keyExtractor: String } : { dataSource: sourceFor(data) };
+        const end = opening === "native end";
+        const index = end ? data.length - 1 : 0;
+        const renderItem = () => null;
+        let host!: ReturnType<typeof useViewport<number>>;
+        let tree!: ReactTestRenderer;
+        const write = () => {};
+        function Probe({ width }: { width: number }) {
+            host = useViewport<number>(
+                {
+                    ...input,
+                    drawDistance: 0,
+                    estimatedItemSize: 50,
+                    estimatedListSize: { height: 200, width },
+                    initialScrollAtEnd: end,
+                    renderItem,
+                    showImmediately: !end,
+                },
+                null,
+                write,
+                true,
+                undefined,
+                0,
+                0,
+                undefined,
+                { ios: true, placing: end, seedRows: end },
+            );
+            return null;
+        }
+        const open = (width: number) => {
+            act(() => {
+                tree = TestRenderer.create(<Probe width={width} />);
+            });
+        };
+        const measure = (size: number) => {
+            const { frame, viewport } = host;
+            const row = frame.rows.find((r) => r.index === index)!;
+            act(() => host.publish(viewport.update({ frame, measurements: [[row, size]] })));
+        };
+        try {
+            // Cache the actual width, even though the first hint was wrong.
+            open(400);
+            act(() => host.resize(200, 320));
+            measure(300);
+            act(() => tree.unmount());
+            open(400);
+            expect(host.viewport.geometry.size(index)).toBe(50);
+            act(() => tree.unmount());
+            open(320);
+            expect(host.viewport.inputs.cross).toBe(0);
+            expect(host.viewport.geometry.known(index)).toBeUndefined();
+            expect(host.viewport.geometry.size(index)).toBe(300);
+            expect(host.frame.rows.map((row) => row.index)).toEqual([index]);
+            act(() => host.resize(200, 240));
+            measure(50);
+            expect(host.viewport.geometry.known(index)).toBe(50);
+            expect(host.frame.rows).toHaveLength(4);
+            if (end) expect(host.viewport.scroll).toBe(1800);
+            act(() => host.controls.ref.clearCaches({ mode: "full" }));
+            act(() => tree.unmount());
+            open(320);
+            expect(host.viewport.geometry.size(index)).toBe(50);
+        } finally {
+            act(() => tree?.unmount());
+        }
+    });
+}
+
 test("moves the Android collection anchor on prepend and ignores an older end receipt during streaming", () => {
     const os = Platform.OS;
     Object.assign(Platform, { OS: "android" });

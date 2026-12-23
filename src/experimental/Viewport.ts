@@ -48,6 +48,7 @@ export interface ListInputs<T> {
     onItemSizeChanged?: (info: { size: number; previous: number; index: number; itemKey: string; itemData: T }) => void;
     itemsAreEqual?: (previous: T, next: T, index: number, data: readonly T[]) => boolean;
     cross?: number;
+    estimatedListSize?: { height: number; width: number };
     ios?: boolean;
     native?: boolean;
     recycleItems?: boolean;
@@ -320,7 +321,8 @@ export class Viewport<T> {
         return max(minimum, this.content) + outside;
     }
     remember() {
-        this.geometry.history("save", this.revision);
+        // Early rows can retain the geometry created before the host reported its size.
+        this.geometry.history("save", this.revision, this.inputs?.cross);
     }
 
     reset(mode: "sizes" | "full" = "sizes") {
@@ -514,7 +516,12 @@ export class Viewport<T> {
             const index = store.index(held.key);
             if (index !== undefined) anchor = { index, prior: candidates[0] };
         }
-        if (!edit && !reused && (structural || repacked)) store.history("restore", revision);
+        if (!edit && !reused && (structural || repacked))
+            store.history(
+                "restore",
+                revision,
+                next.cross || next.estimatedListSize?.[next.horizontal ? "height" : "width"],
+            );
         store.learn();
         if (anchor) {
             const { index } = anchor;
