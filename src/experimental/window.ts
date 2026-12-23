@@ -19,7 +19,6 @@ export const applyShift: typeof Native.applyShift = noop;
 export const holdsPin: typeof Native.holdsPin = disabled;
 export const reached: typeof Native.reached = disabled;
 export const nativeOffset: typeof Native.nativeOffset = (_, value) => value;
-export const followEnd: typeof Native.followEnd = disabled;
 export const endHeld: typeof Native.endHeld = disabled;
 export const observeMotion: typeof Native.observeMotion = (view, _offset, delta) => {
     if (abs(delta) >= 0.001) view.forward = delta > 0;

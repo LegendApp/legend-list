@@ -6,6 +6,7 @@ import {
     I18nManager,
     type LayoutChangeEvent,
     type NativeScrollEvent,
+    type NativeSyntheticEvent,
     PixelRatio,
     Platform,
     RefreshControl,
@@ -20,7 +21,6 @@ import {
 import type { SynchronousScrollAdapter, SynchronousScrollControllerProps } from "@/types.base";
 import type { Controls } from "./Controls";
 import { cancelFrame } from "./clock";
-import { getOptions } from "./getOptions";
 import { abs, finite, max, min } from "./math";
 import { acknowledge, expectOffset, nativeMotion } from "./nativeMotion";
 import { type Pin, type StickyDriver, stickyShift, stickyTranslation, useNativeSticky } from "./nativeSticky";
@@ -397,15 +397,13 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         receipt.awaiting = true;
         // Measurement can move the anchor again after UIKit has ended deceleration.
         receipt.correction =
-            !owner.moving && (owner.active || owner.view.frame.correction === offset)
-                ? nativeOffset(owner, offset)
-                : undefined;
+            !owner.moving && (owner.active || owner.view.frame.correction === offset) ? offset : undefined;
         if (owner.motion?.write) return owner.motion.write(offset);
         if (host.current) expectOffset(owner, offset);
         scrollTo(owner, offset);
     }, []);
     const columns = props.numColumns ?? 1;
-    const adapter = !h && columns === 1 && Platform.OS !== "web" ? props.synchronous : undefined;
+    const adapter = !h && columns === 1 ? props.synchronous : undefined;
     const Controller = useMemo(() => adapter?.getController(), [adapter]);
     // Native windows replace JS scroll samples for choosing rows. Observers and imperative scrolls still need samples.
     const {
@@ -587,7 +585,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     if (!active) return;
                     clearTimeout(timeout);
                     const currentOffset = readOffset() ?? reported;
-                    const { confirm: confirmed } = receipt;
+                    const confirmed = receipt.confirm;
                     const window =
                         receipt.reach && currentOffset !== undefined && !controls.moving
                             ? sampleAt(currentOffset)
@@ -614,7 +612,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                         abs(request.viewport - viewport.height) >= 1
                     )
                         return;
-                    const { confirm: confirmed } = receipt;
                     const shown = viewport.frame;
                     // A second swipe can overtake an event queued on the JS thread.
                     const at = readOffset() ?? currentOffset;
@@ -628,8 +625,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                         generation,
                         offset: at,
                     };
-                    const next = viewport.update({ confirm: confirmed, generation, window });
-                    if (confirmed && viewport.sample === window) confirm(at);
+                    const next = viewport.update({ confirm: receipt.confirm, generation, window });
+                    if (receipt.confirm && viewport.sample === window) confirm(at);
                     if (next !== shown) publish(next);
                 },
                 readOffsetRef,
@@ -652,12 +649,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         const ticket = requestAnimationFrame(() => {
             if (!viewport.queuedEnd || endHeld(viewport)) return;
             viewport.queuedEnd = false;
-            const mode = viewport.inputs.maintainScrollAtEnd;
-            if (!mode || controls.moving) return;
-            const end = viewport.destination({ end: true });
-            if (viewport.scroll === end) write(end, controls);
-            else if (getOptions(mode)?.animated) void controls.ref.scrollToEnd({ animated: true });
-            else publish(viewport.update({ target: { end: true } }));
+            motion.toEnd(write);
         });
         return () => cancelFrame(ticket);
     };
@@ -1031,6 +1023,19 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         viewport.beforeShift = undefined;
         return false;
     };
+    // Take the offset where motion ended, unless Fabric has yet to mount shifted rows.
+    const finish = (event: NativeSyntheticEvent<NativeScrollEvent> | undefined, moving: unknown) => {
+        const native = event?.nativeEvent;
+        const raw = native?.contentOffset?.[coordinate] as number;
+        if (beforeShift(native?.contentSize?.height, raw)) return viewport.scroll;
+        const value = nativeOffset(controls, raw, native?.contentSize?.width);
+        if (!finite(value)) return;
+        if (moving && value !== controls.observed) {
+            controls.observed = value;
+            observe(value);
+        }
+        return value;
+    };
     const scrollProps: Mutable<ScrollViewProps> & React.RefAttributes<NativeScroller> = {
         ...hostProps(props),
         ...((animatedPropsInternal && { animatedProps: animatedPropsInternal }) as object | undefined),
@@ -1108,15 +1113,10 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             props.onMomentumScrollBegin?.(event);
         },
         onMomentumScrollEnd: (event) => {
-            const native = event?.nativeEvent;
-            const raw = native?.contentOffset?.[coordinate];
-            const stale = beforeShift(native?.contentSize?.height, raw);
-            const value = stale ? viewport.scroll : nativeOffset(controls, raw);
-            if (!stale && (viewport.deferred || suppress) && finite(value) && value !== controls.observed)
-                observe(value);
+            const value = finish(event, viewport.deferred || suppress);
             motion.settle(value);
             sticky?.settle?.();
-            const own = !receipt.momentum && abs(raw - receipt.correction!) <= epsilon;
+            const own = !receipt.momentum && abs(value! - receipt.correction!) <= epsilon;
             receipt.momentum = false;
             if (own) receipt.correction = undefined;
             else props.onMomentumScrollEnd?.(event);
@@ -1192,17 +1192,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             props.onScrollBeginDrag?.(event);
         },
         onScrollEndDrag: (event) => {
-            const native = event.nativeEvent;
-            const value = native?.contentOffset?.[coordinate];
-            if (
-                !beforeShift(native?.contentSize?.height, value) &&
-                controls.active &&
-                finite(value) &&
-                value !== controls.observed
-            ) {
-                controls.observed = nativeOffset(controls, value);
-                observe(controls.observed);
-            }
+            finish(event, controls.active);
             motion.release();
             props.onScrollEndDrag?.(event);
         },

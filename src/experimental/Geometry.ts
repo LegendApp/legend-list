@@ -657,7 +657,7 @@ export class Geometry<T> {
             for (; start <= end; start++) {
                 const size = this.known(start);
                 if (size === undefined) return false;
-                if (size > 0 && (!this.fixed || this.variable?.has(start))) {
+                if (size > 0 && (!this.variable || this.variable.has(start))) {
                     count++;
                     sum += size;
                     largest = max(largest, size);

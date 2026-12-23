@@ -3,8 +3,8 @@ import { AccessibilityInfo, type NativeScrollEvent, type NativeSyntheticEvent, P
 import type { Controls } from "./Controls";
 import { cancelFrame, timestamp } from "./clock";
 import { getOptions } from "./getOptions";
-import { abs, finite, max, min } from "./math";
-import type { Target } from "./Viewport";
+import { abs, max, min } from "./math";
+import { endTarget, type Target } from "./Viewport";
 import { sameValues } from "./validation";
 import { previousJump, scrollTo } from "./window.native";
 
@@ -31,17 +31,17 @@ function arrived<T>(c: Controls<T>, offset: number) {
 // A native scroll command can be acknowledged a frame or more after React committed its destination.
 export function expectOffset<T>(c: Controls<T>, offset: number, retry?: (value: number) => void) {
     const v = c.view;
-    if (!c.moving || c.animation !== undefined) return;
+    // An animated scroll finishes with its glide. A correction before it doesn't.
+    if (!c.moving || c.animation !== undefined || v.approach) return;
     const sent = v.jump?.sent;
     if (sent && sent.push(offset) > 32) sent.shift();
     if (offset === c.observed) return arrived(c, offset);
     c.awaitingOffset = offset;
     // A lost native event must not block the caller or authorize a page load.
     if (seekingStart(c)) return c.setDeadline(100, c.resolve);
-    if (retry && sent?.length === 1 && v.request && !("end" in v.request)) {
-        // Fabric can drop the command during a destination commit. Only replay an unacknowledged jump.
-        c.setDeadline(500, () => (v.scroll === offset ? retry(offset) : c.finishJump()));
-    } else c.setDeadline(500, c.finishJump);
+    // Fabric can drop the command during a destination commit. Only replay an unacknowledged jump.
+    const replay = sent?.length === 1 && v.request && !("end" in v.request) && retry;
+    c.setDeadline(500, () => (replay && v.scroll === offset ? replay(offset) : c.finishJump()));
 }
 
 export function acknowledge<T>(c: Controls<T>, offset: number, epsilon: number, extent = Infinity) {
@@ -100,8 +100,8 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
     let followFrame: number | undefined;
 
     const android = Platform.OS === "android";
-    let fling = false;
-    let reported = 0;
+    // A native animation outlives the command that cancels it.
+    const animating = () => !!delay && !controls.active;
     let extent = Infinity;
     let unmountedOffset: number | undefined;
     let retry: number | undefined;
@@ -162,6 +162,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         return y + v.height <= extent + (android ? 0 : (v.inputs.outside ?? 0)) + 1;
     }
     function write(y: number) {
+        moved = true;
         if (v.jump?.waitingForSize && unmountedOffset === y) return;
         clearWrite();
         if (v.fling) return;
@@ -190,9 +191,10 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         v.nativeSize = size;
         if (retry === undefined && unmountedOffset !== undefined && fits(unmountedOffset)) {
             retry = requestAnimationFrame(() => {
-                const y = unmountedOffset;
+                // Clearing the write also cancels this frame.
+                const y = unmountedOffset!;
                 retry = undefined;
-                if (y !== undefined && fits(y)) {
+                if (fits(y)) {
                     unmountedOffset = undefined;
                     // Totals with the same rows can differ by rounding.
                     if (abs(v.scroll - y) < 0.01) send(y);
@@ -213,14 +215,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         // Superseding a jump must preserve the physical window and outstanding writes.
         if (!animated && !interrupted) {
             // The Android animator outlives an instant scrollTo. Wait for its final receipt.
-            if (android && fling)
-                return waitFor(
-                    () => fling && timestamp() - reported < 500,
-                    () => {
-                        fling = false;
-                        controls.land(target);
-                    },
-                );
+            if (android && animating()) return waitFor(animating, () => controls.land(target));
             if ("offset" in target && controls.scrollWithin?.(target.offset)) return true;
         }
         if (!controls.host?.current?.scrollTo) return false;
@@ -229,143 +224,147 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             const { synchronous, ios } = v.inputs;
             if (!synchronous || (synchronous === true && !ios)) {
                 const origin = controls.observed ?? v.scroll;
-                v.jump = interrupted ?? { origin, sent: [], start: origin };
+                v.jump = interrupted ?? { origin, sent: [], start: origin, step: v.lastStep };
             }
             return false;
         }
-        clearWrite();
-        if (android && "end" in target && extent < v.frame.total - 1) {
-            const start = timestamp();
+        const since = timestamp();
+        const short = () => extent < v.frame.total - 1;
+        if (android && "end" in target && short()) {
             return waitFor(
-                () => extent < v.frame.total - 1 && timestamp() - start < 500,
+                () => short() && timestamp() - since < 500,
                 () => {
                     extent = max(extent, v.frame.total);
                     drive(target, true);
                 },
             );
         }
-        const from = v.scroll;
-        let generation = v.generation;
+        target = controls.follow(target);
         function destination() {
-            if (generation !== v.generation && "index" in target && "key" in target && typeof target.key === "string") {
-                target = { ...target, index: v.geometry.index(target.key) ?? target.index };
-                generation = v.generation;
-            }
             return min(max(0, v.endOffset), max(v.minOffset, v.destination(target)));
         }
-        const goal = destination();
-
-        let commanded = goal;
-        let arrival = controls.observed ?? from;
-        let since = timestamp();
         let retries = 0;
+        const goal = destination();
         function issue(to: number) {
             v.fling = true;
-            commanded = to;
-            reported = since = timestamp();
-            fling = true;
-            scrollTo(controls, to, true);
-        }
-        function check() {
-            const to = destination();
-            const y = controls.observed ?? arrival;
-            if (arrival !== y) {
-                arrival = y;
-                since = reported;
-            }
-            const idle = timestamp() - since;
-            const delta = abs(y - to);
-            const finished =
-                delta < 0.01 ||
-                (!fling && delta <= 1) ||
-                (idle >= 64 && delta <= 0.5) ||
-                (idle >= 500 && delta < 2) ||
-                (retries && idle >= 1000);
-            const again =
-                (to !== commanded && (!to || abs(y - commanded) < 1)) ||
-                idle >= (delta <= 1 ? 96 : retries ? 1000 : 500);
-            if (finished || (again && retries >= 2)) {
-                fling = false;
-                return controls.cancel();
-            }
-            if (again) {
-                retries++;
-                issue(to);
-            }
-            controls.nextFrame(check);
+            glide(to, (y = controls.observed ?? v.scroll) => {
+                const next = destination();
+                // A shift that stopped the glide doesn't count as a failed attempt.
+                if (abs(y - next) < 1 || (!moved && retries++ > 1)) return controls.cancel();
+                moved = false;
+                issue(next);
+            });
         }
         // Android restarts its animator on every scrollTo. Measure the route before moving,
         // including short jumps that start at the current scroll position.
-        const glide = android && (!("offset" in target) || !v.inputs.getFixedItemSize);
+        const route = android && (!("offset" in target) || !v.inputs.getFixedItemSize);
         let waits = 0;
-        function prepareNextFrame() {
-            controls.nextFrame(() => prepare(destination()));
-        }
-        function prepare(to: number) {
-            const delta = to - v.scroll;
-            const far = abs(delta) > 4 * v.height;
-            if ((far || glide) && timestamp() - since < 500) {
-                const step = Math.sign(delta) * v.height;
+        const prepareNextFrame = () => controls.nextFrame(prepare);
+        function prepare() {
+            const to = destination();
+            const far = abs(to - v.scroll) > 4 * v.height;
+            if ((far || route) && timestamp() - since < 500) {
+                const step = Math.sign(to - v.scroll) * v.height;
                 const start = far ? to - 3 * step : v.scroll;
                 // Without the controller UIKit can move before JS receives the first scroll event.
-                const ahead = glide ? to : !android && !v.inputs.synchronous ? start + step : start;
-                const margin = glide ? 1.5 * v.distance : 0;
+                const ahead = route ? to : !android && !v.inputs.synchronous ? start + step : start;
+                const margin = route ? 1.5 * v.distance : 0;
                 const top = max(0, min(start, ahead) - margin);
                 const bottom = max(start, ahead) + v.height;
                 const prepared = v.approach;
-                if (prepared?.start !== start || prepared.top > top || prepared.bottom < bottom) {
+                if (prepared?.start !== start || prepared.top! > top || prepared.bottom! < bottom) {
                     afterCommit = prepareNextFrame;
-                    return controls.publish(v.update({ approach: { bottom, start, top } }));
+                    return controls.publish(v.update({ approach: { bottom, start, to, top } }));
                 }
-                if (glide && waits++ < 6) {
-                    const g = v.geometry;
-                    const end = g.at(bottom - v.leading);
-                    for (let i = g.at(top - v.leading); i < g.length && i <= end; i++)
-                        if (g.known(i) === undefined) return prepareNextFrame();
-                }
+                if (route && waits++ < 6 && v.frame.rows.some((row) => v.geometry.needsSize(row)))
+                    return prepareNextFrame();
                 if (far) scrollTo(controls, start);
                 if (v.approach !== prepared) return;
             }
-            controls.nextFrame(check);
             issue(to);
         }
         // A short animation can start immediately if the host has not supplied row sizes.
-        const screens = glide && v.geometry.revision ? 1 : 4;
-        if ((android || Platform.OS === "ios") && abs(goal - from) > screens * v.height) {
-            prepare(goal);
-        } else if ("index" in target || ("end" in target && !android)) {
-            controls.nextFrame(() => {
-                controls.nextFrame(check);
-                issue("end" in target ? min(goal, destination()) : destination());
-            });
+        const screens = route && v.geometry.revision ? 1 : 4;
+        if ((android || Platform.OS === "ios") && abs(goal - v.scroll) > screens * v.height) {
+            prepare();
         } else {
-            controls.nextFrame(check);
-            if (v.scroll !== committed) afterCommit = () => issue(destination());
-            else issue(goal);
+            if (v.inputs.getFixedItemSize) controls.publish(v.update({ approach: { to: goal } }));
+            const go = () => issue("end" in target ? min(goal, destination()) : destination());
+            // The commit can move the content, which would stop a glide sent with it.
+            if (v.scroll !== committed) afterCommit = () => controls.nextFrame(go);
+            else if ("index" in target || ("end" in target && !android)) controls.nextFrame(go);
+            else go();
         }
         return true;
     }
+    let begun = false;
+    // Moving the anchor or correcting the offset cancels a native glide.
+    function nudge(by: number) {
+        v.scroll += by;
+        v.shift += by;
+        controls.publish(v.refresh());
+    }
+    let shift = 0;
+    let moved = false;
+    // Without a report from the host, a glide ends once its scroll events stop.
+    function glide(to: number, done: (y?: number) => void, idle = 500) {
+        v.glide = { done, to };
+        // Android first reports the end of the glide that this one replaces.
+        // iOS reports an end for every instant write, but never a beginning.
+        begun = false;
+        controls.active = false;
+        // A correction still waiting for its content would stop the glide.
+        clearWrite();
+        scrollTo(controls, to, true);
+        wait(idle);
+    }
+    // Follow the end without a tracked jump, so scroll callbacks keep running. The end can move before it lands.
+    function follow() {
+        if (v.glide) return;
+        v.intent = true;
+        const goal = v.destination(endTarget);
+        function done(y = goal) {
+            const again = moved;
+            const next = v.destination(endTarget);
+            moved = false;
+            // Only a reader's touch can stop the glide early.
+            if (!again && y < min(goal, next) - 1) v.intent = undefined;
+            else if (v.scroll !== next && (again || goal !== next)) follow();
+        }
+        // Only Android reports a glide that stops early.
+        glide(goal, done, android ? 500 : 100);
+    }
+    // Catch up with growth that a gesture or a host animation held back.
+    function toEnd(confirm?: (offset: number, owner: Controls<T>) => void) {
+        const mode = v.inputs.maintainScrollAtEnd;
+        if (!mode || controls.moving) return;
+        if (v.scroll === v.destination(endTarget)) confirm?.(v.scroll, controls);
+        else if (getOptions(mode)?.animated) follow();
+        else controls.publish(v.update({ target: endTarget }));
+    }
     function clearTimers() {
+        v.glide = undefined;
         clearTimeout(timer);
         cancelFrame(followFrame);
     }
     function reset() {
         clearTimers();
-        delay = 0;
         controls.active = false;
         v.deferred = sample = undefined;
-        direction = 0;
+        delay = direction = 0;
     }
-    function settle() {
+    function settle(y?: number) {
         const pending = v.deferred;
+        const current = v.glide;
         reset();
+        // No later scroll event confirms an end that a glide or a fling reached.
+        if (android && v.atEnd) v.nativeEnd = true;
+        if (current) return current.done(y);
         if (!pending || !controls.props.maintainScrollAtEnd) return;
         v.intent = v.nearEnd(pending.growth) || undefined;
         if (pending.growth && v.intent) {
             followFrame = requestAnimationFrame(() => {
-                const mode = controls.props.maintainScrollAtEnd;
-                if (mode && v.intent && !controls.active && !controls.moving)
-                    void controls.ref.scrollToEnd({ animated: !!getOptions(mode)?.animated });
+                if (v.intent && !controls.active) toEnd();
             });
         }
     }
@@ -374,31 +373,48 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         delay = ms;
         timer = setTimeout(settle, ms);
     }
+    const landed = (y?: number) => !!v.glide && abs(y! - v.glide.to) < 0.5;
     const motion = {
         cancel() {
-            afterCommit = undefined;
+            afterCommit = v.glide = undefined;
             clearWrite();
             reveal?.();
         },
         commit() {
             committed = v.scroll;
+            // A glide sent with this commit starts after its write, but before Fabric mounts its shift.
+            moved &&= !!v.glide;
+            if (shift !== v.shift) {
+                shift = v.shift;
+                moved = true;
+                // iOS stops the glide without reporting it.
+                if (v.glide && !android) wait(100);
+            }
             if (v.jump) return;
             const start = afterCommit;
             afterCommit = undefined;
             start?.();
         },
         drag() {
+            // This drag began before the host started the last automatic glide.
+            const late = android && !!v.inputs.nativeAnchor && !!v.glide && !begun && !controls.moving;
             reset();
-            fling = false;
             controls.gesture(false);
             controls.events.prepare();
             v.intent = undefined;
             v.nativeEnd = false;
             controls.active = true;
-            v.deferred = { growth: 0 };
+            v.deferred = { growth: 0, late };
+            // Android stops the last glide before it reports a drag. A glide that arrives later runs against
+            // the finger. Moving the anchor a point stops it. Move it back once Android reports the end.
+            if (late) nudge(-1);
         },
         drive,
+        follow,
         momentum() {
+            // Android also reports momentum for its own animated commands.
+            begun = true;
+            if (v.deferred?.late || animating()) return;
             controls.active = true;
             wait(500);
         },
@@ -426,27 +442,23 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         },
         mountedSize,
         release() {
-            if (v.deferred) wait(100);
+            if (v.deferred) {
+                v.deferred.late = false;
+                wait(100);
+            }
         },
         scroll(y: number, event: ScrollEvent) {
             const distance = abs(y - v.scroll);
-            if (android && v.inputs?.nativeAnchor && v.intent && !controls.active && !controls.moving) {
+            const e = event.nativeEvent;
+            if (android && v.inputs?.nativeAnchor && v.intent && !v.glide && !controls.active && !controls.moving) {
                 // Only shift an end position that actually reached the host. A receipt for an
                 // earlier extent can arrive after the next streaming update has committed.
                 if (distance < 1) v.nativeEnd = true;
-                else if (
-                    v.nativeEnd &&
-                    abs(y - v.endOffset) >= 1 &&
-                    abs(y + v.height - event.nativeEvent.contentSize?.[axis]) < 1
-                )
+                else if (v.nativeEnd && abs(y - v.endOffset) >= 1 && abs(y + v.height - e.contentSize?.[axis]) < 1)
                     return true;
             }
-            const e = event.nativeEvent;
             const landing = v.landing && timestamp() < v.landing.expires;
-            const atNativeEnd =
-                distance >= 1 &&
-                (reveal || landing) &&
-                abs(y + e.layoutMeasurement?.[axis] - e.contentSize?.[axis]) < 1;
+            const atNativeEnd = distance >= 1 && abs(y + e.layoutMeasurement?.[axis] - e.contentSize?.[axis]) < 1;
             if (reveal) {
                 if (distance >= 1) {
                     // Fabric rounds to two-point steps above 2^24. Confirm the physical end
@@ -479,9 +491,8 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             )
                 return true;
             if (v.jump?.waitingForSize) return true;
-            if (fling) reported = timestamp();
-            if ((unmountedOffset !== undefined || v.endWrite) && distance < 1) clearWrite();
-            if (delay) wait(delay);
+            if (distance < 1) clearWrite();
+            if (delay) wait(landed(y) ? 16 : delay);
             if (!reader || controls.active || controls.moving || landing) {
                 sample = undefined;
                 return;
@@ -496,11 +507,17 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             direction = sign;
             last = now;
         },
-        settle(y: number) {
-            fling = false;
-            if (finite(y)) controls.observed = y;
-            settle();
+        settle(y?: number) {
+            // Ignore the end of an instant write or of a glide that this drag or a newer command replaced.
+            if (begun && v.scroll && v.deferred?.late) {
+                v.deferred.late = false;
+                nudge(1);
+            }
+            if (delay ? v.glide && !begun && !landed(y) : v.deferred) return;
+            controls.observed = y ?? controls.observed;
+            settle(y);
         },
+        toEnd,
         toTop() {
             const reportedByReader = direction < 0 && !!sample && sample.y <= v.minOffset;
             reset();

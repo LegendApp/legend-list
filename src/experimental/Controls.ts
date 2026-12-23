@@ -8,7 +8,7 @@ import { abs, finite, max, min } from "./math";
 import type { ListProps } from "./useViewport";
 import type { Frame, Measurement, Target, Viewport } from "./Viewport";
 import { sameValues } from "./validation";
-import { followEnd, nativeOffset, recordScroll } from "./window";
+import { nativeOffset, recordScroll } from "./window";
 
 type Inset = Partial<Insets> | null | undefined;
 type Ref = LegendListRef & {
@@ -88,6 +88,7 @@ export class Controls<T> {
         write?(offset: number): void;
         commit?(): void;
         cancel?(): void;
+        follow?(): void;
     };
     onPhysicalScroll?: (offset: number) => void;
     // Native seeks wait for this offset. See nativeMotion.
@@ -171,14 +172,17 @@ export class Controls<T> {
         view.request = undefined;
         this.motion?.commit?.();
         if (this.moving && this.awaitingOffset === undefined) {
-            const busy = view.landing ? this.waitForRows() : this.animation !== undefined || this.timeout !== undefined;
+            const busy = view.landing
+                ? this.waitForRows()
+                : (isNative && view.fling) || this.animation !== undefined || this.timeout !== undefined;
             if (!busy) this.cancel();
         }
         const auto = view.animate;
         view.animate = undefined;
         if ((isNative || !this.webAnimating) && auto) {
             if (this.moving) this.cancel();
-            if (!followEnd(this, auto)) void this.move(auto);
+            if (isNative && "end" in auto) this.motion?.follow?.();
+            else void this.move(auto);
         }
         this.events.commit();
         this.notify();
@@ -231,11 +235,12 @@ export class Controls<T> {
         this.publish(view.update({ target }));
     }
     // A data change can move the destination before it measures. Keep landing on its key.
-    private follow(target: Target): Target {
+    follow(target: Target): Target {
         const { view } = this;
         const g = view.geometry;
         const length = g.length;
-        const keep = view.inputs?.maintainVisibleContentPosition;
+        // A native scroll to a key follows it even when the list doesn't keep its position.
+        const keep = isNative && "key" in target ? undefined : view.inputs?.maintainVisibleContentPosition;
         if (!("index" in target) || !length || keep === false || getOptions(keep)?.data === false) return target;
         const at = max(0, min(Math.trunc(target.index), length - 1));
         const key = g.key(at);

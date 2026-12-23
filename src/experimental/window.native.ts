@@ -6,7 +6,7 @@ import { isNative } from "./host";
 import { abs, max, min } from "./math";
 import type { Pin } from "./nativeSticky";
 import type { ListProps } from "./useViewport";
-import type { Row, Target, Viewport } from "./Viewport";
+import type { Row, Viewport } from "./Viewport";
 
 export { recordNative as recordScroll } from "@/utils/getScrollVelocity";
 
@@ -26,13 +26,6 @@ export function scrollTo<T>(controls: Controls<T>, offset: number, animated = fa
         [controls.props.horizontal ? "x" : "y"]: nativeOffset(controls, offset),
         animated,
     });
-}
-
-export function followEnd<T>(controls: Controls<T>, target: Target) {
-    const native = controls.host?.current;
-    if (!("end" in target) || !native?.scrollTo) return false;
-    scrollTo(controls, controls.view.destination(target), true);
-    return true;
 }
 
 export type WindowUpdate =
@@ -117,7 +110,7 @@ export function observeMotion<T>(view: Viewport<T>, offset: number, delta: numbe
     view.sample = undefined;
     trackSeek(view, offset);
     if (delta < -1 && !endHeld(view)) view.queuedEnd = false;
-    if (view.fling) view.approach = undefined;
+    if (fling) view.approach = undefined;
     if (inputs.synchronous && delta) view.drawLimit = Infinity;
     const step = abs(delta);
     // A resize or a delayed drag event can reverse the apparent direction.
@@ -341,15 +334,21 @@ export function windowOffsets<T>(view: Viewport<T>) {
     // Rows follow the native window. Observed motion and callbacks still use view.scroll.
     const scroll = native?.offset ?? view.scroll;
 
-    const { jump, pin, approach } = view;
+    const { approach, geometry, jump, pin } = view;
     const windows = [scroll];
-    if (approach) windows.push(approach.start);
-    else if (pin) windows.push(pin.source, pin.destination);
-    else if (jump) {
-        const last = previousJump(view);
-        windows.push(jump.origin);
-        if (last !== undefined) windows.push(last);
-    }
+    if (approach) {
+        const { start = scroll, to } = approach;
+        if (to !== undefined) {
+            // Reading a fixed size above the first visible row during the glide would move the content and stop it.
+            // Read those rows and the ones iOS adds as it slows, once and with a limit for tiny rows.
+            approach.to = undefined;
+            const first = geometry.at(to - 3 * view.distance);
+            const last = min(first + 300, geometry.at(start));
+            for (let i = first; i < last; i++) geometry.resolve(i);
+        }
+        windows.push(start);
+    } else if (pin) windows.push(pin.source, pin.destination);
+    else if (jump) windows.push(jump.origin, previousJump(view) ?? jump.origin);
     return windows;
 }
 
@@ -368,12 +367,14 @@ export function windowBounds<T>(
     // Resolve the end buffer before iOS acknowledges the jump. Discovering a shorter
     // prefix on the next commit can otherwise move the native scroll away from the end.
     const at = max(0, min(start, end)) - leading;
+    // A fling can still draw its next step before the jump lands.
+    const lead = start === jump?.origin ? jump.step : 0;
     const bounds =
         start === approach?.start
-            ? { bottom: approach.bottom - leading, top: approach.top - leading }
+            ? { bottom: approach.bottom! - leading, top: approach.top! - leading }
             : (command && native) ||
                 (jump && (start !== scroll || (inputs.ios && start !== end && abs(start - jump.origin) > height)))
-              ? { bottom: at + height, top: at }
+              ? { bottom: at + height + lead, top: at - lead }
               : drawBounds(view, at, start === scroll ? native : undefined);
 
     // A taller measured row can push its neighbour just past the buffer.
@@ -463,9 +464,11 @@ export function applyShift<T>(
     data: boolean,
 ) {
     const { inputs } = view;
+    // Android would show new rows or sizes in a chat at its end before a separate write could correct them.
+    const following = view.deferred || view.nativeEnd;
     if (
-        (inputs.nativeAnchor === true || view.deferred) &&
-        (anchorEnd || ((view.overlap !== undefined || view.deferred || inputs.dataSource) && restored))
+        (inputs.nativeAnchor === true || following) &&
+        (anchorEnd || ((view.overlap !== undefined || inputs.dataSource || following) && restored))
     ) {
         // The host can stop forwarding position changes during the gesture.
         if (typeof inputs.nativeAnchor === "function" && !inputs.nativeAnchor()) return;

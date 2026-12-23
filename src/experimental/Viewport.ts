@@ -118,7 +118,7 @@ export interface Frame<T> {
     total: number;
 }
 
-const endTarget = { end: true } as const;
+export const endTarget = { end: true } as const;
 
 type InputChange<T> = {
     inputs: ListInputs<T>;
@@ -130,7 +130,8 @@ type InputChange<T> = {
 export type Measurement<T> = [Pick<Row<T>, "key" | "fixed" | "index">, number];
 type LayoutChange<T> = InputChange<T> | { frame: Frame<T>; measurements: Measurement<T>[] };
 
-type Approach = { start: number; top: number; bottom: number };
+// Only a distant scroll prepares a window where its glide starts.
+type Approach = { to?: number; start?: number; top?: number; bottom?: number };
 
 type Update<T> =
     | LayoutChange<T>
@@ -192,7 +193,7 @@ export class Viewport<T> {
     // Imperative navigation can be batched with a parent data or layout update.
     request?: Target;
     split?: boolean;
-    jump?: { origin: number; reported?: number; sent: number[]; start: number; waitingForSize?: boolean };
+    jump?: { origin: number; reported?: number; sent: number[]; start: number; step: number; waitingForSize?: boolean };
     approach?: Approach;
     // The last direct native step between consecutive observed samples.
     private stride = 0;
@@ -204,7 +205,7 @@ export class Viewport<T> {
     endWrite?: boolean;
     nativeEnd?: boolean;
     initialOffset?: number;
-    deferred?: { growth: number; observed?: number };
+    deferred?: { growth: number; late?: boolean; observed?: number };
     // Undefined permits threshold-based following. False records an explicit interruption.
     intent?: boolean;
     nearEnd(growth = 0) {
@@ -214,6 +215,10 @@ export class Viewport<T> {
         );
     }
     animate?: Target;
+    // A native animated scroll. The host reports when it lands or stops.
+    glide?: { done(y?: number): void; to: number };
+    // Until when a new list is still settling at its first position.
+    opening?: number;
     landing?: { target: Target; expires: number; initial?: boolean };
     geometry = new Geometry<T>();
     height = 0;
@@ -459,6 +464,8 @@ export class Viewport<T> {
             if (isNative) {
                 this.lastFastFlingAt = -Infinity;
                 this.pin = this.seek = undefined;
+                // The first sizes correct where a chat opens. Only later growth animates.
+                this.opening = !previous.length || replaced ? timestamp() + 2000 : 0;
             }
             if (replaced) this.forward = undefined;
         }
@@ -606,7 +613,8 @@ export class Viewport<T> {
         const delta = offset - scroll;
         if (!deferred) {
             if (delta > 0 && end - offset <= 1) this.intent = inputs.maintainScrollAtEnd ? true : undefined;
-            else if (delta < 0 && this.intent) this.intent = undefined;
+            // A report from before a prepend can move backward while a glide follows the end.
+            else if (delta < 0 && this.intent && !(isNative && this.glide)) this.intent = undefined;
         }
 
         const local = offset - leading;
@@ -756,8 +764,10 @@ export class Viewport<T> {
                 this.pin = this.seek = this.sample = undefined;
             }
             if (this.landing?.initial) this.landing = undefined;
-            if (isNative && "approach" in change) this.approach = change.approach;
-            else target = (change as { target: Target }).target;
+            if (isNative && "approach" in change) {
+                this.approach = change.approach;
+                restored = this.overlap ??= this.start;
+            } else target = (change as { target: Target }).target;
         } else if (observed || (isNative && "generation" in change)) {
             if (isNative && "generation" in change) {
                 // Count a host-confirmed offset as motion only once.
@@ -809,13 +819,16 @@ export class Viewport<T> {
             } else if (isNative && end > offset && (inputs.synchronous === "macos" || endHeld(this))) {
                 // A scrollbar jump or native animation can still leave the end without a drag.
                 this.queuedEnd = true;
-            } else if (end > offset && getOptions(mode)?.animated) {
+            } else if (
+                end > offset &&
+                (isNative && timestamp() < this.opening! ? undefined : getOptions(mode)?.animated)
+            ) {
                 this.animate = endTarget;
             } else {
                 target = endTarget;
                 // Android clamps a shrinking extent itself. Grow the anchor in the same
                 // Fabric commit as the rows instead of waiting for onContentSizeChange.
-                anchorEnd = isNative && !!this.nativeEnd && end > incoming && (!!measured || !!input?.edit);
+                anchorEnd = isNative && !!this.nativeEnd && end > incoming && (!!measured || !!input);
             }
         }
         // A delayed measurement or buffer expansion can run after UIKit has moved again.
@@ -840,6 +853,8 @@ export class Viewport<T> {
                 !target && (observed ? this.scroll === incoming : "window" in change),
             );
             changeToPublish = undefined;
+            // An array samples its first rows. A source can only use the rows this window already read.
+            if (inputs.dataSource && this.forward === undefined) store.learn(this.start, this.end, height);
             if (revision === store.revision) {
                 if (isNative && this.scroll !== incoming) {
                     if (inputs.ios && measured && !target) frame.correction = this.scroll;
