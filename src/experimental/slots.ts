@@ -213,11 +213,12 @@ export function Commit<T>({
     frame: Frame<T>;
     same: (next: Frame<T>) => boolean;
     run: (frame: Frame<T>) => (() => void) | undefined | void;
-    outdated: () => boolean;
+    // Omitted while the frame previews data that no published frame shows yet.
+    outdated?: () => boolean;
     children: (frame: Frame<T>, hold: (rows: () => React.ReactNode) => React.ReactNode) => React.ReactNode;
 }) {
     const [own, setOwn] = useState<Frame<T>>();
-    const shown = own === stream.frame ? own : frame;
+    const shown = own === stream.frame && outdated ? own : frame;
     useListener(stream, "notify", setOwn);
     useLayoutEffect(() => {
         stream.same = same;
@@ -242,7 +243,7 @@ export function Commit<T>({
         committed.current = rows;
     });
     return children(shown, (next) => {
-        rows = committed.current && outdated() ? committed.current : next();
+        rows = committed.current && outdated?.() ? committed.current : next();
         return rows;
     });
 }

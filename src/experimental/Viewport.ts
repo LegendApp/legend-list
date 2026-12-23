@@ -605,8 +605,7 @@ export class Viewport<T> {
 
         const local = offset - leading;
         if (event) {
-            const step = abs(delta);
-            if (step > 1 && this.landing?.initial) this.landing = undefined;
+            if (abs(delta) > 1 && this.landing?.initial) this.landing = undefined;
 
             this.stride = observeMotion(this, offset, delta, event.nativeSize, event.speed);
             if (this.scrollWithin(offset, true)) return true;
@@ -1155,14 +1154,8 @@ export class Viewport<T> {
         const store = this.geometry;
         const { columns } = store;
         const type = this.itemType(item, index);
-        if (
-            prior &&
-            item !== undefined &&
-            prior.item !== undefined &&
-            data &&
-            itemsAreEqual?.(prior.item, item, index, data)
-        )
-            item = prior.item;
+        const old = prior?.item;
+        if (old !== undefined && item !== undefined && data && itemsAreEqual?.(old, item, index, data)) item = old;
         return {
             fixed: store.resolve(index, item, type ?? ""),
             index,

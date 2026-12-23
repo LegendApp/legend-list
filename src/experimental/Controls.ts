@@ -322,8 +322,7 @@ export class Controls<T> {
     }
     // The listenable values that getState also returns.
     private flags() {
-        const v = this.view;
-        const p = this.props;
+        const { view: v, props: p } = this;
         const remaining = max(0, v.endOffset - v.scroll);
         return {
             activeStickyIndex:
@@ -357,10 +356,8 @@ export class Controls<T> {
     }
     mode: "normal" | "light" = "normal";
     state = (): LegendListState => {
-        const v = this.view;
-        const g = v.geometry;
-        const { height, scroll, frame } = v;
-        const p = this.props;
+        const { view: v, props: p } = this;
+        const { geometry: g, height, scroll, frame } = v;
         const host = this.host?.current;
         const relative =
             isNative || !(p.useWindowScroll || ("scrollElement" in p && p.scrollElement))

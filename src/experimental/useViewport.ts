@@ -566,13 +566,14 @@ export function useViewport<T>(
     // Keep array replacement off the cell props until a renderer actually reads the array.
     const cellData = access.tracked ? data : undefined;
     // Until the layout effect places these props, the previous rows stay with the renderer that made them.
-    const outdated = () =>
-        !filling &&
-        !!viewport.inputs &&
-        (data !== viewport.inputs.data ||
-            dataSource !== viewport.inputs.dataSource ||
-            sourceKey !== viewport.inputs.dataKey ||
-            props.dataVersion !== viewport.inputs.dataVersion);
+    const outdated = filling
+        ? undefined
+        : () =>
+              !!viewport.inputs &&
+              (data !== viewport.inputs.data ||
+                  dataSource !== viewport.inputs.dataSource ||
+                  sourceKey !== viewport.inputs.dataKey ||
+                  props.dataVersion !== viewport.inputs.dataVersion);
     const owner = useMemo(
         () => ({ controls, size: { height: horizontal ? cross : height, width: horizontal ? height : cross } }),
         [height, cross, horizontal],

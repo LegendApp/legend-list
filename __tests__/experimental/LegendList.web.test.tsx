@@ -1095,3 +1095,59 @@ test("iOS WebKit interrupts momentum only for a positive prepend correction on i
         restore();
     }
 });
+
+test.each([true, false])(
+    "showImmediately fills an empty list in the commit that replaces its data (recycled %p)",
+    (recycled) => {
+        const observer = Object.getOwnPropertyDescriptor(globalThis, "ResizeObserver");
+        class Observer {
+            observe() {}
+            disconnect() {}
+        }
+        const host = Object.assign(new EventTarget(), {
+            clientHeight: 200,
+            firstElementChild: mockListContent(),
+            scrollTop: 0,
+        });
+        const mounted = new Set<number>();
+        const commits: number[][] = [];
+        function Tracked({ index }: { index: number }) {
+            React.useLayoutEffect(() => {
+                mounted.add(index);
+                return () => {
+                    mounted.delete(index);
+                };
+            }, [index]);
+            return null;
+        }
+        function App({ data }: { data: number[] }) {
+            React.useLayoutEffect(() => {
+                commits.push([...mounted]);
+            }, [data]);
+            return (
+                <LegendList
+                    data={data}
+                    estimatedItemSize={50}
+                    estimatedListSize={{ height: 200, width: 300 }}
+                    keyExtractor={String}
+                    recycleItems={recycled}
+                    renderItem={({ index }) => <Tracked index={index} />}
+                    showImmediately
+                />
+            );
+        }
+        let tree!: ReactTestRenderer;
+        Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: Observer });
+        try {
+            act(() => {
+                tree = TestRenderer.create(<App data={[]} />, { createNodeMock: mockNodes(host) });
+            });
+            act(() => tree.update(<App data={[1, 2, 3, 4]} />));
+            expect(commits).toEqual([[], [0, 1, 2, 3]]);
+        } finally {
+            act(() => tree?.unmount());
+            if (observer) Object.defineProperty(globalThis, "ResizeObserver", observer);
+            else Reflect.deleteProperty(globalThis, "ResizeObserver");
+        }
+    },
+);
