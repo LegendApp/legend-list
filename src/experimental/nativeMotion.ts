@@ -93,7 +93,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
     const axis = horizontal ? "width" : "height";
     let reader = false;
     let sample: { y: number; layout: number[] } | undefined;
-    let last = -Infinity;
+    let last = 0;
     let direction = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let delay = 0;
@@ -354,7 +354,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         delay = 0;
         controls.active = false;
         v.deferred = sample = undefined;
-        last = -Infinity;
+        direction = 0;
     }
     function settle() {
         const pending = v.deferred;
@@ -411,7 +411,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                 requested = false;
                 reader = enabled;
                 sample = undefined;
-                last = -Infinity;
+                direction = 0;
             });
             void AccessibilityInfo.isScreenReaderEnabled().then((enabled) => {
                 if (requested) reader = enabled;
@@ -502,7 +502,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             settle();
         },
         toTop() {
-            const reportedByReader = direction < 0 && !!sample && sample.y <= v.minOffset && last !== -Infinity;
+            const reportedByReader = direction < 0 && !!sample && sample.y <= v.minOffset;
             reset();
             if (!reportedByReader) controls.gesture();
         },

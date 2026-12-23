@@ -382,12 +382,9 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     v.drawLimit = Infinity;
                     publish(v.relayout({ suppressFollow: true }));
                 }, 64);
-                const priorFrame = v.frame;
                 flushSync(() => observe(offset));
                 // A small step can reuse the entire row window without another React commit.
-                if (v.frame === priorFrame && !owner && !h) {
-                    stretch();
-                }
+                stretch();
             } else if (!owner && !h && distance * 2 > scrollLookahead(v)) flushSync(() => observe(offset));
             else observe(offset);
         } else if (owner) controls.events.visibility();
@@ -482,9 +479,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     useLayoutEffect(() => {
         if (!owner) return;
         controls.events.relativeOffset = local;
-        const target = useWindowScroll ? window : owner;
         const update = () => {
-            if (v.height && node.getClientRects().length) scroll();
+            if (node.getClientRects().length) scroll();
         };
         const node = host.current!;
         const observer = new ResizeObserver(update);
@@ -494,21 +490,18 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             for (let sibling = el.previousElementSibling; sibling; sibling = sibling.previousElementSibling)
                 observer.observe(sibling);
         }
-        target.addEventListener("scroll", scroll);
         return () => {
             observer.disconnect();
             controls.events.relativeOffset = undefined;
-            target.removeEventListener("scroll", scroll);
         };
-    }, [owner, scroll, v, useWindowScroll, controls, local]);
+    }, [owner, scroll, v, controls, local]);
 
     // Custom hosts may consume onScroll themselves, so read the DOM event directly.
     useLayoutEffect(() => {
-        if (owner) return;
-        const node = host.current!;
-        node.addEventListener("scroll", scroll);
-        return () => node.removeEventListener("scroll", scroll);
-    }, [!custom, owner, scroll]);
+        const target = useWindowScroll ? window : (owner ?? host.current!);
+        target.addEventListener("scroll", scroll);
+        return () => target.removeEventListener("scroll", scroll);
+    }, [!custom, owner, useWindowScroll, scroll]);
 
     // Read layout pixels even under transformed ancestors. Hidden nodes have no layout box.
     function readRow(batch: [Row<T>, number][], row: Row<T>, node?: Element) {

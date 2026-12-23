@@ -146,6 +146,8 @@ for (const mode of ["array", "source"] as const) {
             native("ios", (tree) => {
                 const props = {
                     ...input(Array.from({ length: 100 }, (_, i) => i)),
+                    // Array sizes are saved by key extractor. Each case needs its own.
+                    ...(mode === "array" && { keyExtractor: (item: number) => String(item) }),
                     drawDistance: 0,
                     estimatedItemSize: 50,
                     estimatedListSize: layout,

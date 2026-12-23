@@ -219,10 +219,10 @@ export class Events<T> {
             this.start = this.end = undefined;
         }
         this.edges();
-        const { header: headerSize = 0, footer: footerSize = 0 } = v.inputs;
-        if (headerSize !== this.metrics?.headerSize || footerSize !== this.metrics?.footerSize) {
-            this.metrics = { footerSize, headerSize };
-            p.onMetricsChange?.(this.metrics);
+        const metrics = { footerSize: v.inputs.footer ?? 0, headerSize: v.inputs.header ?? 0 };
+        if (differs(this.metrics, metrics, ["headerSize", "footerSize"])) {
+            this.metrics = metrics;
+            p.onMetricsChange?.(metrics);
         }
         const anchor = p.anchoredEndSpace;
         if (anchor) {
