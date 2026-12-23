@@ -421,8 +421,16 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const distance = props.drawDistance ?? 250;
     const nativeWindow = !!Controller && distance > 0 && (ios || android);
     const [sampled, setSampled] = useState(false);
+    const anchored = props.initialScrollAtEnd || props.initialScrollIndex != null;
+    const [visible, reveal] = useReducer(
+        () => true,
+        !!(props.showImmediately || (getFixedItemSize && !ios && !android) || !anchored),
+    );
+    const placing = ios && !visible;
+    // A measured opening can move away from the seed before iOS confirms its offset.
     const suppress =
         nativeWindow &&
+        !placing &&
         !sampled &&
         !renderScrollComponent &&
         !props.snapToIndices &&
@@ -450,12 +458,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const wrapped = anchor === "gesture" && renderScrollComponent;
     const [forwarded, setForwarded] = useState<() => boolean>();
     const nativeAnchor = wrapped ? forwarded : anchor;
-    const anchored = props.initialScrollAtEnd || props.initialScrollIndex != null;
-    const [visible, reveal] = useReducer(
-        () => true,
-        !!(props.showImmediately || (getFixedItemSize && !ios && !android) || !anchored),
-    );
-    const placing = ios && !visible;
     const opening = nativeWindow && ios ? adapter?.getOpening?.(props, placing, content?.minHeight) : undefined;
     const {
         adjustment,

@@ -93,13 +93,13 @@ describe.each(listImplementations)("$name list", ({ LegendList, name }) => {
             );
             await flush();
         };
-        const scroll = async (offset: number) => {
+        const scroll = async (offset: number, content = 200 * ROW) => {
             await act(async () =>
                 host().props.onScroll({
                     nativeEvent: {
                         contentInset: { bottom: 0, left: 0, right: 0, top: 0 },
                         contentOffset: { x: 0, y: offset },
-                        contentSize: { height: 200 * ROW, width: 320 },
+                        contentSize: { height: content, width: 320 },
                         layoutMeasurement: { height: HEIGHT, width: 320 },
                     },
                 }),
@@ -166,6 +166,27 @@ describe.each(listImplementations)("$name list", ({ LegendList, name }) => {
             },
         };
     }
+
+    test.if(name === "independent")("iOS confirms a measured opening before silencing scroll events", async () => {
+        const onLoad = mock(() => {});
+        const list = await mount("ios", { estimatedItemSize: 40, initialScrollIndex: 199, onLoad });
+        try {
+            await list.measureRows(ROW, list.mounted());
+            const content = list.ref.current!.getState().contentLength;
+            const end = content - HEIGHT;
+            expect(end).toBeGreaterThan(200 * 40 - HEIGHT);
+            expect(onLoad).not.toHaveBeenCalled();
+            expect(list.ref.current!.getState().scroll).toBe(end);
+            expect(list.controller!.suppressScrollEvents).toBe(false);
+            await list.scroll(end, content);
+            expect(onLoad).toHaveBeenCalledTimes(1);
+            expect(list.mounted()).toContain(199);
+            expect(list.controller!.suppressScrollEvents).toBe(true);
+            expect(list.host().props.onScroll).toBeUndefined();
+        } finally {
+            await list.unmount();
+        }
+    });
 
     test("iOS renders the live viewport when a second swipe overtakes a preparation and a queued window", async () => {
         const onScroll = mock(() => {});
