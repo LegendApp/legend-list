@@ -10,6 +10,8 @@ import { type Frame, type ListInputs, type Row, Viewport } from "./Viewport";
 import { diagnostics } from "./validation";
 import { endHeld, initialDelay, scrollLookahead } from "./window";
 
+export const placementTolerance = 0.001;
+
 type Common<T> = Omit<
     LegendListPropsBase<T, object>,
     "data" | "renderItem" | "children" | "dataSource" | "synchronous" | "onScroll"
@@ -518,7 +520,7 @@ export function useViewport<T>(
                 (viewport.intent ?? viewport.nearEnd())) ||
             (isNative && viewport.inputs.inverted && hostPosition.extent !== shown.total - height) ||
             (controls.moving && (viewport.request || controls.host?.current?.getRawScrollOffset)) ||
-            Math.abs((viewport.initialOffset ?? viewport.scroll) - expected) >= 0.001;
+            Math.abs((viewport.initialOffset ?? viewport.scroll) - expected) >= placementTolerance;
         return { expected, writes };
     };
     // Rows moved by a scroll correction render with the epoch that commit assigns to it.

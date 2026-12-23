@@ -33,6 +33,7 @@ import {
     type Handle,
     hostProps,
     type ListProps,
+    placementTolerance,
     type RenderSeparator,
     useScrollCallback,
     useViewport,
@@ -1160,10 +1161,11 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             )
                 hostPosition.offset = viewport.scroll;
             const settling = motion.scroll(value, event);
-            // A resize can retarget initial placement before React commits the new offset.
-            const pendingInitial = viewport.landing?.initial && hostPosition.offset !== viewport.scroll;
+            // Only wait for a resize correction if placement will actually write it.
+            const pendingInitial =
+                viewport.landing?.initial && Math.abs(hostPosition.offset - viewport.scroll) >= placementTolerance;
             // Do not add a rounded half-pixel to the logical anchor on every prepend.
-            const tolerance = receipt.awaiting && !controls.active ? epsilon / 2 : 0.001;
+            const tolerance = receipt.awaiting && !controls.active ? epsilon / 2 : placementTolerance;
             receipt.awaiting = false;
             if (
                 Number.isFinite(value) &&

@@ -1180,6 +1180,23 @@ test("ignores the old iOS end after measuring rows and follows the opening resiz
     }
 });
 
+test("a subpixel adjustment to the initial target does not block subsequent native movement", () => {
+    const list = motionList({ initialScrollIndex: { index: 10, viewPosition: 0.0001 } }, false);
+    try {
+        const y = list.ref.current!.getState().scroll;
+        list.scroll(y);
+        act(() => list.resize(301));
+        const placed = list.ref.current!.getState().scroll;
+        expect(Math.abs(placed - y)).toBeGreaterThan(0);
+        expect(Math.abs(placed - y)).toBeLessThan(0.001);
+        expect(list.writes).toEqual([]);
+        list.scroll(310, 1000, 301);
+        expect(list.ref.current!.getState().scroll).toBe(310);
+    } finally {
+        list.unmount();
+    }
+});
+
 test("keeps the pending initial chat offset through a resize and stale native scroll events", () => {
     const list = motionList({ initialScrollIndex: { index: 19, viewPosition: 1 } });
     try {
