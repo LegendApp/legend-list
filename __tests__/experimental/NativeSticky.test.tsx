@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Animated, type ScrollViewProps, View } from "react-native";
+import { Animated, PixelRatio, type ScrollViewProps, View } from "react-native";
 
 import { LegendList } from "@/experimental/LegendList.native";
 import { pinAt, stickyShift } from "@/experimental/nativeSticky";
@@ -139,6 +139,27 @@ test("only resolves the adapter's native header for an active controller with st
         expect(getStickyHeader).toHaveBeenCalledTimes(1);
     } finally {
         list.unmount();
+    }
+});
+
+test("pins a fractional header to the pixel where Fabric laid it out", () => {
+    const ratio = spyOn(PixelRatio, "get").mockReturnValue(1);
+    const Header = (props: React.ComponentProps<typeof View>) => <View {...props} />;
+    const list = mountList({
+        getFixedItemSize: () => 50.1249999,
+        stickyHeaderConfig: { offset: 10 },
+        synchronous: sync({ getStickyHeader: () => Header }),
+    });
+    try {
+        const header = list.tree.root
+            .findAllByType(Header)
+            .find((node) => node.props.nativeID.startsWith("legend-list-sync-row:4:"))!;
+        // Four rows add up to just under 200.5, which rounds to exactly 200.5 in single precision.
+        expect(header.props.style.top).toBeCloseTo(200.4999996, 7);
+        expect(header.props.stickyStart).toBe(191);
+    } finally {
+        list.unmount();
+        ratio.mockRestore();
     }
 });
 

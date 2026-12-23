@@ -2296,9 +2296,9 @@ test("pinning a mounted row after a short reversal keeps the window and its meas
     }
 });
 
-test("macOS scrollbar coverage excludes padding at both ends of the row layer", () => {
+test.each(["android", "ios", "macos"])("%s scroll coverage excludes padding at both ends of the row layer", (os) => {
     const system = Platform.OS;
-    Object.assign(Platform, { OS: "macos" });
+    Object.assign(Platform, { OS: os });
     let tree!: ReactTestRenderer;
     const list = (top: number, bottom: number) => (
         <LegendList
@@ -3212,7 +3212,11 @@ test("a chat row renders at most once for a run of changes on one side of it", a
                 .props;
         const position = (index: number) => {
             const { marginTop, top } = row(index).style;
-            const layer = tree.root.findAll((node) => node.props.nativeID === "legend-list-sync-row-layer")[0];
+            // Only the virtualized rows are marked for coverage. The layout containing them also has padding.
+            const marker = tree.root.find(
+                (node) => node.type === View && node.props.nativeID === "legend-list-sync-row-layer",
+            );
+            const layer = marker.props.style.top === undefined ? marker : marker.parent!;
             return top === "100%" ? layer.props.style.height + marginTop : top;
         };
         const before = row(2).style;

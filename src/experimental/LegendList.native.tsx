@@ -822,6 +822,9 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             const location = viewport.leading + natural;
             const top = distant ? Math.round(location * ratio) / ratio : location;
             const inset = props.stickyHeaderConfig?.offset ?? 0;
+            // Fabric rounds the inline position after converting it to a float. Use the same origin
+            // for the native pin without moving the inline header away from the adjacent rows.
+            const pin = driver && "Header" in driver ? Math.round(Math.fround(top) * ratio) / ratio : top;
             const travel =
                 following === undefined ? undefined : stickyTravel(viewport.geometry, row.index, following, natural);
             // A bounded header returns inline once it has scrolled out past the following header.
@@ -843,7 +846,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     key={props.recycleItems && !(driver && "offset" in driver) ? row.type : row.key}
                     moving={!!custom && controls.moving}
                     outer={rowOuter}
-                    pinStart={driver ? top - inset : undefined}
+                    pinStart={driver ? pin - inset : undefined}
                     ready={!hideUntilMeasured || !viewport.geometry.needsSize(row)}
                     release={exit > 0 ? travel! + exit : undefined}
                     reverseOrigin={driver && h && rtl ? reverseOrigin : undefined}
@@ -925,7 +928,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         measure();
         return cancel;
     };
-    // AppKit checks for continuous row coverage before releasing a scrollbar jump.
+    // Native coverage checks apply only to the virtualized rows.
     // The scroll extent also includes padding, headers, and footers.
     const layerID = Controller ? "legend-list-sync-row-layer" : undefined;
     function edge(
@@ -964,7 +967,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         <Commit frame={frame} outdated={outdated} run={run} same={same} stream={stream}>
             {(shown, hold) => {
                 const extent = sizeOf(shown);
-                const markRows = layerID && macos && !h && extent !== viewport.geometry.total;
+                const markRows = layerID && !h && extent !== viewport.geometry.total;
                 const rows = (
                     <View
                         nativeID={markRows ? undefined : layerID}
