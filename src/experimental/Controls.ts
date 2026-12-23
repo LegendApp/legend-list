@@ -281,8 +281,8 @@ export class Controls<T> {
             const start = top - (viewportMargin?.start ?? 0);
             const end =
                 top + (itemLength ?? v.geometry.size(index) - itemOffset) + (viewportMargin?.end ?? 0) - v.height;
-            if (start < v.scroll || end > v.scroll)
-                return this.move({ offset: start < v.scroll ? start : min(start, end) }, animated);
+            const offset = min(start, max(end, v.scroll));
+            if (offset !== v.scroll) return this.move({ offset }, animated);
         }
         return Promise.resolve();
     }
@@ -315,9 +315,10 @@ export class Controls<T> {
         const key = [indices, v.geometry, v.geometry.revision, v.leading, inverted];
         const last = this.snap;
         if (last && sameValues(key, last.key)) return last.value;
-        const value = indices.map((i) => nativeOffset(this, v.leading + v.positionAtIndex(i)));
-        this.snap = { key, value: last && sameValues(value, last.value) ? last.value : value };
-        return this.snap.value;
+        let value = indices.map((i) => nativeOffset(this, v.leading + v.positionAtIndex(i)));
+        if (last && sameValues(value, last.value)) value = last.value;
+        this.snap = { key, value };
+        return value;
     }
     // The listenable values that getState also returns.
     private flags() {

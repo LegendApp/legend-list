@@ -107,7 +107,6 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
     let retry: number | undefined;
     let release: ReturnType<typeof setTimeout> | undefined;
     function clearWrite() {
-        if (release === undefined) return;
         clearTimeout(release);
         cancelFrame(retry);
         release = retry = unmountedOffset = undefined;

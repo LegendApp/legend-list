@@ -72,12 +72,6 @@ function measureNow(node: Partial<Pick<NativeView, "measure">> | null, read: (wi
     });
     synchronous = false;
 }
-function useEdgeMeasure(horizontal: boolean | undefined, setSize: (size: number) => void) {
-    return useCallback(
-        (node: NativeView | null) => measureNow(node, (width, height) => setSize(horizontal ? width : height)),
-        [horizontal, setSize],
-    );
-}
 
 function position(h: boolean | undefined, offset: number): Mutable<ViewStyle> {
     return h
@@ -507,8 +501,14 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         const enabled = read();
         setForwarded((last) => (enabled ? (last ?? read) : undefined));
     };
-    const readHeader = useEdgeMeasure(h, setHeader);
-    const readFooter = useEdgeMeasure(h, setFooter);
+    const [readHeader, readFooter] = useMemo(
+        () =>
+            [setHeader, setFooter].map(
+                (setSize) => (node: NativeView | null) =>
+                    measureNow(node, (width, height) => setSize(h ? width : height)),
+            ),
+        [h],
+    );
     const [initial] = useState(() => {
         const value =
             (anchored ? undefined : props.initialScrollOffset) ??

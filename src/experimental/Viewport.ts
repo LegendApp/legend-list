@@ -862,13 +862,12 @@ export class Viewport<T> {
         const index = max(0, min(Math.trunc(target.index), store.length - 1));
         store.resolveTarget(index, this.landing?.initial);
         const space = this.height - store.size(index);
+        const fallback = target.viewPositionFallback;
         const alignment =
-            space < 0 && target.viewPositionFallback
-                ? Number(target.viewPositionFallback === "end")
-                : (target.viewPosition ?? Number(index === store.length - 1));
+            space < 0 && fallback ? +(fallback === "end") : (target.viewPosition ?? +(index === store.length - 1));
         // Initial bottom alignment leaves room for padding and a footer that may measure later.
         const implicitOffset =
-            this.landing?.initial && this.landing.target === target && alignment === 1 && !target.viewPositionFallback
+            this.landing?.initial && this.landing.target === target && alignment === 1 && !fallback
                 ? -(this.inputs.insetEnd ?? 0) - (this.inputs.footer ?? 0)
                 : 0;
         return this.leading + store.offset(index) - alignment * space - (target.viewOffset ?? implicitOffset);
@@ -1183,16 +1182,15 @@ export class Viewport<T> {
 
     // An empty slot by the type it last rendered. Its next row renders from scratch.
     discard(slot: number, type: string | undefined, pool = this.spare) {
-        const spare = pool.get(type);
-        if (spare) spare.push(slot);
-        else pool.set(type, [slot]);
+        if (!pool.get(type)?.push(slot)) pool.set(type, [slot]);
     }
 
     take(type: string | undefined, fallback = false) {
-        if (fallback && !this.spare.has(type)) type = this.spare.keys().next().value;
-        const spare = this.spare.get(type);
-        const slot = spare?.pop();
-        if (!spare?.length) this.spare.delete(type);
+        const { spare } = this;
+        if (fallback && !spare.has(type)) type = spare.keys().next().value;
+        const slots = spare.get(type);
+        const slot = slots?.pop();
+        if (!slots?.length) spare.delete(type);
         return slot;
     }
 }

@@ -22,7 +22,7 @@ import {
 } from "./reactHooks";
 import { Slots, type Stream } from "./slots";
 import { type Frame, type ListInputs, type Row, Viewport } from "./Viewport";
-import { diagnostics, isDev } from "./validation";
+import { diagnostics, differs, isDev } from "./validation";
 import { endHeld, initialDelay, scrollLookahead } from "./window";
 
 export const placementTolerance = 0.001;
@@ -70,6 +70,7 @@ type CellProps<T> = Pick<Row<T>, "item" | "index" | "type"> & {
 export type RenderSeparator<T> = (item: T, index: number) => React.ReactNode;
 type RowRead<T> = { index: number; data?: readonly T[]; indexRead?: boolean; dataRead?: boolean; live?: boolean };
 
+const cellKeys = ["renderItem", "identity", "item", "type", "version"] as const;
 export const Cell = memo(function RenderItem<T>(props: CellProps<T>) {
     const { item, index, type, renderItem } = props;
     const data = props.data ?? props.controls.view.inputs?.data;
@@ -78,11 +79,7 @@ export const Cell = memo(function RenderItem<T>(props: CellProps<T>) {
     const prior = result?.props!;
     if (
         !result ||
-        prior.renderItem !== renderItem ||
-        prior.identity !== props.identity ||
-        !Object.is(prior.item, item) ||
-        prior.type !== type ||
-        prior.version !== props.version ||
+        differs(prior, props, cellKeys) ||
         (result.read.indexRead && result.read.index !== index) ||
         (result.read.dataRead && result.read.data !== data)
     ) {
@@ -160,10 +157,10 @@ const layoutNames =
     "alignItemsAtEnd anchoredEndSpace columnWrapperStyle dataVersion estimatedItemSize experimental_hideItemsUntilMeasured getFixedItemSize getItemType hasItemLayoutAnimationInternal initialScrollAtEnd initialScrollIndex initialScrollOffset itemsAreEqual keyExtractor maintainScrollAtEnd maintainScrollAtEndThreshold maintainVisibleContentPosition numColumns onItemSizeChanged overrideItemLayout positionComponentInternal recycleItems rtl stickyHeaderConfig stickyHeaderIndices viewabilityConfig viewabilityConfigCallbackPairs";
 type Names<S extends string> = S extends `${infer Name} ${infer Rest}` ? Name | Names<Rest> : S;
 const layoutKeys = layoutNames.split(" ") as Names<typeof layoutNames>[];
-const listKeys = new Set<string>([
-    ...layoutKeys,
-    ...(
-        "data dataSource dataKey children renderItem extraData alwaysRender drawDistance synchronous estimatedListSize " +
+const listKeys = new Set<string>(
+    (
+        layoutNames +
+        " data dataSource dataKey children renderItem extraData alwaysRender drawDistance synchronous estimatedListSize " +
         "ItemSeparatorComponent ListEmptyComponent ListFooterComponent ListFooterComponentStyle ListHeaderComponent " +
         "ListHeaderComponentStyle estimatedHeaderSize contentInsetEndAdjustment onEndReached onEndReachedThreshold " +
         "onLoad onReady onMetricsChange onFirstVisibleItemChanged experimental_adaptiveRender onRefresh onUserScroll " +
@@ -171,7 +168,7 @@ const listKeys = new Set<string>([
         "showImmediately refScrollView refreshing renderScrollComponent snapToIndices useWindowScroll contentInset " +
         "contentContainerStyle contentContainerClassName scrollElement horizontal onLayout onScroll"
     ).split(" "),
-]);
+);
 export function hostProps<P extends object>(props: P) {
     const result: Record<string, unknown> = {};
     for (const key in props) if (!listKeys.has(key) && !key.endsWith("Internal")) result[key] = props[key];
@@ -238,7 +235,7 @@ export function useViewport<T>(
             // Keep tracking content while the keyboard temporarily collapses the host.
             if (isDev && value === 0) diagnostics!.empty(!!horizontal);
             box.collapsed = value <= 0;
-            const extent = value > 0 ? value : box.height;
+            const extent = box.collapsed ? box.height : value;
             if (extent === box.height && span === box.cross) return;
             box.height = extent;
             box.cross = span;

@@ -338,18 +338,12 @@ export class Events<T> {
         this.amounts = amounts;
         for (const observer of this.observers) {
             if (observer.id !== undefined) continue;
-            const value = amounts.get(observer.key);
             const old = priorAmounts?.get(observer.key);
-            if (value && (!old || differs(old, value, amountKeys))) observer.notify(value);
             // Leaving the viewport while still mounted reports one empty amount.
-            else if (!value && old)
-                observer.notify({
-                    ...old,
-                    isViewable: false,
-                    percentOfScroller: 0,
-                    percentVisible: 0,
-                    sizeVisible: -1,
-                });
+            const value =
+                amounts.get(observer.key) ??
+                (old && { ...old, isViewable: false, percentOfScroller: 0, percentVisible: 0, sizeVisible: -1 });
+            if (value && differs(old, value, amountKeys)) observer.notify(value);
         }
         if (wait < Infinity) this.timer = setTimeout(this.visibility, min(2147483647, Math.ceil(wait)));
     };

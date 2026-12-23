@@ -138,19 +138,19 @@ export function stickyTranslation(offset: Animated.Value, pin: Pin) {
     const bounded = finite(distance);
     const right = bounded ? "clamp" : "extend";
     const d = bounded ? distance : 1;
-    const reverse = reverseOrigin !== undefined;
-    const from = reverse ? reverseOrigin - start - d : start;
-    const inputRange = [from, from + d];
-    const outputRange = reverse ? [-d, 0] : [0, d];
+    if (reverseOrigin !== undefined)
+        return offset.interpolate({
+            extrapolateLeft: right,
+            extrapolateRight: "clamp",
+            inputRange: [reverseOrigin - start - d, reverseOrigin - start],
+            outputRange: [-d, 0],
+        });
     // Return a pushed header inline once it has left the viewport.
-    if (!reverse && release !== undefined && bounded) {
-        inputRange.push(start + release, start + release + 1);
-        outputRange.push(d, 0);
-    }
+    const exit = release !== undefined && bounded;
     return offset.interpolate({
-        extrapolateLeft: reverse ? right : "clamp",
-        extrapolateRight: reverse ? "clamp" : right,
-        inputRange,
-        outputRange,
+        extrapolateLeft: "clamp",
+        extrapolateRight: right,
+        inputRange: [start, start + d, ...(exit ? [start + release, start + release + 1] : [])],
+        outputRange: [0, d, ...(exit ? [d, 0] : [])],
     });
 }
