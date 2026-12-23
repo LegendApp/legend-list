@@ -467,9 +467,11 @@ export function useViewport<T>(
         else box.layout?.();
     }, [box, viewport, props.alwaysRender]);
     useLayoutEffect(() => {
-        if (!dataSource || !height) return;
-        return dataSource.subscribe((edit) => publish(viewport.mutate(dataSource, edit)));
-    }, [dataSource, viewport, height > 0]);
+        // Native can mount rows and deliver scroll events before reporting the first host layout.
+        return dataSource?.subscribe((edit) => {
+            if (viewport.inputs) publish(viewport.mutate(dataSource, edit));
+        });
+    }, [dataSource, viewport, publish]);
 
     const [hostPosition] = useState(() => ({
         extent: 0,
