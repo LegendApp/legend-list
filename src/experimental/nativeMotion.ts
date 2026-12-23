@@ -188,11 +188,10 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         }
     }
     function waitFor(pending: () => boolean, resume: () => void) {
-        function check() {
-            if (pending()) controls.nextFrame(check);
+        controls.nextFrame(() => {
+            if (pending()) waitFor(pending, resume);
             else resume();
-        }
-        controls.nextFrame(check);
+        });
         return true;
     }
     let committed = v.scroll;

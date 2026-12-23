@@ -15,7 +15,7 @@ export type Pin = { start: number; distance: number; release?: number; reverseOr
 
 type Lifecycle = { connect(): void; scroll(raw: number): void; settle(): void; stop(): void };
 export type StickyDriver =
-    | (Lifecycle & { Header: React.ComponentType<any> })
+    | (Partial<Lifecycle> & { Header: React.ComponentType<any> })
     | (Lifecycle & { current(): number; offset: Offset; refresh(): void });
 
 // All mounted headers share one event binding. Their transforms run while JS is busy recycling.
@@ -31,7 +31,7 @@ export function useNativeSticky<T>(
     const enabled = !!controls.view.headers?.next.size;
     const driver = React.useMemo((): StickyDriver | undefined => {
         if (!enabled || (!Header && !attach)) return;
-        if (Header) return { connect() {}, Header, scroll() {}, settle() {}, stop() {} };
+        if (Header) return { Header };
         let value = nativeOffset(controls, controls.observed ?? controls.view.scroll);
         const offset: Offset = new Animated.Value(value);
         let target: unknown;
@@ -100,30 +100,23 @@ export function useNativeSticky<T>(
     }, [enabled, controls, host, horizontal, attach, Header]);
     React.useLayoutEffect(() => {
         controls.view.nativeSticky = !!driver;
-        driver?.connect();
+        driver?.connect?.();
     });
     React.useLayoutEffect(() => driver?.stop, [driver]);
     return { driver, epoch };
 }
 
-// How far past its pin start the offset is, in the direction the header pins.
-function progress({ start, reverseOrigin }: Pin, scroll: number) {
-    return reverseOrigin === undefined ? scroll - start : reverseOrigin - start - scroll;
-}
-
-export function pinAt(pin: Pin, scroll: number) {
-    const { distance, release, reverseOrigin } = pin;
+// The translation a forward pin applies at this offset.
+export function pinAt({ distance, release, start }: Pin, scroll: number) {
     if (distance <= 0) return 0;
-    const p = progress(pin, scroll);
+    const p = scroll - start;
     const translation = Math.min(distance, Math.max(0, p));
-    if (reverseOrigin !== undefined) return -translation;
     return release !== undefined && p > release ? translation * Math.max(0, release + 1 - p) : translation;
 }
 
 // Both curves share a slope only while each one is pinned.
-function pinned(pin: Pin, scroll: number) {
-    const p = progress(pin, scroll);
-    return p >= 0 && p < pin.distance;
+function pinned({ distance, start }: Pin, scroll: number) {
+    return scroll >= start && scroll - start < distance;
 }
 
 /**

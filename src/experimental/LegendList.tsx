@@ -2,6 +2,7 @@ import * as React from "react";
 import { flushSync } from "react-dom";
 
 import type { Controls } from "./Controls";
+import { lengthOf } from "./Geometry";
 import { Position, type PositionComponent } from "./Position.native";
 import { useRows } from "./slots";
 import {
@@ -235,14 +236,10 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         }
         const handle = (event: Event) => {
             const { type } = event;
-            if (type === "pointerup" || type === "pointercancel" || type === "touchend" || type === "touchcancel") {
-                input.held = false;
-                input.at = event.timeStamp;
-                return;
-            }
             if (type !== "keydown") {
-                input.held = type === "touchstart" || type === "touchmove" || type === "pointerdown";
                 input.at = event.timeStamp;
+                input.held = type === "touchstart" || type === "touchmove" || type === "pointerdown";
+                if (!input.held && type !== "wheel") return;
             }
             if (event.defaultPrevented || !v.height) return;
             const offset = local(),
@@ -282,10 +279,10 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 if (key === (h ? "ArrowLeft" : "ArrowUp")) delta = -sign;
                 if (key === (h ? "ArrowRight" : "ArrowDown")) delta = sign;
                 if (!owns(event, delta)) return;
-            } else if (event.type === "touchstart") {
+            } else if (type === "touchstart") {
                 touching = owns(event);
                 return;
-            } else if (event.type === "touchmove") {
+            } else if (type === "touchmove") {
                 if (!touching) return;
                 touching = false;
                 return controls.gesture();
@@ -377,7 +374,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     input.refill = undefined;
                     v.fling = false;
                     v.drawLimit = Infinity;
-                    publish(v.update({ height: v.height, inputs: v.inputs, suppressFollow: true }));
+                    publish(v.relayout({ suppressFollow: true }));
                 }, 64);
                 const priorFrame = v.frame;
                 flushSync(() => observe(offset));
@@ -712,8 +709,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 ? before +
                   after +
                   (props.estimatedHeaderSize ?? 0) +
-                  Math.ceil((props.data?.length ?? props.dataSource?.getLength() ?? 0) / (props.numColumns ?? 1)) *
-                      (props.estimatedItemSize ?? 100)
+                  Math.ceil(lengthOf(props) / (props.numColumns ?? 1)) * (props.estimatedItemSize ?? 100)
                 : frame.total,
         ...(controls.intrinsic && { [h ? "minHeight" : "minWidth"]: controls.intrinsic + padding }),
         position: "relative",

@@ -10,18 +10,29 @@ const disabled = () => false;
 const zero = () => 0;
 export const applyWindow: typeof Native.applyWindow = noop;
 export const trimAfterJump: typeof Native.trimAfterJump = noop;
-export const reserveSlots: typeof Native.reserveSlots = noop;
+export const releasedRow: typeof Native.releasedRow = noop;
+export const prepareSlots: typeof Native.prepareSlots = zero;
 export const applyShift: typeof Native.applyShift = noop;
+export const stickyTop: typeof Native.stickyTop = (_view, row) => row.top;
+// A window or an external element can scroll past either end of the list.
+export const externalOffset: typeof Native.externalOffset = (props, host) =>
+    props.useWindowScroll || ("scrollElement" in props && props.scrollElement)
+        ? host?.getRawScrollOffset?.()
+        : undefined;
+export const endHeld: typeof Native.endHeld = disabled;
 export const reached: typeof Native.reached = disabled;
-export const reposition: typeof Native.reposition = disabled;
 export const nativeOffset: typeof Native.nativeOffset = (_, value) => value;
 export const followEnd: typeof Native.followEnd = disabled;
-export const endHeld: typeof Native.endHeld = disabled;
+export const hostOffset: typeof Native.hostOffset = (_, host) => ({ expected: host.offset, writes: false });
+export const seedHeight: typeof Native.seedHeight = noop;
 export const observeMotion: typeof Native.observeMotion = (view, _offset, delta) => {
     if (Math.abs(delta) >= 0.001) view.forward = delta > 0;
     return 0;
 };
 export const initialDelay: typeof Native.initialDelay = () => 100;
+// Apps that start with a small buffer can widen it themselves without a second delay.
+export const initialDrawLimit: typeof Native.initialDrawLimit = ({ drawDistance }) =>
+    (drawDistance ?? 250) <= 50 ? Infinity : 50;
 export const waitingForLayout: typeof Native.waitingForLayout = disabled;
 export const iosLookahead: typeof Native.iosLookahead = zero;
 

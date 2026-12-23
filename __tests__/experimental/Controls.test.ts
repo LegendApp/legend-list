@@ -535,3 +535,41 @@ test("a macOS end jump follows wrapped source heights after the first native rec
         Object.assign(Platform, { OS: os });
     }
 });
+
+test("position listeners follow a source move without searching once per key", () => {
+    const data = Array.from({ length: 2_000 }, (_, i) => i);
+    let reads = 0;
+    const source = sourceFor(data, (id) => {
+        reads++;
+        return String(id);
+    });
+    const { view, controls } = setup({ dataSource: source });
+    const unsubscribe = source.subscribe((edit) => {
+        view.mutate(source, edit);
+        controls.commit();
+    });
+    // More listeners than the cache keeps for individual key lookups.
+    const positions = new Map<number, number>();
+    const state = controls.ref.getState();
+    const stops = Array.from({ length: 150 }, (_, i) => {
+        const key = 100 + 10 * i;
+        return state.listenToPosition(String(key), (top) => positions.set(key, top));
+    });
+    reads = 0;
+    data.splice(1_800, 0, ...data.splice(100, 2));
+    source.move(100, 1_800, 2);
+    expect(positions.size).toBe(stops.length);
+    for (const [key, top] of positions) expect(top).toBe(data.indexOf(key) * 50);
+    expect(reads).toBeLessThan(4 * stops.length);
+    reads = 0;
+    source.batch(() => {
+        data.splice(70, 0, -1);
+        source.insert(70, 1);
+        data.splice(1_750, 4);
+        source.remove(1_750, 4);
+    });
+    for (const [key, top] of positions) expect(top).toBe(data.indexOf(key) * 50);
+    expect(reads).toBeLessThan(4 * stops.length);
+    for (const stop of stops) stop();
+    unsubscribe();
+});

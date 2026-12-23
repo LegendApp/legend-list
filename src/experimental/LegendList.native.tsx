@@ -18,6 +18,7 @@ import {
 
 import type { SynchronousScrollAdapter, SynchronousScrollControllerProps } from "@/types.base";
 import type { Controls } from "./Controls";
+import { sameValues } from "./Geometry";
 import { acknowledge, expectOffset, nativeMotion } from "./nativeMotion";
 import { type Pin, type StickyDriver, stickyShift, stickyTranslation, useNativeSticky } from "./nativeSticky";
 import { Position, type PositionComponent } from "./Position.native";
@@ -58,15 +59,22 @@ function topPadding(style?: ViewStyle | null) {
     return Number(style?.paddingTop ?? style?.paddingVertical ?? style?.padding) || 0;
 }
 
+// Fabric can supply the size at commit. Later changes belong to onLayout.
+function measureNow(
+    node: Partial<Pick<NativeView, "measure">> | null,
+    report: (width: number, height: number) => void,
+) {
+    let synchronous = true;
+    node?.measure?.((_x, _y, width, height) => {
+        if (synchronous) report(width, height);
+    });
+    synchronous = false;
+}
+
 function useEdgeMeasure(horizontal: boolean | undefined, setSize: (size: number) => void) {
     return React.useCallback(
         (node: NativeView | null) => {
-            // Fabric can supply the size at commit. Later changes belong to onLayout.
-            let synchronous = true;
-            node?.measure?.((_x, _y, width, height) => {
-                if (synchronous) setSize(horizontal ? width : height);
-            });
-            synchronous = false;
+            measureNow(node, (width, height) => setSize(horizontal ? width : height));
         },
         [horizontal, setSize],
     );
@@ -186,17 +194,10 @@ const NativeRow = React.memo(function RenderNativeRow<T>(props: NativeProps<T>) 
         inferCross,
         epsilon,
         h,
-        synchronous,
-        start,
-        size,
         ready,
-        separator,
         backdrop,
         custom,
         top,
-        active,
-        epoch,
-        moving,
         driver,
         pinStart,
         travel,
@@ -233,13 +234,13 @@ const NativeRow = React.memo(function RenderNativeRow<T>(props: NativeProps<T>) 
     }, [curve]);
     const style = position(h, top + (curve?.shift ?? 0));
     if (!h) {
-        style.start = start;
-        style.width = size;
+        style.start = props.start;
+        style.width = props.size;
     }
     if (inferCross) style[cross] = undefined;
     if (!ready) style.opacity = 0;
     if (props.sticky) style.zIndex = index + 1000;
-    const cell = props.cell(props, identity, separator);
+    const cell = props.cell(props, identity, props.separator);
     const children = backdrop ? (
         <>
             <View style={{ inset: 0, pointerEvents: "none", position: "absolute" }}>{component(backdrop)}</View>
@@ -252,7 +253,7 @@ const NativeRow = React.memo(function RenderNativeRow<T>(props: NativeProps<T>) 
         children,
         collapsable: false,
         // A pinned header can be far from its inline row. The marker carries its row layer position.
-        nativeID: synchronous ? `legend-list-sync-row:${index}${props.sticky ? `:${top}` : ""}` : undefined,
+        nativeID: props.synchronous ? `legend-list-sync-row:${index}${props.sticky ? `:${top}` : ""}` : undefined,
         onLayout:
             props.fixed && !inferCross
                 ? undefined
@@ -296,13 +297,13 @@ const NativeRow = React.memo(function RenderNativeRow<T>(props: NativeProps<T>) 
         return (
             <Position
                 {...attributes}
-                active={active}
+                active={props.active}
                 component={custom}
-                epoch={epoch}
+                epoch={props.epoch}
                 horizontal={h}
                 id={props.slot}
                 identity={identity}
-                moving={moving}
+                moving={props.moving}
                 position={top}
                 ready={ready}
                 refView={refView}
@@ -336,18 +337,24 @@ function Commit<T>({
     run: (frame: Frame<T>) => (() => void) | undefined;
 }) {
     const [own, setOwn] = React.useState<Frame<T>>();
+    const latest = React.useRef({ frame, queued: false, same }).current;
     React.useLayoutEffect(() => {
-        stream.notify = setOwn;
+        stream.current = (next) => {
+            latest.frame = next;
+            latest.queued ||= !latest.same(next);
+            if (!latest.queued) setOwn(next);
+            return !latest.queued;
+        };
         return () => {
-            stream.notify = undefined;
+            stream.current = undefined;
         };
     }, [stream]);
     React.useLayoutEffect(() => {
-        stream.same = same;
-        stream.queued = false;
+        latest.same = same;
+        latest.queued = false;
     }, [same]);
     // A newer frame commits on its own. The list commits frames it renders.
-    React.useLayoutEffect(() => (own && own !== frame && own === stream.frame ? run(own) : undefined), [own]);
+    React.useLayoutEffect(() => (own && own !== frame && own === latest.frame ? run(own) : undefined), [own]);
     return null;
 }
 
@@ -400,7 +407,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const content = StyleSheet.flatten(normalized.contentContainerStyle);
     // Rows are positioned absolutely. Geometry uses rowGap along the scroll axis on both orientations.
     const spacing = React.useMemo(() => {
-        const gap = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+        const gap = (v: unknown) => (Number.isFinite(v) ? (v as number) : 0);
         const rowGap = gap(content?.rowGap ?? content?.gap);
         const columnGap = gap(content?.columnGap ?? content?.gap);
         if (rowGap || columnGap) return h ? { columnGap: rowGap, rowGap: columnGap } : { columnGap, rowGap };
@@ -530,7 +537,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const [initial] = React.useState(() => {
         let value = anchored ? undefined : props.initialScrollOffset;
         if (value == null && viewport.height && viewport.scroll) value = nativeOffset(controls, viewport.scroll);
-        if (value !== undefined) return h ? { x: value, y: 0 } : { x: 0, y: value };
+        if (value !== undefined) return { x: 0, y: 0, [coordinate]: value };
     });
     const onScroll = useScrollCallback(props.onScroll, props.scrollEventThrottle);
     const [, coordinates] = React.useReducer((n: number) => n + 1, 0);
@@ -634,12 +641,11 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     const step = request.offset - request.currentOffset;
                     const travel = at - request.currentOffset;
                     const window = {
+                        ...request,
                         after: Math.max(0, request.after + step - Math.max(0, travel)),
                         before: Math.max(0, request.before - step + Math.min(0, travel)),
                         generation,
                         offset: at,
-                        speed: request.speed,
-                        viewport: request.viewport,
                     };
                     const next = viewport.update({ confirm: confirmed, generation, window });
                     if (confirmed && viewport.sample === window) confirm(at);
@@ -692,7 +698,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             const shown = committed.current;
             if (shown !== viewport.frame) return;
             const all = controls.hidden || measuredExtra.current !== viewport.inputs?.extraData;
-            if (!all && !pending.size && !attached.size && slots && !slots.needsMeasurement) return;
             const measurements: [Row<T>, number][] = [];
             if (!requested) measuredExtra.current = viewport.inputs?.extraData;
             let collecting = true;
@@ -703,13 +708,10 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             }
             function empty(row: Row<T>) {
                 // Fabric reports every descendant of a hidden tab as 0×0. A visible horizontal row can also be empty.
-                if (hostVisible !== undefined) {
-                    if (hostVisible) record(row, 0);
-                    return;
-                }
-                const node = measureHost(host.current);
+                if (hostVisible) record(row, 0);
+                if (hostVisible !== undefined) return;
                 controls.hidden = true;
-                node?.measure?.((_x, _y, width, height) => {
+                measureHost(host.current)?.measure?.((_x, _y, width, height) => {
                     if (shown !== viewport.frame) return;
                     hostVisible = width > 0 || height > 0;
                     controls.hidden = !hostVisible;
@@ -748,7 +750,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             if (!requested) attached.clear();
             controls.measureRows(shown, measurements);
         },
-        [viewport, h, rowEpsilon, controls, attached, pending, slots],
+        [viewport, h, rowEpsilon, controls, attached, pending],
     );
     const remeasure = () => {
         if (controls.hidden) measure();
@@ -771,14 +773,11 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         [controls, h, padding, resize],
     );
     const readHostLayout = React.useCallback(() => {
-        let synchronous = true;
-        const node = measureHost(host.current);
-        node?.measure?.((_x, _y, width, height) => {
-            if (!synchronous || !(width > 0 && height > 0)) return;
+        measureNow(measureHost(host.current), (width, height) => {
+            if (!(width > 0 && height > 0)) return;
             if (macos && (h ? width : height) > Dimensions.get("window")[axis] + 1) return;
             layout(width, height);
         });
-        synchronous = false;
     }, [axis, h, layout]);
     React.useLayoutEffect(readHostLayout, [readHostLayout]);
     const inferCross = controls.inferCross;
@@ -936,7 +935,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     ];
     const shape = shapeOf(frame);
     // Until reveal, keep the parent frame current so its layout effect can deliver readiness.
-    const same = (next: Frame<T>) => visible && shapeOf(next).every((value, i) => Object.is(value, shape[i]));
+    const same = (next: Frame<T>) => visible && sameValues(shapeOf(next), shape);
     const run = (next: Frame<T>) => {
         sync();
         commit(next);
@@ -1129,7 +1128,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             if ((viewport.deferred || suppress) && Number.isFinite(value) && value !== controls.observed)
                 observe(value);
             motion.settle(value);
-            sticky?.settle();
+            sticky?.settle?.();
             const own =
                 !receipt.momentum && receipt.correction !== undefined && Math.abs(raw - receipt.correction) <= epsilon;
             receipt.momentum = false;
@@ -1147,7 +1146,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 coordinates();
             }
             const value = nativeOffset(controls, raw, contentSize?.width);
-            sticky?.scroll(raw);
+            sticky?.scroll?.(raw);
             // AppKit can echo the old, rounded offset between a resize and its end correction.
             const idle = !controls.active && !controls.moving;
             const oldEnd =

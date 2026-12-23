@@ -1,7 +1,7 @@
 import * as React from "react";
 
 import { type Frame, type Row, stickyTravel, type Viewport } from "./Viewport";
-import { reserveSlots } from "./window";
+import { prepareSlots, releasedRow } from "./window";
 
 export type Signal<T> = {
     top?: number;
@@ -62,7 +62,6 @@ function place<T>(signal: Signal<T>, row: Row<T>, origin: number, layoutChanged 
 
 export class Slots<T> {
     readonly signals: Signal<T>[] = [];
-    needsMeasurement = false;
     grow?: (size: number) => void;
     private epoch = 0;
     private rows?: Row<T>[];
@@ -72,7 +71,6 @@ export class Slots<T> {
     assign(frame: Frame<T>) {
         if (frame.rows === this.rows) return;
         this.rows = frame.rows;
-        this.needsMeasurement = false;
         const signals = this.signals;
         const count = signals.length;
         const epoch = ++this.epoch;
@@ -84,12 +82,10 @@ export class Slots<T> {
             signal.epoch = epoch;
             // A measurement can reveal this cell or move the point where the next
             // header pushes this one, even when its item and position are unchanged.
-            const unknown = view?.geometry.needsSize(row);
-            if (unknown) this.needsMeasurement = true;
             // Web headers pin with CSS. Only native rows need their push boundary.
             const following = view?.inputs.native ? view.headers?.next.get(row.index) : undefined;
             const layout =
-                unknown && view?.inputs.experimental_hideItemsUntilMeasured
+                view?.inputs.experimental_hideItemsUntilMeasured && view.geometry.needsSize(row)
                     ? false
                     : following !== undefined
                       ? stickyTravel(view!.geometry, row.index, following, 0)
@@ -102,22 +98,18 @@ export class Slots<T> {
             if (changed) signal.layout = layout;
             place(signal, row, origin, changed);
         }
-        if (!count && view && signals.length) reserveSlots(view, signals);
+        const dirtyFrom = view?.inputs ? prepareSlots(view, signals, count) : 0;
         if (signals.length > count) this.grow?.(signals.length);
-        // A released native row stays mounted at its own position until the viewport reclaims its slot.
-        // Only an ordinary native row moves without rendering. Every other one empties its slot.
-        const released = view?.released;
         for (let slot = 0; slot < count; slot++) {
             const signal = signals[slot];
             const row = signal.row;
             if (!row || signal.epoch === epoch) continue;
-            const kept = signal.move && released?.get(row.key);
-            if (!kept || kept.slot !== slot) {
+            const kept = view && releasedRow(view, signal, slot, dirtyFrom);
+            if (kept) place(signal, kept, origin);
+            else {
                 signal.row = undefined;
                 signal.notify?.(undefined);
-                continue;
             }
-            place(signal, kept, origin);
         }
     }
 }

@@ -1,9 +1,10 @@
 import type { Insets, LegendListRef, LegendListState } from "@/types.base";
 import { getScrollVelocity, type ScrollSamples } from "@/utils/getScrollVelocity";
 import { Events } from "./Events";
+import { sameValues } from "./Geometry";
 import type { ListProps } from "./useViewport";
 import type { Frame, Measurement, Target, Viewport } from "./Viewport";
-import { followEnd, nativeOffset, recordScroll } from "./window";
+import { externalOffset, followEnd, nativeOffset, recordScroll } from "./window";
 
 type Inset = Partial<Insets> | null | undefined;
 type Ref = LegendListRef & {
@@ -14,10 +15,6 @@ type Ref = LegendListRef & {
 // The public ref returns null when no row is on screen, despite its historical number type.
 function visibleIndex(index: number) {
     return (index < 0 ? null : index) as number;
-}
-
-function sameValues(a: unknown[], b: unknown[]) {
-    return a.length === b.length && a.every((value, i) => Object.is(value, b[i]));
 }
 
 export class Controls<T> {
@@ -296,6 +293,7 @@ export class Controls<T> {
         const index = v.geometry.index(key);
         return index === undefined ? undefined : v.positionAtIndex(index);
     };
+
     // Resolve a key again only after a data change. Probe its old and shifted index before scanning.
     private locate(key: string) {
         let geometry: typeof this.view.geometry | undefined;
@@ -306,7 +304,7 @@ export class Controls<T> {
             const v = this.view;
             const g = v.geometry;
             if (generation !== v.generation || geometry !== g) {
-                if (index !== undefined) index = g.matchIndex(key, index, g.length - length);
+                if (index !== undefined) index = g.follow(key, index, g.length - length);
                 index ??= g.index(key);
                 geometry = g;
                 generation = v.generation;
@@ -348,7 +346,7 @@ export class Controls<T> {
         const { geometry: g, inputs } = v;
         switch (name) {
             case "lastItemKeys":
-                v.lastItemKeys ??= Array.from({ length: Math.min(inputs?.numColumns ?? 1, g.length) }, (_, i) =>
+                v.lastItemKeys ??= Array.from({ length: Math.min(g.columns, g.length) }, (_, i) =>
                     g.key(g.length - 1 - i),
                 );
                 return v.lastItemKeys;
@@ -379,8 +377,7 @@ export class Controls<T> {
         const { height, scroll, frame } = v;
         const p = this.props;
         const host = this.host?.current;
-        const external = p.useWindowScroll || ("scrollElement" in p && p.scrollElement);
-        const relative = external ? host?.getRawScrollOffset?.() : undefined;
+        const relative = externalOffset(p, host);
         const physical = host?.getRawScrollOffset ? undefined : host?.getCurrentScrollOffset?.();
         const observed = Number.isFinite(physical) ? physical : (this.observed ?? scroll);
         return {
