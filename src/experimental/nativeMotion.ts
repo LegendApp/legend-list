@@ -430,14 +430,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         },
         scroll(y: number, event: ScrollEvent) {
             const distance = abs(y - v.scroll);
-            if (
-                android &&
-                v.inputs?.dataSource &&
-                v.inputs.nativeAnchor &&
-                v.intent &&
-                !controls.active &&
-                !controls.moving
-            ) {
+            if (android && v.inputs?.nativeAnchor && v.intent && !controls.active && !controls.moving) {
                 // Only shift an end position that actually reached the host. A receipt for an
                 // earlier extent can arrive after the next streaming update has committed.
                 if (distance < 1) v.nativeEnd = true;
@@ -510,8 +503,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         },
         // AppKit can acknowledge the clamped end before a distant document supplies
         // wrapped heights. Let those updates correct the existing jump.
-        waitForEndLayout: () =>
-            Platform.OS === "macos" && !!v.inputs.dataSource && v.scroll >= 2 ** 22 && v.scroll === v.endOffset,
+        waitForEndLayout: () => Platform.OS === "macos" && v.scroll >= 2 ** 22 && v.scroll === v.endOffset,
         waitForInitial,
         write,
     };

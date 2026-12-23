@@ -489,54 +489,62 @@ test("end listeners match snapshots as a reader enters and leaves the follow thr
     });
 });
 
-test("a macOS end jump follows wrapped source heights after the first native receipt", async () => {
-    const { Platform } = await import("react-native");
-    const os = Platform.OS;
-    Object.assign(Platform, { OS: "macos" });
-    const view = new Viewport<number>();
-    const writes: number[] = [];
-    const controls = new Controls(view, () => {
-        if (controls.moving && view.scroll !== writes.at(-1)) {
-            writes.push(view.scroll);
-            expectOffset(controls, view.scroll);
+test.each(["array", "source"])(
+    "a macOS end jump follows wrapped %s heights after the first native receipt",
+    async (form) => {
+        const { Platform } = await import("react-native");
+        const os = Platform.OS;
+        Object.assign(Platform, { OS: "macos" });
+        const view = new Viewport<Line>();
+        const writes: number[] = [];
+        const controls = new Controls(view, () => {
+            if (controls.moving && view.scroll !== writes.at(-1)) {
+                writes.push(view.scroll);
+                expectOffset(controls, view.scroll);
+            }
+            controls.commit();
+        });
+        controls.host = { current: { scrollTo() {} } };
+        const unmount = nativeMotion(controls, false).mount();
+        const count = 210_000;
+        const lines = Array.from({ length: count }, (_, id) => ({ height: 21, id }));
+        type Line = (typeof lines)[number];
+        const keyExtractor = (line: Line) => String(line.id);
+        const source = sourceFor(lines, keyExtractor);
+        const input = () => (form === "array" ? { data: lines.slice(), keyExtractor } : { dataSource: source });
+        const props = {
+            ...input(),
+            estimatedItemSize: 21,
+            getFixedItemSize: (line: Line) => line.height,
+            native: true,
+            renderItem: () => null,
+        };
+        const stop = source.subscribe((edit) => controls.publish(view.mutate(source, edit)));
+        try {
+            controls.props = props as unknown as ListProps<Line>;
+            view.update({ height: 564, inputs: props });
+            controls.commit();
+            const done = controls.ref.scrollToIndex({ animated: false, index: count - 2 });
+            expect(acknowledge(controls, writes[0]!, 0.5)).toBe(true);
+            lines[count - 3] = { height: 63, id: count - 3 };
+            if (form === "source") source.update(count - 3);
+            else {
+                const next = { ...props, ...input() };
+                controls.props = next as unknown as ListProps<Line>;
+                controls.publish(view.update({ height: 564, inputs: next }));
+            }
+            expect(writes.at(-1)).toBe(writes[0]! + 42);
+            expect(screenTop(view, count - 2)).toBe(522);
+            controls.gesture();
+            expect(controls.moving).toBe(false);
+            await done;
+        } finally {
+            stop();
+            unmount();
+            Object.assign(Platform, { OS: os });
         }
-        controls.commit();
-    });
-    controls.host = { current: { scrollTo() {} } };
-    const unmount = nativeMotion(controls, false).mount();
-    const source = createDataSource({
-        getItem: (i) => i,
-        getKey: String,
-        getLength: () => 1_000_000,
-    });
-    let wrapped = false;
-    const props = {
-        dataSource: source,
-        estimatedItemSize: 21,
-        getFixedItemSize: (item: number) => (wrapped && item === 999_997 ? 63 : 21),
-        native: true,
-        renderItem: () => null,
-    };
-    const stop = source.subscribe((edit) => controls.publish(view.mutate(source, edit)));
-    try {
-        controls.props = props as unknown as ListProps<number>;
-        view.update({ height: 564, inputs: props });
-        controls.commit();
-        const done = controls.ref.scrollToIndex({ animated: false, index: 999_998 });
-        expect(acknowledge(controls, writes[0]!, 0.5)).toBe(true);
-        wrapped = true;
-        source.update(999_997);
-        expect(writes.at(-1)).toBe(writes[0]! + 42);
-        expect(screenTop(view, 999_998)).toBe(522);
-        controls.gesture();
-        expect(controls.moving).toBe(false);
-        await done;
-    } finally {
-        stop();
-        unmount();
-        Object.assign(Platform, { OS: os });
-    }
-});
+    },
+);
 
 test("position listeners follow a source move without searching once per key", () => {
     const data = Array.from({ length: 2_000 }, (_, i) => i);

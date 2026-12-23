@@ -4113,26 +4113,33 @@ for (const mode of ["array", "source"] as const) {
     });
 }
 
-test("moves the Android collection anchor on prepend and ignores an older end receipt during streaming", () => {
+test.each([
+    ["array", false],
+    ["array", true],
+    ["source", false],
+    ["source", true],
+] as const)("an Android %s ignores an older end receipt during streaming (fixed %p)", (form, fixed) => {
     const os = Platform.OS;
     Object.assign(Platform, { OS: "android" });
-    const dataSourceRows = Array.from({ length: 20 }, (_, i) => i);
-    const dataSource = sourceFor(dataSourceRows);
+    const rows = Array.from({ length: 20 }, (_, i) => i);
+    const dataSource = sourceFor(rows);
+    const list = () => (
+        <LegendList
+            {...(form === "array" ? { data: rows.slice(), keyExtractor: String } : { dataSource })}
+            estimatedItemSize={50}
+            getFixedItemSize={fixed ? () => 50 : undefined}
+            initialScrollAtEnd
+            maintainScrollAtEnd
+            maintainVisibleContentPosition
+            ref={ref}
+            renderItem={() => null}
+        />
+    );
     const ref = React.createRef<Handle>();
     let tree!: ReactTestRenderer;
     try {
         act(() => {
-            tree = TestRenderer.create(
-                <LegendList
-                    dataSource={dataSource}
-                    estimatedItemSize={50}
-                    initialScrollAtEnd
-                    maintainScrollAtEnd
-                    maintainVisibleContentPosition
-                    ref={ref}
-                    renderItem={() => null}
-                />,
-            );
+            tree = TestRenderer.create(list());
         });
         const host = tree.root.findByType(ScrollView);
         const report = (y: number) =>
@@ -4148,17 +4155,21 @@ test("moves the Android collection anchor on prepend and ignores an older end re
         const before = top();
         report(700);
         act(() => {
-            dataSourceRows.unshift(-2, -1);
-            dataSource.insert(0, 2);
+            rows.unshift(-2, -1);
+            if (form === "array") tree.update(list());
+            else dataSource.insert(0, 2);
         });
-        expect(top() - before).toBe(100);
+        // Arrays correct the offset from JavaScript instead of moving the native anchor.
+        if (form === "source") expect(top() - before).toBe(100);
+        expect(ref.current!.getState().scroll).toBe(800);
         act(() => {
-            dataSourceRows.push(20);
-            dataSource.insert(dataSourceRows.length - 1);
+            rows.push(20);
+            if (form === "array") tree.update(list());
+            else dataSource.insert(rows.length - 1);
         });
         report(800);
         expect(ref.current!.getState().scroll).toBe(850);
-        expect(top() - before).toBe(150);
+        if (form === "source") expect(top() - before).toBe(150);
         act(() => host.props.onScrollBeginDrag({}));
         report(700);
         expect(ref.current!.getState().scroll).toBe(700);
