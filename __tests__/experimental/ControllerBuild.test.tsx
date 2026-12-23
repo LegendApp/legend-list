@@ -1,4 +1,4 @@
-import { Text } from "react-native";
+import { Platform, Text } from "react-native";
 
 import type { SynchronousScrollControllerProps } from "@/types.base";
 import { expect, test } from "bun:test";
@@ -16,6 +16,7 @@ for (const entry of ["src/react-native.ts", "src/experimental/react-native.ts"])
     test(`${entry} preserves controller props and nested anchor options in production`, async () => {
         const dir = mkdtempSync(join(import.meta.dir, "controller-"));
         const outfile = join(dir, "list.cjs");
+        const os = Platform.OS;
         let list: MountedList | undefined;
         try {
             await esbuild.build({
@@ -67,7 +68,35 @@ for (const entry of ["src/react-native.ts", "src/experimental/react-native.ts"])
             );
             await list.layout();
             expect(sizes.at(-1)).toBe(400 - 73 - 10);
+
+            if (entry.includes("/experimental/")) {
+                // At large editor offsets the macOS view reads part of the coordinate in native code.
+                Object.assign(Platform, { OS: "macos" });
+                const paddingTop = 2 ** 24 - 42;
+                await list.update(
+                    <LegendList
+                        contentContainerStyle={{ paddingTop }}
+                        data={Array.from({ length: 40 }, (_, index) => index)}
+                        estimatedItemSize={21}
+                        getFixedItemSize={() => 21}
+                        key="editor"
+                        keyExtractor={String}
+                        onScroll={() => {}}
+                        recycleItems
+                        renderItem={() => null}
+                        synchronous={{ getController: () => Controller }}
+                    />,
+                );
+                await list.layout();
+                await list.scroll(paddingTop);
+                const row = list.renderer.root.find(
+                    (node) => typeof node.type === "string" && node.props.nativeID === "legend-list-sync-row:0",
+                );
+                expect(row.props.blockOffset).toBe(3 * 2 ** 22);
+                expect(row.props.blockOffset + row.props.style.top).toBe(paddingTop);
+            }
         } finally {
+            Object.assign(Platform, { OS: os });
             await list?.unmount();
             rmSync(dir, { force: true, recursive: true });
         }

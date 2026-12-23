@@ -160,6 +160,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         provide,
         commit,
         frame,
+        outdated,
         slots,
         stream,
         sync,
@@ -769,6 +770,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 <div style={fast ? { position: "absolute", top: -v.scroll, width: "100%" } : { display: "contents" }}>
                     <Commit
                         frame={frame}
+                        outdated={outdated}
                         run={(shown) => {
                             sync();
                             commit(shown);
@@ -777,7 +779,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                         same={() => sameValues(shapeOf(), shape)}
                         stream={stream}
                     >
-                        {(shown) => (
+                        {(shown, hold) => (
                             <div
                                 ref={() => stretch()}
                                 style={
@@ -786,17 +788,19 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                                         : { ...position(v.leading + origin.current), ...(!h && { left: 0 }) }
                                 }
                             >
-                                {slots ? (
-                                    <Pool render={renderRow} slots={slots} />
-                                ) : (
-                                    shown.rows.map((row) => (
-                                        <Line
-                                            key={row.key}
-                                            render={renderRow}
-                                            row={row}
-                                            state={props.experimental_hideItemsUntilMeasured ? {} : origin.current}
-                                        />
-                                    ))
+                                {hold(() =>
+                                    slots ? (
+                                        <Pool render={renderRow} slots={slots} />
+                                    ) : (
+                                        shown.rows.map((row) => (
+                                            <Line
+                                                key={row.key}
+                                                render={renderRow}
+                                                row={row}
+                                                state={props.experimental_hideItemsUntilMeasured ? {} : origin.current}
+                                            />
+                                        ))
+                                    ),
                                 )}
                             </div>
                         )}

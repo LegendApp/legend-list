@@ -516,6 +516,19 @@ describe.each(listImplementations)("$name list", ({ LegendList, name }) => {
             },
         );
 
+        test("accepts a new controller window after clearing the layout cache", async () => {
+            const list = await mount(platform);
+            try {
+                await act(async () => list.ref.current!.clearCaches());
+                await list.flush();
+                await act(async () => list.controller!.onWindow!(window(5000)));
+                await list.flush();
+                expect(list.mounted()).toContain(100);
+            } finally {
+                await list.unmount();
+            }
+        });
+
         test("ignores windows from a replaced data generation", async () => {
             const list = await mount(platform);
             try {

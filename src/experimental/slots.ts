@@ -2,7 +2,7 @@ import type * as React from "react";
 
 import { isNative } from "./host";
 import { abs } from "./math";
-import { createElement, memo, useLayoutEffect, useMemo, useState } from "./reactHooks";
+import { createElement, memo, useLayoutEffect, useMemo, useReducer, useRef, useState } from "./reactHooks";
 import { type Frame, type Row, stickyTravel, type Viewport } from "./Viewport";
 import { holdsPin, reserveSlots } from "./window";
 
@@ -155,12 +155,14 @@ export class Slots<T> {
 
 // A larger pool mounts its new slots without rendering the list.
 export const Pool = memo(function RenderPool<T>({ slots, render }: { slots: Slots<T>; render: Render<T> }) {
-    const [size, grow] = useState(slots.signals.length);
-    useListener(slots, "grow", grow, () => grow(slots.signals.length));
-    return useMemo(
+    // Counts changes. A replaced pool can return to the same size within one batch.
+    const [grown, grow] = useReducer((count: number) => count + 1, 0);
+    const cells = useMemo(
         () => slots.signals.map((signal, key) => createElement(Slot<T>, { key, render, signal })),
-        [slots, size, render],
+        [slots, grown, render],
     );
+    useListener(slots, "grow", grow, () => slots.signals.length !== cells.length && grow());
+    return cells;
 }) as <T>(props: { slots: Slots<T>; render: Render<T> }) => React.ReactElement;
 
 type LineProps<T> = { render: Render<T>; row: Row<T>; state: unknown };
@@ -189,13 +191,15 @@ export function Commit<T>({
     frame,
     same,
     run,
+    outdated,
     children,
 }: {
     stream: Stream<T>;
     frame: Frame<T>;
     same: (next: Frame<T>) => boolean;
     run: (frame: Frame<T>) => (() => void) | undefined | void;
-    children: (frame: Frame<T>) => React.ReactNode;
+    outdated: () => boolean;
+    children: (frame: Frame<T>, hold: (rows: () => React.ReactNode) => React.ReactNode) => React.ReactNode;
 }) {
     const [own, setOwn] = useState<Frame<T>>();
     const shown = own === stream.frame ? own : frame;
@@ -215,5 +219,15 @@ export function Commit<T>({
             cancel?.();
         };
     }, [shown]);
-    return children(shown);
+    // New props render before the layout effect places their rows. The committed rows stay until then,
+    // with the renderer that made them.
+    const committed = useRef<React.ReactNode>(undefined);
+    let rows: React.ReactNode;
+    useLayoutEffect(() => {
+        committed.current = rows;
+    });
+    return children(shown, (next) => {
+        rows = committed.current && outdated() ? committed.current : next();
+        return rows;
+    });
 }

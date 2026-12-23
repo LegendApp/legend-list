@@ -1007,7 +1007,13 @@ export class Viewport<T> {
         const reuse = !change && previous.generation === this.generation;
         let retainedCount = 0;
         const available = new Map<number | string, Row<T>>();
-        for (const row of previous.rows) available.set(reuse ? row.index : row.key, row);
+        const forward = this.forward ?? !this.startsAtEnd;
+        // Slots are a stack. Add rows in reverse of the order we'll assign them.
+        const previousRows = previous.rows;
+        for (let i = 0; i < previousRows.length; i++) {
+            const row = previousRows[forward ? previousRows.length - i - 1 : i];
+            available.set(reuse ? row.index : row.key, row);
+        }
         const released = this.released;
         const android = isNative && inputs.synchronous === true && !inputs.ios;
         const pool = android ? previous.rows.length + released.size : this.allocated;
@@ -1075,7 +1081,6 @@ export class Viewport<T> {
             store.visit(max(through + 1, first), bottom, append);
             through = rows.at(-1)?.index ?? through;
         }
-        const forward = this.forward ?? !this.startsAtEnd;
         const first = rows[0]?.index;
         const previousSticky = this.activeStickyIndex;
         this.activeStickyIndex = -1;

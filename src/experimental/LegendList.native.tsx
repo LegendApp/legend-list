@@ -406,10 +406,14 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const footerOverlay =
         (StyleSheet.flatten(props.ListFooterComponentStyle) as ViewStyle | undefined)?.position === "absolute";
     // Fabric reports momentum end for instant corrections as well as gestures.
-    const receipt = useRef<{ awaiting: boolean; correction?: number; momentum: boolean; timestamp?: number }>({
-        awaiting: false,
-        momentum: false,
-    }).current;
+    const [receipt] = useState<{
+        awaiting?: boolean;
+        correction?: number;
+        momentum?: boolean;
+        timestamp?: number;
+        confirm?: boolean;
+        reach: number;
+    }>(() => ({ reach: 0 }));
     const write = useCallback((offset: number, owner: Controls<T>) => {
         receipt.awaiting = true;
         // Measurement can move the anchor again after UIKit has ended deceleration.
@@ -473,6 +477,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         adjustment,
         commit,
         frame,
+        outdated,
         slots,
         hostPosition,
         observe,
@@ -549,7 +554,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         };
     }, [controls, nativeWindow]);
     const windowDistance = nativeWindow ? distance : 0;
-    const windowing = useRef({ confirm: false, reach: 0 });
 
     const [attach, preparation] = useMemo(() => {
         let timeout: ReturnType<typeof setTimeout>;
@@ -562,12 +566,11 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             if (finite(offset)) return offset!;
         };
         const sampleAt = (offset: number) => {
-            const { reach } = windowing.current;
-            return { after: reach, before: reach, generation, offset, viewport: viewport.height };
+            return { after: receipt.reach, before: receipt.reach, generation, offset, viewport: viewport.height };
         };
         const refreshSample = () => {
             // UIKit can still report the old offset while the write is in flight.
-            if (receipt.awaiting && !windowing.current.confirm) return;
+            if (receipt.awaiting && !receipt.confirm) return;
             const live = readOffset();
             if (live === undefined || abs(live - (viewport.sample?.offset ?? viewport.scroll)) <= 1) return;
             if (viewport.sample) viewport.sample.offset = live;
@@ -596,15 +599,17 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 onPrepareScroll(prepare: number | null, reported?: number, animated?: boolean) {
                     if (!active) return;
                     clearTimeout(timeout);
-                    const { confirm: confirmed, reach } = windowing.current;
                     const currentOffset = readOffset() ?? reported;
-                    const record = !!reach && currentOffset !== undefined && !controls.moving;
-                    const window = record ? sampleAt(currentOffset) : undefined;
+                    const { confirm: confirmed } = receipt;
+                    const window =
+                        receipt.reach && currentOffset !== undefined && !controls.moving
+                            ? sampleAt(currentOffset)
+                            : undefined;
                     publish(
                         viewport.update({ animated, confirm: confirmed, currentOffset, generation, prepare, window }),
                     );
-                    if (record && confirmed && viewport.sample === window) confirm(currentOffset);
-                    if (prepare === null && record) return;
+                    if (confirmed && window && viewport.sample === window) confirm(window.offset);
+                    if (prepare === null && window) return;
                     // Native refreshes the pin during a stall. A lost acknowledgement must not retain both windows.
                     timeout = setTimeout(release, 500);
                 },
@@ -612,22 +617,23 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     if (active) publish(viewport.update({ dragging, generation }));
                 },
                 onWindow(request: NativeWindow) {
-                    const { confirm: confirmed, reach } = windowing.current;
+                    const { currentOffset } = request;
                     if (
                         !active ||
-                        !reach ||
+                        !receipt.reach ||
                         controls.moving ||
-                        !finite(request.currentOffset) ||
-                        beforeShift(request.content, request.currentOffset) ||
+                        !finite(currentOffset) ||
+                        beforeShift(request.content, currentOffset) ||
                         abs(request.viewport - viewport.height) >= 1
                     )
                         return;
+                    const { confirm: confirmed } = receipt;
                     const shown = viewport.frame;
                     // A second swipe can overtake an event queued on the JS thread.
-                    const at = readOffset() ?? request.currentOffset;
+                    const at = readOffset() ?? currentOffset;
                     // Keep the actual viewport as well as the requested buffer.
-                    const step = request.offset - request.currentOffset;
-                    const travel = at - request.currentOffset;
+                    const step = request.offset - currentOffset;
+                    const travel = at - currentOffset;
                     const window = {
                         after: max(0, request.after + step - max(0, travel)),
                         before: max(0, request.before - step + min(0, travel)),
@@ -650,7 +656,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const { resolveScrollTagRef } = preparation;
     useLayoutEffect(() => {
         placed.current = mountOffset;
-        windowing.current = { confirm: suppress, reach: windowDistance };
+        receipt.confirm = suppress;
+        receipt.reach = windowDistance;
         resolveScrollTagRef.current?.();
     });
 
@@ -790,7 +797,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         (viewport.inputs?.outside ?? 0) + (props.anchoredEndSpaceOwnerInternal === "scroll" ? viewport.trailing : 0);
     const sizeOf = ({ total }: Frame<T>) => max(0, total - outer());
     // The percentage resolves against the row layer. Insets outside it belong in the offset.
-    const fromEnd = !!viewport.inputs?.alignItemsAtEnd;
+    const fromEnd = !!props.alignItemsAtEnd;
     // The total always includes the outer space, so a new total alone never moves the origin.
     const origin = viewport.leading + (fromEnd ? outer() : 0);
     const multi = columns > 1;
@@ -902,9 +909,11 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     // The row layer renders its own size, so most lists don't render again when the total changes.
     const readsTotal = followNativeEnd || reverseOrigin !== undefined;
     const shapeOf = (next: Frame<T>) => [
-        next.generation,
+        // The controller tags each window with the current generation, including cache resets.
+        Controller && next.generation,
         readsTotal && next.total,
-        viewport.inputs,
+        viewport.inputs?.cross,
+        viewport.inputs?.outside,
         viewport.height,
         viewport.leading,
         viewport.trailing,
@@ -965,8 +974,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const placeholder = !frame.rows.length && !viewport.geometry.length && component(props.ListEmptyComponent);
     const footer = component(props.ListFooterComponent);
     const layer = (
-        <Commit frame={frame} run={run} same={same} stream={stream}>
-            {(shown) => {
+        <Commit frame={frame} outdated={outdated} run={run} same={same} stream={stream}>
+            {(shown, hold) => {
                 const extent = sizeOf(shown);
                 const markRows = layerID && macos && !h && extent !== viewport.geometry.total;
                 const rows = (
@@ -987,18 +996,21 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                                 style={{ ...position(false, viewport.leading), height: viewport.geometry.total }}
                             />
                         )}
-                        {pool}
-                        {!slots &&
-                            (viewport.startsAtEnd ? [...shown.rows].sort((a, b) => a.slot - b.slot) : shown.rows).map(
-                                (row) => (
+                        {hold(
+                            () =>
+                                pool ||
+                                (viewport.startsAtEnd
+                                    ? [...shown.rows].sort((a, b) => a.slot - b.slot)
+                                    : shown.rows
+                                ).map((row) => (
                                     <Line
                                         key={row.key}
                                         render={renderRow}
                                         row={row}
                                         state={hideUntilMeasured ? shown.rows : sticky && viewport.geometry.revision}
                                     />
-                                ),
-                            )}
+                                )),
+                        )}
                         {requests}
                         {header}
                         {placeholder}

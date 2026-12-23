@@ -4,7 +4,7 @@ import type { Controls } from "../src/experimental/Controls";
 import type { Events } from "../src/experimental/Events";
 import type { Geometry } from "../src/experimental/Geometry";
 import type { Slots } from "../src/experimental/slots";
-import type { ListInputs, Viewport } from "../src/experimental/Viewport";
+import type { ListInputs, Row, Viewport } from "../src/experimental/Viewport";
 import type { Signal } from "../src/state/Signal";
 import type { StateContext } from "../src/state/state";
 import type {
@@ -24,6 +24,8 @@ type Reserved =
     | keyof LegendListState
     | keyof LegendListRef
     | keyof SynchronousScrollControllerProps
+    // The macOS row view reads this prop outside the JS bundle.
+    | "blockOffset"
     | Keys<NativeProps>
     | Keys<WebProps>
     | keyof typeof WorkKey
@@ -203,6 +205,7 @@ type ViewportField =
     | keyof Events<unknown>
     | keyof Geometry<unknown>
     | keyof Slots<unknown>
+    | keyof Row<unknown>
     | keyof ListInputs<unknown>;
 // Like storeFields, these are private class members omitted by keyof.
 const viewportPrivate = [
@@ -240,11 +243,36 @@ const viewportPrivate = [
     "stride",
     "variable",
     "watchers",
+    // Internal row, motion and render options.
+    "anchorFromEnd",
+    "byKey",
+    "dataRead",
+    "epsilon",
+    "footerOverlay",
+    "fromData",
+    "fromEnd",
+    "headerOverlay",
+    "hostPosition",
+    "indexRead",
+    "mountedSize",
+    "nativeMomentum",
+    "outdated",
+    "ownsOffset",
+    "pinStart",
+    "refreshJump",
+    "reverseOrigin",
+    "seedRows",
+    "setSeparator",
+    "stamp",
+    "waitForEndLayout",
+    "waitForInitial",
+    "waitingForSize",
 ] as const;
 const viewportFields = [
     ...viewportPrivate,
     "adjustments",
     "approach",
+    "averages",
     "awaitingOffset",
     "awaitingRows",
     "beforeShift",
@@ -281,6 +309,8 @@ const viewportFields = [
     "jump",
     "landing",
     "lastAt",
+    "lastRow",
+    "lastStep",
     "matchIndex",
     "measureRows",
     "minOffset",
@@ -290,6 +320,7 @@ const viewportFields = [
     "nativeAnchor",
     "nativeEnd",
     "nativeInset",
+    "nativeSize",
     "nativeSticky",
     "nearEnd",
     "needsMeasurement",
@@ -305,8 +336,10 @@ const viewportFields = [
     "pinsFit",
     "queuedEnd",
     "reflow",
+    "refreshSample",
     "relativeOffset",
     "released",
+    "remember",
     "resolveTarget",
     "sample",
     "sampled",
@@ -318,6 +351,7 @@ const viewportFields = [
     "spaceReady",
     "startsAtEnd",
     "suppressFollow",
+    "trackSeek",
     "trailing",
     "waitForRows",
     "webAnimating",

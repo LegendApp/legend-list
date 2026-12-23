@@ -70,14 +70,8 @@ export function applyWindow<T>(view: Viewport<T>, change: WindowUpdate) {
         view.dragGeneration = change.dragging ? view.generation : undefined;
         if (view.pin || change.dragging) return;
     } else if ("prepare" in change) {
-        if (change.prepare === null && !view.pin) return;
         const { prepare, currentOffset } = change;
         const { pin, inputs } = view;
-        if (prepare === null) {
-            if (!pin) return;
-            if (currentOffset === undefined) view.seek = undefined;
-            else if (endHeld(view) && currentOffset < pin.source - 1) view.queuedEnd = view.intent = false;
-        }
         if (prepare !== null) {
             // A native seek can arrive before the first post-paint buffer expansion.
             if (inputs.synchronous) view.drawLimit = Infinity;
@@ -87,16 +81,14 @@ export function applyWindow<T>(view: Viewport<T>, change: WindowUpdate) {
             const ownsOffset = !!change.animated || (android && abs(prepare - source) > view.height);
             view.seek = ownsOffset && !change.animated ? prepare : undefined;
             view.pin = { destination: prepare, ownsOffset, source };
-        } else if (
-            pin &&
-            currentOffset !== undefined &&
-            !change.window &&
-            !reached(offset, pin.source, currentOffset)
-        ) {
-            // The controller can acknowledge a landing before the host reports its scroll.
-            pin.landing = currentOffset;
         } else {
-            view.pin = undefined;
+            if (!pin) return;
+            if (currentOffset === undefined) view.seek = undefined;
+            else if (endHeld(view) && currentOffset < pin.source - 1) view.queuedEnd = view.intent = false;
+            // The controller can acknowledge a landing before the host reports its scroll.
+            if (currentOffset !== undefined && !change.window && !reached(offset, pin.source, currentOffset))
+                pin.landing = currentOffset;
+            else view.pin = undefined;
         }
     } else if (view.pin || view.landing) {
         return;
@@ -417,9 +409,12 @@ export function reserveSlots<T>(view: Viewport<T>, signals: import("./slots").Si
     if (ios && view.drawLimit === 50 && drawDistance > 50) {
         const used = signals.length;
         const { estimate, columns, gap, length } = view.geometry;
-        const extent = view.height + 2 * drawDistance + estimatedItemSize;
-        const window = (Math.floor(extent / (estimate + gap)) + 1) * columns;
-        const capacity = min(length, used + 64, max(32, 3 * used, window));
+        const extent = view.height + 2 * drawDistance;
+        // The first fixed rows show how many fill the window. An estimate can be too large, so it reserves more.
+        const window = view.inputs.getFixedItemSize
+            ? Math.ceil((used * extent) / view.height) + columns
+            : max(32, 3 * used, (Math.floor((extent + estimatedItemSize) / (estimate + gap)) + 1) * columns);
+        const capacity = min(length, used + 64, window);
         while (signals.length < capacity) signals.push({});
     }
 }

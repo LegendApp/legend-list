@@ -62,8 +62,6 @@ type CellProps<T> = Pick<Row<T>, "item" | "index" | "type"> & {
     size: { width: number; height: number };
     separator?: RenderSeparator<T>;
     data?: readonly T[];
-    dataKey?: React.Key;
-    dataVersion?: React.Key;
     version?: number;
     renderItem: (row: RowRead<T>, item: T | undefined, type?: string) => React.ReactNode;
 };
@@ -85,8 +83,6 @@ export const Cell = memo(function RenderItem<T>(props: CellProps<T>) {
         !Object.is(prior.item, item) ||
         prior.type !== type ||
         prior.version !== props.version ||
-        prior.dataKey !== props.dataKey ||
-        prior.dataVersion !== props.dataVersion ||
         (result.read.indexRead && result.read.index !== index) ||
         (result.read.dataRead && result.read.data !== data)
     ) {
@@ -319,9 +315,9 @@ export function useViewport<T>(
                 type,
             });
         },
-        [render, dataSource, extraData, access],
+        // A new key or version renders every row again.
+        [render, dataSource, extraData, access, sourceKey, props.dataVersion],
     );
-    const committedRender = useRef(renderNext);
     // An absolute overlay can span the entire content. Counting it as content would grow the list on every layout.
     const measuredHeader = props.ListHeaderComponent && !headerOverlay ? header : 0;
     const measuredFooter = props.ListFooterComponent && !footerOverlay ? footer : 0;
@@ -447,7 +443,6 @@ export function useViewport<T>(
     const edges = offsets(controls.inset);
     const sync = () => {
         access.current = data;
-        committedRender.current = renderNext;
         diagnostics?.props(props, controls.props);
         controls.placing = placing;
         controls.props = props;
@@ -598,17 +593,15 @@ export function useViewport<T>(
     }, [controls, observe]);
 
     // Keep array replacement off the cell props until a renderer actually reads the array.
-    const cellData = filling ? data : access.tracked ? viewport.inputs?.data : undefined;
-    const { dataKey, dataVersion } = filling ? props : (viewport.inputs ?? {});
-    // The first render of a replacement still has the previous rows. Pair them with their renderer.
-    const renderItem = filling
-        ? renderNext
-        : data !== viewport.inputs?.data ||
-            dataSource !== viewport.inputs?.dataSource ||
-            sourceKey !== dataKey ||
-            props.dataVersion !== dataVersion
-          ? committedRender.current
-          : renderNext;
+    const cellData = access.tracked ? data : undefined;
+    // Until the layout effect places these props, the previous rows stay with the renderer that made them.
+    const outdated = () =>
+        !filling &&
+        !!viewport.inputs &&
+        (data !== viewport.inputs.data ||
+            dataSource !== viewport.inputs.dataSource ||
+            sourceKey !== viewport.inputs.dataKey ||
+            props.dataVersion !== viewport.inputs.dataVersion);
     const owner = useMemo(
         () => ({ controls, size: { height: horizontal ? cross : height, width: horizontal ? height : cross } }),
         [controls, height, cross, horizontal],
@@ -622,20 +615,18 @@ export function useViewport<T>(
             return createElement(Cell<T>, {
                 controls,
                 data: cellData,
-                dataKey,
-                dataVersion,
                 identity,
                 index: row.index,
                 item: row.item,
                 last: row.last,
-                renderItem,
+                renderItem: renderNext,
                 separator: renderSeparator,
                 size: owner.size,
                 type: row.type,
                 version: row.version,
             });
         },
-        [cellData, dataKey, dataVersion, controls, owner, renderItem],
+        [cellData, controls, owner, renderNext],
     );
     useImperativeHandle(props.refScrollView, () => host?.current, [host]);
     return {
@@ -647,6 +638,7 @@ export function useViewport<T>(
         frame,
         hostPosition,
         observe,
+        outdated,
         provide: (children: React.ReactNode) => createElement(Context.Provider, { value: owner }, children),
         publish,
         // Zero is a measured edge. An estimate cannot authorize the opening reveal.
