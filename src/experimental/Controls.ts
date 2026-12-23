@@ -1,6 +1,6 @@
 import type { Insets, LegendListRef, LegendListState } from "@/types.base";
 import { type ScrollSamples, velocity } from "@/utils/getScrollVelocity";
-import { timestamp } from "./clock";
+import { cancelFrame, timestamp } from "./clock";
 import { Events } from "./Events";
 import { getOptions } from "./getOptions";
 import { isNative } from "./host";
@@ -188,7 +188,7 @@ export class Controls<T> {
         const { view } = this;
         this.pendingKey = undefined;
         this.motion?.cancel?.();
-        if (this.animation !== undefined) cancelAnimationFrame(this.animation);
+        cancelFrame(this.animation);
         this.animation = undefined;
         this.clearWait();
         view.jump = view.approach = view.request = view.landing = view.animate = undefined;

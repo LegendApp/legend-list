@@ -1,7 +1,7 @@
 import { AccessibilityInfo, type NativeScrollEvent, type NativeSyntheticEvent, Platform } from "react-native";
 
 import type { Controls } from "./Controls";
-import { timestamp } from "./clock";
+import { cancelFrame, timestamp } from "./clock";
 import { getOptions } from "./getOptions";
 import { abs, finite, max, min } from "./math";
 import type { Target } from "./Viewport";
@@ -115,9 +115,8 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
     function clearWrite() {
         if (release === undefined) return;
         clearTimeout(release);
-        release = undefined;
-        if (retry !== undefined) cancelAnimationFrame(retry);
-        retry = unmountedOffset = undefined;
+        cancelFrame(retry);
+        release = retry = unmountedOffset = undefined;
         v.endWrite = false;
     }
     function send(y: number) {
@@ -295,13 +294,13 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             if (finished || (needsRetry && retries >= 2)) {
                 fling = false;
                 controls.cancel();
-                return;
+            } else {
+                if (needsRetry) {
+                    retries++;
+                    issue(to);
+                }
+                controls.nextFrame(check);
             }
-            if (needsRetry) {
-                retries++;
-                issue(to);
-            }
-            controls.nextFrame(check);
         }
         // Android restarts its animator on every scrollTo. Measure the route before moving,
         // including short jumps that start at the current scroll position.
@@ -324,17 +323,13 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                 const prepared = v.approach;
                 if (prepared?.start !== start || prepared.top > top || prepared.bottom < bottom) {
                     afterCommit = prepareNextFrame;
-                    controls.publish(v.update({ approach: { bottom, start, top } }));
-                    return;
+                    return controls.publish(v.update({ approach: { bottom, start, top } }));
                 }
                 if (glide && waits++ < 6) {
                     const g = v.geometry;
                     const end = min(g.length - 1, g.at(max(0, bottom - v.leading)));
                     for (let i = g.at(max(0, top - v.leading)); i <= end; i++) {
-                        if (g.known(i) === undefined) {
-                            prepareNextFrame();
-                            return;
-                        }
+                        if (g.known(i) === undefined) return prepareNextFrame();
                     }
                 }
                 if (far) scrollTo(controls, start);
@@ -361,7 +356,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
     }
     function clearTimers() {
         clearTimeout(timer);
-        if (followFrame !== undefined) cancelAnimationFrame(followFrame);
+        cancelFrame(followFrame);
         followFrame = undefined;
     }
     function reset() {

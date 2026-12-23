@@ -62,7 +62,7 @@ function unchanged<T>(a: Row<T>, b: Row<T>) {
     );
 }
 
-function place<T>(signal: Signal<T>, row: Row<T>, origin: number, layoutChanged = false, y = row.top) {
+function place<T>(signal: Signal<T>, row: Row<T>, origin: number, layoutChanged: boolean, y = row.top) {
     const prior = signal.row;
     signal.row = row;
     const top = y - origin;
@@ -129,7 +129,7 @@ export class Slots<T> {
             )
                 continue;
             const changed = !!pin || layout !== signal.layout;
-            if (changed) signal.layout = layout;
+            signal.layout = layout;
             place(signal, row, origin, changed);
         }
         if (!count && view && signals.length) reserveSlots(view, signals);

@@ -80,9 +80,6 @@ function useEdgeMeasure(horizontal: boolean | undefined, setSize: (size: number)
     );
 }
 
-function measureHost(host: NativeScroller | null) {
-    return host?.getNativeScrollRef?.() ?? (host as Partial<Pick<NativeView, "measure">> | null);
-}
 function position(h: boolean | undefined, offset: number): Mutable<ViewStyle> {
     return h
         ? { flexDirection: "row", height: "100%", position: "absolute", start: offset, top: 0 }
@@ -708,11 +705,9 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             }
             function empty(row: Row<T>) {
                 // Fabric reports every descendant of a hidden tab as 0×0. A visible horizontal row can also be empty.
-                if (hostVisible !== undefined) {
-                    if (hostVisible) record(row, 0);
-                    return;
-                }
-                const node = measureHost(host.current);
+                if (hostVisible) record(row, 0);
+                if (hostVisible !== undefined) return;
+                const node: Partial<Pick<NativeView, "measure">> | null = controls.ref.getAnimatableRef();
                 controls.hidden = true;
                 node?.measure?.((_x, _y, width, height) => {
                     if (shown !== viewport.frame) return;
@@ -780,12 +775,11 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         [controls, h, padding, resize, declared, epsilon],
     );
     const readHostLayout = useCallback(() => {
-        measureNow(measureHost(host.current), (width, height) => {
-            if (!(width > 0 && height > 0)) return;
-            if (macos && (h ? width : height) > Dimensions.get("window")[axis] + 1) return;
-            layout(width, height);
+        measureNow(controls.ref.getAnimatableRef(), (width, height) => {
+            if (width > 0 && height > 0 && !(macos && (h ? width : height) > Dimensions.get("window")[axis] + 1))
+                layout(width, height);
         });
-    }, [axis, h, layout]);
+    }, [axis, controls, h, layout, macos]);
     useLayoutEffect(readHostLayout, [readHostLayout]);
     const inferCross = controls.inferCross;
     // Keep recycled native views in their original slots as the visible range moves.
@@ -918,7 +912,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         viewport.leading,
         viewport.trailing,
         viewport.headers,
-        viewport.geometry.length > 0,
+        !viewport.geometry.length,
         controls.snapOffsets(props.snapToIndices),
         isDistant(),
         controls.inferCross,
@@ -1131,9 +1125,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         ...(mountOffset && { contentOffset: mountOffset }),
         horizontal: h,
         maintainVisibleContentPosition: anchor ? { minIndexForVisible: 0 } : undefined,
-        nativeID: Controller
-            ? (props.synchronous?.getScrollViewNativeID?.(props.nativeID) ?? props.nativeID)
-            : props.nativeID,
+        nativeID: (Controller && adapter?.getScrollViewNativeID?.(props.nativeID)) ?? props.nativeID,
         onContentSizeChange: (width, height) => {
             motion.mountedSize(h ? width : height);
             props.onContentSizeChange?.(width, height);
@@ -1156,7 +1148,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             const value = beforeShift(native?.contentSize?.height, raw) ? viewport.scroll : nativeOffset(controls, raw);
             if ((viewport.deferred || suppress) && finite(value) && value !== controls.observed) observe(value);
             motion.settle(value);
-            sticky?.settle();
+            sticky?.settle?.();
             const own =
                 !receipt.momentum && receipt.correction !== undefined && abs(raw - receipt.correction) <= epsilon;
             receipt.momentum = false;
@@ -1179,7 +1171,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 coordinates();
             }
             const value = nativeOffset(controls, raw, contentSize?.width);
-            sticky?.scroll(raw);
+            sticky?.scroll?.(raw);
             // AppKit can echo the rounded pre-resize offset before a change in row heights takes effect.
             const idle = !controls.active && !controls.moving;
             const oldOffset =

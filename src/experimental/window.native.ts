@@ -404,17 +404,15 @@ export function trimAfterJump<T>(view: Viewport<T>, count: number) {
 
 export function reserveSlots<T>(view: Viewport<T>, signals: import("./slots").Signal<T>[]) {
     // Reserve empty iOS slots before the first draw-distance expansion. No item renders until assigned.
-    const { ios, estimatedItemSize = 0 } = view.inputs;
+    const { ios, getFixedItemSize } = view.inputs;
     const drawDistance = view.distance;
     if (ios && view.drawLimit === 50 && drawDistance > 50) {
         const used = signals.length;
-        const { estimate, columns, gap, length } = view.geometry;
-        const extent = view.height + 2 * drawDistance;
-        // The first fixed rows show how many fill the window. An estimate can be too large, so it reserves more.
-        const window = view.inputs.getFixedItemSize
-            ? Math.ceil((used * extent) / view.height) + columns
-            : max(32, 3 * used, (Math.floor((extent + estimatedItemSize) / (estimate + gap)) + 1) * columns);
-        const capacity = min(length, used + 64, window);
+        const { columns, length } = view.geometry;
+        // The first rows show how many fill the window.
+        const window = Math.ceil((used * (view.height + 2 * drawDistance)) / view.height) + columns;
+        // Rows can turn out shorter than their estimate, so reserve more for those.
+        const capacity = min(length, used + 64, getFixedItemSize ? window : max(32, 3 * used, window));
         while (signals.length < capacity) signals.push({});
     }
 }
@@ -422,14 +420,21 @@ export function reserveSlots<T>(view: Viewport<T>, signals: import("./slots").Si
 // Estimates move a header's inline position on most commits. Its last curve still draws it in the same place
 // while every edge that moved is outside the mounted rows, where the header is pinned or out of sight.
 export function holdsPin<T>(view: Viewport<T>, row: Row<T>, end: number, pin: Pin) {
-    if (view.split) return false;
     const { geometry, leading, scroll } = view;
-    const offset = leading - (view.inputs.stickyHeaderConfig?.offset ?? 0);
+    const inset = view.inputs.stickyHeaderConfig?.offset ?? 0;
+    const size = geometry.size(row.index);
+    // The rows can still surround an offset the host has yet to leave.
+    const top = min(scroll, leading + geometry.offset(view.startBuffered)) - size - max(0, inset);
+    const bottom = max(scroll + view.height, leading + geometry.offset(view.endBuffered + 1)) - min(0, inset);
+    const far = (edge: number, next: number) => {
+        next += leading - inset;
+        return edge === next || max(edge, next) < top || min(edge, next) > bottom;
+    };
     return (
-        max(row.top + offset, pin.start) + geometry.size(row.index) <
-            min(scroll, leading + geometry.offset(view.startBuffered)) &&
-        min(pin.start + pin.distance, end + offset) >
-            max(scroll + view.height, leading + geometry.offset(view.endBuffered + 1))
+        !view.split &&
+        far(pin.start, row.top) &&
+        far(pin.start + pin.distance, end) &&
+        far(pin.start + pin.release!, end + size + max(0, inset))
     );
 }
 

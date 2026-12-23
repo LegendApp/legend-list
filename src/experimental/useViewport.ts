@@ -161,36 +161,10 @@ export function contentPadding(
 }
 
 // These props invalidate layout and must never be forwarded to the scroll host.
-const layoutKeys = [
-    "alignItemsAtEnd",
-    "anchoredEndSpace",
-    "columnWrapperStyle",
-    "dataVersion",
-    "drawDistance",
-    "estimatedItemSize",
-    "experimental_hideItemsUntilMeasured",
-    "getFixedItemSize",
-    "getItemType",
-    "hasItemLayoutAnimationInternal",
-    "initialScrollAtEnd",
-    "initialScrollIndex",
-    "initialScrollOffset",
-    "itemsAreEqual",
-    "keyExtractor",
-    "maintainScrollAtEnd",
-    "maintainScrollAtEndThreshold",
-    "maintainVisibleContentPosition",
-    "numColumns",
-    "onItemSizeChanged",
-    "overrideItemLayout",
-    "positionComponentInternal",
-    "recycleItems",
-    "rtl",
-    "stickyHeaderConfig",
-    "stickyHeaderIndices",
-    "viewabilityConfig",
-    "viewabilityConfigCallbackPairs",
-] as const satisfies readonly (keyof ListProps<unknown>)[];
+const layoutNames =
+    "alignItemsAtEnd anchoredEndSpace columnWrapperStyle dataVersion drawDistance estimatedItemSize experimental_hideItemsUntilMeasured getFixedItemSize getItemType hasItemLayoutAnimationInternal initialScrollAtEnd initialScrollIndex initialScrollOffset itemsAreEqual keyExtractor maintainScrollAtEnd maintainScrollAtEndThreshold maintainVisibleContentPosition numColumns onItemSizeChanged overrideItemLayout positionComponentInternal recycleItems rtl stickyHeaderConfig stickyHeaderIndices viewabilityConfig viewabilityConfigCallbackPairs";
+type Names<S extends string> = S extends `${infer Name} ${infer Rest}` ? Name | Names<Rest> : S;
+const layoutKeys = layoutNames.split(" ") as Names<typeof layoutNames>[];
 const listKeys = new Set<string>([
     ...layoutKeys,
     ...(

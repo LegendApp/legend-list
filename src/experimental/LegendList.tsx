@@ -2,7 +2,7 @@ import * as React from "react";
 import { flushSync } from "react-dom";
 
 import type { Controls } from "./Controls";
-import { timestamp } from "./clock";
+import { cancelFrame, timestamp } from "./clock";
 import { listLength } from "./Geometry";
 import { abs, min } from "./math";
 import { Position, type PositionComponent } from "./Position.native";
@@ -536,7 +536,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             });
         };
         return () => {
-            if (pending !== undefined) cancelAnimationFrame(pending);
+            cancelFrame(pending);
             controls.measure = undefined;
         };
     }, [axis, controls, v]);

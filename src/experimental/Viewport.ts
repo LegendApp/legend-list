@@ -314,8 +314,7 @@ export class Viewport<T> {
         return this.frame.total - this.height;
     }
     get minOffset() {
-        if (!isNative) return 0;
-        return 0 - (this.inputs?.insetTop || this.nativeInset || 0);
+        return isNative ? 0 - (this.inputs?.insetTop || this.nativeInset || 0) : 0;
     }
     private resolveExtent() {
         const {
@@ -371,7 +370,7 @@ export class Viewport<T> {
             const refresh = (row: Row<T>) => {
                 if (
                     !operations.some(
-                        (op) => op.type === "update" && row.index - op.index >= 0 && row.index - op.index < op.count,
+                        (op) => op.type === "update" && row.index >= op.index && row.index < op.index + op.count,
                     )
                 )
                     return;
@@ -380,16 +379,18 @@ export class Viewport<T> {
             };
             frame.rows.forEach((prior, i) => {
                 const row = refresh(prior);
-                if (!row) return;
-                rows ??= frame.rows.slice();
-                rows[i] = row;
+                if (row) {
+                    rows ??= frame.rows.slice();
+                    rows[i] = row;
+                }
             });
             // Released native rows keep showing their item, so they update with it.
             for (const prior of isNative ? this.released.values() : []) {
                 const row = refresh(prior);
-                if (!row) continue;
-                this.released.set(row.key, row);
-                rows ??= frame.rows.slice();
+                if (row) {
+                    this.released.set(row.key, row);
+                    rows ??= frame.rows.slice();
+                }
             }
             if (rows) this.frame = { ...frame, rows };
             return this.frame;
@@ -765,7 +766,6 @@ export class Viewport<T> {
                     : measurementAnchor(this, this.overlap, offset));
             const moved = this.measure(measured.measurements, anchor);
             if (moved === undefined) return this.frame;
-            const keep = this.inputs.maintainVisibleContentPosition;
             // AppKit defers end following until the next frame. A second, top-row correction
             // would make a late report of the old end look like a reversal.
             if (
@@ -776,7 +776,7 @@ export class Viewport<T> {
                     (this.pin?.ownsOffset || (this.inputs.synchronous === "macos" && (this.pin || follow)))
                 ) &&
                 anchor < previous.length &&
-                (this.held || keepSize(keep))
+                (this.held || keepSize(this.inputs.maintainVisibleContentPosition))
             ) {
                 if (isNative && this.seek !== undefined) this.seek += moved;
                 offset += moved;
@@ -806,8 +806,8 @@ export class Viewport<T> {
         const layoutRevision = store.revision;
         const total = this.resolveExtent();
         if (input && this.scroll > 0 && previous.length && this.scroll >= priorLeading && !target) {
-            const keep = inputs.maintainVisibleContentPosition;
-            if (priorHeader === inputs.header || keepSize(keep)) offset += this.leading - priorLeading;
+            if (priorHeader === inputs.header || keepSize(inputs.maintainVisibleContentPosition))
+                offset += this.leading - priorLeading;
         }
         if (layout && this.landing && !(isNative && this.landing.initial && this.pin?.ownsOffset)) {
             if (timestamp() < this.landing.expires) target ??= this.landing.target;

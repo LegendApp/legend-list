@@ -471,3 +471,25 @@ test.each<[string, boolean, Held]>([
     const pin = { distance: old, release, start: 0 };
     expect(holdsPin(view, { index: 0, top } as Row<number>, end, pin)).toBe(held);
 });
+
+test.each([
+    // The header is still inline at 1180. Its pin starts just beyond the last row at 1600.
+    { inset: -500, next: 1500, released: 2060, size: 60, start: 1670, stop: 2000, top: 1180 },
+    // Growing the header moves its push point earlier without moving the following header.
+    { inset: 400, next: 1040, released: 1120, size: 80, start: -200, stop: 690, top: 200 },
+])(
+    "refreshes an inset header when a visible edge moves with offset $inset",
+    ({ inset, size, top, start, stop, next, released }) => {
+        const view = {
+            endBuffered: 15,
+            geometry: { offset: (i: number) => i * 100, size: () => size },
+            height: 300,
+            inputs: { stickyHeaderConfig: { offset: inset } },
+            leading: 0,
+            scroll: 1000,
+            startBuffered: 8,
+        } as unknown as Viewport<number>;
+        const pin = { distance: stop - start, release: released - start, start };
+        expect(holdsPin(view, { index: 0, top } as Row<number>, next, pin)).toBe(false);
+    },
+);

@@ -628,9 +628,11 @@ describe.each(listImplementations)("$name list", ({ LegendList, name }) => {
         });
 
         test("falls back to JS scroll delivery without windows when the adapter has no controller", async () => {
-            const list = await mount(platform, {}, { getController: () => undefined });
+            const unavailable = { getController: () => undefined, getScrollViewNativeID: () => "unavailable" };
+            const list = await mount(platform, { nativeID: "chat-view" }, unavailable);
             try {
                 expect(list.controller).toBeUndefined();
+                expect(list.host().props.nativeID).toBe("chat-view");
                 expect(list.host().props.onScroll).toBeFunction();
                 await list.scroll(5000);
                 expect(list.mounted()).toEqual([]);

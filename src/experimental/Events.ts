@@ -320,7 +320,7 @@ export class Events<T> {
                     endBuffered: v.endBuffered,
                     start: v.start,
                     startBuffered: v.startBuffered,
-                    viewableItems: Array.from(visible.values()),
+                    viewableItems: [...visible.values()],
                 });
                 for (const observer of this.observers)
                     if (observer.id === id) {
