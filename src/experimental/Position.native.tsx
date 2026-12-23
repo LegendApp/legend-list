@@ -2,7 +2,7 @@ import * as React from "react";
 import type { View, ViewProps } from "react-native";
 
 import type { TypedForwardRef, TypedMemo } from "@/types.internal";
-import { createContext, memo, useCallback, useContext } from "./reactHooks";
+import { createContext, createElement, memo, useCallback, useContext } from "./reactHooks";
 
 type PositionState = {
     state: { layoutAdjustmentEpoch: number; scrollingTo: boolean };
@@ -55,33 +55,9 @@ export type PositionComponent = React.ComponentType<
     }
 >;
 export function Position({
-    component: Component,
-    id,
-    position,
-    identity,
-    horizontal,
-    ready,
-    active,
-    epoch,
-    moving,
-    refView,
+    component,
+    value,
     ...props
-}: Omit<ViewProps, "id"> & {
-    component: PositionComponent;
-    id: number;
-    position: number;
-    identity: string;
-    horizontal: boolean;
-    ready: boolean;
-    active: boolean;
-    epoch: number;
-    moving: boolean;
-    refView: React.Ref<React.ComponentRef<typeof View>>;
-}) {
-    const value = { active, identity, position, ready, state: { layoutAdjustmentEpoch: epoch, scrollingTo: moving } };
-    return (
-        <PositionContext.Provider value={value}>
-            <Component {...props} horizontal={horizontal} id={id} refView={refView} />
-        </PositionContext.Provider>
-    );
+}: React.ComponentProps<PositionComponent> & { component: PositionComponent; value: PositionState }) {
+    return createElement(PositionContext.Provider, { value }, createElement(component, props));
 }

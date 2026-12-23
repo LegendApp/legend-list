@@ -292,16 +292,17 @@ const NativeRow = memo(function RenderNativeRow<T>(props: NativeProps<T>) {
         return (
             <Position
                 {...attributes}
-                active={props.active}
                 component={custom}
-                epoch={props.epoch}
                 horizontal={h}
                 id={row.slot}
-                identity={identity}
-                moving={props.moving}
-                position={top}
-                ready={ready}
                 refView={refView}
+                value={{
+                    active: props.active,
+                    identity,
+                    position: top,
+                    ready,
+                    state: { layoutAdjustmentEpoch: props.epoch, scrollingTo: props.moving },
+                }}
             />
         );
     if (signal)

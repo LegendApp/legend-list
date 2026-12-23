@@ -659,18 +659,19 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             if (placement && !isHeader)
                 return (
                     <Position
-                        active={controls.active}
                         component={placement}
-                        epoch={epoch}
                         horizontal={!!h}
                         id={row.slot}
-                        identity={row.key}
                         key={key}
-                        moving={controls.moving}
-                        position={v.leading + row.top}
-                        ready={ready}
                         refView={null}
                         style={style as object}
+                        value={{
+                            active: controls.active,
+                            identity: row.key,
+                            position: v.leading + row.top,
+                            ready,
+                            state: { layoutAdjustmentEpoch: epoch, scrollingTo: controls.moving },
+                        }}
                     >
                         {item}
                     </Position>
