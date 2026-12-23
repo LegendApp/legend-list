@@ -29,7 +29,8 @@ export const initialDelay: typeof Native.initialDelay = () => 100;
 export const waitingForLayout: typeof Native.waitingForLayout = disabled;
 
 // Preserve room for a compositor step even when the last wheel delta was small.
-const compositorMargin = (requested: number, height: number) => max(requested, min(requested * 1.5, (height * 2) / 3));
+const compositorMargin = (requested: number, height: number, reserve = 0) =>
+    max(requested, min(requested * 1.5, (height * 2) / 3) + reserve);
 export const scrollLookahead: typeof Native.scrollLookahead = (view) =>
     view.inputs.horizontal ? 0 : compositorMargin(view.distance, view.height);
 
@@ -56,7 +57,7 @@ export const previousRows: typeof Native.previousRows = <T>(
         },
         get(wanted: number | string) {
             let at: number | undefined = last;
-            if (byIndex && consecutive) at = rows.length && typeof wanted === "number" ? wanted - before[0].index : -1;
+            if (byIndex && consecutive) at = typeof wanted === "number" ? wanted - before[0]?.index : -1;
             else if (id(rows[at]) !== wanted && id(rows[++at]) !== wanted) {
                 positions ??= new Map(before.map((row, i) => [id(row), i]));
                 at = positions.get(wanted);
@@ -85,11 +86,14 @@ export const drawBounds: typeof Native.drawBounds = (view, offset) => {
     const { inputs, height, drawLimit, geometry } = view;
     const requested = view.distance;
     const settled = drawLimit === Infinity && view.forward !== undefined && !view.request && !view.landing;
-    // Only a vertical list without sticky headers reuses this extra space.
-    // Keep the initial window small and bound extra rows on lists with a large draw distance.
+    // A vertical list without sticky headers keeps a reserve, so small steps can reuse the window.
+    // The initial window stays small. A draw distance that already covers both margins is never exceeded.
     const buffer = settled
-        ? compositorMargin(requested, height) +
-          (inputs.horizontal || inputs.stickyHeaderIndices?.length ? 0 : min(requested / 3, height / 4))
+        ? compositorMargin(
+              requested,
+              height,
+              inputs.horizontal || inputs.stickyHeaderIndices?.length ? 0 : min(requested / 3, height / 4),
+          )
         : min(drawLimit ?? requested, requested);
     const bounds = settled ? { bottom: offset + height + buffer, top: offset - buffer } : view.bounds(offset, buffer);
     if (inputs.maintainScrollAtEnd && bounds.bottom > geometry.total)

@@ -8,7 +8,7 @@ import { beforeEach, expect, test } from "bun:test";
 import { sourceFor } from "../helpers/sourceFor";
 import { act } from "../helpers/testingLibrary";
 import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
-import { useWebHost } from "../helpers/useWebHost";
+import { useWebHost, webWindow } from "../helpers/useWebHost";
 import { installFakeClock, mockListContent } from "../helpers/webScrollHarness";
 
 beforeEach(useWebHost);
@@ -1154,7 +1154,6 @@ test.each([true, false])(
 
 test("previous rows on web match the shared map for windows, gaps and either direction", async () => {
     const native = await import("@/experimental/window.native");
-    const web = await import("../../src/experimental/window");
     const rowsAt = (indices: number[]) => indices.map((index) => ({ index, key: String(index) }) as Row<unknown>);
     const range = Array.from({ length: 12 }, (_, i) => 20 + i);
     for (const [mounted, consecutive] of [
@@ -1166,13 +1165,13 @@ test("previous rows on web match the shared map for windows, gaps and either dir
         for (const byIndex of [true, false])
             for (const forward of [true, false])
                 for (const shift of [0, 3, -3, 11, 500]) {
-                    const [expected, actual] = [native, web].map(({ previousRows }) => {
+                    const [expected, actual] = [native, webWindow].map(({ previousRows }) => {
                         const previous = previousRows(rowsAt([...mounted]), byIndex, forward, consecutive);
                         // A peek leaves the row for later.
                         const seen = [previous.get(byIndex ? 25 : "25")];
                         for (const index of [...mounted.map((i) => i + shift), 0, 3, 7, 25]) {
                             // While scrolling, a key that looks like an index finds nothing.
-                            for (const id of [byIndex ? index : String(index), byIndex ? String(index) : index]) {
+                            for (const id of [byIndex ? String(index) : index, byIndex ? index : String(index)]) {
                                 const row = previous.get(id);
                                 if (row) expect(previous.delete(id)).toBe(true);
                                 seen.push(row);
@@ -1186,8 +1185,7 @@ test("previous rows on web match the shared map for windows, gaps and either dir
                 }
 });
 
-test("replacing every mounted key reads each previous row a bounded number of times", async () => {
-    const { previousRows } = await import("../../src/experimental/window");
+test("replacing every mounted key reads each previous row a bounded number of times", () => {
     let reads = 0;
     const rows = Array.from(
         { length: 1000 },
@@ -1200,7 +1198,7 @@ test("replacing every mounted key reads each previous row a bounded number of ti
                 },
             }) as Row<unknown>,
     );
-    const previous = previousRows(rows, false, true, true);
+    const previous = webWindow.previousRows(rows, false, true, true);
     for (let i = 0; i < rows.length; i++) expect(previous.get(`new-${i}`)).toBeUndefined();
     expect(reads).toBeLessThan(10 * rows.length);
 });
