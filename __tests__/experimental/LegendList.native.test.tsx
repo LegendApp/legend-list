@@ -4179,6 +4179,42 @@ test.each([
     }
 });
 
+test.each(["array", "source"])("an Android %s accepts the current end after a row grows below the reader", (form) => {
+    const os = Platform.OS;
+    Object.assign(Platform, { OS: "android" });
+    const rows = Array.from({ length: 20 }, (_, i) => i);
+    const input = form === "array" ? { data: rows, keyExtractor: String } : { dataSource: sourceFor(rows) };
+    const ref = React.createRef<Handle>();
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    {...input}
+                    estimatedItemSize={50}
+                    initialScrollAtEnd
+                    maintainScrollAtEnd={{ on: { dataChange: true } }}
+                    maintainVisibleContentPosition
+                    ref={ref}
+                    renderItem={() => null}
+                />,
+            );
+        });
+        const host = tree.root.findByType(ScrollView);
+        const report = (y: number) =>
+            act(() => host.props.onScroll({ nativeEvent: { contentOffset: { y }, contentSize: { height: y + 300 } } }));
+        act(() => host.props.onLayout({ nativeEvent: { layout: { height: 300, width: 350 } } }));
+        report(700);
+        act(() => ref.current!.setItemSize("19", { height: 78, width: 350 }));
+        expect(ref.current!.getState()).toMatchObject({ contentLength: 1028, scroll: 700 });
+        report(728);
+        expect(ref.current!.getState().scroll).toBe(728);
+    } finally {
+        act(() => tree?.unmount());
+        Object.assign(Platform, { OS: os });
+    }
+});
+
 test.each([
     ["ios", false],
     ["ios", true],

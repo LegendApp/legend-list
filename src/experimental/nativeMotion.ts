@@ -434,7 +434,12 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                 // Only shift an end position that actually reached the host. A receipt for an
                 // earlier extent can arrive after the next streaming update has committed.
                 if (distance < 1) v.nativeEnd = true;
-                else if (v.nativeEnd && abs(y + v.height - event.nativeEvent.contentSize?.[axis]) < 1) return true;
+                else if (
+                    v.nativeEnd &&
+                    abs(y - v.endOffset) >= 1 &&
+                    abs(y + v.height - event.nativeEvent.contentSize?.[axis]) < 1
+                )
+                    return true;
             }
             const e = event.nativeEvent;
             const landing = v.landing && timestamp() < v.landing.expires;
