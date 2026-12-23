@@ -221,6 +221,7 @@ export class Viewport<T> {
     nativeSize?: number;
     beforeShift?: number;
     shiftFrom?: number;
+    // -1 stands for the row at the scroll offset, looked up only when a late layout needs it.
     overlap?: number;
     shift = 0;
     // A mounted host supplies a directional overscan budget and widens it after paint.
@@ -466,7 +467,7 @@ export class Viewport<T> {
             next.estimateFromRows === "visible";
 
         const top = this.scroll - this.leading;
-        const anchorIndex = previous.at(top + (next.anchorOffset ?? 0));
+        const anchorIndex = this.visible;
         const keep = next.maintainVisibleContentPosition;
         const config = getOptions(keep);
         const pinBottom =
@@ -536,9 +537,13 @@ export class Viewport<T> {
         return anchor;
     }
 
+    // The row at the scroll offset.
+    private get visible() {
+        return this.geometry.at(this.scroll - this.leading + (this.inputs.anchorOffset ?? 0));
+    }
+
     private measure(measurements: Measurement<T>[], anchor: number) {
-        const { geometry, inputs, frame } = this;
-        const { start } = this;
+        const { geometry, inputs, frame, start } = this;
         let { end } = this;
         // A row touching only the trailing edge can be outside the mounted range at zero overscan.
         if (end > start && !frame.rows.some((row) => row.index === end)) end--;
@@ -615,7 +620,7 @@ export class Viewport<T> {
                     (headers ? this.startBuffered : rows[0].index) === geometry.at(top) &&
                     (!headers || (headers.indices[headers.at(geometry, local)] ?? -1) === this.activeStickyIndex)
                 ) {
-                    if (headers) this.overlap = geometry.at(local + (inputs.anchorOffset ?? 0));
+                    if (headers) this.overlap = -1;
                     this.scroll = offset;
                     return true;
                 }
@@ -630,10 +635,9 @@ export class Viewport<T> {
             delta < height &&
             inputs.getFixedItemSize &&
             this.startBuffered >= 0 &&
-            geometry.offset(this.startBuffered) + leading < offset + height
+            geometry.offset(this.startBuffered) < local + height
         ) {
-            this.overlap =
-                delta >= 0 ? geometry.at(local) : min(this.start, geometry.at(offset + height - leading - 0.001));
+            this.overlap = delta >= 0 ? geometry.at(local) : min(this.start, geometry.at(local + height - 0.001));
         }
         if (isNative && pin?.landing !== undefined && reached(offset, pin.source, pin.landing)) this.pin = undefined;
         return false;
@@ -664,6 +668,7 @@ export class Viewport<T> {
         // A window can arrive between the scroll event and measurement of its new rows.
         const windowUpdate = isNative && "window" in change && !("prepare" in change);
         if (!measured && !windowUpdate) this.overlap = undefined;
+        else if (this.overlap === -1) this.overlap = this.visible;
 
         if (input) {
             const next = input.inputs;
@@ -717,7 +722,7 @@ export class Viewport<T> {
                 this.held?.index ??
                 (this.anchorFromEnd && bottom > 0
                     ? previous.lastAt(bottom - 0.001)
-                    : measurementAnchor(this, this.overlap, offset));
+                    : measurementAnchor(this, this.overlap ?? this.visible));
             const moved = this.measure(measured.measurements, anchor);
             if (moved === undefined) return this.frame;
             // AppKit defers end following until the next frame. A second, top-row correction
@@ -829,10 +834,10 @@ export class Viewport<T> {
             );
             changeToPublish = undefined;
             if (revision === store.revision) {
-                if (isNative && inputs.ios && measured && !target && this.scroll !== incoming)
-                    frame.correction = this.scroll;
-                if (isNative && this.scroll !== incoming && inputs.nativeAnchor)
-                    applyShift(this, incoming, anchorEnd, anchor !== undefined, !!input);
+                if (isNative && this.scroll !== incoming) {
+                    if (inputs.ios && measured && !target) frame.correction = this.scroll;
+                    if (inputs.nativeAnchor) applyShift(this, incoming, anchorEnd, anchor !== undefined, !!input);
+                }
                 if (target) this.intent = mode && end - this.scroll <= 1 ? true : undefined;
                 return frame;
             }
@@ -921,7 +926,7 @@ export class Viewport<T> {
         )
             return false;
         // A delayed measurement above the reused window still needs native compensation.
-        this.overlap = this.geometry.at(top + (inputs.anchorOffset ?? 0));
+        this.overlap = -1;
         this.scroll = offset;
         if (!observed) this.intent = inputs.maintainScrollAtEnd && total - offset - height <= 1 ? true : undefined;
         return true;

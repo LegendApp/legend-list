@@ -1262,6 +1262,29 @@ test.each(["observed", "imperative"])(
     },
 );
 
+test("a wider native window after a buffered scroll keeps the reader's row in place", () => {
+    const v = new Viewport<number>();
+    v.drawLimit = Infinity;
+    v.update({
+        height: 250,
+        inputs: { ...inputs, drawDistance: 300, getFixedItemSize: () => 70, native: true, nativeAnchor: true },
+    });
+    v.update({ observed: 3000 });
+    const { frame } = v;
+    const offset = v.scroll + 40;
+    expect(v.update({ observed: offset })).toBe(frame);
+    const reader = frame.rows.find((row) => row.top + 70 > offset)!;
+    const first = v.startBuffered;
+    const next = v.update({
+        generation: v.generation,
+        window: { after: 300, before: 1200, generation: v.generation, offset, viewport: 250 },
+    });
+    expect(v.startBuffered).toBeLessThan(first);
+    const after = next.rows.find((row) => row.key === reader.key)!;
+    expect(after.top).not.toBe(reader.top);
+    expect(after.top - v.scroll).toBe(reader.top - offset);
+});
+
 test("tail edits preserve sparse fixed and measured heights without revisiting earlier windows", () => {
     const sourceRows = Array.from({ length: 10000 }, (_, i) => i);
     const source = sourceFor(sourceRows);

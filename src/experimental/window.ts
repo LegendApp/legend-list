@@ -79,8 +79,7 @@ export const windowOffsets: typeof Native.windowOffsets = (view) => [view.scroll
 export const windowBounds: typeof Native.windowBounds = (view, start, _scroll, end) =>
     drawBounds(view, max(0, min(start, end)) - view.leading);
 
-export const measurementAnchor: typeof Native.measurementAnchor = (view, overlap, offset) =>
-    overlap ?? view.geometry.at(offset - view.leading + (view.inputs.anchorOffset ?? 0));
+export const measurementAnchor: typeof Native.measurementAnchor = (_view, anchor) => anchor;
 
 export const drawBounds: typeof Native.drawBounds = (view, offset) => {
     const { inputs, height, drawLimit, geometry } = view;

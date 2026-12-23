@@ -395,15 +395,14 @@ export function windowBounds<T>(
     return bounds;
 }
 
-export function measurementAnchor<T>(view: Viewport<T>, overlap: number | undefined, offset: number) {
-    const { inputs, geometry: previous, leading } = view;
-    const anchor = overlap ?? previous.at(offset - leading + (inputs.anchorOffset ?? 0));
+export function measurementAnchor<T>(view: Viewport<T>, anchor: number) {
+    const { geometry } = view;
     // Scrolling back, the leading row can be a new estimate. Its own height
     // change must not displace a measured row already on screen.
-    if (view.forward === false && previous.columns === 1 && previous.known(anchor) === undefined) {
-        const bottom = offset + view.height - leading;
-        for (let i = anchor + 1; i < previous.length && previous.offset(i) < bottom; i++) {
-            if (previous.known(i) !== undefined) return i;
+    if (view.forward === false && geometry.columns === 1 && geometry.known(anchor) === undefined) {
+        const bottom = view.scroll + view.height - view.leading;
+        for (let i = anchor + 1; i < geometry.length && geometry.offset(i) < bottom; i++) {
+            if (geometry.known(i) !== undefined) return i;
         }
     }
     return anchor;
