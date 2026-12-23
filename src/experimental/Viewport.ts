@@ -267,14 +267,10 @@ export class Viewport<T> {
     private resolveSpace() {
         const { anchoredEndSpace: config, insetEnd = 0, footer = 0 } = this.inputs;
         const g = this.geometry;
-        if (!config || config.anchorIndex < 0) {
-            this.space = 0;
-            this.spaceReady = true;
-            return;
-        }
-        const index = config.anchorIndex;
+        const index = config?.anchorIndex ?? -1;
         this.spaceReady = index < g.length;
-        if (!this.spaceReady) return;
+        if (index < 0) this.space = 0;
+        if (!config || index < 0 || !this.spaceReady) return;
         let remaining = this.height - footer - insetEnd - (config.anchorOffset ?? 0);
         for (let i = index; i < g.length; i++) {
             g.resolve(i);
@@ -321,7 +317,7 @@ export class Viewport<T> {
             alignItemsAtEnd,
             minimum = 0,
             outside = 0,
-        } = this.inputs ?? {};
+        } = this.inputs;
         const total = this.geometry.total + header + footer + insetStart + insetEnd + this.trailing;
         const pad = alignItemsAtEnd ? max(0, this.height - total - outside) : 0;
         this.leading = header + insetStart + pad;
@@ -673,7 +669,8 @@ export class Viewport<T> {
         let restored: number | undefined;
         let target = this.request;
         // A window can arrive between the scroll event and measurement of its new rows.
-        if (!measured && !(isNative && "window" in change && !("prepare" in change))) this.overlap = undefined;
+        const windowUpdate = isNative && "window" in change && !("prepare" in change);
+        if (!measured && !windowUpdate) this.overlap = undefined;
 
         if (input) {
             const next = input.inputs;
@@ -695,6 +692,11 @@ export class Viewport<T> {
             if (anchor) {
                 restored = anchor.index;
                 offset += this.geometry.offset(anchor.index) - anchor.prior.top;
+                // A prepend moves the requested window with the rows while the gesture is active.
+                if (isNative && this.sample && this.deferred) {
+                    this.sample.generation = this.generation;
+                    this.sample.offset += offset - incoming;
+                }
             }
             if (!target && (!previous.length || replaced) && this.geometry.length) {
                 const { initialScrollIndex: initial, initialScrollOffset: viewOffset } = next;
@@ -758,9 +760,12 @@ export class Viewport<T> {
                 if (confirmed === undefined) return this.frame;
                 offset = incoming = confirmed;
             }
-            if (observed || (isNative && offset !== this.scroll && !("prepare" in change))) {
+            if (observed || (windowUpdate && offset !== this.scroll)) {
                 this.overlap = undefined;
                 if (this.observe(offset, oldEnd, observed)) return this.frame;
+            } else if (windowUpdate && this.deferred && this.inputs.getFixedItemSize) {
+                // A wider buffer can reveal new sizes before the next scroll event.
+                this.overlap ??= this.start;
             }
             restored = this.overlap;
         }
@@ -842,7 +847,9 @@ export class Viewport<T> {
             if (target && "index" in target) offset = this.destination(target);
             else if (anchor !== undefined) {
                 if (this.forward !== undefined) store.hold(restored!, anchor);
-                offset += store.offset(restored!) - anchor;
+                const moved = store.offset(restored!) - anchor;
+                offset += moved;
+                if (isNative && this.sample) this.sample.offset += moved;
             }
         }
     }

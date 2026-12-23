@@ -111,7 +111,7 @@ export function useScrollCallback<E>(send: ((event: E) => void) | undefined, int
             clearTimeout(state.timer);
             state.last = -Infinity;
         },
-        [state, enabled, interval],
+        [enabled, interval],
     );
     return useMemo(() => {
         if (!enabled) return send;
@@ -127,7 +127,7 @@ export function useScrollCallback<E>(send: ((event: E) => void) | undefined, int
                 state.timer = setTimeout(deliver, wait);
             } else deliver();
         };
-    }, [state, enabled, interval, send]);
+    }, [enabled, interval, send]);
 }
 
 // Keep host render callbacks in their own component so they can use hooks.
@@ -244,7 +244,7 @@ export function useViewport<T>(
             box.cross = span;
             box.layout?.();
         },
-        [box, horizontal],
+        [horizontal],
     );
     const [header, setHeader] = useState<number>();
     const [footer, setFooter] = useState<number>();
@@ -285,7 +285,7 @@ export function useViewport<T>(
             });
         },
         // A new key or version renders every row again.
-        [render, dataSource, extraData, access, sourceKey, props.dataVersion],
+        [render, dataSource, extraData, sourceKey, props.dataVersion],
     );
     // An absolute overlay can span the entire content. Counting it as content would grow the list on every layout.
     const measuredHeader = props.ListHeaderComponent && !headerOverlay ? header : 0;
@@ -377,7 +377,7 @@ export function useViewport<T>(
     useLayoutEffect(() => {
         activeSlots.current = slots;
         if (!filling) slots?.assign(viewport.frame, isNative ? undefined : stream.place?.(viewport, stream.frame));
-    }, [slots, viewport]);
+    }, [slots]);
     const publish = useCallback((next: Frame<T>) => {
         // Placing the group matters even when rows are not recycled.
         const origin = isNative ? undefined : stream.place?.(viewport, next);
@@ -408,7 +408,7 @@ export function useViewport<T>(
         };
         let timer = setTimeout(widen, initialDelay(props, ios));
         return () => clearTimeout(timer);
-    }, [viewport, height > 0, sourceKey]);
+    }, [height > 0, sourceKey]);
     const edges = offsets(controls.inset);
     const sync = () => {
         access.current = data;
@@ -442,7 +442,6 @@ export function useViewport<T>(
             box.layout = undefined;
         };
     }, [
-        box,
         headerSize,
         footerSize,
         estimate,
@@ -451,7 +450,6 @@ export function useViewport<T>(
         controls.anchorOffset,
         horizontal,
         sourceKey,
-        viewport,
         data,
         dataSource,
         synchronous,
@@ -465,13 +463,13 @@ export function useViewport<T>(
         if (!viewport.inputs || viewport.inputs.alwaysRender === pin) return;
         if (viewport.pinsFit(pin)) viewport.inputs.alwaysRender = pin;
         else box.layout?.();
-    }, [box, viewport, props.alwaysRender]);
+    }, [props.alwaysRender]);
     useLayoutEffect(() => {
         // Native can mount rows and deliver scroll events before reporting the first host layout.
         return dataSource?.subscribe((edit) => {
             if (viewport.inputs) publish(viewport.mutate(dataSource, edit));
         });
-    }, [dataSource, viewport, publish]);
+    }, [dataSource]);
 
     const [hostPosition] = useState(() => ({
         extent: 0,
@@ -546,30 +544,27 @@ export function useViewport<T>(
     };
     useLayoutEffect(() => {
         if (stream.ran !== frame) commit(frame);
-    }, [frame, viewport, write, controls, height, placing]);
+    }, [frame, write, height, placing]);
 
-    const observe = useCallback(
-        (observed: number, nativeSize?: number, timestamp?: number) => {
-            if (viewport.generation === 0 || !controls.enabled) return;
-            const before = viewport.frame;
-            let speed: number | undefined;
-            if (!controls.moving && observed !== viewport.scroll) {
-                controls.interacted = true;
-                speed = controls.scroll(observed - viewport.scroll, timestamp);
-            }
-            const revision = viewport.geometry.revision;
-            const next = viewport.update({ nativeSize, observed, speed: controls.active ? speed : undefined });
-            hostPosition.offset = revision !== viewport.geometry.revision ? observed : viewport.scroll;
-            if (next === before) controls.commit();
-            else publish(next);
-        },
-        [viewport, controls],
-    );
-    useImperativeHandle(listRef, () => controls.ref, [controls]);
+    const observe = useCallback((observed: number, nativeSize?: number, timestamp?: number) => {
+        if (viewport.generation === 0 || !controls.enabled) return;
+        const before = viewport.frame;
+        let speed: number | undefined;
+        if (!controls.moving && observed !== viewport.scroll) {
+            controls.interacted = true;
+            speed = controls.scroll(observed - viewport.scroll, timestamp);
+        }
+        const revision = viewport.geometry.revision;
+        const next = viewport.update({ nativeSize, observed, speed: controls.active ? speed : undefined });
+        hostPosition.offset = revision !== viewport.geometry.revision ? observed : viewport.scroll;
+        if (next === before) controls.commit();
+        else publish(next);
+    }, []);
+    useImperativeHandle(listRef, () => controls.ref, []);
     useLayoutEffect(() => {
         controls.onPhysicalScroll = observe;
         return controls.attach();
-    }, [controls, observe]);
+    }, []);
 
     // Keep array replacement off the cell props until a renderer actually reads the array.
     const cellData = access.tracked ? data : undefined;
@@ -583,7 +578,7 @@ export function useViewport<T>(
             props.dataVersion !== viewport.inputs.dataVersion);
     const owner = useMemo(
         () => ({ controls, size: { height: horizontal ? cross : height, width: horizontal ? height : cross } }),
-        [controls, height, cross, horizontal],
+        [height, cross, horizontal],
     );
     const cell = useCallback(
         ({ index, item, type, version, last }: Row<T>, identity: string, renderSeparator?: RenderSeparator<T>) =>
@@ -600,7 +595,7 @@ export function useViewport<T>(
                 type,
                 version,
             }),
-        [cellData, controls, owner, renderNext],
+        [cellData, owner, renderNext],
     );
     useImperativeHandle(props.refScrollView, () => host.current, [host]);
     return {

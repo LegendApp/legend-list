@@ -188,6 +188,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
     }
     function mountedSize(size: number) {
         extent = size;
+        v.nativeSize = size;
         if (retry === undefined && unmountedOffset !== undefined && fits(unmountedOffset)) {
             retry = requestAnimationFrame(() => {
                 const y = unmountedOffset;
