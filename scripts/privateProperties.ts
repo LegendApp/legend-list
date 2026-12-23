@@ -247,7 +247,7 @@ const viewportFields = [
     "approach",
     "awaitingOffset",
     "awaitingRows",
-    "beforePrepend",
+    "beforeShift",
     "browserMotion",
     "clearWait",
     "cross",

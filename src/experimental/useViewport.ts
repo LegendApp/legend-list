@@ -100,7 +100,8 @@ export const Cell = memo(function RenderItem<T>(props: CellProps<T>) {
         result.read.index = index;
         result.read.live = true;
         result.read.data = observedData;
-        committed.current = { ...result, props };
+        result.props = props;
+        committed.current = result;
     });
     return props.separator
         ? createElement(Context.Provider, { value: props }, result.content, props.separator(item!, index))
@@ -337,7 +338,7 @@ export function useViewport<T>(
             insetStart: paddingStart,
             insetTop: isNative && ios && !horizontal ? max(0, report?.top ?? native?.top ?? 0) : 0,
             inverted,
-            minimum: typeof minSize === "number" && finite(minSize) ? minSize : 0,
+            minimum: finite(minSize) ? minSize : 0,
             outside: outside ? inset : 0,
             scrollInset: outside ? 0 : inset,
         };
@@ -513,8 +514,8 @@ export function useViewport<T>(
         if (
             isNative &&
             seedRows &&
-            !shown.rows.every((row) => row.fixed) &&
             placing &&
+            !shown.rows.every((row) => row.fixed) &&
             !controls.moving &&
             !controls.active &&
             !hostPosition.restore &&
@@ -563,7 +564,7 @@ export function useViewport<T>(
                 controls.commit();
                 return true;
             };
-        if (!isNative) viewport.beforePrepend = undefined;
+        if (!isNative) viewport.beforeShift = undefined;
         hostPosition.restore = false;
         hostPosition.extent = shown.total - height;
         if (!isNative) diagnostics?.web(controls.props, viewport);

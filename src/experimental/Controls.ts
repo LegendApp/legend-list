@@ -1,5 +1,5 @@
 import type { Insets, LegendListRef, LegendListState } from "@/types.base";
-import { getScrollVelocity, type ScrollSamples } from "@/utils/getScrollVelocity";
+import { type ScrollSamples, velocity } from "@/utils/getScrollVelocity";
 import { timestamp } from "./clock";
 import { Events } from "./Events";
 import { getOptions } from "./getOptions";
@@ -129,17 +129,19 @@ export class Controls<T> {
     notify() {
         for (const watch of this.watchers) watch();
     }
-    private samples: ScrollSamples = { scrollHistory: [] };
+    private history: ScrollSamples["scrollHistory"] = [];
+    private clock?: number;
     scroll(delta: number, emitted?: number) {
         const now = timestamp();
         // Accumulate only motion since the corrected viewport, excluding measurement writes.
-        const last = this.samples.scrollHistory.at(-1);
-        recordScroll(this.samples, (last?.scroll ?? 0) + delta, now, emitted);
+        const history = this.history;
+        const next = (history.at(-1)?.scroll ?? 0) + delta;
+        this.clock = recordScroll(history, next, now, emitted, this.clock);
         const { height, inputs } = this.view;
         const jumped = height > 0 && abs(delta) > height * (isNative ? 2 : 1);
         // A macOS scrollbar seek is not a fling. Native touch flings can span multiple screens.
-        if (isNative && jumped && inputs.synchronous === "macos") this.samples.scrollHistory.length = 0;
-        const speed = abs(getScrollVelocity(this.samples, now));
+        if (isNative && jumped && inputs.synchronous === "macos") history.length = 0;
+        const speed = abs(velocity(history, now));
         this.events.scroll(delta, speed, jumped);
         return speed;
     }
@@ -252,7 +254,8 @@ export class Controls<T> {
         const interrupted = view.jump;
         if (isNative && animated && interrupted) this.releaseJump(interrupted.sent.at(-1));
         else this.cancel();
-        this.samples = { scrollHistory: [] };
+        this.history.length = 0;
+        this.clock = undefined;
         view.lastFastFlingAt = -Infinity;
         view.deferred = view.intent = view.held = undefined;
         return new Promise<void>((done) => {
@@ -306,16 +309,17 @@ export class Controls<T> {
             return index === undefined ? undefined : v.positionAtIndex(index);
         };
     }
-    private snap?: { key: unknown[]; value?: number[] };
+    private snap?: { key: unknown[]; value: number[] };
     // The host's snap offsets in its scroll coordinates. Unchanged offsets keep their array.
     snapOffsets(indices: number[] | undefined) {
+        if (!indices) return;
         const v = this.view;
         const inverted = v.inputs?.inverted && (this.negativeRTL || v.endOffset);
         const key = [indices, v.geometry, v.geometry.revision, v.leading, inverted];
         const last = this.snap;
         if (last && sameValues(key, last.key)) return last.value;
-        const value = indices?.map((i) => nativeOffset(this, v.leading + v.positionAtIndex(i)));
-        this.snap = { key, value: last?.value && value && sameValues(value, last.value) ? last.value : value };
+        const value = indices.map((i) => nativeOffset(this, v.leading + v.positionAtIndex(i)));
+        this.snap = { key, value: last && sameValues(value, last.value) ? last.value : value };
         return this.snap.value;
     }
     // The listenable values that getState also returns.
@@ -400,7 +404,7 @@ export class Controls<T> {
             scroll:
                 relative ?? (this.suppressFollow && scroll >= frame.total - height ? max(scroll, observed) : scroll),
             scrollLength: height,
-            scrollVelocity: getScrollVelocity(this.samples, timestamp()),
+            scrollVelocity: velocity(this.history, timestamp()),
             sizeAtIndex: (index) => g.known(index),
             get sizes() {
                 return g.knownSizes;
@@ -419,8 +423,8 @@ export class Controls<T> {
         anchorVisibleContent: ({ key, hold = true } = {}) => {
             const v = this.view;
             const g = v.geometry;
-            const i = key === undefined ? v.start : g.index(key);
-            if (i === undefined || i < 0 || i >= g.length) return;
+            const i = key === undefined ? v.start : (g.index(key) ?? -1);
+            if (i < 0 || i >= g.length) return;
             const anchor = { key: key ?? g.key(i), offset: v.scroll - v.leading - g.offset(i) };
             if (hold && !(this.props.maintainScrollAtEnd && this.flags().isAtEnd))
                 v.held = { index: i, key: anchor.key };

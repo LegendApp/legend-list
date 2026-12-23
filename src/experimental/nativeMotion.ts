@@ -5,6 +5,7 @@ import { timestamp } from "./clock";
 import { getOptions } from "./getOptions";
 import { abs, finite, max, min } from "./math";
 import type { Target } from "./Viewport";
+import { sameValues } from "./validation";
 import { previousJump, scrollTo } from "./window.native";
 
 type ScrollEvent = NativeSyntheticEvent<NativeScrollEvent>;
@@ -33,8 +34,8 @@ export function expectOffset<T>(c: Controls<T>, offset: number, retry?: (value: 
     if (!c.moving || c.animation !== undefined) return;
     const sent = v.jump?.sent;
     if (sent) {
-        if (sent.length >= 32) sent.shift();
         sent.push(offset);
+        if (sent.length > 32) sent.shift();
     }
     if (offset === c.observed) return arrived(c, offset);
     c.awaitingOffset = offset;
@@ -97,7 +98,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
     const v = controls.view;
     const axis = horizontal ? "width" : "height";
     let reader = false;
-    let sample: { y: number; length: number; size: number; epoch: number } | undefined;
+    let sample: { y: number; layout: number[] } | undefined;
     let last = -Infinity;
     let direction = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -194,7 +195,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
     }
     function mountedSize(size: number) {
         extent = size;
-        if (unmountedOffset !== undefined && fits(unmountedOffset) && retry === undefined) {
+        if (retry === undefined && unmountedOffset !== undefined && fits(unmountedOffset)) {
             retry = requestAnimationFrame(() => {
                 const y = unmountedOffset;
                 retry = undefined;
@@ -505,12 +506,9 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                 return;
             }
             const prev = sample;
-            const length = e.contentSize[axis],
-                size = e.layoutMeasurement[axis],
-                epoch = controls.adjustments;
-            sample = { epoch, length, size, y };
-            if (!prev || prev.epoch !== epoch || prev.length !== length || prev.size !== size || abs(y - prev.y) <= 1)
-                return;
+            const layout = [e.contentSize[axis], e.layoutMeasurement[axis], controls.adjustments];
+            sample = { layout, y };
+            if (!prev || !sameValues(prev.layout, layout) || abs(y - prev.y) <= 1) return;
             const now = timestamp();
             const sign = Math.sign(y - prev.y);
             if (sign !== direction || now - last > 250) controls.gesture(sign < 0);

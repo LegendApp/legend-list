@@ -4,14 +4,16 @@ import { isNative } from "./host";
 import { abs } from "./math";
 import { createElement, memo, useLayoutEffect, useMemo, useState } from "./reactHooks";
 import { type Frame, type Row, stickyTravel, type Viewport } from "./Viewport";
-import { reserveSlots } from "./window";
+import { holdsPin, reserveSlots } from "./window";
 
 export type Signal<T> = {
     top?: number;
+    pin?: import("./nativeSticky").Pin;
     move?: (top: number) => void;
     row?: Row<T>;
     epoch?: number;
-    layout?: false | number;
+    // Where the next header stops this one, or -1 while the cell is hidden.
+    layout?: number;
     notify?: (row: Row<T> | undefined) => void;
 };
 type Render<T> = (row: Row<T>) => React.ReactElement;
@@ -108,15 +110,25 @@ export class Slots<T> {
             const following = isNative ? view?.headers?.next.get(row.index) : undefined;
             const layout =
                 unknown && view?.inputs.experimental_hideItemsUntilMeasured
-                    ? false
+                    ? -1
                     : following !== undefined
                       ? stickyTravel(view!.geometry, row.index, following, 0)
                       : undefined;
-            const previous = signal.layout;
-            const changed =
-                typeof layout === "number" && typeof previous === "number"
-                    ? abs(layout - previous) > 1e-7
-                    : layout !== previous;
+            const prior = signal.row;
+            const pin = signal.pin;
+            // A header reads the live geometry as it renders, so only the committed curve can be out of date.
+            if (
+                isNative &&
+                pin &&
+                prior &&
+                layout !== undefined &&
+                layout > 0 &&
+                signal.layout !== -1 &&
+                unchanged(prior, row) &&
+                holdsPin(view!, row, layout, pin)
+            )
+                continue;
+            const changed = !!pin || layout !== signal.layout;
             if (changed) signal.layout = layout;
             place(signal, row, origin, changed);
         }

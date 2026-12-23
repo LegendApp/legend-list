@@ -221,7 +221,8 @@ export class Viewport<T> {
     dragGeneration?: number;
     forward?: boolean;
     nativeSize?: number;
-    beforePrepend?: number;
+    beforeShift?: number;
+    shiftFrom?: number;
     overlap?: number;
     shift = 0;
     // A mounted host supplies a directional overscan budget and widens it after paint.
@@ -377,12 +378,12 @@ export class Viewport<T> {
                 const item = source.getItem(row.index);
                 return { ...row, item, type: this.itemType(item, row.index), version: edit.revision };
             };
-            for (let i = 0; i < frame.rows.length; i++) {
-                const row = refresh(frame.rows[i]);
-                if (!row) continue;
+            frame.rows.forEach((prior, i) => {
+                const row = refresh(prior);
+                if (!row) return;
                 rows ??= frame.rows.slice();
                 rows[i] = row;
-            }
+            });
             // Released native rows keep showing their item, so they update with it.
             for (const prior of isNative ? this.released.values() : []) {
                 const row = refresh(prior);
@@ -504,8 +505,8 @@ export class Viewport<T> {
         }
         const retainSample =
             (!replaced || refilling) &&
-            previous.sampled &&
             before?.estimatedItemSize === next.estimatedItemSize &&
+            previous.sampled &&
             next.estimateFromRows === "visible";
 
         const top = this.scroll - this.leading;
@@ -515,8 +516,8 @@ export class Viewport<T> {
         const pinBottom =
             this.anchorFromEnd &&
             !(
-                !config?.anchor &&
                 isNative &&
+                !config?.anchor &&
                 edit?.operations.every((op) => op.type === "splice" && op.index <= anchorIndex)
             );
         // When every visible key disappears, the next row can still hold the trailing edge in place.
@@ -577,8 +578,8 @@ export class Viewport<T> {
                 this.animate = { offset: 0 };
         } else this.held = undefined;
         const position = anchor && {
+            ...anchor,
             advanced: anchor.index > anchor.prior,
-            index: anchor.index,
             prior: previous.offset(anchor.prior),
         };
         if (typeof reused === "function") reused();
@@ -618,7 +619,7 @@ export class Viewport<T> {
                     previous: known ?? geometry.estimate,
                     size,
                 });
-            const prior = known !== undefined && known !== size ? geometry.offset(anchor) : undefined;
+            const prior = known !== size && known !== undefined ? geometry.offset(anchor) : undefined;
             if (geometry.measure(index, size, key)) changed = true;
             if (prior !== undefined) resized += geometry.offset(anchor) - prior;
         }
@@ -712,7 +713,6 @@ export class Viewport<T> {
         const incoming = observed ? observed.observed : this.scroll;
         let offset = this.scroll;
         let restored: number | undefined;
-        let beforePrepend: number | undefined;
         let target = this.request;
         if (!measured) this.overlap = undefined;
 
@@ -728,15 +728,13 @@ export class Viewport<T> {
                 this.landing = undefined;
             if (replaced) {
                 this.queuedEnd = this.nativeEnd = false;
-                this.intent = this.deferred = this.beforePrepend = this.animate = this.landing = this.held = undefined;
+                this.intent = this.deferred = this.beforeShift = this.animate = this.landing = this.held = undefined;
                 offset = 0;
             }
             this.height = input.height;
             const anchor = this.applyData(next, replaced, input.edit);
             if (anchor) {
-                if (!isNative && anchor.advanced) this.beforePrepend = this.frame.total;
-                if (isNative && anchor.advanced && next.ios && !next.synchronous && this.deferred)
-                    beforePrepend = this.frame.total;
+                if (!isNative && anchor.advanced) this.beforeShift = this.frame.total;
                 restored = anchor.index;
                 offset += this.geometry.offset(anchor.index) - anchor.prior;
             }
@@ -787,7 +785,7 @@ export class Viewport<T> {
             }
         } else if ((isNative && "approach" in change) || "target" in change) {
             this.lastFastFlingAt = -Infinity;
-            this.beforePrepend = this.initialOffset = undefined;
+            this.beforeShift = this.initialOffset = undefined;
             if (isNative) this.pin = this.seek = this.sample = undefined;
             if (this.landing?.initial) this.landing = undefined;
             if (isNative && "approach" in change) this.approach = change.approach;
@@ -872,7 +870,7 @@ export class Viewport<T> {
                 if (isNative && inputs.ios && measured && !target && this.scroll !== incoming)
                     frame.correction = this.scroll;
                 if (isNative && this.scroll !== incoming && inputs.nativeAnchor)
-                    applyShift(this, incoming, beforePrepend, extent, anchorEnd, anchor !== undefined);
+                    applyShift(this, incoming, anchorEnd, anchor !== undefined, !!input);
                 if (target) this.intent = mode && end - this.scroll <= 1 ? true : undefined;
                 return frame;
             }
@@ -1084,8 +1082,9 @@ export class Viewport<T> {
         const mounted = pin || headers ? new Set(rows.map((row) => row.index)) : undefined;
         this.extraPins = 0;
         if (mounted) {
-            const include = (i: number | undefined) => {
-                if (i === undefined || !Number.isInteger(i) || i < 0 || i >= store.length || mounted.has(i)) return;
+            const include = (value: number | undefined) => {
+                const i = value ?? -1;
+                if (!Number.isInteger(i) || i < 0 || i >= store.length || mounted.has(i)) return;
                 mounted.add(i);
                 append(i, store.offset(i));
             };

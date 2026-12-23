@@ -214,6 +214,48 @@ describe.each(listImplementations)("$name list", ({ LegendList, name }) => {
         }
     });
 
+    test.if(name === "independent")(
+        "a late native window cannot remove the visible rows after a resize during an Android fling",
+        async () => {
+            const list = await mount("android", { onScroll: mock(() => {}) });
+            try {
+                const fire = async (event: string, y: number, height = 10_000) =>
+                    act(async () =>
+                        list.host().props[event]({
+                            nativeEvent: {
+                                contentOffset: { x: 0, y },
+                                contentSize: { height, width: 320 },
+                                layoutMeasurement: { height: HEIGHT, width: 320 },
+                            },
+                        }),
+                    );
+                const resize = (height: number) =>
+                    act(async () => list.ref.current!.setItemSize("row58", { height, width: 320 }));
+                await fire("onScrollBeginDrag", 3000);
+                await fire("onScroll", 3000);
+                await fire("onScrollEndDrag", 3000);
+                await fire("onMomentumScrollBegin", 3000);
+                await fire("onScroll", 2990);
+                await resize(50);
+                await resize(1050);
+                const state = () => list.ref.current!.getState();
+                expect(state().scroll).toBe(3990);
+                const windowRange = () => [state().startBuffered, state().endBuffered];
+                const kept = windowRange();
+                expect(list.mounted()).toContain(65);
+                await act(async () => list.controller!.onWindow!(window(2970)));
+                expect(windowRange()).toEqual(kept);
+                await fire("onScroll", 2970);
+                expect(state().scroll).toBe(3990);
+                await act(async () => list.controller!.onWindow!({ ...window(2970), content: 11_000 }));
+                await fire("onScroll", 2970, 11_000);
+                expect(state().scroll).toBe(2970);
+            } finally {
+                await list.unmount();
+            }
+        },
+    );
+
     // The original list reads the live offset on another path.
     test.if(name === "independent")(
         "iOS without scroll events still renders the live viewport after an instant scroll",

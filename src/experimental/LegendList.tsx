@@ -101,7 +101,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             const element = host.current!;
             if (
                 field === "scrollTop" &&
-                controller.view.beforePrepend !== undefined &&
+                controller.view.beforeShift !== undefined &&
                 !controller.moving &&
                 offset > element.scrollTop &&
                 element.ownerDocument?.defaultView?.CSS?.supports("-webkit-touch-callout", "none")

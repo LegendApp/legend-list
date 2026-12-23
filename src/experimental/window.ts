@@ -1,7 +1,10 @@
-import { recordScroll as recordSample } from "@/utils/getScrollVelocity";
+import { append as recordSample } from "@/utils/getScrollVelocity";
 import { abs, max, min } from "./math";
 import type * as Native from "./window.native";
-export const recordScroll: typeof Native.recordScroll = recordSample;
+export const recordScroll: typeof Native.recordScroll = (history, scroll, now) => {
+    recordSample(history, scroll, now);
+    return undefined;
+};
 
 export type { NativeSample, WindowUpdate } from "./window.native";
 
@@ -12,6 +15,7 @@ export const applyWindow: typeof Native.applyWindow = noop;
 export const trimAfterJump: typeof Native.trimAfterJump = noop;
 export const reserveSlots: typeof Native.reserveSlots = noop;
 export const applyShift: typeof Native.applyShift = noop;
+export const holdsPin: typeof Native.holdsPin = disabled;
 export const reached: typeof Native.reached = disabled;
 export const nativeOffset: typeof Native.nativeOffset = (_, value) => value;
 export const followEnd: typeof Native.followEnd = disabled;

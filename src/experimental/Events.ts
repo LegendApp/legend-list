@@ -270,9 +270,9 @@ export class Events<T> {
             const area = cfg.viewAreaCoveragePercentThreshold;
             const threshold = area ?? cfg.itemVisiblePercentThreshold ?? 0;
             const dwell = max(0, cfg.minimumViewTime || 0);
-            for (const { index, item, slot, key } of v.frame.rows) {
+            for (const { index, item, key, slot, sticky, top: y } of v.frame.rows) {
                 const size = v.geometry.size(index);
-                const top = v.leading + v.positionAtIndex(index) - offset - skip;
+                const top = v.leading + (sticky ? v.positionAtIndex(index) : y) - offset - skip;
                 const sizeVisible = min(scrollSize, top + size) - max(0, top);
                 if (top + size <= -skip || top > scrollSize + c.occluded) continue;
                 const percentOfScroller = scrollSize ? 100 * (sizeVisible / scrollSize) : 0;

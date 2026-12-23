@@ -3,7 +3,9 @@ import { Animated, type ScrollViewProps, View } from "react-native";
 
 import { LegendList } from "@/experimental/LegendList.native";
 import { pinAt, stickyShift } from "@/experimental/nativeSticky";
-import type { SynchronousScrollAdapter } from "@/types.base";
+import type { Row, Viewport } from "@/experimental/Viewport";
+import { holdsPin } from "@/experimental/window.native";
+import type { LegendListRef, SynchronousScrollAdapter } from "@/types.base";
 import { afterAll, beforeAll, expect, mock, spyOn, test } from "bun:test";
 import { act } from "../helpers/testingLibrary";
 import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
@@ -318,4 +320,154 @@ test("an inline header keeps its position while Fabric still applies the old nat
 
     expect(top + applied).toBe(inline.start);
     expect(top + pinAt(inline, scroll) - updated).toBe(inline.start);
+});
+
+// The offset where a header is drawn, from its layout and its native curve.
+function drawn(list: ReturnType<typeof mountList>, index: number, scroll: number) {
+    const [layout, { transform }] = list.header(index).props.style;
+    let y = layout.top ?? layout.start;
+    for (const entry of transform) {
+        const move = entry.translateY ?? entry.translateX;
+        y += typeof move === "number" ? move : move.evaluate(scroll);
+    }
+    return y;
+}
+
+test("a pinned header renders again only when an edge that moved comes near", () => {
+    const ref = React.createRef<LegendListRef>();
+    const list = mountList({
+        data: Array.from({ length: 200 }, (_, i) => i),
+        ref,
+        stickyHeaderIndices: [0, 100],
+        synchronous: sync(),
+    });
+    const resize = (index: number, height: number) =>
+        act(() => ref.current!.setItemSize(String(index), { height, width: 300 }));
+    try {
+        list.run("onScroll", 2000);
+        const { style } = list.header(0).props;
+        // Row 45 grows below the viewport. The next header moves, but it is still far away.
+        resize(45, 80);
+        expect(ref.current!.getState().positionAtIndex(100)).toBe(5030);
+        expect(list.header(0).props.style).toBe(style);
+        expect(drawn(list, 0, 2000)).toBe(2000);
+        list.run("onScroll", 4600);
+        expect(list.header(0).props.style).not.toBe(style);
+        for (const [scroll, y] of [
+            [4600, 4600],
+            [4980, 4980],
+            [5000, 4980],
+        ])
+            expect(drawn(list, 0, scroll)).toBe(y);
+    } finally {
+        list.unmount();
+    }
+});
+
+test("a pushed header stays in place after it and the next header move together", () => {
+    const ref = React.createRef<LegendListRef>();
+    const list = mountList({ ref, synchronous: sync() });
+    try {
+        list.run("onScroll", 180);
+        // The distance to the next header is unchanged, but this header now takes longer to leave the viewport.
+        act(() => ref.current!.setItemSize("0", { height: 120, width: 300 }));
+        expect(drawn(list, 0, 180)).toBe(150);
+        expect(drawn(list, 0, 250)).toBe(150);
+    } finally {
+        list.unmount();
+    }
+});
+
+test("a header taller than the screen follows a next header that moves far below it", () => {
+    const ref = React.createRef<LegendListRef>();
+    const list = mountList({
+        data: Array.from({ length: 200 }, (_, i) => i),
+        ref,
+        stickyHeaderIndices: [0, 100],
+        synchronous: sync(),
+    });
+    try {
+        act(() => ref.current!.setItemSize("0", { height: 700, width: 300 }));
+        list.run("onScroll", 4990);
+        expect(drawn(list, 0, 4990)).toBe(4950);
+        act(() => ref.current!.setItemSize("90", { height: 80, width: 300 }));
+        expect(drawn(list, 0, 4990)).toBe(4980);
+    } finally {
+        list.unmount();
+    }
+});
+
+test("a pinned header far from its edges still shows its new item", () => {
+    const items = (version: string) => Array.from({ length: 200 }, (_, id) => ({ id, version }));
+    const renderItem = mock((_: { index: number; item: unknown }) => null);
+    const shared = {
+        keyExtractor: (item: unknown) => String((item as { id: number }).id),
+        renderItem: renderItem as never,
+        stickyHeaderIndices: [0, 100],
+        synchronous: sync(),
+    };
+    const list = mountList({ ...shared, data: items("a") });
+    try {
+        list.run("onScroll", 2000);
+        renderItem.mockClear();
+        list.rerender({ ...shared, data: items("b") });
+        const header = renderItem.mock.calls.findLast(([props]) => props.index === 0);
+        expect(header?.[0].item).toEqual({ id: 0, version: "b" });
+    } finally {
+        list.unmount();
+    }
+});
+
+test("a header hidden until measured appears while it is pinned far from its edges", () => {
+    const ref = React.createRef<LegendListRef>();
+    const list = mountList({
+        data: Array.from({ length: 200 }, (_, i) => i),
+        experimental_hideItemsUntilMeasured: true,
+        ref,
+        stickyHeaderIndices: [0, 100],
+        synchronous: sync(),
+    });
+    try {
+        list.run("onScroll", 2000);
+        expect(list.header(0).props.style[0].opacity).toBe(0);
+        act(() => ref.current!.setItemSize("0", { height: 50, width: 300 }));
+        expect(list.header(0).props.style[0].opacity).toBeUndefined();
+    } finally {
+        list.unmount();
+    }
+});
+
+type Held = {
+    end?: number;
+    endBuffered?: number;
+    old?: number;
+    release?: number;
+    size?: number;
+    split?: boolean;
+    top?: number;
+};
+test.each<[string, boolean, Held]>([
+    ["nothing moved", true, {}],
+    ["both edges stay outside the rows", true, { end: 2000, top: 100 }],
+    ["the start enters the rows", false, { top: 850 }],
+    ["the next header enters the rows", false, { end: 1500 }],
+    ["the rows end before the viewport does", false, { end: 1250, endBuffered: 9 }],
+    ["a tall header still reaches the rows", false, { end: 500, old: 450, release: 900, size: 400 }],
+    ["the header grew between the same edges", false, { end: 1200, old: 1200, size: 90 }],
+    ["the host can be at either end of a jump", false, { split: true }],
+])("holds the curve of a header pinned at 1000 when %s: %j", (_, held, change) => {
+    const { end = 1900, endBuffered = 15, old = 1900, release = old + 50, size = 50, split = false, top = 0 } = change;
+    // 100-point rows from 800, in a 300-point viewport.
+    const view = {
+        endBuffered,
+        geometry: { offset: (index: number) => index * 100, size: () => size },
+        height: 300,
+        inputs: {},
+        leading: 0,
+        scroll: 1000,
+        split,
+        startBuffered: 8,
+    } as unknown as Viewport<number>;
+    const pin = { distance: old, release, start: 0 };
+    expect(holdsPin(view, { index: 0, top } as Row<number>, end, pin)).toBe(held);
 });

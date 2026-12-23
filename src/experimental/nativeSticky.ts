@@ -18,7 +18,7 @@ export type Pin = { start: number; distance: number; release?: number; reverseOr
 type Lifecycle = { connect(): void; scroll(raw: number): void; settle(): void; stop(): void };
 export type StickyDriver =
     | (Lifecycle & { Header: React.ComponentType<any> })
-    | (Lifecycle & { current(): number; offset: Offset; refresh(): void });
+    | (Lifecycle & { current(): number; offset: Offset });
 
 // All mounted headers share one event binding. Their transforms run while JS is busy recycling.
 // An adapter header instead pins itself on the scroll host and needs no binding.
@@ -77,14 +77,14 @@ export function useNativeSticky<T>(
         }
         return {
             connect,
-            /** The offset the native driver has applied. */
-            current: () => last ?? value,
-            offset,
             // Animated derives a new curve's first transform from its JS value. Copy the
             // last event once before a header renders while the native driver moves it.
-            refresh() {
+            current() {
                 if (stale && last !== undefined && offset.__onAnimatedValueUpdateReceived) copy(last);
+                return last ?? value;
             },
+            /** The offset the native driver has applied. */
+            offset,
             scroll(raw: number) {
                 if (!finite(raw)) return;
                 if (connect() || !binding) {
@@ -152,27 +152,19 @@ export function stickyTranslation(offset: Animated.Value, pin: Pin) {
     if (distance <= 0) return 0;
     const right = finite(distance) ? "clamp" : "extend";
     const d = finite(distance) ? distance : 1;
-    if (reverseOrigin !== undefined) {
-        const edge = reverseOrigin - start;
-        return offset.interpolate({
-            extrapolateLeft: right,
-            extrapolateRight: "clamp",
-            inputRange: [edge - d, edge],
-            outputRange: [-d, 0],
-        });
+    const reverse = reverseOrigin !== undefined;
+    const from = reverse ? reverseOrigin - start - d : start;
+    const inputRange = [from, from + d];
+    const outputRange = reverse ? [-d, 0] : [0, d];
+    // Return a pushed header inline once it has left the viewport.
+    if (!reverse && release !== undefined && finite(distance)) {
+        inputRange.push(start + release, start + release + 1);
+        outputRange.push(d, 0);
     }
-    if (release !== undefined && finite(distance))
-        // Return a pushed header inline once it has left the viewport.
-        return offset.interpolate({
-            extrapolateLeft: "clamp",
-            extrapolateRight: "clamp",
-            inputRange: [start, start + d, start + release, start + release + 1],
-            outputRange: [0, d, d, 0],
-        });
     return offset.interpolate({
-        extrapolateLeft: "clamp",
-        extrapolateRight: right,
-        inputRange: [start, start + d],
-        outputRange: [0, d],
+        extrapolateLeft: reverse ? right : "clamp",
+        extrapolateRight: reverse ? "clamp" : right,
+        inputRange,
+        outputRange,
     });
 }

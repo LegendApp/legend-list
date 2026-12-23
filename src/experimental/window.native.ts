@@ -4,10 +4,11 @@ import { timestamp } from "./clock";
 import { getOptions } from "./getOptions";
 import { isNative } from "./host";
 import { abs, max, min } from "./math";
+import type { Pin } from "./nativeSticky";
 import type { ListProps } from "./useViewport";
 import type { Row, Target, Viewport } from "./Viewport";
 
-export { recordNativeScroll as recordScroll } from "@/utils/getScrollVelocity";
+export { recordNative as recordScroll } from "@/utils/getScrollVelocity";
 
 export function markerTranslation(shift: number, scale: number, fabricIOS: boolean) {
     // Fabric ignores changes of half a point or less. Beyond 2^21 float32 rounds some 2/3pt steps to half a point.
@@ -72,9 +73,10 @@ export function applyWindow<T>(view: Viewport<T>, change: WindowUpdate) {
         if (change.prepare === null && !view.pin) return;
         const { prepare, currentOffset } = change;
         const { pin, inputs } = view;
-        if (prepare === null && currentOffset === undefined) view.seek = undefined;
-        if (prepare === null && endHeld(view) && pin && currentOffset !== undefined && currentOffset < pin.source - 1) {
-            view.queuedEnd = view.intent = false;
+        if (prepare === null) {
+            if (!pin) return;
+            if (currentOffset === undefined) view.seek = undefined;
+            else if (endHeld(view) && currentOffset < pin.source - 1) view.queuedEnd = view.intent = false;
         }
         if (prepare !== null) {
             // A native seek can arrive before the first post-paint buffer expansion.
@@ -120,7 +122,7 @@ export function observeMotion<T>(view: Viewport<T>, offset: number, delta: numbe
     const step = abs(delta);
     // A resize or a delayed drag event can reverse the apparent direction.
     const previousOffset = deferred?.observed ?? scroll;
-    const resized = size !== undefined && view.nativeSize !== undefined && size !== view.nativeSize;
+    const resized = view.nativeSize !== undefined && size !== undefined && size !== view.nativeSize;
     view.lastStep = step < height && !fling && !jump && !pin ? step : 0;
     if (size !== undefined) view.nativeSize = size;
     if ((!resized || forward === undefined) && step >= (isNative ? 1 : 0.001) && delta * (offset - previousOffset) > 0)
@@ -158,8 +160,7 @@ export function initialDelay<T>(props: ListProps<T>, ios?: boolean) {
         props.getFixedItemSize &&
         !props.dataSource &&
         !props.initialScrollAtEnd &&
-        props.initialScrollIndex == null &&
-        props.initialScrollOffset == null;
+        (props.initialScrollIndex ?? props.initialScrollOffset) == null;
     return painted ? 16 : 100;
 }
 
@@ -185,9 +186,9 @@ export function scrollLookahead<T>(view: Viewport<T>) {
     const initial = inputs.initialScrollIndex;
     if (
         !inputs.ios ||
+        !inputs.recycleItems ||
         inputs.synchronous ||
         inputs.horizontal ||
-        !inputs.recycleItems ||
         inputs.getFixedItemSize ||
         inputs.alwaysRender ||
         inputs.stickyHeaderIndices?.length ||
@@ -227,7 +228,7 @@ export function drawBounds<T>(view: Viewport<T>, offset: number, native?: Native
     }
     // Extend the existing lead, including the deceleration stride, without stacking them.
     // Limit the extra work when rows are much shorter than the estimate.
-    const lead = drawLimit !== undefined && drawLimit > 50 && buffer ? min(scrollLookahead(view), 1.5 * drawLimit) : 0;
+    const lead = drawLimit && drawLimit > 50 && buffer ? min(scrollLookahead(view), 1.5 * drawLimit) : 0;
     if (lead) {
         const store = view.geometry;
         if (offset + height >= store.total - 1 || (view.forward === false && offset > 0)) {
@@ -252,9 +253,9 @@ export function endHeld<T>(view: Viewport<T>) {
     const p = view.pin;
     return (
         p &&
-        (p.ownsOffset || view.inputs?.synchronous === "macos") &&
         p.landing === undefined &&
-        p.destination < p.source - 1
+        p.destination < p.source - 1 &&
+        (p.ownsOffset || view.inputs?.synchronous === "macos")
     );
 }
 
@@ -369,8 +370,8 @@ export function windowBounds<T>(
     // A taller measured row can push its neighbour just past the buffer.
     // Keep it for the next forward step without growing the window unboundedly.
     if (
-        measured &&
         isNative &&
+        measured &&
         view.forward &&
         !view.split &&
         !inputs.alwaysRender &&
@@ -423,13 +424,26 @@ export function reserveSlots<T>(view: Viewport<T>, signals: import("./slots").Si
     }
 }
 
+// Estimates move a header's inline position on most commits. Its last curve still draws it in the same place
+// while every edge that moved is outside the mounted rows, where the header is pinned or out of sight.
+export function holdsPin<T>(view: Viewport<T>, row: Row<T>, end: number, pin: Pin) {
+    if (view.split) return false;
+    const { geometry, leading, scroll } = view;
+    const offset = leading - (view.inputs.stickyHeaderConfig?.offset ?? 0);
+    return (
+        max(row.top + offset, pin.start) + geometry.size(row.index) <
+            min(scroll, leading + geometry.offset(view.startBuffered)) &&
+        min(pin.start + pin.distance, end + offset) >
+            max(scroll + view.height, leading + geometry.offset(view.endBuffered + 1))
+    );
+}
+
 export function applyShift<T>(
     view: Viewport<T>,
     incoming: number,
-    beforePrepend: number | undefined,
-    extent: number,
     anchorEnd: boolean,
     restored: boolean,
+    data: boolean,
 ) {
     const { inputs } = view;
     if (
@@ -438,8 +452,10 @@ export function applyShift<T>(
     ) {
         // The host can stop forwarding position changes during the gesture.
         if (typeof inputs.nativeAnchor === "function" && !inputs.nativeAnchor()) return;
-        if (beforePrepend !== undefined && view.scroll > incoming && extent > beforePrepend)
-            view.beforePrepend = beforePrepend;
         view.shift += view.scroll - incoming;
+        if (view.deferred && view.nativeSize) {
+            view.shiftFrom = data ? undefined : view.beforeShift ? view.shiftFrom : incoming;
+            view.beforeShift = view.nativeSize;
+        }
     }
 }

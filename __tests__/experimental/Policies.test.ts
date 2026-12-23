@@ -208,6 +208,25 @@ test("does not reuse a live slot for another type and pushes sticky rows out of 
     expect(v.activeStickyIndex).toBe(10);
 });
 
+test("viewability counts the inline position when the fallback pins a header above a new row", () => {
+    const seen: number[][] = [];
+    const controls = mount({
+        ...inputs,
+        onViewableItemsChanged: ({ viewableItems }) => seen.push(viewableItems.map((item) => item.index)),
+        stickyHeaderIndices: [0, 10],
+        viewabilityConfig: { itemVisiblePercentThreshold: 1 },
+    });
+    const { view } = controls;
+    expect(seen.at(-1)).toContain(0);
+    view.update({ observed: 120 });
+    controls.commit();
+    expect(view.frame.rows.find((row) => row.sticky)?.top).toBe(120);
+    expect(seen.at(-1)).toEqual([2, 3, 4, 5, 6]);
+    view.update({ observed: 40 });
+    controls.commit();
+    expect(seen.at(-1)).toContain(0);
+});
+
 test("does not materialize intervening fixed headers during a long jump", () => {
     const rows = Array.from({ length: 100000 }, (_, i) => i);
     let reads = 0;

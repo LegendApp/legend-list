@@ -4955,3 +4955,170 @@ test.each([
         Object.assign(Platform, { OS: system });
     }
 });
+
+test.each(["onScroll", "onScrollEndDrag", "onMomentumScrollEnd"] as const)(
+    "iOS keeps the visible rows when %s predates a large measured correction",
+    (name) => {
+        const os = Platform.OS;
+        Object.assign(Platform, { OS: "ios" });
+        const ref = React.createRef<Handle>();
+        const receive = jest.fn();
+        let tree!: ReactTestRenderer;
+        try {
+            act(() => {
+                tree = TestRenderer.create(
+                    <LegendList
+                        data={Array.from({ length: 200 }, (_, i) => i)}
+                        estimatedItemSize={50}
+                        keyExtractor={String}
+                        {...{ [name]: receive }}
+                        recycleItems
+                        ref={ref}
+                        renderItem={() => null}
+                    />,
+                );
+            });
+            const host = tree.root.findByType(ScrollView);
+            const event = (y: number, height: number) => ({
+                nativeEvent: {
+                    contentOffset: { y },
+                    contentSize: { height },
+                    layoutMeasurement: { height: 400, width: 320 },
+                },
+            });
+            const state = () => ref.current!.getState();
+            const window = () => [state().startBuffered, state().endBuffered];
+            act(() => host.props.onLayout({ nativeEvent: { layout: { height: 400, width: 320 } } }));
+            act(() => host.props.onScrollBeginDrag(event(3000, 10_000)));
+            act(() => host.props.onScroll(event(3000, 10_000)));
+            if (name !== "onScrollEndDrag") {
+                act(() => host.props.onScrollEndDrag(event(3000, 10_000)));
+                act(() => host.props.onMomentumScrollBegin(event(3000, 10_000)));
+            }
+            act(() => host.props.onScroll(event(2990, 10_000)));
+            act(() => ref.current!.setItemSize("58", { height: 700, width: 320 }));
+            expect(state().scroll).toBe(3640);
+            const kept = window();
+            // Fabric has not mounted the correction, so the host still reports its old offset and height.
+            const old = event(2970, 10_000);
+            act(() => host.props[name](old));
+            expect(receive).toHaveBeenCalledWith(old);
+            expect(state().scroll).toBe(3640);
+            expect(window()).toEqual(kept);
+            if (name === "onMomentumScrollEnd") return;
+            // The mounted correction moves the live offset. Events with the new height count again, wherever they are.
+            act(() => host.props.onScroll(event(2970, 10_650)));
+            expect(state().scroll).toBe(2970);
+        } finally {
+            act(() => tree?.unmount());
+            Object.assign(Platform, { OS: os });
+        }
+    },
+);
+
+test.each(["onScroll", "onScrollEndDrag", "onMomentumScrollEnd"] as const)(
+    "iOS accepts %s after two measurements change the anchor but preserve total height",
+    (name) => {
+        const os = Platform.OS;
+        Object.assign(Platform, { OS: "ios" });
+        const ref = React.createRef<Handle>();
+        const receive = jest.fn();
+        let tree!: ReactTestRenderer;
+        try {
+            act(() => {
+                tree = TestRenderer.create(
+                    <LegendList
+                        data={Array.from({ length: 200 }, (_, i) => i)}
+                        estimatedItemSize={50}
+                        keyExtractor={String}
+                        {...{ [name]: receive }}
+                        recycleItems
+                        ref={ref}
+                        renderItem={() => null}
+                    />,
+                );
+            });
+            const host = tree.root.findByType(ScrollView);
+            const event = (y: number, height: number) => ({
+                nativeEvent: {
+                    contentOffset: { y },
+                    contentSize: { height },
+                    layoutMeasurement: { height: 400, width: 320 },
+                },
+            });
+            const state = () => ref.current!.getState();
+            act(() => host.props.onLayout({ nativeEvent: { layout: { height: 400, width: 320 } } }));
+            act(() => host.props.onScrollBeginDrag(event(3000, 10_000)));
+            act(() => host.props.onScroll(event(3000, 10_000)));
+            if (name !== "onScrollEndDrag") {
+                act(() => host.props.onScrollEndDrag(event(3000, 10_000)));
+                act(() => host.props.onMomentumScrollBegin(event(3000, 10_000)));
+            }
+            act(() => host.props.onScroll(event(2990, 10_000)));
+            act(() => {
+                ref.current!.setItemSize("58", { height: 90, width: 320 });
+                ref.current!.setItemSize("64", { height: 10, width: 320 });
+            });
+            expect(state().scroll).toBe(3030);
+            expect(state().contentLength).toBe(10_000);
+            // Both new sizes have mounted. The user has dragged back to the old offset.
+            const current = event(2980, 10_000);
+            act(() => host.props[name](current));
+            expect(receive).toHaveBeenCalledWith(current);
+            expect(state().scroll).toBe(2980);
+        } finally {
+            act(() => tree?.unmount());
+            Object.assign(Platform, { OS: os });
+        }
+    },
+);
+
+test("an explicit carousel height tolerates pixel rounding as its recycled parent moves", () => {
+    const os = Platform.OS;
+    const ratio = spyOn(PixelRatio, "get").mockReturnValue(2.625);
+    Object.assign(Platform, { OS: "android" });
+    let tree!: ReactTestRenderer;
+    let size: ReturnType<typeof useListScrollSize> | undefined;
+    const Probe = () => {
+        size = useListScrollSize();
+        return null;
+    };
+    const fixed = jest.fn(() => 80);
+    const receive = jest.fn();
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    data={Array.from({ length: 100 }, (_, i) => i)}
+                    getFixedItemSize={fixed}
+                    horizontal
+                    keyExtractor={String}
+                    onLayout={receive}
+                    recycleItems
+                    renderItem={() => <Probe />}
+                    style={[{ height: 120 }, { height: 100 }]}
+                />,
+            );
+        });
+        const host = () => tree.root.findByType(ScrollView);
+        const layout = (height: number, width = 320) => {
+            const event = { nativeEvent: { layout: { height, width } } };
+            act(() => host().props.onLayout(event));
+            expect(receive).toHaveBeenLastCalledWith(event);
+        };
+        layout(100.19047546386719);
+        const calls = fixed.mock.calls.length;
+        expect(calls).toBeGreaterThan(0);
+        layout(99.80952453613281);
+        expect(fixed.mock.calls.length).toBe(calls);
+        expect(size).toMatchObject({ height: 100, width: 320 });
+        layout(97);
+        expect(size).toMatchObject({ height: 97, width: 320 });
+        layout(100.19047546386719, 480);
+        expect(size).toMatchObject({ height: 100, width: 480 });
+    } finally {
+        act(() => tree?.unmount());
+        ratio.mockRestore();
+        Object.assign(Platform, { OS: os });
+    }
+});

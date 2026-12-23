@@ -5,58 +5,63 @@ const SCROLL_VELOCITY_HALF_LIFE_MS = 200;
 
 export type ScrollSamples = Pick<InternalState, "scrollHistory" | "nativeEventClockOffset">;
 
-export function recordNativeScroll(state: ScrollSamples, scroll: number, currentTime: number, emitted?: number) {
-    const { scrollHistory } = state;
-    // Events queued behind a JS stall can arrive in the same millisecond. Map their native
-    // timestamps to the clock used for velocity expiry, recalibrating after a clock reset.
-    let time = currentTime;
+type History = ScrollSamples["scrollHistory"];
+
+// Project native timestamps into the clock used for expiry. Keep the last position from each frame.
+export function recordNative(history: History, scroll: number, now: number, emitted?: number, clock?: number) {
+    let time = now;
     if (emitted !== undefined && Number.isFinite(emitted)) {
-        const offset = state.nativeEventClockOffset;
-        if (offset === undefined || Math.abs(currentTime - (emitted + offset)) > MAX_SCROLL_VELOCITY_WINDOW_MS) {
-            state.nativeEventClockOffset = currentTime - emitted;
-        } else {
-            time = emitted + offset;
-            // Fabric can report layout and motion a fraction of a millisecond apart.
-            // Use the last position in that frame instead of dividing by the tiny interval.
-            const previous = scrollHistory[scrollHistory.length - 1];
-            if (previous && time >= previous.time && time - previous.time < 4) scrollHistory.pop();
+        if (clock === undefined || Math.abs(now - (emitted + clock)) > MAX_SCROLL_VELOCITY_WINDOW_MS)
+            clock = now - emitted;
+        else {
+            time = emitted + clock;
+            const prev = history.at(-1);
+            if (prev && time >= prev.time && time - prev.time < 4) history.pop();
         }
     }
-    recordScroll(state, scroll, time);
+    append(history, scroll, time);
+    return clock;
+}
+export function recordNativeScroll(state: ScrollSamples, scroll: number, currentTime: number, emitted?: number) {
+    state.nativeEventClockOffset = recordNative(
+        state.scrollHistory,
+        scroll,
+        currentTime,
+        emitted,
+        state.nativeEventClockOffset,
+    );
+}
+export function append(history: History, scroll: number, time: number) {
+    history.push({ scroll, time });
+    if (history.length > 5) history.shift();
 }
 
 export function recordScroll({ scrollHistory }: ScrollSamples, scroll: number, time: number) {
-    scrollHistory.push({ scroll, time });
-    if (scrollHistory.length > 5) scrollHistory.shift();
+    append(scrollHistory, scroll, time);
 }
 
-export const getScrollVelocity = (state: ScrollSamples, now = Date.now()) => {
-    const { scrollHistory } = state;
-    const newestIndex = scrollHistory.length - 1;
-    const newest = scrollHistory[newestIndex];
+export function velocity(history: History, now: number) {
+    const newest = history.at(-1);
     if (!newest || now - newest.time > MAX_SCROLL_VELOCITY_WINDOW_MS) return 0;
-
-    let direction = 0;
-    let weightedVelocity = 0;
-    let totalWeight = 0;
-
-    // Walk backwards over recent same-direction segments. Newer segments carry
-    // more weight, but older samples still contribute when JS scroll events are delayed.
-    for (let i = newestIndex; i > 0; i--) {
-        const current = scrollHistory[i];
-        const previous = scrollHistory[i - 1];
-        const scrollDiff = current.scroll - previous.scroll;
-        const timeDiff = current.time - previous.time;
-        if (newest.time - previous.time > MAX_SCROLL_VELOCITY_WINDOW_MS || direction * scrollDiff < 0) break;
-        if (scrollDiff === 0) continue;
-        direction = scrollDiff;
-        if (timeDiff <= 0) continue;
-
-        const age = newest.time - current.time;
-        const weight = Math.exp(-age / SCROLL_VELOCITY_HALF_LIFE_MS);
-        weightedVelocity += (scrollDiff / timeDiff) * weight;
-        totalWeight += weight;
+    let weighted = 0,
+        total = 0,
+        direction = 0;
+    // Weight only the last run of motion in one direction.
+    for (let i = history.length - 1; i > 0; i--) {
+        const current = history[i];
+        const previous = history[i - 1];
+        const delta = current.scroll - previous.scroll;
+        if (newest.time - previous.time > MAX_SCROLL_VELOCITY_WINDOW_MS || direction * delta < 0) break;
+        if (!delta) continue;
+        direction = delta;
+        const duration = current.time - previous.time;
+        if (duration > 0) {
+            const weight = Math.exp((current.time - newest.time) / SCROLL_VELOCITY_HALF_LIFE_MS);
+            weighted += (delta / duration) * weight;
+            total += weight;
+        }
     }
+    return total ? weighted / total : 0;
+}
 
-    return totalWeight > 0 ? weightedVelocity / totalWeight : 0;
-};
+export const getScrollVelocity = (state: ScrollSamples, now = Date.now()) => velocity(state.scrollHistory, now);
