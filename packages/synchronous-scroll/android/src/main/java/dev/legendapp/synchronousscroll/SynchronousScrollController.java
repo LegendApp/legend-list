@@ -169,10 +169,9 @@ final class SynchronousScrollController extends View {
     }
 
     private static boolean adjacent(Row a, Row b) {
-        // At multi-million-pixel offsets, float layout plus pixel rounding can
-        // separate consecutive edges by two pixels. Never bridge missing indices.
-        int tolerance = Math.ulp((float) a.end()) >= .5f ? 2 : COVERAGE_TOLERANCE;
-        return b.index() == a.index() + 1 && b.start() <= a.end() + tolerance;
+        // Reusing a measured height at a different fractional top can round each edge
+        // by one pixel. Only consecutive rows can share this rounding error.
+        return b.index() == a.index() + 1 && b.start() <= a.end() + 2;
     }
 
     void commandedOffset(SynchronousScrollView view, int offset) {

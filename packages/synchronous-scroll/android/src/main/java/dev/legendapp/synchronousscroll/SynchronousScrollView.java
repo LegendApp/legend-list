@@ -4,6 +4,7 @@ import android.content.Context;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.ViewGroup;
+import android.widget.OverScroller;
 import com.facebook.react.bridge.ReactContext;
 import com.facebook.react.views.scroll.FpsListener;
 import com.facebook.react.views.scroll.ReactScrollView;
@@ -16,6 +17,8 @@ public final class SynchronousScrollView extends ReactScrollView implements Scro
     private boolean optedIn;
     private Motion input;
     private boolean sawFlingOffset;
+    private boolean trackFling;
+    private int flingShift;
     private boolean bypass;
     private boolean paging;
     private int snapInterval;
@@ -39,6 +42,7 @@ public final class SynchronousScrollView extends ReactScrollView implements Scro
 
     @Override
     protected void onDetachedFromWindow() {
+        trackFling = false;
         detachScrollListener((ReactContext) getContext());
         if (pending != null && pending.motion() == Motion.FLING) abortAnimation();
         super.onDetachedFromWindow();
@@ -47,6 +51,7 @@ public final class SynchronousScrollView extends ReactScrollView implements Scro
     @Override
     public void onScrollEnded(ViewGroup view) {
         if (view == this && controller != null) {
+            trackFling = false;
             controller.resetWindow();
         }
         if (view == this && pending != null && pending.motion() == Motion.FLING) abortAnimation();
@@ -60,6 +65,7 @@ public final class SynchronousScrollView extends ReactScrollView implements Scro
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
         int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) trackFling = false;
         if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_UP ||
                 action == MotionEvent.ACTION_CANCEL) {
             finish(false);
@@ -71,6 +77,22 @@ public final class SynchronousScrollView extends ReactScrollView implements Scro
         } finally {
             input = null;
         }
+    }
+
+    @Override
+    public void fling(int velocityY) {
+        flingShift = 0;
+        trackFling = optedIn && controller != null && !paging && snapInterval == 0 && !hasSnapOffsets;
+        super.fling(velocityY);
+    }
+
+    @Override
+    protected boolean overScrollBy(int dx, int dy, int x, int y, int rangeX, int rangeY,
+                                   int overX, int overY, boolean touch) {
+        // ScrollView computes dy from the scroller's absolute position and the current scrollY.
+        // After an anchor correction those two positions have different origins.
+        if (input == Motion.FLING && trackFling) dy += flingShift;
+        return super.overScrollBy(dx, dy, x, y, rangeX, rangeY, overX, overY, touch);
     }
 
     @Override
@@ -108,6 +130,7 @@ public final class SynchronousScrollView extends ReactScrollView implements Scro
 
     @Override
     public void abortAnimation() {
+        trackFling = false;
         finish(false);
         super.abortAnimation();
     }
@@ -115,7 +138,10 @@ public final class SynchronousScrollView extends ReactScrollView implements Scro
     @Override
     public void scrollTo(int x, int y) {
         int source = getScrollY();
-        if (x != getScrollX() || y != source) finish(false);
+        if (x != getScrollX() || y != source) {
+            trackFling = false;
+            finish(false);
+        }
         super.scrollTo(x, y);
         // Direct scroll commands bypass onOverScrolled. Report the actual, possibly clamped, offset.
         if (input == null && optedIn && controller != null && getScrollY() != source && getChildCount() == 1) {
@@ -191,7 +217,20 @@ public final class SynchronousScrollView extends ReactScrollView implements Scro
     @Override
     public void scrollToPreservingMomentum(int x, int y) {
         // A correction for the source anchor would overwrite the command at its destination.
-        if (pending == null || pending.motion() != Motion.COMMAND) super.scrollToPreservingMomentum(x, y);
+        if (pending != null && pending.motion() == Motion.COMMAND) return;
+        // Restarting an Android fling on every measurement adds distance each time. Keep its
+        // original curve unless it would stop at the old top before reaching the new one.
+        OverScroller scroller = trackFling && controller != null ? getOverScrollerFromParent() : null;
+        int source = getScrollY();
+        if (scroller == null || scroller.isFinished() ||
+                (scroller.getFinalY() == 0 && flingShift + y > source)) {
+            trackFling = false;
+            super.scrollToPreservingMomentum(x, y);
+            return;
+        }
+        finish(false);
+        super.scrollTo(x, y);
+        flingShift += getScrollY() - source;
     }
 
     boolean prepareCommand(int x, int y) {
