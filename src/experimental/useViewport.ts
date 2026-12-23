@@ -390,7 +390,7 @@ export function useViewport<T>(
             // Both ends grow at once. Fold a final fraction of a row into this commit.
             viewport.drawLimit = (distance - next) * 2 > viewport.geometry.estimate ? next : Infinity;
             if (distance > 50) publish(viewport.relayout({ suppressFollow: true }));
-            if (viewport.drawLimit !== Infinity) timer = setTimeout(widen, 16);
+            timer = setTimeout(widen, 16);
         };
         let timer = setTimeout(widen, initialDelay(props, ios));
         return () => clearTimeout(timer);

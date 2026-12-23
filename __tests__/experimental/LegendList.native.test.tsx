@@ -1137,6 +1137,31 @@ test.each(["ListHeaderComponent", "ListFooterComponent"] as const)(
     },
 );
 
+test("ignores the estimated iOS end until fixed rows reach the measured host end", () => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: "ios" });
+    const list = motionList(
+        {
+            estimatedListSize: { height: 500, width: 300 },
+            initialScrollAtEnd: true,
+            synchronous: { getController: () => () => null, getOpening: synchronousScroll.getOpening },
+        },
+        false,
+    );
+    try {
+        expect(list.ref.current!.getState().scroll).toBe(700);
+        list.scroll(500);
+        expect(list.ref.current!.getState().scroll).toBe(700);
+        list.scroll(700);
+        list.run("onScrollBeginDrag", 700);
+        list.scroll(500);
+        expect(list.ref.current!.getState().scroll).toBe(500);
+    } finally {
+        list.unmount();
+        Object.assign(Platform, { OS: system });
+    }
+});
+
 test("updates the synchronous opening target when the host resizes", () => {
     const system = Platform.OS;
     Object.assign(Platform, { OS: "ios" });

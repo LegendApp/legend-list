@@ -525,8 +525,9 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const motion = useMemo(() => nativeMotion(controls, !!h), [controls, h]);
     useLayoutEffect(() => {
         if (visible || !ready) return;
-        // A size callback may only cover separators in an otherwise measured chat.
-        if (frame.rows.length && frame.rows.every((row) => row.fixed)) return reveal();
+        // A followed end can still receive the old screen-sized offset after the host shrinks.
+        const retargeted = opening?.follow && props.initialScrollAtEnd && initial?.y !== viewport.scroll;
+        if (!retargeted && frame.rows.length && frame.rows.every((row) => row.fixed)) return reveal();
         return motion.waitForInitial(reveal, initial?.[coordinate]);
     }, [motion, visible, ready]);
     useLayoutEffect(motion.mount, [motion]);
