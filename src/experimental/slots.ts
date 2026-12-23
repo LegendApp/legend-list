@@ -7,6 +7,7 @@ import { type Frame, type Row, stickyTravel, type Viewport } from "./Viewport";
 import { holdsPin, reserveSlots } from "./window";
 
 export type Signal<T> = {
+    // On native, a negative value counts from the end of the content.
     top?: number;
     pin?: import("./nativeSticky").Pin;
     move?: (top: number) => void;
@@ -65,8 +66,12 @@ function unchanged<T>(a: Row<T>, b: Row<T>) {
 function place<T>(signal: Signal<T>, row: Row<T>, origin: number, layoutChanged: boolean, y = row.top) {
     const prior = signal.row;
     signal.row = row;
-    const top = y - origin;
-    const moved = signal.top === undefined || abs(signal.top - top) > 1e-7;
+    // A change above a message can leave its distance from the end unchanged.
+    // When only the end moved, keep the message at its distance from the start.
+    const last = signal.top;
+    let top = y - origin;
+    if (isNative && (top >= 0 || (prior?.top === y && last !== top))) top = y;
+    const moved = last === undefined || abs(last - top) > 1e-7;
     if (moved) {
         signal.top = top;
         signal.move?.(top);

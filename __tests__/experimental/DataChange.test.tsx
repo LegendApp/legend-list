@@ -249,11 +249,16 @@ test("rows follow a new host width and stay in place for a new end inset", () =>
     layout(500, 200);
     const sizes = tree.root.findAll((node) => (node.type as unknown) === "size");
     expect(new Set(sizes.map((node) => node.props.width))).toEqual(new Set([200]));
-    const margin = () => JSON.stringify(tree.toJSON()).match(/"marginTop":[^,}]*/g);
-    const before = margin();
+    // The row layer is 2000 px tall. Rows count from its start or, with a margin, from its end.
+    const positions = () =>
+        tree.root
+            .findAll((node) => typeof node.type === "string" && node.props.style?.position === "absolute")
+            .map(({ props: { style } }) => (style.top === "100%" ? 2000 + style.marginTop : style.top));
+    const before = positions();
+    expect(before).toContain(300);
     act(() => tree.update(list(60)));
-    // The inset is outside the row layer, so rows placed from its end stay where they were.
-    expect(margin()).toEqual(before);
+    // The inset is outside the row layer, so rows placed from either side stay where they were.
+    expect(positions()).toEqual(before);
     act(() => tree.unmount());
 });
 

@@ -3124,7 +3124,7 @@ test("recycles, adds and measures rows without rendering the list or its scroll 
         expect(measured.positionAtIndex(7) - measured.positionAtIndex(6)).toBe(80);
         expect(measured.contentLength).not.toBe(total);
         expect(hosts).toBe(before);
-        expect(row(2).style.marginTop).toBe(measured.positionAtIndex(2) - measured.contentLength);
+        expect(row(2).style.top).toBe(measured.positionAtIndex(2));
 
         // Pending keys resolve through recycled commits.
         const renders = hosts;
@@ -3147,7 +3147,43 @@ test("recycles, adds and measures rows without rendering the list or its scroll 
     }
 });
 
-test("keeps later chat rows in place relative to the end when a message above grows", async () => {
+test("a zero-height last item stays below the last message when the padding changes", () => {
+    const list = (bottom: number) => (
+        <LegendList
+            alignItemsAtEnd
+            alwaysRender={{ indices: [2] }}
+            contentContainerStyle={{ paddingBottom: bottom }}
+            data={[0, 1, 2]}
+            estimatedItemSize={90}
+            getFixedItemSize={(item) => (item === 2 ? 0 : 90)}
+            keyExtractor={String}
+            recycleItems
+            renderItem={() => null}
+            synchronous={{ getController: () => () => null }}
+        />
+    );
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(list(0));
+        });
+        const host = tree.root.findByType(ScrollView);
+        act(() => host.props.onLayout({ nativeEvent: { layout: { height: 140, width: 320 } } }));
+        const tail = (padding: number) => {
+            const { top, marginTop } = tree.root.find(
+                (node) => node.type === View && node.props.nativeID === "legend-list-sync-row:2",
+            ).props.style;
+            return top === "100%" ? 180 + padding + marginTop : top;
+        };
+        expect(tail(0)).toBe(180);
+        act(() => tree.update(list(15)));
+        expect(tail(15)).toBe(180);
+    } finally {
+        act(() => tree?.unmount());
+    }
+});
+
+test("a chat row renders at most once for a run of changes on one side of it", async () => {
     const ref = React.createRef<Handle>();
     let tree!: ReactTestRenderer;
     const data = [0, 1, 2, 3, 4, 5];
@@ -3174,6 +3210,11 @@ test("keeps later chat rows in place relative to the end when a message above gr
         const row = (index: number) =>
             tree.root.find((node) => node.type === View && node.props.nativeID === `legend-list-sync-row:${index}`)
                 .props;
+        const position = (index: number) => {
+            const { marginTop, top } = row(index).style;
+            const layer = tree.root.findAll((node) => node.props.nativeID === "legend-list-sync-row-layer")[0];
+            return top === "100%" ? layer.props.style.height + marginTop : top;
+        };
         const before = row(2).style;
         const resize = async (index: number, height: number) => {
             const props = row(index);
@@ -3188,16 +3229,32 @@ test("keeps later chat rows in place relative to the end when a message above gr
         expect(row(2).style).toBe(before);
         expect(before.top).toBe("100%");
         expect(before.marginTop).toBe(-214);
-        expect(row(0).style.marginTop).toBe(-344);
+        expect(position(0)).toBe(7);
+        // Reading down measures messages below. The first moves the end, and later ones leave this row alone.
         await resize(3, 63);
-        expect(row(2).style.marginTop).toBe(-227);
+        expect(position(2)).toBe(137);
+        const read = row(2).style;
+        await resize(4, 90);
+        expect(row(2).style).toBe(read);
+        await resize(4, 50);
+        expect(row(2).style).toBe(read);
+        // Reading up measures messages above, and works the same way from the end.
+        await resize(0, 90);
+        expect(position(2)).toBe(147);
+        const above = row(2).style;
+        await resize(1, 60);
+        expect(row(2).style).toBe(above);
+        expect(position(2)).toBe(157);
+        await resize(1, 50);
+        await resize(0, 80);
+        expect(row(2).style).toBe(above);
         act(() => tree.update(app(false)));
         expect(row(2).style.top).toBe(ref.current!.getState().positionAtIndex(2) + 7);
         expect(row(2).style.marginTop).toBeUndefined();
         act(() => tree.update(app(true)));
-        expect(row(2).style.marginTop).toBe(-227);
+        expect(position(2)).toBe(137);
         act(() => host.props.onLayout({ nativeEvent: { layout: { height: 600, width: 320 } } }));
-        expect(row(2).style.marginTop).toBe(-227);
+        expect(position(2)).toBe(360);
     } finally {
         act(() => tree?.unmount());
     }
@@ -4215,13 +4272,13 @@ function retainingList(initial: Partial<React.ComponentProps<typeof LegendList<n
     };
 }
 
-test("keeps a row active exactly one million points from the end", () => {
+test("keeps the first row active one million points from the end", () => {
     const list = retainingList();
     try {
         const data = Array.from({ length: 20000 }, (_, i) => i);
         act(() => list.tree.update(list.list({ alignItemsAtEnd: true, data })));
         expect(list.cell(0)!.row.nativeID).toBe("legend-list-sync-row:0");
-        expect(list.cell(0)!.row.style.marginTop).toBe(-1e6);
+        expect(list.cell(0)!.row.style.top).toBe(0);
     } finally {
         list.close();
     }
@@ -4352,18 +4409,16 @@ test("places rows that leave because a row above them grew at their new offsets"
     }
 });
 
-test("moves released rows with the end of an end-aligned list", async () => {
+test("keeps released rows of an end-aligned list in place when a row after them grows", async () => {
     const list = retainingList({ alignItemsAtEnd: true, data: Array.from({ length: 12 }, (_, i) => i) });
     try {
         list.scroll(0, 250);
         const before = list.cell(2)!;
-        const offset = before.row.style.marginTop;
-        // A taller active row moves the end, so every row placed from it moves too.
         const active = list.cells().find((entry) => entry.item > 4)!;
         await list.resize(active.item, 70);
         const after = list.cell(2)!;
         expect(after.id).toBe(before.id);
-        expect(after.row.style.marginTop).toBe(offset - 20);
+        expect(after.row.style.top).toBe(100);
         expect(list.rendersOf(2)).toBe(1);
     } finally {
         list.close();

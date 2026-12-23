@@ -126,7 +126,7 @@ function lineView(
 
 type NativeProps<T> = Pick<ReturnType<typeof useViewport<T>>, "cell" | "controls"> & {
     signal?: Signal<T>;
-    fromEnd?: boolean;
+    outer: number;
     rounding?: number;
     row: Row<T>;
     top: number;
@@ -156,22 +156,23 @@ type NativeProps<T> = Pick<ReturnType<typeof useViewport<T>>, "cell" | "controls
 function PlacedView<T>({
     signal,
     origin,
-    fromEnd,
+    outer,
     rounding,
     refView,
     ...props
 }: {
     signal: Signal<T>;
     origin: number;
-    fromEnd?: boolean;
+    outer: number;
     rounding?: number;
     refView: React.Ref<NativeView>;
     style: ViewStyle;
 } & Omit<React.ComponentProps<typeof View>, "style">) {
-    const [top, move] = useState(signal.top ?? 0);
+    const [top = 0, move] = useState(signal.top);
     // Setting an unchanged position on mount can cost a commit.
-    useListener(signal, "move", move, () => signal.top !== undefined && signal.top !== top && move(signal.top));
-    const y = origin + top;
+    useListener(signal, "move", move, () => signal.top !== top && move(signal.top));
+    const fromEnd = top < 0;
+    const y = origin + top + (fromEnd ? outer : 0);
     const offset = rounding ? Math.round(y * rounding) / rounding : y;
     props.style = fromEnd ? { ...props.style, marginTop: offset, top: "100%" } : { ...props.style, top: offset };
     return lineView(props, refView);
@@ -180,10 +181,9 @@ function PlacedView<T>({
 const NativeRow = memo(function RenderNativeRow<T>(props: NativeProps<T>) {
     const {
         row,
-        fromEnd,
+        outer,
         rounding,
         signal,
-
         controls,
         attached,
         inferCross,
@@ -315,8 +315,8 @@ const NativeRow = memo(function RenderNativeRow<T>(props: NativeProps<T>) {
         return (
             <PlacedView
                 {...attributes}
-                fromEnd={fromEnd}
                 origin={top}
+                outer={outer}
                 refView={refView}
                 rounding={rounding}
                 signal={signal}
@@ -784,9 +784,9 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         (viewport.inputs?.outside ?? 0) + (props.anchoredEndSpaceOwnerInternal === "scroll" ? viewport.trailing : 0);
     const sizeOf = ({ total }: Frame<T>) => max(0, total - outer());
     // The percentage resolves against the row layer. Insets outside it belong in the offset.
-    const fromEnd = !!props.alignItemsAtEnd;
     // The total always includes the outer space, so a new total alone never moves the origin.
-    const origin = viewport.leading + (fromEnd ? outer() : 0);
+    const origin = viewport.leading;
+    const rowOuter = props.alignItemsAtEnd ? outer() : 0;
     const multi = columns > 1;
     const gap = props.columnWrapperStyle?.columnGap ?? props.columnWrapperStyle?.gap ?? 0;
     const available = viewport.inputs?.cross ?? 0;
@@ -837,12 +837,12 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     driver={driver}
                     epoch={driver ? coordinateEpoch : epoch}
                     epsilon={rowEpsilon}
-                    fromEnd={fromEnd}
                     h={!!h}
                     inferCross={inferCross && !multi}
                     // Fabric can keep the old native transform when an Animated header changes identity.
                     key={props.recycleItems && !(driver && "offset" in driver) ? row.type : row.key}
                     moving={!!custom && controls.moving}
+                    outer={rowOuter}
                     pinStart={driver ? top - inset : undefined}
                     ready={!hideUntilMeasured || !viewport.geometry.needsSize(row)}
                     release={exit > 0 ? travel! + exit : undefined}
@@ -862,8 +862,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         [
             viewport,
             viewport.leading,
-            origin,
-            fromEnd,
+            rowOuter,
             slots,
             viewport.headers,
             sticky,
