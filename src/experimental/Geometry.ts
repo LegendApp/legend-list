@@ -4,7 +4,7 @@ import { abs, max, min } from "./math";
 import type { ListInputs } from "./Viewport";
 import { differs, layoutSize, sameValues } from "./validation";
 
-type SavedRow = { item: unknown; index: number; last: boolean; size: number; inputs: unknown[] };
+type SavedRow = [index: number, size: number, item: unknown, last: boolean, inputs: unknown[]];
 const saved = new WeakMap<object, Map<string, SavedRow>>();
 const limit = 1000;
 const requested = 128;
@@ -380,66 +380,58 @@ export class Geometry<T> {
         }
     }
 
-    // Only the item and its measured geometry survive a remount. Mounted keys and slot state stay local.
-    private history(create?: boolean) {
+    // Use the revision seen by the viewport. The source may have changed before cleanup.
+    history(mode: "save" | "restore" | "clear", revision?: number) {
         const p = this.inputs;
-        if (!p.data || this.columns !== 1 || p.ItemSeparatorComponent || !p.cross) return;
-        const owner = p.keyExtractor ?? p.data;
-        const rows = saved.get(owner) ?? saved.get(p.data) ?? (create && new Map<string, SavedRow>());
+        const { data, dataSource } = p;
+        const owner = dataSource ?? data;
+        if (!owner || this.columns !== 1 || p.ItemSeparatorComponent || !p.cross) return;
+        const cacheKey = dataSource ?? p.keyExtractor ?? owner;
+        const rows =
+            saved.get(cacheKey) ?? saved.get(owner) ?? (mode === "save" ? new Map<string, SavedRow>() : undefined);
         if (!rows) return;
-        saved.set(p.data, rows);
-        if (create) saved.set(owner, rows);
-        return {
-            data: p.data,
-            inputs: [
-                p.cross,
-                p.horizontal,
-                p.dataKey,
-                p.dataVersion,
-                p.renderItem,
-                p.getItemType,
-                p.extraData,
-                p.overrideItemLayout,
-                this.gap,
-                p.insetStart,
-                p.insetEnd,
-            ],
-            rows,
-        };
-    }
-    remember() {
-        const cache = this.length && this.ordered.length && this.history(true);
-        if (!cache) return;
-        const { rows, inputs, data } = cache;
-        for (const index of this.ordered.slice(-limit)) {
-            const size = this.known(index);
-            if (size === undefined) continue;
-            const key = this.raw(index)!.key!;
-            rows.delete(key);
-            rows.set(key, { index, inputs, item: data[index], last: index === data.length - 1, size });
-            if (rows.size > limit) rows.delete(rows.keys().next().value!);
+        saved.set(owner, rows);
+        if (mode === "clear") return rows.clear();
+        const inputs = [
+            revision,
+            p.cross,
+            p.horizontal,
+            p.dataKey,
+            p.dataVersion,
+            p.renderItem,
+            p.getItemType,
+            p.extraData,
+            p.overrideItemLayout,
+            this.gap,
+            p.insetStart,
+            p.insetEnd,
+        ];
+        if (mode === "save") {
+            if (!this.length) return;
+            saved.set(cacheKey, rows);
+            // Source edits shift whole blocks. Collect their current positions only on detach.
+            const indices = this.ordered.slice(-limit);
+            if (dataSource) this.each((i, cell) => cell.key !== undefined && indices.push(i) === limit);
+            for (const index of indices) {
+                const { key, time, size } = this.raw(index)!;
+                if (time <= this.invalidated) continue;
+                rows.delete(key!);
+                rows.set(key!, [index, size, data?.[index], index === this.length - 1, inputs]);
+                if (rows.size > limit) rows.delete(rows.keys().next().value!);
+            }
+        } else {
+            for (const [key, [i, size, item, last, layout]] of rows) {
+                if (
+                    i < this.length &&
+                    this.known(i) === undefined &&
+                    last === (i === this.length - 1) &&
+                    sameValues(inputs, layout) &&
+                    // A matching source revision validates every position without fetching offscreen items.
+                    (!data || (data[i] === item && this.key(i, data[i]) === key && !this.resolve(i, data[i])))
+                )
+                    this.guess(i, size);
+            }
         }
-    }
-    restore() {
-        const cache = this.history();
-        if (!cache) return;
-        const { data, rows, inputs } = cache;
-        for (const [key, row] of rows) {
-            const i = row.index;
-            if (
-                i < this.length &&
-                data[i] === row.item &&
-                this.known(i) === undefined &&
-                row.last === (i === this.length - 1) &&
-                sameValues(inputs, row.inputs) &&
-                this.key(i, data[i]) === key &&
-                !this.resolve(i, data[i])
-            )
-                this.guess(i, row.size);
-        }
-    }
-    forget() {
-        this.history()?.rows.clear();
     }
 
     // An estimate for one row, replaced by its first measurement.

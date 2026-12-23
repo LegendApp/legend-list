@@ -325,7 +325,7 @@ export class Viewport<T> {
         return max(minimum, this.content) + outside;
     }
     remember() {
-        this.geometry.remember();
+        this.geometry.history("save", this.revision);
     }
 
     reset(mode: "sizes" | "full" = "sizes") {
@@ -336,7 +336,7 @@ export class Viewport<T> {
         else if (this.inputs.maintainScrollAtEnd && this.endOffset - this.scroll <= 1) target = endTarget;
         else if (index >= 0)
             target = { index, viewOffset: this.leading + previous.offset(index) - this.scroll, viewPosition: 0 };
-        previous.forget();
+        previous.history("clear");
         this.geometry = new Geometry(this.inputs, mode === "sizes" ? previous : undefined);
         this.geometry.inherit(previous, 0);
         this.generation++;
@@ -519,7 +519,7 @@ export class Viewport<T> {
             const index = store.index(held.key);
             if (index !== undefined) anchor = { index, prior: candidates[0] };
         }
-        if (!source && !reused && (structural || repacked)) store.restore();
+        if (!edit && !reused && (structural || repacked)) store.history("restore", revision);
         store.learn();
         if (anchor) {
             const { index } = anchor;

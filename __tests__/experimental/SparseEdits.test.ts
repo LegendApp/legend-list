@@ -418,3 +418,66 @@ test("unmounting a temporarily empty list does not erase its last nonempty measu
     second.reset();
     expect(mount().geometry.total).toBe(150);
 });
+
+test("source remounts reuse heights only for the same layout and published revision", () => {
+    const ids = ["a", "b", "c"];
+    const storage = { getItem: (i: number) => ids[i], getKey: (i: number) => ids[i], getLength: () => ids.length };
+    const source = createDataSource(storage);
+    const mount = (cross = 320, dataSource = source) => {
+        const view = new Viewport<string>();
+        view.update({ height: 120, inputs: { cross, dataSource, estimatedItemSize: 50 } });
+        return view;
+    };
+    const first = mount();
+    const stop = source.subscribe((edit) => first.mutate(source, edit));
+    first.geometry.measure(0, 180, "a");
+    ids.unshift("x");
+    source.insert(0);
+    stop();
+    first.remember();
+    expect(mount(420).geometry.size(1)).toBe(50);
+    expect(mount(320, createDataSource(storage)).geometry.size(1)).toBe(50);
+    const second = mount();
+    expect(second.geometry.size(1)).toBe(180);
+    expect(second.geometry.known(1)).toBeUndefined();
+    second.geometry.measure(1, 90, "a");
+    second.remember();
+    expect(mount().geometry.size(1)).toBe(90);
+    source.update(1);
+    // Cleanup can run after this viewport stopped receiving edits.
+    second.remember();
+    expect(mount().geometry.size(1)).toBe(50);
+});
+
+test("restoring source estimates does not load offscreen keys or items", () => {
+    const reads: number[] = [];
+    const source = createDataSource({
+        getItem: (i) => {
+            reads.push(i);
+            return i;
+        },
+        getKey: (i) => {
+            reads.push(i);
+            return String(i);
+        },
+        getLength: () => 1_000_000,
+    });
+    const mount = () => {
+        const view = new Viewport<number>();
+        view.update({
+            height: 100,
+            inputs: { cross: 320, dataSource: source, drawDistance: 0, estimatedItemSize: 50 },
+        });
+        return view;
+    };
+    const first = mount();
+    for (let i = 500_000; i < 501_200; i++) first.geometry.measure(i, 60, String(i));
+    reads.length = 0;
+    first.remember();
+    const next = mount();
+    expect(next.geometry.total).toBe(50_010_000);
+    expect(next.geometry.knownSizes.size).toBe(0);
+    expect(reads.every((i) => i < 10)).toBe(true);
+    next.reset();
+    expect(mount().geometry.total).toBe(50_000_000);
+});
