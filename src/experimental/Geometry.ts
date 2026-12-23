@@ -775,7 +775,7 @@ export class Geometry<T> {
         return y >= this.total ? this.length : this.first(this.position(inclusive(y), true));
     }
     lastAt(offset: number) {
-        return this.first(this.row(this.at(offset)) + 1) - 1;
+        return this.first(this.row(min(this.at(offset), this.length - 1)) + 1) - 1;
     }
 
     column(index: number) {

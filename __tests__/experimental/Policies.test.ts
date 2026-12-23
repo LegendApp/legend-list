@@ -616,3 +616,20 @@ test("a late per-row subscriber can request the default visibility group alongsi
     stop();
     expect(amounts).toEqual([50, 30]);
 });
+
+test("the end of a grid with full-width items is its last item", () => {
+    const viewport = new Viewport<number>();
+    const grid = {
+        data,
+        estimatedItemSize: 50,
+        footer: 100,
+        numColumns: 2,
+        overrideItemLayout: (layout: { span?: number }) => {
+            layout.span = 2;
+        },
+    };
+    viewport.update({ height: 700, inputs: grid });
+    viewport.update({ target: { end: true } });
+    expect([viewport.start, viewport.end, viewport.endBuffered]).toEqual([88, 99, 99]);
+    expect(viewport.geometry.lastAt(viewport.geometry.total - 1)).toBe(99);
+});
