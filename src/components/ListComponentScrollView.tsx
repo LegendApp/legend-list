@@ -20,6 +20,7 @@ import {
     cancelNativeScrollToStart,
     hasNativeScrollToStart,
 } from "@/core/nativeScrollToStart";
+import { useLatestRef } from "@/hooks/useLatestRef";
 import type { LayoutRectangle, NativeSyntheticEvent } from "@/platform/platform-types";
 import { StyleSheet } from "@/platform/StyleSheet";
 import { listen$, peek$, useArr$, useStateContext } from "@/state/state";
@@ -103,6 +104,7 @@ export interface ListComponentScrollViewProps {
     useWindowScroll?: boolean;
     scrollElement?: HTMLElement | null;
     onLayout: (event: LayoutChangeEvent) => void;
+    onContentSizeChange?: (width: number, height: number) => void;
 }
 
 interface ExtraPropsFromRN {
@@ -175,6 +177,7 @@ export const ListComponentScrollView = forwardRef(function ListComponentScrollVi
         useWindowScroll = false,
         scrollElement: externalScrollElement,
         onLayout,
+        onContentSizeChange,
         ...props
     }: ListComponentScrollViewProps,
     ref: React.Ref<HTMLDivElement>,
@@ -711,6 +714,27 @@ export const ListComponentScrollView = forwardRef(function ListComponentScrollVi
             if (isExternalScroll) emitScroll();
         });
     }, [ctx, emitScroll, externalTarget, getRawScrollOffset, horizontal, isExternalScroll, onLayout]);
+
+    // The DOM has no content size event, so observe the content element. This observer is separate from the
+    // shared row observer because that one batches item size updates, which would still be pending in the callback.
+    const onContentSizeChangeRef = useLatestRef(onContentSizeChange);
+    const shouldReportContentSize = !!onContentSizeChange;
+    useLayoutEffect(() => {
+        const content = contentRef.current;
+        if (!shouldReportContentSize || !content) return;
+        let lastWidth: number | undefined;
+        let lastHeight: number | undefined;
+        const observer = new ResizeObserver(() => {
+            const { width, height } = getContentSize(content);
+            if (width !== lastWidth || height !== lastHeight) {
+                lastWidth = width;
+                lastHeight = height;
+                onContentSizeChangeRef.current?.(width, height);
+            }
+        });
+        observer.observe(content, { box: "border-box" });
+        return () => observer.disconnect();
+    }, [shouldReportContentSize]);
 
     const hiddenScrollIndicatorClassName =
         !isExternalScroll &&
