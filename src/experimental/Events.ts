@@ -3,6 +3,7 @@ import type { Controls } from "./Controls";
 import { timestamp } from "./clock";
 import { isNative } from "./host";
 import { abs, finite, max, min } from "./math";
+import { differs } from "./validation";
 import { waitingForLayout } from "./window";
 
 type Observer = { key: string; id?: string; notify: (value: ViewAmountToken) => void };
@@ -21,6 +22,8 @@ type Delivery = {
     fromData: boolean;
     reached: boolean;
 };
+
+const amountKeys = ["index", "item", "size", "isViewable", "sizeVisible", "scrollSize"] as const;
 
 export class Events<T> {
     start?: Delivery;
@@ -191,7 +194,7 @@ export class Events<T> {
         const g = v.geometry;
         const prev = this.last;
         if ((!g.length && !prev) || waitingForLayout(c, !prev)) return;
-        const { activeStickyIndex: is } = v;
+        const is = v.activeStickyIndex;
         const first = !prev || prev.dataKey !== p.dataKey;
         this.last = { dataKey: p.dataKey, sticky: is };
         if (p.onFirstVisibleItemChanged) {
@@ -285,7 +288,7 @@ export class Events<T> {
                 if (isViewable && dwell) {
                     const time = prior?.since.get(key) ?? now;
                     since.set(key, time);
-                    const delay = dwell - (now - time);
+                    const delay = time + dwell - now;
                     if (delay > 0) {
                         wait = min(wait, delay);
                         // A row waiting to become viewable keeps its last amount.
@@ -309,9 +312,8 @@ export class Events<T> {
                 if (pair === undefined) amounts.set(key, token);
                 if (isViewable) visible.set(key, token);
             }
-            for (const [key, t] of prior?.visible ?? [])
-                if (!visible.has(key)) changed.push({ ...t, isViewable: false });
-            for (const [key, t] of visible) if (!prior?.visible.has(key)) changed.push(t);
+            prior?.visible.forEach((t, key) => visible.has(key) || changed.push({ ...t, isViewable: false }));
+            visible.forEach((t, key) => prior?.visible.has(key) || changed.push(t));
             this.groups.set(id, { since, visible });
             if (changed.length) {
                 onViewableItemsChanged?.({
@@ -338,17 +340,7 @@ export class Events<T> {
             if (observer.id !== undefined) continue;
             const value = amounts.get(observer.key);
             const old = priorAmounts?.get(observer.key);
-            if (
-                value &&
-                (!old ||
-                    old.index !== value.index ||
-                    old.item !== value.item ||
-                    old.size !== value.size ||
-                    old.isViewable !== value.isViewable ||
-                    old.sizeVisible !== value.sizeVisible ||
-                    old.scrollSize !== value.scrollSize)
-            )
-                observer.notify(value);
+            if (value && (!old || differs(old, value, amountKeys))) observer.notify(value);
             // Leaving the viewport while still mounted reports one empty amount.
             else if (!value && old)
                 observer.notify({

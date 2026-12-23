@@ -4,7 +4,7 @@ import { flushSync } from "react-dom";
 import type { Controls } from "./Controls";
 import { cancelFrame, timestamp } from "./clock";
 import { listLength } from "./Geometry";
-import { abs, min } from "./math";
+import { abs, max, min } from "./math";
 import { Position, type PositionComponent } from "./Position.native";
 import { useCallback, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState } from "./reactHooks";
 import { Commit, Line, Pool } from "./slots";
@@ -126,11 +126,11 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         const node = () => (owner ?? host.current) as HTMLElement | null;
         const target = () => (useWindowScroll ? window : node());
         const contentNode = () => layer.current;
-        const max = () => {
+        const limit = () => {
             const el = owner ? contentNode() : host.current;
-            return Math.max(0, (el?.[h ? "scrollWidth" : "scrollHeight"] ?? 0) - viewportSize(node()));
+            return max(0, (el?.[h ? "scrollWidth" : "scrollHeight"] ?? 0) - viewportSize(node()));
         };
-        const clamp = (value: number) => sign * Math.max(0, min(max(), value * sign));
+        const clamp = (value: number) => sign * max(0, min(limit(), value * sign));
         const raw = () => (host.current ? sign * local() : 0);
         const move = (offset: number, animated = true) => {
             const dest = clamp(offset) + (owner ? owner[field] - raw() : 0);
@@ -140,7 +140,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             getBoundingClientRect: () => host.current?.getBoundingClientRect(),
             getContentNode: contentNode,
             getCurrentScrollOffset: () => (owner ? clamp(raw()) : raw()),
-            getMaxScrollOffset: max,
+            getMaxScrollOffset: limit,
             getRawScrollOffset: raw,
             getScrollableNode: node,
             getScrollEventTarget: target,
@@ -149,7 +149,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             isWindowScroll: () => !!useWindowScroll,
             scrollBy: (x, y) => target()?.scrollBy(x, y),
             scrollTo: ({ x = 0, y = 0, animated }) => move(h ? x : y, animated),
-            scrollToEnd: (options) => move(max(), options?.animated),
+            scrollToEnd: (options) => move(limit(), options?.animated),
             scrollToOffset: ({ offset, animated }) => move(offset, animated),
         };
         return { current };
@@ -163,7 +163,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         outdated,
         slots,
         stream,
-        sync,
         hostPosition,
         observe,
         publish,
@@ -173,7 +172,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         setHeader,
         setFooter,
         setSeparator,
-        footerSize,
     } = useViewport(
         // The custom host receives refScrollView itself.
         custom ? { ...props, refScrollView: undefined } : props,
@@ -234,7 +232,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         const target: EventTarget = useWindowScroll ? window : node;
         let last = -Infinity,
             previous = 0,
-            touching = false;
+            touching: boolean | undefined;
         function owns(event: Event, delta = 0) {
             for (const el of event.composedPath()) {
                 if (el === node) return true;
@@ -353,7 +351,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         const value = local();
         if (owner && (value >= v.frame.total || value <= -v.height)) return controls.events.visibility();
         const end = v.endOffset;
-        const offset = owner ? Math.max(0, min(value, end)) : value;
+        const offset = owner ? max(0, min(value, end)) : value;
         if (v.landing === input.endLanding && offset < end - 1) v.landing = undefined;
         // A scroll event for the last write can arrive while a newer anchor awaits commit.
         if (offset !== v.scroll && abs(offset - hostPosition.offset) >= 0.5) {
@@ -382,7 +380,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     input.refill = undefined;
                     v.fling = false;
                     v.drawLimit = Infinity;
-                    publish(v.update({ height: v.height, inputs: v.inputs, suppressFollow: true }));
+                    publish(v.relayout({ suppressFollow: true }));
                 }, 64);
                 const priorFrame = v.frame;
                 flushSync(() => observe(offset));
@@ -557,8 +555,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         });
         // The first row's separator follows its content in the row element.
         const first = shown.rows[0];
-        const leading = Separator && first && !first.lastRow ? v.elements.get(first.index) : undefined;
-        sizes.separator = (leading as Element | undefined)?.lastElementChild ?? null;
+        const leading = Separator && first && !first.lastRow && (v.elements.get(first.index) as Element);
+        sizes.separator = leading ? leading.lastElementChild : null;
         for (const node of [header.current, footer.current, sizes.separator]) {
             if (!node) continue;
             cells.set(node, null);
@@ -603,15 +601,15 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         style.textContent = `.${indicator}::-webkit-scrollbar:${h ? "horizontal" : "vertical"}{display:none}`;
         document.head.appendChild(style);
     }, [indicator, h]);
-    const attributes = hostProps(props);
-    for (const key of [
-        "showsHorizontalScrollIndicator",
-        "showsVerticalScrollIndicator",
-        "scrollEventThrottle",
-        "testID",
-        "scrollEnabled",
-    ])
-        delete attributes[key];
+    // React leaves out undefined attributes. These have no DOM equivalent.
+    const attributes = {
+        ...hostProps(props),
+        scrollEnabled: undefined,
+        scrollEventThrottle: undefined,
+        showsHorizontalScrollIndicator: undefined,
+        showsVerticalScrollIndicator: undefined,
+        testID: undefined,
+    };
     const position = (offset: number): React.CSSProperties => ({
         position: "absolute",
         [start]: offset,
@@ -637,16 +635,12 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const renderRow = useCallback(
         (row: Row<T>) => {
             const isHeader = v.headers?.next.has(row.index);
-            const column = h
-                ? {}
-                : {
-                      [rtl ? "right" : "left"]: gap
-                          ? `calc(${row.left} + ${gap * (Number.parseFloat(row.left) / 100)}px)`
-                          : row.left,
-                      width: gap
-                          ? `calc(${row.width} - ${gap * (1 - Number.parseFloat(row.width) / 100)}px)`
-                          : row.width,
-                  };
+            // A gap moves each column by its share and narrows it by the rest.
+            const inset = (length: string, share: number) => (gap ? `calc(${length} + ${gap * share}px)` : length);
+            const column = !h && {
+                [rtl ? "right" : "left"]: inset(row.left, Number.parseFloat(row.left) / 100),
+                width: inset(row.width, Number.parseFloat(row.width) / 100 - 1),
+            };
             const ready = !props.experimental_hideItemsUntilMeasured || !v.geometry.needsSize(row);
             const style: React.CSSProperties = {
                 // Limit repaints to each recycled row. As with PositionView, this clips row overflow.
@@ -742,9 +736,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         if (v.height) node.style[axis] = `${stream.frame.total}px`;
         const inner = node.firstElementChild!.firstElementChild as HTMLElement;
         if (v.fling && !h && !owner) inner.style.top = `${-v.scroll}px`;
-        if (footer.current) footer.current.style[start] = `${footerTop()}px`;
+        if (footer.current) footer.current.style[start] = `${v.leading + v.geometry.total}px`;
     };
-    const footerTop = () => v.content - v.trailing - after - footerSize;
     const shapeOf = () => [
         v.inputs,
         v.height,
@@ -772,7 +765,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                         frame={frame}
                         outdated={outdated}
                         run={(shown) => {
-                            sync();
                             commit(shown);
                             bind(shown);
                         }}
@@ -821,7 +813,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                         <div
                             ref={footer}
                             style={{
-                                ...position(footerTop()),
+                                ...position(v.leading + v.geometry.total),
                                 ...(props.ListFooterComponentStyle as React.CSSProperties),
                             }}
                         >

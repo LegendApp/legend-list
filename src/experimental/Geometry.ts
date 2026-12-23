@@ -1,80 +1,98 @@
 import { PackedRows } from "@/core/packRows";
-import type { CollectionChange } from "@/types.internal";
-import { abs, finite, max, min } from "./math";
+import type { DataSourceOperation } from "@/types.base";
+import { abs, max, min } from "./math";
 import type { ListInputs } from "./Viewport";
-import { layoutSize, sameValues } from "./validation";
+import { differs, layoutSize, sameValues } from "./validation";
 
 type SavedRow = { item: unknown; index: number; last: boolean; size: number; inputs: unknown[] };
 const saved = new WeakMap<object, Map<string, SavedRow>>();
 const limit = 1000;
 const requested = 128;
 
-export function listLength({ data, dataSource }: Pick<ListInputs<unknown>, "data" | "dataSource">) {
-    return dataSource?.getLength() ?? data?.length ?? 0;
+// The same boundary can be reached by adding fractional heights in different orders.
+export function inclusive(y: number) {
+    return y + abs(y) * 2 ** -40;
 }
+
+type Edit = Exclude<DataSourceOperation, { type: "reset" }>;
+// Row numbers beyond the covered blocks use the estimate without allocating storage.
+const blockSize = 32;
+type Cell = { size: number; key?: string; time: number };
+
+// Blocks are ordered by their first row. sum/known describe this block; top/items
+// are the Fenwick totals for this block and its predecessors up to the low bit.
+type Block = { time: number; start: number; rows: Cell[]; known: number; sum: number; top: number; items: number };
+// A row that can hold the scroll position. Its offset is from before a change.
+export type Anchor = { key: string; index: number; top: number };
 
 // Measured sizes survive an extraData change. A fixed-size callback can depend on it.
 export function sameSizing<T>(before: ListInputs<T>, next: ListInputs<T>) {
-    return (
-        next.getFixedItemSize === before.getFixedItemSize &&
-        next.keyExtractor === before.keyExtractor &&
-        next.estimatedItemSize === before.estimatedItemSize &&
-        next.estimateFromRows === before.estimateFromRows &&
-        (!next.getFixedItemSize || next.extraData === before.extraData)
+    return !(
+        differs(before, next, ["getFixedItemSize", "keyExtractor", "estimatedItemSize", "estimateFromRows"]) ||
+        (next.getFixedItemSize && next.extraData !== before.extraData)
     );
 }
 
-// A sparse Fenwick tree stores measured totals and counts by one-based row. For grids it stores the
-// change from each estimated row maximum instead, since one item won't determine the row height.
-// Plain lists and uniform grids need no per-item storage until an item is measured.
+export function listLength<T>({ dataSource, data }: Pick<ListInputs<T>, "dataSource" | "data">) {
+    const length = dataSource?.getLength() ?? data?.length ?? 0;
+    if (!Number.isInteger(length) || length < 0 || length > 0xffffffff) throw new RangeError("Invalid length");
+    return length;
+}
+
 export class Geometry<T> {
-    private readonly tree = new Map<number, { sum: number; count: number }>();
-    private measured = new Map<string, number>();
-    private paused?: Map<number, number>;
-    private readonly sizes = new Map<number, number>();
+    private blocks: Block[] = [];
+
+    // Only this prefix of the block index has up-to-date Fenwick totals.
+    private indexed = 0;
+    // The first unmeasured rows are above the reader. They have their own size, which keeps the rows on screen
+    // in place when the estimate changes.
+    private above = 0;
+    private free = 0;
+    // The unmeasured rows before the last position we placed.
+    private unknown = 0;
+    // A cell with an older or equal timestamp is a provisional height.
+    private invalidated = 0;
+    // Array remounts reuse the latest surviving measurements in insertion order.
+    private ordered: number[] = [];
+    // Sizes by item. One column shares the row blocks.
+    private cells = this.blocks;
+
+    private samples = 0;
     private byKey?: Map<string, number>;
     private readonly packing?: PackedRows;
     readonly gap: number;
     private count: number;
-    private capacity: number;
     readonly columns: number;
     estimate: number;
-    // The first `free` unmeasured rows are above the reader. They have their own size, which keeps the rows on screen
-    // in place while the estimate below follows the measured average.
-    private above = 0;
-    private free = 0;
+
     private positive = 0;
     // Single-column lists accumulate exact sizes. Grids accumulate changes to each estimated row maximum.
     private sum = 0;
-    sampled?: boolean;
+    sampled = false;
     length: number;
 
     // Only mixed layouts need to remember which callbacks declined a fixed size.
     private variable?: Set<number>;
-    private hints?: Set<number>;
+
     private prefix = 0;
-    // A prepend can change an index-dependent size. Keep the offsets as estimates until checked.
-    private confirmed?: Set<number>;
     revision = 0;
+    // Only rows after the first changed height can need a new position.
+    dirtyFrom = 0;
 
     private inputs: ListInputs<T>;
-    constructor(initial?: ListInputs<T>, previous?: Geometry<T>) {
-        const inputs = initial ?? {};
+    private readonly fixed: ListInputs<T>["getFixedItemSize"];
+    constructor(inputs: ListInputs<T> = {}, previous?: Geometry<T>) {
         this.inputs = inputs;
+        this.fixed = inputs.getFixedItemSize;
         const columns = inputs.numColumns ?? 1;
         this.columns = columns;
+        if (columns > 1) this.cells = [];
+
         const length = listLength(inputs);
-        if (!(Number.isInteger(length) && length >= 0 && length <= 0xffffffff)) throw new RangeError("Invalid length");
         this.length = length;
-        this.estimate = previous?.estimate ?? (initial ? (inputs.estimatedItemSize ?? 100) : 0);
-        // Clearing measured sizes keeps both estimates, including the one above the reader.
-        if (previous) {
-            this.above = previous.above;
-            this.free = previous.free;
-        }
+        this.estimate = previous?.estimate ?? inputs.estimatedItemSize ?? 100;
+        if (previous) this.keep(previous);
         this.gap = inputs.columnWrapperStyle?.rowGap ?? inputs.columnWrapperStyle?.gap ?? 0;
-        if (!(this.estimate >= 0 && finite(this.estimate))) throw new RangeError("Invalid estimate");
-        if (columns < 1 || !Number.isInteger(columns)) throw new RangeError("Invalid column count");
         if (columns > 1 && inputs.overrideItemLayout) {
             this.packing = new PackedRows(length, columns);
             const override = inputs.overrideItemLayout;
@@ -86,136 +104,172 @@ export class Geometry<T> {
             });
         }
         this.count = this.packing?.first.length ?? Math.ceil(length / columns);
-        this.capacity = 2 ** Math.ceil(Math.log2(max(1, this.count)));
         // An array can supply a better estimate without reading every row up to an initial index.
-        const sample =
-            inputs.data && inputs.getFixedItemSize && inputs.estimateFromRows
-                ? Array.from({ length: min(length, 20) }, (_, i) => this.fixedSize(i, this.item(i)))
-                : undefined;
-        if (sample && !this.variable) {
-            const sum = sample.reduce<number>((n, size) => n + size!, 0);
-            if (sum > 0) this.estimate = sum / sample.length;
-        }
-        if (initial && !this.estimate && !sample) this.estimate = 100;
-        if (sample) {
-            this.prefix = sample.length;
-            sample.forEach((size, index) => {
-                if (size !== undefined) this.measure(index, size);
-            });
-            // A zero estimate has no inverse offset. Find nonzero rows before locating the first window.
+        if (inputs.data && this.fixed && inputs.estimateFromRows) {
+            this.resolveTarget(min(length, 20) - 1);
+            if (!this.variable) this.estimate = this.cells[0]?.sum / this.prefix || this.estimate;
+            // The last sampled grid row can have cells that still use the estimate.
+            if (columns > 1 && length) this.fitRow(this.row(this.prefix - 1));
             if (!this.estimate) this.resolveTarget(length - 1);
-        }
+        } else if (!this.estimate) this.estimate = 100;
     }
 
     get hasMeasurements() {
-        return this.measured.size > 0;
+        return this.each((_, cell) => cell.key !== undefined, true);
     }
 
     // Keep positions stable through reflow. Each row must be measured again at the new width.
     reflow(next: ListInputs<T>) {
         this.inputs = next;
         this.byKey = undefined;
-        this.hints ??= new Set();
-        for (const index of this.measured.values()) this.hints.add(index);
+        this.invalidated++;
         // Keep array keys so the next refresh can relocate these provisional heights.
-        if (next.dataSource) this.measured.clear();
+        if (next.dataSource) {
+            this.each((_, cell) => {
+                cell.key = undefined;
+            }, true);
+        }
     }
 
-    // The tree already contains the ancestors needed by later rows up to capacity.
-    reuse(next: ListInputs<T>, appendOnly = false) {
-        const before = this.inputs;
-        const data = next.data;
-        const length = listLength(next);
-        const count = Math.ceil(length / this.columns);
-        if (!this.length || length < this.length) return false;
-        let changed: number[] | undefined;
-        if (data && before.data) {
-            const prior = before.data;
-            if (
-                this.hints?.size ||
-                data === prior ||
-                next.dataVersion !== before.dataVersion ||
-                !sameSizing(before, next)
-            )
+    // Apply an array change without rebuilding when unchanged rows keep their index.
+    reuse(next: ListInputs<T>) {
+        const { inputs: before, fixed } = this;
+        const { data } = next;
+        const prior = before.data;
+        if (
+            !data ||
+            !prior ||
+            !this.length ||
+            data.length < this.length ||
+            data === prior ||
+            next.dataVersion !== before.dataVersion ||
+            !sameSizing(before, next) ||
+            (fixed
+                ? this.packing || this.variable || !this.estimate || next.getItemType !== before.getItemType
+                : // Provisional rows have no key to follow, so only a rebuild can drop them.
+                  this.columns > 1 || this.invalidated || this.samples !== this.ordered.length)
+        )
+            return false;
+        const shift = data.length - prior.length;
+        const changed: number[] = [];
+        let start = prior.length;
+        if (fixed && shift) while (start && prior[start - 1] === data[start - 1 + shift]) start--;
+        if (!start) {
+            // Index-dependent sizes stay as hints until resolve() reads the latest item.
+            this.invalidated++;
+            this.prefix = 0;
+        } else if (!fixed) {
+            const key = next.keyExtractor;
+            if (key && this.ordered.some((i) => prior[i] !== data[i] && key(data[i], i) !== this.raw(i)!.key))
                 return false;
-            if (next.getFixedItemSize) {
-                if (
-                    this.packing ||
-                    this.variable ||
-                    this.measured.size ||
-                    !this.estimate ||
-                    next.getItemType !== before.getItemType
-                )
-                    return false;
-                const shift = length - this.length;
-                if (shift && prior.every((item, i) => data[i + shift] === item)) {
-                    this.byKey = undefined;
-                    this.confirmed = new Set();
-                    this.prefix = 0;
-                } else {
-                    // After a distant seek a contiguous array scan is cheaper than visiting every cached entry.
-                    // After a prepend, unchecked sizes are estimates until resolve() reads the latest item.
-                    const cached = this.confirmed ?? this.sizes;
-                    const sparse = cached.size * 4 < prior.length ? cached.keys() : undefined;
-                    const entries = sparse ? cached.size : prior.length;
-                    for (let i = 0; i < entries; i++) {
-                        const index = sparse ? sparse.next().value! : i;
-                        if (prior[index] === data[index] || !cached.has(index)) continue;
-                        changed ??= [];
-                        changed.push(index);
-                        if (changed.length > requested) return false;
-                    }
-                }
-            } else {
-                if (this.columns !== 1) return false;
-                for (const [key, index] of this.measured) {
-                    if (
-                        prior[index] !== data[index] &&
-                        next.keyExtractor &&
-                        next.keyExtractor(data[index], index) !== key
-                    )
-                        return false;
-                }
-            }
-            // Keys depend on both item and index. Pinned rows can have a key before they have a size.
-            for (const index of this.keys.keys()) if (!Object.is(prior[index], data[index])) this.keys.delete(index);
-        } else if (!appendOnly || next !== before || this.columns !== 1) return false;
-        // A new Fenwick root covers the entire old tree.
-        while (count > this.capacity) {
-            const root = this.tree.get(this.capacity);
-            if (root) this.tree.set(this.capacity * 2, { ...root });
-            this.capacity *= 2;
-        }
-        // An incomplete last row can grow when a new cell joins it.
-        if (length > this.length && this.length % this.columns) {
-            const growth = this.estimate - this.height(this.count - 1);
-            if (growth > 0) {
-                this.add(this.count - 1, growth);
-                this.sum += growth;
-            }
-        }
-        this.count = count;
-        this.length = length;
+        } else if (this.prefix * 4 > this.length) {
+            for (let i = 0; i < prior.length; i++)
+                if (prior[i] !== data[i] && this.known(i) !== undefined && changed.push(i) > requested) return false;
+        } else if (this.each((i) => prior[i] !== data[i] && changed.push(i) > requested)) return false;
+        // Keys depend on both item and index. Pinned rows can have a key before they have a size.
+        for (const index of this.keys.keys()) if (!Object.is(prior[index], data[index])) this.keys.delete(index);
+        const last = this.count - 1;
+        const partial = this.length % this.columns;
         this.inputs = next;
-        if (!changed) return true;
+        this.length = data.length;
+        this.count = Math.ceil(data.length / this.columns);
+        // A new cell can make an incomplete last row taller.
+        if (partial) this.fitRow(last);
         this.byKey = undefined;
-        // Refresh the affected tree nodes after the caller reads the old anchor offset.
-        return () => {
-            for (const index of changed) {
-                const size = this.fixedSize(index, this.item(index));
-                if (size !== undefined) this.measure(index, size);
-                else this.hint(index);
-            }
-        };
+        for (const index of changed) {
+            this.guess(index, this.size(index));
+            this.resolve(index);
+        }
+        return true;
     }
 
+    relocate?: (index: number, position?: true | "size") => number;
+    edit(operations: Edit[]) {
+        const { inputs, blocks } = this;
+        const last = listLength(inputs) - 1;
+        const append = operations.every((op) => op.type === "splice" && op.index >= this.length);
+        const keep = this.columns === 1 && (!this.fixed || append);
+        const tail = this.raw(last);
+        if (!append) this.keys.clear();
+        this.byKey = undefined;
+        const steps = operations.map((operation) => {
+            const move = operation.type === "move";
+            const from = move ? operation.from : operation.index;
+            const to = move ? operation.to : from;
+            const splice = operation.type === "splice";
+            const count = splice ? operation.deleteCount : operation.count;
+            const insertCount = splice ? operation.insertCount : count;
+            const preserve = operation.type === "update" && operation.layout === "preserve";
+            const end = from + count;
+            const transform = (i: number, position?: true | "size") => {
+                if (i >= from && i < end) {
+                    if (move) return to + i - from;
+                    if (position === true) return min(i, from + max(0, insertCount - 1));
+                    return position && preserve ? i : -1;
+                }
+                if (i >= end) i -= count;
+                return i < to ? i : i + insertCount;
+            };
+            if (!keep || preserve || append) return transform;
+            // Repack only the boundary blocks. Shift intact blocks without visiting their cells.
+            let n = max(0, this.find(min(from, to) - 1));
+            this.indexed = min(n, this.indexed);
+            const loose: Block[] = [];
+            const cuts = [from, end, to > from ? to + count : to];
+            const stop = max(...cuts);
+            for (let j = n; j < blocks.length; j++) {
+                const b = blocks[j];
+                const i = transform(b.start);
+                if (b.start > stop || (i >= 0 && cuts.every((t) => t < b.start || t > b.start + b.rows.length))) {
+                    b.start = i;
+                    blocks[n++] = b;
+                } else {
+                    loose.push(b);
+                }
+            }
+            blocks.length = n;
+            // A single moved row is always in the boundary blocks we reinsert below.
+            if (move && count > 1) blocks.sort((a, b) => a.start - b.start);
+            for (const b of loose)
+                b.rows.forEach((cell, j) => {
+                    this.samples--;
+                    this.sum -= cell.size;
+                    this.positive -= +!!cell.size;
+                    const dest = transform(b.start + j);
+                    if (dest >= 0) this.write(dest, cell);
+                });
+            return transform;
+        });
+        this.relocate = (i, kind) => {
+            for (const step of steps) if (i >= 0) i = step(i, kind);
+            return i;
+        };
+        if (!keep) return false;
+        this.length = this.count = last + 1;
+        this.revision++;
+        this.dirtyFrom = 0;
+        if (!append && inputs.estimateFromRows === true) this.estimate = inputs.estimatedItemSize || 100;
+        if (tail && !this.raw(last)) this.keepTail(last, tail);
+        return true;
+    }
+
+    private keepTail(index: number, cell: Cell) {
+        if (
+            cell.size &&
+            index === this.length - 1 &&
+            this.inputs.maintainScrollAtEnd &&
+            !this.fixed &&
+            cell.key === this.key(index, undefined, true)
+        )
+            this.guess(index, cell.size);
+    }
     item(index: number) {
         const inputs = this.inputs;
         return inputs.dataSource ? inputs.dataSource.getItem(index) : inputs.data![index];
     }
 
     private readonly keys = new Map<number, string>();
-    key(index: number, item?: T, remember = false) {
+    key(index: number, item?: T, remember?: boolean) {
         const inputs = this.inputs;
         if (!inputs.dataSource && !inputs.keyExtractor) return String(index);
         const known = this.keys.get(index);
@@ -233,129 +287,105 @@ export class Geometry<T> {
 
     // Only callers reading getState().sizes need the second index.
     get knownSizes() {
-        if (this.byKey) return this.byKey;
-        const sizes = new Map<string, number>();
-        for (const [index, size] of this.sizes) {
-            if (this.known(index) !== undefined) sizes.set(this.key(index), size);
+        if (!this.byKey) {
+            const sizes = new Map<string, number>();
+            this.each((index, { size }) => {
+                sizes.set(this.key(index), size);
+            });
+            this.byKey = sizes;
         }
-        this.byKey = sizes;
-        return sizes;
+        return this.byKey;
     }
 
     averages() {
         const averages: Record<string, { count: number; average: number }> = Object.create(null);
-        for (const [index, size] of this.sizes) {
-            if (!this.known(index) || (this.fixed && !this.variable?.has(index))) continue;
+        this.each((index, { size }) => {
+            if (!size || (this.fixed && !this.variable?.has(index))) return;
             const type = this.inputs.getItemType;
             const item = type && this.item(index);
             const name = (item !== undefined && type?.(item, index)) || "default";
             averages[name] ??= { average: 0, count: 0 };
             const value = averages[name];
             value.average += (size - value.average) / ++value.count;
-        }
+        });
         return averages;
     }
+    // Visit confirmed cells, or also provisional ones and those kept through an empty array.
+    private each(visit: (i: number, cell: Cell) => boolean | void, all?: boolean) {
+        // Visit keyed measurements in their original order. A mixed list also has unkeyed fixed heights.
+        const ordered = all && this.ordered.length;
+        if (ordered) {
+            if (this.ordered.some((i) => visit(i, this.raw(i)!))) return true;
+            if (!this.fixed) return false;
+        }
+        const since = all ? -1 : this.length ? this.invalidated : Infinity;
+        // Skip entire stale blocks.
+        return this.cells.some(
+            (b) =>
+                b.time > since &&
+                b.rows.some(
+                    (cell, i) => cell.time > since && (!ordered || cell.key === undefined) && visit(i + b.start, cell),
+                ),
+        );
+    }
     // Move known sizes and return the first surviving anchor in viewport priority order.
-    reconcile(
-        previous: Geometry<T>,
-        anchors: { key: string; index: number }[],
-        shift: number,
-        preserve: boolean,
-        relocate?: CollectionChange["relocate"],
-    ) {
+    reconcile(previous: Geometry<T>, anchors: Anchor[], shift: number, preserve: boolean) {
         const source = this.inputs.dataSource;
         const carry = preserve && this !== previous;
+        const edited = this.relocate;
+
         if (!this.length) {
-            // Keep only sparse measurements through a transient empty array.
-            if (!source && carry && previous.measured.size) {
-                this.measured = previous.measured;
-                this.paused = previous.paused ?? new Map();
-                if (!previous.paused)
-                    for (const index of this.measured.values()) this.paused.set(index, previous.size(index));
-                this.hints = previous.hints;
+            // Keep measurements through a transient empty array.
+            if (!source && carry && previous.hasMeasurements) {
+                this.blocks = previous.blocks;
+                this.cells = previous.cells;
+                this.ordered = previous.ordered;
+                this.invalidated = previous.invalidated;
             }
             return;
         }
-        const retain = (key: string, prior: number, index: number) => {
-            if (index < 0 || (this.fixed && this.resolve(index))) return;
-            this.measure(index, previous.paused?.get(prior) ?? previous.size(prior), key);
-            if (previous.hints?.has(prior)) this.hint(index);
+        // Try the edited, unchanged and shifted positions before scanning once for any others.
+        const pending = new Map<string, { cell?: Cell; index?: number }>();
+        const locate = (key: string, i: number, cell?: Cell) => {
+            const index = this.follow(key, i, shift, true);
+            if (index === undefined && !edited && !pending.has(key)) pending.set(key, { cell });
+            return index;
         };
-        // Without an edit log, try unchanged and shifted positions before a single shared scan.
-        let missing: Map<string, number> | undefined;
-        const locate = (key: string, prior: number) => {
-            const index = this.matchIndex(key, prior, shift, true);
-            if (index !== undefined) return index;
-            missing ??= new Map();
-            missing.set(key, -1);
+        const retain = (i: number, { size, key, time }: Cell) => {
+            if (i < this.length && !this.resolve(i) && (key !== undefined || (edited && time <= previous.invalidated)))
+                this.measure(i, size, key, +(time > previous.invalidated));
         };
-        if (carry) {
-            if (relocate) this.carry(previous, relocate);
-            else if (!source && this.fixed && previous.fixed) {
-                // Recompute only the fixed rows already contributing to the old offsets.
-                for (const i of previous.sizes.keys()) {
-                    if (i < this.length && !previous.variable?.has(i)) this.resolve(i);
-                }
-            }
-            for (const [key, prior] of previous.measured) {
-                const index = relocate ? relocate(prior, "size") : locate(key, prior);
-                // Reuse a streaming tail's height only as a hint. It still needs a fresh measurement.
-                if (
-                    index === -1 &&
-                    this.inputs.maintainScrollAtEnd &&
-                    prior === this.length - 1 &&
-                    !this.fixed &&
-                    this.has(prior, key, true) &&
-                    previous.size(prior) > 0
-                )
-                    this.guess(prior, previous.size(prior));
-                else if (index !== undefined) retain(key, prior, index);
+        if (carry)
+            previous.each((i, cell) => {
+                const { size, key } = cell;
+                const j = edited ? edited(i, "size") : key === undefined ? i : locate(key, i, cell);
+                if (j === undefined) return;
+                if (j < 0) this.keepTail(i, cell);
+                else if (key !== undefined || (edited ? size !== this.estimate : !source)) retain(j, cell);
+            }, true);
+        anchors.some((a) => locate(a.key, a.index) !== undefined);
+        let count = pending.size;
+        for (let i = 0; i < this.length && count; i++) {
+            const match = pending.get(this.key(i));
+            if (match && match.index === undefined) {
+                count--;
+                // As in a direct match, apply the measurement as soon as we find the key.
+                match.index = i;
+                if (match.cell) retain(i, match.cell);
             }
         }
-
-        let direct: { index: number; prior: number } | undefined;
-        for (const { key, index: prior } of anchors) {
-            const index = relocate ? relocate(prior, "anchor") : locate(key, prior);
-            if (index !== undefined && (!relocate || this.has(index, key, true))) {
-                direct = { index, prior };
-                break;
-            }
+        for (const prior of anchors) {
+            const index = pending.get(prior.key)?.index ?? this.follow(prior.key, prior.index, shift, true);
+            if (index !== undefined) return { index, prior };
         }
-        if (!missing) return direct;
-        let remaining = missing.size;
-        for (let i = 0; remaining && i < this.length; i++) {
-            const key = this.key(i);
-            if (missing.get(key) !== -1) continue;
-            missing.set(key, i);
-            remaining--;
-            const prior = previous.measured.get(key);
-            if (carry && prior !== undefined) retain(key, prior, i);
-        }
-        // A preferred row may have moved further than a later, directly matched row.
-        for (const { key, index: prior } of anchors) {
-            if (prior === direct?.prior) break;
-            const index = missing.get(key);
-            if (index !== undefined && index >= 0) return { index, prior };
-        }
-        return direct;
     }
 
-    // Only deviations can change the position of a retained row outside the next window.
-    private carry(previous: Geometry<T>, relocate: (i: number, kind: "size") => number) {
-        if ((!previous.revision && previous.estimate === this.estimate) || !(previous.fixed || previous.hints)) return;
-        for (const [prior, size] of previous.sizes) {
-            const hint = previous.hints?.has(prior);
-            if (size === this.estimate || (!hint && (!previous.fixed || previous.variable?.has(prior)))) continue;
-            const i = relocate(prior, "size");
-            if (i >= 0 && !this.resolve(i) && hint) this.guess(i, size);
-        }
-    }
     // Only the item and its measured geometry survive a remount. Mounted keys and slot state stay local.
-    private history(create = false) {
+    private history(create?: boolean) {
         const p = this.inputs;
         if (!p.data || this.columns !== 1 || p.ItemSeparatorComponent || !p.cross) return;
         const owner = p.keyExtractor ?? p.data;
-        const rows = saved.get(owner) ?? saved.get(p.data) ?? (create ? new Map<string, SavedRow>() : undefined);
+        const rows = saved.get(owner) ?? saved.get(p.data) ?? (create && new Map<string, SavedRow>());
         if (!rows) return;
         saved.set(p.data, rows);
         if (create) saved.set(owner, rows);
@@ -378,14 +408,13 @@ export class Geometry<T> {
         };
     }
     remember() {
-        const cache = this.measured.size && this.history(true);
+        const cache = this.length && this.ordered.length && this.history(true);
         if (!cache) return;
-        const { data, rows, inputs } = cache;
-        let skip = this.measured.size - limit;
-        for (const [key, index] of this.measured) {
-            if (skip-- > 0) continue;
+        const { rows, inputs, data } = cache;
+        for (const index of this.ordered.slice(-limit)) {
             const size = this.known(index);
             if (size === undefined) continue;
+            const key = this.raw(index)!.key!;
             rows.delete(key);
             rows.set(key, { index, inputs, item: data[index], last: index === data.length - 1, size });
             if (rows.size > limit) rows.delete(rows.keys().next().value!);
@@ -413,43 +442,36 @@ export class Geometry<T> {
         this.history()?.rows.clear();
     }
 
+    // An estimate for one row, replaced by its first measurement.
     private guess(index: number, size: number) {
-        this.measure(index, size);
-        this.hint(index);
-    }
-    private hint(index: number) {
+        this.measure(index, size, this.raw(index)?.key, 0);
         this.byKey?.delete(this.key(index));
-        this.hints ??= new Set();
-        this.hints.add(index);
     }
     // At a start seek, resolve the next row only after the previous row has its type estimate.
     fill(index: number, bottom?: number) {
         const type = this.inputs.getItemType;
-        if (!type || !this.inputs.dataSource || this.columns !== 1) return;
+        if (!type || !this.inputs.dataSource || this.columns > 1) return;
         let averages: ReturnType<Geometry<T>["averages"]> | undefined;
-        for (; index < this.length && (bottom === undefined || this.offset(index) <= bottom); index++) {
-            if (!this.sizes.has(index) && !this.resolve(index)) {
+        do {
+            if (!this.raw(index) && !this.resolve(index)) {
                 averages ??= this.averages();
                 const item = this.item(index);
-                const avg = item !== undefined ? averages[type(item, index) || "default"]?.average : undefined;
+                const avg = item !== undefined && averages[type(item, index) || "default"]?.average;
                 if (avg && (bottom !== undefined || avg > this.estimate)) this.guess(index, Math.round(avg * 8) / 8);
             }
-            if (bottom === undefined) break;
-        }
+        } while (++index < this.length && this.offset(index) <= bottom!);
     }
     needsSize(row: { fixed: boolean; index: number }) {
         return !row.fixed && this.known(row.index) === undefined;
     }
     known(index: number) {
-        return this.hints?.has(index) || (this.confirmed && !this.confirmed.has(index))
-            ? undefined
-            : this.sizes.get(index);
+        const cell = this.raw(index);
+        if (cell && index < this.length && cell.time > this.invalidated) return cell.size;
     }
 
     // Only requested keys are remembered, and a remembered index is checked before use. A miss
-    // holds until the content changes, so pinned keys do not scan every frame.
+    // holds until the next change, so pinned keys do not scan every frame.
     private found = new Map<string, number>();
-    private stamp?: unknown;
     index(key: string): number | undefined {
         const inputs = this.inputs;
         const source = inputs.dataSource;
@@ -458,37 +480,36 @@ export class Geometry<T> {
             return Number.isInteger(index) && this.has(index, key) ? index : undefined;
         }
         const found = this.found;
-        const stamp = source ? source.getRevision() : inputs.data;
-        if (this.stamp !== stamp) {
-            this.stamp = stamp;
-            for (const [other, at] of found) if (at < 0) found.delete(other);
-        }
         let index = found.get(key);
         found.delete(key);
         if (index === undefined || (index >= 0 && !this.has(index, key))) {
-            index = source?.getIndex ? (source.getIndex(key) ?? -1) : -1;
-            if (!source?.getIndex) for (let i = 0; index < 0 && i < this.length; i++) if (this.has(i, key)) index = i;
+            const scan = !source?.getIndex;
+            index = source?.getIndex?.(key) ?? -1;
+            for (let i = 0; scan && index < 0 && i < this.length; i++) if (this.has(i, key)) index = i;
             if (found.size >= requested) found.delete(found.keys().next().value!);
         }
         found.set(key, index);
         return index < 0 ? undefined : index;
     }
-    private has(index: number, key: string, remember = false) {
+    private has(index: number, key: string, remember?: boolean) {
         return index >= 0 && index < this.length && this.key(index, undefined, remember) === key;
     }
     // Try the old index and a possible prepend before scanning for the key.
-    matchIndex(key: string, prior: number, shift: number, remember = false) {
+    matchIndex(key: string, prior: number, shift: number, remember?: boolean) {
         if (this.has(prior, key, remember)) return prior;
         if (shift && this.has(prior + shift, key, remember)) return prior + shift;
     }
-    // Remembered keys usually survive an edit at their relocated, unchanged or shifted index.
-    inherit(previous: Geometry<T>, shift: number, relocate?: CollectionChange["relocate"]) {
-        const found = previous.found;
+
+    follow(key: string, prior: number, shift: number, remember?: boolean) {
+        return this.matchIndex(key, this.relocate?.(prior, true) ?? prior, shift, remember);
+    }
+    // Remembered keys usually survive at their relocated, unchanged or shifted index.
+    inherit({ found, relocate }: Geometry<T>, shift: number, edited?: boolean) {
+        this.relocate = edited ? relocate : undefined;
         this.found = new Map();
         for (const [key, prior] of found) {
-            if (prior < 0) continue;
-            const index = relocate ? relocate(prior, "anchor") : this.matchIndex(key, prior, shift);
-            if (index !== undefined && (!relocate || this.has(index, key))) this.found.set(key, index);
+            const index = this.follow(key, prior, shift);
+            if (index !== undefined) this.found.set(key, index);
         }
     }
 
@@ -500,104 +521,143 @@ export class Geometry<T> {
         return this.packing ? (this.packing.first[row] ?? this.length) : min(this.length, row * this.columns);
     }
 
-    size(index: number) {
-        return (
-            this.sizes.get(index) ?? (this.free && this.offset(index, true) < this.free ? this.above : this.estimate)
-        );
+    private find(row: number, blocks = this.blocks) {
+        let i = 0,
+            j = blocks.length;
+        if (j && blocks[j - 1].start <= row) return j - 1;
+        // Try the dense-list position before falling back to binary search after an edit or gap.
+        const group = row >>> 5;
+        if (group + 1 < j && blocks[group].start <= row && blocks[group + 1].start > row) return group;
+        while (i < j) {
+            const m = (i + j) >>> 1;
+            if (blocks[m].start <= row) i = m + 1;
+            else j = m;
+        }
+        return i - 1;
+    }
+    private raw(i: number): Cell | undefined {
+        const b = this.cells[this.find(i, this.cells)];
+        // Safari is slow to read past the end of an array.
+        if (b && i < b.start + b.rows.length) return b.rows[i - b.start];
+    }
+    size(i: number) {
+        return this.raw(i)?.size ?? (this.free && this.unmeasured(i) < this.free ? this.above : this.estimate);
     }
 
-    private height(row: number) {
-        if (this.columns === 1) return this.size(row);
+    // Set a grid row to its tallest cell.
+    private fitRow(row: number, until = -1) {
         let height = 0;
         const end = this.first(row + 1);
-        for (let i = this.first(row); i < end; i++) height = max(height, this.size(i));
-        return height;
+        for (let i = this.first(row); i < end; i++) {
+            if (i === this.prefix && i <= until) this.resolve(this.prefix++, undefined, undefined, true);
+            height = max(height, this.size(i));
+        }
+        return this.write(row, this.shared(height));
     }
 
-    private get fixed() {
-        return this.inputs.getFixedItemSize;
-    }
-
-    private fixedSize(index: number, item: T | undefined, type?: string) {
-        const inputs = this.inputs;
-        const size = inputs.getFixedItemSize!(item!, index, type ?? inputs.getItemType?.(item!, index) ?? "");
-        if (size !== undefined) return layoutSize(size);
-        this.variable ??= new Set();
-        this.variable.add(index);
-    }
-    resolve(index: number, item?: T, type?: string) {
+    resolve(index: number, item?: T, type?: string, filling?: boolean) {
         if (!this.fixed || this.variable?.has(index)) return false;
         if (this.known(index) !== undefined) return true;
         if (item === undefined) item = this.item(index);
         if (this.inputs.dataSource && item === undefined) return false;
-        const size = this.fixedSize(index, item, type);
-        if (size !== undefined) this.measure(index, size);
-        return size !== undefined;
-    }
-
-    resolveTarget(index: number, initial = false) {
-        if (!this.fixed) return;
-        if (initial || this.inputs.dataSource) this.resolve(index);
-        else while (this.prefix <= index) this.resolve(this.prefix++);
-    }
-
-    measure(index: number, size: number, key?: string) {
-        if (!(index >= 0 && index < this.length && size >= 0 && finite(size))) return false;
-        if (key !== undefined) this.measured.set(key, index);
-        this.byKey?.set(key ?? this.key(index), size);
-        this.hints?.delete(index);
-        if (this.confirmed) {
-            this.confirmed.add(index);
-            if (this.confirmed.size === this.sizes.size && this.sizes.has(index)) this.confirmed = undefined;
+        const size = this.fixed(item!, index, type ?? this.inputs.getItemType?.(item!, index) ?? "");
+        if (size === undefined) {
+            this.variable ??= new Set();
+            this.variable.add(index);
+            return false;
         }
-        const known = this.sizes.get(index);
-        if (known === size) return false;
-        const row = this.row(index);
-        const before = this.height(row);
-        this.sizes.set(index, size);
-        const change = this.height(row) - before;
-        const added = this.columns === 1 ? size - (known ?? 0) : change;
-        this.sum += added;
-        this.positive += Number(!!size) - Number(!!known);
-        this.add(row, added, +(this.columns === 1 && known === undefined));
-        if (!change) return false;
-        this.revision++;
+        this.measure(index, layoutSize(size), undefined, undefined, filling);
         return true;
     }
 
-    private add(row: number, delta: number, first = 0) {
-        for (let i = row + 1; i <= this.capacity && i < 0x100000000; i += (i & -i) >>> 0) {
-            const node = this.tree.get(i);
-            if (node) {
-                node.sum += delta;
-                node.count += first;
-            } else this.tree.set(i, { count: first, sum: delta });
+    resolveTarget(index: number, initial?: boolean) {
+        if (!this.fixed || index >= this.length) return;
+        if (initial || this.inputs.dataSource) this.resolve(index);
+        else
+            while (this.prefix <= index) {
+                if (this.columns === 1) this.resolve(this.prefix++);
+                else this.fitRow(this.row(this.prefix), index);
+            }
+    }
+
+    private fixedRows: Cell[] = [];
+    // Identical unkeyed cells can share a size and a measurement generation.
+    // Overwriting a cache entry leaves existing rows intact.
+    private shared(size: number, time = this.invalidated + 1, key?: string): Cell {
+        if (key !== undefined) return { key, size, time };
+        const bucket = size & 511;
+        const cached = this.fixedRows[bucket];
+        if (cached?.size === size && cached.time === time) return cached;
+        const cell = { size, time };
+        this.fixedRows[bucket] = cell;
+        return cell;
+    }
+    measure(index: number, size: number, key?: string, time = this.invalidated + 1, filling?: boolean) {
+        if (index < 0 || index >= this.length || !(size >= 0 && size < Infinity)) return false;
+        this.byKey?.set(key ?? this.key(index), size);
+        const cell = this.shared(size, time, key);
+        return this.write(index, cell, this.cells) || (!filling && this.columns > 1 && this.fitRow(this.row(index)));
+    }
+    private write(row: number, cell: Cell, blocks = this.blocks) {
+        let j = this.find(row, blocks),
+            b = blocks[j];
+        if (!b || row >= b.start + blockSize) {
+            b = blocks[++j];
+            if (b && b.start + b.rows.length <= row + blockSize) {
+                b.rows = Array(b.start - row).concat(b.rows);
+                b.start = row;
+            } else {
+                b = { items: 0, known: 0, rows: [], start: row, sum: 0, time: 0, top: 0 };
+                blocks.splice(j, 0, b);
+                if (blocks === this.blocks) this.indexed = min(this.indexed, j);
+            }
         }
+        const i = row - b.start,
+            old = b.rows[i];
+        if (cell.key !== undefined && this.inputs.data && this.columns === 1 && old?.key === undefined)
+            this.ordered.push(row);
+        b.rows[i] = cell;
+        b.time = max(b.time, cell.time);
+        const diff = cell.size - (old?.size ?? 0);
+        b.sum += diff;
+        if (blocks !== this.blocks) return false;
+        if (!old) {
+            this.samples++;
+            b.known++;
+        }
+        this.positive += +!!cell.size - +!!old?.size;
+        this.sum += diff;
+        for (let k = j + 1; k <= this.indexed; k += k & -k) {
+            blocks[k - 1].top += diff;
+            if (!old) blocks[k - 1].items++;
+        }
+        if (cell.size === (old?.size ?? this.estimate) && (!this.free || old)) return false;
+        this.revision++;
+        this.dirtyFrom = min(row, this.dirtyFrom);
+        return true;
     }
-
     get total() {
-        const estimated = this.count - (this.columns === 1 ? this.sizes.size : 0);
-        return this.place(this.count, estimated, this.sum) - (this.count && this.gap);
+        return this.place(this.count, this.samples, this.sum) - (this.count ? this.gap : 0);
     }
 
-    learn(start = -1, end = -1, height = Infinity) {
-        // A far jump leaves unmeasured rows above that were laid out with the estimate before this change.
+    learn(start = -1, end = start, height = Infinity) {
+        let next: number;
+        const mode = this.inputs.estimateFromRows;
         if (this.columns !== 1) return false;
         if (!this.free) this.above = this.estimate;
-        let next: number;
-        if (this.inputs.estimateFromRows === true) {
-            if (!this.positive) return false;
+        if (mode === true) {
             this.sampled = true;
+            if (!this.positive) return false;
             next = this.sum / this.positive;
         } else {
-            if (this.sampled || !this.inputs.estimateFromRows || start < 0 || end <= start) return false;
+            if (this.sampled || mode !== "visible" || start < 0 || end <= start) return false;
             let count = 0,
                 largest = 0,
                 sum = 0;
-            for (let index = start; index <= end; index++) {
-                const size = this.known(index);
+            for (; start <= end; start++) {
+                const size = this.known(start);
                 if (size === undefined) return false;
-                if (size > 0 && (!this.fixed || this.variable?.has(index))) {
+                if (size > 0 && (!this.fixed || this.variable?.has(start))) {
                     count++;
                     sum += size;
                     largest = max(largest, size);
@@ -611,10 +671,10 @@ export class Geometry<T> {
             if (next < this.estimate && largest > this.estimate) return false;
             if (abs(next - this.estimate) <= 1) return false;
         }
-        // Every change commits a new length. Small ones can wait while the rows above the reader keep their own size.
         if (next > height * 2 || abs(next - this.estimate) < (this.free ? next / 50 : 0.01)) return false;
         this.estimate = next;
         this.revision++;
+        this.dirtyFrom = 0;
         return true;
     }
     // Keep a row in place by sharing the error among the unmeasured rows above it. Avoid an offset write
@@ -627,64 +687,101 @@ export class Geometry<T> {
             // Use their size above the window when they agree with each other but differ from the average.
             const size = this.known(first);
             if (size && size === this.known(first + 1) && size === this.known(first + 2) && size !== this.known(at)) {
-                this.free = this.offset(first, true);
+                this.free = this.unmeasured(first);
                 this.above = size;
                 return;
             }
             if (!rising) return;
         }
-        this.free = this.offset(index, true);
+        this.free = this.unmeasured(index);
         if (this.free) {
             const above = this.above + (top - this.offset(index)) / this.free;
             if (above > this.estimate / (rising ? 4 : 3) && above < this.estimate * 3) this.above = above;
         }
     }
-    // An edit preserves the accumulated adjustment. Inserted rows start at the current average.
-    keep(previous: Geometry<T>, index: number, prior = index) {
-        const rows = previous.offset(prior, true);
-        this.hold(index, this.offset(index) + previous.place(0, rows, 0) - rows * this.estimate);
+    // An edit keeps the size of the unmeasured rows above the reader. Inserted rows start at the current average.
+    keep({ above, free }: Geometry<T>, index?: number) {
+        // A grid has one estimate for its rows of cells.
+        if (this.columns > 1) return;
+        this.above = above;
+        this.free = index === undefined ? free : min(free, this.unmeasured(index));
     }
-    // The end of a prefix of rows, from its measured sizes and its number of unmeasured rows.
-    private place(rows: number, free: number, sum: number) {
-        return sum + rows * this.gap + free * this.estimate + min(free, this.free) * (this.above - this.estimate);
+    // Where a prefix of rows ends, from the sum and count of its measured rows. The others use an estimate,
+    // so a new estimate changes no cached totals.
+    private place(rows: number, known: number, sum: number) {
+        const unknown = rows - known;
+        return sum + rows * this.gap + unknown * this.estimate + min(unknown, this.free) * (this.above - this.estimate);
     }
-    offset(index: number, countOnly = false) {
-        if (index >= this.length && !countOnly) return this.total;
-        const rows = this.row(index);
-        let sum = 0;
-        let free = rows;
-        for (let row = rows; row > 0; row -= (row & -row) >>> 0) {
-            const node = this.tree.get(row);
-            if (node) {
-                sum += node.sum;
-                free -= node.count;
+    // The offset of a row, or the row at an offset.
+    private position(target: number, byHeight?: boolean) {
+        const a = this.blocks;
+        while (this.indexed < a.length) {
+            // Add the preceding totals that this one covers.
+            const b = a[this.indexed];
+            const n = ++this.indexed;
+            b.top = b.sum;
+            b.items = b.known;
+            for (let k = 1; !(n & k); k *= 2) {
+                b.top += a[n - k - 1].top;
+                b.items += a[n - k - 1].items;
             }
         }
-        return countOnly ? free : this.place(rows, free, sum);
+        let known = 0,
+            n = 0,
+            sum = 0;
+        if (byHeight)
+            for (let step = 1 << (31 - Math.clz32(a.length)); step > 0; step >>>= 1) {
+                const m = n + step;
+                if (m < a.length && this.place(a[m].start, known + a[m - 1].items, sum + a[m - 1].top) <= target) {
+                    known += a[m - 1].items;
+                    sum += a[m - 1].top;
+                    n = m;
+                }
+            }
+        else {
+            n = this.find(target);
+            for (let i = n; i > 0; i &= i - 1) {
+                known += a[i - 1].items;
+                sum += a[i - 1].top;
+            }
+        }
+        const b = a[n];
+        const inside = b && (byHeight ? this.place(b.start, known, sum) : b.start) <= target;
+        let row = inside ? b.start : 0;
+        let unknown = row - known;
+        let y = this.place(row, known, sum);
+        if (inside) {
+            const end = min(row + b.rows.length, byHeight ? Infinity : target);
+            for (; row < end; row++) {
+                const next =
+                    y +
+                    (b.rows[row - b.start]?.size ?? (unknown++ < this.free ? this.above : this.estimate)) +
+                    this.gap;
+                if (byHeight && next > target) return row;
+                y = next;
+            }
+        }
+        // Only unmeasured rows remain before the next block. The first of them can use the size above the reader.
+        if (!byHeight) {
+            this.unknown = unknown + target - row;
+            return y - this.place(row, row - unknown, 0) + this.place(target, row - unknown, 0);
+        }
+        const first = max(0, this.free - unknown);
+        const rest = target - y - first * (this.above + this.gap);
+        return max(0, Math.floor(row + first + rest / ((rest < 0 ? this.above : this.estimate) + this.gap)));
+    }
+    offset(index: number) {
+        return index >= this.length ? this.total : this.position(this.row(index));
+    }
+    // The number of unmeasured rows before this one.
+    private unmeasured(index: number) {
+        this.offset(index);
+        return this.unknown;
     }
 
     at(y: number) {
-        if (y >= this.total) return this.length;
-        let row = 0;
-        let free = 0;
-        let sum = 0;
-        // offset() sums the same terms in another order. A row starting at y must own it.
-        const reach = y + abs(y) * 2 ** -40;
-        for (let step = this.capacity; step >= 1; step /= 2) {
-            const next = row + step;
-            if (next > this.count) continue;
-            const node = this.tree.get(next);
-            const above = free + step - (node?.count ?? 0);
-            const size = sum + (node?.sum ?? 0);
-            if (this.place(next, above, size) <= reach) {
-                row = next;
-                free = above;
-                sum = size;
-            }
-        }
-        return this.first(row);
+        return y >= this.total ? this.length : this.first(this.position(inclusive(y), true));
     }
-
     lastAt(offset: number) {
         return this.first(this.row(this.at(offset)) + 1) - 1;
     }
@@ -703,10 +800,15 @@ export class Geometry<T> {
         if (this.first(row) < start) row++;
         let index = this.first(row);
         let y = this.offset(index);
+        let free = this.unknown;
+        const a = this.blocks;
+        let n = this.find(row);
         for (; row < this.count && y < bottom; row++) {
             const end = this.first(row + 1);
             for (; index < end; index++) emit(index, y);
-            y += this.height(row) + this.gap;
+            if (a[n + 1]?.start === row) n++;
+            const b = a[n];
+            y += (b?.rows[row - b.start]?.size ?? (free++ < this.free ? this.above : this.estimate)) + this.gap;
         }
     }
 }

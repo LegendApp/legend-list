@@ -112,8 +112,7 @@ export class Controls<T> {
                 !frame.rows.some((row) => geometry.needsSize(row)))
         )
             return false;
-        const delay = max(0, min(160, landing.expires - timestamp()));
-        this.setDeadline(delay, () => {
+        this.setDeadline(max(0, min(160, landing.expires - timestamp())), () => {
             this.cancel();
             // A final scroll event isn't guaranteed after motion deferred the edge callbacks.
             if (!this.detached) this.events.edges();
@@ -138,7 +137,7 @@ export class Controls<T> {
         const next = (history.at(-1)?.scroll ?? 0) + delta;
         this.clock = recordScroll(history, next, now, emitted, this.clock);
         const { height, inputs } = this.view;
-        const jumped = height > 0 && abs(delta) > height * (isNative ? 2 : 1);
+        const jumped = height > 0 && abs(delta) > (isNative ? 2 * height : height);
         // A macOS scrollbar seek is not a fling. Native touch flings can span multiple screens.
         if (isNative && jumped && inputs.synchronous === "macos") history.length = 0;
         const speed = abs(velocity(history, now));
@@ -276,20 +275,18 @@ export class Controls<T> {
         animated,
     }: Parameters<Ref["scrollIndexIntoView"]>[0]) {
         const v = this.view;
-        if (index < 0 || index >= v.geometry.length) return Promise.resolve();
-        v.geometry.resolveTarget(index);
-        const top = v.leading + v.positionAtIndex(index) + itemOffset;
-        const start = top - (viewportMargin?.start ?? 0);
-        const end = top + (itemLength ?? v.geometry.size(index) - itemOffset) + (viewportMargin?.end ?? 0) - v.height;
-        if (start < v.scroll || end > v.scroll)
-            return this.move({ offset: start < v.scroll ? start : min(start, end) }, animated);
+        if (index >= 0 && index < v.geometry.length) {
+            v.geometry.resolveTarget(index);
+            const top = v.leading + v.positionAtIndex(index) + itemOffset;
+            const start = top - (viewportMargin?.start ?? 0);
+            const end =
+                top + (itemLength ?? v.geometry.size(index) - itemOffset) + (viewportMargin?.end ?? 0) - v.height;
+            if (start < v.scroll || end > v.scroll)
+                return this.move({ offset: start < v.scroll ? start : min(start, end) }, animated);
+        }
         return Promise.resolve();
     }
-    position = (key: string) => {
-        const v = this.view;
-        const index = v.geometry.index(key);
-        return index === undefined ? undefined : v.positionAtIndex(index);
-    };
+    position = (key: string) => this.locate(key)();
     // Resolve a key again only after a data change. Probe its old and shifted index before scanning.
     private locate(key: string) {
         let geometry: typeof this.view.geometry | undefined;
@@ -300,7 +297,7 @@ export class Controls<T> {
             const v = this.view;
             const g = v.geometry;
             if (generation !== v.generation || geometry !== g) {
-                if (index !== undefined) index = g.matchIndex(key, index, g.length - length);
+                if (index !== undefined) index = g.follow(key, index, g.length - length);
                 index ??= g.index(key);
                 geometry = g;
                 generation = v.generation;
@@ -341,23 +338,21 @@ export class Controls<T> {
     private signal(name: string): unknown {
         const v = this.view;
         const { geometry: g, inputs } = v;
-        if (name === "snapToOffsets") return this.snapOffsets(this.props.snapToIndices);
-        if (name === "lastItemKeys") {
-            v.lastItemKeys ??= Array.from({ length: min(inputs?.numColumns ?? 1, g.length) }, (_, i) =>
-                g.key(g.length - 1 - i),
-            );
-            return v.lastItemKeys;
-        }
         const values: Record<string, unknown> = {
+            ...this.flags(),
             adaptiveRender: this.mode,
             anchoredEndSpaceSize: v.space,
             footerSize: inputs?.footer ?? 0,
             headerSize: inputs?.header ?? 0,
+            get lastItemKeys() {
+                v.lastItemKeys ??= Array.from({ length: min(g.columns, g.length) }, (_, i) => g.key(g.length - 1 - i));
+                return v.lastItemKeys;
+            },
             otherAxisSize: this.intrinsic,
             readyToRender: !!v.height && (!this.inferCross || !g.length),
             totalSize: g.total,
         };
-        return values[name] ?? (this.flags() as Record<string, unknown>)[name];
+        return name === "snapToOffsets" ? this.snapOffsets(this.props.snapToIndices) : values[name];
     }
     mode: "normal" | "light" = "normal";
     state = (): LegendListState => {

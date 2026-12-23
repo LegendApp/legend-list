@@ -25,7 +25,7 @@ export type StickyDriver =
 export function useNativeSticky<T>(
     controls: Controls<T>,
     host: React.RefObject<React.ComponentRef<typeof ScrollView> | null>,
-    horizontal: boolean,
+    coordinate: "x" | "y",
     commit: () => void,
     Header?: React.ComponentType<any>,
 ) {
@@ -47,9 +47,8 @@ export function useNativeSticky<T>(
         }
         function stop() {
             clearTimeout(timer);
-            last = timer = undefined;
             binding?.detach();
-            target = binding = undefined;
+            last = target = binding = undefined;
         }
         function connect() {
             const node = host.current?.getScrollableNode?.();
@@ -57,9 +56,7 @@ export function useNativeSticky<T>(
             stop();
             target = node;
             if (node != null)
-                binding = attach!(node, "onScroll", [
-                    { nativeEvent: { contentOffset: { [horizontal ? "x" : "y"]: offset } } },
-                ]);
+                binding = attach!(node, "onScroll", [{ nativeEvent: { contentOffset: { [coordinate]: offset } } }]);
             return true;
         }
         function settle() {
@@ -96,7 +93,7 @@ export function useNativeSticky<T>(
             settle,
             stop,
         };
-    }, [enabled, controls, host, horizontal, attach, commit, Header]);
+    }, [enabled, controls, host, coordinate, attach, commit, Header]);
     useLayoutEffect(() => {
         controls.view.nativeSticky = !!driver;
         driver?.connect?.();
@@ -105,27 +102,15 @@ export function useNativeSticky<T>(
     return driver;
 }
 
-// How far past its pin start the offset is, in the direction the header pins.
-function progress({ start, reverseOrigin }: Pin, scroll: number) {
-    return reverseOrigin === undefined ? scroll - start : reverseOrigin - start - scroll;
-}
-
-export function pinAt(pin: Pin, scroll: number) {
-    const { distance, release, reverseOrigin } = pin;
-    if (distance <= 0) return 0;
-    const p = progress(pin, scroll);
-    const translation = min(distance, max(0, p));
-    return reverseOrigin !== undefined
-        ? -translation
-        : release !== undefined && p > release
-          ? translation * max(0, release + 1 - p)
-          : translation;
+export function pinAt({ distance, release, start }: Pin, scroll: number) {
+    const p = scroll - start;
+    const translation = max(0, min(distance, p));
+    return release !== undefined && p > release ? translation * max(0, release + 1 - p) : translation;
 }
 
 // Both curves share a slope only while each one is pinned.
-function pinned(pin: Pin, scroll: number) {
-    const p = progress(pin, scroll);
-    return p >= 0 && p < pin.distance;
+function pinned({ distance, start }: Pin, scroll: number) {
+    return scroll >= start && scroll - start < distance;
 }
 
 /**
@@ -150,14 +135,15 @@ export function stickyShift(
 export function stickyTranslation(offset: Animated.Value, pin: Pin) {
     const { start, distance, release, reverseOrigin } = pin;
     if (distance <= 0) return 0;
-    const right = finite(distance) ? "clamp" : "extend";
-    const d = finite(distance) ? distance : 1;
+    const bounded = finite(distance);
+    const right = bounded ? "clamp" : "extend";
+    const d = bounded ? distance : 1;
     const reverse = reverseOrigin !== undefined;
     const from = reverse ? reverseOrigin - start - d : start;
     const inputRange = [from, from + d];
     const outputRange = reverse ? [-d, 0] : [0, d];
     // Return a pushed header inline once it has left the viewport.
-    if (!reverse && release !== undefined && finite(distance)) {
+    if (!reverse && release !== undefined && bounded) {
         inputRange.push(start + release, start + release + 1);
         outputRange.push(d, 0);
     }

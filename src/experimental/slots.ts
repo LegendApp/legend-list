@@ -4,6 +4,7 @@ import { isNative } from "./host";
 import { abs } from "./math";
 import { createElement, memo, useLayoutEffect, useMemo, useReducer, useRef, useState } from "./reactHooks";
 import { type Frame, type Row, stickyTravel, type Viewport } from "./Viewport";
+import { differs } from "./validation";
 import { holdsPin, reserveSlots } from "./window";
 
 export type Signal<T> = {
@@ -47,30 +48,31 @@ const Slot = memo(function RenderSlot<T>({ signal, render }: SlotProps<T>) {
     return render(current && unchanged(row, current) ? current : row);
 }) as <T>(props: SlotProps<T>) => React.ReactElement | null;
 
+const rowKeys = [
+    "key",
+    "index",
+    "last",
+    "lastRow",
+    "item",
+    "left",
+    "width",
+    "fixed",
+    "type",
+    "version",
+    "sticky",
+] as const;
 function unchanged<T>(a: Row<T>, b: Row<T>) {
-    return (
-        a.key === b.key &&
-        a.index === b.index &&
-        a.last === b.last &&
-        a.lastRow === b.lastRow &&
-        Object.is(a.item, b.item) &&
-        a.left === b.left &&
-        a.width === b.width &&
-        a.fixed === b.fixed &&
-        a.type === b.type &&
-        a.version === b.version &&
-        a.sticky === b.sticky
-    );
+    return !differs(a, b, rowKeys);
 }
 
-function place<T>(signal: Signal<T>, row: Row<T>, origin: number, layoutChanged: boolean, y = row.top) {
+function place<T>(signal: Signal<T>, row: Row<T>, origin: number, layoutChanged: boolean) {
     const prior = signal.row;
     signal.row = row;
     // A change above a message can leave its distance from the end unchanged.
     // When only the end moved, keep the message at its distance from the start.
     const last = signal.top;
-    let top = y - origin;
-    if (isNative && (top >= 0 || (prior?.top === y && last !== top))) top = y;
+    let top = row.top - origin;
+    if (isNative && (top >= 0 || (prior?.top === row.top && last !== top))) top = row.top;
     const moved = last === undefined || abs(last - top) > 1e-7;
     if (moved) {
         signal.top = top;
@@ -99,10 +101,9 @@ export class Slots<T> {
         if (frame.rows === this.rows) return;
         this.rows = frame.rows;
         this.needsMeasurement = false;
-        const signals = this.signals;
+        const { signals, view } = this;
         const count = signals.length;
         const epoch = ++this.epoch;
-        const view = this.view;
         for (const row of frame.rows) {
             while (signals.length <= row.slot) signals.push({});
             const signal = signals[row.slot];
@@ -126,16 +127,20 @@ export class Slots<T> {
                 isNative &&
                 pin &&
                 prior &&
-                layout !== undefined &&
-                layout > 0 &&
+                layout! > 0 &&
                 signal.layout !== -1 &&
                 unchanged(prior, row) &&
-                holdsPin(view!, row, layout, pin)
+                holdsPin(view!, row, layout!, pin)
             )
                 continue;
             const changed = !!pin || layout !== signal.layout;
             signal.layout = layout;
             place(signal, row, origin, changed);
+        }
+        let dirtyFrom = 0;
+        if (isNative && view) {
+            dirtyFrom = view.geometry.dirtyFrom;
+            view.geometry.dirtyFrom = Infinity;
         }
         if (!count && view && signals.length) reserveSlots(view, signals);
         if (signals.length > count) this.grow?.(signals.length);
@@ -146,10 +151,15 @@ export class Slots<T> {
             const signal = signals[slot];
             const row = signal.row;
             if (!row || signal.epoch === epoch) continue;
-            const kept = isNative && signal.move ? view?.released.get(row.key) : undefined;
+            let kept = isNative && signal.move ? view?.released.get(row.key) : undefined;
             if (isNative && view && kept?.slot === slot) {
                 // A released row still on screen moves with measurements above it.
-                place(signal, kept, origin, false, view.geometry.offset(kept.index));
+                const top = kept.index > dirtyFrom ? view.geometry.offset(kept.index) : kept.top;
+                if (abs(top - kept.top) > 1e-7) {
+                    kept = { ...kept, top };
+                    view.released.set(kept.key, kept);
+                }
+                place(signal, kept, origin, false);
             } else {
                 signal.row = undefined;
                 signal.notify?.(undefined);

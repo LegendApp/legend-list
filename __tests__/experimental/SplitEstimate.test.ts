@@ -119,6 +119,79 @@ test.each(["even", "tall", "giants", "step"])(
     },
 );
 
+test("an append after a prepend extends the measured index in place", () => {
+    const { drag, edit, inputs, v } = open(shapes.tall!, 5000, {
+        estimatedItemSize: 60,
+        estimateFromRows: "visible",
+        initialScrollIndex: 0,
+    });
+    for (let step = 0; step < 5; step++) drag(190);
+    edit([-2, -1, ...inputs.data!]);
+    const { geometry } = v;
+    const known = geometry.known(v.start)!;
+    expect(known).toBeGreaterThan(0);
+    for (let id = 20_000; id < 20_003; id++) {
+        edit([...inputs.data!, id]);
+        expect(v.geometry).toBe(geometry);
+        expect(geometry.known(v.start)).toBe(known);
+    }
+});
+
+test.each([
+    ["removed", 0],
+    ["replaced", 1500],
+] as const)("rows %s above the reader leave the average size below", (_name, inserted) => {
+    let rows = Array.from({ length: 4000 }, (_, i) => i);
+    const source = createDataSource<number>({
+        getItem: (index) => rows[index]!,
+        getKey: (index) => String(rows[index]),
+        getLength: () => rows.length,
+    });
+    const { drag, shown, v } = open((id) => (id < 2000 ? 40 : 200), 2010, { data: undefined, dataSource: source });
+    for (let step = 0; step < 40; step++) drag(-150);
+    const { estimate } = v.geometry;
+    // The rows above owe the difference from the average.
+    expect(v.geometry.size(0)).not.toBeCloseTo(estimate, 1);
+    const before = shown();
+    const stop = source.subscribe((edit) => v.mutate(source, edit));
+    rows = [...Array.from({ length: inserted }, (_, i) => 10_000 + i), ...rows.slice(1500)];
+    source.batch(() => {
+        source.remove(0, 1500);
+        if (inserted) source.insert(0, inserted);
+    });
+    stop();
+    for (const [id, top] of before) expect(shown().get(id)!).toBeCloseTo(top, 3);
+    expect(v.geometry.length).toBe(rows.length);
+    const below = rows.indexOf(2200);
+    expect(v.geometry.known(below)).toBeUndefined();
+    expect(v.geometry.size(below)).toBe(v.geometry.estimate);
+});
+
+test("a new data version keeps the length and the rows on screen", () => {
+    const { drag, inputs, settle, shown, v } = open(shapes.step!, 5010, {
+        estimatedItemSize: 60,
+        estimateFromRows: "visible",
+    });
+    for (let step = 0; step < 40; step++) drag(-150);
+    const before = shown();
+    const { total } = v.frame;
+    for (let dataVersion = 1; dataVersion < 4; dataVersion++) {
+        v.update({ height, inputs: { ...inputs, dataVersion } });
+        settle();
+        expect(v.frame.total).toBeCloseTo(total, 3);
+        for (const [id, top] of before) expect(shown().get(id)!).toBeCloseTo(top, 3);
+    }
+});
+
+test("rows above the reader use the average when measurements may move them", () => {
+    const { edit, inputs, v } = open(shapes.tall!, 5000, {
+        maintainVisibleContentPosition: { data: true, size: false },
+    });
+    v.update({ observed: v.scroll - 40 });
+    edit([-1, ...inputs.data!]);
+    expect(v.geometry.size(100)).toBe(v.geometry.estimate);
+});
+
 test("an edit after a jump doesn't use the size that the previous position needed", () => {
     const { drag, edit, inputs, settle, shown, v } = open(shapes.step!, 5010);
     for (let step = 0; step < 80; step++) drag(-150);
@@ -228,6 +301,16 @@ test("an edited grid uses its new estimate above the reader", () => {
     next.keep(previous, 40);
     expect(next.offset(40)).toBe(20 * 80);
     expect(next.size(10)).toBe(80);
+});
+
+test("a list that becomes a grid keeps one estimate for its rows", () => {
+    const { drag, inputs, v } = open(shapes.step!, 5010, { estimatedItemSize: 60, estimateFromRows: "visible" });
+    for (let step = 0; step < 40; step++) drag(-150);
+    const { estimate } = v.geometry;
+    expect(v.geometry.size(0)).not.toBeCloseTo(estimate, 1);
+    const grid = new Geometry<number>({ ...inputs, numColumns: 2 }, v.geometry);
+    expect(grid.size(0)).toBe(estimate);
+    expect(grid.offset(100)).toBeCloseTo(50 * estimate, 3);
 });
 for (const estimateFromRows of [true, "visible"] as const) {
     for (const keep of [false, { size: false }] as const) {

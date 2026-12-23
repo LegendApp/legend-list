@@ -17,6 +17,11 @@ function warn(key: string, message: string) {
     console.warn(`[legend-list] ${message}`);
 }
 
+/** Whether any of these fields differ. */
+export function differs<T extends object>(a: T | undefined, b: T, keys: readonly (keyof T)[]) {
+    return keys.some((key) => !Object.is(a?.[key], b[key]));
+}
+
 export function sameValues(a: unknown[], b: unknown[]) {
     return a.length === b.length && a.every((value, i) => Object.is(value, b[i]));
 }

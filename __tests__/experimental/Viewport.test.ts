@@ -1342,6 +1342,22 @@ describe("row estimates across list remounts", () => {
         expect(mount().geometry.offset(1)).toBe(50);
     });
 
+    test.each(["insert", "replace", "move"])(
+        "drops a cached height when a %s operation puts another item at its index",
+        (edit) => {
+            const { data, mount, options } = savedList();
+            const list = mount();
+            list.update({ frame: list.frame, measurements: [[list.frame.rows[0]!, 300]] });
+            expect(list.geometry.size(2)).toBe(400);
+            const next = data.slice();
+            if (edit === "move") next.push(next.splice(2, 1)[0]!);
+            else next.splice(2, edit === "insert" ? 0 : 1, { id: 100 });
+            list.update({ height: 200, inputs: { ...options, data: next } });
+            expect(list.geometry.known(0)).toBe(300);
+            expect(list.geometry.size(2)).toBe(50);
+        },
+    );
+
     test("refuses stale measurements and clears estimates across rebuilt arrays", () => {
         const { data, mount } = savedList();
         for (const props of [
