@@ -191,21 +191,19 @@ export class Events<T> {
         const g = v.geometry;
         const prev = this.last;
         if ((!g.length && !prev) || waitingForLayout(c, !prev)) return;
-        const start = p.onFirstVisibleItemChanged ? v.start : -1;
         const { activeStickyIndex: is } = v;
         const first = !prev || prev.dataKey !== p.dataKey;
         this.last = { dataKey: p.dataKey, sticky: is };
-        if (p.onFirstVisibleItemChanged && start >= 0) {
+        if (p.onFirstVisibleItemChanged) {
             const skip = startOffset(p.viewabilityConfig?.startOffset);
             const line = v.scroll + skip - v.leading;
-            let index = skip > 0 ? g.at(line) : start;
+            let index = g.at(line);
             while (skip && index < g.length && g.offset(index) + g.size(index) <= line) index++;
             if (index < g.length && skip < v.height && g.offset(index) <= v.scroll + v.height - v.leading) {
-                const item = g.item(index)!;
-                const key = g.key(index, item);
+                const key = g.key(index);
                 if (first || this.firstVisible?.index !== index || this.firstVisible.key !== key) {
                     this.firstVisible = { index, key };
-                    p.onFirstVisibleItemChanged({ index, item, key });
+                    p.onFirstVisibleItemChanged({ index, item: g.item(index)!, key });
                 }
             }
         }

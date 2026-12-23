@@ -1,3 +1,4 @@
+import { createDataSource } from "@/data-source";
 import { Controls } from "@/experimental/Controls";
 import { Geometry } from "@/experimental/Geometry";
 import type { ListProps } from "@/experimental/useViewport";
@@ -457,6 +458,33 @@ test("reuses extracted keys while measuring, then refreshes them when data moves
     expect(new Set(keys).size).toBe(keys.length);
     const moved = view.update({ height: 200, inputs: { ...props, data: data.toReversed() } });
     expect(moved.rows[0].key).toBe("99");
+});
+
+test("reporting the first visible row reads the item only when notifying the data source consumer", () => {
+    const reads: number[] = [];
+    const seen: number[] = [];
+    const dataSource = createDataSource({
+        getItem: (index) => {
+            reads.push(index);
+            return data[index];
+        },
+        getKey: String,
+        getLength: () => data.length,
+    });
+    const c = mount({
+        dataSource,
+        estimatedItemSize: 50,
+        onFirstVisibleItemChanged: ({ item }) => seen.push(item),
+        renderItem: () => null,
+    });
+    expect(seen).toEqual([0]);
+    for (const offset of [15, 35, 49, 50, 51]) {
+        c.view.update({ observed: offset });
+        reads.length = 0;
+        c.commit();
+        expect(reads).toEqual(offset === 50 ? [1] : []);
+    }
+    expect(seen).toEqual([0, 1]);
 });
 
 test("viewability offsets move the first reported row without changing the scroll or rendered start", () => {
