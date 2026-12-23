@@ -19,6 +19,7 @@ import {
 
 import type { SynchronousScrollAdapter, SynchronousScrollControllerProps } from "@/types.base";
 import type { Controls } from "./Controls";
+import { cancelFrame } from "./clock";
 import { getOptions } from "./getOptions";
 import { abs, finite, max, min } from "./math";
 import { acknowledge, expectOffset, nativeMotion } from "./nativeMotion";
@@ -655,7 +656,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             else if (getOptions(mode)?.animated) void controls.ref.scrollToEnd({ animated: true });
             else publish(viewport.update({ target: { end: true } }));
         });
-        return () => cancelAnimationFrame(ticket);
+        return () => cancelFrame(ticket);
     };
     useLayoutEffect(() => (stream.ran !== frame ? followEnd(frame) : undefined), [frame]);
 

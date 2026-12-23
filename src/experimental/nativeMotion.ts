@@ -148,7 +148,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             }
         }
         function clear() {
-            cancelAnimationFrame(startup);
+            cancelFrame(startup);
             reveal = undefined;
         }
         reveal = () => {

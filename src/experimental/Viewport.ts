@@ -598,38 +598,40 @@ export class Viewport<T> {
     }
 
     // Record host motion, returning true when the existing window still covers it.
-    private observe(offset: number, size: number | undefined, end: number, speed?: number) {
+    private observe(offset: number, end: number, event?: { nativeSize?: number; speed?: number }) {
         const { inputs, scroll, headers, pin, deferred, leading, height, geometry } = this;
 
         const delta = offset - scroll;
-        const step = abs(delta);
-        if (step > 1 && this.landing?.initial) this.landing = undefined;
-
-        this.stride = observeMotion(this, offset, delta, size, speed);
         if (!deferred) {
             if (delta > 0 && end - offset <= 1) this.intent = inputs.maintainScrollAtEnd ? true : undefined;
             else if (delta < 0 && this.intent) this.intent = undefined;
         }
 
-        if (this.scrollWithin(offset, true)) return true;
         const local = offset - leading;
-        if ((isWeb || (!this.split && !pin && (!headers || this.nativeSticky))) && offset >= 0 && offset <= end) {
-            // Pinned and retained rows can sit outside the contiguous draw window.
-            const { rows } = this.frame;
-            const last = headers ? headers.last : rows.at(-1 - this.extraPins);
-            const { top, bottom } = drawBounds(this, local);
-            if (
-                last &&
-                bottom > last.top &&
-                (last.index === geometry.length - 1 || bottom <= geometry.offset(last.index + 1)) &&
-                (headers ? this.startBuffered : rows[0].index) === geometry.at(top) &&
-                (!headers || (headers.indices[headers.at(geometry, local)] ?? -1) === this.activeStickyIndex)
-            ) {
-                if (headers) this.overlap = geometry.at(local + (inputs.anchorOffset ?? 0));
-                this.scroll = offset;
-                return true;
+        if (event) {
+            const step = abs(delta);
+            if (step > 1 && this.landing?.initial) this.landing = undefined;
+
+            this.stride = observeMotion(this, offset, delta, event.nativeSize, event.speed);
+            if (this.scrollWithin(offset, true)) return true;
+            if ((isWeb || (!this.split && !pin && (!headers || this.nativeSticky))) && offset >= 0 && offset <= end) {
+                // Pinned and retained rows can sit outside the contiguous draw window.
+                const { rows } = this.frame;
+                const last = headers ? headers.last : rows.at(-1 - this.extraPins);
+                const { top, bottom } = drawBounds(this, local);
+                if (
+                    last &&
+                    bottom > last.top &&
+                    (last.index === geometry.length - 1 || bottom <= geometry.offset(last.index + 1)) &&
+                    (headers ? this.startBuffered : rows[0].index) === geometry.at(top) &&
+                    (!headers || (headers.indices[headers.at(geometry, local)] ?? -1) === this.activeStickyIndex)
+                ) {
+                    if (headers) this.overlap = geometry.at(local + (inputs.anchorOffset ?? 0));
+                    this.scroll = offset;
+                    return true;
+                }
             }
-        }
+        } else if (!deferred) this.forward = delta > 0;
         // New fixed sizes above an overlapping window can move the surviving rows.
         // Leave overscroll to the native bounce.
         if (
@@ -666,11 +668,12 @@ export class Viewport<T> {
         if (isNative && (!mode || "target" in change)) this.queuedEnd = false;
         const priorLeading = this.leading;
         const priorHeader = this.inputs?.header;
-        const incoming = observed ? observed.observed : this.scroll;
-        let offset = this.scroll;
+        let incoming = observed?.observed ?? this.scroll;
+        let offset = incoming;
         let restored: number | undefined;
         let target = this.request;
-        if (!measured) this.overlap = undefined;
+        // A window can arrive between the scroll event and measurement of its new rows.
+        if (!measured && !(isNative && "window" in change && !("prepare" in change))) this.overlap = undefined;
 
         if (input) {
             const next = input.inputs;
@@ -748,14 +751,18 @@ export class Viewport<T> {
             if (this.landing?.initial) this.landing = undefined;
             if (isNative && "approach" in change) this.approach = change.approach;
             else target = (change as { target: Target }).target;
-        } else if (observed) {
-            offset = observed.observed;
-            if (this.observe(offset, observed.nativeSize, oldEnd, observed.speed)) return this.frame;
+        } else if (observed || (isNative && "generation" in change)) {
+            if (isNative && "generation" in change) {
+                // Count a host-confirmed offset as motion only once.
+                const confirmed = applyWindow(this, change);
+                if (confirmed === undefined) return this.frame;
+                offset = incoming = confirmed;
+            }
+            if (observed || (isNative && offset !== this.scroll && !("prepare" in change))) {
+                this.overlap = undefined;
+                if (this.observe(offset, oldEnd, observed)) return this.frame;
+            }
             restored = this.overlap;
-        } else if (isNative && "generation" in change) {
-            const confirmed = applyWindow(this, change);
-            if (confirmed === undefined) return this.frame;
-            offset = confirmed;
         }
 
         const { geometry: store, inputs, height, minOffset } = this;

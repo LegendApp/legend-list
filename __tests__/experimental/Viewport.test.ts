@@ -998,7 +998,7 @@ test.each([true, false])("refilling after a page break keeps the measured estima
     expect(v.positionAtIndex(1)).toBe(60);
 });
 
-test("holds surviving chat rows while an upward input discovers both fixed and measured sizes", () => {
+test.each(["scroll", "scroll and window", "window", "both then window"])("holds rows scrolling up via %s", (mode) => {
     const v = new Viewport<number>();
     const sizes = [45, 75, 100, 53, 75, 43, 25];
     const size = (i: number) => sizes[i % sizes.length];
@@ -1013,9 +1013,11 @@ test("holds surviving chat rows while an upward input discovers both fixed and m
             estimatedItemSize: 60,
             getFixedItemSize: (item) => (item % 3 === 0 ? undefined : size(item)),
             initialScrollAtEnd: true,
+            ios: mode !== "scroll",
             maintainScrollAtEnd: true,
             native: true,
             nativeAnchor: true,
+            synchronous: mode === "scroll" ? undefined : true,
         },
     });
     function measure() {
@@ -1036,7 +1038,16 @@ test("holds surviving chat rows while an upward input discovers both fixed and m
             (row) => row.top < before + height - step && row.top + size(row.index) > before,
         );
         const next = before - step;
-        v.update({ observed: next });
+        const confirm = mode === "window" || (mode === "both then window" && pass > 0);
+        if (!confirm) v.update({ observed: next });
+        if (mode !== "scroll") {
+            const { generation } = v;
+            v.update({
+                confirm,
+                generation,
+                window: { after: 80, before: height, generation, offset: next, viewport: height },
+            });
+        }
         for (let phase = 0; phase < 2; phase++) {
             if (phase) measure();
             expect(v.scroll).toBe(next + v.shift - adjusted);
