@@ -222,22 +222,15 @@ const NativeRow = memo(function RenderNativeRow<T>(props: NativeProps<T>) {
         },
         [controls, attached, index, fixed],
     );
-    // The previous curve this header committed, while it shows the same item.
-    const previous = useRef<{ identity: string; pin: Pin; shift: number }>(undefined);
+    // The last curve committed to this animated view.
+    const previous = useRef<{ pin: Pin; shift: number }>(undefined);
     const animated = driver && "offset" in driver ? driver : undefined;
     const curve = useMemo(() => {
         if (!animated || pinStart === undefined || travel === undefined) return;
         const pin: Pin = { distance: travel, release, reverseOrigin, start: pinStart };
-        const prior = previous.current;
-        const shift = stickyShift(
-            prior?.identity === identity ? prior : undefined,
-            pin,
-            animated.current(),
-            controls.active,
-            controls.moving,
-        );
-        return { identity, pin, shift, translation: stickyTranslation(animated.offset, pin) };
-    }, [animated, identity, pinStart, travel, release, reverseOrigin]);
+        const shift = stickyShift(previous.current, pin, animated.current(), controls.active, controls.moving);
+        return { pin, shift, translation: stickyTranslation(animated.offset, pin) };
+    }, [animated, pinStart, travel, release, reverseOrigin]);
     useLayoutEffect(() => {
         previous.current = curve;
         if (signal) signal.pin = curve?.pin;
@@ -847,7 +840,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     fromEnd={fromEnd}
                     h={!!h}
                     inferCross={inferCross && !multi}
-                    key={props.recycleItems ? row.type : row.key}
+                    // Fabric can keep the old native transform when an Animated header changes identity.
+                    key={props.recycleItems && !(driver && "offset" in driver) ? row.type : row.key}
                     moving={!!custom && controls.moving}
                     pinStart={driver ? top - inset : undefined}
                     ready={!hideUntilMeasured || !viewport.geometry.needsSize(row)}

@@ -333,6 +333,36 @@ function drawn(list: ReturnType<typeof mountList>, index: number, scroll: number
     return y;
 }
 
+test.each([0, 120])("a jump to offset %i cannot inherit a recycled header's transform", (offset) => {
+    const ref = React.createRef<LegendListRef>();
+    const list = mountList({
+        getItemType: (item) => (item === 1 || item === 35 ? "date" : "message"),
+        initialScrollIndex: 38,
+        maintainVisibleContentPosition: false,
+        ref,
+        stickyHeaderIndices: [1, 20, 35],
+        synchronous: sync(),
+    });
+    try {
+        list.run("onScroll", 1900);
+        act(() => ref.current!.setItemSize("34", { height: 25, width: 300 }));
+        const old = list.header(35);
+        const transform = old.props.style[1].transform;
+        const applied = transform[0].translateY.evaluate(offset) + transform[1].translateY;
+        expect(applied).toBe(-25);
+
+        // Fabric can keep the old view's native transform until the next gesture.
+        list.run("onScroll", offset);
+        const current = list.header(1);
+        const firstDraw = current === old ? current.props.style[0].top + applied : drawn(list, 1, offset);
+        expect(firstDraw).toBe(Math.max(50, offset));
+        expect(drawn(list, 1, 0)).toBe(50);
+        expect(drawn(list, 1, 120)).toBe(120);
+    } finally {
+        list.unmount();
+    }
+});
+
 test("a pinned header renders again only when an edge that moved comes near", () => {
     const ref = React.createRef<LegendListRef>();
     const list = mountList({
