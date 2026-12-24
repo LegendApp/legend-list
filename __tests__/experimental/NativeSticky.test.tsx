@@ -186,6 +186,25 @@ test("pins adapter headers on the host from their inline layout without an Anima
     }
 });
 
+test("lets touches beside a floating header reach the rows underneath", () => {
+    const Header = (props: React.ComponentProps<typeof View>) => <View {...props} />;
+    for (const getStickyHeader of [undefined, () => Header]) {
+        const list = mountList({ synchronous: sync(getStickyHeader && { getStickyHeader }) });
+        try {
+            const row = (index: number) =>
+                list.tree.root.find(
+                    (r) =>
+                        r.type === (index % 4 ? View : getStickyHeader ? Header : Animated.View) &&
+                        String(r.props.nativeID).split(":")[1] === String(index),
+                ).props;
+            expect([0, 4].map((index) => row(index).pointerEvents)).toEqual(["box-none", "box-none"]);
+            expect(row(1).pointerEvents).toBeUndefined();
+        } finally {
+            list.unmount();
+        }
+    }
+});
+
 test("returns a pushed Animated header inline once it leaves the viewport", () => {
     const list = mountList({ synchronous: sync() });
     try {

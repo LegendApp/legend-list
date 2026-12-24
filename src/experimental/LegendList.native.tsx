@@ -259,11 +259,13 @@ const NativeRow = memo(function RenderNativeRow<T>(props: NativeProps<T>) {
                       )
                           controls.measure?.(identity, "onLayout");
                   },
+        // A pinned header floats over other rows. Its content decides what takes their touches.
+        pointerEvents: sticky ? ("box-none" as const) : undefined,
         style,
     };
     if (sticky && driver && "Header" in driver) {
         const { Header } = driver;
-        const limit = min(max(0, travel), Number.MAX_SAFE_INTEGER);
+        const limit = min(max(0, travel), 2 ** 53 - 1);
         return <Header {...attributes} ref={refView} stickyLimit={limit} stickyStart={pinStart} />;
     }
     if (curve) {
