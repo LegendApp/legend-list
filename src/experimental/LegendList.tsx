@@ -2,7 +2,7 @@ import * as React from "react";
 import { flushSync } from "react-dom";
 
 import type { Controls } from "./Controls";
-import { cancelFrame, timestamp } from "./clock";
+import { timestamp } from "./clock";
 import { listLength } from "./Geometry";
 import { abs, max, min } from "./math";
 import { Position, type PositionComponent } from "./Position.native";
@@ -18,7 +18,7 @@ import {
     useScrollCallback,
     useViewport,
 } from "./useViewport";
-import type { Frame, Row, Target } from "./Viewport";
+import { columnGap, type Frame, type Row, type Target } from "./Viewport";
 import { normalizeProps, sameValues } from "./validation";
 import { scrollLookahead } from "./window";
 
@@ -490,31 +490,16 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     }, [!custom, scroll]);
 
     // Read layout pixels even under transformed ancestors. Hidden nodes have no layout box.
-    function readRow(batch: [Row<T>, number][], row: Row<T>, node?: Element) {
+    function readRow(batch: [Row<T>, number][], row: Row<T>) {
+        const node = v.elements.get(row.index) as Element | undefined;
         if (!row.fixed && node?.getClientRects().length)
             batch.push([row, Number.parseFloat(getComputedStyle(node)[axis])]);
     }
     useLayoutEffect(() => {
-        let pending: number | undefined;
-        const requested = new Set<string>();
-        controls.measure = (key) => {
-            requested.add(key);
-            if (pending !== undefined) return;
-            pending = requestAnimationFrame(() => {
-                pending = undefined;
-                const current = v.frame;
-                const measurements: [Row<T>, number][] = [];
-                for (const row of current.rows) {
-                    if (requested.has(row.key))
-                        readRow(measurements, row, v.elements.get(row.index) as Element | undefined);
-                }
-                requested.clear();
-                controls.measureRows(current, measurements);
-            });
-        };
+        controls.readRow = readRow;
         return () => {
-            cancelFrame(pending);
-            controls.measure = undefined;
+            controls.cancelMeasure?.();
+            controls.readRow = undefined;
         };
     }, [axis]);
 
@@ -549,7 +534,12 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 previous.delete(node);
             }
         }
-        for (const node of cells.keys()) if (!previous.has(node)) observer.observe(node);
+        const fresh: Row<T>[] = [];
+        for (const [node, row] of cells) {
+            if (previous.has(node)) continue;
+            observer.observe(node);
+            if (row) fresh.push(row);
+        }
         sizes.cells = cells;
         sizes.frame = shown;
         sizes.layout = v.frame === shown ? v.inputs : undefined;
@@ -557,16 +547,15 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         // Size new rows the next paint can show. ResizeObserver's update would commit after it.
         if (sizes.layout) {
             const { start: from, end: to } = v;
-            const fresh = [...cells].filter(([node, row]) => row && !previous.has(node)) as [Element, Row<T>][];
             const measurements: [Row<T>, number][] = [];
             if (
                 v.fling ||
                 controls.webAnimating ||
                 v.browserMotion ||
                 (props.maintainScrollAtEnd && v.followingEnd) ||
-                fresh.some(([, row]) => row.index >= from && row.index <= to && v.geometry.needsSize(row))
+                fresh.some((row) => row.index >= from && row.index <= to && v.geometry.needsSize(row))
             )
-                for (const [node, row] of fresh) readRow(measurements, row, node);
+                for (const row of fresh) readRow(measurements, row);
             controls.measureRows(shown, measurements);
         }
     };
@@ -598,7 +587,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             ? { display: "flex", height: controls.inferCross ? "auto" : "100%", width: "max-content" }
             : { width: "100%" }),
     });
-    const gap = props.columnWrapperStyle?.columnGap ?? props.columnWrapperStyle?.gap ?? 0;
+    const gap = columnGap(props.columnWrapperStyle);
     const epoch = placement ? adjustment(frame) : 0;
     const renderSeparator = useMemo(
         () =>

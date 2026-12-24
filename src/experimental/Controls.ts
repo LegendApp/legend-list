@@ -6,7 +6,7 @@ import { getOptions } from "./getOptions";
 import { isNative } from "./host";
 import { abs, finite, max, min } from "./math";
 import type { ListProps } from "./useViewport";
-import type { Frame, Measurement, Target, Viewport } from "./Viewport";
+import type { Frame, Measurement, Row, Target, Viewport } from "./Viewport";
 import { sameValues } from "./validation";
 import { nativeOffset, recordScroll } from "./window";
 
@@ -46,6 +46,8 @@ export class Controls<T> {
     active = false;
     adjustments = 0;
     hidden?: boolean;
+    readRow?: (batch: [Row<T>, number][], row: Row<T>) => void;
+    cancelMeasure?: () => void;
     measure?: (key: string, source?: "onLayout") => void;
     measureRows(frame: Frame<T>, measurements: Measurement<T>[]) {
         if (!measurements.length || frame !== this.view.frame) return;

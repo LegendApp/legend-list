@@ -7,6 +7,8 @@ import type {
     ViewabilityCallback,
 } from "@/types.base";
 import type { Controls } from "./Controls";
+import { subscribeRow } from "./Events";
+import { isWeb } from "./host";
 import {
     createContext,
     useCallback,
@@ -17,6 +19,7 @@ import {
     useRef,
     useState,
 } from "./reactHooks";
+import type { Row } from "./Viewport";
 import { diagnostics, isDev } from "./validation";
 
 type Owner = { controls: Controls<any>; size: { width: number; height: number } };
@@ -35,11 +38,29 @@ export function useIsLastItem() {
 export function useListScrollSize() {
     return useContext(Context)?.size ?? emptySize;
 }
+// Only useSyncLayout and useRecyclingState request extra DOM measurements.
+function queueMeasurements<T>(controls: Controls<T>) {
+    const requested = new Set<string>();
+    const ticket = requestAnimationFrame(() => {
+        controls.measure = controls.cancelMeasure = undefined;
+        const current = controls.view.frame;
+        const measurements: [Row<T>, number][] = [];
+        for (const row of current.rows) if (requested.has(row.key)) controls.readRow?.(measurements, row);
+        controls.measureRows(current, measurements);
+    });
+    controls.measure = (key) => requested.add(key);
+    controls.cancelMeasure = () => {
+        cancelAnimationFrame(ticket);
+        controls.measure = controls.cancelMeasure = undefined;
+    };
+}
 function useMeasureRow(row: RowOwner | null) {
     const controls = row?.controls;
     const key = row?.identity;
     return useCallback(() => {
-        if (key !== undefined) controls?.measure?.(key);
+        if (!controls || key === undefined) return;
+        if (isWeb && controls.readRow && !controls.measure) queueMeasurements(controls);
+        controls.measure?.(key);
     }, [controls, key]);
 }
 export function useSyncLayout() {
@@ -127,7 +148,7 @@ function useRowObserver(callback: ViewabilityAmountCallback, id?: string) {
                 if (latest.current.identity === key) latest.current.callback(token);
             },
         };
-        return events.subscribe(observer);
+        return subscribeRow(events, observer);
     }, [row?.controls, row?.identity, id]);
 }
 export function useViewability<T = any>(callback: ViewabilityCallback<T>, configId = "") {

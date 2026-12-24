@@ -132,43 +132,14 @@ export class Events<T> {
     }
 
     private started = timestamp();
-    last?: { dataKey?: React.Key; sticky: number };
+    last?: { dataKey?: React.Key; sticky: number; source?: Controls<T>["props"]["dataSource"] };
     private firstVisible?: { index: number; key: string };
-    private source?: Controls<T>["props"]["dataSource"];
     private metrics?: { headerSize: number; footerSize: number };
     private anchor?: string;
     private readyIndex?: number;
     private space?: number;
-    private groups = new Map<string, Group>();
-    private observers = new Set<Observer>();
-    private amounts?: Map<string, ViewAmountToken>;
-    get observing() {
-        return this.observers.size > 0;
-    }
-    subscribe(observer: Observer) {
-        this.observers.add(observer);
-        this.controls.sampling?.();
-        const { id, key, notify } = observer;
-        if (!this.amounts || (!id && !this.groups.has(this.controls.props.viewabilityConfig?.id ?? "")))
-            this.visibility();
-        else {
-            const current = id === undefined ? this.amounts.get(key) : this.groups.get(id)?.visible.get(key);
-            if (current) notify(current);
-        }
-        return () => {
-            this.observers.delete(observer);
-            this.controls.sampling?.();
-            this.clearIfUnused();
-        };
-    }
-    private clearIfUnused() {
-        const p = this.controls.props;
-        if (this.observers.size || p.onViewableItemsChanged || p.viewabilityConfigCallbackPairs) return false;
-        clearTimeout(this.timer);
-        this.amounts = undefined;
-        this.groups.clear();
-        return true;
-    }
+    groups = new Map<string, Group>();
+    observers?: RowObservers;
     private timer?: ReturnType<typeof setTimeout>;
     private idle?: ReturnType<typeof setTimeout>;
     constructor(readonly controls: Controls<T>) {}
@@ -195,22 +166,23 @@ export class Events<T> {
         if ((!g.length && !prev) || waitingForLayout(c, !prev)) return;
         const is = v.activeStickyIndex;
         const first = !prev || prev.dataKey !== p.dataKey;
-        this.last = { dataKey: p.dataKey, sticky: is };
+        this.last = { dataKey: p.dataKey, source: p.dataSource, sticky: is };
         if (p.onFirstVisibleItemChanged) {
             const skip = startOffset(p.viewabilityConfig?.startOffset);
             const line = v.scroll + skip - v.leading;
             let index = g.at(line);
             while (skip && index < g.length && g.offset(index) + g.size(index) <= line) index++;
             if (index < g.length && skip < v.height && g.offset(index) <= v.scroll + v.height - v.leading) {
-                const key = g.key(index);
-                if (first || this.firstVisible?.index !== index || this.firstVisible.key !== key) {
-                    this.firstVisible = { index, key };
-                    p.onFirstVisibleItemChanged({ index, item: g.item(index)!, key });
+                const current = { index, key: g.key(index) };
+                if (first || differs(this.firstVisible, current, ["index", "key"])) {
+                    this.firstVisible = current;
+                    p.onFirstVisibleItemChanged({ ...current, item: g.item(index)! });
                 }
             }
         }
-        if (first && p.experimental_adaptiveRender) {
-            c.mode = p.experimental_adaptiveRender.initialMode ?? "normal";
+        const adaptive = p.experimental_adaptiveRender;
+        if (first && adaptive) {
+            c.mode = adaptive.initialMode ?? "normal";
             this.adaptive("normal", "ready");
         }
         if (!prev) p.onLoad?.({ elapsedTimeInMs: timestamp() - this.started });
@@ -238,31 +210,32 @@ export class Events<T> {
             this.readyIndex = v.spaceReady ? i : undefined;
             this.anchor = key;
         } else this.space = this.readyIndex = undefined;
-        if (first || this.source !== p.dataSource) this.groups.clear();
-        this.source = p.dataSource;
+        if (first || prev.source !== p.dataSource) this.groups.clear();
         this.visibility();
         if (is >= 0 && (first || prev.sticky !== is) && !(isNative && first && v.landing?.initial))
             p.onStickyHeaderChange?.({ index: is, item: g.item(is) });
     }
     relativeOffset?: () => number;
     visibility = () => {
-        if (this.clearIfUnused()) return;
         clearTimeout(this.timer);
         const c = this.controls;
         const { view: v, props: p } = c;
-        const previous = this.groups;
+        const { observers, groups: previous } = this;
+        const pairs = p.viewabilityConfigCallbackPairs;
+        const primary = p.onViewableItemsChanged || observers;
+        if (!primary && !pairs) return previous.clear();
         this.groups = new Map();
         const now = timestamp();
         let wait = Infinity;
-        const amounts = new Map<string, ViewAmountToken>();
         // An external viewport can move past either end while layout remains clamped.
         const offset = (isNative ? undefined : this.relativeOffset?.()) ?? v.scroll;
         const process = (
-            { viewabilityConfig: cfg, onViewableItemsChanged }: ViewabilityConfigCallbackPair<T>,
+            { viewabilityConfig: cfg = {}, onViewableItemsChanged }: Partial<ViewabilityConfigCallbackPair<T>>,
             pair?: number,
         ) => {
             if (cfg.waitForInteraction && !c.interacted) return;
             const id = cfg.id ?? (pair === undefined ? "" : `pair-${pair}`);
+            const amounts = pair === undefined ? observers : undefined;
             const prior = previous.get(id);
             const visible = new Map<string, ViewAmountToken>();
             const since = new Map<string, number>();
@@ -291,8 +264,7 @@ export class Events<T> {
                     if (delay > 0) {
                         wait = min(wait, delay);
                         // A row waiting to become viewable keeps its last amount.
-                        const last = this.amounts?.get(key);
-                        if (pair === undefined && last) amounts.set(key, last);
+                        amounts?.collect(key);
                         continue;
                     }
                 }
@@ -308,7 +280,7 @@ export class Events<T> {
                     size,
                     sizeVisible,
                 };
-                if (pair === undefined) amounts.set(key, token);
+                amounts?.collect(key, token);
                 if (isViewable) visible.set(key, token);
             }
             prior?.visible.forEach((t, key) => visible.has(key) || changed.push({ ...t, isViewable: false }));
@@ -323,19 +295,36 @@ export class Events<T> {
                     startBuffered: v.startBuffered,
                     viewableItems: [...visible.values()],
                 });
-                for (const observer of this.observers)
-                    if (observer.id === id) {
-                        const token = changed.find((t) => t.key === observer.key);
-                        if (token) observer.notify(token as ViewAmountToken);
-                    }
+                observers?.changed(id, changed);
             }
         };
-        p.viewabilityConfigCallbackPairs?.forEach(process);
-        if (p.onViewableItemsChanged || this.observers.size)
-            process({ onViewableItemsChanged: p.onViewableItemsChanged, viewabilityConfig: p.viewabilityConfig ?? {} });
+        pairs?.forEach(process);
+        if (primary) process(p);
+        observers?.publish();
+        if (wait < Infinity) this.timer = setTimeout(this.visibility, min(2147483647, Math.ceil(wait)));
+    };
+}
+
+// Only the row viewability hooks subscribe. Keep their delivery code out of the list-only bundle.
+class RowObservers extends Set<Observer> {
+    changed(id: string, changed: ViewToken<unknown>[]) {
+        for (const observer of this)
+            if (observer.id === id) {
+                const token = changed.find((t) => t.key === observer.key);
+                if (token) observer.notify(token as ViewAmountToken);
+            }
+    }
+    amounts?: Map<string, ViewAmountToken>;
+    private next = new Map<string, ViewAmountToken>();
+    collect(key: string, value = this.amounts?.get(key)) {
+        if (value) this.next.set(key, value);
+    }
+    publish() {
+        const amounts = this.next;
+        this.next = new Map();
         const priorAmounts = this.amounts;
         this.amounts = amounts;
-        for (const observer of this.observers) {
+        for (const observer of this) {
             if (observer.id !== undefined) continue;
             const old = priorAmounts?.get(observer.key);
             // Leaving the viewport while still mounted reports one empty amount.
@@ -344,6 +333,27 @@ export class Events<T> {
                 (old && { ...old, isViewable: false, percentOfScroller: 0, percentVisible: 0, sizeVisible: -1 });
             if (value && differs(old, value, amountKeys)) observer.notify(value);
         }
-        if (wait < Infinity) this.timer = setTimeout(this.visibility, min(2147483647, Math.ceil(wait)));
+    }
+}
+
+export function subscribeRow<T>(events: Events<T>, observer: Observer) {
+    events.observers ??= new RowObservers();
+    const { observers } = events;
+    observers.add(observer);
+    events.controls.sampling?.();
+    const { id, key, notify } = observer;
+    // Existing groups only publish changes. Replay their current token to a new subscriber.
+    const tokens = id === undefined ? observers.amounts : events.groups.get(id)?.visible;
+    if (!tokens) events.visibility();
+    else {
+        const current = tokens.get(key);
+        if (current) notify(current);
+    }
+    return () => {
+        observers.delete(observer);
+        if (!observers.size) events.observers = undefined;
+        events.controls.sampling?.();
+        const p = events.controls.props;
+        if (!events.observers && !p.onViewableItemsChanged && !p.viewabilityConfigCallbackPairs) events.visibility();
     };
 }

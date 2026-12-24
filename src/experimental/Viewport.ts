@@ -32,6 +32,10 @@ import {
     windowOffsets,
 } from "./window";
 
+export function columnGap(style?: ColumnWrapperStyle) {
+    return style?.columnGap ?? style?.gap ?? 0;
+}
+
 export interface ListInputs<T> {
     data?: readonly T[];
     dataSource?: DataSource<T>;

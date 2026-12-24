@@ -1,27 +1,17 @@
 import * as React from "react";
-import * as ReactNative from "react-native";
-import {
-    Animated,
-    Dimensions,
-    I18nManager,
-    type LayoutChangeEvent,
-    type NativeScrollEvent,
-    type NativeSyntheticEvent,
-    PixelRatio,
-    Platform,
-    RefreshControl,
-    ScrollView,
-    type ScrollViewProps,
-    StyleSheet,
-    UIManager,
-    View,
-    type ViewStyle,
+import type {
+    LayoutChangeEvent,
+    NativeScrollEvent,
+    NativeSyntheticEvent,
+    ScrollViewProps,
+    ViewStyle,
 } from "react-native";
 
 import type { SynchronousScrollAdapter, SynchronousScrollControllerProps } from "@/types.base";
 import type { Controls } from "./Controls";
 import { cancelFrame } from "./clock";
 import { abs, finite, max, min } from "./math";
+import { ReactNative } from "./nativeHost";
 import { acknowledge, expectOffset, nativeMotion } from "./nativeMotion";
 import { type Pin, type StickyDriver, stickyShift, stickyTranslation, useNativeSticky } from "./nativeSticky";
 import { Position, type PositionComponent } from "./Position.native";
@@ -43,7 +33,7 @@ import {
     useScrollCallback,
     useViewport,
 } from "./useViewport";
-import { type Frame, type Row, stickyTravel } from "./Viewport";
+import { columnGap, type Frame, type Row, stickyTravel } from "./Viewport";
 import { normalizeProps, sameValues } from "./validation";
 
 type NativeWindow = Parameters<NonNullable<SynchronousScrollControllerProps["onWindow"]>>[0];
@@ -56,8 +46,8 @@ type Props<T> = ListProps<T> &
         contentExtentComponentInternal?: React.ComponentType<React.PropsWithChildren<{ committedSize: number }>>;
     };
 
-type NativeView = React.ComponentRef<typeof View>;
-type NativeScroller = React.ComponentRef<typeof ScrollView>;
+type NativeView = React.ComponentRef<typeof ReactNative.View>;
+type NativeScroller = React.ComponentRef<typeof ReactNative.ScrollView>;
 type Mutable<T> = { -readonly [P in keyof T]: T[P] };
 
 function topPadding(style?: ViewStyle | null) {
@@ -81,11 +71,11 @@ function position(h: boolean | undefined, offset: number): Mutable<ViewStyle> {
 
 // AppKit ignores layer translations for accessibility. The optional native row
 // adds the block to its frame after Yoga has laid out the subtree near zero.
-type BlockView = React.ComponentType<React.ComponentPropsWithRef<typeof View> & { blockOffset: number }>;
+type BlockView = React.ComponentType<React.ComponentPropsWithRef<typeof ReactNative.View> & { blockOffset: number }>;
 type MacNative = { NativeComponentRegistry: { get(name: string, config: () => object): BlockView } };
 let macRow: BlockView | false | undefined;
 function lineView(
-    props: React.ComponentProps<typeof View> & { style: Mutable<ViewStyle> },
+    props: React.ComponentProps<typeof ReactNative.View> & { style: Mutable<ViewStyle> },
     ref: React.Ref<NativeView>,
 ) {
     const { style } = props;
@@ -93,16 +83,16 @@ function lineView(
     if (finite(top) && top >= 2 ** 22) {
         const low = top % 2 ** 22;
         const block = top - low;
-        if (Platform.OS === "ios") {
+        if (ReactNative.Platform.OS === "ios") {
             style.top = low;
             style.transform = [{ translateY: block }];
         }
-        if (Platform.OS === "macos") {
+        if (ReactNative.Platform.OS === "macos") {
             if (macRow === undefined) {
                 const name = "LegendListRowBlock";
                 // A Fabric-only view has no legacy view manager to supply its prop config.
                 macRow =
-                    UIManager.hasViewManagerConfig(name) &&
+                    ReactNative.UIManager.hasViewManagerConfig(name) &&
                     (ReactNative as unknown as MacNative).NativeComponentRegistry.get(name, () => ({
                         uiViewClassName: name,
                         validAttributes: { blockOffset: true },
@@ -115,7 +105,7 @@ function lineView(
             }
         }
     }
-    return <View {...props} ref={ref} />;
+    return <ReactNative.View {...props} ref={ref} />;
 }
 
 type NativeProps<T> = Pick<ReturnType<typeof useViewport<T>>, "cell" | "controls"> & {
@@ -161,7 +151,7 @@ function PlacedView<T>({
     rounding?: number;
     refView: React.Ref<NativeView>;
     style: ViewStyle;
-} & Omit<React.ComponentProps<typeof View>, "style">) {
+} & Omit<React.ComponentProps<typeof ReactNative.View>, "style">) {
     const [top = 0, move] = useState(signal.top);
     // Setting an unchanged position on mount can cost a commit.
     useListener(signal, "move", move, () => signal.top !== top && move(signal.top));
@@ -234,7 +224,9 @@ const NativeRow = memo(function RenderNativeRow<T>(props: NativeProps<T>) {
     const cell = props.cell(row, identity, props.separator);
     const children = backdrop ? (
         <>
-            <View style={{ inset: 0, pointerEvents: "none", position: "absolute" }}>{component(backdrop)}</View>
+            <ReactNative.View style={{ inset: 0, pointerEvents: "none", position: "absolute" }}>
+                {component(backdrop)}
+            </ReactNative.View>
             {cell}
         </>
     ) : (
@@ -274,7 +266,7 @@ const NativeRow = memo(function RenderNativeRow<T>(props: NativeProps<T>) {
         // During a gesture Fabric can commit a stale JS transform over the native animation.
         // Commit only the layout correction until the native driver pins the row again.
         return (
-            <Animated.View
+            <ReactNative.Animated.View
                 {...attributes}
                 {...(controls.active &&
                     !controls.moving && {
@@ -356,23 +348,24 @@ function MeasureRequests<T>({
 }
 
 function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
-    const ios = Platform.OS === "ios";
-    const android = Platform.OS === "android";
-    const macos = Platform.OS === "macos";
+    const ios = ReactNative.Platform.OS === "ios";
+    const android = ReactNative.Platform.OS === "android";
+    const macos = ReactNative.Platform.OS === "macos";
     const normalized = normalizeProps(inputProps);
     const host = useRef<NativeScroller>(null);
     const { horizontal: h, ItemSeparatorComponent: Separator } = normalized;
-    const content = StyleSheet.flatten(normalized.contentContainerStyle);
+    const content = ReactNative.StyleSheet.flatten(normalized.contentContainerStyle);
     // Rows are positioned absolutely. Geometry uses rowGap along the scroll axis on both orientations.
+    const rowSpacing = content?.rowGap ?? content?.gap;
+    const columnSpacing = content?.columnGap ?? content?.gap;
     const spacing = useMemo(() => {
-        const gap = (v: unknown) => (finite(v) ? v : 0);
-        const rowGap = gap(content?.rowGap ?? content?.gap);
-        const columnGap = gap(content?.columnGap ?? content?.gap);
-        if (rowGap || columnGap) return { columnGap: h ? rowGap : columnGap, rowGap: h ? columnGap : rowGap };
-    }, [h, content?.rowGap, content?.columnGap, content?.gap]);
+        const x = finite(columnSpacing) ? columnSpacing : 0;
+        const y = finite(rowSpacing) ? rowSpacing : 0;
+        if (x || y) return { columnGap: h ? y : x, rowGap: h ? x : y };
+    }, [h, rowSpacing, columnSpacing]);
     const props: Props<T> =
         spacing && !normalized.columnWrapperStyle ? { ...normalized, columnWrapperStyle: spacing } : normalized;
-    const rtl = props.rtl ?? I18nManager?.isRTL;
+    const rtl = props.rtl ?? ReactNative.I18nManager?.isRTL;
     const axis = h ? "width" : "height";
     const coordinate = h ? "x" : "y";
     const { before, after, padding } = contentPadding(
@@ -383,7 +376,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         content?.paddingVertical,
     );
     const isOverlay = (style: Props<T>["ListHeaderComponentStyle"]) =>
-        (StyleSheet.flatten(style) as ViewStyle | undefined)?.position === "absolute";
+        (ReactNative.StyleSheet.flatten(style) as ViewStyle | undefined)?.position === "absolute";
     const headerOverlay = isOverlay(props.ListHeaderComponentStyle);
     const footerOverlay = isOverlay(props.ListFooterComponentStyle);
     // Fabric reports momentum end for instant corrections as well as gestures.
@@ -484,7 +477,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         host,
         before,
         after,
-        () => Dimensions.get("window")[axis],
+        () => ReactNative.Dimensions.get("window")[axis],
         {
             footerOverlay,
             headerOverlay,
@@ -535,7 +528,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
 
     useLayoutEffect(() => {
         if (!nativeWindow) return;
-        const update = () => setSampled(controls.moving || controls.events.observing);
+        const update = () => setSampled(controls.moving || !!controls.events.observers);
         controls.sampling = update;
         update();
         return () => {
@@ -658,7 +651,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     };
     useLayoutEffect(() => (stream.ran !== frame ? followEnd(frame) : undefined), [frame]);
 
-    const ratio = PixelRatio.get();
+    const ratio = ReactNative.PixelRatio.get();
     const epsilon = 1 / ratio + 0.01;
     // At large offsets Fabric subtracts rounded float coordinates to measure Android rows.
     const isDistant = () => android && viewport.scroll >= 2 ** 18;
@@ -740,7 +733,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         (props.initialScrollAtEnd || viewport.landing?.initial) &&
         viewport.atEnd
     );
-    const declared = h && StyleSheet.flatten(props.style)?.height;
+    const declared = h && ReactNative.StyleSheet.flatten(props.style)?.height;
     const layout = useCallback(
         (width: number, height: number) => {
             const cross = h ? height : width;
@@ -755,7 +748,11 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     );
     const readHostLayout = useCallback(() => {
         measureNow(controls.ref.getAnimatableRef(), (width, height) => {
-            if (width > 0 && height > 0 && !(macos && (h ? width : height) > Dimensions.get("window")[axis] + 1))
+            if (
+                width > 0 &&
+                height > 0 &&
+                !(macos && (h ? width : height) > ReactNative.Dimensions.get("window")[axis] + 1)
+            )
                 layout(width, height);
         });
     }, [layout]);
@@ -772,7 +769,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const origin = viewport.leading;
     const rowOuter = props.alignItemsAtEnd ? outer() : 0;
     const multi = columns > 1;
-    const gap = props.columnWrapperStyle?.columnGap ?? props.columnWrapperStyle?.gap ?? 0;
+    const gap = columnGap(props.columnWrapperStyle);
     const available = viewport.inputs?.cross ?? 0;
     const unit = (available + gap) / columns;
     const custom = props.positionComponentInternal;
@@ -785,7 +782,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         () =>
             Separator &&
             ((item: T, index: number) => (
-                <View
+                <ReactNative.View
                     onLayout={
                         index === viewport.frame.rows[0]?.index
                             ? (event) => setSeparator(event.nativeEvent.layout[axis])
@@ -793,7 +790,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     }
                 >
                     <Separator leadingItem={item} />
-                </View>
+                </ReactNative.View>
             )),
         [Separator, axis],
     );
@@ -917,9 +914,12 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     ) {
         return (
             child && (
-                <View {...(!overlay && size)} style={[!overlay && !placeholder && position(h, offset), style]}>
+                <ReactNative.View
+                    {...(!overlay && size)}
+                    style={[!overlay && !placeholder && position(h, offset), style]}
+                >
                     {component(child)}
-                </View>
+                </ReactNative.View>
             )
         );
     }
@@ -932,7 +932,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 const extent = max(0, shown.total - outer());
                 const markRows = layerID && !h && extent !== viewport.geometry.total;
                 const rows = (
-                    <View
+                    <ReactNative.View
                         nativeID={markRows ? undefined : layerID}
                         onLayout={remeasure}
                         style={{
@@ -949,7 +949,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                         }}
                     >
                         {markRows && (
-                            <View
+                            <ReactNative.View
                                 nativeID={layerID}
                                 pointerEvents="none"
                                 style={{ ...position(false, origin), height: viewport.geometry.total }}
@@ -980,12 +980,12 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                             origin + viewport.geometry.total,
                             footerSize,
                         )}
-                    </View>
+                    </ReactNative.View>
                 );
                 return (
                     <>
                         {nativeAnchor && (
-                            <View
+                            <ReactNative.View
                                 collapsable={false}
                                 style={{
                                     height: 0,
@@ -1013,7 +1013,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         </Commit>
     );
     const refresh = props.refreshControl as React.ReactElement<{ progressViewOffset?: number }> | undefined;
-    const refreshPadding = topPadding(StyleSheet.flatten(props.style)) + topPadding(content);
+    const refreshPadding = topPadding(ReactNative.StyleSheet.flatten(props.style)) + topPadding(content);
     // An event sent before Fabric mounts shifted rows still has the old offset and content height.
     // Keep forwarding callbacks, but don't move the rows back for it.
     const beforeShift = (size: number | undefined, offset: number) => {
@@ -1217,7 +1217,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 refresh
             )
         ) : props.onRefresh ? (
-            <RefreshControl
+            <ReactNative.RefreshControl
                 onRefresh={props.onRefresh}
                 progressViewOffset={(props.progressViewOffset ?? 0) + refreshPadding}
                 refreshing={!!props.refreshing}
@@ -1231,7 +1231,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         renderScrollComponent ? (
             <CustomScroll options={scrollProps} render={renderScrollComponent} />
         ) : (
-            <ScrollView {...scrollProps} />
+            <ReactNative.ScrollView {...scrollProps} />
         ),
     );
 }
