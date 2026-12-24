@@ -327,12 +327,11 @@ export function useViewport<T>(
         // Apps that start with a small buffer can widen it themselves without a second delay.
         view.drawLimit = keepBuffer || (props.drawDistance ?? 250) <= 50 ? Infinity : 50;
         // A native host can start at an estimated offset even while its first rows wait for layout.
-        const seed =
-            height ||
+        const seed = (height ||
             (isNative &&
                 (props.initialScrollAtEnd || initial != null) &&
-                (estimatedExtent ?? (ios && !horizontal ? windowSize() : undefined)));
-        if (seed && seed > 0) view.update({ ...layout(), height: seed });
+                (estimatedExtent ?? (ios && !horizontal ? windowSize() : undefined)))) as number;
+        if (seed > 0) view.update({ ...layout(), height: seed });
         return view;
     });
     const [stream] = useState((): Stream<T> => {
@@ -382,19 +381,19 @@ export function useViewport<T>(
         return owner;
     });
     useEffect(() => {
-        if (!height || viewport.drawLimit === Infinity) return;
         const widen = () => {
-            if (viewport.drawLimit === Infinity) return;
+            // An empty list keeps the small buffer, so rows that arrive later also paint first.
+            if (!height || !viewport.geometry.length || viewport.drawLimit === Infinity) return;
             const distance = max(viewport.distance, scrollLookahead(viewport) / 1.5);
             const next = viewport.drawLimit! + max(1, viewport.height / 2);
             // Both ends grow at once. Fold a final fraction of a row into this commit.
             viewport.drawLimit = (distance - next) * 2 > viewport.geometry.estimate ? next : Infinity;
-            if (distance > 50) publish(viewport.relayout({ suppressFollow: true }));
+            publish(viewport.relayout({ suppressFollow: true }));
             timer = setTimeout(widen, 16);
         };
         let timer = setTimeout(widen, initialDelay(props, ios));
         return () => clearTimeout(timer);
-    }, [height > 0, sourceKey]);
+    }, [height > 0, !viewport.geometry.length, sourceKey]);
     const edges = offsets(controls.inset);
     const sync = () => {
         access.current = data;

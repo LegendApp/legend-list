@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Platform, View } from "react-native";
 
+import { createDataSource } from "@/data-source";
 import { LegendList, type LegendListRef } from "@/experimental/react-native";
 import { afterEach, expect, test } from "bun:test";
 import { act } from "../helpers/testingLibrary";
@@ -145,6 +146,54 @@ test.each([
     await until(() => rendered.has(13));
     expect(tasks[0]).toContain(7);
     expect(tasks[0]).toContain(12);
+});
+
+test.each([
+    ["ios", "an array"],
+    ["android", "an array"],
+    ["android", "a data source"],
+])("on %s, rows from %s that arrive after an empty opening paint before the full buffer", async (os, kind) => {
+    Object.assign(Platform, { OS: os });
+    const rows = Array.from({ length: 100 }, (_, index) => index);
+    let stored: number[] = [];
+    const source = createDataSource<number>({
+        getItem: (index) => stored[index],
+        getKey: String,
+        getLength: () => stored.length,
+    });
+    const rendered = new Set<number>();
+    let host: any;
+    const list = (data: number[]) => (
+        <LegendList
+            {...(kind === "an array" ? { data, keyExtractor: String } : { dataSource: source })}
+            estimatedItemSize={50}
+            recycleItems
+            renderItem={({ index }: { index: number }) => {
+                rendered.add(index);
+                return <View />;
+            }}
+            renderScrollComponent={(props) => {
+                host = props;
+                return <View>{props.children}</View>;
+            }}
+        />
+    );
+    act(() => {
+        tree = TestRenderer.create(list([]));
+    });
+    act(() => host.onLayout({ nativeEvent: { layout: { height: 400, width: 300, x: 0, y: 0 } } }));
+    const pause = (ms: number) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+    await pause(200);
+    act(() => {
+        stored = rows;
+        if (kind === "an array") tree!.update(list(rows));
+        else source.insert(0, rows.length);
+    });
+    expect(rendered.has(7)).toBe(true);
+    expect(rendered.has(12)).toBe(false);
+    // The rest of the buffer still follows without a scroll.
+    await pause(200);
+    expect(rendered.has(15)).toBe(true);
 });
 
 test("a buffer raised while opening at the end still follows the end", () => {
