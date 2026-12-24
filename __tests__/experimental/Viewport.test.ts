@@ -2,6 +2,7 @@ import { createDataSource } from "@/data-source";
 import { Viewport } from "@/experimental/Viewport";
 import { describe, expect, test } from "bun:test";
 import { sourceFor } from "../helpers/sourceFor";
+import { useWebHost } from "../helpers/useWebHost";
 
 const inputs = {
     data: Array.from({ length: 100 }, (_, i) => i),
@@ -127,6 +128,7 @@ describe("experimental viewport", () => {
     test.each([false, true])(
         "web keeps adjacent rows through a chat edit without growing the window (recycle %p)",
         (recycleItems) => {
+            useWebHost();
             const sourceRows = inputs.data.slice();
             const source = sourceFor(sourceRows);
             const v = new Viewport<number>();
@@ -996,7 +998,7 @@ test.each([true, false])("refilling after a page break keeps the measured estima
     expect(v.positionAtIndex(1)).toBe(60);
 });
 
-test("holds surviving chat rows while an upward input discovers both fixed and measured sizes", () => {
+test.each(["scroll", "scroll and window", "window", "both then window"])("holds rows scrolling up via %s", (mode) => {
     const v = new Viewport<number>();
     const sizes = [45, 75, 100, 53, 75, 43, 25];
     const size = (i: number) => sizes[i % sizes.length];
@@ -1011,9 +1013,11 @@ test("holds surviving chat rows while an upward input discovers both fixed and m
             estimatedItemSize: 60,
             getFixedItemSize: (item) => (item % 3 === 0 ? undefined : size(item)),
             initialScrollAtEnd: true,
+            ios: mode !== "scroll",
             maintainScrollAtEnd: true,
             native: true,
             nativeAnchor: true,
+            synchronous: mode === "scroll" ? undefined : true,
         },
     });
     function measure() {
@@ -1034,7 +1038,16 @@ test("holds surviving chat rows while an upward input discovers both fixed and m
             (row) => row.top < before + height - step && row.top + size(row.index) > before,
         );
         const next = before - step;
-        v.update({ observed: next });
+        const confirm = mode === "window" || (mode === "both then window" && pass > 0);
+        if (!confirm) v.update({ observed: next });
+        if (mode !== "scroll") {
+            const { generation } = v;
+            v.update({
+                confirm,
+                generation,
+                window: { after: 80, before: height, generation, offset: next, viewport: height },
+            });
+        }
         for (let phase = 0; phase < 2; phase++) {
             if (phase) measure();
             expect(v.scroll).toBe(next + v.shift - adjusted);
@@ -1248,6 +1261,29 @@ test.each(["observed", "imperative"])(
         expect(v.shift).toBe(30);
     },
 );
+
+test("a wider native window after a buffered scroll keeps the reader's row in place", () => {
+    const v = new Viewport<number>();
+    v.drawLimit = Infinity;
+    v.update({
+        height: 250,
+        inputs: { ...inputs, drawDistance: 300, getFixedItemSize: () => 70, native: true, nativeAnchor: true },
+    });
+    v.update({ observed: 3000 });
+    const { frame } = v;
+    const offset = v.scroll + 40;
+    expect(v.update({ observed: offset })).toBe(frame);
+    const reader = frame.rows.find((row) => row.top + 70 > offset)!;
+    const first = v.startBuffered;
+    const next = v.update({
+        generation: v.generation,
+        window: { after: 300, before: 1200, generation: v.generation, offset, viewport: 250 },
+    });
+    expect(v.startBuffered).toBeLessThan(first);
+    const after = next.rows.find((row) => row.key === reader.key)!;
+    expect(after.top).not.toBe(reader.top);
+    expect(after.top - v.scroll).toBe(reader.top - offset);
+});
 
 test("tail edits preserve sparse fixed and measured heights without revisiting earlier windows", () => {
     const sourceRows = Array.from({ length: 10000 }, (_, i) => i);
@@ -1642,4 +1678,23 @@ test("a cancelled Android command does not suppress size anchoring", () => {
     const frame = view.update({ observed: 1000 });
     view.update({ frame, measurements: [[frame.rows.find((row) => row.index === 19)!, 65]] });
     expect(view.scroll).toBe(1015);
+});
+
+test("an unordered sticky header is active as soon as its grid row reaches the top", () => {
+    for (const [numColumns, stickyHeaderIndices] of [
+        [1, [19, 0, 60, 7]],
+        [2, [19, 0, 60, 7]],
+        [2, [0, 7, 19, 60]],
+    ] as const) {
+        const viewport = new Viewport<number>();
+        const data = Array.from({ length: 200 }, (_, i) => i);
+        const grid = { data, estimatedItemSize: 50, numColumns, stickyHeaderIndices: [...stickyHeaderIndices] };
+        viewport.update({ height: 400, inputs: grid });
+        for (let offset = 0; offset < 4000; offset += 10) {
+            viewport.update({ observed: offset });
+            // In an unordered array the last eligible entry wins.
+            const expected = grid.stickyHeaderIndices.findLast((i) => viewport.geometry.offset(i) <= offset);
+            expect(viewport.activeStickyIndex).toBe(expected!);
+        }
+    }
 });

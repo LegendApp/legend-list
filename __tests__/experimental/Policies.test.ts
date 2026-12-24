@@ -1,3 +1,4 @@
+import { createDataSource } from "@/data-source";
 import { Controls } from "@/experimental/Controls";
 import { Geometry } from "@/experimental/Geometry";
 import type { ListProps } from "@/experimental/useViewport";
@@ -205,6 +206,25 @@ test("does not reuse a live slot for another type and pushes sticky rows out of 
     for (const row of v.frame.rows) if (first.has(row.slot)) expect(row.type).toEqual(first.get(row.slot));
     v.update({ observed: 500 });
     expect(v.activeStickyIndex).toBe(10);
+});
+
+test("viewability counts the inline position when the fallback pins a header above a new row", () => {
+    const seen: number[][] = [];
+    const controls = mount({
+        ...inputs,
+        onViewableItemsChanged: ({ viewableItems }) => seen.push(viewableItems.map((item) => item.index)),
+        stickyHeaderIndices: [0, 10],
+        viewabilityConfig: { itemVisiblePercentThreshold: 1 },
+    });
+    const { view } = controls;
+    expect(seen.at(-1)).toContain(0);
+    view.update({ observed: 120 });
+    controls.commit();
+    expect(view.frame.rows.find((row) => row.sticky)?.top).toBe(120);
+    expect(seen.at(-1)).toEqual([2, 3, 4, 5, 6]);
+    view.update({ observed: 40 });
+    controls.commit();
+    expect(seen.at(-1)).toContain(0);
 });
 
 test("does not materialize intervening fixed headers during a long jump", () => {
@@ -459,6 +479,33 @@ test("reuses extracted keys while measuring, then refreshes them when data moves
     expect(moved.rows[0].key).toBe("99");
 });
 
+test("reporting the first visible row reads the item only when notifying the data source consumer", () => {
+    const reads: number[] = [];
+    const seen: number[] = [];
+    const dataSource = createDataSource({
+        getItem: (index) => {
+            reads.push(index);
+            return data[index];
+        },
+        getKey: String,
+        getLength: () => data.length,
+    });
+    const c = mount({
+        dataSource,
+        estimatedItemSize: 50,
+        onFirstVisibleItemChanged: ({ item }) => seen.push(item),
+        renderItem: () => null,
+    });
+    expect(seen).toEqual([0]);
+    for (const offset of [15, 35, 49, 50, 51]) {
+        c.view.update({ observed: offset });
+        reads.length = 0;
+        c.commit();
+        expect(reads).toEqual(offset === 50 ? [1] : []);
+    }
+    expect(seen).toEqual([0, 1]);
+});
+
 test("viewability offsets move the first reported row without changing the scroll or rendered start", () => {
     const seen: string[] = [];
     const props = {
@@ -568,4 +615,21 @@ test("a late per-row subscriber can request the default visibility group alongsi
     c.commit();
     stop();
     expect(amounts).toEqual([50, 30]);
+});
+
+test("the end of a grid with full-width items is its last item", () => {
+    const viewport = new Viewport<number>();
+    const grid = {
+        data,
+        estimatedItemSize: 50,
+        footer: 100,
+        numColumns: 2,
+        overrideItemLayout: (layout: { span?: number }) => {
+            layout.span = 2;
+        },
+    };
+    viewport.update({ height: 700, inputs: grid });
+    viewport.update({ target: { end: true } });
+    expect([viewport.start, viewport.end, viewport.endBuffered]).toEqual([88, 99, 99]);
+    expect(viewport.geometry.lastAt(viewport.geometry.total - 1)).toBe(99);
 });

@@ -1,4 +1,5 @@
 import { Geometry } from "@/experimental/Geometry";
+import { isNative } from "@/experimental/host";
 import { masonryGeometry } from "@/experimental/MasonryLayout";
 import { type ListInputs, Viewport } from "@/experimental/Viewport";
 import { expect, test } from "bun:test";
@@ -176,7 +177,8 @@ test("an empty fixed sample still discovers later nonzero cards", () => {
         height: 100,
         inputs: { ...inputs, data, estimatedItemSize: 0, estimateFromRows: "visible" },
     });
-    expect(frame.rows.map((r) => r.index)).toEqual([20, 21, 22, 23]);
+    // Native prepares fixed rows touching the bottom edge even at zero draw distance.
+    expect(frame.rows.map((r) => r.index)).toEqual(isNative ? [20, 21, 22, 23, 24, 25] : [20, 21, 22, 23]);
 });
 
 test("first measurements balance alternating heights and update retained and pinned columns", () => {

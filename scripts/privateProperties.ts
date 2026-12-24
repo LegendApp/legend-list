@@ -4,7 +4,7 @@ import type { Controls } from "../src/experimental/Controls";
 import type { Events } from "../src/experimental/Events";
 import type { Geometry } from "../src/experimental/Geometry";
 import type { Slots } from "../src/experimental/slots";
-import type { ListInputs, Viewport } from "../src/experimental/Viewport";
+import type { ListInputs, Row, Viewport } from "../src/experimental/Viewport";
 import type { Signal } from "../src/state/Signal";
 import type { StateContext } from "../src/state/state";
 import type {
@@ -24,6 +24,8 @@ type Reserved =
     | keyof LegendListState
     | keyof LegendListRef
     | keyof SynchronousScrollControllerProps
+    // The macOS row view reads this prop outside the JS bundle.
+    | "blockOffset"
     | Keys<NativeProps>
     | Keys<WebProps>
     | keyof typeof WorkKey
@@ -203,36 +205,26 @@ type ViewportField =
     | keyof Events<unknown>
     | keyof Geometry<unknown>
     | keyof Slots<unknown>
+    | keyof Row<unknown>
     | keyof ListInputs<unknown>;
 // Like storeFields, these are private class members omitted by keyof.
 const viewportPrivate = [
     "allocated",
     "amounts",
-    "anchorFromEnd",
     "applyData",
     "blocks",
-    "byKey",
-    "carry",
     "cells",
     "clearIfUnused",
     "columns",
     "commandPool",
+    "controls",
     "dragGeneration",
     "dirtyFrom",
     "extraPins",
     "firstVisible",
     "fixedRows",
-    "flags",
     "forward",
-    "found",
-    "groups",
-    "guess",
-    "hint",
-    "interrupt",
-    "into",
     "invalidated",
-    "itemIndex",
-    "locate",
     "observers",
     "ordered",
     "overlap",
@@ -240,6 +232,7 @@ const viewportPrivate = [
     "pin",
     "positive",
     "prepared",
+    "publish",
     "readyIndex",
     "releaseJump",
     "resolveExtent",
@@ -248,13 +241,9 @@ const viewportPrivate = [
     "setPending",
     "shouldFollow",
     "lastFastFlingAt",
-    "spare",
-    "stamp",
-    "started",
     "stride",
     "variable",
     "watchers",
-    "waitingForSize",
     // Sparse column runs and their checkpoints are private to the masonry entry.
     "checkpoint",
     "lanes",
@@ -265,6 +254,31 @@ const viewportPrivate = [
     "savedBottom",
     "savedCount",
     "savedRuns",
+    // Internal row, motion and render options.
+    "anchorFromEnd",
+    "byKey",
+    "dataRead",
+    "epsilon",
+    "expires",
+    "footerOverlay",
+    "fromData",
+    "fromEnd",
+    "headerOverlay",
+    "hostPosition",
+    "indexRead",
+    "mountedSize",
+    "nativeMomentum",
+    "outdated",
+    "ownsOffset",
+    "pinStart",
+    "refreshJump",
+    "reverseOrigin",
+    "seedRows",
+    "setSeparator",
+    "stamp",
+    "waitForEndLayout",
+    "waitForInitial",
+    "waitingForSize",
 ] as const;
 const viewportFields = [
     ...viewportPrivate,
@@ -273,13 +287,11 @@ const viewportFields = [
     "averages",
     "awaitingOffset",
     "awaitingRows",
-    "beforePrepend",
+    "beforeShift",
     "browserMotion",
-    "bufferedBounds",
     "clearWait",
     "cross",
     "deferred",
-    "destination",
     "detached",
     "drawLimit",
     "elements",
@@ -307,7 +319,9 @@ const viewportFields = [
     "intrinsic",
     "jump",
     "landing",
-    // lastAt is overridden by the separately bundled masonry entry.
+    "lastAt",
+    "lastRow",
+    "lastStep",
     "matchIndex",
     "measureRows",
     "minOffset",
@@ -325,19 +339,17 @@ const viewportFields = [
     "nextFrame",
     "observed",
     "observing",
-    "notify",
     "occluded",
     "onPhysicalScroll",
     "outside",
     "pendingKey",
     "pinsFit",
-    "publish",
     "queuedEnd",
-    "reconcile",
     "reflow",
     "refreshSample",
     "relativeOffset",
     "released",
+    "remember",
     "resolveTarget",
     "sample",
     "sampled",
@@ -362,8 +374,10 @@ export const experimentalProperties = {
 // Keep shared names stable across independently built Reanimated and masonry entries.
 export const mangleCache = {
     columns: "_c",
+    dirtyFrom: "_df",
     estimate: "_e",
     estimateFromRows: "_ef",
+    lastAt: "_lt",
     layoutAdjustmentEpoch: "_la",
     matchIndex: "_mi",
     resolveTarget: "_rt",

@@ -317,6 +317,38 @@ for (const [name, cfg, setup, delta, ticks, strict] of [
 }
 
 // A burst of wheel events inside a few frames. Net movement must equal the sum.
+// A few short steps can consume the buffer just before a full wheel tick in either direction.
+scenarios["wheel-accelerate-after-reversal"] = async (ctx) => {
+    const cfg = { ...VERTICAL, fixed: true, min: 50, span: 1, recycle: true };
+    const burst = async (page) => {
+        for (let i = 0; i < 8; i++) await page.mouse.wheel(0, 260);
+        for (const sign of [-1, 1]) {
+            for (const amount of [60, 60, 60, 20, 315]) await page.mouse.wheel(0, sign * amount);
+        }
+    };
+    const expected = await calibrate(ctx, cfg, burst);
+    await ctx.call("mount", cfg);
+    const { x, y } = await centerOf(ctx.call);
+    await ctx.page.mouse.move(x, y);
+    await ctx.call("start");
+    ctx.cast.inputAt = Date.now() / 1000;
+    await burst(ctx.page);
+    const { offset } = await ctx.call("settle");
+    const log = await ctx.call("stop");
+    const faults = frameFaults(log);
+    const failures = [];
+    if (Math.abs(offset - expected) > 1) failures.push(`moved ${offset}px for ${expected}px of wheel`);
+    if (faults.blank) failures.push(`${faults.blank} blank frames`);
+    if (faults.page) failures.push(`page scrolled ${faults.page}px`);
+    for (const frame of log) {
+        if (Object.entries(frame.rows).some(([id, y]) => Math.abs(id * cfg.min - frame.offset - y) > 1)) {
+            failures.push(`misplaced row at ${frame.offset}px`);
+            break;
+        }
+    }
+    return { failures, expected, offset, faults, log };
+};
+
 scenarios["wheel-burst-after-jump"] = async (ctx) => {
     const cfg = { ...VERTICAL };
     const expected = await calibrate(ctx, cfg, async (page) => {

@@ -499,3 +499,46 @@ test("Markdown-style edits keep measurements, the anchor and pinned blocks", () 
     expect(viewport.frame.rows.some((row) => row.key === "b900" && row.index === 902)).toBe(true);
     detach();
 });
+
+test.each([
+    ["the start", {}, 0],
+    ["the middle", { initialScrollIndex: 5_000 }, 5_000],
+    ["the end", { initialScrollAtEnd: true }, 9_995],
+])("fixed rows opened at %s correct a poor size hint without another read", (_, initial, first) => {
+    const read = (sizeAt: (index: number) => number, estimatedItemSize: number) => {
+        const reads = new Set<number>();
+        const source = createDataSource({
+            getItem: (index) => {
+                reads.add(index);
+                return index;
+            },
+            getKey: String,
+            getLength: () => 10_000,
+        });
+        const viewport = new Viewport<number>();
+        viewport.update({
+            height: 200,
+            inputs: {
+                ...initial,
+                dataSource: source,
+                drawDistance: 0,
+                estimatedItemSize,
+                estimateFromRows: "visible",
+                getFixedItemSize: (_item, index) => sizeAt(index),
+            },
+        });
+        return { reads: [...reads].sort((a, b) => a - b), viewport };
+    };
+    const exact = read(() => 40, 40);
+    const learned = read(() => 40, 21);
+    expect(learned.viewport.geometry.total).toBe(400_000);
+    expect(learned.viewport.scroll).toBe(first * 40);
+    expect(learned.viewport.frame.rows.map((row) => row.index)).toEqual(
+        exact.viewport.frame.rows.map((row) => row.index),
+    );
+    // Opening at the end with a short hint reads the ten rows it expects to fill the window. Learning adds none.
+    expect(learned.reads.length).toBeLessThanOrEqual(Math.ceil(200 / 21));
+    // One tall row beside short rows says little about the rest, so the hint stays.
+    const mixed = read((index) => (index % 5 === 2 ? 150 : 10), 60);
+    expect(mixed.viewport.geometry.estimate).toBe(60);
+});

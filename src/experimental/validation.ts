@@ -1,10 +1,13 @@
-import type { Controls } from "./Controls";
 import type { ListProps } from "./useViewport";
+import type { Viewport } from "./Viewport";
 
 declare const __DEV__: boolean;
-// A bundler that replaces the environment also drops every check with an empty body, and its calls.
-const dev =
-    typeof __DEV__ !== "undefined" ? __DEV__ : typeof process !== "undefined" && process.env.NODE_ENV !== "production";
+
+// Keep this module free of runtime imports so esbuild can remove the development checks at each call site.
+export const isDev = (
+    typeof __DEV__ !== "undefined" ? __DEV__ : typeof process !== "undefined" && process.env.NODE_ENV !== "production"
+) as boolean;
+
 let warned: Set<string> | undefined;
 
 function warn(key: string, message: string) {
@@ -14,9 +17,18 @@ function warn(key: string, message: string) {
     console.warn(`[legend-list] ${message}`);
 }
 
+/** Whether any of these fields differ. */
+export function differs<T extends object>(a: T | undefined, b: T, keys: readonly (keyof T)[]) {
+    return keys.some((key) => !Object.is(a?.[key], b[key]));
+}
+
+export function sameValues(a: unknown[], b: unknown[]) {
+    return a.length === b.length && a.every((value, i) => Object.is(value, b[i]));
+}
+
 export function layoutSize(value: number, fallback = 0) {
     if (Number.isFinite(value) && value >= 0) return value;
-    diagnoseSize(value, fallback);
+    if (isDev) diagnostics!.size(value, fallback);
     return fallback;
 }
 
@@ -24,7 +36,7 @@ export function normalizeProps<P extends { numColumns?: number; estimatedItemSiz
     const { numColumns, estimatedItemSize } = props;
     const estimate = estimatedItemSize === undefined ? undefined : layoutSize(estimatedItemSize, 100);
     const invalid = numColumns != null && (!Number.isInteger(numColumns) || numColumns < 1);
-    diagnoseColumns(invalid, numColumns);
+    if (isDev && invalid) diagnostics!.columns(numColumns);
     return invalid || estimate !== estimatedItemSize
         ? { ...props, estimatedItemSize: estimate, numColumns: invalid ? 1 : numColumns }
         : props;
@@ -38,104 +50,106 @@ type Options<T> = ListProps<T> & {
     useWindowScroll?: boolean;
 };
 
-export function diagnoseColumns(invalid: boolean, numColumns?: number) {
-    if (!dev || !invalid) return;
-    warn("columns", `numColumns must be a positive integer. Received ${numColumns}; using 1 instead.`);
-}
-
-export function diagnoseEmpty(size: number, horizontal?: boolean) {
-    if (!dev || size !== 0) return;
-    warn(
-        "empty",
-        `List ${horizontal ? "width" : "height"} is 0. You may need to set a style or \`flex: \` for the list, because children are absolutely positioned.`,
-    );
-}
-
-export function diagnoseObserver<T>(p: ListProps<T>, id?: string) {
-    if (!dev) return;
-    if (
-        id === undefined ||
-        id === (p.viewabilityConfig?.id ?? "") ||
-        p.viewabilityConfigCallbackPairs?.some(
-            ({ viewabilityConfig }, i) => (viewabilityConfig.id ?? `pair-${i}`) === id,
-        )
-    )
-        return;
-    const desc = id ? ` for configId "${id}"` : "";
-    warn(
-        `viewability:${id}`,
-        `useViewability${desc} requires a matching viewabilityConfig.id on the owning LegendList. Add an id to viewabilityConfig and pass the same id to useViewability.`,
-    );
-}
-
-export function diagnoseProps<T>(p: Options<T>, controls: Controls<T>) {
-    if (!dev) return;
-    const previous: Options<T> | undefined = controls.props;
-    if (p === previous) return;
-    if (p.recycleItems === undefined)
-        warn(
-            "recycle",
-            "recycleItems was not provided, so it defaults to false. Set recycleItems explicitly to true for better performance with recycling-aware rows, or false to preserve remount-on-reuse behavior.",
-        );
-    if (p.anchoredEndSpace && (p.numColumns ?? 1) > 1)
-        warn(
-            "anchor",
-            "anchoredEndSpace is only supported when numColumns is 1. Using it with multiple columns may produce incorrect anchored spacing.",
-        );
-    if ((p.useWindowScroll || p.scrollElement !== undefined) && p.renderScrollComponent)
-        warn("external", "useWindowScroll and scrollElement are not supported when renderScrollComponent is provided.");
-    if (/(?:^|\s)(?:[a-z0-9_-]+:)*gap(?:-[xy])?-\S+/.test(`${p.contentContainerClassName ?? ""} ${p.className ?? ""}`))
-        warn(
-            "gap",
-            "className/contentContainerClassName gap classes are not supported in LegendList because it needs to use exact values internally. Use contentContainerStyle={{ gap: ... }} or columnWrapperStyle instead.",
-        );
-    if (previous && p.data) {
-        const changed =
-            p.data !== previous.data || p.dataVersion !== previous.dataVersion || p.dataKey !== previous.dataKey;
-        if (changed && !p.keyExtractor)
-            warn(
-                "keys",
-                "Without a keyExtractor, measured sizes stay with their index. Appends keep layout, but inserts, removals, and reorders move content to rows with the wrong size. Pass a keyExtractor that returns a stable unique id.",
-            );
-        if (!changed && previous.keyExtractor && p.keyExtractor !== previous.keyExtractor)
-            warn(
-                "identity",
-                "keyExtractor changed identity without a data change. Pass a stable keyExtractor because item identity is only recomputed during data changes.",
-            );
-    }
-    if (p.viewabilityConfigCallbackPairs) {
-        const ids = new Set([p.viewabilityConfig?.id ?? ""]);
-        let missing = 0;
-        p.viewabilityConfigCallbackPairs.forEach(({ viewabilityConfig }, i) => {
-            const id = viewabilityConfig.id ?? `pair-${i}`;
-            if (ids.has(id) || (viewabilityConfig.id === undefined && ++missing > 1))
-                warn("configs", "Each viewability config must have a unique id when using multiple configs.");
-            ids.add(id);
-        });
-    }
-}
-
-export function diagnoseSize(value: number, fallback: number) {
-    if (!dev) return;
-    warn("size", `Item sizes must be finite non-negative numbers. Received ${value}; using ${fallback} instead.`);
-}
-
-export function diagnoseWeb<T>(controls: Controls<T>) {
-    if (!dev) return;
-    const { view } = controls;
-    const p: Options<T> = controls.props;
-    if (view.inputs.native) return;
-    const count = view.geometry.length;
-    if (
-        count >= 100 &&
-        !p.useWindowScroll &&
-        !p.scrollElement &&
-        view.frame.total > 0 &&
-        view.height >= view.frame.total * 0.9 &&
-        view.frame.rows.length >= count * 0.9
-    )
-        warn(
-            "unbounded",
-            "LegendList appears to have an unbounded outer height on web, so virtualization is effectively disabled. Set a bounded height or flex: 1 on the list container, or use useWindowScroll.",
-        );
-}
+// Keep development-only messages out of the production entry points.
+export const diagnostics = isDev
+    ? {
+          columns(numColumns: number) {
+              warn("columns", `numColumns must be a positive integer. Received ${numColumns}; using 1 instead.`);
+          },
+          empty(horizontal?: boolean) {
+              warn(
+                  "empty",
+                  `List ${horizontal ? "width" : "height"} is 0. You may need to set a style or \`flex: \` for the list, because children are absolutely positioned.`,
+              );
+          },
+          observer<T>(p: ListProps<T>, id?: string) {
+              if (
+                  id === undefined ||
+                  id === (p.viewabilityConfig?.id ?? "") ||
+                  p.viewabilityConfigCallbackPairs?.some(
+                      ({ viewabilityConfig }, i) => (viewabilityConfig.id ?? `pair-${i}`) === id,
+                  )
+              )
+                  return;
+              const desc = id ? ` for configId "${id}"` : "";
+              warn(
+                  `viewability:${id}`,
+                  `useViewability${desc} requires a matching viewabilityConfig.id on the owning LegendList. Add an id to viewabilityConfig and pass the same id to useViewability.`,
+              );
+          },
+          props<T>(p: Options<T>, previous?: Options<T>) {
+              if (p === previous) return;
+              if (p.recycleItems === undefined)
+                  warn(
+                      "recycle",
+                      "recycleItems was not provided, so it defaults to false. Set recycleItems explicitly to true for better performance with recycling-aware rows, or false to preserve remount-on-reuse behavior.",
+                  );
+              if (p.anchoredEndSpace && (p.numColumns ?? 1) > 1)
+                  warn(
+                      "anchor",
+                      "anchoredEndSpace is only supported when numColumns is 1. Using it with multiple columns may produce incorrect anchored spacing.",
+                  );
+              if ((p.useWindowScroll || p.scrollElement !== undefined) && p.renderScrollComponent)
+                  warn(
+                      "external",
+                      "useWindowScroll and scrollElement are not supported when renderScrollComponent is provided.",
+                  );
+              if (
+                  /(?:^|\s)(?:[a-z0-9_-]+:)*gap(?:-[xy])?-\S+/.test(
+                      `${p.contentContainerClassName ?? ""} ${p.className ?? ""}`,
+                  )
+              )
+                  warn(
+                      "gap",
+                      "className/contentContainerClassName gap classes are not supported in LegendList because it needs to use exact values internally. Use contentContainerStyle={{ gap: ... }} or columnWrapperStyle instead.",
+                  );
+              if (previous && p.data) {
+                  const changed =
+                      p.data !== previous.data ||
+                      p.dataVersion !== previous.dataVersion ||
+                      p.dataKey !== previous.dataKey;
+                  if (changed && !p.keyExtractor)
+                      warn(
+                          "keys",
+                          "Without a keyExtractor, measured sizes stay with their index. Appends keep layout, but inserts, removals, and reorders move content to rows with the wrong size. Pass a keyExtractor that returns a stable unique id.",
+                      );
+                  if (!changed && previous.keyExtractor && p.keyExtractor !== previous.keyExtractor)
+                      warn(
+                          "identity",
+                          "keyExtractor changed identity without a data change. Pass a stable keyExtractor because item identity is only recomputed during data changes.",
+                      );
+              }
+              if (p.viewabilityConfigCallbackPairs) {
+                  const ids = new Set([p.viewabilityConfig?.id ?? ""]);
+                  let missing = 0;
+                  p.viewabilityConfigCallbackPairs.forEach(({ viewabilityConfig }, i) => {
+                      const id = viewabilityConfig.id ?? `pair-${i}`;
+                      if (ids.has(id) || (viewabilityConfig.id === undefined && ++missing > 1))
+                          warn("configs", "Each viewability config must have a unique id when using multiple configs.");
+                      ids.add(id);
+                  });
+              }
+          },
+          size(value: number, fallback: number) {
+              warn(
+                  "size",
+                  `Item sizes must be finite non-negative numbers. Received ${value}; using ${fallback} instead.`,
+              );
+          },
+          web<T>(p: Options<T>, view: Viewport<T>) {
+              const count = view.geometry.length;
+              if (
+                  count >= 100 &&
+                  !p.useWindowScroll &&
+                  !p.scrollElement &&
+                  view.frame.total > 0 &&
+                  view.height >= view.frame.total * 0.9 &&
+                  view.frame.rows.length >= count * 0.9
+              )
+                  warn(
+                      "unbounded",
+                      "LegendList appears to have an unbounded outer height on web, so virtualization is effectively disabled. Set a bounded height or flex: 1 on the list container, or use useWindowScroll.",
+                  );
+          },
+      }
+    : undefined;

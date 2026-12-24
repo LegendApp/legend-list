@@ -1,14 +1,16 @@
 import type { AdaptiveRender, ViewAmountToken, ViewabilityConfigCallbackPair, ViewToken } from "@/types.base";
 import type { Controls } from "./Controls";
-import { abs, isFiniteNumber, max, min } from "./math";
-import { nextPaint, nowMs } from "./timing";
+import { timestamp } from "./clock";
+import { isNative } from "./host";
+import { abs, finite, max, min } from "./math";
+import { differs } from "./validation";
 import { waitingForLayout } from "./window";
 
 type Observer = { key: string; id?: string; notify: (value: ViewAmountToken) => void };
 type Group = { visible: Map<string, ViewAmountToken>; since: Map<string, number> };
 
 function startOffset(value = 0) {
-    return isFiniteNumber(value) && value > 0 ? value : 0;
+    return finite(value) && value > 0 ? value : 0;
 }
 
 type Delivery = {
@@ -21,10 +23,12 @@ type Delivery = {
     reached: boolean;
 };
 
+const amountKeys = ["index", "item", "size", "isViewable", "sizeVisible", "scrollSize"] as const;
+
 export class Events<T> {
     start?: Delivery;
     end?: Delivery;
-    private prepared = false;
+    private prepared?: boolean;
     prepare = () => {
         this.prepared = true;
     };
@@ -34,8 +38,8 @@ export class Events<T> {
         if (config && this.last) {
             const limit =
                 c.mode === "light"
-                    ? (config.exitVelocity ?? (c.view.inputs.native ? 1 : 3))
-                    : (config.enterVelocity ?? (c.view.inputs.native ? 3 : 6));
+                    ? (config.exitVelocity ?? (isNative ? 1 : 3))
+                    : (config.enterVelocity ?? (isNative ? 3 : 6));
             if (forceLight || speed > limit) {
                 this.adaptive("light", "scroll");
                 clearTimeout(this.idle);
@@ -53,7 +57,7 @@ export class Events<T> {
     }
     edges() {
         const { props: p, view: v, moving } = this.controls;
-        if (v.jump) this.prepared = false;
+        if (isNative && v.jump) this.prepared = false;
         const data = p.dataSource ?? p.data;
         const revision = p.dataSource?.getRevision();
         const { total } = v.frame;
@@ -66,20 +70,26 @@ export class Events<T> {
             const previous = this[side];
             const inside = (!start && total < v.height) || (threshold > 0 && abs(distance) <= threshold);
             // A final empty page may retain real padding, a header or a footer.
-            const { insetStart, insetEnd, header, footer } = v.inputs;
-            const emptyPage = !start && previous?.length && (insetStart || insetEnd || header || footer);
-            if (v.jump) {
+            const i = v.inputs;
+            const emptyPage = !start && previous?.length && (i.insetStart || i.insetEnd || i.header || i.footer);
+            if (isNative && v.jump) {
                 if (previous) previous.reached = inside;
                 continue;
             }
             if ((!length && !emptyPage) || !inside) {
                 if (previous) previous.reached = false;
                 // A prepend can move the logical start before native reports the matching correction.
-                if (start && previous && length && this.controls.observed === 0) {
+                if (isNative && start && previous && length && this.controls.observed === 0) {
                     Object.assign(previous, { data, length, revision, total });
                     continue;
                 }
-                if (!length || (abs(distance) >= 1.3 * threshold && !previous?.pending)) this[side] = undefined;
+                if (
+                    !length ||
+                    (abs(distance) >= 1.3 * threshold &&
+                        !previous?.pending &&
+                        !(isNative && start && v.forward === false))
+                )
+                    this[side] = undefined;
                 continue;
             }
             if (moving || !(start ? p.onStartReached : p.onEndReached) || previous?.pending) continue;
@@ -108,21 +118,20 @@ export class Events<T> {
                 if (typeof result?.then !== "function") sent.pending = false;
             }
             // A synchronous callback can leave its own edge before the drag-end echo arrives.
-            if (v.jump && !sent.pending && abs(distanceToEdge()) >= 1.3 * threshold) this[side] = undefined;
+            if (isNative && v.jump && !sent.pending && abs(distanceToEdge()) >= 1.3 * threshold) this[side] = undefined;
             if (sent.pending) {
                 const settle = () => {
                     sent.pending = false;
-                    if (this[side] === sent)
-                        nextPaint(() => {
-                            if (this[side] === sent) this.edges();
-                        });
+                    requestAnimationFrame(() => {
+                        if (this[side] === sent) this.edges();
+                    });
                 };
                 result!.then(settle, settle);
             }
         }
     }
 
-    private started = nowMs();
+    private started = timestamp();
     last?: { dataKey?: React.Key; sticky: number };
     private firstVisible?: { index: number; key: string };
     private source?: Controls<T>["props"]["dataSource"];
@@ -184,21 +193,19 @@ export class Events<T> {
         const g = v.geometry;
         const prev = this.last;
         if ((!g.length && !prev) || waitingForLayout(c, !prev)) return;
-        const start = p.onFirstVisibleItemChanged ? v.start : -1;
-        const { activeStickyIndex: is } = v;
+        const is = v.activeStickyIndex;
         const first = !prev || prev.dataKey !== p.dataKey;
         this.last = { dataKey: p.dataKey, sticky: is };
-        if (p.onFirstVisibleItemChanged && start >= 0) {
+        if (p.onFirstVisibleItemChanged) {
             const skip = startOffset(p.viewabilityConfig?.startOffset);
             const line = v.scroll + skip - v.leading;
-            let index = skip > 0 ? g.at(line) : start;
+            let index = g.at(line);
             while (skip && index < g.length && g.offset(index) + g.size(index) <= line) index++;
             if (index < g.length && skip < v.height && g.offset(index) <= v.scroll + v.height - v.leading) {
-                const item = g.item(index)!;
-                const key = g.key(index, item);
+                const key = g.key(index);
                 if (first || this.firstVisible?.index !== index || this.firstVisible.key !== key) {
                     this.firstVisible = { index, key };
-                    p.onFirstVisibleItemChanged({ index, item, key });
+                    p.onFirstVisibleItemChanged({ index, item: g.item(index)!, key });
                 }
             }
         }
@@ -206,14 +213,16 @@ export class Events<T> {
             c.mode = p.experimental_adaptiveRender.initialMode ?? "normal";
             this.adaptive("normal", "ready");
         }
-        if (!prev) p.onLoad?.({ elapsedTimeInMs: nowMs() - this.started });
-        if (first) p.onReady?.();
-        if (first) this.start = this.end = undefined;
+        if (!prev) p.onLoad?.({ elapsedTimeInMs: timestamp() - this.started });
+        if (first) {
+            p.onReady?.();
+            this.start = this.end = undefined;
+        }
         this.edges();
-        const { header: headerSize = 0, footer: footerSize = 0 } = v.inputs;
-        if (headerSize !== this.metrics?.headerSize || footerSize !== this.metrics?.footerSize) {
-            this.metrics = { footerSize, headerSize };
-            p.onMetricsChange?.(this.metrics);
+        const metrics = { footerSize: v.inputs.footer ?? 0, headerSize: v.inputs.header ?? 0 };
+        if (differs(this.metrics, metrics, ["headerSize", "footerSize"])) {
+            this.metrics = metrics;
+            p.onMetricsChange?.(metrics);
         }
         const anchor = p.anchoredEndSpace;
         if (anchor) {
@@ -228,14 +237,11 @@ export class Events<T> {
                 anchor.onReady?.({ anchorIndex: i, anchorKey: key, size: v.space });
             this.readyIndex = v.spaceReady ? i : undefined;
             this.anchor = key;
-        } else {
-            this.space = undefined;
-            this.readyIndex = undefined;
-        }
+        } else this.space = this.readyIndex = undefined;
         if (first || this.source !== p.dataSource) this.groups.clear();
         this.source = p.dataSource;
         this.visibility();
-        if (is >= 0 && (first || prev.sticky !== is) && !(first && v.inputs.native && v.landing?.initial))
+        if (is >= 0 && (first || prev.sticky !== is) && !(isNative && first && v.landing?.initial))
             p.onStickyHeaderChange?.({ index: is, item: g.item(is) });
     }
     relativeOffset?: () => number;
@@ -246,11 +252,11 @@ export class Events<T> {
         const { view: v, props: p } = c;
         const previous = this.groups;
         this.groups = new Map();
-        const now = nowMs();
+        const now = timestamp();
         let wait = Infinity;
         const amounts = new Map<string, ViewAmountToken>();
         // An external viewport can move past either end while layout remains clamped.
-        const offset = this.relativeOffset?.() ?? v.scroll;
+        const offset = (isNative ? undefined : this.relativeOffset?.()) ?? v.scroll;
         const process = (
             { viewabilityConfig: cfg, onViewableItemsChanged }: ViewabilityConfigCallbackPair<T>,
             pair?: number,
@@ -266,9 +272,9 @@ export class Events<T> {
             const area = cfg.viewAreaCoveragePercentThreshold;
             const threshold = area ?? cfg.itemVisiblePercentThreshold ?? 0;
             const dwell = max(0, cfg.minimumViewTime || 0);
-            for (const { index, item, slot, key } of v.frame.rows) {
+            for (const { index, item, key, slot, sticky, top: y } of v.frame.rows) {
                 const size = v.geometry.size(index);
-                const top = v.leading + v.positionAtIndex(index) - offset - skip;
+                const top = v.leading + (sticky ? v.positionAtIndex(index) : y) - offset - skip;
                 const sizeVisible = min(scrollSize, top + size) - max(0, top);
                 if (top + size <= -skip || top > scrollSize + c.occluded) continue;
                 const percentOfScroller = scrollSize ? 100 * (sizeVisible / scrollSize) : 0;
@@ -281,7 +287,7 @@ export class Events<T> {
                 if (isViewable && dwell) {
                     const time = prior?.since.get(key) ?? now;
                     since.set(key, time);
-                    const delay = dwell - (now - time);
+                    const delay = time + dwell - now;
                     if (delay > 0) {
                         wait = min(wait, delay);
                         // A row waiting to become viewable keeps its last amount.
@@ -305,19 +311,17 @@ export class Events<T> {
                 if (pair === undefined) amounts.set(key, token);
                 if (isViewable) visible.set(key, token);
             }
-            for (const [key, t] of prior?.visible ?? [])
-                if (!visible.has(key)) changed.push({ ...t, isViewable: false });
-            for (const [key, t] of visible) if (!prior?.visible.has(key)) changed.push(t);
+            prior?.visible.forEach((t, key) => visible.has(key) || changed.push({ ...t, isViewable: false }));
+            visible.forEach((t, key) => prior?.visible.has(key) || changed.push(t));
             this.groups.set(id, { since, visible });
             if (changed.length) {
-                const { start, end, startBuffered, endBuffered } = v;
                 onViewableItemsChanged?.({
                     changed,
-                    end,
-                    endBuffered,
-                    start,
-                    startBuffered,
-                    viewableItems: Array.from(visible.values()),
+                    end: v.end,
+                    endBuffered: v.endBuffered,
+                    start: v.start,
+                    startBuffered: v.startBuffered,
+                    viewableItems: [...visible.values()],
                 });
                 for (const observer of this.observers)
                     if (observer.id === id) {
@@ -333,28 +337,12 @@ export class Events<T> {
         this.amounts = amounts;
         for (const observer of this.observers) {
             if (observer.id !== undefined) continue;
-            const value = amounts.get(observer.key);
             const old = priorAmounts?.get(observer.key);
-            if (
-                value &&
-                (!old ||
-                    old.index !== value.index ||
-                    old.item !== value.item ||
-                    old.size !== value.size ||
-                    old.isViewable !== value.isViewable ||
-                    old.sizeVisible !== value.sizeVisible ||
-                    old.scrollSize !== value.scrollSize)
-            )
-                observer.notify(value);
             // Leaving the viewport while still mounted reports one empty amount.
-            else if (!value && old)
-                observer.notify({
-                    ...old,
-                    isViewable: false,
-                    percentOfScroller: 0,
-                    percentVisible: 0,
-                    sizeVisible: -1,
-                });
+            const value =
+                amounts.get(observer.key) ??
+                (old && { ...old, isViewable: false, percentOfScroller: 0, percentVisible: 0, sizeVisible: -1 });
+            if (value && differs(old, value, amountKeys)) observer.notify(value);
         }
         if (wait < Infinity) this.timer = setTimeout(this.visibility, min(2147483647, Math.ceil(wait)));
     };

@@ -151,7 +151,7 @@ async function openChat(
     const loads: number[] = [];
     let native = 0;
     let surface: any;
-    let measured = false;
+    let measuredHost = false;
     let mountOffset: number | undefined;
     let tree!: ReactTestRenderer;
     // The native host records writes and reports each one back as a scroll event on the next frame.
@@ -161,8 +161,8 @@ async function openChat(
         React.useImperativeHandle(forwarded, () => ({
             getScrollableNode: () => ({}),
             measure: (read: (...v: number[]) => void) => {
-                if (!measured) {
-                    measured = true;
+                if (!measuredHost) {
+                    measuredHost = true;
                     expect(renders.has(last)).toBe(seed && (synchronous !== "source" || !!estimatedItemSize));
                 }
                 read(0, 0, WIDTH, VIEWPORT);
@@ -208,27 +208,32 @@ async function openChat(
         />
     );
     // Fabric attaches the rows of one commit and sends their onLayout events together.
-    const placed = new Map<unknown, string>();
+    const placed = new Map<unknown, { index: number; y: number }>();
     let batches = 0;
     const nativeFrame = async () => {
-        const fresh: Array<[any, number]> = [];
+        const fresh: Array<[any, number, number]> = [];
+        let measured = false;
         for (const node of tree.root.findAll(
             (n: any) => n.props.collapsable === false && n.props.onLayout && typeof n.props.ref === "function",
         )) {
             const index = indexIn(node.props.children);
             if (index === undefined || index < 0) continue;
-            const at = `${index}:${node.props.style?.top}`;
-            if (placed.get(node) === at) continue;
-            placed.set(node, at);
-            fresh.push([node, index]);
+            const { top, marginTop } = node.props.style;
+            const y = top === "100%" ? ref.current!.getState().contentLength + marginTop : top;
+            const previous = placed.get(node);
+            if (previous?.index === index && previous.y === y) continue;
+            // Fabric reports moves too. Only new messages supply a new size.
+            if (previous?.index !== index && !rows[index].pill) measured = true;
+            placed.set(node, { index, y });
+            fresh.push([node, index, y]);
         }
-        if (fresh.some(([, index]) => !rows[index].pill)) batches++;
+        if (measured) batches++;
         if (fresh.length)
             await act(async () => {
-                for (const [node, index] of fresh) {
+                for (const [node, index, y] of fresh) {
                     const height = rowHeight(index);
                     node.props.ref({ measure: (read: (...v: number[]) => void) => read(0, 0, WIDTH, height) });
-                    node.props.onLayout({ nativeEvent: { layout: { height, width: WIDTH, x: 0, y: 0 } } });
+                    node.props.onLayout({ nativeEvent: { layout: { height, width: WIDTH, x: 0, y } } });
                 }
             });
         if (seed && controller.initialPlacement?.pending && !loads.length) {

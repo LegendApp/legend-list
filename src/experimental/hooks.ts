@@ -1,4 +1,4 @@
-import * as React from "react";
+import type * as React from "react";
 
 import type {
     AdaptiveRender,
@@ -7,15 +7,25 @@ import type {
     ViewabilityCallback,
 } from "@/types.base";
 import type { Controls } from "./Controls";
-import { diagnoseObserver } from "./validation";
+import {
+    createContext,
+    useCallback,
+    useContext,
+    useEffect,
+    useLayoutEffect,
+    useMemo,
+    useRef,
+    useState,
+} from "./reactHooks";
+import { diagnostics, isDev } from "./validation";
 
 type Owner = { controls: Controls<any>; size: { width: number; height: number } };
 type RowOwner = Owner & { identity: string; index: number; item: unknown; last: boolean };
 const emptySize = { height: 0, width: 0 };
-export const Context = React.createContext<Owner | RowOwner | null>(null);
+export const Context = createContext<Owner | RowOwner | null>(null);
 
 export function useRow() {
-    const owner = React.useContext(Context);
+    const owner = useContext(Context);
     return owner && "identity" in owner ? owner : null;
 }
 
@@ -23,12 +33,12 @@ export function useIsLastItem() {
     return !!useRow()?.last;
 }
 export function useListScrollSize() {
-    return React.useContext(Context)?.size ?? emptySize;
+    return useContext(Context)?.size ?? emptySize;
 }
 function useMeasureRow(row: RowOwner | null) {
     const controls = row?.controls;
     const key = row?.identity;
-    return React.useCallback(() => {
+    return useCallback(() => {
         if (key !== undefined) controls?.measure?.(key);
     }, [controls, key]);
 }
@@ -37,7 +47,7 @@ export function useSyncLayout() {
 }
 export function useRecyclingState<T>(initial: T | ((info: LegendListRecyclingState<T>) => T)) {
     const row = useRow();
-    const owner = React.useMemo(() => {
+    const owner = useMemo(() => {
         if (typeof initial !== "function") return { initial };
         const initialize = initial as (assignment?: LegendListRecyclingState<T>) => T;
         return {
@@ -46,15 +56,15 @@ export function useRecyclingState<T>(initial: T | ((info: LegendListRecyclingSta
                 : initialize(),
         };
     }, [row?.identity]);
-    const live = React.useRef(owner);
-    React.useLayoutEffect(() => {
+    const live = useRef(owner);
+    useLayoutEffect(() => {
         live.current = owner;
     }, [owner]);
-    const [edit, set] = React.useState<{ owner: typeof owner; value: T }>();
+    const [edit, set] = useState<{ owner: typeof owner; value: T }>();
     if (edit && edit.owner !== owner) set(undefined);
     const sync = useMeasureRow(row);
     const assigned = !!row;
-    const update = React.useCallback(
+    const update = useCallback(
         (action: React.SetStateAction<T>) => {
             if (!assigned || live.current !== owner) return;
             set((prev) => {
@@ -79,8 +89,8 @@ export function useRecyclingEffect(
     deps?: React.DependencyList,
 ) {
     const row = useRow();
-    const previous = React.useRef<typeof row>(null);
-    React.useEffect(
+    const previous = useRef<typeof row>(null);
+    useEffect(
         () => {
             if (!row) return;
             const old = previous.current;
@@ -90,24 +100,24 @@ export function useRecyclingEffect(
         deps && [row?.identity, ...deps],
     );
     // Keep the latest committed item even when the caller's dependencies did not change.
-    React.useEffect(() => {
+    useEffect(() => {
         previous.current = row;
     });
 }
 
 function useRowObserver(callback: ViewabilityAmountCallback, id?: string) {
     const row = useRow();
-    const latest = React.useRef({ callback, identity: row?.identity });
-    React.useLayoutEffect(() => {
+    const latest = useRef({ callback, identity: row?.identity });
+    useLayoutEffect(() => {
         latest.current = { callback, identity: row?.identity };
         // A reassigned or unmounting row must not receive its previous item's tokens.
         return () => {
             latest.current.identity = undefined;
         };
     });
-    React.useEffect(() => {
+    useEffect(() => {
         if (!row) return;
-        diagnoseObserver(row.controls.props, id);
+        if (isDev) diagnostics!.observer(row.controls.props, id);
         const events = row.controls.events;
         const key = row.identity;
         const observer = {
@@ -127,12 +137,12 @@ export function useViewabilityAmount<T = any>(callback: ViewabilityAmountCallbac
     useRowObserver(callback);
 }
 export function useAdaptiveRenderChange(callback: (mode: AdaptiveRender) => void) {
-    const controls = React.useContext(Context)?.controls;
-    React.useLayoutEffect(() => controls?.watch(() => controls.mode, callback), [controls, callback]);
+    const controls = useContext(Context)?.controls;
+    useLayoutEffect(() => controls?.watch(() => controls.mode, callback), [controls, callback]);
 }
 export function useAdaptiveRender(): AdaptiveRender {
-    const row = React.useContext(Context);
-    const [mode, set] = React.useState(row?.controls.mode ?? "normal");
+    const row = useContext(Context);
+    const [mode, set] = useState(row?.controls.mode ?? "normal");
     useAdaptiveRenderChange(set);
     return mode;
 }

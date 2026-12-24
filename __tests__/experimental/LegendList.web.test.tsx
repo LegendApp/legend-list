@@ -1,14 +1,17 @@
 import * as React from "react";
 
 import { internal, LegendList, useIsLastItem } from "@/experimental/react";
-import { Slots, useRows } from "@/experimental/slots";
+import { Pool, Slots } from "@/experimental/slots";
 import type { Handle } from "@/experimental/useViewport";
 import { type Row, Viewport } from "@/experimental/Viewport";
-import { expect, test } from "bun:test";
+import { beforeEach, expect, test } from "bun:test";
 import { sourceFor } from "../helpers/sourceFor";
 import { act } from "../helpers/testingLibrary";
 import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
+import { useWebHost, webWindow } from "../helpers/useWebHost";
 import { installFakeClock, mockListContent } from "../helpers/webScrollHarness";
+
+beforeEach(useWebHost);
 
 const mockNodes = (host: { firstElementChild: unknown }) => (element: { props: { className?: string } }) =>
     element.props.className?.startsWith("legend-list-content-container") ? host.firstElementChild : host;
@@ -49,7 +52,7 @@ test("synchronizes web scroll events and imperative jumps and releases observers
         });
         expect(active.size).toBe(1);
         host.scrollTop = 500;
-        act(() => tree.root.findAllByType("div")[0]!.props.onScroll({ currentTarget: host }));
+        act(() => host.dispatchEvent(new Event("scroll")));
         expect(ref.current!.getState().scroll).toBe(500);
         expect(tree.root.findAllByType("span").map((row) => row.props.children)).toContain(10);
         act(() => {
@@ -81,7 +84,7 @@ test("synchronizes web scroll events and imperative jumps and releases observers
             sourceRows.splice(40, 0, ...sourceRows.splice(30, 1));
             source.move(30, 40);
             // The previous scroll write can dispatch before the move commits.
-            tree.root.findAllByType("div")[0]!.props.onScroll({ currentTarget: host });
+            host.dispatchEvent(new Event("scroll"));
         });
         expect(host.scrollTop).toBe(2000);
         expect(ref.current!.getState().start).toBe(40);
@@ -144,7 +147,7 @@ test("keeps a single observer and measures a recycled element even when its heig
         // Recycling keeps physical slots in place. The first now displays index 4.
         const recycled = children[0];
         host.scrollTop = 50;
-        act(() => tree.root.findAllByType("div")[0]!.props.onScroll({ currentTarget: host }));
+        act(() => host.dispatchEvent(new Event("scroll")));
         expect(observers).toBe(1);
         expect(bindings).toHaveLength(1);
         expect(bindings[0]).toBe(recycled);
@@ -191,7 +194,7 @@ test("reobserves a row resized while an edit to its content awaits commit", () =
         unobserve() {}
         disconnect() {}
     }
-    const children = [{}, {}, {}, {}, {}];
+    const children = Array.from({ length: 5 }, () => ({ getClientRects: () => [] }));
     const host = Object.assign(new EventTarget(), {
         clientHeight: 200,
         clientWidth: 320,
@@ -253,7 +256,11 @@ test("publishes only changed absolute slots while the window moves", () => {
         return <span style={{ position: "absolute", top: entry.top }}>{entry.item}</span>;
     }
     function Window() {
-        return <div>{useRows(slots, viewport.frame, row)}</div>;
+        return (
+            <div>
+                <Pool render={row} slots={slots} />
+            </div>
+        );
     }
     let tree!: ReactTestRenderer;
     try {
@@ -296,7 +303,11 @@ test("recycled cells distinguish the final keys from a partial last grid row on 
         return <span>{entry.item}</span>;
     }
     function Window() {
-        return <div>{useRows(slots, view.frame, row)}</div>;
+        return (
+            <div>
+                <Pool render={row} slots={slots} />
+            </div>
+        );
     }
     let tree!: ReactTestRenderer;
     try {
@@ -333,7 +344,7 @@ test.each([true, false])("reveals rows measured at exactly their estimate (recyc
         unobserve() {}
         disconnect() {}
     }
-    const children = [{}, {}, {}, {}];
+    const children = Array.from({ length: 4 }, () => ({ getClientRects: () => [] }));
     const host = Object.assign(new EventTarget(), {
         clientHeight: 240,
         clientWidth: 320,
@@ -346,7 +357,7 @@ test.each([true, false])("reveals rows measured at exactly their estimate (recyc
     Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: Observer });
     const opacity = () =>
         tree.root
-            .findAll((node) => node.type === "div" && node.props.style?.position === "absolute")
+            .findAll((node) => node.type === "div" && node.props.style?.contain)
             .map((node) => node.props.style.opacity);
     try {
         act(() => {
@@ -380,6 +391,158 @@ test.each([true, false])("reveals rows measured at exactly their estimate (recyc
         act(() => tree?.unmount());
         if (descriptor) Object.defineProperty(globalThis, "ResizeObserver", descriptor);
         else Reflect.deleteProperty(globalThis, "ResizeObserver");
+    }
+});
+
+test.each([true, false])(
+    "sizes new rows before they paint and shifts later rows as a group (recycled %p)",
+    (recycleItems) => {
+        const restore = installObserver();
+        const style = Object.getOwnPropertyDescriptor(globalThis, "getComputedStyle");
+        const heights = [80, 120, 60, 90, 70, 110];
+        const children = Array.from({ length: 6 }, () => ({ getClientRects: () => [{}] }));
+        const host = Object.assign(new EventTarget(), {
+            clientHeight: 300,
+            clientWidth: 320,
+            firstElementChild: mockListContent(children),
+            scrollTop: 0,
+        });
+        Object.defineProperty(globalThis, "getComputedStyle", {
+            configurable: true,
+            value: (node: (typeof children)[number]) => ({ height: `${heights[children.indexOf(node)]}px` }),
+        });
+        const ref = React.createRef<Handle>();
+        let tree!: ReactTestRenderer;
+        const rows = () => tree.root.findAll((node) => node.type === "div" && node.props.style?.contain);
+        const group = () => {
+            let node = rows()[0].parent!;
+            while (node.type !== "div") node = node.parent!;
+            return node;
+        };
+        // Where each row paints, keyed by its text.
+        const painted = () =>
+            Object.fromEntries(
+                rows().map((row) => [
+                    row.findByType("b").props.children,
+                    group().props.style.top + row.props.style.top,
+                ]),
+            );
+        try {
+            act(() => {
+                tree = TestRenderer.create(
+                    <LegendList
+                        data={[0, 1, 2, 3, 4, 5]}
+                        drawDistance={1000}
+                        estimatedItemSize={50}
+                        keyExtractor={String}
+                        maintainVisibleContentPosition={false}
+                        recycleItems={recycleItems}
+                        ref={ref}
+                        renderItem={({ item }) => <b>{item}</b>}
+                    />,
+                    { createNodeMock: mockNodes(host) },
+                );
+            });
+            // No observer delivered a size, so the commit itself read them.
+            expect(painted()).toEqual({ 0: 0, 1: 80, 2: 200, 3: 260, 4: 350, 5: 420 });
+            const before = rows().map((row) => row.props.style.top);
+            act(() => ref.current!.setItemSize("0", { height: 180, width: 320 }));
+            expect(painted()).toEqual({ 0: 0, 1: 180, 2: 300, 3: 360, 4: 450, 5: 520 });
+            // The group moves. Only the row outside the shift changes its own style.
+            const moved = rows().filter((row, i) => row.props.style.top !== before[i]);
+            expect(moved.map((row) => row.findByType("b").props.children)).toEqual([0]);
+        } finally {
+            act(() => tree?.unmount());
+            if (style) Object.defineProperty(globalThis, "getComputedStyle", style);
+            else Reflect.deleteProperty(globalThis, "getComputedStyle");
+            restore();
+        }
+    },
+);
+
+test("the row group stays inside content that shrinks", () => {
+    const restore = installObserver();
+    const host = Object.assign(new EventTarget(), {
+        clientHeight: 200,
+        clientWidth: 320,
+        firstElementChild: mockListContent(),
+        scrollTop: 0,
+    });
+    const ref = React.createRef<Handle>();
+    let tree!: ReactTestRenderer;
+    const list = (data: number[]) => (
+        <LegendList
+            data={data}
+            drawDistance={1000}
+            estimatedItemSize={50}
+            keyExtractor={String}
+            recycleItems
+            ref={ref}
+            renderItem={({ item }) => <b>{item}</b>}
+        />
+    );
+    const content = () => tree.root.find((node) => node.props.className === "legend-list-content-container");
+    const group = () => content().findAllByType("div")[3].props.style.top;
+    try {
+        act(() => {
+            tree = TestRenderer.create(list([0, 1, 2, 3]), { createNodeMock: mockNodes(host) });
+        });
+        act(() => ref.current!.setItemSize("0", { height: 900, width: 320 }));
+        expect(group()).toBe(850);
+        act(() => tree.update(list([])));
+        expect(group()).toBeLessThanOrEqual(content().props.style.height);
+        act(() => tree.update(list([9])));
+        expect(group()).toBeLessThanOrEqual(content().props.style.height);
+    } finally {
+        act(() => tree?.unmount());
+        restore();
+    }
+});
+
+test("rows share the content's coordinates while a sticky header pins", () => {
+    const restore = installObserver();
+    const host = Object.assign(new EventTarget(), {
+        clientHeight: 200,
+        clientWidth: 320,
+        firstElementChild: mockListContent(),
+        scrollTop: 0,
+    });
+    const ref = React.createRef<Handle>();
+    let tree!: ReactTestRenderer;
+    const list = (sticky?: number[]) => (
+        <LegendList
+            data={[0, 1, 2, 3]}
+            drawDistance={0}
+            estimatedItemSize={50}
+            keyExtractor={String}
+            recycleItems
+            ref={ref}
+            renderItem={({ item }) => <b>{item}</b>}
+            stickyHeaderIndices={sticky}
+        />
+    );
+    const tops = () =>
+        tree.root
+            .findAll((node) => node.type === "div" && node.props.style?.contain)
+            .map((node) => [node.props.style.position, node.props.style.top]);
+    try {
+        act(() => {
+            tree = TestRenderer.create(list(), { createNodeMock: mockNodes(host) });
+        });
+        act(() => ref.current!.setItemSize("0", { height: 90, width: 320 }));
+        act(() => tree.update(list([0])));
+        // CSS pins against the full content, so no row group may sit between them.
+        expect(tops()).toEqual([
+            ["sticky", 0],
+            ["absolute", 90],
+            ["absolute", 140],
+            ["absolute", 190],
+        ]);
+        act(() => ref.current!.setItemSize("1", { height: 70, width: 320 }));
+        expect(tops().map(([, top]) => top)).toEqual([0, 90, 160]);
+    } finally {
+        act(() => tree?.unmount());
+        restore();
     }
 });
 
@@ -441,7 +604,7 @@ function countWebRenders(extra: Record<string, unknown>) {
         const before = { ...counts };
         for (let y = 5; y <= 1500; y += 5) {
             host.scrollTop = y;
-            act(() => tree.root.findAllByType("div")[0]!.props.onScroll({ currentTarget: host }));
+            act(() => host.dispatchEvent(new Event("scroll")));
         }
         const pinned = tree.root.findAll((node) => node.type === "div" && node.props.style?.position === "sticky");
         expect(
@@ -464,8 +627,8 @@ test.each([false, true])("separators and CSS sticky headers render only on windo
     const Separator = () => null;
     const plain = countWebRenders({ recycleItems: recycle });
     const separated = countWebRenders({ ItemSeparatorComponent: Separator, recycleItems: recycle });
-    // The 30 entering rows need commits. Crossing the trailing edge alone no longer needs one.
-    expect(plain.list).toBe(30);
+    // The 30 entering rows render on their own. The list and its header never do.
+    expect(plain.list).toBe(0);
     expect(plain.hooks).toBe(30);
     expect(separated.list).toBe(plain.list);
     expect(separated.hooks).toBe(plain.hooks);
@@ -474,8 +637,7 @@ test.each([false, true])("separators and CSS sticky headers render only on windo
     expect(sticky.sticky).toEqual([0, 10, 20]);
     expect(sticky.state).toBe(20);
     expect(sticky.pinned).toEqual([0]);
-    // CSS sticky headers still commit at both edges (30 arrivals, 29 departures) and section changes.
-    expect(sticky.list).toBeLessThanOrEqual(30 + 29 + 3);
+    expect(sticky.list).toBe(0);
 });
 
 test("renders each separator after its leading item outside the last row", () => {
@@ -502,9 +664,62 @@ test("renders each separator after its leading item outside the last row", () =>
                 { createNodeMock: mockNodes(host) },
             );
         });
-        const rows = tree.root.findAll((node) => node.type === "div" && node.props.style?.position === "absolute");
+        const rows = tree.root.findAll((node) => node.type === "div" && node.props.style?.contain);
         expect(rows.map((row) => row.findAllByType("i").map((node) => node.props.children))).toEqual([[0], [1], []]);
         expect(rows[0].findByType("b").props.children).toBe(0);
+    } finally {
+        act(() => tree?.unmount());
+        restore();
+    }
+});
+
+test("scroll events follow the replaced host when a wrapper takes over", () => {
+    const restore = installObserver();
+    const ref = React.createRef<Handle>();
+    const hosts = [0, 1].map(() => Object.assign(new EventTarget(), { clientHeight: 200, scrollTop: 0 }));
+    const content = mockListContent();
+    const data = Array.from({ length: 100 }, (_, i) => i);
+    const fixed = () => 50;
+    let events = 0;
+    const onScroll = () => events++;
+    const wrapper = ({ children, ref: hostRef }: React.ComponentProps<"main">) => <main ref={hostRef}>{children}</main>;
+    const list = (custom: boolean) => (
+        <LegendList
+            data={data}
+            estimatedItemSize={50}
+            getFixedItemSize={fixed}
+            onScroll={onScroll}
+            ref={ref}
+            renderItem={({ item }) => <span>{item}</span>}
+            renderScrollComponent={custom ? wrapper : undefined}
+            useWindowScroll={false}
+        />
+    );
+    let tree!: ReactTestRenderer;
+    const scroll = (host: number, value: number) => {
+        hosts[host].scrollTop = value;
+        act(() => {
+            hosts[host].dispatchEvent(new Event("scroll"));
+        });
+        return ref.current!.getState().scroll;
+    };
+    try {
+        act(() => {
+            tree = TestRenderer.create(list(false), {
+                createNodeMock: (element) =>
+                    element.props.className?.startsWith("legend-list-content-container")
+                        ? content
+                        : hosts[element.type === "main" ? 1 : 0],
+            });
+        });
+        expect(scroll(0, 250)).toBe(250);
+        act(() => tree.update(list(true)));
+        expect(scroll(1, 500)).toBe(500);
+        expect(scroll(0, 700)).toBe(500);
+        act(() => tree.update(list(false)));
+        expect(scroll(0, 900)).toBe(900);
+        expect(scroll(1, 1300)).toBe(900);
+        expect(events).toBe(3);
     } finally {
         act(() => tree?.unmount());
         restore();
@@ -643,7 +858,7 @@ test("a 300-row feed sweep renders each row once and a reaction updates one row 
         const labels = () => tree.root.findAllByType("span").map((row) => row.props.children);
         for (let i = 0; i <= 290; i += 5) {
             host.scrollTop = i * 50;
-            act(() => tree.root.findAllByType("div")[0]!.props.onScroll({ currentTarget: host }));
+            act(() => host.dispatchEvent(new Event("scroll")));
             expect(labels()).toEqual(expect.arrayContaining(data.slice(i, i + 10).map((item) => `${item.id}:0`)));
         }
         expect(new Set(calls).size).toBe(300);
@@ -705,7 +920,7 @@ test("a page appended during a large browser scroll step keeps the rows behind t
         // Each step is more than two thirds of the viewport, like a page-down or a wheel flick.
         for (let y = 400; y < 3000; y += 400) {
             host.scrollTop = y;
-            act(() => tree.root.findAllByType("div")[0]!.props.onScroll({ currentTarget: host }));
+            act(() => host.dispatchEvent(new Event("scroll")));
             settle();
         }
         expect(tree.root.findAllByType("span").map((row) => row.props.children)).toContain(59);
@@ -807,7 +1022,7 @@ test("refilling after page-sized scrolls stays within two draw distances", () =>
         ] as const) {
             for (let i = 0; i < pages; i++) {
                 host.scrollTop += step * host.clientHeight;
-                act(() => tree.root.findAllByType("div")[0]!.props.onScroll({ currentTarget: host }));
+                act(() => host.dispatchEvent(new Event("scroll")));
                 advance(16);
             }
             advance(120);
@@ -866,7 +1081,7 @@ test("iOS WebKit interrupts momentum only for a positive prepend correction on i
     });
     try {
         offset = 500;
-        act(() => tree.root.findAllByType("div")[0]!.props.onScroll({ currentTarget: host }));
+        act(() => host.dispatchEvent(new Event("scroll")));
         writes.length = 0;
         act(() => tree.update(render([-2, -1, ...rows])));
         expect(offset).toBe(600);
@@ -879,4 +1094,115 @@ test("iOS WebKit interrupts momentum only for a positive prepend correction on i
         act(() => tree.unmount());
         restore();
     }
+});
+
+test.each([
+    ["array", true],
+    ["array", false],
+    ["source", true],
+    ["source", false],
+] as const)(
+    "showImmediately fills an empty list in the commit that replaces its %s (recycled %p)",
+    (form, recycled) => {
+        const observer = Object.getOwnPropertyDescriptor(globalThis, "ResizeObserver");
+        class Observer {
+            observe() {}
+            disconnect() {}
+        }
+        const host = Object.assign(new EventTarget(), {
+            clientHeight: 200,
+            firstElementChild: mockListContent(),
+            scrollTop: 0,
+        });
+        const mounted = new Set<number>();
+        const commits: number[][] = [];
+        function Tracked({ index }: { index: number }) {
+            React.useLayoutEffect(() => {
+                mounted.add(index);
+                return () => {
+                    mounted.delete(index);
+                };
+            }, [index]);
+            return null;
+        }
+        function App({ data }: { data: number[] }) {
+            React.useLayoutEffect(() => {
+                commits.push([...mounted]);
+            }, [data]);
+            return (
+                <LegendList
+                    {...(form === "array" ? { data, keyExtractor: String } : { dataSource: sourceFor(data) })}
+                    estimatedItemSize={50}
+                    estimatedListSize={{ height: 200, width: 300 }}
+                    recycleItems={recycled}
+                    renderItem={({ index }) => <Tracked index={index} />}
+                    showImmediately
+                />
+            );
+        }
+        let tree!: ReactTestRenderer;
+        Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: Observer });
+        try {
+            act(() => {
+                tree = TestRenderer.create(<App data={[]} />, { createNodeMock: mockNodes(host) });
+            });
+            act(() => tree.update(<App data={[1, 2, 3, 4]} />));
+            expect(commits).toEqual([[], [0, 1, 2, 3]]);
+        } finally {
+            act(() => tree?.unmount());
+            if (observer) Object.defineProperty(globalThis, "ResizeObserver", observer);
+            else Reflect.deleteProperty(globalThis, "ResizeObserver");
+        }
+    },
+);
+
+test("previous rows on web match the shared map for windows, gaps and either direction", async () => {
+    const native = await import("@/experimental/window.native");
+    const rowsAt = (indices: number[]) => indices.map((index) => ({ index, key: String(index) }) as Row<unknown>);
+    const range = Array.from({ length: 12 }, (_, i) => 20 + i);
+    for (const [mounted, consecutive] of [
+        [range, true],
+        [[], true],
+        [[3, ...range, 0, 90], false],
+        [[18, 7, ...range], false],
+    ] as const)
+        for (const byIndex of [true, false])
+            for (const forward of [true, false])
+                for (const shift of [0, 3, -3, 11, 500]) {
+                    const [expected, actual] = [native, webWindow].map(({ previousRows }) => {
+                        const previous = previousRows(rowsAt([...mounted]), byIndex, forward, consecutive);
+                        // A peek leaves the row for later.
+                        const seen = [previous.get(byIndex ? 25 : "25")];
+                        for (const index of [...mounted.map((i) => i + shift), 0, 3, 7, 25]) {
+                            // While scrolling, a key that looks like an index finds nothing.
+                            for (const id of [byIndex ? String(index) : index, byIndex ? index : String(index)]) {
+                                const row = previous.get(id);
+                                if (row) expect(previous.delete(id)).toBe(true);
+                                seen.push(row);
+                            }
+                        }
+                        const left: Row<unknown>[] = [];
+                        previous.forEach((row) => left.push(row));
+                        return { left, seen };
+                    });
+                    expect(actual).toEqual(expected);
+                }
+});
+
+test("replacing every mounted key reads each previous row a bounded number of times", () => {
+    let reads = 0;
+    const rows = Array.from(
+        { length: 1000 },
+        (_, index) =>
+            ({
+                index,
+                get key() {
+                    reads++;
+                    return `old-${index}`;
+                },
+            }) as Row<unknown>,
+    );
+    const previous = webWindow.previousRows(rows, false, true, true);
+    for (let i = 0; i < rows.length; i++) expect(previous.get(`new-${i}`)).toBeUndefined();
+    expect(reads).toBeLessThan(10 * rows.length);
 });

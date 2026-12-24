@@ -1,12 +1,14 @@
 import type { Insets, LegendListRef, LegendListState } from "@/types.base";
-import { getScrollVelocity, type ScrollSamples } from "@/utils/getScrollVelocity";
+import { type ScrollSamples, velocity } from "@/utils/getScrollVelocity";
+import { cancelFrame, timestamp } from "./clock";
 import { Events } from "./Events";
-import { sameValues } from "./Geometry";
-import { abs, isFiniteNumber, max, min } from "./math";
-import { cancelPaint, nextPaint, nowMs } from "./timing";
+import { getOptions } from "./getOptions";
+import { isNative } from "./host";
+import { abs, finite, max, min } from "./math";
 import type { ListProps } from "./useViewport";
 import type { Frame, Measurement, Target, Viewport } from "./Viewport";
-import { externalOffset, followEnd, nativeOffset, recordScroll } from "./window";
+import { sameValues } from "./validation";
+import { nativeOffset, recordScroll } from "./window";
 
 type Inset = Partial<Insets> | null | undefined;
 type Ref = LegendListRef & {
@@ -21,11 +23,11 @@ function visibleIndex(index: number) {
 
 export class Controls<T> {
     props!: ListProps<T>;
-    placing = false;
+    placing?: boolean;
     host?: React.RefObject<any>;
     observed?: number;
     intrinsic = 0;
-    inferCross = false;
+    inferCross?: boolean;
     growCross(size: number) {
         if (!this.inferCross || size <= this.intrinsic) return;
         this.intrinsic = size;
@@ -39,11 +41,11 @@ export class Controls<T> {
         this.intrinsic = 0;
         this.notify();
     }
-    interacted = false;
+    interacted?: boolean;
     enabled = true;
     active = false;
     adjustments = 0;
-    hidden = false;
+    hidden?: boolean;
     measure?: (key: string, source?: "onLayout") => void;
     measureRows(frame: Frame<T>, measurements: Measurement<T>[]) {
         if (!measurements.length || frame !== this.view.frame) return;
@@ -51,14 +53,14 @@ export class Controls<T> {
         if (next !== frame) this.publish(next);
     }
     inset: Inset;
-    suppressFollow = false;
+    suppressFollow?: boolean;
     occluded = 0;
     anchorOffset = 0;
-    negativeRTL = false;
+    negativeRTL?: boolean;
     get moving() {
         return !!this.pending;
     }
-    detached = false;
+    detached?: boolean;
     attach = () => {
         this.detached = false;
         return () => {
@@ -78,7 +80,7 @@ export class Controls<T> {
     pendingKey?: () => void;
     animation?: number;
     nextFrame(callback: FrameRequestCallback) {
-        this.animation = nextPaint(callback);
+        this.animation = requestAnimationFrame(callback);
     }
     motion?: {
         waitForEndLayout?(): boolean;
@@ -86,6 +88,7 @@ export class Controls<T> {
         write?(offset: number): void;
         commit?(): void;
         cancel?(): void;
+        follow?(): void;
     };
     onPhysicalScroll?: (offset: number) => void;
     // Native seeks wait for this offset. See nativeMotion.
@@ -97,8 +100,7 @@ export class Controls<T> {
     }
     clearWait() {
         clearTimeout(this.timeout);
-        this.timeout = undefined;
-        this.awaitingOffset = undefined;
+        this.timeout = this.awaitingOffset = undefined;
     }
     // A React commit and a native receipt can arrive in either order. Both wait
     // for the destination to measure before releasing an instant jump.
@@ -106,13 +108,12 @@ export class Controls<T> {
         const { landing, frame, geometry } = this.view;
         if (
             !landing ||
-            (!this.webAnimating &&
+            ((isNative || !this.webAnimating) &&
                 !this.motion?.waitForEndLayout?.() &&
                 !frame.rows.some((row) => geometry.needsSize(row)))
         )
             return false;
-        const delay = max(0, min(160, landing.expires - nowMs()));
-        this.setDeadline(delay, () => {
+        this.setDeadline(max(0, min(160, landing.expires - timestamp())), () => {
             this.cancel();
             // A final scroll event isn't guaranteed after motion deferred the edge callbacks.
             if (!this.detached) this.events.edges();
@@ -123,22 +124,24 @@ export class Controls<T> {
         this.pending?.();
         this.setPending();
     };
-    webAnimating = false;
+    webAnimating?: boolean;
     private watchers = new Set<() => void>();
     notify() {
-        for (const watch of this.watchers) watch();
+        this.watchers.forEach((watch) => watch());
     }
-    private samples: ScrollSamples = { scrollHistory: [] };
+    private history: ScrollSamples["scrollHistory"] = [];
+    private clock?: number;
     scroll(delta: number, emitted?: number) {
-        const now = nowMs();
+        const now = timestamp();
         // Accumulate only motion since the corrected viewport, excluding measurement writes.
-        const last = this.samples.scrollHistory.at(-1);
-        recordScroll(this.samples, (last?.scroll ?? 0) + delta, now, emitted);
+        const history = this.history;
+        const next = (history.at(-1)?.scroll ?? 0) + delta;
+        this.clock = recordScroll(history, next, now, emitted, this.clock);
         const { height, inputs } = this.view;
-        const jumped = height > 0 && abs(delta) > height * (inputs.native ? 2 : 1);
+        const jumped = height > 0 && abs(delta) > (isNative ? 2 * height : height);
         // A macOS scrollbar seek is not a fling. Native touch flings can span multiple screens.
-        if (jumped && inputs.synchronous === "macos") this.samples.scrollHistory.length = 0;
-        const speed = abs(getScrollVelocity(this.samples, now));
+        if (isNative && jumped && inputs.synchronous === "macos") history.length = 0;
+        const speed = abs(velocity(history, now));
         this.events.scroll(delta, speed, jumped);
         return speed;
     }
@@ -165,18 +168,21 @@ export class Controls<T> {
     commit() {
         const { view } = this;
         // Keep resolving an end request while Android mounts its destination.
-        if (view.jump?.waitingForSize) return;
+        if (isNative && view.jump?.waitingForSize) return;
         view.request = undefined;
         this.motion?.commit?.();
         if (this.moving && this.awaitingOffset === undefined) {
-            const busy = view.landing ? this.waitForRows() : this.animation !== undefined || this.timeout !== undefined;
+            const busy = view.landing
+                ? this.waitForRows()
+                : (isNative && view.fling) || this.animation !== undefined || this.timeout !== undefined;
             if (!busy) this.cancel();
         }
         const auto = view.animate;
         view.animate = undefined;
-        if (auto && !this.webAnimating) {
+        if ((isNative || !this.webAnimating) && auto) {
             if (this.moving) this.cancel();
-            if (!followEnd(this, auto)) void this.move(auto);
+            if (isNative && "end" in auto) this.motion?.follow?.();
+            else void this.move(auto);
         }
         this.events.commit();
         this.notify();
@@ -185,24 +191,22 @@ export class Controls<T> {
         const { view } = this;
         this.pendingKey = undefined;
         this.motion?.cancel?.();
-        if (this.animation !== undefined) cancelPaint(this.animation);
+        cancelFrame(this.animation);
         this.animation = undefined;
         this.clearWait();
-        view.jump = undefined;
-        view.request = view.landing = undefined;
-        view.animate = undefined;
+        view.jump = view.approach = view.request = view.landing = view.animate = undefined;
         this.resolve();
-        this.webAnimating = false;
+        if (!isNative) this.webAnimating = false;
         view.fling = false;
-        view.approach = undefined;
     };
     finishJump = () => {
-        this.releaseJump(this.view.scroll);
+        // Without a receipt for the last write, the host is where it last reported.
+        this.releaseJump(this.view.jump?.reported ?? this.view.scroll);
     };
     private releaseJump(issued?: number) {
         const jump = this.view.jump;
         this.cancel();
-        if (jump && !this.detached) this.onPhysicalScroll?.(issued ?? this.observed ?? jump.origin);
+        if (isNative && jump && !this.detached) this.onPhysicalScroll?.(issued ?? this.observed ?? jump.origin);
     }
     private interrupt = () => {
         this.releaseJump();
@@ -223,21 +227,21 @@ export class Controls<T> {
     land(target: Target) {
         const { view } = this;
         // Rows above or at the destination can measure after the first scroll write.
-        if (!("offset" in target) && !(this.webAnimating && view.inputs.getFixedItemSize)) {
-            view.landing = { expires: nowMs() + 1000, target: this.follow(target) };
+        if ((isNative || !this.webAnimating || !view.inputs.getFixedItemSize) && !("offset" in target)) {
+            view.landing = { expires: timestamp() + 1000, target: this.follow(target) };
         }
         this.animation = undefined;
         view.request = target;
         this.publish(view.update({ target }));
     }
     // A data change can move the destination before it measures. Keep landing on its key.
-    private follow(target: Target): Target {
+    follow(target: Target): Target {
         const { view } = this;
         const g = view.geometry;
         const length = g.length;
-        const keep = view.inputs?.maintainVisibleContentPosition;
-        if (!("index" in target) || !length || keep === false || (typeof keep === "object" && keep.data === false))
-            return target;
+        // A native scroll to a key follows it even when the list doesn't keep its position.
+        const keep = isNative && "key" in target ? undefined : view.inputs?.maintainVisibleContentPosition;
+        if (!("index" in target) || !length || keep === false || getOptions(keep)?.data === false) return target;
         const at = max(0, min(Math.trunc(target.index), length - 1));
         const key = g.key(at);
         return {
@@ -252,13 +256,12 @@ export class Controls<T> {
         if (this.detached) return Promise.resolve();
         const view = this.view;
         const interrupted = view.jump;
-        if (animated && interrupted) this.releaseJump(interrupted.sent.at(-1));
+        if (isNative && animated && interrupted) this.releaseJump(interrupted.sent.at(-1));
         else this.cancel();
-        this.samples = { scrollHistory: [] };
+        this.history.length = 0;
+        this.clock = undefined;
         view.lastFastFlingAt = -Infinity;
-        view.deferred = undefined;
-        view.intent = undefined;
-        view.held = undefined;
+        view.deferred = view.intent = view.held = undefined;
         return new Promise<void>((done) => {
             this.setPending(done);
             if (!view.height || !this.motion?.drive(target, animated, interrupted)) this.land(target);
@@ -277,25 +280,18 @@ export class Controls<T> {
         animated,
     }: Parameters<Ref["scrollIndexIntoView"]>[0]) {
         const v = this.view;
-        if (index < 0 || index >= v.geometry.length) return Promise.resolve();
-        v.geometry.resolveTarget(index);
-        const start = v.leading + v.positionAtIndex(index) + itemOffset - (viewportMargin?.start ?? 0);
-        const end =
-            start +
-            (viewportMargin?.start ?? 0) +
-            (itemLength ?? v.geometry.size(index) - itemOffset) +
-            (viewportMargin?.end ?? 0) -
-            v.height;
-        if (start < v.scroll || end > v.scroll)
-            return this.move({ offset: start < v.scroll ? start : min(start, end) }, animated);
+        if (index >= 0 && index < v.geometry.length) {
+            v.geometry.resolveTarget(index);
+            const top = v.leading + v.positionAtIndex(index) + itemOffset;
+            const start = top - (viewportMargin?.start ?? 0);
+            const end =
+                top + (itemLength ?? v.geometry.size(index) - itemOffset) + (viewportMargin?.end ?? 0) - v.height;
+            const offset = min(start, max(end, v.scroll));
+            if (offset !== v.scroll) return this.move({ offset }, animated);
+        }
         return Promise.resolve();
     }
-    position = (key: string) => {
-        const v = this.view;
-        const index = v.geometry.index(key);
-        return index === undefined ? undefined : v.positionAtIndex(index);
-    };
-
+    position = (key: string) => this.locate(key)();
     // Resolve a key again only after a data change. Probe its old and shifted index before scanning.
     private locate(key: string) {
         let geometry: typeof this.view.geometry | undefined;
@@ -315,26 +311,27 @@ export class Controls<T> {
             return index === undefined ? undefined : v.positionAtIndex(index);
         };
     }
-    private snap?: { key: unknown[]; value?: number[] };
+    private snap?: { key: unknown[]; value: number[] };
     // The host's snap offsets in its scroll coordinates. Unchanged offsets keep their array.
     snapOffsets(indices: number[] | undefined) {
-        const v = this.view;
+        if (!indices) return;
+        const { view: v } = this;
         const inverted = v.inputs?.inverted && (this.negativeRTL || v.endOffset);
         const key = [indices, v.geometry, v.geometry.revision, v.leading, inverted];
         const last = this.snap;
         if (last && sameValues(key, last.key)) return last.value;
-        const value = indices?.map((i) => nativeOffset(this, v.leading + v.positionAtIndex(i)));
-        const same = last?.value && value && sameValues(value, last.value);
-        this.snap = { key, value: same ? last.value : value };
-        return this.snap.value;
+        let value = indices.map((i) => nativeOffset(this, v.leading + v.positionAtIndex(i)));
+        if (last && sameValues(value, last.value)) value = last.value;
+        this.snap = { key, value };
+        return value;
     }
     // The listenable values that getState also returns.
     private flags() {
-        const v = this.view;
-        const p = this.props;
+        const { view: v, props: p } = this;
         const remaining = max(0, v.endOffset - v.scroll);
         return {
-            activeStickyIndex: v.jump ? (this.events.last?.sticky ?? v.activeStickyIndex) : v.activeStickyIndex,
+            activeStickyIndex:
+                isNative && v.jump ? (this.events.last?.sticky ?? v.activeStickyIndex) : v.activeStickyIndex,
             isAtEnd: remaining <= 1,
             isAtStart: v.scroll <= 1,
             isFollowingEnd: !!v.intent,
@@ -346,40 +343,33 @@ export class Controls<T> {
     private signal(name: string): unknown {
         const v = this.view;
         const { geometry: g, inputs } = v;
-        switch (name) {
-            case "lastItemKeys":
+        const values: Record<string, unknown> = {
+            ...this.flags(),
+            adaptiveRender: this.mode,
+            anchoredEndSpaceSize: v.space,
+            footerSize: inputs?.footer ?? 0,
+            headerSize: inputs?.header ?? 0,
+            get lastItemKeys() {
                 v.lastItemKeys ??= Array.from({ length: min(g.columns, g.length) }, (_, i) => g.key(g.length - 1 - i));
                 return v.lastItemKeys;
-            case "totalSize":
-                return g.total;
-            case "anchoredEndSpaceSize":
-                return v.space;
-            case "headerSize":
-                return inputs?.header ?? 0;
-            case "footerSize":
-                return inputs?.footer ?? 0;
-            case "otherAxisSize":
-                return this.intrinsic;
-            case "readyToRender":
-                return !!v.height && (!this.inferCross || !g.length);
-            case "snapToOffsets":
-                return this.snapOffsets(this.props.snapToIndices);
-            case "adaptiveRender":
-                return this.mode;
-        }
-        const flags: Record<string, unknown> = this.flags();
-        return flags[name];
+            },
+            otherAxisSize: this.intrinsic,
+            readyToRender: !!v.height && (!this.inferCross || !g.length),
+            totalSize: g.total,
+        };
+        return name === "snapToOffsets" ? this.snapOffsets(this.props.snapToIndices) : values[name];
     }
     mode: "normal" | "light" = "normal";
     state = (): LegendListState => {
-        const v = this.view;
-        const g = v.geometry;
-        const { height, scroll, frame } = v;
-        const p = this.props;
+        const { view: v, props: p } = this;
+        const { geometry: g, height, scroll, frame } = v;
         const host = this.host?.current;
-        const relative = externalOffset(p, host);
-        const physical = host?.getRawScrollOffset ? undefined : host?.getCurrentScrollOffset?.();
-        const observed = isFiniteNumber(physical) ? physical : (this.observed ?? scroll);
+        const relative =
+            isNative || !(p.useWindowScroll || ("scrollElement" in p && p.scrollElement))
+                ? undefined
+                : host?.getRawScrollOffset?.();
+        const physical = isNative || !host?.getRawScrollOffset ? host?.getCurrentScrollOffset?.() : undefined;
+        const observed = finite(physical) ? physical : (this.observed ?? scroll);
         return {
             ...this.flags(),
             contentLength: frame.total,
@@ -412,7 +402,7 @@ export class Controls<T> {
             scroll:
                 relative ?? (this.suppressFollow && scroll >= frame.total - height ? max(scroll, observed) : scroll),
             scrollLength: height,
-            scrollVelocity: getScrollVelocity(this.samples, nowMs()),
+            scrollVelocity: velocity(this.history, timestamp()),
             sizeAtIndex: (index) => g.known(index),
             get sizes() {
                 return g.knownSizes;
@@ -431,8 +421,8 @@ export class Controls<T> {
         anchorVisibleContent: ({ key, hold = true } = {}) => {
             const v = this.view;
             const g = v.geometry;
-            const i = key === undefined ? v.start : g.index(key);
-            if (i === undefined || i < 0 || i >= g.length) return;
+            const i = key === undefined ? v.start : (g.index(key) ?? -1);
+            if (i < 0 || i >= g.length) return;
             const anchor = { key: key ?? g.key(i), offset: v.scroll - v.leading - g.offset(i) };
             if (hold && !(this.props.maintainScrollAtEnd && this.flags().isAtEnd))
                 v.held = { index: i, key: anchor.key };

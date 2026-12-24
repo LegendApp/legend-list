@@ -1,5 +1,6 @@
 import { PrefixLayoutStore } from "@/core/PrefixLayoutStore";
 import { RowLayoutStore } from "@/core/RowLayoutStore";
+import { createDataSource } from "@/data-source";
 import { Geometry } from "@/experimental/Geometry";
 import { Viewport } from "@/experimental/Viewport";
 import { expect, test } from "bun:test";
@@ -527,3 +528,77 @@ for (const columns of [1, 2]) {
             expect(g.geometry.known(20)).toBe(next.getFixedItemSize(next.data[20]!, 20));
         });
 }
+
+test("a visited row starts at its offset on both sides of the estimate for rows above the reader", () => {
+    const data = Array.from({ length: 200 }, (_, i) => i);
+    const geometry = new Geometry({ data, estimatedItemSize: 100, estimateFromRows: "visible", keyExtractor: String });
+    for (let i = 60; i < 65; i++) geometry.measure(i, 50, String(i));
+    expect(geometry.learn(60, 64)).toBe(true);
+    // Rows before 60 keep the size that holds it in place. The others use the new average.
+    geometry.hold(60, 6000);
+    expect([geometry.size(59), geometry.size(65)]).toEqual([100, 50]);
+    const visited: [number, number][] = [];
+    geometry.visit(50, geometry.offset(90), (index, top) => visited.push([index, top]));
+    expect(visited.length).toBeGreaterThan(35);
+    for (const [index, top] of visited) expect(top).toBe(geometry.offset(index));
+});
+
+test("offsets stay exact as measurements and lookups move between distant rows", () => {
+    const sizes = Array.from({ length: 1000 }, () => 40);
+    const data = sizes.map((_, i) => i);
+    const geometry = new Geometry({ data, estimatedItemSize: 40, keyExtractor: String });
+    for (let step = 0; step < 400; step++) {
+        const row = (step * 389) % 1000;
+        sizes[row] = 20 + ((step * 7) % 90);
+        geometry.measure(row, sizes[row], String(row));
+        const index = (step * 617) % 1000;
+        const top = sizes.slice(0, index).reduce((sum, size) => sum + size, 0);
+        expect(geometry.offset(index)).toBe(top);
+        expect(geometry.at(top)).toBe(index);
+    }
+});
+
+test("offsets match a plain sum through measurements and edits that span many blocks", () => {
+    let seed = 7;
+    const int = (n: number) => {
+        seed = (seed * 48271) % 2147483647;
+        return seed % n;
+    };
+    let id = 0;
+    const row = () => ({ key: `row-${id++}`, size: undefined as number | undefined });
+    let rows = Array.from({ length: 4000 }, row);
+    const dataSource = createDataSource({
+        getItem: (index) => rows[index],
+        getKey: (index) => rows[index].key,
+        getLength: () => rows.length,
+    });
+    const geometry = new Geometry({ dataSource, estimatedItemSize: 40 });
+    dataSource.subscribe(({ operations }) => geometry.edit(operations as Parameters<typeof geometry.edit>[0]));
+    const measure = (index: number) => {
+        rows[index].size = 20 + int(90);
+        geometry.measure(index, rows[index].size!, rows[index].key);
+    };
+    // Leave gaps so some blocks start late and others are missing.
+    for (let index = 0; index < rows.length; index += index % 500 < 420 ? 1 : 45) measure(index);
+    for (let step = 0; step < 300; step++) {
+        const index = int(rows.length);
+        if (step % 3 === 0) {
+            const deleteCount = Math.min(int(90), rows.length - index);
+            const insertCount = int(90);
+            rows = [
+                ...rows.slice(0, index),
+                ...Array.from({ length: insertCount }, row),
+                ...rows.slice(index + deleteCount),
+            ];
+            dataSource.batch(() => {
+                if (deleteCount) dataSource.remove(index, deleteCount);
+                if (insertCount) dataSource.insert(index, insertCount);
+            });
+        } else measure(index);
+        const target = int(rows.length);
+        let top = 0;
+        for (let i = 0; i < target; i++) top += rows[i].size ?? 40;
+        expect(geometry.offset(target)).toBe(top);
+        expect(geometry.at(top)).toBe(target);
+    }
+});

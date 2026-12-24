@@ -20,6 +20,7 @@ import java.util.List;
 final class SynchronousScrollController extends View {
     static final String EVENTS_NAME = "topPrepareScroll";
     private static final String ROW_PREFIX = "legend-list-sync-row:";
+    private static final String ROW_LAYER = "legend-list-sync-row-layer";
     private static final int COVERAGE_TOLERANCE = 1;
 
     private final ViewTreeObserver.OnPreDrawListener beforeDraw = this::beforeDraw;
@@ -37,6 +38,7 @@ final class SynchronousScrollController extends View {
         if (this.generation == generation) return;
         resetWindow();
         if (scroll != null) scroll.finish(false);
+        filled = false;
         this.generation = generation;
     }
 
@@ -117,6 +119,10 @@ final class SynchronousScrollController extends View {
         return weights == 0 ? 0 : sum / (density * weights);
     }
     private boolean pendingWindow;
+    // How far a held proposal can already go through mounted rows.
+    int coveredTarget;
+    // Whether the list was last left where all its rows were mounted.
+    boolean filled;
     private double before, after, speed;
 
     void resetWindow() {
@@ -150,6 +156,13 @@ final class SynchronousScrollController extends View {
         }
         boolean needTop = low > 1 && target - before * density <= low;
         boolean needBottom = high < content - 1 && target + h + after * density >= high;
+        // A fast fling uses up part of the buffer before the reply arrives.
+        double extra = Math.min(Math.max(drawDistance, 6 * estimatedSize), 5 * Math.abs(target - source) / density);
+        if (sign > 0) after += extra;
+        else {
+            before += extra;
+            after = Math.max(after, resizeBuffer(view, density));
+        }
         int edge = sign < 0 ? low : high;
         boolean changed = sign != direction || h != lastHeight || view.getWidth() != lastWidth
                 || content != lastContent || edge != requestedEdge;
@@ -169,10 +182,9 @@ final class SynchronousScrollController extends View {
     }
 
     private static boolean adjacent(Row a, Row b) {
-        // At multi-million-pixel offsets, float layout plus pixel rounding can
-        // separate consecutive edges by two pixels. Never bridge missing indices.
-        int tolerance = Math.ulp((float) a.end()) >= .5f ? 2 : COVERAGE_TOLERANCE;
-        return b.index() == a.index() + 1 && b.start() <= a.end() + tolerance;
+        // Reusing a measured height at a different fractional top can round each edge
+        // by one pixel. Only consecutive rows can share this rounding error.
+        return (b.index() == a.index() + 1 || a.index() < 0 || b.index() < 0) && b.start() <= a.end() + 2;
     }
 
     void commandedOffset(SynchronousScrollView view, int offset) {
@@ -185,8 +197,28 @@ final class SynchronousScrollController extends View {
     boolean needsPreparation(SynchronousScrollView view, int source, int target, boolean command) {
         List<Row> rows = rows(view);
         boolean ready = covers(rows, source, view.getHeight());
-        boolean hold = ready && !covers(rows, target, view.getHeight());
-        if (command) return hold;
+        boolean reaches = covers(rows, target, view.getHeight());
+        if (command) return ready && !reaches;
+        // Also hold when an edit or a taller viewport takes rows from where the list already is. Moving on would
+        // keep it ahead of every reply.
+        boolean inside = source >= 0 && source <= view.getChildAt(0).getHeight() - view.getHeight();
+        boolean hold = !reaches && (ready || (filled && inside));
+        filled = hold || reaches;
+        coveredTarget = source;
+        if (hold && ready) {
+            if (target > source) {
+                for (Row row : rows) {
+                    if (row.end() >= target + view.getHeight()) break;
+                    coveredTarget = Math.max(coveredTarget, row.end() - view.getHeight());
+                }
+            } else {
+                for (int i = rows.size() - 1; i >= 0; i--) {
+                    if (rows.get(i).start() <= target) break;
+                    coveredTarget = Math.min(coveredTarget, rows.get(i).start());
+                }
+            }
+            if (coveredTarget != source && !covers(rows, coveredTarget, view.getHeight())) coveredTarget = source;
+        }
         if (hold || !ready) resetWindow();
         else if (drawDistance > 0) {
             boolean request = window(view, rows, source, target);
@@ -217,7 +249,15 @@ final class SynchronousScrollController extends View {
 
         int x = parentX + view.getLeft();
         int y = parentY + view.getTop();
-        if (view.getTag(R.id.view_tag_native_id) instanceof String id && id.startsWith(ROW_PREFIX)) {
+        Object marker = view.getTag(R.id.view_tag_native_id);
+        // Only the virtualized part of the content needs a mounted row. The remainder can be
+        // padding, a header or a footer. The layer marker reports the bounds even for a tall header.
+        if (ROW_LAYER.equals(marker)) {
+            int end = y + view.getHeight();
+            if (y > clip.top) rows.add(new Row(clip.top, y, -1));
+            if (end < clip.bottom) rows.add(new Row(end, clip.bottom, -1));
+        }
+        if (marker instanceof String id && id.startsWith(ROW_PREFIX)) {
             String index = id.substring(ROW_PREFIX.length());
             int separator = index.indexOf(':');
             try {
@@ -268,6 +308,24 @@ final class SynchronousScrollController extends View {
             previous = row;
         }
         return false;
+    }
+
+    // A keyboard dismissal can grow the viewport before JS receives the new height.
+    private double resizeBuffer(SynchronousScrollView view, double density) {
+        return Math.min(view.getHeight() / (density * 2), 3 * estimatedSize);
+    }
+
+    /** Asks for the rows a held fling needs next. Unlike prepare, no finish event follows. */
+    void extend(SynchronousScrollView view, int source, int target, float pace) {
+        double density = getResources().getDisplayMetrics().density;
+        double ahead = Math.max(drawDistance, Math.min(12 * estimatedSize, pace * 68 / density));
+        // Corrections can still move the list a little either way, so keep some rows behind it.
+        double step = Math.abs(target - source) / density;
+        double behind = drawDistance * 0.25;
+        before = target < source ? ahead : behind + step;
+        after = target > source ? ahead : Math.max(behind, resizeBuffer(view, density)) + step;
+        speed = Math.copySign(pace / density, target - source);
+        emit(view, true, false, target, source, true);
     }
 
     void prepare(SynchronousScrollView view, int target, int source) {

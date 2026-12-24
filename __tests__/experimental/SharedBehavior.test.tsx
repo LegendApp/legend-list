@@ -264,6 +264,65 @@ describe.each(listImplementations)("$name list", ({ LegendList }) => {
         }
     });
 
+    test("never mounts the empty component while opening with data", async () => {
+        let mounts = 0;
+        const Empty = () => {
+            mounts++;
+            return <Text>empty</Text>;
+        };
+        const mounted = await mountList(list({ data: rows(2), ListEmptyComponent: Empty }));
+        await mounted.layout();
+        try {
+            expect(mounts).toBe(0);
+            await mounted.update(list({ data: [], ListEmptyComponent: Empty }));
+            await mounted.flush();
+            expect(mounted.texts()).toEqual(["empty"]);
+        } finally {
+            await mounted.unmount();
+        }
+    });
+
+    test.each([true, false])(
+        "follows a data source between empty and populated (empty component: %s)",
+        async (shown) => {
+            const items: string[] = [];
+            const dataSource = sourceFor(items);
+            // The parent never renders again, so only the subscription can move the list between the two states.
+            const mounted = await mountList(
+                list({
+                    data: undefined,
+                    dataSource,
+                    keyExtractor: undefined,
+                    ListEmptyComponent: shown ? <Text>empty</Text> : undefined,
+                    ListFooterComponent: <Text>footer</Text>,
+                    ListHeaderComponent: <Text>header</Text>,
+                } as never),
+            );
+            await mounted.layout();
+            const empty = shown ? ["header", "empty", "footer"] : ["header", "footer"];
+            const sorted = () => mounted.texts().sort();
+            try {
+                for (let round = 0; round < 2; round++) {
+                    expect(sorted()).toEqual([...empty].sort());
+                    await act(async () => {
+                        items.push(...rows(2));
+                        dataSource.insert(0, 2);
+                    });
+                    await mounted.flush();
+                    expect(sorted()).toEqual(["footer", "header", "row0", "row1"]);
+                    await act(async () => {
+                        items.length = 0;
+                        dataSource.remove(0, 2);
+                    });
+                    await mounted.flush();
+                }
+                expect(sorted()).toEqual([...empty].sort());
+            } finally {
+                await mounted.unmount();
+            }
+        },
+    );
+
     test("renders separators between rows but not after the last row", async () => {
         const Separator = ({ leadingItem }: { leadingItem: string }) => <Text>{`after-${leadingItem}`}</Text>;
         const mounted = await mountList(list({ data: rows(3), ItemSeparatorComponent: Separator as never }));

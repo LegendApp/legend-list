@@ -162,3 +162,22 @@ test("a stopped drag expires without a new commit and a real reversal takes effe
         h.restore();
     }
 });
+
+test("an out-of-order scroll cannot replace rows that are already on screen", () => {
+    const h = host();
+    try {
+        h.scroll(15200, 110);
+        const { start, end } = h.list().getState();
+        h.scroll(400, 105);
+        expect(h.list().getState()).toMatchObject({ end, scroll: 15200, start });
+        // Two Android samples can have the same millisecond timestamp.
+        h.scroll(15100, 110);
+        expect(h.list().getState().scroll).toBe(15100);
+        h.scroll(15000);
+        expect(h.list().getState().scroll).toBe(15000);
+        h.scroll(14900, 112);
+        expect(h.list().getState().scroll).toBe(14900);
+    } finally {
+        h.restore();
+    }
+});

@@ -128,6 +128,7 @@ export function masonryGeometry<T>(Base: typeof Geometry<T>, inputs: ListInputs<
                 } else this.lanes = undefined;
                 this.changed = true;
             }
+            this.dirtyFrom = Math.min(this.dirtyFrom, index);
             this.revision++;
             return true;
         }

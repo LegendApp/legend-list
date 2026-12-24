@@ -93,13 +93,13 @@ describe.each(listImplementations)("$name list", ({ LegendList, name }) => {
             );
             await flush();
         };
-        const scroll = async (offset: number) => {
+        const scroll = async (offset: number, content = 200 * ROW) => {
             await act(async () =>
                 host().props.onScroll({
                     nativeEvent: {
                         contentInset: { bottom: 0, left: 0, right: 0, top: 0 },
                         contentOffset: { x: 0, y: offset },
-                        contentSize: { height: 200 * ROW, width: 320 },
+                        contentSize: { height: content, width: 320 },
                         layoutMeasurement: { height: HEIGHT, width: 320 },
                     },
                 }),
@@ -167,6 +167,27 @@ describe.each(listImplementations)("$name list", ({ LegendList, name }) => {
         };
     }
 
+    test.if(name === "independent")("iOS confirms a measured opening before silencing scroll events", async () => {
+        const onLoad = mock(() => {});
+        const list = await mount("ios", { estimatedItemSize: 40, initialScrollIndex: 199, onLoad });
+        try {
+            await list.measureRows(ROW, list.mounted());
+            const content = list.ref.current!.getState().contentLength;
+            const end = content - HEIGHT;
+            expect(end).toBeGreaterThan(200 * 40 - HEIGHT);
+            expect(onLoad).not.toHaveBeenCalled();
+            expect(list.ref.current!.getState().scroll).toBe(end);
+            expect(list.controller!.suppressScrollEvents).toBe(false);
+            await list.scroll(end, content);
+            expect(onLoad).toHaveBeenCalledTimes(1);
+            expect(list.mounted()).toContain(199);
+            expect(list.controller!.suppressScrollEvents).toBe(true);
+            expect(list.host().props.onScroll).toBeUndefined();
+        } finally {
+            await list.unmount();
+        }
+    });
+
     test("iOS renders the live viewport when a second swipe overtakes a preparation and a queued window", async () => {
         const onScroll = mock(() => {});
         const list = await mount("ios", { onScroll });
@@ -213,6 +234,72 @@ describe.each(listImplementations)("$name list", ({ LegendList, name }) => {
             await list.unmount();
         }
     });
+
+    test.if(name === "independent")(
+        "a late native window cannot remove the visible rows after a resize during an Android fling",
+        async () => {
+            const list = await mount("android", { onScroll: mock(() => {}) });
+            try {
+                const fire = async (event: string, y: number, height = 10_000) =>
+                    act(async () =>
+                        list.host().props[event]({
+                            nativeEvent: {
+                                contentOffset: { x: 0, y },
+                                contentSize: { height, width: 320 },
+                                layoutMeasurement: { height: HEIGHT, width: 320 },
+                            },
+                        }),
+                    );
+                const resize = (height: number) =>
+                    act(async () => list.ref.current!.setItemSize("row58", { height, width: 320 }));
+                await fire("onScrollBeginDrag", 3000);
+                await fire("onScroll", 3000);
+                await fire("onScrollEndDrag", 3000);
+                await fire("onMomentumScrollBegin", 3000);
+                await fire("onScroll", 2990);
+                await resize(50);
+                await resize(1050);
+                const state = () => list.ref.current!.getState();
+                expect(state().scroll).toBe(3990);
+                const windowRange = () => [state().startBuffered, state().endBuffered];
+                const kept = windowRange();
+                expect(list.mounted()).toContain(65);
+                await act(async () => list.controller!.onWindow!(window(2970)));
+                expect(windowRange()).toEqual(kept);
+                await fire("onScroll", 2970);
+                expect(state().scroll).toBe(3990);
+                await act(async () => list.controller!.onWindow!({ ...window(2970), content: 11_000 }));
+                await fire("onScroll", 2970, 11_000);
+                expect(state().scroll).toBe(2970);
+            } finally {
+                await list.unmount();
+            }
+        },
+    );
+
+    // The original list reads the live offset on another path.
+    test.if(name === "independent")(
+        "iOS without scroll events still renders the live viewport after an instant scroll",
+        async () => {
+            const list = await mount("ios");
+            try {
+                const c = list.controller!;
+                await act(async () => void list.ref.current!.scrollToOffset({ animated: false, offset: 3000 }));
+                // The reader takes over. No scroll event ever confirms the write.
+                await act(async () =>
+                    list.host().props.onScrollBeginDrag?.({ nativeEvent: { contentOffset: { x: 0, y: 3000 } } }),
+                );
+                await act(async () => c.onWindow!(window(3000)));
+                const before = list.mounted();
+                expect(before).toContain(60);
+                if (c.readOffsetRef) c.readOffsetRef.current = () => 6000;
+                await list.measureRows(51, before);
+                expect(list.mounted()).toContain(120);
+            } finally {
+                await list.unmount();
+            }
+        },
+    );
 
     test("Android releases temporary jump rows before repeating the same feed walk", async () => {
         const list = await mount("android");
@@ -394,9 +481,12 @@ describe.each(listImplementations)("$name list", ({ LegendList, name }) => {
             }
         });
 
-        test.each(["prepend", "resize"])(
-            "%s between window requests shifts the live finger position by the size change",
-            async (edit) => {
+        const edits = ["prepend", "resize"].map((edit) => ({ edit, report: false }));
+        if (platform === "ios" && name === "independent")
+            edits.push(...edits.map(({ edit }) => ({ edit, report: true })));
+        test.each(edits)(
+            "$edit between window requests shifts the live finger position by the size change (onScroll $report)",
+            async ({ edit, report }) => {
                 const list = await mount(platform, { maintainVisibleContentPosition: true, onScroll: () => {} });
                 // Fabric moves the scroll view by the change in its first visible child's origin.
                 function origin() {
@@ -414,20 +504,21 @@ describe.each(listImplementations)("$name list", ({ LegendList, name }) => {
                     await list.measureRows(ROW, list.mounted());
                     await list.scroll(1000);
                     await list.measureRows(ROW, list.mounted());
-                    await list.update({ maintainVisibleContentPosition: true });
-                    expect(list.controller!.suppressScrollEvents).toBe(true);
+                    const options = { maintainVisibleContentPosition: true, onScroll: report ? () => {} : undefined };
+                    await list.update(options);
+                    expect(list.controller!.suppressScrollEvents).toBe(!report);
                     await act(async () =>
                         list.host().props.onScrollBeginDrag({ nativeEvent: { contentOffset: { y: 1000 } } }),
                     );
                     await act(async () => list.controller!.onWindow!(window(1000, 1000, 200)));
                     await list.flush();
                     const before = origin();
-                    // Native travels another 100 points within the buffer, without sending a new window.
+                    // Native travels another 100 points within the buffer, before another report reaches JS.
                     const live = 1100;
                     if (edit === "prepend") {
                         await list.update({
                             data: ["new0", "new1", ...rows(200)],
-                            maintainVisibleContentPosition: true,
+                            ...options,
                         });
                     } else {
                         await list.measureRows(ROW + 25, [18]);
@@ -445,6 +536,19 @@ describe.each(listImplementations)("$name list", ({ LegendList, name }) => {
                 }
             },
         );
+
+        test("accepts a new controller window after clearing the layout cache", async () => {
+            const list = await mount(platform);
+            try {
+                await act(async () => list.ref.current!.clearCaches());
+                await list.flush();
+                await act(async () => list.controller!.onWindow!(window(5000)));
+                await list.flush();
+                expect(list.mounted()).toContain(100);
+            } finally {
+                await list.unmount();
+            }
+        });
 
         test("ignores windows from a replaced data generation", async () => {
             const list = await mount(platform);
@@ -545,9 +649,11 @@ describe.each(listImplementations)("$name list", ({ LegendList, name }) => {
         });
 
         test("falls back to JS scroll delivery without windows when the adapter has no controller", async () => {
-            const list = await mount(platform, {}, { getController: () => undefined });
+            const unavailable = { getController: () => undefined, getScrollViewNativeID: () => "unavailable" };
+            const list = await mount(platform, { nativeID: "chat-view" }, unavailable);
             try {
                 expect(list.controller).toBeUndefined();
+                expect(list.host().props.nativeID).toBe("chat-view");
                 expect(list.host().props.onScroll).toBeFunction();
                 await list.scroll(5000);
                 expect(list.mounted()).toEqual([]);

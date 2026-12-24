@@ -143,47 +143,48 @@ describe("a shared web scroller before the first layout", () => {
 });
 
 describe("showImmediately on empty to populated", () => {
-    const mounted = new Set<number>();
-    let firstFill: number[];
-    function Row({ index }: { index: number }) {
-        React.useLayoutEffect(() => {
-            mounted.add(index);
-            return () => {
-                mounted.delete(index);
-            };
-        }, [index]);
-        return null;
-    }
-    function App({ items }: { items: number[] }) {
-        React.useLayoutEffect(() => {
-            if (items.length) firstFill = Array.from(mounted);
-        }, [items]);
-        return (
-            <LegendList
-                {...base}
-                data={items}
-                estimatedListSize={{ height: 200, width: 300 }}
-                renderItem={({ index }) => <Row index={index} />}
-                showImmediately
-            />
-        );
-    }
-    beforeAll(() => {
-        let tree!: ReactTestRenderer;
-        try {
-            act(() => {
-                tree = TestRenderer.create(<App items={[]} />);
-            });
-            act(() => tree.update(<App items={data} />));
-            expect(Array.from(mounted)).toContain(3);
-            expect(firstFill).toBeArray();
-        } finally {
-            act(() => tree?.unmount());
-        }
-    });
-    test("visible rows mount in the commit that replaces the empty state", () => {
-        expect(firstFill).toEqual(expect.arrayContaining([0, 1, 2, 3]));
-    });
+    test.each([true, false])(
+        "visible rows mount in the commit that replaces the empty state (recycled %p)",
+        (recycled) => {
+            const mounted = new Set<number>();
+            const commits: number[][] = [];
+            function Row({ index }: { index: number }) {
+                React.useLayoutEffect(() => {
+                    mounted.add(index);
+                    return () => {
+                        mounted.delete(index);
+                    };
+                }, [index]);
+                return null;
+            }
+            function App({ items }: { items: number[] }) {
+                React.useLayoutEffect(() => {
+                    commits.push([...mounted]);
+                }, [items]);
+                return (
+                    <LegendList
+                        {...base}
+                        data={items}
+                        estimatedListSize={{ height: 200, width: 300 }}
+                        recycleItems={recycled}
+                        renderItem={({ index }) => <Row index={index} />}
+                        showImmediately
+                    />
+                );
+            }
+            let tree!: ReactTestRenderer;
+            try {
+                act(() => {
+                    tree = TestRenderer.create(<App items={[]} />);
+                });
+                act(() => tree.update(<App items={data} />));
+                expect(commits).toEqual([[], expect.arrayContaining([0, 1, 2, 3])]);
+                expect([...mounted]).toEqual(expect.arrayContaining([0, 1, 2, 3]));
+            } finally {
+                act(() => tree?.unmount());
+            }
+        },
+    );
 });
 
 describe("iOS buffer expansion", () => {
