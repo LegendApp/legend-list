@@ -1,5 +1,7 @@
 import * as React from "react";
 
+import { abs } from "./math";
+import { useLayoutEffect, useMemo, useState } from "./reactHooks";
 import { type Frame, type Row, stickyTravel, type Viewport } from "./Viewport";
 import { prepareSlots, releasedRow } from "./window";
 
@@ -16,8 +18,8 @@ type Render<T> = (row: Row<T>) => React.ReactElement;
 type SlotProps<T> = { signal: Signal<T>; render: Render<T> };
 
 const Slot = React.memo(function RenderSlot<T>({ signal, render }: SlotProps<T>) {
-    const [row, setRow] = React.useState(signal.row);
-    React.useLayoutEffect(() => {
+    const [row, setRow] = useState(signal.row);
+    useLayoutEffect(() => {
         signal.notify = setRow;
         // A layout effect in another row can publish before this subscription attaches.
         if (signal.row !== row) setRow(signal.row);
@@ -51,7 +53,7 @@ function place<T>(signal: Signal<T>, row: Row<T>, origin: number, layoutChanged 
     const prior = signal.row;
     signal.row = row;
     const top = row.top - origin;
-    if (signal.top === undefined || Math.abs(signal.top - top) > 1e-7) {
+    if (signal.top === undefined || abs(signal.top - top) > 1e-7) {
         signal.top = top;
         signal.move?.(top);
     }
@@ -93,7 +95,7 @@ export class Slots<T> {
             const previous = signal.layout;
             const changed =
                 typeof layout === "number" && typeof previous === "number"
-                    ? Math.abs(layout - previous) > 1e-7
+                    ? abs(layout - previous) > 1e-7
                     : layout !== previous;
             if (changed) signal.layout = layout;
             place(signal, row, origin, changed);
@@ -116,15 +118,15 @@ export class Slots<T> {
 
 // A larger pool mounts its new slots without rendering the list.
 const Pool = React.memo(function RenderPool<T>({ slots, render }: { slots: Slots<T>; render: Render<T> }) {
-    const [size, grow] = React.useState(slots.signals.length);
-    React.useLayoutEffect(() => {
+    const [size, grow] = useState(slots.signals.length);
+    useLayoutEffect(() => {
         slots.grow = grow;
         grow(slots.signals.length);
         return () => {
             slots.grow = undefined;
         };
     }, [slots]);
-    return React.useMemo(
+    return useMemo(
         () => slots.signals.map((signal, key) => React.createElement(Slot<T>, { key, render, signal })),
         [slots, size, render],
     );
@@ -133,7 +135,7 @@ const Pool = React.memo(function RenderPool<T>({ slots, render }: { slots: Slots
 // Individual slot updates and the list frame share React's update priority.
 export function useRows<T>(slots: Slots<T> | undefined, frame: Frame<T>, render: Render<T>, reverse = false) {
     const direct = slots ? undefined : frame.rows;
-    return React.useMemo(() => {
+    return useMemo(() => {
         if (slots) return React.createElement(Pool<T>, { render, slots });
         const rows = reverse ? direct!.slice().sort((a, b) => a.slot - b.slot) : direct!;
         return rows.map(render);

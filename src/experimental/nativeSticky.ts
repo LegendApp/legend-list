@@ -1,7 +1,9 @@
-import * as React from "react";
+import type * as React from "react";
 import { Animated, type ScrollView } from "react-native";
 
 import type { Controls } from "./Controls";
+import { isFiniteNumber, max, min } from "./math";
+import { useLayoutEffect, useMemo, useReducer } from "./reactHooks";
 import { nativeOffset } from "./window.native";
 
 type Offset = Animated.Value & { __onAnimatedValueUpdateReceived?: (value: number) => void };
@@ -27,9 +29,9 @@ export function useNativeSticky<T>(
     Header?: React.ComponentType<any>,
 ) {
     const attach = animation.attachNativeEvent;
-    const [epoch, commit] = React.useReducer((n) => n + 1, 0);
+    const [epoch, commit] = useReducer((n) => n + 1, 0);
     const enabled = !!controls.view.headers?.next.size;
-    const driver = React.useMemo((): StickyDriver | undefined => {
+    const driver = useMemo((): StickyDriver | undefined => {
         if (!enabled || (!Header && !attach)) return;
         if (Header) return { Header };
         let value = nativeOffset(controls, controls.observed ?? controls.view.scroll);
@@ -84,7 +86,7 @@ export function useNativeSticky<T>(
                 if (stale && last !== undefined && offset.__onAnimatedValueUpdateReceived) copy(last);
             },
             scroll(raw: number) {
-                if (!Number.isFinite(raw)) return;
+                if (!isFiniteNumber(raw)) return;
                 if (connect() || !binding) {
                     offset.setValue(raw);
                     value = raw;
@@ -98,11 +100,11 @@ export function useNativeSticky<T>(
             stop,
         };
     }, [enabled, controls, host, horizontal, attach, Header]);
-    React.useLayoutEffect(() => {
+    useLayoutEffect(() => {
         controls.view.nativeSticky = !!driver;
         driver?.connect?.();
     });
-    React.useLayoutEffect(() => driver?.stop, [driver]);
+    useLayoutEffect(() => driver?.stop, [driver]);
     return { driver, epoch };
 }
 
@@ -110,8 +112,8 @@ export function useNativeSticky<T>(
 export function pinAt({ distance, release, start }: Pin, scroll: number) {
     if (distance <= 0) return 0;
     const p = scroll - start;
-    const translation = Math.min(distance, Math.max(0, p));
-    return release !== undefined && p > release ? translation * Math.max(0, release + 1 - p) : translation;
+    const translation = min(distance, max(0, p));
+    return release !== undefined && p > release ? translation * max(0, release + 1 - p) : translation;
 }
 
 // Both curves share a slope only while each one is pinned.
@@ -141,29 +143,21 @@ export function stickyShift(
 export function stickyTranslation(offset: Animated.Value, pin: Pin) {
     const { start, distance, release, reverseOrigin } = pin;
     if (distance <= 0) return 0;
-    const right = Number.isFinite(distance) ? "clamp" : "extend";
-    const d = Number.isFinite(distance) ? distance : 1;
-    if (reverseOrigin !== undefined) {
-        const edge = reverseOrigin - start;
-        return offset.interpolate({
-            extrapolateLeft: right,
-            extrapolateRight: "clamp",
-            inputRange: [edge - d, edge],
-            outputRange: [-d, 0],
-        });
+    const finite = isFiniteNumber(distance);
+    const d = finite ? distance : 1;
+    const reverse = reverseOrigin !== undefined;
+    const edge = reverse ? reverseOrigin - start : start;
+    const inputRange = reverse ? [edge - d, edge] : [start, start + d];
+    const outputRange = reverse ? [-d, 0] : [0, d];
+    // Return a pushed header inline once it has left the viewport.
+    if (!reverse && finite && release !== undefined) {
+        inputRange.push(start + release, start + release + 1);
+        outputRange.push(d, 0);
     }
-    if (release !== undefined && Number.isFinite(distance))
-        // Return a pushed header inline once it has left the viewport.
-        return offset.interpolate({
-            extrapolateLeft: "clamp",
-            extrapolateRight: "clamp",
-            inputRange: [start, start + d, start + release, start + release + 1],
-            outputRange: [0, d, d, 0],
-        });
     return offset.interpolate({
-        extrapolateLeft: "clamp",
-        extrapolateRight: right,
-        inputRange: [start, start + d],
-        outputRange: [0, d],
+        extrapolateLeft: reverse && !finite ? "extend" : "clamp",
+        extrapolateRight: !reverse && !finite ? "extend" : "clamp",
+        inputRange,
+        outputRange,
     });
 }

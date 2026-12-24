@@ -1,5 +1,6 @@
 import { PackedRows } from "@/core/packRows";
 import type { DataSourceOperation } from "@/types.base";
+import { abs, isFiniteNumber, max, min } from "./math";
 import type { ListInputs } from "./Viewport";
 import { layoutSize } from "./validation";
 
@@ -10,7 +11,7 @@ const requested = 128;
 
 // The same boundary can be reached by adding fractional heights in different orders.
 export function inclusive(y: number) {
-    return y + Math.abs(y) * 2 ** -40;
+    return y + abs(y) * 2 ** -40;
 }
 
 type Edit = Exclude<DataSourceOperation, { type: "reset" }>;
@@ -92,7 +93,7 @@ export class Geometry<T> {
         this.length = length;
         this.estimate = initial ? (inputs.estimatedItemSize ?? 100) : 0;
         this.gap = inputs.columnWrapperStyle?.rowGap ?? inputs.columnWrapperStyle?.gap ?? 0;
-        if (!(this.estimate >= 0 && Number.isFinite(this.estimate)) || columns < 1 || !Number.isInteger(columns))
+        if (!(this.estimate >= 0 && isFiniteNumber(this.estimate)) || columns < 1 || !Number.isInteger(columns))
             throw new RangeError("Invalid dimensions");
         if (columns > 1 && inputs.overrideItemLayout) {
             this.packing = new PackedRows(length, columns);
@@ -107,7 +108,7 @@ export class Geometry<T> {
         this.count = this.packing?.first.length ?? Math.ceil(length / columns);
         // An array can supply a better estimate without reading every row up to an initial index.
         if (inputs.data && this.fixed && inputs.estimateFromRows) {
-            this.resolveTarget(Math.min(length, 20) - 1);
+            this.resolveTarget(min(length, 20) - 1);
             if (!this.variable) this.estimate = this.cells[0]?.sum / this.prefix || this.estimate;
             // The last sampled grid row can have cells that still use the estimate.
             if (columns > 1 && length) this.fitRow(this.row(this.prefix - 1));
@@ -204,7 +205,7 @@ export class Geometry<T> {
             const transform = (i: number, position?: true | "size") => {
                 if (i >= from && i < end) {
                     if (move) return to + i - from;
-                    if (position === true) return Math.min(i, from + Math.max(0, insertCount - 1));
+                    if (position === true) return min(i, from + max(0, insertCount - 1));
                     return position && preserve ? i : -1;
                 }
                 if (i >= end) i -= count;
@@ -212,12 +213,12 @@ export class Geometry<T> {
             };
             if (!keep || preserve || append) return transform;
             // Repack only the boundary blocks. Shift intact blocks without visiting their cells.
-            let n = Math.max(0, this.find(Math.min(from, to) - 1));
-            this.indexed = Math.min(n, this.indexed);
+            let n = max(0, this.find(min(from, to) - 1));
+            this.indexed = min(n, this.indexed);
             const loose: Block[] = [];
 
             const cuts = [from, end, to > from ? to + count : to];
-            const stop = Math.max(...cuts);
+            const stop = max(...cuts);
             for (let j = n; j < blocks.length; j++) {
                 const b = blocks[j];
                 const i = transform(b.start);
@@ -315,7 +316,7 @@ export class Geometry<T> {
         return averages;
     }
     // Visit confirmed cells, or also provisional ones and those kept through an empty array.
-    private each(visit: (i: number, cell: Cell) => boolean | void, all = false) {
+    protected each(visit: (i: number, cell: Cell) => boolean | void, all = false) {
         // Visit keyed measurements in their original order. A mixed list also has unkeyed fixed heights.
         const ordered = all && this.ordered.length;
         if (ordered) {
@@ -512,7 +513,7 @@ export class Geometry<T> {
     }
 
     first(row: number) {
-        return this.packing ? (this.packing.first[row] ?? this.length) : Math.min(this.length, row * this.columns);
+        return this.packing ? (this.packing.first[row] ?? this.length) : min(this.length, row * this.columns);
     }
 
     private find(row: number, blocks = this.blocks) {
@@ -545,7 +546,7 @@ export class Geometry<T> {
         const end = this.first(row + 1);
         for (let i = this.first(row); i < end; i++) {
             if (i === this.prefix && i <= until) this.resolve(this.prefix++, undefined, undefined, true);
-            height = Math.max(height, this.size(i));
+            height = max(height, this.size(i));
         }
         return this.write(row, this.shared(height));
     }
@@ -604,7 +605,7 @@ export class Geometry<T> {
             } else {
                 b = { items: 0, known: 0, rows: [], start: row, sum: 0, time: 0, top: 0 };
                 blocks.splice(j, 0, b);
-                if (blocks === this.blocks) this.indexed = Math.min(this.indexed, j);
+                if (blocks === this.blocks) this.indexed = min(this.indexed, j);
             }
         }
         const i = row - b.start,
@@ -612,7 +613,7 @@ export class Geometry<T> {
         if (cell.key !== undefined && this.inputs.data && this.columns === 1 && old?.key === undefined)
             this.ordered.push(row);
         b.rows[i] = cell;
-        b.time = Math.max(b.time, cell.time);
+        b.time = max(b.time, cell.time);
         const diff = cell.size - (old?.size ?? 0);
         b.sum += diff;
         if (blocks !== this.blocks) return false;
@@ -628,11 +629,11 @@ export class Geometry<T> {
         }
         if (cell.size === (old?.size ?? this.estimate)) return false;
         this.revision++;
-        this.dirtyFrom = Math.min(row, this.dirtyFrom);
+        this.dirtyFrom = min(row, this.dirtyFrom);
         return true;
     }
     get total() {
-        return this.sum + (this.count - this.samples) * this.estimate + Math.max(0, this.count - 1) * this.gap;
+        return this.sum + (this.count - this.samples) * this.estimate + max(0, this.count - 1) * this.gap;
     }
 
     learn(start = -1, end = -1, height = Infinity) {
@@ -653,7 +654,7 @@ export class Geometry<T> {
                 if (size > 0 && (!this.fixed || this.variable?.has(index))) {
                     count++;
                     sum += size;
-                    largest = Math.max(largest, size);
+                    largest = max(largest, size);
                 }
             }
             if (count < 2) return false;
@@ -662,9 +663,9 @@ export class Geometry<T> {
             // A few short rows beside a tall one can underestimate the whole list
             // and reduce how far ahead we render. Keep the hint when the sample straddles it.
             if (next < this.estimate && largest > this.estimate) return false;
-            if (Math.abs(next - this.estimate) <= 1) return false;
+            if (abs(next - this.estimate) <= 1) return false;
         }
-        if (next > height * 2 || Math.abs(next - this.estimate) < 0.01) return false;
+        if (next > height * 2 || abs(next - this.estimate) < 0.01) return false;
         this.estimate = next;
         this.revision++;
         this.dirtyFrom = 0;
@@ -712,7 +713,7 @@ export class Geometry<T> {
                 y = next;
                 row++;
             }
-        return byHeight ? Math.max(0, row + Math.floor((index - y) / pitch)) : y + (index - row) * pitch;
+        return byHeight ? max(0, row + Math.floor((index - y) / pitch)) : y + (index - row) * pitch;
     }
 
     offset(index: number) {
@@ -722,18 +723,28 @@ export class Geometry<T> {
     at(y: number) {
         return y >= this.total ? this.length : this.first(this.position(inclusive(y), true));
     }
-    lastAt(offset: number) {
+
+    lastAt(offset: number, _top?: number) {
         return this.first(this.row(this.at(offset)) + 1) - 1;
     }
 
     column(index: number) {
         return this.packing?.column[index] ?? index % this.columns;
     }
+    left(index: number) {
+        return `${(this.column(index) * 100) / this.columns}%` as const;
+    }
     span(index: number) {
         return this.packing?.span[index] ?? 1;
     }
 
-    visit(start: number, bottom: number, emit: (index: number, y: number) => void) {
+    visit(
+        start: number,
+        bottom: number,
+        emit: (index: number, y: number) => void,
+        _top?: number,
+        _mounted?: readonly { index: number }[],
+    ) {
         if (start >= this.length) return;
         // Overlapping windows can start partway through a grid row already visited.
         let row = this.row(start);

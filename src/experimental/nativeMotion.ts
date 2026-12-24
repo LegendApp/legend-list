@@ -1,6 +1,8 @@
 import { AccessibilityInfo, type NativeScrollEvent, type NativeSyntheticEvent, Platform } from "react-native";
 
 import type { Controls } from "./Controls";
+import { abs, isFiniteNumber, max, min } from "./math";
+import { cancelPaint, nextPaint, nowMs } from "./timing";
 import type { Target } from "./Viewport";
 import { previousJump, scrollTo } from "./window.native";
 
@@ -50,24 +52,22 @@ export function acknowledge<T>(c: Controls<T>, offset: number, epsilon: number, 
         jump &&
         extent !== undefined &&
         extent < view.frame.total - epsilon &&
-        Math.abs(extent - view.height - offset) <= epsilon
+        abs(extent - view.height - offset) <= epsilon
     ) {
         c.cancel();
         return false;
     }
     // Native can report earlier writes even after acknowledging the last one in a batch.
-    if (awaitingOffset !== undefined && Math.abs(offset - awaitingOffset) <= epsilon) {
+    if (awaitingOffset !== undefined && abs(offset - awaitingOffset) <= epsilon) {
         arrived(c, offset);
-    } else if (
-        jump?.sent.some((y, i, all) => (view.request || i < all.length - 1) && Math.abs(offset - y) <= epsilon)
-    ) {
+    } else if (jump?.sent.some((y, i, all) => (view.request || i < all.length - 1) && abs(offset - y) <= epsilon)) {
         // A superseded write can move the screen until the winning jump lands.
         if ((view.request || awaitingOffset !== undefined) && jump.origin !== offset) {
             jump.origin = offset;
             if (offset !== previousJump(view)) c.publish(view.update({ refreshJump: true }));
         }
     } else if (awaitingOffset === undefined) return false;
-    else if (jump && (!c.moving || !seekingStart(c)) && Math.abs(jump.origin - offset) > epsilon) {
+    else if (jump && (!c.moving || !seekingStart(c)) && abs(jump.origin - offset) > epsilon) {
         c.cancel();
         return false;
     }
@@ -96,7 +96,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         if (release === undefined) return;
         clearTimeout(release);
         release = undefined;
-        if (retry !== undefined) cancelAnimationFrame(retry);
+        if (retry !== undefined) cancelPaint(retry);
         retry = unmountedOffset = undefined;
         v.endWrite = false;
     }
@@ -105,15 +105,14 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             v.jump.waitingForSize = false;
             v.request = undefined;
         }
-        const projected =
-            Platform.OS === "ios" && !controls.active && v.jump && Math.abs(y - v.jump.origin) >= v.height;
+        const projected = Platform.OS === "ios" && !controls.active && v.jump && abs(y - v.jump.origin) >= v.height;
         expectOffset(controls, y, projected ? send : undefined);
         scrollTo(controls, y);
     }
     // Keep a measured start hidden until the native scroll view reaches the corrected offset.
     let reveal: (() => void) | undefined;
     function waitForInitial(show: () => void, seed?: number) {
-        const start = performance.now();
+        const start = nowMs();
         let ticks = 0;
         let goal = v.scroll;
         function check() {
@@ -128,22 +127,22 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             const seeded = seed === goal && ticks >= 2 && controls.observed === undefined;
             // iOS can drop a followed end write and report the top inset before a retry lands.
             const landing = v.landing?.initial || (end && !android);
-            if (!landing || !v.scroll || seeded || performance.now() - start >= 450) reveal?.();
+            if (!landing || !v.scroll || seeded || nowMs() - start >= 450) reveal?.();
             else {
-                if (android && ticks === 3) send(Math.max(0, goal - 1));
+                if (android && ticks === 3) send(max(0, goal - 1));
                 if (ticks === 4) send(goal);
-                startup = requestAnimationFrame(check);
+                startup = nextPaint(check);
             }
         }
         function clear() {
-            cancelAnimationFrame(startup);
+            cancelPaint(startup);
             reveal = undefined;
         }
         reveal = () => {
             clear();
             show();
         };
-        let startup = requestAnimationFrame(check);
+        let startup = nextPaint(check);
         return clear;
     }
     function fits(y: number) {
@@ -168,7 +167,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             }
             // iOS applies the first write when the extent arrives in this same frame.
             if (v.endWrite)
-                retry = requestAnimationFrame(() => {
+                retry = nextPaint(() => {
                     retry = undefined;
                 });
         }
@@ -177,7 +176,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
     function mountedSize(size: number) {
         extent = size;
         if (unmountedOffset !== undefined && fits(unmountedOffset) && retry === undefined) {
-            retry = requestAnimationFrame(() => {
+            retry = nextPaint(() => {
                 const y = unmountedOffset;
                 retry = undefined;
                 if (y !== undefined && fits(y)) {
@@ -202,7 +201,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             // The Android animator outlives an instant scrollTo. Wait for its final receipt.
             if (android && fling)
                 return waitFor(
-                    () => fling && performance.now() - reported < 500,
+                    () => fling && nowMs() - reported < 500,
                     () => {
                         fling = false;
                         controls.land(target);
@@ -221,11 +220,11 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         }
         clearWrite();
         if (android && "end" in target && extent < v.frame.total - 1) {
-            const start = performance.now();
+            const start = nowMs();
             return waitFor(
-                () => extent < v.frame.total - 1 && performance.now() - start < 500,
+                () => extent < v.frame.total - 1 && nowMs() - start < 500,
                 () => {
-                    extent = Math.max(extent, v.frame.total);
+                    extent = max(extent, v.frame.total);
                     drive(target, true);
                 },
             );
@@ -237,18 +236,18 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                 target = { ...target, index: v.geometry.index(target.key) ?? target.index };
                 generation = v.generation;
             }
-            return Math.min(Math.max(0, v.endOffset), Math.max(v.minOffset, v.destination(target)));
+            return min(max(0, v.endOffset), max(v.minOffset, v.destination(target)));
         }
         const goal = destination();
 
         let commanded = goal;
         let arrival = controls.observed ?? from;
-        let since = performance.now();
+        let since = nowMs();
         let retries = 0;
         function issue(to: number) {
             v.fling = true;
             commanded = to;
-            reported = since = performance.now();
+            reported = since = nowMs();
             fling = true;
             scrollTo(controls, to, true);
         }
@@ -259,8 +258,8 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                 arrival = y;
                 since = reported;
             }
-            const idle = performance.now() - since;
-            const delta = Math.abs(y - to);
+            const idle = nowMs() - since;
+            const delta = abs(y - to);
             const finished =
                 delta < 0.01 ||
                 (!fling && delta <= 1) ||
@@ -268,7 +267,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                 (idle >= 500 && delta < 2) ||
                 (retries > 0 && idle >= 1000);
             const needsRetry =
-                (to !== commanded && (to === 0 || Math.abs(y - commanded) < 1)) ||
+                (to !== commanded && (to === 0 || abs(y - commanded) < 1)) ||
                 idle >= (delta <= 1 ? 96 : retries ? 1000 : 500);
             if (finished || (needsRetry && retries >= 2)) {
                 fling = false;
@@ -290,15 +289,15 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         }
         function prepare(to: number) {
             const delta = to - v.scroll;
-            const far = Math.abs(delta) > 4 * v.height;
-            if ((far || glide) && performance.now() - since < 500) {
+            const far = abs(delta) > 4 * v.height;
+            if ((far || glide) && nowMs() - since < 500) {
                 const step = Math.sign(delta) * v.height;
                 const start = far ? to - 3 * step : v.scroll;
                 // Without the controller UIKit can move before JS receives the first scroll event.
                 const ahead = glide ? to : !android && !v.inputs.synchronous ? start + step : start;
                 const margin = glide ? 1.5 * (v.inputs.drawDistance ?? 250) : 0;
-                const top = Math.max(0, Math.min(start, ahead) - margin);
-                const bottom = Math.max(start, ahead) + v.height;
+                const top = max(0, min(start, ahead) - margin);
+                const bottom = max(start, ahead) + v.height;
                 const prepared = v.approach;
                 if (prepared?.start !== start || prepared.top > top || prepared.bottom < bottom) {
                     afterCommit = prepareNextFrame;
@@ -307,8 +306,8 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                 }
                 if (glide && waits++ < 6) {
                     const g = v.geometry;
-                    const end = Math.min(g.length - 1, g.at(Math.max(0, bottom - v.leading)));
-                    for (let i = g.at(Math.max(0, top - v.leading)); i <= end; i++) {
+                    const end = min(g.length - 1, g.at(max(0, bottom - v.leading)));
+                    for (let i = g.at(max(0, top - v.leading)); i <= end; i++) {
                         if (g.known(i) === undefined) {
                             prepareNextFrame();
                             return;
@@ -323,12 +322,12 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         }
         // A short animation can start immediately if the host has not supplied row sizes.
         const screens = glide && v.geometry.revision ? 1 : 4;
-        if ((android || Platform.OS === "ios") && Math.abs(goal - from) > screens * v.height) {
+        if ((android || Platform.OS === "ios") && abs(goal - from) > screens * v.height) {
             prepare(goal);
         } else if ("index" in target || ("end" in target && !android)) {
             controls.nextFrame(() => {
                 controls.nextFrame(check);
-                issue("end" in target ? Math.min(goal, destination()) : destination());
+                issue("end" in target ? min(goal, destination()) : destination());
             });
         } else {
             controls.nextFrame(check);
@@ -339,7 +338,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
     }
     function clearTimers() {
         clearTimeout(timer);
-        if (followFrame !== undefined) cancelAnimationFrame(followFrame);
+        if (followFrame !== undefined) cancelPaint(followFrame);
         followFrame = undefined;
     }
     function reset() {
@@ -356,7 +355,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         if (!pending || !controls.props.maintainScrollAtEnd) return;
         v.intent = v.nearEnd(pending.growth) || undefined;
         if (pending.growth && v.intent) {
-            followFrame = requestAnimationFrame(() => {
+            followFrame = nextPaint(() => {
                 followFrame = undefined;
                 const mode = controls.props.maintainScrollAtEnd;
                 if (mode && v.intent && !controls.active && !controls.moving)
@@ -425,7 +424,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             if (v.deferred) wait(100);
         },
         scroll(y: number, event: ScrollEvent) {
-            const distance = Math.abs(y - v.scroll);
+            const distance = abs(y - v.scroll);
             if (
                 android &&
                 v.inputs?.dataSource &&
@@ -437,14 +436,14 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                 // Only shift an end position that actually reached the host. A receipt for an
                 // earlier extent can arrive after the next streaming update has committed.
                 if (distance < 1) v.nativeEnd = true;
-                else if (v.nativeEnd && Math.abs(y + v.height - event.nativeEvent.contentSize?.[axis]) < 1) return true;
+                else if (v.nativeEnd && abs(y + v.height - event.nativeEvent.contentSize?.[axis]) < 1) return true;
             }
             const e = event.nativeEvent;
-            const landing = v.landing && performance.now() < v.landing.expires;
+            const landing = v.landing && nowMs() < v.landing.expires;
             const atNativeEnd =
                 distance >= 1 &&
                 (reveal || landing) &&
-                Math.abs(y + e.layoutMeasurement?.[axis] - e.contentSize?.[axis]) < 1;
+                abs(y + e.layoutMeasurement?.[axis] - e.contentSize?.[axis]) < 1;
             if (reveal) {
                 if (distance >= 1) {
                     // Fabric rounds to two-point steps above 2^24. Confirm the physical end
@@ -472,12 +471,12 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                 !controls.active &&
                 !controls.moving &&
                 atNativeEnd &&
-                Math.abs(e.contentSize?.height - v.frame.total) >= 1 &&
-                Math.abs(v.scroll - v.endOffset) < 1
+                abs(e.contentSize?.height - v.frame.total) >= 1 &&
+                abs(v.scroll - v.endOffset) < 1
             )
                 return true;
             if (v.jump?.waitingForSize) return true;
-            if (fling) reported = performance.now();
+            if (fling) reported = nowMs();
             if ((unmountedOffset !== undefined || v.endWrite) && distance < 1) clearWrite();
             if (delay) wait(delay);
             if (!reader || controls.active || controls.moving || landing) {
@@ -489,15 +488,9 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                 size = e.layoutMeasurement[axis],
                 epoch = controls.adjustments;
             sample = { epoch, length, size, y };
-            if (
-                !prev ||
-                prev.epoch !== epoch ||
-                prev.length !== length ||
-                prev.size !== size ||
-                Math.abs(y - prev.y) <= 1
-            )
+            if (!prev || prev.epoch !== epoch || prev.length !== length || prev.size !== size || abs(y - prev.y) <= 1)
                 return;
-            const now = performance.now();
+            const now = nowMs();
             const sign = Math.sign(y - prev.y);
             if (sign !== direction || now - last > 250) controls.gesture(sign < 0);
             direction = sign;
@@ -505,7 +498,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         },
         settle(y: number) {
             fling = false;
-            if (Number.isFinite(y)) controls.observed = y;
+            if (isFiniteNumber(y)) controls.observed = y;
             settle();
         },
         toTop() {

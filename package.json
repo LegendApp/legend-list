@@ -23,6 +23,28 @@
             "require": "./reanimated.js",
             "default": "./reanimated.js"
         },
+        "./masonry": {
+            "types": "./masonry.d.ts",
+            "browser": {
+                "import": "./masonry-react.mjs",
+                "require": "./masonry-react.js",
+                "default": "./masonry-react.js"
+            },
+            "react-native": {
+                "import": "./masonry.mjs",
+                "require": "./masonry.js",
+                "default": "./masonry.js"
+            },
+            "import": "./masonry-react.mjs",
+            "require": "./masonry-react.js",
+            "default": "./masonry-react.js"
+        },
+        "./masonry-react": {
+            "types": "./masonry-react.d.ts",
+            "import": "./masonry-react.mjs",
+            "require": "./masonry-react.js",
+            "default": "./masonry-react.js"
+        },
         "./react-native": {
             "types": "./react-native.d.ts",
             "browser": {

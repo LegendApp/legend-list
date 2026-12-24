@@ -14,7 +14,7 @@ const RUNTIME_ENTRY_FILES = [
     output("react.js"),
     output("react.mjs"),
 ];
-const INTEGRATION_ENTRYPOINTS = ["animated", "keyboard", "reanimated"] as const;
+const INTEGRATION_ENTRYPOINTS = ["animated", "keyboard", "masonry", "masonry-react", "reanimated"] as const;
 const INTEGRATION_BUNDLE_EXTENSIONS = [".js", ".mjs"] as const;
 const LIST_SUBPATH_IMPORT_REGEX = /@legendapp\/list\/(animated|react-native|reanimated)/;
 const INTEGRATION_REPACKAGED_CORE_PATTERNS = [
@@ -72,7 +72,13 @@ async function checkIntegrationBundlesForCoreRepackaging(): Promise<IntegrationB
 
             const contents = await bundle.text();
 
-            if (!LIST_SUBPATH_IMPORT_REGEX.test(contents)) {
+            const importsCore =
+                entrypoint === "masonry-react"
+                    ? /@legendapp\/list\/react["']/.test(contents)
+                    : entrypoint === "masonry"
+                      ? /@legendapp\/list\/react-native["']/.test(contents)
+                      : LIST_SUBPATH_IMPORT_REGEX.test(contents);
+            if (!importsCore) {
                 missingListSubpathImports.push(relativeFile);
             }
 
@@ -133,6 +139,10 @@ async function copy(...files: string[]) {
 await Bun.write(output("react-native.web.js"), 'module.exports = require("./react.js");\n');
 await Bun.write(output("react-native.web.mjs"), 'export * from "./react.mjs";\n');
 await Bun.write(output("react-native.web.d.ts"), 'export * from "./react";\n');
+
+await Bun.write(output("masonry.web.js"), 'module.exports = require("./masonry-react.js");\n');
+await Bun.write(output("masonry.web.mjs"), 'export * from "./masonry-react.mjs";\n');
+await Bun.write(output("masonry.web.d.ts"), 'export * from "./masonry-react";\n');
 
 await copy("LICENSE", "CHANGELOG.md", "README.md");
 

@@ -2,6 +2,8 @@ import type { Insets, LegendListRef, LegendListState } from "@/types.base";
 import { getScrollVelocity, type ScrollSamples } from "@/utils/getScrollVelocity";
 import { Events } from "./Events";
 import { sameValues } from "./Geometry";
+import { abs, isFiniteNumber, max, min } from "./math";
+import { cancelPaint, nextPaint, nowMs } from "./timing";
 import type { ListProps } from "./useViewport";
 import type { Frame, Measurement, Target, Viewport } from "./Viewport";
 import { externalOffset, followEnd, nativeOffset, recordScroll } from "./window";
@@ -76,7 +78,7 @@ export class Controls<T> {
     pendingKey?: () => void;
     animation?: number;
     nextFrame(callback: FrameRequestCallback) {
-        this.animation = requestAnimationFrame(callback);
+        this.animation = nextPaint(callback);
     }
     motion?: {
         waitForEndLayout?(): boolean;
@@ -109,7 +111,7 @@ export class Controls<T> {
                 !frame.rows.some((row) => geometry.needsSize(row)))
         )
             return false;
-        const delay = Math.max(0, Math.min(160, landing.expires - performance.now()));
+        const delay = max(0, min(160, landing.expires - nowMs()));
         this.setDeadline(delay, () => {
             this.cancel();
             // A final scroll event isn't guaranteed after motion deferred the edge callbacks.
@@ -128,15 +130,15 @@ export class Controls<T> {
     }
     private samples: ScrollSamples = { scrollHistory: [] };
     scroll(delta: number, emitted?: number) {
-        const now = performance.now();
+        const now = nowMs();
         // Accumulate only motion since the corrected viewport, excluding measurement writes.
         const last = this.samples.scrollHistory.at(-1);
         recordScroll(this.samples, (last?.scroll ?? 0) + delta, now, emitted);
         const { height, inputs } = this.view;
-        const jumped = height > 0 && Math.abs(delta) > height * (inputs.native ? 2 : 1);
+        const jumped = height > 0 && abs(delta) > height * (inputs.native ? 2 : 1);
         // A macOS scrollbar seek is not a fling. Native touch flings can span multiple screens.
         if (jumped && inputs.synchronous === "macos") this.samples.scrollHistory.length = 0;
-        const speed = Math.abs(getScrollVelocity(this.samples, now));
+        const speed = abs(getScrollVelocity(this.samples, now));
         this.events.scroll(delta, speed, jumped);
         return speed;
     }
@@ -183,7 +185,7 @@ export class Controls<T> {
         const { view } = this;
         this.pendingKey = undefined;
         this.motion?.cancel?.();
-        if (this.animation !== undefined) cancelAnimationFrame(this.animation);
+        if (this.animation !== undefined) cancelPaint(this.animation);
         this.animation = undefined;
         this.clearWait();
         view.jump = undefined;
@@ -222,7 +224,7 @@ export class Controls<T> {
         const { view } = this;
         // Rows above or at the destination can measure after the first scroll write.
         if (!("offset" in target) && !(this.webAnimating && view.inputs.getFixedItemSize)) {
-            view.landing = { expires: performance.now() + 1000, target: this.follow(target) };
+            view.landing = { expires: nowMs() + 1000, target: this.follow(target) };
         }
         this.animation = undefined;
         view.request = target;
@@ -236,7 +238,7 @@ export class Controls<T> {
         const keep = view.inputs?.maintainVisibleContentPosition;
         if (!("index" in target) || !length || keep === false || (typeof keep === "object" && keep.data === false))
             return target;
-        const at = Math.max(0, Math.min(Math.trunc(target.index), length - 1));
+        const at = max(0, min(Math.trunc(target.index), length - 1));
         const key = g.key(at);
         return {
             ...target,
@@ -285,7 +287,7 @@ export class Controls<T> {
             (viewportMargin?.end ?? 0) -
             v.height;
         if (start < v.scroll || end > v.scroll)
-            return this.move({ offset: start < v.scroll ? start : Math.min(start, end) }, animated);
+            return this.move({ offset: start < v.scroll ? start : min(start, end) }, animated);
         return Promise.resolve();
     }
     position = (key: string) => {
@@ -330,7 +332,7 @@ export class Controls<T> {
     private flags() {
         const v = this.view;
         const p = this.props;
-        const remaining = Math.max(0, v.endOffset - v.scroll);
+        const remaining = max(0, v.endOffset - v.scroll);
         return {
             activeStickyIndex: v.jump ? (this.events.last?.sticky ?? v.activeStickyIndex) : v.activeStickyIndex,
             isAtEnd: remaining <= 1,
@@ -346,9 +348,7 @@ export class Controls<T> {
         const { geometry: g, inputs } = v;
         switch (name) {
             case "lastItemKeys":
-                v.lastItemKeys ??= Array.from({ length: Math.min(g.columns, g.length) }, (_, i) =>
-                    g.key(g.length - 1 - i),
-                );
+                v.lastItemKeys ??= Array.from({ length: min(g.columns, g.length) }, (_, i) => g.key(g.length - 1 - i));
                 return v.lastItemKeys;
             case "totalSize":
                 return g.total;
@@ -379,13 +379,13 @@ export class Controls<T> {
         const host = this.host?.current;
         const relative = externalOffset(p, host);
         const physical = host?.getRawScrollOffset ? undefined : host?.getCurrentScrollOffset?.();
-        const observed = Number.isFinite(physical) ? physical : (this.observed ?? scroll);
+        const observed = isFiniteNumber(physical) ? physical : (this.observed ?? scroll);
         return {
             ...this.flags(),
             contentLength: frame.total,
             data: p.data ?? [],
             dataKey: p.dataKey,
-            distanceFromEnd: Math.max(0, frame.total - height - observed),
+            distanceFromEnd: max(0, frame.total - height - observed),
             elementAtIndex: (index) => v.elements.get(index),
             end: visibleIndex(v.end),
             endBuffered: v.endBuffered,
@@ -410,10 +410,9 @@ export class Controls<T> {
             positionByKey: this.position,
             // A keyboard taller than the list can move the native view beyond the capped inset.
             scroll:
-                relative ??
-                (this.suppressFollow && scroll >= frame.total - height ? Math.max(scroll, observed) : scroll),
+                relative ?? (this.suppressFollow && scroll >= frame.total - height ? max(scroll, observed) : scroll),
             scrollLength: height,
-            scrollVelocity: getScrollVelocity(this.samples, performance.now()),
+            scrollVelocity: getScrollVelocity(this.samples, nowMs()),
             sizeAtIndex: (index) => g.known(index),
             get sizes() {
                 return g.knownSizes;
