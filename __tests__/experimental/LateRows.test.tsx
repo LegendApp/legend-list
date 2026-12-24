@@ -1,4 +1,4 @@
-import { Platform, Text, View } from "react-native";
+import { Platform, type ScrollViewProps, Text, View } from "react-native";
 
 import { createDataSource } from "@/data-source";
 import { LegendList } from "@/experimental/react-native";
@@ -45,23 +45,26 @@ function open(os: string, kind: string) {
         };
     };
     let current = store([]);
-    const list = (data: string[], dataKey?: string) => (
-        <LegendList
-            {...(kind === "array"
-                ? { data, dataKey, keyExtractor: (item: string) => item }
-                : { dataKey, dataSource: current.source })}
-            estimatedItemSize={50}
-            recycleItems
-            renderItem={({ item }: { item: string }) => {
+    const list = (data: string[], dataKey?: string) => {
+        const shared = {
+            dataKey,
+            estimatedItemSize: 50,
+            recycleItems: true,
+            renderItem: ({ item }: { item: string | undefined }) => {
                 calls++;
                 return <Text>{item}</Text>;
-            }}
-            renderScrollComponent={(props) => {
+            },
+            renderScrollComponent: (props: ScrollViewProps) => {
                 host = props;
                 return <View>{props.children}</View>;
-            }}
-        />
-    );
+            },
+        };
+        return kind === "array" ? (
+            <LegendList {...shared} data={data} keyExtractor={(item) => item} />
+        ) : (
+            <LegendList {...shared} dataSource={current.source} />
+        );
+    };
     act(() => {
         tree = TestRenderer.create(list([]));
     });
@@ -69,7 +72,8 @@ function open(os: string, kind: string) {
     return {
         calls: () => calls,
         /** Text of every mounted row. */
-        mounted: () => tree!.root.findAllByType(Text).map((node) => String(node.props.children)),
+        mounted: () =>
+            tree!.root.findAll((node) => typeof node.children[0] === "string").map((node) => node.children.join("")),
         show: (data: string[]) => act(() => (kind === "array" ? tree!.update(list(data)) : current.set(data))),
         /** Show another list's rows, not an edit of the current ones. */
         switchTo(data: string[], dataKey?: string) {
