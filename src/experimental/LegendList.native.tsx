@@ -815,7 +815,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 <NativeRow
                     active={!!custom && controls.active}
                     attached={attached}
-                    backdrop={following !== undefined ? props.stickyHeaderConfig?.backdropComponent : undefined}
+                    backdrop={following === undefined ? undefined : props.stickyHeaderConfig?.backdropComponent}
                     cell={cell}
                     controls={controls}
                     custom={custom}
@@ -1011,7 +1011,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         </Commit>
     );
     const refresh = props.refreshControl as React.ReactElement<{ progressViewOffset?: number }> | undefined;
-    const refreshPadding = topPadding(StyleSheet.flatten(props.style)) + before;
+    const refreshPadding = topPadding(StyleSheet.flatten(props.style)) + topPadding(content);
     // An event sent before Fabric mounts shifted rows still has the old offset and content height.
     // Keep forwarding callbacks, but don't move the rows back for it.
     const beforeShift = (size: number | undefined, offset: number) => {

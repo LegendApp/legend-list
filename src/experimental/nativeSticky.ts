@@ -93,7 +93,7 @@ export function useNativeSticky<T>(
             settle,
             stop,
         };
-    }, [enabled, controls, host, coordinate, attach, commit, Header]);
+    }, [enabled, coordinate, Header]);
     useLayoutEffect(() => {
         controls.view.nativeSticky = !!driver;
         driver?.connect?.();

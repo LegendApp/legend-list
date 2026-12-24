@@ -32,14 +32,15 @@ import { installFakeClock } from "../helpers/webScrollHarness";
 
 test.each([false, true])("flows the empty component between the header and footer (horizontal: %s)", async (h) => {
     const start = h ? "paddingLeft" : "paddingTop";
-    const list = (data: number[], overlay = false) => (
+    const items: string[] = [];
+    const dataSource = sourceFor(items);
+    const list = (overlay = false) => (
         <LegendList
             contentContainerStyle={{ flexGrow: 1, justifyContent: "center", [start]: 286 }}
             contentOffset={{ x: 1, y: 2 }}
-            data={data}
+            dataSource={dataSource}
             getFixedItemSize={() => 50}
             horizontal={h}
-            keyExtractor={String}
             ListEmptyComponent={<Text>empty</Text>}
             ListFooterComponent={<Text>footer</Text>}
             ListHeaderComponent={<Text>header</Text>}
@@ -59,7 +60,7 @@ test.each([false, true])("flows the empty component between the header and foote
     const padding = () => StyleSheet.flatten(host().contentContainerStyle)[start];
     try {
         act(() => {
-            tree = TestRenderer.create(list([]));
+            tree = TestRenderer.create(list());
         });
         act(() =>
             tree.root.findByType(ScrollView).props.onLayout({ nativeEvent: { layout: { height: 400, width: 400 } } }),
@@ -74,14 +75,26 @@ test.each([false, true])("flows the empty component between the header and foote
         expect(flow[h ? "width" : "height"]).toBeUndefined();
         expect(flow.flexDirection).toBe(h ? "row" : undefined);
 
-        act(() => tree.update(list([], true)));
+        act(() => tree.update(list(true)));
         expect(wrapper("header")).toEqual({ position: "absolute", top: 7 });
 
-        // Rows take the padding into their own offsets again.
-        act(() => tree.update(list([1])));
+        // Rows take the padding into their own offsets again, without another render of the parent.
+        act(() => tree.update(list()));
+        act(() => {
+            items.push("row");
+            dataSource.insert(0);
+        });
         expect(padding()).toBe(0);
         expect(wrapper("header")).toMatchObject({ [h ? "start" : "top"]: 286, position: "absolute" });
         expect(wrapper("footer").position).toBe("absolute");
+
+        act(() => {
+            items.pop();
+            dataSource.remove(0);
+        });
+        expect(padding()).toBe(286);
+        expect(wrapper("empty")).toEqual(flow);
+        for (const edge of ["header", "footer"]) expect(wrapper(edge).position).toBeUndefined();
     } finally {
         act(() => tree.unmount());
     }
@@ -90,10 +103,11 @@ test.each([false, true])("flows the empty component between the header and foote
 test.each([false, true])("offsets the refresh indicator by both top paddings (custom control: %s)", (custom) => {
     const onRefresh = jest.fn();
     const control = custom ? <RefreshControl onRefresh={onRefresh} progressViewOffset={20} refreshing /> : undefined;
-    const list = (padded: boolean) => (
+    const list = (padded: boolean, horizontal = false) => (
         <LegendList
             contentContainerStyle={padded ? { padding: 5, paddingVertical: 40 } : undefined}
             data={[1]}
+            horizontal={horizontal}
             keyExtractor={String}
             onRefresh={onRefresh}
             progressViewOffset={custom ? 99 : 20}
@@ -116,6 +130,9 @@ test.each([false, true])("offsets the refresh indicator by both top paddings (cu
         act(() => tree.update(list(false)));
         expect(refresh().props.progressViewOffset).toBe(20);
         if (custom) expect(refresh()).toBe(control);
+        // The indicator drops from the top on both axes, so padding before the first column does not move it.
+        act(() => tree.update(list(true, true)));
+        expect(refresh().props.progressViewOffset).toBe(80);
     } finally {
         act(() => tree.unmount());
     }
