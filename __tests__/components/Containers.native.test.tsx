@@ -353,7 +353,30 @@ describe("Containers native", () => {
 
         const style = (toJSON() as any)?.props?.style;
         expect(style?.marginBottom).toBe(-16);
-        expect(style?.marginHorizontal).toBe(-16);
+        expect(style?.marginHorizontal).toBe(-8);
+
+        unmount();
+    });
+
+    it("applies half columnGap margin for vertical multi-column lists matching cell padding", async () => {
+        const { Containers } = await import("@/components/Containers");
+
+        const { toJSON, unmount } = render(
+            <StateProvider>
+                <Setup columnWrapperStyle={{ columnGap: 16 }} numColumns={3}>
+                    <Containers
+                        freshDataTransitionEpoch={0}
+                        getRenderedItem={() => null}
+                        horizontal={false}
+                        recycleItems={false}
+                    />
+                </Setup>
+            </StateProvider>,
+        );
+
+        const style = (toJSON() as any)?.props?.style;
+        expect(style?.marginHorizontal).toBe(-8);
+        expect(style?.marginBottom).toBeUndefined();
 
         unmount();
     });

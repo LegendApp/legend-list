@@ -78,7 +78,7 @@ const ContainersLayer = typedMemo(function ContainersLayer({
             }
         } else {
             if (gapX && numColumns > 1) {
-                style.marginHorizontal = -gapX;
+                style.marginHorizontal = -gapX / 2;
             }
             if (gapY) {
                 style.marginBottom = -gapY;
