@@ -1,5 +1,5 @@
-import type { Geometry } from "./Geometry";
-import type { ListInputs } from "./Viewport";
+import type { Anchor, Geometry } from "./Geometry";
+import type { HeldAnchor, ListInputs } from "./Viewport";
 
 // Consecutive estimated cards cycle through the shortest columns until another column joins.
 type Run = { index: number; row: number; step: number };
@@ -248,3 +248,36 @@ export function masonryGeometry<T>(Base: typeof Geometry<T>, inputs: ListInputs<
     if (inputs.getFixedItemSize) for (let i = 0; i < Math.min(20, store.length); i++) store.resolve(i);
     return store;
 }
+
+// Prefer the resized card only if it still passes the data restoration filter.
+masonryGeometry.restore = <T>(
+    store: Geometry<T>,
+    candidates: Anchor[],
+    held: HeldAnchor | undefined,
+    fixed: boolean,
+    resize: boolean,
+) => {
+    if (held && !held.receipts) return;
+    const preferred = held?.key;
+    if (preferred !== undefined && candidates.length > 1) {
+        const at = candidates.findIndex((row) => row.key === preferred);
+        if (at > 0) candidates.unshift(...candidates.splice(at, 1));
+    }
+    // Only data anchoring can follow a key that moved during a resize.
+    if (fixed && candidates.length) {
+        const { index, key } = candidates[0];
+        if (store.matchIndex(key, index, 0) === undefined) candidates.length = 0;
+    }
+    if (held || !resize || !candidates.length) return held?.receipts;
+    // Fabric can echo intermediate writes even after acknowledging the latest correction.
+    const offsets: number[] = [];
+    return {
+        record(offset: number) {
+            if (offsets.length >= 32) offsets.shift();
+            offsets.push(offset);
+        },
+        stale(offset: number, current: number, epsilon: number) {
+            return Math.abs(offset - current) > epsilon && offsets.some((y) => Math.abs(offset - y) <= epsilon);
+        },
+    };
+};

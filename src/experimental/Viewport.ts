@@ -32,12 +32,31 @@ import {
     windowOffsets,
 } from "./window";
 
+export function columnGap(style?: ColumnWrapperStyle) {
+    return style?.columnGap ?? style?.gap ?? 0;
+}
+
 function geometryFor<T>(inputs: ListInputs<T>, previous?: Geometry<T>) {
     return inputs.layoutInternal?.(Geometry, inputs) ?? new Geometry(inputs, previous);
 }
 
+type ResizeReceipts = {
+    record(offset: number): void;
+    stale(offset: number, current: number, epsilon: number): boolean;
+};
+export type HeldAnchor = { key: string; index: number; receipts?: ResizeReceipts };
+
 export interface ListInputs<T> {
-    layoutInternal?: (Base: typeof Geometry<T>, inputs: ListInputs<T>) => Geometry<T>;
+    layoutInternal?: {
+        (Base: typeof Geometry<T>, inputs: ListInputs<T>): Geometry<T>;
+        restore(
+            store: Geometry<T>,
+            candidates: Anchor[],
+            held: HeldAnchor | undefined,
+            fixed: boolean,
+            resize: boolean,
+        ): ResizeReceipts | undefined;
+    };
     data?: readonly T[];
     dataSource?: DataSource<T>;
     dataVersion?: React.Key;
@@ -266,7 +285,7 @@ export class Viewport<T> {
     nativeSticky?: boolean;
     startBuffered = 0;
     endBuffered = -1;
-    held?: { key: string; index: number; reflow?: number[] };
+    held?: HeldAnchor;
     leading = 0;
     space = 0;
     spaceReady?: boolean;
@@ -433,14 +452,13 @@ export class Viewport<T> {
         const refilling =
             !previous.length && previous.hasMeasurements && previous.sampled && next.estimateFromRows === "visible";
         const resized = !!before?.cross && before.cross !== next.cross;
-        const gap = next.columnWrapperStyle,
-            oldGap = before?.columnWrapperStyle;
+        const gap = next.columnWrapperStyle;
         const columnsChanged = next.numColumns !== before?.numColumns;
         const layoutChanged =
             (replaced && !(refilling && next.keyExtractor)) ||
             columnsChanged ||
             (gap?.rowGap ?? gap?.gap ?? 0) !== previous.gap ||
-            (gap?.columnGap ?? gap?.gap ?? 0) !== (oldGap?.columnGap ?? oldGap?.gap ?? 0) ||
+            columnGap(gap) !== columnGap(before?.columnWrapperStyle) ||
             differs(before, next, ["horizontal", "overrideItemLayout"]);
         const source = next.dataSource;
         const revision = source?.getRevision();
@@ -456,7 +474,10 @@ export class Viewport<T> {
         if (structural || columnsChanged) this.lastItemKeys = undefined;
         this.revision = revision;
         this.inputs = next;
-        if (this.held?.reflow && !keepSize(next.maintainVisibleContentPosition)) this.held = undefined;
+        const layout = next.layoutInternal;
+        const keep = next.maintainVisibleContentPosition;
+        const keepSizes = keepSize(keep);
+        if (this.held?.receipts && !keepSizes) this.held = undefined;
         if (
             !structural &&
             !layoutChanged &&
@@ -487,7 +508,6 @@ export class Viewport<T> {
 
         const top = this.scroll - this.leading;
         const anchorIndex = this.visible;
-        const keep = next.maintainVisibleContentPosition;
         const config = getOptions(keep);
         const pinBottom =
             this.anchorFromEnd &&
@@ -498,14 +518,11 @@ export class Viewport<T> {
             );
         // When every visible key disappears, the next row can still hold the trailing edge in place.
         const boundary = top + this.height;
-        const reflow = (columnsChanged || resized) && next.layoutInternal && keepSize(keep) && top > 0;
-        // Masonry can opt out of size corrections independently of data changes.
-        const keepData =
-            (structural || !next.layoutInternal || keepSize(keep)) &&
-            (keep === true || (typeof keep === "object" && keep.data));
+        const reflow = !!layout && (columnsChanged || resized) && keepSizes && top > 0;
+        const keepData = (structural || !layout || keepSizes) && (keep === true || config?.data);
         const { held } = this;
         const candidates: Anchor[] = [];
-        if (held && !(held.reflow && structural && keepData))
+        if (held && !(held.receipts && structural && keepData))
             candidates.push({ ...held, top: previous.offset(held.index) });
         else if (!replaced && (reflow || keepData))
             for (const { index, key, item } of this.frame.rows) {
@@ -524,12 +541,6 @@ export class Viewport<T> {
             if (candidates[first]?.top < boundary) candidates.splice(0, first);
         }
 
-        // Prefer the resized card only if it still passes the data restoration filter.
-        if (held && candidates.length > 1) {
-            const at = candidates.findIndex((row) => row.key === held.key);
-            if (at > 0) candidates.unshift(...candidates.splice(at, 1));
-        }
-
         const { length } = previous;
         const repacked = resized || layoutChanged;
         const operations = edit?.operations;
@@ -539,15 +550,10 @@ export class Viewport<T> {
         store.sampled = retainSample;
         const shift = edited ? 0 : store.length - length;
         if (!replaced) store.inherit(previous, shift, edited);
-        // A resize alone can preserve a position, but only data anchoring can follow a moved key.
-        if (structural && !keepData && candidates.length && (!held || held.reflow)) {
-            const { index, key } = candidates[0];
-            if (store.matchIndex(key, index, 0) === undefined) candidates.length = 0;
-        }
-
+        const receipts = layout?.restore(store, candidates, held, structural && !keepData, reflow && !this.deferred);
         let anchor = store.reconcile(previous, candidates, shift, !repacked && !(source && reset));
         // A batch can remove a held key and insert it elsewhere.
-        if (!anchor && held && candidates[0]?.key === held.key && edited) {
+        if (!anchor && held && edited) {
             const index = store.index(held.key);
             if (index !== undefined) anchor = { index, prior: candidates[0] };
         }
@@ -572,12 +578,8 @@ export class Viewport<T> {
             )
                 this.overlap = index;
             if (source && index > prior && previous.hasMeasurements) store.fill(index - 1);
-            if (held) {
-                if (held.index !== prior) held.key = store.key(index);
-                held.index = index;
-            }
-            // Keep one key through remeasurement and repeated resizes until scrolling resumes.
-            else if (reflow && !this.deferred) this.held = { index, key: store.key(index), reflow: [] };
+            // The surviving candidate already carries the restored key, even after a fallback.
+            if (held || receipts) this.held = { index, key: anchor.prior.key, receipts };
 
             if (config?.autoscrollToTopThreshold !== undefined && this.scroll <= config.autoscrollToTopThreshold)
                 this.animate = { offset: 0 };
@@ -654,17 +656,14 @@ export class Viewport<T> {
 
         const local = offset - leading;
         if (event) {
-            if (abs(delta) > 1 && this.held?.reflow) this.held = undefined;
-            if (abs(delta) > 1 && this.landing?.initial) this.landing = undefined;
+            if (abs(delta) > 1) {
+                if (this.held?.receipts) this.held = undefined;
+                if (this.landing?.initial) this.landing = undefined;
+            }
 
             this.stride = observeMotion(this, offset, delta, event.nativeSize, event.speed);
             if (this.scrollWithin(offset, true)) return true;
-            if (
-                !inputs.layoutInternal &&
-                (isWeb || (!this.split && !pin && (!headers || this.nativeSticky))) &&
-                offset >= 0 &&
-                offset <= end
-            ) {
+            if (!this.split && (isWeb || (!pin && (!headers || this.nativeSticky))) && offset >= 0 && offset <= end) {
                 // Pinned and retained rows can sit outside the contiguous draw window.
                 const { rows } = this.frame;
                 const last = headers ? headers.last : rows.at(-1 - this.extraPins);
@@ -784,7 +783,7 @@ export class Viewport<T> {
             // AppKit defers end following until the next frame. A second, top-row correction
             // would make a late report of the old end look like a reversal.
             if (
-                (isNative || !this.browserMotion || this.held?.reflow) &&
+                (isNative || !this.browserMotion || this.held?.receipts) &&
                 !this.fling &&
                 !(
                     isNative &&
@@ -1027,7 +1026,7 @@ export class Viewport<T> {
         const windows = windowOffsets(this);
         const scroll = windows[0];
         const edit = change?.edit;
-        const { alwaysRender: pin, stickyHeaderIndices: sticky, stickyHeaderConfig } = inputs;
+        const { alwaysRender: pin, stickyHeaderIndices: sticky, stickyHeaderConfig, layoutInternal: layout } = inputs;
         const store = this.geometry;
         const { columns } = store;
         const rows: Row<T>[] = [];
@@ -1036,12 +1035,7 @@ export class Viewport<T> {
         let retainedCount = 0;
         const forward = this.forward ?? !this.startsAtEnd;
         // Slots are a stack. List rows in reverse of the order we'll assign them.
-        const available = previousRows(
-            previous.rows,
-            reuse,
-            forward,
-            !inputs.layoutInternal && !pin && !sticky?.length,
-        );
+        const available = previousRows(previous.rows, reuse, forward, !layout && !pin && !sticky?.length);
         const released = this.released;
         const pool =
             isNative && inputs.synchronous === true && !inputs.ios
@@ -1051,7 +1045,7 @@ export class Viewport<T> {
             const retained = reuse && available.get(index);
             if (retained) {
                 available.delete(index);
-                const left = inputs.layoutInternal ? store.left(index) : retained.left;
+                const left = layout ? store.left(index) : retained.left;
                 const same = left === retained.left && !retained.sticky && abs(retained.top - y) < 1e-7;
                 retainedCount += +same;
                 rows.push(same ? retained : { ...retained, left, sticky: undefined, top: y });
@@ -1080,7 +1074,7 @@ export class Viewport<T> {
             !pin &&
             (isWeb || (!this.split && windows.length === 1));
         // A split frame can have a gap even when its first and last rows cover the new bounds.
-        this.split = !!inputs.layoutInternal || (isNative && windows.length > 1);
+        this.split = !!layout || (isNative && windows.length > 1);
         if (isNative) windows.sort((a, b) => a - b);
         let through = -1;
         for (const start of windows) {
@@ -1179,7 +1173,7 @@ export class Viewport<T> {
         // stay mounted unchanged, even if its position in this array changes.
         if (
             observed &&
-            (retainAdjacent || inputs.layoutInternal) &&
+            (retainAdjacent || layout) &&
             (!headers || this.nativeSticky) &&
             previousSticky === this.activeStickyIndex &&
             total === previous.total &&

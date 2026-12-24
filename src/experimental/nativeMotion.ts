@@ -1,9 +1,10 @@
-import { AccessibilityInfo, type NativeScrollEvent, type NativeSyntheticEvent, Platform } from "react-native";
+import type { NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 
 import type { Controls } from "./Controls";
 import { cancelFrame, timestamp } from "./clock";
 import { getOptions } from "./getOptions";
 import { abs, max, min } from "./math";
+import { ReactNative } from "./nativeHost";
 import { endTarget, type Target } from "./Viewport";
 import { sameValues } from "./validation";
 import { previousJump, scrollTo } from "./window.native";
@@ -99,7 +100,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
     let delay = 0;
     let followFrame: number | undefined;
 
-    const android = Platform.OS === "android";
+    const android = ReactNative.Platform.OS === "android";
     // A native animation outlives the command that cancels it.
     const animating = () => !!delay && !controls.active;
     let extent = Infinity;
@@ -117,7 +118,8 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             v.jump.waitingForSize = false;
             v.request = undefined;
         }
-        const projected = Platform.OS === "ios" && !controls.active && v.jump && abs(y - v.jump.origin) >= v.height;
+        const projected =
+            ReactNative.Platform.OS === "ios" && !controls.active && v.jump && abs(y - v.jump.origin) >= v.height;
         expectOffset(controls, y, projected ? send : undefined);
         scrollTo(controls, y);
     }
@@ -285,7 +287,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         }
         // A short animation can start immediately if the host has not supplied row sizes.
         const screens = route && v.geometry.revision ? 1 : 4;
-        if ((android || Platform.OS === "ios") && abs(goal - v.scroll) > screens * v.height) {
+        if ((android || ReactNative.Platform.OS === "ios") && abs(goal - v.scroll) > screens * v.height) {
             prepare();
         } else {
             if (v.inputs.getFixedItemSize) controls.publish(v.update({ approach: { to: goal } }));
@@ -423,13 +425,13 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             if (delay) wait(100);
             controls.motion = motion;
             let requested = true;
-            const subscription = AccessibilityInfo.addEventListener("screenReaderChanged", (enabled) => {
+            const subscription = ReactNative.AccessibilityInfo.addEventListener("screenReaderChanged", (enabled) => {
                 requested = false;
                 reader = enabled;
                 sample = undefined;
                 direction = 0;
             });
-            void AccessibilityInfo.isScreenReaderEnabled().then((enabled) => {
+            void ReactNative.AccessibilityInfo.isScreenReaderEnabled().then((enabled) => {
                 if (requested) reader = enabled;
             });
             return () => {
@@ -525,7 +527,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         },
         // AppKit can acknowledge the clamped end before a distant document supplies
         // wrapped heights. Let those updates correct the existing jump.
-        waitForEndLayout: () => Platform.OS === "macos" && v.scroll >= 2 ** 22 && v.scroll === v.endOffset,
+        waitForEndLayout: () => ReactNative.Platform.OS === "macos" && v.scroll >= 2 ** 22 && v.scroll === v.endOffset,
         waitForInitial,
         write,
     };
