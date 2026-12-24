@@ -760,7 +760,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         <div
             className={["legend-list-content-container", props.contentContainerClassName].filter(Boolean).join(" ")}
             ref={layer}
-            style={fast ? { ...style, overflow: "clip" } : style}
+            // The pinned box is in flow, so an end-aligned flex layer would drop it below the viewport.
+            style={fast ? { ...style, display: "block", overflow: "clip" } : style}
         >
             <div style={fast ? { height: 1, position: "sticky", top: 0 } : { display: "contents" }}>
                 <div style={fast ? { position: "absolute", top: -v.scroll, width: "100%" } : { display: "contents" }}>

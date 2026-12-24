@@ -1700,8 +1700,10 @@ async function runLargeOffsets(browser, reference) {
             import { LegendList } from "@legendapp/list/react";
             const data = Array.from({ length: 1000000 }, (_, i) => i);
             window.ref = React.createRef();
-            createRoot(document.querySelector("main")).render(
-                <LegendList ref={window.ref} data={data} estimatedItemSize={24} getFixedItemSize={() => 24}
+            const root = createRoot(document.querySelector("main"));
+            window.show = (alignItemsAtEnd) => root.render(
+                <LegendList key={String(alignItemsAtEnd)} ref={window.ref} data={data} estimatedItemSize={24}
+                    alignItemsAtEnd={alignItemsAtEnd} getFixedItemSize={() => 24}
                     keyExtractor={String} style={{ height: 480 }}
                     renderItem={({ item }) => <div data-id={item} style={{ height: 24 }}>{item}</div>} />);
         `,
@@ -1714,30 +1716,35 @@ async function runLargeOffsets(browser, reference) {
     try {
         await page.setContent("<style>body{margin:0}</style><main></main>");
         await page.addScriptTag({ content: outputFiles[0].text });
-        await page.waitForFunction(() => document.querySelector('[data-id="19"]'));
         const results = [];
-        let pinned = 0;
-        // Each jump is followed by a small step that reuses the window before the refill.
-        for (const offset of [16320000, 16320008, 16800000, 16800008, 17280000, 17280012]) {
-            const sample = await page.evaluate(async (offset) => {
-                const node = window.ref.current.getScrollableNode();
-                await new Promise(requestAnimationFrame);
-                node.scrollTop = offset;
-                await new Promise(requestAnimationFrame);
-                const layer = document.querySelector(".legend-list-content-container")?.firstElementChild;
-                const top = node.scrollTop;
-                let missed = 0;
-                for (let y = 0; y < 480; y++) {
-                    const id = document.elementFromPoint(10, y)?.closest("[data-id]")?.dataset.id;
-                    if (Number(id) !== Math.floor((top + y) / 24)) missed++;
-                }
-                return [node.scrollTop, missed, layer?.style.position === "sticky"];
-            }, offset);
-            if (sample[2]) pinned++;
-            results.push(sample.slice(0, 2));
-            assert.deepEqual(sample.slice(0, 2), [offset, 0], "rows missed by hit testing");
+        for (const alignItemsAtEnd of [false, true]) {
+            await page.evaluate((value) => window.show(value), alignItemsAtEnd);
+            await page.waitForFunction(
+                () => window.ref.current?.getScrollableNode().scrollTop === 0 && document.querySelector('[data-id="19"]'),
+            );
+            let pinned = 0;
+            // Each jump is followed by a small step that reuses the window before the refill.
+            for (const offset of [16320000, 16320008, 16800000, 16800008, 17280000, 17280012]) {
+                const sample = await page.evaluate(async (offset) => {
+                    const node = window.ref.current.getScrollableNode();
+                    await new Promise(requestAnimationFrame);
+                    node.scrollTop = offset;
+                    await new Promise(requestAnimationFrame);
+                    const layer = document.querySelector(".legend-list-content-container")?.firstElementChild;
+                    const top = node.scrollTop;
+                    let missed = 0;
+                    for (let y = 0; y < 480; y++) {
+                        const id = document.elementFromPoint(10, y)?.closest("[data-id]")?.dataset.id;
+                        if (Number(id) !== Math.floor((top + y) / 24)) missed++;
+                    }
+                    return [node.scrollTop, missed, layer?.style.position === "sticky"];
+                }, offset);
+                if (sample[2]) pinned++;
+                results.push(sample.slice(0, 2));
+                assert.deepEqual(sample.slice(0, 2), [offset, 0], "rows missed by hit testing");
+            }
+            if (!reference) assert.ok(pinned >= 3, "jumps should sample the pinned fling layer");
         }
-        if (!reference) assert.ok(pinned >= 3, "jumps should sample the pinned fling layer");
         assert.deepEqual(errors, []);
         return results;
     } finally {
