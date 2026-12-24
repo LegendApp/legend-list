@@ -1,5 +1,11 @@
 ## Unreleased
 
+- Perf: Native lists can update visible rows without rendering the entire scroll container.
+- Perf: Lists that start empty render the first screen before preparing extra rows when data arrives.
+- Fix: Chats keep their position more reliably when rows resize or the list opens at the end. On Android, jumping near the start while older messages load can still cause a brief gap and a position shift.
+- Fix: The synchronous scroll adapter 0.2.2 keeps Android flings more consistent as rows mount. Update the adapter and rebuild the native app if you use synchronous scrolling.
+- Fix: Touches beside a sticky header on native reach the rows underneath.
+- Fix: End-aligned web lists keep rows visible during large scroll steps.
 - Feat: The optional synchronous scroll adapter now includes an Expo config plugin that registers the Android scroll manager during prebuild.
 - Fix: Retain index-keyed measurements across array edits and preserve existing public wrapper and handwritten-ref types.
 - Fix: Clamp invalid fixed sizes and measurements to zero and fall back to 100 for invalid estimates, with a development warning instead of propagating NaN or negative geometry.
