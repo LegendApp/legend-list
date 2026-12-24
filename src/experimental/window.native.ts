@@ -473,8 +473,9 @@ export function applyShift<T>(
         // The host can stop forwarding position changes during the gesture.
         if (typeof inputs.nativeAnchor === "function" && !inputs.nativeAnchor()) return;
         view.shift += view.scroll - incoming;
-        if (view.deferred && view.nativeSize) {
-            view.shiftFrom = data ? undefined : view.beforeShift ? view.shiftFrom : incoming;
+        // Events already queued at rest still have the old offset. Taking one as motion would render its rows.
+        if (view.nativeSize) {
+            view.shiftFrom = view.deferred && data ? undefined : view.beforeShift ? view.shiftFrom : incoming;
             view.beforeShift = view.nativeSize;
         }
     }

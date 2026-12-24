@@ -720,9 +720,10 @@ export class Viewport<T> {
         let offset = incoming;
         let restored: number | undefined;
         let target = this.request;
-        // A window can arrive between the scroll event and measurement of its new rows.
-        const windowUpdate = isNative && "window" in change && !("prepare" in change);
-        if (!measured && !windowUpdate) this.overlap = undefined;
+        // A window can arrive between a data change or scroll event and measurement of its new rows.
+        const hostUpdate = isNative && "generation" in change;
+        const windowUpdate = hostUpdate && "window" in change && !("prepare" in change);
+        if (!measured && !hostUpdate) this.overlap = undefined;
         else if (this.overlap === -1) this.overlap = this.visible;
 
         if (input) {
@@ -808,11 +809,12 @@ export class Viewport<T> {
                 this.approach = change.approach;
                 restored = this.overlap ??= this.start;
             } else target = (change as { target: Target }).target;
-        } else if (observed || (isNative && "generation" in change)) {
-            if (isNative && "generation" in change) {
+        } else if (observed || hostUpdate) {
+            if (hostUpdate) {
                 // Count a host-confirmed offset as motion only once.
                 const confirmed = applyWindow(this, change);
                 if (confirmed === undefined) return this.frame;
+                if (!windowUpdate) this.overlap = undefined;
                 offset = incoming = confirmed;
             }
             if (observed || (windowUpdate && offset !== this.scroll)) {
