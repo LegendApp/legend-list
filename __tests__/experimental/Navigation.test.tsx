@@ -797,7 +797,9 @@ function stickyJumps(controller = false, onStartReached?: () => void, recycle = 
             />,
         );
     });
-    act(() => surface.onLayout!({ nativeEvent: { layout: { height: 300, width: 300 } } } as never));
+    const layout = (height: number) =>
+        act(() => surface.onLayout!({ nativeEvent: { layout: { height, width: 300 } } } as never));
+    layout(300);
     act(() => clock.advance(200));
     const jump = (offset: number) => ref.current!.scrollToOffset({ animated: false, offset });
     const move = (offset: number) =>
@@ -815,6 +817,7 @@ function stickyJumps(controller = false, onStartReached?: () => void, recycle = 
         frames: () => act(() => clock.advance(32)),
         headers,
         jump,
+        layout,
         mounted: () => tree.root.findAllByType(Text).map((node) => Number(node.props.children)),
         move,
         ref,
@@ -1092,12 +1095,12 @@ describe.each([
         }
     });
 
-    test("covers a superseded jump and the one that replaced it", () => {
-        const { list, onStartReached } = start(3000, 10000);
+    test("covers superseded jumps and the one that replaced them", () => {
+        const { list, onStartReached } = start(3000, 16000, 10000);
         try {
-            expect(list.mounted()).toEqual(expect.arrayContaining([1, 2, 30, 31, 97, 98]));
+            expect(list.mounted()).toEqual(expect.arrayContaining([1, 2, 30, 31, 97, 98, 156, 157]));
             list.scroll(3000);
-            expect(list.mounted()).toEqual(expect.arrayContaining([30, 31, 97, 98]));
+            expect(list.mounted()).toEqual(expect.arrayContaining([30, 31, 97, 98, 156, 157]));
             list.scroll(9990);
             expect(list.state().scroll).toBe(9990);
             expect(list.mounted()).not.toContain(31);
@@ -1179,6 +1182,21 @@ test.each(["after first", "after second", "during third", "after third"])(
         }
     },
 );
+
+test("covers every screen that native can show while a replaced jump and its correction are pending", () => {
+    const list = stickyJumps(true, undefined, false);
+    const pending = [0, 1, 2, 96, 97, 98, 156, 157, 158, 55, 56, 57];
+    try {
+        // A jump, its replacement and the replacement's correction for measured rows.
+        for (const offset of [10000, 16000, 6000]) list.move(offset);
+        expect(list.mounted()).toEqual(expect.arrayContaining(pending));
+        // The list can render again before native reports.
+        list.layout(310);
+        expect(list.mounted()).toEqual(expect.arrayContaining(pending));
+    } finally {
+        list.close();
+    }
+});
 
 test("publishes the winning sticky header only once React commits a batch", () => {
     const list = stickyJumps();

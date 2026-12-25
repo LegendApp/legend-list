@@ -327,7 +327,8 @@ export function windowOffsets<T>(view: Viewport<T>) {
     const scroll = native?.offset ?? view.scroll;
 
     const { approach, geometry, jump, late, pin } = view;
-    const windows = [scroll, ...(late?.sent.slice(-2) ?? [])];
+    // Three writes can be pending at once: a jump, its replacement and the replacement's correction.
+    const windows = [scroll, ...(late?.sent.slice(-3) ?? [])];
     if (approach) {
         const { start = scroll, to } = approach;
         if (to !== undefined) {
@@ -340,7 +341,7 @@ export function windowOffsets<T>(view: Viewport<T>) {
         }
         windows.push(start);
     } else if (pin) windows.push(pin.source, pin.destination);
-    else if (jump) windows.push(jump.origin, previousJump(view) ?? jump.origin);
+    else if (jump) windows.push(jump.origin, ...jump.sent.slice(-3));
     return windows;
 }
 
