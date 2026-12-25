@@ -1,11 +1,5 @@
 import * as React from "react";
-import {
-    type SectionListScrollParams as NativeSectionListScrollParams,
-    Platform,
-    type SectionBase,
-    type SectionListData,
-    type SectionListRenderItemInfo,
-} from "react-native";
+import { Platform, type SectionBase, type SectionListData, type SectionListRenderItemInfo } from "react-native";
 
 import type {
     LegendListProps,
@@ -24,7 +18,12 @@ import {
 
 const { typedForwardRef, typedMemo } = internal;
 
-type SectionListScrollParams = NativeSectionListScrollParams & {
+type SectionListScrollParams = {
+    animated?: boolean;
+    itemIndex: number;
+    sectionIndex: number;
+    viewOffset?: number;
+    viewPosition?: number;
     viewPositionFallback?: "start" | "end";
 };
 

@@ -5,10 +5,10 @@ import "../setup";
 import * as platformScroll from "@/core/doScrollTo";
 import { doScrollTo } from "@/core/doScrollTo.native";
 import { onScroll } from "@/core/onScroll";
-import { updateItemPositions } from "@/core/updateItemPositions";
 import { Platform } from "@/platform/Platform";
 import { createImperativeHandle } from "@/utils/createImperativeHandle";
 import { createMockContext } from "../__mocks__/createMockContext";
+import { rebuildTestLayout } from "../helpers/layoutStore";
 import { flushMicrotasks, installFakeClock, trackScroll } from "../helpers/webScrollHarness";
 
 describe("doScrollTo (native)", () => {
@@ -20,6 +20,32 @@ describe("doScrollTo (native)", () => {
 
     afterEach(() => {
         Platform.OS = originalPlatform;
+    });
+
+    it.each(["attach", "replace", "missing"])("retries the initial write after the Fabric commit (%s)", (mode) => {
+        Platform.OS = "ios";
+        const clock = installFakeClock();
+        const scrollTo = mock();
+        const target = { animated: false, isInitialScroll: true, offset: 75000, targetOffset: 75000 };
+        const ctx = createMockContext({}, { refScroller: { current: null }, scrollingTo: target });
+        try {
+            doScrollTo(ctx, target);
+            expect(scrollTo).not.toHaveBeenCalled();
+            if (mode !== "missing") ctx.state.refScroller.current = { scrollTo } as any;
+            if (mode === "replace") ctx.state.scrollingTo = { ...target };
+            clock.tick();
+            if (mode === "attach") {
+                expect(scrollTo).toHaveBeenCalledTimes(1);
+                expect(scrollTo).toHaveBeenCalledWith({ animated: false, x: 0, y: 75000 });
+                expect(ctx.state.scroll).toBe(75000);
+            } else {
+                expect(scrollTo).not.toHaveBeenCalled();
+                expect(clock.pendingTimerCount()).toBe(0);
+            }
+        } finally {
+            ctx.state.scheduledWork.dispose();
+            clock.restore();
+        }
     });
 
     for (const platform of ["ios", "android"] as const) {
@@ -42,7 +68,7 @@ describe("doScrollTo (native)", () => {
                         },
                     );
                     try {
-                        updateItemPositions(ctx, true);
+                        rebuildTestLayout(ctx);
                         const ref = createImperativeHandle(ctx);
                         const index = atContentEnd ? 3 : 2;
                         const target = atContentEnd ? 3500 : 2270;
@@ -84,7 +110,7 @@ describe("doScrollTo (native)", () => {
                         expect(result.resolved).toBe(true);
                         expect(ctx.state.scroll).toBe(target);
                         expect(ctx.state.scrollingTo).toBeUndefined();
-                        expect(ctx.state.pendingScrollResolve).toBeUndefined();
+                        expect(ctx.state.scrollRequest).toBeUndefined();
                         expect(result.value).toBeUndefined();
                     } finally {
                         ctx.state.scheduledWork.dispose();
@@ -169,7 +195,7 @@ describe("doScrollTo (native)", () => {
         expect(ctx.state.horizontalRTLScrollType).toBeUndefined();
     });
 
-    it.each([false, true])("preserves released-drag ownership only for adjustment re-asserts (%s)", (isAdjustment) => {
+    it("releases drag ownership on animated requests", () => {
         const ctx = createMockContext(
             {},
             {
@@ -177,8 +203,8 @@ describe("doScrollTo (native)", () => {
                 userScrollContentSize: 1000,
             },
         );
-        doScrollTo(ctx, { animated: true, isAdjustment, offset: 100 });
-        expect(ctx.state.userScrollContentSize).toBe(isAdjustment ? 1000 : undefined);
+        doScrollTo(ctx, { animated: true, offset: 100 });
+        expect(ctx.state.userScrollContentSize).toBeUndefined();
         ctx.state.scheduledWork.dispose();
     });
 
@@ -194,12 +220,12 @@ describe("doScrollTo (native)", () => {
                 didFinishInitialScroll: true,
                 hasScrolled: true,
                 lastNativeScrollTime: 0,
-                pendingScrollResolve: resolve,
                 refScroller: { current: { scrollTo: mock() } } as any,
                 scroll: 0,
                 scrollingTo: { animated: true, offset: 600, targetOffset: 600 },
                 scrollLength: 300,
                 scrollPending: 0,
+                scrollRequest: { resolve: resolve },
             },
         );
         try {
@@ -227,12 +253,12 @@ describe("doScrollTo (native)", () => {
             {
                 didContainersLayout: true,
                 didFinishInitialScroll: true,
-                pendingScrollResolve: resolve,
                 refScroller: { current: { scrollTo: mock() } } as any,
                 scroll: 0,
                 scrollingTo: { animated: true, offset: 100, targetOffset: 100 },
                 scrollLength: 300,
                 scrollPending: 0,
+                scrollRequest: { resolve: resolve },
             },
         );
         try {
@@ -262,7 +288,6 @@ describe("doScrollTo (native)", () => {
                 { totalSize: 1000 },
                 {
                     hasScrolled: true,
-                    pendingScrollResolve: resolveScroll,
                     refScroller: {
                         current: {
                             scrollTo,
@@ -276,6 +301,7 @@ describe("doScrollTo (native)", () => {
                     } as any,
                     scrollLength: 300,
                     scrollPending: 100,
+                    scrollRequest: { resolve: resolveScroll },
                 },
             );
 
@@ -288,7 +314,7 @@ describe("doScrollTo (native)", () => {
 
             expect(scrollTo).toHaveBeenCalledWith({ animated: true, x: 0, y: 100 });
             expect(resolveScroll).toHaveBeenCalledTimes(1);
-            expect(ctx.state.pendingScrollResolve).toBeUndefined();
+            expect(ctx.state.scrollRequest).toBeUndefined();
             expect(ctx.state.scrollingTo).toBeUndefined();
         });
     }

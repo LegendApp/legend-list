@@ -1,6 +1,7 @@
-import { IsNewArchitecture } from "@/constants-platform";
+import { getNativeMeasurement } from "@/core/nativeMeasurement";
 import { hasNativeScrollToStart } from "@/core/nativeScrollToStart";
-import { getObservedScrollOffset } from "@/core/observedScroll";
+import { getObservedScrollOffset, getWebAdjustRemainder } from "@/core/observedScroll";
+import { WorkKey } from "@/core/ScheduledWork";
 import { Platform } from "@/platform/Platform";
 import { peek$, type StateContext } from "@/state/state";
 import type { ScrollAdjustmentSource } from "@/types.internal";
@@ -8,14 +9,14 @@ import type { ScrollAdjustmentSource } from "@/types.internal";
 function preservesOffsetTarget(ctx: StateContext, source: ScrollAdjustmentSource | undefined) {
     const state = ctx.state;
     const target = state.scrollingTo;
-    if (Platform.OS === "web") {
+    if (Platform.isWeb) {
         if (hasNativeScrollToStart(ctx)) return true;
         // Settled start geometry belongs to the boundary, including row-0/1
         // measurements delivered after the browser has released Home.
         if (
             source !== "data" &&
             !target &&
-            !state.pendingScrollResolve &&
+            !state.scrollRequest &&
             !state.isDragging &&
             !state.isMomentumScrolling &&
             state.didFinishInitialScroll &&
@@ -25,7 +26,9 @@ function preservesOffsetTarget(ctx: StateContext, source: ScrollAdjustmentSource
         )
             return true;
     }
-    return source === "item-size" && target && target.index === undefined && !target.isScrollToEnd;
+    if (source !== "item-size") return false;
+    if (!Platform.isWeb && state.scrollPreparation?.animated && !target) return true;
+    return target && target.index === undefined && !target.isScrollToEnd;
 }
 
 export function requestAdjust(ctx: StateContext, positionDiff: number, source?: ScrollAdjustmentSource) {
@@ -35,9 +38,9 @@ export function requestAdjust(ctx: StateContext, positionDiff: number, source?: 
     let scroll = state.scroll;
     let scrollCorrection = positionDiff;
     let modelCorrection = positionDiff;
-    if (Math.abs(positionDiff) > 0.1 && Platform.OS === "web") {
+    if (Math.abs(positionDiff) > 0.1 && Platform.isWeb) {
         const observed = getObservedScrollOffset(ctx);
-        const remainder = state.scrollAdjustHandler.getWebAdjustRemainder?.(observed) ?? 0;
+        const remainder = getWebAdjustRemainder(state.scrollAdjustHandler, observed);
         const max = state.refScroller.current?.getMaxScrollOffset?.();
         // A geometry clamp can consume the correction before JS observes it.
         if (max !== undefined && observed !== state.scroll && observed === Math.max(0, Math.min(state.scroll, max))) {
@@ -50,26 +53,13 @@ export function requestAdjust(ctx: StateContext, positionDiff: number, source?: 
     }
     if (Math.abs(positionDiff) > 0.1) {
         state.layoutAdjustmentEpoch = (state.layoutAdjustmentEpoch ?? 0) + 1;
-        const dataChanged = source === "data";
-        const needsScrollWorkaround =
-            Platform.OS === "android" && !IsNewArchitecture && dataChanged && state.scroll <= positionDiff;
-
         const doit = () => {
-            if (preservesOffsetTarget(ctx, source)) {
-                if (state.adjustingFromInitialMount) state.adjustingFromInitialMount--;
-                return;
-            }
-            if (needsScrollWorkaround) {
-                ctx.doScrollTo!({ horizontal: state.props.horizontal, isAdjustment: true, offset: state.scroll });
-            } else {
-                state.scrollAdjustHandler.requestAdjust(scrollCorrection);
-
-                if (state.adjustingFromInitialMount) {
-                    state.adjustingFromInitialMount--;
-                }
-            }
+            if (preservesOffsetTarget(ctx, source)) return;
+            state.scrollAdjustHandler.requestAdjust(scrollCorrection);
         };
-        state.scroll = scroll + modelCorrection;
+        const measurement = source === "item-size" ? getNativeMeasurement(state) : undefined;
+        if (measurement) measurement.offset += modelCorrection;
+        else state.scroll = scroll + modelCorrection;
         // Growth already served by MVCP must not also count as end-follow credit.
         if (state.userScrollContentSize !== undefined) {
             state.userScrollContentSize += positionDiff;
@@ -79,12 +69,15 @@ export function requestAdjust(ctx: StateContext, positionDiff: number, source?: 
         const readyToRender = peek$(ctx, "readyToRender");
 
         if (readyToRender) {
+            if (!Platform.isWeb && source === "item-size" && (state.isDragging || state.isMomentumScrolling)) {
+                state.itemSizeAdjustForHistory = (state.itemSizeAdjustForHistory ?? 0) + scrollCorrection;
+            }
             doit();
 
             // Item-size MVCP corrections preserve the native coordinate space and can arrive during
             // real momentum, so suppressing their events can mute legitimate scrolling. Other callers
             // keep the existing protection because they may temporarily expose a stale native offset.
-            if (Platform.OS !== "web" && source !== "item-size") {
+            if (!Platform.isWeb && source !== "item-size") {
                 // Calculate a threshold to ignore scroll jumps for a short period of time
                 // This is to avoid the case where a scroll event comes in that was relevant from before
                 // the requestAdjust. So we ignore scroll events that are closer to the previous
@@ -99,7 +92,7 @@ export function requestAdjust(ctx: StateContext, positionDiff: number, source?: 
                     state.ignoreScrollFromMVCP.gt = threshold;
                 }
 
-                const delay = needsScrollWorkaround ? 250 : 100;
+                const delay = 100;
                 state.scheduledWork.timeout(
                     () => {
                         state.ignoreScrollFromMVCP = undefined;
@@ -113,12 +106,25 @@ export function requestAdjust(ctx: StateContext, positionDiff: number, source?: 
                         }
                     },
                     delay,
-                    "ignoreScrollFromMVCP",
+                    WorkKey.clearMVCPScrollIgnore,
                 );
             }
         } else {
-            state.adjustingFromInitialMount = (state.adjustingFromInitialMount || 0) + 1;
-            requestAnimationFrame(doit);
+            // Becoming ready or the next frame applies it, whichever comes first.
+            if (!state.initialMountAdjusts?.length) {
+                state.initialMountAdjusts = [];
+                requestAnimationFrame(() => flushInitialMountAdjusts(state));
+            }
+            state.initialMountAdjusts.push(doit);
         }
+    }
+}
+
+export function flushInitialMountAdjusts(state: StateContext["state"]) {
+    const adjusts = state.initialMountAdjusts;
+    // Each one stays queued while it runs, so the web ScrollAdjust sees it as an initial-mount adjustment.
+    while (adjusts?.length) {
+        adjusts[0]();
+        adjusts.shift();
     }
 }

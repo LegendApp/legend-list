@@ -1,22 +1,18 @@
-// biome-ignore lint/style/useImportType: Required by prebuild to keep TSX React runtime imports explicit.
 import * as React from "react";
 import { useCallback, useLayoutEffect } from "react";
 
 import { Containers } from "@/components/Containers";
-import { DevNumbers } from "@/components/DevNumbers";
 import { ListComponentScrollView } from "@/components/ListComponentScrollView";
 import { getAutoOtherAxisStyle } from "@/components/listComponentStyles";
 import { ScrollAdjust } from "@/components/ScrollAdjust";
 import { SnapWrapper } from "@/components/SnapWrapper";
-import { ENABLE_DEVMODE } from "@/constants";
 import { interruptUserScroll } from "@/core/cancelScroll";
-import { doMaintainScrollAtEnd, reissueClampedNativeEndScroll } from "@/core/doMaintainScrollAtEnd";
+import { reissueClampedNativeEndScroll } from "@/core/checkFinishedScroll";
+import { doMaintainScrollAtEnd } from "@/core/doMaintainScrollAtEnd";
 import type { ScrollAdjustHandler } from "@/core/ScrollAdjustHandler";
 import { setFooterSize, setHeaderSize } from "@/core/updateContentMetrics";
-import { useStableRenderComponent } from "@/hooks/useStableRenderComponent";
 import { LayoutView } from "@/platform/LayoutView";
 import { Platform } from "@/platform/Platform";
-import { StyleSheet } from "@/platform/StyleSheet";
 import { isScreenReaderEnabled } from "@/platform/screenReader";
 import type {
     LayoutChangeEvent,
@@ -28,16 +24,17 @@ import type {
     ViewStyle,
 } from "@/platform/scrollview-types";
 import { View } from "@/platform/ViewComponents";
-import { useArr$, useStateContext } from "@/state/state";
-import { type GetRenderedItem, type LegendListPropsBase, typedMemo } from "@/types.internal";
-import { IS_DEV } from "@/utils/devEnvironment";
+import { Signal } from "@/state/Signal";
+import { useArr$, useSelector$, useStateContext } from "@/state/state";
+import { type GetRenderedItem, type InternalState, type LegendListPropsBase, typedMemo } from "@/types.internal";
 import { getComponent } from "@/utils/getComponent";
 import { extractPadding } from "@/utils/helpers";
-import { isHorizontalRTL } from "@/utils/rtl";
+import { isHorizontalRTLProps } from "@/utils/rtl";
 
 interface ListComponentProps<ItemT>
     extends Omit<
         LegendListPropsBase<ItemT, LooseScrollViewProps> & { scrollEventThrottle: number | undefined },
+        | "contentContainerStyle"
         | "data"
         | "estimatedItemSize"
         | "drawDistance"
@@ -48,12 +45,15 @@ interface ListComponentProps<ItemT>
         | "renderScrollComponent"
         | "style"
     > {
+    autoscrollToTopThreshold: number | undefined;
+    contentContainerStyle: ViewStyle;
     horizontal: boolean;
     initialContentOffset: number | undefined;
     freshDataTransitionEpoch: number;
+    listProps?: InternalState["props"];
     refScrollView: React.Ref<LooseScrollView | null>;
     getRenderedItem: GetRenderedItem;
-    onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
+    onScroll?: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
     onLayout: (event: LayoutChangeEvent) => void;
     onLayoutFooter?: (rect: LayoutRectangle, fromLayoutEffect: boolean) => void;
     onInternalScrollBeginDrag?: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
@@ -62,6 +62,8 @@ interface ListComponentProps<ItemT>
     renderScrollComponent?: (props: LooseScrollViewProps) => React.ReactElement | null;
     style: ViewStyle;
     canRender: boolean;
+    flowColumns?: number;
+    scrollController?: React.ReactElement | null;
     scrollAdjustHandler: ScrollAdjustHandler;
     snapToIndices: number[] | undefined;
     stickyHeaderIndices: number[] | undefined;
@@ -69,9 +71,20 @@ interface ListComponentProps<ItemT>
     scrollElement?: HTMLElement | null;
 }
 
+const CustomScrollComponent = /* @__PURE__ */ React.forwardRef<
+    LooseScrollView,
+    LooseScrollViewProps & {
+        renderScrollComponent: (props: LooseScrollViewProps) => React.ReactElement | null;
+    }
+>(({ renderScrollComponent, ...props }, ref) => renderScrollComponent({ ...props, ref } as LooseScrollViewProps));
+
 // biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
-const AlignItemsAtEndSpacer = typedMemo(function AlignItemsAtEndSpacer({ horizontal }: { horizontal: boolean }) {
-    const [alignItemsAtEndPadding = 0] = useArr$(["alignItemsAtEndPadding"]);
+const AlignItemsAtEndSpacer = /* @__PURE__ */ typedMemo(function AlignItemsAtEndSpacer({
+    horizontal,
+}: {
+    horizontal: boolean;
+}) {
+    const alignItemsAtEndPadding = useSelector$(Signal.alignItemsAtEndPadding) ?? 0;
 
     if (alignItemsAtEndPadding <= 0) {
         return null;
@@ -91,9 +104,12 @@ const AlignItemsAtEndSpacer = typedMemo(function AlignItemsAtEndSpacer({ horizon
 });
 
 // biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
-export const ListComponent = typedMemo(function ListComponent<ItemT>({
+export const ListComponent = /* @__PURE__ */ typedMemo(function ListComponent<ItemT>({
+    autoscrollToTopThreshold,
     canRender,
+    flowColumns,
     freshDataTransitionEpoch,
+    listProps,
     style,
     contentContainerStyle,
     horizontal,
@@ -117,6 +133,7 @@ export const ListComponent = typedMemo(function ListComponent<ItemT>({
     onInternalScrollEndDrag,
     onInternalScrollEnd,
     scrollAdjustHandler,
+    scrollController,
     snapToIndices,
     stickyHeaderConfig,
     stickyHeaderIndices,
@@ -125,34 +142,26 @@ export const ListComponent = typedMemo(function ListComponent<ItemT>({
     ...rest
 }: ListComponentProps<ItemT>) {
     const ctx = useStateContext();
-    const maintainVisibleContentPosition = ctx.state.props.maintainVisibleContentPosition;
+    const inputs = listProps ?? ctx.state.props;
+    const { maintainVisibleContentPosition } = inputs;
     const [anchoredEndSpaceSize = 0, otherAxisSize = 0] = useArr$(["anchoredEndSpaceSize", "otherAxisSize"]);
-    const shouldRenderAlignItemsAtEndSpacer = ctx.state.props.alignItemsAtEndPaddingEnabled;
+    const shouldRenderAlignItemsAtEndSpacer = inputs.alignItemsAtEndPaddingEnabled;
     const shouldMaterializeAnchoredEndSpace =
-        !!ctx.state.props.anchoredEndSpace &&
-        ctx.state.props.anchoredEndSpaceOwner === "list" &&
-        anchoredEndSpaceSize > 0;
+        !!inputs.anchoredEndSpace && inputs.anchoredEndSpaceOwner === "list" && anchoredEndSpaceSize > 0;
     let anchoredEndSpaceStyle: ViewStyle | undefined;
     if (shouldMaterializeAnchoredEndSpace) {
-        const paddingEnd = horizontal ? (isHorizontalRTL(ctx.state) ? "Left" : "Right") : "Bottom";
-        const flattenedContentContainerStyle = StyleSheet.flatten(contentContainerStyle) as ViewStyle | undefined;
+        const paddingEnd = horizontal ? (isHorizontalRTLProps(inputs) ? "Left" : "Right") : "Bottom";
         anchoredEndSpaceStyle = {
-            [`padding${paddingEnd}`]:
-                extractPadding({}, flattenedContentContainerStyle || {}, paddingEnd) + anchoredEndSpaceSize,
+            [`padding${paddingEnd}`]: extractPadding({}, contentContainerStyle, paddingEnd) + anchoredEndSpaceSize,
         };
     }
     const autoOtherAxisStyle = getAutoOtherAxisStyle({
         horizontal,
         needsOtherAxisSize: ctx.state.needsOtherAxisSize,
         otherAxisSize,
+        style,
     });
 
-    const CustomScrollComponent = useStableRenderComponent<LooseScrollViewProps, LooseScrollViewProps, LooseScrollView>(
-        renderScrollComponent,
-        (props: LooseScrollViewProps, ref) => ({ ...props, ref }) as LooseScrollViewProps,
-    );
-
-    // Use renderScrollComponent if provided, otherwise a regular ScrollView
     const ScrollComponent = renderScrollComponent ? CustomScrollComponent : ListComponentScrollView;
 
     const SnapOrScroll: React.ComponentType<any> = snapToIndices
@@ -181,32 +190,7 @@ export const ListComponent = typedMemo(function ListComponent<ItemT>({
         }
     }, [ListHeaderComponent, ListFooterComponent, ctx, updateFooterSize]);
 
-    const onScrollToTopInternal = useCallback(
-        (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-            interruptUserScroll(ctx);
-            const accessibility = ctx.state.accessibilityScrollEvent;
-            // UIKit completion can trail the final subpixel frames beyond the burst idle gap.
-            const alreadyReported =
-                isScreenReaderEnabled() &&
-                accessibility?.time !== undefined &&
-                !accessibility.blocked &&
-                accessibility.direction === -1 &&
-                accessibility.scroll <= 1;
-            if (accessibility) accessibility.time = undefined;
-            if (!alreadyReported) ctx.state.props.onUserScroll?.();
-            onScrollToTop?.(event);
-        },
-        [ctx, onScrollToTop],
-    );
-
-    const { onContentSizeChange } = rest;
-    const onContentSizeChangeInternal = useCallback(
-        (width: number, height: number) => {
-            reissueClampedNativeEndScroll(ctx);
-            onContentSizeChange?.(width, height);
-        },
-        [ctx, onContentSizeChange],
-    );
+    const nativeCallbacks = useNativeScrollCallbacks(ctx, onScrollToTop, rest.onContentSizeChange);
 
     const onLayoutHeader = useCallback(
         (rect: LayoutRectangle) => {
@@ -226,24 +210,33 @@ export const ListComponent = typedMemo(function ListComponent<ItemT>({
         [horizontal, onLayoutFooter, updateFooterSize],
     );
 
+    const footer = ListFooterComponent && (
+        <LayoutView onLayoutChange={onLayoutFooterInternal} style={ListFooterComponentStyle}>
+            {getComponent(ListFooterComponent)}
+        </LayoutView>
+    );
+    const renderRows = canRender && !ListEmptyComponent;
+    const extentFooter = !Platform.isWeb && !horizontal && inputs.contentExtentComponentInternal ? footer : undefined;
+    const rowGap = extentFooter && (contentContainerStyle.rowGap ?? contentContainerStyle.gap);
+
     return (
         <SnapOrScroll
             {...rest}
-            {...(Platform.OS === "web"
+            {...(renderScrollComponent && { renderScrollComponent })}
+            {...(Platform.isWeb
                 ? ScrollComponent === ListComponentScrollView
-                    ? { onInternalScrollEnd, scrollElement, useWindowScroll }
+                    ? { listProps: inputs, onInternalScrollEnd, scrollElement, useWindowScroll }
                     : {}
                 : {
-                      onContentSizeChange: onContentSizeChangeInternal,
+                      ...nativeCallbacks,
                       onScrollBeginDrag: onInternalScrollBeginDrag,
                       onScrollEndDrag: onInternalScrollEndDrag,
-                      onScrollToTop: onScrollToTopInternal,
                   })}
             contentContainerStyle={[
                 horizontal ? { height: "100%" } : {},
                 contentContainerStyle,
                 anchoredEndSpaceStyle,
-                Platform.OS === "web" ? { boxSizing: "border-box" } : undefined,
+                Platform.isWeb ? { boxSizing: "border-box" } : undefined,
             ]}
             contentOffset={
                 initialContentOffset !== undefined
@@ -255,7 +248,9 @@ export const ListComponent = typedMemo(function ListComponent<ItemT>({
             horizontal={horizontal}
             maintainVisibleContentPosition={
                 maintainVisibleContentPosition.size || maintainVisibleContentPosition.data
-                    ? { minIndexForVisible: 0 }
+                    ? !Platform.isWeb && autoscrollToTopThreshold !== undefined
+                        ? { autoscrollToTopThreshold, minIndexForVisible: 0 }
+                        : { minIndexForVisible: 0 }
                     : undefined
             }
             onLayout={onLayout}
@@ -264,7 +259,7 @@ export const ListComponent = typedMemo(function ListComponent<ItemT>({
             ScrollComponent={snapToIndices ? ScrollComponent : (undefined as any)}
             style={autoOtherAxisStyle ? [autoOtherAxisStyle, style] : style}
         >
-            {Platform.OS !== "web" && <ScrollAdjust />}
+            {!Platform.isWeb && <ScrollAdjust />}
             {ListHeaderComponent && (
                 <LayoutView onLayoutChange={onLayoutHeader} style={ListHeaderComponentStyle}>
                     {getComponent(ListHeaderComponent)}
@@ -273,23 +268,60 @@ export const ListComponent = typedMemo(function ListComponent<ItemT>({
             {ListEmptyComponent && getComponent(ListEmptyComponent)}
             {shouldRenderAlignItemsAtEndSpacer && <AlignItemsAtEndSpacer horizontal={horizontal} />}
 
-            {canRender && !ListEmptyComponent && (
+            {(Platform.isWeb ? !ListEmptyComponent : renderRows || extentFooter) && (
                 <Containers
+                    contentRowGap={typeof rowGap === "number" ? Math.max(0, rowGap) : undefined}
+                    flowColumns={flowColumns}
+                    footer={extentFooter}
                     freshDataTransitionEpoch={freshDataTransitionEpoch}
                     getRenderedItem={getRenderedItem}
                     horizontal={horizontal!}
                     ItemSeparatorComponent={ItemSeparatorComponent}
                     recycleItems={recycleItems!}
+                    renderRows={renderRows}
                     stickyHeaderConfig={stickyHeaderConfig}
                 />
             )}
-            {ListFooterComponent && (
-                <LayoutView onLayoutChange={onLayoutFooterInternal} style={ListFooterComponentStyle}>
-                    {getComponent(ListFooterComponent)}
-                </LayoutView>
-            )}
-            {Platform.OS === "web" && <ScrollAdjust />}
-            {IS_DEV && ENABLE_DEVMODE && <DevNumbers />}
+            {!extentFooter && footer}
+            {/* Native gesture detectors require the scroll view to be the only host child. */}
+            {Platform.isWeb ? <ScrollAdjust /> : scrollController}
         </SnapOrScroll>
     );
 });
+
+// The platform is fixed for the lifetime of a mounted list.
+const useNativeScrollCallbacks = Platform.isWeb
+    ? () => undefined
+    : function useScrollCallbacks(
+          ctx: ReturnType<typeof useStateContext>,
+          onScrollToTop: LooseScrollViewProps["onScrollToTop"],
+          onContentSizeChange: LooseScrollViewProps["onContentSizeChange"],
+      ) {
+          const onScrollToTopInternal = useCallback(
+              (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+                  interruptUserScroll(ctx);
+                  const accessibility = ctx.state.accessibilityScrollEvent;
+                  // UIKit completion can trail the final subpixel frames beyond the burst idle gap.
+                  const alreadyReported =
+                      isScreenReaderEnabled() &&
+                      accessibility?.time !== undefined &&
+                      !accessibility.blocked &&
+                      accessibility.direction === -1 &&
+                      accessibility.scroll <= 1;
+                  if (accessibility) accessibility.time = undefined;
+                  if (!alreadyReported) ctx.state.props.onUserScroll?.();
+                  onScrollToTop?.(event);
+              },
+              [ctx, onScrollToTop],
+          );
+
+          const onContentSizeChangeInternal = useCallback(
+              (width: number, height: number) => {
+                  reissueClampedNativeEndScroll(ctx, ctx.state.props.horizontal ? width : height);
+                  onContentSizeChange?.(width, height);
+              },
+              [ctx, onContentSizeChange],
+          );
+
+          return { onContentSizeChange: onContentSizeChangeInternal, onScrollToTop: onScrollToTopInternal };
+      };

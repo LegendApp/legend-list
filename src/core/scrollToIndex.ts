@@ -1,4 +1,7 @@
 import { calculateOffsetForIndex } from "@/core/calculateOffsetForIndex";
+import { materializeFixedLayoutStorePrefix } from "@/core/fixedLayoutMaterialization";
+import { getDataLength } from "@/core/IndexedData";
+import { syncLayoutStoreState } from "@/core/layoutStoreLifecycle";
 import { scrollTo } from "@/core/scrollTo";
 import type { StateContext } from "@/state/state";
 import type { LegendListRef } from "@/types.base";
@@ -16,26 +19,25 @@ export function scrollToIndex(
         animated = true,
         forceScroll,
         isInitialScroll,
+        isScrollToEnd,
         clampToContentContainerMinSize,
         viewPosition,
         viewPositionFallback,
     }: ScrollToIndexParams & {
         forceScroll?: boolean;
         isInitialScroll?: boolean;
+        isScrollToEnd?: boolean;
         clampToContentContainerMinSize?: boolean;
         key?: string;
     },
 ) {
     const state = ctx.state;
-    const { data } = state.props;
-    index = clampScrollIndex(index, data.length);
+    const dataLength = getDataLength(state);
+    index = clampScrollIndex(index, dataLength);
     const itemSize = getItemSizeAtIndex(ctx, index);
-
-    const firstIndexOffset = calculateOffsetForIndex(ctx, index);
-
-    const isLast = index === data.length - 1;
-    if (isLast && viewPosition === undefined) {
-        viewPosition = 1;
+    // End navigation needs the latest extent before locating its viewport.
+    if (isScrollToEnd ? !!state.props.getFixedItemSize : materializeFixedLayoutStorePrefix(ctx, index)) {
+        syncLayoutStoreState(ctx);
     }
 
     state.scrollForNextCalculateItemsInView = undefined;
@@ -46,11 +48,12 @@ export function scrollToIndex(
         forceScroll,
         index,
         isInitialScroll,
+        isScrollToEnd,
         itemSize,
         key,
-        offset: firstIndexOffset,
+        offset: calculateOffsetForIndex(ctx, index),
         viewOffset,
-        viewPosition: viewPosition ?? 0,
+        viewPosition: viewPosition ?? (index === dataLength - 1 ? 1 : 0),
         viewPositionFallback,
     });
 }

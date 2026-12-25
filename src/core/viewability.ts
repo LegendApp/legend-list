@@ -1,6 +1,8 @@
+import { devChecks } from "@/components/useDevChecks";
 import { getStartOffsetAdjustment } from "@/core/getStartOffsetAdjustment";
+import { getDataItem } from "@/core/IndexedData";
 import type { LooseScrollViewProps } from "@/platform/scrollview-types";
-import type { StateContext } from "@/state/state";
+import type { StateContext, ViewabilityState } from "@/state/state";
 import type {
     ViewAmountToken,
     ViewabilityConfig,
@@ -8,36 +10,8 @@ import type {
     ViewabilityConfigCallbackPairs,
     ViewToken,
 } from "@/types.base";
-import type { InternalState, LegendListPropsBase } from "@/types.internal";
-import { getId } from "@/utils/getId";
-import { findContainerId, warnDevOnce } from "@/utils/helpers";
-
-type ViewabilityConfigState = StateContext["mapViewabilityConfigStates"] extends Map<string, infer State>
-    ? State
-    : never;
-
-function ensureViewabilityState(ctx: StateContext, configId: string): ViewabilityConfigState {
-    // Lazily initialize the per-list map if absent (e.g., in tests with manual contexts)
-    let map = ctx.mapViewabilityConfigStates;
-    if (!map) {
-        map = new Map();
-        ctx.mapViewabilityConfigStates = map;
-    }
-    let state = map.get(configId);
-    if (!state) {
-        state = {
-            end: -1,
-            endBuffered: -1,
-            previousEnd: -1,
-            previousStart: -1,
-            start: -1,
-            startBuffered: -1,
-            viewableItems: [],
-        };
-        map.set(configId, state);
-    }
-    return state;
-}
+import type { LegendListPropsBase } from "@/types.internal";
+import { findContainerId } from "@/utils/helpers";
 
 export function setupViewability(
     props: Pick<
@@ -45,386 +19,462 @@ export function setupViewability(
         "viewabilityConfig" | "viewabilityConfigCallbackPairs" | "onViewableItemsChanged"
     >,
     ctx?: StateContext,
-): ViewabilityConfigCallbackPairs<any> | undefined {
-    let { viewabilityConfig, viewabilityConfigCallbackPairs, onViewableItemsChanged } = props;
+): ViewabilityConfigCallbackPairs<any> {
+    const { viewabilityConfig, viewabilityConfigCallbackPairs, onViewableItemsChanged } = props;
+    let missingPairIds = 0;
+    const pairs = (viewabilityConfigCallbackPairs ?? []).map((pair, index) => {
+        if (pair.viewabilityConfig.id === undefined) missingPairIds++;
+        const normalizedConfig = normalizeViewabilityConfig(pair.viewabilityConfig, `pair-${index}`);
+        return normalizedConfig === pair.viewabilityConfig ? pair : { ...pair, viewabilityConfig: normalizedConfig };
+    });
 
-    if (viewabilityConfig || onViewableItemsChanged) {
-        viewabilityConfigCallbackPairs = [
-            ...(viewabilityConfigCallbackPairs! || []),
-            {
-                onViewableItemsChanged,
-                viewabilityConfig:
-                    viewabilityConfig ||
-                    ({
-                        viewAreaCoveragePercentThreshold: 0,
-                    } as any),
-            },
-        ];
-    }
+    pairs.push({
+        onViewableItemsChanged,
+        viewabilityConfig: normalizeViewabilityConfig(viewabilityConfig, ""),
+    });
 
-    const configIds = new Set<string>();
-    for (const pair of viewabilityConfigCallbackPairs ?? []) {
-        const id = pair.viewabilityConfig.id!;
-        if (configIds.has(id)) {
-            warnDevOnce(
-                "viewability-duplicate-config-id",
-                "Each viewability config must have a unique id when using multiple configs.",
-            );
-        }
-        configIds.add(id);
-        const viewabilityState = ctx?.mapViewabilityConfigStates.get(id);
-        const previousConfig = viewabilityState?.pair?.viewabilityConfig;
-        if (viewabilityState) {
-            viewabilityState.pair = pair;
-        }
-        // Effect replay can retain a pending deadline after disposing its timer.
-        if (
-            ctx &&
-            (previousConfig !== pair.viewabilityConfig ||
-                (viewabilityState?.deadline !== undefined && !ctx.state.scheduledWork.has(`viewability${id}`))) &&
-            ctx.state.startNoBuffer != null &&
-            ctx.state.endNoBuffer != null
-        ) {
-            updateViewableItems(
-                ctx.state,
-                ctx,
-                [pair],
-                ctx.state.scrollLength,
-                ctx.state.startNoBuffer,
-                ctx.state.endNoBuffer,
-                ctx.state.startBuffered,
-                ctx.state.endBuffered,
-            );
-        }
+    const configIds = new Set(pairs.map(({ viewabilityConfig: config }) => config.id!));
+    if (missingPairIds > 1 || configIds.size !== pairs.length) {
+        devChecks?.duplicateConfig();
     }
     if (ctx) {
         for (const id of ctx.mapViewabilityConfigStates.keys()) {
             if (!configIds.has(id)) {
-                ctx.state.scheduledWork.cancel(`viewability${id}`);
+                ctx.state.scheduledWork.cancel(`viewability:${id}`);
                 ctx.mapViewabilityConfigStates.delete(id);
             }
         }
     }
+    return pairs;
+}
 
-    return viewabilityConfigCallbackPairs;
+function normalizeViewabilityConfig(config: ViewabilityConfig | undefined, defaultId: string): ViewabilityConfig {
+    const normalized = config ?? {};
+    const hasThreshold =
+        normalized.itemVisiblePercentThreshold !== undefined ||
+        normalized.viewAreaCoveragePercentThreshold !== undefined;
+    if (normalized.id !== undefined && hasThreshold) {
+        return normalized;
+    }
+
+    return {
+        ...normalized,
+        id: normalized.id ?? defaultId,
+        ...(hasThreshold ? undefined : { viewAreaCoveragePercentThreshold: 0 }),
+    };
+}
+
+export function getViewabilityStartOffset(config: ViewabilityConfig | undefined) {
+    const startOffset = config?.startOffset ?? 0;
+    return Number.isFinite(startOffset) && startOffset > 0 ? startOffset : 0;
+}
+
+export function hasViewabilityConsumers(ctx: StateContext, pairs = ctx.state?.viewabilityPairs): boolean {
+    return (
+        !!ctx.mapViewabilityCallbacks?.size ||
+        !!ctx.mapViewabilityAmountCallbacks?.size ||
+        !!pairs?.some((pair) => pair.onViewableItemsChanged)
+    );
+}
+
+export function requestViewabilityRecalculation(ctx: StateContext) {
+    const state = ctx.state;
+    if (state) {
+        state.scrollForNextCalculateItemsInView = undefined;
+        state.triggerCalculateItemsInView?.();
+    }
+}
+
+export function recordViewabilityInteraction(ctx: StateContext) {
+    if (!ctx.state.hasViewabilityInteraction) {
+        ctx.state.hasViewabilityInteraction = true;
+        requestViewabilityRecalculation(ctx);
+    }
+}
+
+interface VisibleRow {
+    entered: boolean;
+    containerId: number;
+    index: number;
+    item: any;
+    key: string;
+    size: number;
+    top: number;
+}
+
+// All thresholds see the same rows. A timer takes a new sample because the
+// data, layout or viewport may have changed while it was waiting.
+function readRows(ctx: StateContext, start: number, end: number, keys?: string[]) {
+    const { state } = ctx;
+    const data = state.indexedData;
+    const scroll = state.scroll - getStartOffsetAdjustment(ctx);
+    const rows: VisibleRow[] = [];
+    state.layout?.forEachLayout(
+        Math.max(0, start),
+        Math.min(end, data.getLength() - 1),
+        (index, offset, size) => {
+            const item = data.array?.[index];
+            if (item === undefined && data.array) return;
+            const key = keys?.[index] ?? data.getKey(index);
+            const containerId = findContainerId(ctx, key);
+            rows[index - start] = {
+                containerId,
+                entered: false,
+                index,
+                item: data.source ? getDataItem(state, index, containerId) : item,
+                key,
+                size,
+                top: offset - scroll,
+            };
+        },
+        // Keep the same fractional offsets as individual store lookups.
+        Infinity,
+    );
+    return rows;
 }
 
 export function updateViewableItems(
-    state: InternalState,
     ctx: StateContext,
-    viewabilityConfigCallbackPairs: ViewabilityConfigCallbackPair<any>[],
+    pairs: ViewabilityConfigCallbackPairs<any>,
     scrollSize: number,
     start: number,
     end: number,
     startBuffered = start,
     endBuffered = end,
 ) {
-    for (const viewabilityConfigCallbackPair of viewabilityConfigCallbackPairs) {
-        const viewabilityState = ensureViewabilityState(ctx, viewabilityConfigCallbackPair.viewabilityConfig.id!);
-        viewabilityState.start = start;
-        viewabilityState.end = end;
-        viewabilityState.startBuffered = startBuffered;
-        viewabilityState.endBuffered = endBuffered;
-        viewabilityState.pair = viewabilityConfigCallbackPair;
-        viewabilityState.scrollSize = scrollSize;
-        updateViewableItemsWithConfig(viewabilityState, state, ctx);
+    let rows: VisibleRow[] | undefined;
+    for (const pair of pairs) {
+        const { id, waitForInteraction } = pair.viewabilityConfig;
+        let current = ctx.mapViewabilityConfigStates.get(id!);
+        if (waitForInteraction && !ctx.state.hasViewabilityInteraction) {
+            ctx.state.scheduledWork.cancel(`viewability:${id}`);
+            if (current) current.minimumViewTime = undefined;
+            continue;
+        }
+        if (!current) {
+            current = { byContainer: [], end, endBuffered, start, startBuffered, viewableItems: [] };
+            ctx.mapViewabilityConfigStates.set(id!, current);
+        } else {
+            current.start = start;
+            current.end = end;
+            current.startBuffered = startBuffered;
+            current.endBuffered = endBuffered;
+        }
+        rows ??= readRows(ctx, start, end, ctx.state.idCache);
+        publishViewability(ctx, pair, current, rows, scrollSize, pair === pairs[pairs.length - 1]);
     }
 }
 
-function updateViewableItemsWithConfig(
-    viewabilityState: ViewabilityConfigState,
-    state: InternalState,
+function sameRow(row: VisibleRow, token: ViewToken | undefined): token is ViewToken {
+    return (
+        !!token &&
+        row.index === token.index &&
+        row.containerId === token.containerId &&
+        row.item === token.item &&
+        row.key === token.key
+    );
+}
+
+function publishViewability(
     ctx: StateContext,
+    pair: ViewabilityConfigCallbackPair,
+    current: ViewabilityState,
+    rows: VisibleRow[],
+    scrollSize: number,
+    publishAmounts: boolean,
 ) {
-    // Always read the latest data, range and pair: a minimumViewTime timer runs this
-    // after data or props may have changed since it was scheduled.
-    const data = state.props.data;
-    const { viewabilityConfig, onViewableItemsChanged } = viewabilityState.pair!;
-    const scrollSize = viewabilityState.scrollSize!;
-    const configId = viewabilityConfig.id!;
-    const timerKey = `viewability${configId}` as const;
-    const { viewableItems: previousViewableItems, start, end, startBuffered, endBuffered } = viewabilityState;
-
-    // With minimumViewTime, a key becomes viewable only after staying visible for that long
-    // without interruption. `since` records when each visible key entered; leaving clears it.
-    const minimumViewTime = Math.max(0, Number(viewabilityConfig.minimumViewTime) || 0);
-    let since = viewabilityState.since;
-    if (minimumViewTime) {
-        since ??= viewabilityState.since = new Map();
-    } else if (since) {
-        since = viewabilityState.since = viewabilityState.deadline = undefined;
+    const { state } = ctx;
+    const { viewabilityConfig: config, onViewableItemsChanged } = pair;
+    const configId = config.id!;
+    const { start } = current;
+    const startOffset = getViewabilityStartOffset(config);
+    // Only explicit occlusion covers pixels. Content insets can add empty scroll range.
+    scrollSize = Math.max(0, scrollSize - (state.viewabilityInsetEnd ?? 0) - startOffset);
+    const area = config.viewAreaCoveragePercentThreshold;
+    const threshold = area ?? config.itemVisiblePercentThreshold ?? 0;
+    const minimumViewTime = Math.max(0, Number(config.minimumViewTime) || 0);
+    const allowsZeroCoverage = !minimumViewTime && !startOffset && !state.viewabilityInsetEnd;
+    const timerKey = `viewability:${configId}` as const;
+    let timing = current.minimumViewTime;
+    const { dataSource, dataKey } = state.props;
+    if (timing && (!minimumViewTime || timing.dataSource !== dataSource || timing.dataKey !== dataKey)) {
         state.scheduledWork.cancel(timerKey);
+        timing = undefined;
+        current.minimumViewTime = undefined;
     }
-    const now = since ? performance.now() : 0;
-    const visibleKeys = since && new Set<string>();
-    let nextDeadline = Number.POSITIVE_INFINITY;
+    if (minimumViewTime && !timing) {
+        timing = { dataKey, dataSource, since: new Map() };
+        current.minimumViewTime = timing;
+    }
+    const now = timing ? performance.now() : 0;
+    const since = timing ? new Map<string, number>() : undefined;
+    let nextDeadline: number | undefined;
 
-    let staleViewabilityAmountIds: number[] | undefined;
-    for (const [containerId, value] of ctx.mapViewabilityAmountValues) {
-        const nextValue = computeViewability(
-            state,
-            ctx,
-            viewabilityConfig,
-            containerId,
-            value.key,
-            scrollSize,
-            value.item,
-            value.index,
-        );
-        if (nextValue.sizeVisible < 0) {
-            staleViewabilityAmountIds ??= [];
-            staleViewabilityAmountIds.push(containerId);
-        }
-    }
-    const changed: ViewToken[] = [];
-    const previousViewableKeys = new Set<string>();
-    if (previousViewableItems) {
-        for (const viewToken of previousViewableItems) {
-            previousViewableKeys.add(viewToken.key);
-            const currentIndex = state.indexByKey.get(viewToken.key);
-            const currentItem = currentIndex !== undefined ? data[currentIndex] : undefined;
-            const containerId = findContainerId(ctx, viewToken.key);
-            let isStillViewable = false;
-            if (currentIndex !== undefined && currentItem !== undefined) {
-                isStillViewable = checkIsViewable(
-                    state,
-                    ctx,
-                    viewabilityConfig,
-                    containerId,
-                    viewToken.key,
-                    scrollSize,
-                    currentItem,
-                    currentIndex,
-                );
-            }
-            if (!isStillViewable) {
-                changed.push({
-                    ...viewToken,
-                    index: currentIndex ?? viewToken.index,
-                    isViewable: false,
-                    item: currentItem ?? viewToken.item,
-                });
-            }
+    const indexOf = (token: ViewToken) =>
+        rows[token.index - start]?.key === token.key ? token.index : state.indexByKey.get(token.key);
+    const amounts = ctx.mapViewabilityAmountValues;
+    if (publishAmounts) {
+        // Retire old amounts before publishing a new occupant of the same container.
+        for (const last of amounts.values()) {
+            const index = indexOf(last);
+            const row = index === undefined ? undefined : rows[index - start];
+            if (row?.containerId !== last.containerId || row.key !== last.key) clearViewabilityAmount(ctx, last);
         }
     }
 
-    const viewableItems: ViewToken[] = [];
+    const previous = current.viewableItems;
+    let prefix = 0;
+    let viewableItems: ViewToken[] | undefined;
+    for (const row of rows) {
+        if (!row) continue;
+        const { containerId, index, item, key, size } = row;
+        const top = row.top - startOffset;
+        const bottom = top + size;
+        const full = top >= 0 && bottom <= scrollSize && bottom > top;
+        const sizeVisible = full ? size : Math.min(bottom, scrollSize) - Math.max(top, 0);
+        const percentVisible = size ? (full ? 100 : 100 * (sizeVisible / size)) : 0;
+        const percentOfScroller = scrollSize > 0 ? 100 * (sizeVisible / scrollSize) : 0;
+        const percent = full ? 100 : area != null ? percentOfScroller : percentVisible;
+        const isViewable =
+            scrollSize > 0 && (sizeVisible > 0 || (sizeVisible === 0 && allowsZeroCoverage)) && percent >= threshold;
 
-    for (let i = start; i <= end; i++) {
-        const item = data[i];
-        if (item) {
-            const key = getId(state, i);
-            const containerId = findContainerId(ctx, key);
-            if (checkIsViewable(state, ctx, viewabilityConfig, containerId, key, scrollSize, item, i)) {
-                if (since) {
-                    visibleKeys!.add(key);
-                    const visibleSince = since.get(key) ?? now;
-                    since.set(key, visibleSince);
-                    const deadline = visibleSince + minimumViewTime;
-                    if (!previousViewableKeys.has(key) && now < deadline) {
-                        nextDeadline = Math.min(nextDeadline, deadline);
-                        continue;
-                    }
-                }
-                const viewToken: ViewToken = {
+        row.entered = false;
+        if (isViewable && timing) {
+            const enteredAt = timing.since.get(key) ?? now;
+            since!.set(key, enteredAt);
+            const deadline = enteredAt + minimumViewTime;
+            if (now < deadline) {
+                nextDeadline = Math.min(nextDeadline ?? deadline, deadline);
+                continue;
+            }
+        }
+        if (publishAmounts) {
+            const last = amounts.get(containerId);
+            if (
+                (!timing || isViewable || last) &&
+                (!sameRow(row, last) ||
+                    last.isViewable !== isViewable ||
+                    last.sizeVisible !== sizeVisible ||
+                    last.size !== size ||
+                    last.scrollSize !== scrollSize)
+            ) {
+                const amount = {
                     containerId,
-                    index: i,
-                    isViewable: true,
+                    index,
+                    isViewable,
                     item,
                     key,
+                    percentOfScroller,
+                    percentVisible,
+                    scrollSize,
+                    size,
+                    sizeVisible,
                 };
-                viewableItems.push(viewToken);
-                if (!previousViewableKeys.has(viewToken.key)) {
-                    changed.push(viewToken);
-                }
+                publishViewabilityAmount(ctx, amount);
+            }
+        }
+        if (isViewable) {
+            if (!viewableItems && sameRow(row, previous[prefix])) {
+                prefix++;
+            } else {
+                viewableItems ??= previous.slice(0, prefix);
+                row.entered = true;
+                viewableItems.push({ containerId, index, isViewable, item, key });
             }
         }
     }
 
-    if (since) {
-        for (const key of since.keys()) {
-            if (!visibleKeys!.has(key)) {
-                since.delete(key);
-            }
-        }
-        // One timer per config, for the earliest key still waiting out its minimumViewTime.
-        if (nextDeadline !== viewabilityState.deadline || !state.scheduledWork.has(timerKey)) {
-            if (nextDeadline === Number.POSITIVE_INFINITY) {
-                viewabilityState.deadline = undefined;
-                state.scheduledWork.cancel(timerKey);
-            } else {
-                viewabilityState.deadline = nextDeadline;
+    if (timing) {
+        timing.since = since!;
+        if (nextDeadline !== timing.deadline || (nextDeadline !== undefined && !state.scheduledWork.has(timerKey))) {
+            state.scheduledWork.cancel(timerKey);
+            timing.deadline = nextDeadline;
+            if (nextDeadline !== undefined && Number.isFinite(nextDeadline)) {
                 state.scheduledWork.timeout(
                     () => {
-                        viewabilityState.deadline = undefined;
-                        updateViewableItemsWithConfig(viewabilityState, state, ctx);
+                        if (current.minimumViewTime !== timing) return;
+                        timing.deadline = undefined;
+                        const pairs = state.viewabilityPairs;
+                        const latest = pairs ? pairs.find((p) => p.viewabilityConfig.id === configId) : pair;
+                        if (latest && hasViewabilityConsumers(ctx, pairs ?? [latest])) {
+                            publishViewability(
+                                ctx,
+                                latest,
+                                current,
+                                readRows(ctx, current.start, current.end),
+                                state.scrollLength,
+                                pairs ? latest === pairs[pairs.length - 1] : publishAmounts,
+                            );
+                        }
                     },
-                    Math.min(nextDeadline - now, 2147483647),
+                    Math.min(2147483647, Math.max(0, nextDeadline - now)),
                     timerKey,
                 );
             }
         }
     }
 
-    Object.assign(viewabilityState, {
-        previousEnd: end,
-        previousStart: start,
-        viewableItems,
-    });
-
-    if (changed.length > 0) {
-        viewabilityState.viewableItems = viewableItems;
-
-        for (let i = 0; i < changed.length; i++) {
-            const change = changed[i];
-            maybeUpdateViewabilityCallback(ctx, configId, change.containerId, change);
-        }
-
-        if (onViewableItemsChanged) {
-            onViewableItemsChanged({ changed, end, endBuffered, start, startBuffered, viewableItems });
+    // A recycled slot can be gone by the time we report its exit. Source
+    // edits already refresh retained tokens within this data generation.
+    const sameSource = dataSource && current.dataChangeEpoch === state.dataChangeEpoch;
+    current.dataChangeEpoch = state.dataChangeEpoch;
+    if (!viewableItems && prefix === previous.length) return;
+    viewableItems ??= previous.slice(0, prefix);
+    current.viewableItems = viewableItems;
+    // Match the changed suffix against the sampled rows. Exits keep their previous
+    // order, followed by entries in the new order, including after a reorder.
+    const changed: ViewToken[] = [];
+    for (let i = prefix; i < previous.length; i++) {
+        const token = previous[i];
+        const index = indexOf(token);
+        const row = index === undefined ? undefined : rows[index - start];
+        if (row?.entered && row.key === token.key) {
+            row.entered = false;
+        } else {
+            const item = sameSource || index === undefined ? undefined : getDataItem(state, index, token.containerId);
+            changed.push({ ...token, index: index ?? token.index, isViewable: false, item: item ?? token.item });
         }
     }
+    for (const token of changed) publishViewabilityToken(ctx, configId, token);
+    for (let i = prefix; i < viewableItems.length; i++) {
+        const token = viewableItems[i];
+        if (rows[token.index - start].entered) {
+            changed.push(token);
+            publishViewabilityToken(ctx, configId, token);
+        } else current.byContainer[token.containerId] = token;
+    }
+    reportViewabilityChanges(current, changed, onViewableItemsChanged);
+}
 
-    if (staleViewabilityAmountIds) {
-        for (const containerId of staleViewabilityAmountIds) {
-            const value = ctx.mapViewabilityAmountValues.get(containerId);
-            if (value && value.sizeVisible < 0) {
-                ctx.mapViewabilityAmountValues.delete(containerId);
+export function updateViewabilityAfterMutation(
+    ctx: StateContext,
+    sourceLength: number,
+    transformClampedIndex: (index: number) => number,
+    contentUpdates?: Map<string, number>,
+) {
+    const { state } = ctx;
+    const hasReset = () => state.pendingDataSourceChange?.batches === null;
+    const transformViewabilityIndex = (index: number) =>
+        index < 0 || !sourceLength ? -1 : transformClampedIndex(index);
+    function refresh<T extends ViewToken>(token: T) {
+        if (contentUpdates && !contentUpdates.has(token.key)) return token;
+        const index = state.indexByKey.get(token.key);
+        if (index === undefined) return;
+        const item = getDataItem(state, index, token.containerId);
+        return index === token.index && item === token.item ? token : { ...token, index, item };
+    }
+    for (const [configId, current] of ctx.mapViewabilityConfigStates) {
+        if (hasReset()) return;
+        for (const key of current.minimumViewTime?.since.keys() ?? []) {
+            if (!state.indexByKey.has(key)) current.minimumViewTime!.since.delete(key);
+        }
+        const removed: ViewToken[] = [];
+        const viewableItems: ViewToken[] = [];
+        for (const token of current.viewableItems) {
+            const next = refresh(token);
+            if (next) viewableItems.push(next);
+            else removed.push({ ...token, isViewable: false });
+        }
+
+        // A listener can edit another row. Publish from the latest snapshot, including nested edits.
+        current.viewableItems = viewableItems;
+        for (const token of removed) {
+            publishViewabilityToken(ctx, configId, token);
+            if (hasReset()) return;
+        }
+        for (let i = 0; i < current.viewableItems.length; i++) {
+            const token = current.viewableItems[i];
+            if (current.byContainer[token.containerId] !== token) {
+                publishViewabilityToken(ctx, configId, token);
+                if (hasReset()) return;
             }
+        }
+        if (removed.length) {
+            const pair = state.viewabilityPairs?.find((p) => p.viewabilityConfig.id === configId);
+            reportViewabilityChanges(current, removed, pair?.onViewableItemsChanged);
+        }
+        if (contentUpdates) continue;
+        current.start = transformViewabilityIndex(current.start);
+        current.end = transformViewabilityIndex(current.end);
+        current.startBuffered = transformViewabilityIndex(current.startBuffered);
+        current.endBuffered = transformViewabilityIndex(current.endBuffered);
+    }
+
+    for (const [containerId, token] of ctx.mapViewabilityAmountValues) {
+        if (hasReset()) return;
+        const next = refresh(token);
+        if (!next) clearViewabilityAmount(ctx, token);
+        else if (next !== token) {
+            if (contentUpdates) publishViewabilityAmount(ctx, next);
+            else ctx.mapViewabilityAmountValues.delete(containerId);
         }
     }
 }
 
-function areViewabilityAmountTokensEqual(prev: ViewAmountToken | undefined, next: ViewAmountToken): boolean {
+function reportViewabilityChanges(
+    current: ViewabilityState,
+    changed: ViewToken[],
+    callback: ViewabilityConfigCallbackPair["onViewableItemsChanged"],
+) {
+    if (changed.length && callback) {
+        const { start, end, startBuffered, endBuffered, viewableItems } = current;
+        callback({ changed, end, endBuffered, start, startBuffered, viewableItems });
+    }
+}
+
+function publishViewabilityAmount(ctx: StateContext, amount: ViewAmountToken) {
+    ctx.mapViewabilityAmountValues.set(amount.containerId, amount);
+    notify(ctx.mapViewabilityAmountCallbacks, amount.containerId, amount);
+}
+
+export function clearViewabilityAmount(ctx: StateContext, token: ViewAmountToken) {
+    ctx.mapViewabilityAmountValues.delete(token.containerId);
+    notify(ctx.mapViewabilityAmountCallbacks, token.containerId, {
+        ...token,
+        isViewable: false,
+        percentOfScroller: 0,
+        percentVisible: 0,
+        sizeVisible: -1,
+    });
+}
+
+function notify<K, T>(map: Map<K, Set<(token: T) => void>>, key: K, value: T) {
+    const listeners = map.get(key);
+    if (listeners) for (const callback of listeners) callback(value);
+}
+
+export function viewabilityKey(id: number, configId: string) {
+    return `${id}:${configId}`;
+}
+
+export function publishViewabilityToken(ctx: StateContext, configId: string, token: ViewToken) {
+    const current = ctx.mapViewabilityConfigStates.get(configId);
+    if (current) current.byContainer[token.containerId] = token;
+    if (ctx.mapViewabilityCallbacks.size)
+        notify(ctx.mapViewabilityCallbacks, viewabilityKey(token.containerId, configId), token);
+}
+
+export function areViewabilityConfigsEqual(a: ViewabilityConfig | undefined, b: ViewabilityConfig | undefined) {
     return (
-        !!prev &&
-        prev.containerId === next.containerId &&
-        prev.index === next.index &&
-        prev.isViewable === next.isViewable &&
-        prev.item === next.item &&
-        prev.key === next.key &&
-        prev.percentOfScroller === next.percentOfScroller &&
-        prev.percentVisible === next.percentVisible &&
-        prev.scrollSize === next.scrollSize &&
-        prev.size === next.size &&
-        prev.sizeVisible === next.sizeVisible
+        a?.id === b?.id &&
+        a?.itemVisiblePercentThreshold === b?.itemVisiblePercentThreshold &&
+        a?.minimumViewTime === b?.minimumViewTime &&
+        a?.startOffset === b?.startOffset &&
+        a?.viewAreaCoveragePercentThreshold === b?.viewAreaCoveragePercentThreshold &&
+        a?.waitForInteraction === b?.waitForInteraction
     );
 }
 
-function computeViewability(
-    state: InternalState,
-    ctx: StateContext,
-    viewabilityConfig: ViewabilityConfig,
-    containerId: number,
-    key: string,
-    scrollSize: number,
-    item: any,
-    index: number,
-): ViewAmountToken {
-    // Content inset can reserve empty scroll range without covering any pixels.
-    // Only an integration's explicitly reported occlusion clips viewability.
-    scrollSize = Math.max(0, scrollSize - (state.viewabilityInsetEnd ?? 0));
-    const { sizes, scroll: scrollState } = state;
-    const topPad = getStartOffsetAdjustment(ctx);
-    const { itemVisiblePercentThreshold, viewAreaCoveragePercentThreshold } = viewabilityConfig;
-    const viewAreaMode = viewAreaCoveragePercentThreshold != null;
-    const viewablePercentThreshold = viewAreaMode ? viewAreaCoveragePercentThreshold : itemVisiblePercentThreshold;
-    const scroll = scrollState - topPad;
-    const position = state.positions[index];
-    const size = sizes.get(key)! || 0;
-
-    if (position === undefined) {
-        const value: ViewAmountToken = {
-            containerId,
-            index,
-            isViewable: false,
-            item,
-            key,
-            percentOfScroller: 0,
-            percentVisible: 0,
-            scrollSize,
-            size,
-            sizeVisible: -1,
-        };
-
-        const prev = ctx.mapViewabilityAmountValues.get(containerId);
-        if (!areViewabilityAmountTokensEqual(prev, value)) {
-            ctx.mapViewabilityAmountValues.set(containerId, value);
-            const cb = ctx.mapViewabilityAmountCallbacks.get(containerId);
-            if (cb) {
-                cb(value);
-            }
-        }
-        return value;
+export function resetViewabilityTimers(ctx: StateContext) {
+    for (const [configId, value] of ctx.mapViewabilityConfigStates) {
+        if (!value.minimumViewTime) continue;
+        value.minimumViewTime = undefined;
+        ctx.state.scheduledWork.cancel(`viewability:${configId}`);
     }
-
-    const top = position - scroll;
-    const bottom = top + size;
-    const isEntirelyVisible = top >= 0 && bottom <= scrollSize && bottom > top;
-
-    const sizeVisible = isEntirelyVisible ? size : Math.min(bottom, scrollSize) - Math.max(top, 0);
-    const percentVisible = size ? (isEntirelyVisible ? 100 : 100 * (sizeVisible / size)) : 0;
-    const percentOfScroller = size && scrollSize > 0 ? 100 * (sizeVisible / scrollSize) : 0;
-    const percent = isEntirelyVisible ? 100 : viewAreaMode ? percentOfScroller : percentVisible;
-
-    // A zero-size viewport means an integration covers everything: no row is
-    // viewable, and coverage ratios stay finite. Zero-size or edge-touching
-    // rows keep their historical percent-of-threshold result.
-    const isViewable = scrollSize > 0 && percent >= viewablePercentThreshold!;
-
-    const value: ViewAmountToken = {
-        containerId,
-        index,
-        isViewable,
-        item,
-        key,
-        percentOfScroller,
-        percentVisible,
-        scrollSize,
-        size,
-        sizeVisible,
-    };
-
-    const prev = ctx.mapViewabilityAmountValues.get(containerId);
-    if (!areViewabilityAmountTokensEqual(prev, value)) {
-        ctx.mapViewabilityAmountValues.set(containerId, value);
-        const cb = ctx.mapViewabilityAmountCallbacks.get(containerId);
-        if (cb) {
-            cb(value);
-        }
-    }
-
-    return value;
 }
 
-function checkIsViewable(
-    state: InternalState,
-    ctx: StateContext,
-    viewabilityConfig: ViewabilityConfig,
-    containerId: number,
-    key: string,
-    scrollSize: number,
-    item: any,
-    index: number,
-) {
-    let value = ctx.mapViewabilityAmountValues.get(containerId);
-    if (!value || value.key !== key || value.index !== index) {
-        value = computeViewability(state, ctx, viewabilityConfig, containerId, key, scrollSize, item, index);
-    }
-
-    return value.isViewable;
-}
-
-function maybeUpdateViewabilityCallback(
-    ctx: StateContext,
-    configId: string,
-    containerId: number,
-    viewToken: ViewToken,
-) {
-    const key = containerId + configId;
-
-    ctx.mapViewabilityValues.set(key, viewToken);
-
-    const cb = ctx.mapViewabilityCallbacks.get(key);
-    cb?.(viewToken);
+export function clearViewability(ctx: StateContext) {
+    resetViewabilityTimers(ctx);
+    ctx.mapViewabilityConfigStates.clear();
+    ctx.mapViewabilityAmountValues.clear();
 }

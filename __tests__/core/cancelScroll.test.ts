@@ -1,9 +1,12 @@
+import { WorkKey } from "@/core/ScheduledWork";
+import { Signal } from "@/state/Signal";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import "../setup";
 
+import { cancelImperativeScroll } from "../../src/core/cancelImperativeScroll";
 import { cancelScroll, interruptUserScroll } from "../../src/core/cancelScroll";
-import { setInitialScrollSession } from "../../src/core/initialScrollSession";
-import { getScrollRequestTracker } from "../../src/core/scrollRequestTracker";
+import { finishScrollTo } from "../../src/core/finishScrollTo";
+import { dispatchScrollRequest, startScrollRequest } from "../../src/core/scrollRequestTracker";
 import { Platform } from "../../src/platform/Platform";
 import { createMockContext } from "../__mocks__/createMockContext";
 
@@ -31,6 +34,58 @@ function createScrollingContext(scrollingTo: Record<string, unknown> | undefined
 }
 
 describe("cancelScroll", () => {
+    it("retires queued dispatch on teardown even without user input", () => {
+        const { ctx } = createScrollingContext(undefined);
+        const resolve = mock(() => {});
+        const dispatch = mock(() => true);
+        const request = startScrollRequest(ctx, resolve);
+        cancelImperativeScroll(ctx.state);
+        cancelImperativeScroll(ctx.state);
+        dispatchScrollRequest(ctx, request, dispatch);
+        expect(dispatch).not.toHaveBeenCalled();
+        expect(resolve).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([false, "unreachable"] as const)("preserves a replacement started inside a %s request", (result) => {
+        const { ctx } = createScrollingContext(undefined);
+        const resolve = mock(() => {});
+        const next = mock(() => {});
+        const request = startScrollRequest(ctx, resolve);
+        dispatchScrollRequest(ctx, request, () => {
+            const replacement = startScrollRequest(ctx, next);
+            dispatchScrollRequest(ctx, replacement, () => {
+                ctx.state.scrollingTo = { offset: 500 };
+                ctx.state.scrollTargetPinnedRange = { end: 7, start: 5 };
+                return true;
+            });
+            return result;
+        });
+        expect(resolve).toHaveBeenCalledTimes(1);
+        expect(next).not.toHaveBeenCalled();
+        expect(ctx.state.scrollingTo?.offset).toBe(500);
+        expect(ctx.state.scrollTargetPinnedRange).toEqual({ end: 7, start: 5 });
+        finishScrollTo(ctx);
+        expect(next).toHaveBeenCalledTimes(1);
+        expect(ctx.state.scrollTargetPinnedRange).toBeUndefined();
+    });
+
+    it("ignores completion from a target replaced by a synchronous retry", () => {
+        const { ctx } = createScrollingContext({ offset: 10 });
+        const next = mock(() => {});
+        ctx.state.scheduledWork.frame(() => {
+            const replacement = startScrollRequest(ctx, next);
+            dispatchScrollRequest(ctx, replacement, () => {
+                ctx.state.scrollingTo = { offset: 600 };
+                return true;
+            });
+        }, WorkKey.checkFinishedScrollRetryFrame);
+        finishScrollTo(ctx);
+        expect(next).not.toHaveBeenCalled();
+        expect(ctx.state.scrollingTo?.offset).toBe(600);
+        finishScrollTo(ctx);
+        expect(next).toHaveBeenCalledTimes(1);
+    });
+
     it("does not write an offset when no animation is active", () => {
         const { ctx, scrollTo } = createScrollingContext(undefined);
         cancelScroll(ctx);
@@ -120,7 +175,7 @@ describe("cancelScroll", () => {
         ctx.state.lastNativeScroll = 600;
         // A +100 adjustment deferred during the animation raised the model scroll and opened an ignore window.
         ctx.state.scroll = 700;
-        ctx.values.set("scrollAdjustPending", 100);
+        ctx.values.set(Signal.scrollAdjustPending, 100);
         const ignoreWindow = { lt: 650 };
         ctx.state.ignoreScrollFromMVCP = ignoreWindow;
         ctx.state.scrollAdjustHandler.commitPendingAdjust = mock(() => {
@@ -141,7 +196,7 @@ describe("cancelScroll", () => {
             ctx.state.refScroller.current = { scrollTo: mock(() => {}) } as any;
             ctx.state.scrollPending = 500;
             ctx.state.scroll = 500 + pending;
-            ctx.values.set("scrollAdjustPending", pending);
+            ctx.values.set(Signal.scrollAdjustPending, pending);
             ctx.state.scrollAdjustHandler.commitPendingAdjust = mock(() => {
                 expect(ctx.state.scroll).toBe(500);
             });
@@ -163,8 +218,7 @@ describe("cancelScroll", () => {
             });
             const { ctx } = createScrollingContext(undefined, { onScroll });
             ctx.values.set("isScrollActive", true);
-            ctx.state.initialScroll = { index: 0, viewOffset: 0 } as any;
-            setInitialScrollSession(ctx.state, { kind: "bootstrap" });
+            ctx.state.initialScroll = { index: 0, kind: "index", viewOffset: 0 };
             ctx.state.deferredPublicOnScrollEvent = { nativeEvent: { contentOffset: { x: 0, y: 0 } } } as any;
 
             cancelScroll(ctx);
@@ -185,12 +239,11 @@ describe("cancelScroll", () => {
         Platform.OS = platform;
         const { ctx, scrollTo } = createScrollingContext({ animated: true, offset: 900 });
         const resolve = mock(() => {});
-        const tracker = getScrollRequestTracker(ctx);
-        const token = tracker.start(resolve);
+        const request = startScrollRequest(ctx, resolve);
         const commit = mock(() => {});
         ctx.state.scrollAdjustHandler.commitPendingAdjust = commit;
         expect(ctx.state.scrollingTo).toBeUndefined();
-        expect(tracker.isWaitingToRun()).toBe(true);
+        expect(!!ctx.state.scrollRequest?.waiting).toBe(true);
         expect(scrollTo).not.toHaveBeenCalled();
 
         expect(interruptUserScroll(ctx, delta)).toBe(platform === "web" && delta !== 0);
@@ -204,9 +257,9 @@ describe("cancelScroll", () => {
         expect(ctx.state.scroll).toBe(100 + delta);
         expect(commit).toHaveBeenCalledTimes(1);
         expect(resolve).toHaveBeenCalledTimes(1);
-        expect(tracker.isWaitingToRun()).toBe(false);
-        expect(tracker.isCurrent(token)).toBe(false);
-        tracker.runNow(token, resolve, () => {
+        expect(!!ctx.state.scrollRequest?.waiting).toBe(false);
+        expect(ctx.state.scrollRequest).not.toBe(request);
+        dispatchScrollRequest(ctx, request, () => {
             throw new Error("cancelled replacement must not dispatch");
         });
         ctx.state.scheduledWork.dispose();

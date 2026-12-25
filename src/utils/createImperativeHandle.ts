@@ -1,29 +1,33 @@
-import { IsNewArchitecture } from "@/constants-platform";
-import { holdInitialScrollAtEnd } from "@/core/bootstrapInitialScroll";
+import { EDGE_POSITION_EPSILON, USER_MOMENTUM_WAIT_TIMEOUT_MS } from "@/constants";
 import { calculateOffsetForIndex } from "@/core/calculateOffsetForIndex";
 import { cancelScroll } from "@/core/cancelScroll";
 import { getContentInsetTop } from "@/core/clampScrollOffset";
-import { invalidateFixedItemSizes } from "@/core/containerItemMetadata";
+import { clearItemSizeHistory } from "@/core/containerItemMetadata";
 import { doMaintainScrollAtEnd } from "@/core/doMaintainScrollAtEnd";
-import { isEndOfContentTarget } from "@/core/endOfContentTarget";
 import { supersedeInitialScroll } from "@/core/finishInitialScroll";
 import { armAppScrollRearm, interruptMaintainScrollAtEnd } from "@/core/finishMaintainScrollAtEnd";
 import { getStartOffsetAdjustment } from "@/core/getStartOffsetAdjustment";
+import { findIndexForKey, getDataLength } from "@/core/IndexedData";
 import { retargetActiveInitialScrollAtEnd } from "@/core/initialScrollLifecycle";
 import { clearItemSizeEstimates } from "@/core/itemSizeCache";
+import { getLayoutOffset, getLayoutSize } from "@/core/layoutAccessors";
+import { clearLayoutStoreKnownSizes, rebuildLayoutStoreExact, syncLayoutStoreState } from "@/core/layoutStoreLifecycle";
 import { getObservedScrollOffset } from "@/core/observedScroll";
-import { scheduleContainerLayout } from "@/core/scheduleContainerLayout";
-import { getScrollRequestTracker, type ScrollRequestRun } from "@/core/scrollRequestTracker";
+import { WorkKey } from "@/core/ScheduledWork";
+import { triggerMountedContainerLayouts } from "@/core/scheduleContainerLayout";
+import { dispatchScrollRequest, type ScrollRequestRun, startScrollRequest } from "@/core/scrollRequestTracker";
 import { findVisibleItemIndex, scrollTo } from "@/core/scrollTo";
 import { scrollToEnd } from "@/core/scrollToEnd";
 import { scrollToIndex } from "@/core/scrollToIndex";
 import { setContentInsetOverride } from "@/core/updateContentMetrics";
 import { updateItemSizes } from "@/core/updateItemSizes";
 import { updateScroll } from "@/core/updateScroll";
-import { updateViewableItems } from "@/core/viewability";
+import { recordViewabilityInteraction, updateViewableItems } from "@/core/viewability";
+import { Platform } from "@/platform/Platform";
 import { isScreenReaderEnabled } from "@/platform/screenReader";
 import { getContentInsetEnd } from "@/state/getContentInsetEnd";
 import { getContentSize } from "@/state/getContentSize";
+import { Signal } from "@/state/Signal";
 import {
     type LegendListListenerType,
     type ListenerTypeValueMap,
@@ -34,9 +38,11 @@ import {
     set$,
 } from "@/state/state";
 import type { LegendListAverageItemSize, LegendListRef } from "@/types.base";
-import type { ContentInsetForScrollOptions, LegendListInternalRef, ScrollResolve } from "@/types.internal";
+import type { LegendListInternalRef, ScrollRequest } from "@/types.internal";
+import { isOutsideThresholdHysteresis } from "@/utils/checkThreshold";
+import { getDistanceFromStart } from "@/utils/edgeReachedGate";
 import { getId } from "@/utils/getId";
-import { areKnownOrFixedItemSizesAvailable, getItemSizeAtIndex } from "@/utils/getItemSize";
+import { areKnownOrFixedItemSizesAvailable } from "@/utils/getItemSize";
 import { getScrollVelocity } from "@/utils/getScrollVelocity";
 import { findContainerId, isFunction } from "@/utils/helpers";
 
@@ -58,34 +64,34 @@ function getAverageItemSizes(state: StateContext["state"]): Record<string, Legen
     return averageItemSizes;
 }
 
-function triggerMountedContainerLayouts(ctx: StateContext) {
-    if (IsNewArchitecture) {
-        scheduleContainerLayout(ctx);
-    } else {
-        for (const triggerLayout of ctx.containerLayoutTriggers.values()) {
-            triggerLayout();
-        }
-    }
-}
-
 export function createImperativeHandle(
     ctx: StateContext,
     scheduleImperativeScrollCommit?: () => void,
 ): LegendListInternalRef {
     const state = ctx.state;
-    const scrollRequestTracker = getScrollRequestTracker(ctx);
     const IMPERATIVE_SCROLL_SETTLE_MAX_WAIT_MS = 800;
     const IMPERATIVE_SCROLL_SETTLE_STABLE_FRAMES = 2;
 
     const isSettlingAfterDataChange = () =>
         !!state.didDataChange ||
         !!state.didColumnsChange ||
-        state.scheduledWork.has("mvcpRecalculate") ||
+        state.scheduledWork.has(WorkKey.mvcpRecalculate) ||
         state.ignoreScrollFromMVCP !== undefined;
+
+    const findItemIndex = (item: unknown) => {
+        const data = state.indexedData;
+        const items = data.array;
+        if (items && item !== undefined) return items.indexOf(item);
+        const length = data.getLength();
+        for (let index = 0; index < length; index++) {
+            if (data.getItem(index) === item) return index;
+        }
+        return -1;
+    };
 
     const isScrollToIndexReady = (targetIndex: number, allowEmpty = false) => {
         const props = state.props;
-        const dataLength = props.data.length;
+        const dataLength = getDataLength(state);
         const anchorIndex = props.anchoredEndSpace?.anchorIndex;
 
         if (targetIndex < 0) {
@@ -101,85 +107,74 @@ export function createImperativeHandle(
         return areKnownOrFixedItemSizesAvailable(ctx, anchorIndex, dataLength - 1);
     };
 
-    const getIndexForKey = (key: string) => {
-        if (state.props.keyExtractor) return state.indexByKey.get(key);
-        const index = Number(key);
-        return Number.isInteger(index) && String(index) === key && index >= 0 && index < state.props.data.length
-            ? index
-            : undefined;
-    };
-
-    const runScrollRequest = (token: number, resolve: ScrollResolve, run: ScrollRequestRun, isReady: () => boolean) => {
-        const runNow = () => scrollRequestTracker.runNow(token, resolve, run);
-        if (!isSettlingAfterDataChange() && isReady()) {
-            runNow();
+    const runWhenReady = (request: ScrollRequest, run: ScrollRequestRun, isReady?: () => boolean) => {
+        if (state.scrollRequest !== request) return;
+        // Android's native animator can overwrite an instant scrollTo. Wait for
+        // momentum alongside layout, including a queued begin on a same-turn replacement.
+        const waitForFling = !Platform.isWeb && request.stopAnimation && state.androidContentSize !== undefined;
+        if (!waitForFling && !isSettlingAfterDataChange() && (!isReady || isReady())) {
+            dispatchScrollRequest(ctx, request, run);
             return;
         }
 
         const startedAt = Date.now();
+        const queued = waitForFling && !state.isMomentumScrolling;
         let stableFrames = 0;
 
         const check = () => {
-            if (!scrollRequestTracker.isCurrent(token)) {
+            if (state.scrollRequest !== request) {
                 return;
             }
 
-            if (isSettlingAfterDataChange() || !isReady()) {
-                stableFrames = 0;
-            } else {
-                stableFrames += 1;
-            }
+            stableFrames = isSettlingAfterDataChange() || (isReady && !isReady()) ? 0 : stableFrames + 1;
 
-            const timedOut = Date.now() - startedAt >= IMPERATIVE_SCROLL_SETTLE_MAX_WAIT_MS;
-            if (stableFrames >= IMPERATIVE_SCROLL_SETTLE_STABLE_FRAMES || timedOut) {
-                runNow();
+            const elapsed = Date.now() - startedAt;
+            const moving =
+                waitForFling && (state.isMomentumScrolling || (queued && elapsed < USER_MOMENTUM_WAIT_TIMEOUT_MS));
+            if (
+                (!moving && stableFrames >= IMPERATIVE_SCROLL_SETTLE_STABLE_FRAMES) ||
+                elapsed >= IMPERATIVE_SCROLL_SETTLE_MAX_WAIT_MS
+            ) {
+                dispatchScrollRequest(ctx, request, run);
                 return;
             }
 
-            state.scheduledWork.frame(check, "imperativeScrollReady");
+            if (state.scrollRequest === request) state.scheduledWork.frame(check, WorkKey.imperativeScrollReady);
         };
 
-        state.scheduledWork.frame(check, "imperativeScrollReady");
+        if (state.scrollRequest === request) state.scheduledWork.frame(check, WorkKey.imperativeScrollReady);
     };
 
-    const runScrollWithPromise = (run: ScrollRequestRun, isReady = () => true) =>
+    const runScrollWithPromise = (run: ScrollRequestRun, isReady?: () => boolean, toEnd = false) =>
         new Promise<void>((resolve) => {
-            if (state.isUnmounted) {
-                resolve();
-                return;
-            }
-            const token = scrollRequestTracker.start(resolve);
+            if (state.isUnmounted) return resolve();
+            const request = startScrollRequest(ctx, resolve);
+            if (request !== state.scrollRequest) return;
 
+            if (toEnd) {
+                // Only this request can consume the end after the next props commit.
+                request.pendingEnd = () => {
+                    request.pendingEnd = undefined;
+                    runWhenReady(request, run, isReady);
+                };
+                state.endFollowInterrupted = false;
+                if (state.props.maintainScrollAtEnd) set$(ctx, "isFollowingEnd", true);
+                scheduleImperativeScrollCommit?.();
+            }
             supersedeInitialScroll(ctx);
-            runScrollRequest(token, resolve, run, isReady);
+            if (!toEnd) runWhenReady(request, run, isReady);
+            else if (!scheduleImperativeScrollCommit) request.pendingEnd?.();
         });
 
-    state.runPendingScrollToEnd = () => {
-        const pendingScroll = state.pendingScrollToEnd;
-
-        if (pendingScroll) {
-            state.pendingScrollToEnd = undefined;
-
-            if (scrollRequestTracker.isCurrent(pendingScroll.token)) {
-                runScrollRequest(
-                    pendingScroll.token,
-                    state.pendingScrollResolve!,
-                    () => (state.props.data.length === 0 ? "unreachable" : scrollToEnd(ctx, pendingScroll.options)),
-                    () => isScrollToIndexReady(state.props.data.length - 1, true),
-                );
-            }
-        }
-    };
-
     const scrollIndexIntoView = (
-        options: Parameters<LegendListRef["scrollIndexIntoView"]>[0],
+        options: Parameters<LegendListRef["scrollIndexIntoView"]>[0] & { key?: string },
     ): boolean | "unreachable" => {
         const { index, itemOffset, itemLength, viewportMargin, ...rest } = options;
-        if (index < 0 || index >= state.props.data.length) return "unreachable";
+        if (index < 0 || index >= getDataLength(state)) return "unreachable";
         const hasRegion = itemOffset !== undefined || itemLength !== undefined;
         const observed = getObservedScrollOffset(ctx);
         const position = calculateOffsetForIndex(ctx, index) + getStartOffsetAdjustment(ctx) + (itemOffset ?? 0);
-        const size = hasRegion ? (itemLength ?? 0) : (getItemSizeAtIndex(ctx, index) ?? 0) - ctx.scrollAxisGap;
+        const size = hasRegion ? (itemLength ?? 0) : (getLayoutSize(ctx, index) ?? 0) - ctx.scrollAxisGap;
         const insetTop = getContentInsetTop(ctx);
         const viewportLength = state.scrollLength - insetTop - getContentInsetEnd(ctx);
         const viewportStart = observed + insetTop + (viewportMargin?.start ?? 0);
@@ -206,76 +201,72 @@ export function createImperativeHandle(
         return false;
     };
 
+    const navigateToItem = (
+        { item, ...props }: Parameters<LegendListRef["scrollToItem" | "scrollItemIntoView"]>[0],
+        intoView: boolean,
+    ) =>
+        runScrollWithPromise(() => {
+            const index = findItemIndex(item);
+            if (index < 0) return "unreachable";
+            // The scroller may dispatch a replacement before returning.
+            const target = { ...props, index, key: state.props.keyExtractor ? getId(state, index) : undefined };
+            if (intoView) return scrollIndexIntoView(target);
+            scrollToIndex(ctx, target);
+            return true;
+        });
+
     const refScroller = state.refScroller;
     const clearCaches = (options?: Parameters<LegendListRef["clearCaches"]>[0]) => {
         const mode = options?.mode ?? "sizes";
+        const retainedEstimate = mode === "sizes" ? state.layout?.getEstimatedSize() : undefined;
 
         if (
             mode === "sizes" &&
             state.didContainersLayout &&
             !peek$(ctx, "isFollowingEnd") &&
             !state.scrollingTo &&
-            !scrollRequestTracker.isWaitingToRun()
+            !state.scrollRequest?.waiting
         ) {
             const viewportStart = state.scroll - getStartOffsetAdjustment(ctx);
             const index = findVisibleItemIndex(ctx, viewportStart, viewportStart + state.scrollLength);
-            if (index !== undefined) {
+            const position = getLayoutOffset(ctx, index);
+            if (index !== undefined && position !== undefined) {
                 state.visibleContentAnchor = {
                     key: getId(state, index),
-                    offset: state.scroll - state.positions[index]!,
+                    offset: state.scroll - position,
                     sizeOnly: true,
                 };
             }
         }
         clearItemSizeEstimates(ctx);
-        // Keep rendered sizes as estimates so native content cannot collapse before remeasurement.
-        state.sizesKnown.clear();
-        invalidateFixedItemSizes(state);
-        for (const key in state.averageSizes) {
-            delete state.averageSizes[key];
-        }
-        state.positionRecalculationStartIndex = 0;
+        clearItemSizeHistory(state, mode);
+        clearLayoutStoreKnownSizes(ctx);
         state.scrollForNextCalculateItemsInView = undefined;
-
-        state.pendingTotalSize = undefined;
 
         if (mode === "full") {
             state.visibleContentAnchor = undefined;
-            state.sizes.clear();
             state.totalSize = 0;
             set$(ctx, "totalSize", 0);
             state.indexByKey.clear();
             state.idCache.length = 0;
-            state.positions.length = 0;
-            state.columns.length = 0;
-            state.columnSpans.length = 0;
+        }
+
+        if (retainedEstimate !== undefined || state.props.getFixedItemSize !== undefined) {
+            const store = rebuildLayoutStoreExact(ctx);
+            if (retainedEstimate !== undefined) store?.setEstimatedSize(retainedEstimate);
+            syncLayoutStoreState(ctx);
         }
 
         triggerMountedContainerLayouts(ctx);
         state.triggerCalculateItemsInView?.({ doMVCP: mode === "sizes", forceFullItemPositions: true });
     };
 
-    const reportContentInset = (
-        inset: Parameters<LegendListInternalRef["reportContentInset"]>[0],
-        follow = true,
-        options?: ContentInsetForScrollOptions,
-    ) => {
+    const reportContentInset = (inset: Parameters<LegendListInternalRef["reportContentInset"]>[0], follow = true) => {
         const didChange = setContentInsetOverride(ctx, inset);
         updateScroll(ctx, state.scroll, true, { markHasScrolled: false });
-        if (!didChange) {
-            return;
-        }
-        if (follow) {
+        if (didChange && follow) {
             const didRetargetInitial = retargetActiveInitialScrollAtEnd(ctx);
             if (!didRetargetInitial) doMaintainScrollAtEnd(ctx);
-        } else if (
-            options?.keepInitialScrollAtEnd &&
-            isEndOfContentTarget(state.initialScroll, state.props.data.length)
-        ) {
-            // The inset owner moves the content itself, but only from the offset it sees. An initial
-            // scroll-at-end keeps sending its own end, so that end has to include this inset.
-            if (!state.didFinishInitialScroll) retargetActiveInitialScrollAtEnd(ctx);
-            holdInitialScrollAtEnd(ctx);
         }
     };
 
@@ -291,14 +282,15 @@ export function createImperativeHandle(
             const index =
                 key === undefined
                     ? findVisibleItemIndex(ctx, viewportStart, viewportStart + state.scrollLength)
-                    : getIndexForKey(key);
-            if (index === undefined || state.positions[index] === undefined) return undefined;
+                    : findIndexForKey(state, key);
+            const position = getLayoutOffset(ctx, index);
+            if (index === undefined || position === undefined) return undefined;
             const id = getId(state, index);
-            const offset = viewportStart - state.positions[index]!;
+            const offset = viewportStart - position;
             if (hold && !(peek$(ctx, "isFollowingEnd") && peek$(ctx, "isAtEnd"))) {
                 updateScroll(ctx, observed, true, { markHasScrolled: false });
                 interruptMaintainScrollAtEnd(ctx);
-                state.visibleContentAnchor = { key: id, offset: state.scroll - state.positions[index]! };
+                state.visibleContentAnchor = { key: id, offset: state.scroll - position };
             }
             return { key: String(id), offset };
         },
@@ -312,43 +304,49 @@ export function createImperativeHandle(
         getNativeScrollRef: () => refScroller.current!,
         getScrollableNode: () => refScroller.current!.getScrollableNode(),
         getScrollResponder: () => refScroller.current!.getScrollResponder(),
-        getState: () => ({
-            activeStickyIndex: peek$(ctx, "activeStickyIndex"),
-            contentLength: getContentSize(ctx),
-            data: state.props.data,
-            dataKey: state.props.dataKey,
-            distanceFromEnd: Math.max(0, getContentSize(ctx) - getObservedScrollOffset(ctx) - state.scrollLength),
-            elementAtIndex: (index: number) => ctx.viewRefs.get(findContainerId(ctx, getId(state, index)))?.current,
-            end: state.endNoBuffer,
-            endBuffered: state.endBuffered,
-            getAverageItemSizes: () => getAverageItemSizes(state),
-            indexByKey: (key: string) => state.indexByKey.get(key),
-            isAtEnd: peek$(ctx, "isAtEnd"),
-            isAtStart: peek$(ctx, "isAtStart"),
-            isEndReached: state.isEndReached!,
-            isFollowingEnd: !!peek$(ctx, "isFollowingEnd"),
-            isNearEnd: peek$(ctx, "isNearEnd"),
-            isNearStart: peek$(ctx, "isNearStart"),
-            isStartReached: state.isStartReached!,
-            isWithinMaintainScrollAtEndThreshold: peek$(ctx, "isWithinMaintainScrollAtEndThreshold"),
-            listen: <T extends LegendListListenerType>(signalName: T, cb: (value: ListenerTypeValueMap[T]) => void) =>
-                listen$(ctx, signalName, cb),
-            listenToPosition: (key: string, cb: (value: number) => void) => listenPosition$(ctx, key, cb),
-            positionAtIndex: (index: number) => state.positions[index]!,
-            positionByKey: (key: string) => {
-                const index = state.indexByKey.get(key);
-                return index === undefined ? undefined : state.positions[index];
-            },
-            scroll: state.scroll,
-            scrollLength: state.scrollLength,
-            scrollVelocity: getScrollVelocity(state),
-            sizeAtIndex: (index: number) => state.sizesKnown.get(getId(state, index))!,
-            sizes: state.sizesKnown,
-            start: state.startNoBuffer,
-            startBuffered: state.startBuffered,
-        }),
+        getState: () => {
+            const contentLength = getContentSize(ctx);
+            return {
+                activeStickyIndex: peek$(ctx, "activeStickyIndex"),
+                contentLength,
+                data: state.indexedData.array ?? [],
+                dataKey: state.props.dataKey,
+                distanceFromEnd: Math.max(0, contentLength - getObservedScrollOffset(ctx) - state.scrollLength),
+                elementAtIndex: (index: number) => ctx.viewRefs.get(findContainerId(ctx, getId(state, index)))?.current,
+                end: state.endNoBuffer as number,
+                endBuffered: state.endBuffered,
+                getAverageItemSizes: () => getAverageItemSizes(state),
+                indexByKey: (key: string) => state.indexByKey.get(key),
+                isAtEnd: peek$(ctx, "isAtEnd"),
+                isAtStart: peek$(ctx, "isAtStart"),
+                isEndReached: state.isEndReached!,
+                isFollowingEnd: !!peek$(ctx, "isFollowingEnd"),
+                isNearEnd: peek$(ctx, "isNearEnd"),
+                isNearStart: peek$(ctx, "isNearStart"),
+                isStartReached: state.isStartReached!,
+                isWithinMaintainScrollAtEndThreshold: peek$(ctx, "isWithinMaintainScrollAtEndThreshold"),
+                listen: <T extends LegendListListenerType>(
+                    signalName: T,
+                    cb: (value: ListenerTypeValueMap[T]) => void,
+                ) => listen$(ctx, signalName, cb),
+                listenToPosition: (key: string, cb: (value: number) => void) => listenPosition$(ctx, key, cb),
+                positionAtIndex: (index: number) => getLayoutOffset(ctx, index)!,
+                positionByKey: (key: string) => {
+                    const index = state.indexByKey.get(key);
+                    return getLayoutOffset(ctx, index);
+                },
+                scroll: state.scroll,
+                scrollLength: state.scrollLength,
+                scrollVelocity: getScrollVelocity(state),
+                sizeAtIndex: (index: number) => state.sizesKnown.get(getId(state, index)),
+                sizes: state.sizesKnown,
+                start: state.startNoBuffer as number,
+                startBuffered: state.startBuffered,
+            };
+        },
+        recordInteraction: () => recordViewabilityInteraction(ctx),
         reportContentInset,
-        reportContentInsetForScrollInternal: (inset, options) => reportContentInset(inset, false, options),
+        reportContentInsetForScrollInternal: (inset) => reportContentInset(inset, false),
         reportViewabilityInsetEndInternal: (inset) => {
             const next = Number.isFinite(inset) ? Math.max(0, inset) : 0;
             if (next === (state.viewabilityInsetEnd ?? 0)) {
@@ -357,13 +355,12 @@ export function createImperativeHandle(
             state.viewabilityInsetEnd = next;
             // The controller scrolls on the UI thread; retain ownership through trailing frames.
             if (isScreenReaderEnabled()) armAppScrollRearm(ctx);
-            if (state.viewabilityConfigCallbackPairs && state.startNoBuffer != null && state.endNoBuffer != null) {
+            if (state.viewabilityPairs && state.startNoBuffer != null && state.endNoBuffer != null) {
                 // A keyboard can cover stationary content without a scroll event.
                 // Refresh viewability only; occlusion must not initiate scrolling.
                 updateViewableItems(
-                    state,
                     ctx,
-                    state.viewabilityConfigCallbackPairs,
+                    state.viewabilityPairs,
                     state.scrollLength,
                     state.startNoBuffer,
                     state.endNoBuffer,
@@ -373,73 +370,74 @@ export function createImperativeHandle(
             }
         },
         scrollIndexIntoView: (options) => runScrollWithPromise(() => scrollIndexIntoView(options)),
-        scrollItemIntoView: ({ item, ...props }) =>
-            runScrollWithPromise(() => {
-                const index = state.props.data.indexOf(item);
-                if (index !== -1) {
-                    const result = scrollIndexIntoView({ index, ...props });
-                    if (result === true && state.scrollingTo && state.props.keyExtractor)
-                        state.scrollingTo.key = getId(state, index);
-                    return result;
-                }
-                return "unreachable";
-            }),
+        scrollItemIntoView: (options) => navigateToItem(options, true),
         scrollToEnd: (options) =>
-            new Promise<void>((resolve) => {
-                if (state.isUnmounted) {
-                    resolve();
-                    return;
-                }
-                const token = scrollRequestTracker.start(resolve);
-                state.endFollowInterrupted = false;
-                if (state.props.maintainScrollAtEnd) set$(ctx, "isFollowingEnd", true);
-                state.pendingScrollToEnd = {
-                    options,
-                    token,
-                };
-
-                scheduleImperativeScrollCommit?.();
-                supersedeInitialScroll(ctx);
-                if (!scheduleImperativeScrollCommit) {
-                    state.runPendingScrollToEnd?.();
-                }
-            }),
+            runScrollWithPromise(
+                () => scrollToEnd(ctx, options) || "unreachable",
+                () => isScrollToIndexReady(getDataLength(state) - 1, true),
+                true,
+            ),
         scrollToIndex: (params) =>
             runScrollWithPromise(
                 () => {
-                    if (state.props.data.length === 0) return "unreachable";
+                    if (getDataLength(state) === 0) return "unreachable";
                     scrollToIndex(ctx, params);
                     return true;
                 },
                 params.index >= 0 ? () => isScrollToIndexReady(params.index) : undefined,
             ),
-        scrollToItem: ({ item, ...props }) =>
-            runScrollWithPromise(() => {
-                const index = state.props.data.indexOf(item);
-                if (index !== -1) {
-                    scrollToIndex(ctx, { index, ...props });
-                    if (state.scrollingTo && state.props.keyExtractor) state.scrollingTo.key = getId(state, index);
-                    return true;
+        scrollToItem: (options) => navigateToItem(options, false),
+        scrollToKey: ({ key, ...params }) => {
+            // Readiness can span many frames. Reuse a lookup until the data or keys change.
+            let scanned: typeof state.indexedData;
+            let epoch: number;
+            let version: typeof state.props.dataVersion;
+            let length: number;
+            let cachedIndex: number | undefined;
+            const lookup = () => {
+                const data = state.indexedData;
+                const revision = state.props.dataSource?.getRevision() ?? state.props.dataVersion;
+                if (
+                    data !== scanned ||
+                    epoch !== state.dataChangeEpoch ||
+                    version !== revision ||
+                    length !== data.getLength() ||
+                    (cachedIndex === undefined && data.source && state.indexByKey.has(key))
+                ) {
+                    scanned = data;
+                    epoch = state.dataChangeEpoch;
+                    version = revision;
+                    length = data.getLength();
+                    cachedIndex = findIndexForKey(state, key);
                 }
-                return "unreachable";
-            }),
-        scrollToKey: ({ key, ...params }) =>
-            runScrollWithPromise(
+                return cachedIndex;
+            };
+            return runScrollWithPromise(
                 () => {
-                    const index = getIndexForKey(key);
+                    const index = lookup();
                     if (index === undefined) return "unreachable";
-                    scrollToIndex(ctx, { ...params, index });
-                    if (state.scrollingTo) state.scrollingTo.key = getId(state, index);
+                    scrollToIndex(ctx, { ...params, index, key: getId(state, index) });
                     return true;
                 },
                 () => {
-                    const index = getIndexForKey(key);
+                    const index = lookup();
                     return index !== undefined && isScrollToIndexReady(index);
                 },
-            ),
+            );
+        },
         scrollToOffset: (params) =>
             runScrollWithPromise(() => {
-                scrollTo(ctx, { ...params, clampToContentContainerMinSize: true });
+                const originDistance = getDistanceFromStart(ctx, getObservedScrollOffset(ctx));
+                const threshold = state.props.onStartReachedThreshold! * state.scrollLength;
+                scrollTo(ctx, {
+                    ...params,
+                    canSeekToStartEdge:
+                        !params.animated &&
+                        getDistanceFromStart(ctx, params.offset) <= EDGE_POSITION_EPSILON &&
+                        originDistance > EDGE_POSITION_EPSILON &&
+                        isOutsideThresholdHysteresis(originDistance, false, threshold),
+                    clampToContentContainerMinSize: true,
+                });
                 return true;
             }),
         setItemSize: (itemKey, size) => {
@@ -449,8 +447,8 @@ export function createImperativeHandle(
             state.scrollProcessingEnabled = enabled;
         },
         setVisibleContentAnchorOffset: (value: number | ((val: number) => number)) => {
-            const val = isFunction(value) ? value(peek$(ctx, "scrollAdjustUserOffset") || 0) : value;
-            set$(ctx, "scrollAdjustUserOffset", val);
+            const val = isFunction(value) ? value(peek$(ctx, Signal.scrollAdjustUserOffset) || 0) : value;
+            set$(ctx, Signal.scrollAdjustUserOffset, val);
         },
     };
 }

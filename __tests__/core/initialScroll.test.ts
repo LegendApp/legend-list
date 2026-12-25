@@ -6,6 +6,7 @@ import {
     resolveInitialScrollOffset,
     setInitialScrollTarget,
 } from "../../src/core/initialScroll";
+import { syncLayoutStoreState, syncLayoutStoreStructure } from "../../src/core/layoutStoreLifecycle";
 import * as scrollToModule from "../../src/core/scrollTo";
 import type { StateContext } from "../../src/state/state";
 import { createMockContext } from "../__mocks__/createMockContext";
@@ -25,10 +26,9 @@ describe("initialScroll", () => {
         const ctx = createMockContext(
             { totalSize: 1000 },
             {
-                initialScrollSession: {
+                initialScroll: {
                     kind: "offset",
-                    previousDataLength: 0,
-                } as StateContext["state"]["initialScrollSession"],
+                } as StateContext["state"]["initialScroll"],
                 positions: [0, 100, 200, 300, 400, 500],
                 scrollLength: 300,
             },
@@ -67,10 +67,9 @@ describe("initialScroll", () => {
         const ctx = createMockContext(
             { totalSize: 1000 },
             {
-                initialScrollSession: {
-                    kind: "bootstrap",
-                    previousDataLength: 0,
-                } as StateContext["state"]["initialScrollSession"],
+                initialScroll: {
+                    kind: "index",
+                } as StateContext["state"]["initialScroll"],
                 positions: [0, 100, 200, 300, 400, 500, 600, 700, 800, 900],
                 scrollLength: 300,
             },
@@ -83,15 +82,49 @@ describe("initialScroll", () => {
         expect(result).toBe(700);
     });
 
+    it("resolves initial index and tail offsets from the prefix layout store when positions are sparse", () => {
+        const ctx = createMockContext(
+            {},
+            {
+                initialScroll: {
+                    kind: "index",
+                } as StateContext["state"]["initialScroll"],
+                positions: [],
+                props: {
+                    data: Array.from({ length: 100 }, (_, index) => ({ id: index })),
+                    estimatedItemSize: 50,
+                },
+                scrollLength: 300,
+            },
+        );
+        syncLayoutStoreStructure(ctx);
+        syncLayoutStoreState(ctx);
+
+        expect(
+            resolveInitialScrollOffset(ctx, {
+                index: 90,
+                viewPosition: 1,
+            }),
+        ).toBe(4250);
+        expect(
+            resolveInitialScrollOffset(ctx, {
+                index: 99,
+                viewPosition: 1,
+            }),
+        ).toBe(4700);
+        expect(ctx.state.idCache[90]).toBeUndefined();
+    });
+
     it("waits for measured layout before advancing bootstrap sessions that are not already scrolling", () => {
         const ctx = createMockContext(
             { totalSize: 1000 },
             {
-                initialScroll: { index: 3, viewOffset: 0 } as StateContext["state"]["initialScroll"],
-                initialScrollSession: {
-                    kind: "bootstrap",
-                    previousDataLength: 0,
-                } as StateContext["state"]["initialScrollSession"],
+                initialScroll: {
+                    index: 3,
+                    kind: "index",
+                    viewOffset: 0,
+                },
+
                 positions: [0, 100, 200, 300, 400],
                 queuedInitialLayout: false,
                 scrollLength: 300,
@@ -106,11 +139,12 @@ describe("initialScroll", () => {
         const ctx = createMockContext(
             { totalSize: 1000 },
             {
-                initialScroll: { index: 3, viewOffset: 0 } as StateContext["state"]["initialScroll"],
-                initialScrollSession: {
-                    kind: "bootstrap",
-                    previousDataLength: 0,
-                } as StateContext["state"]["initialScrollSession"],
+                initialScroll: {
+                    index: 3,
+                    kind: "index",
+                    viewOffset: 0,
+                },
+
                 positions: [0, 100, 200, 300, 400],
                 queuedInitialLayout: false,
                 scrollingTo: {
@@ -124,7 +158,7 @@ describe("initialScroll", () => {
         );
 
         expect(advanceCurrentInitialScrollSession(ctx)).toBe(true);
-        expect(ctx.state.initialScroll?.contentOffset).toBe(300);
+        expect((ctx.state.initialScroll ?? ctx.state.initialScrollAnchor)?.contentOffset).toBe(300);
         expect(scrollToSpy).toHaveBeenCalledWith(
             ctx,
             expect.objectContaining({
@@ -143,12 +177,10 @@ describe("initialScroll", () => {
                 initialScroll: {
                     contentOffset: 300,
                     index: 3,
+                    kind: "index",
                     viewOffset: 0,
-                } as StateContext["state"]["initialScroll"],
-                initialScrollSession: {
-                    kind: "bootstrap",
-                    previousDataLength: 0,
-                } as StateContext["state"]["initialScrollSession"],
+                },
+
                 positions: [0, 100, 200, 300, 400],
                 queuedInitialLayout: true,
                 scrollingTo: {
@@ -173,13 +205,11 @@ describe("initialScroll", () => {
                 initialScroll: {
                     contentOffset: 100,
                     index: 3,
+                    kind: "index",
                     viewOffset: 0,
                     viewPosition: 1,
-                } as StateContext["state"]["initialScroll"],
-                initialScrollSession: {
-                    kind: "bootstrap",
-                    previousDataLength: 0,
-                } as StateContext["state"]["initialScrollSession"],
+                },
+
                 positions: [0, 100, 200, 300, 400],
                 queuedInitialLayout: true,
                 scroll: 100,
@@ -196,7 +226,7 @@ describe("initialScroll", () => {
         );
 
         expect(advanceCurrentInitialScrollSession(ctx, { forceScroll: true })).toBe(true);
-        expect(ctx.state.initialScroll?.contentOffset).toBe(300);
+        expect((ctx.state.initialScroll ?? ctx.state.initialScrollAnchor)?.contentOffset).toBe(300);
         expect(scrollToSpy).toHaveBeenCalledWith(
             ctx,
             expect.objectContaining({
@@ -215,12 +245,10 @@ describe("initialScroll", () => {
                 initialScroll: {
                     contentOffset: 220,
                     index: 0,
-                    viewOffset: 0,
-                } as StateContext["state"]["initialScroll"],
-                initialScrollSession: {
                     kind: "offset",
-                    previousDataLength: 0,
-                } as StateContext["state"]["initialScrollSession"],
+                    viewOffset: 0,
+                },
+
                 lastLayout: { height: 300, width: 320, x: 0, y: 0 } as StateContext["state"]["lastLayout"],
                 scrollLength: 300,
             },
@@ -245,12 +273,10 @@ describe("initialScroll", () => {
                 initialScroll: {
                     contentOffset: 220,
                     index: 0,
-                    viewOffset: 0,
-                } as StateContext["state"]["initialScroll"],
-                initialScrollSession: {
                     kind: "offset",
-                    previousDataLength: 0,
-                } as StateContext["state"]["initialScrollSession"],
+                    viewOffset: 0,
+                },
+
                 scroll: 220.5,
                 scrollLength: 300,
                 scrollPending: 220.5,
@@ -268,8 +294,7 @@ describe("initialScroll", () => {
         const ctx = createMockContext(
             {},
             {
-                initialScroll: { contentOffset: 220, index: 0 },
-                initialScrollSession: { kind: "offset" },
+                initialScroll: { contentOffset: 220, index: 0, kind: "offset" },
                 lastNativeScroll: 0,
                 scroll: 220,
                 scrollPending: 220,
@@ -285,8 +310,7 @@ describe("initialScroll", () => {
         const ctx = createMockContext(
             {},
             {
-                initialScroll: { contentOffset: 220, index: 0 },
-                initialScrollSession: { kind: "offset" },
+                initialScroll: { contentOffset: 220, index: 0, kind: "offset" },
                 scroll: 220,
                 scrollingTo: { isInitialScroll: true, offset: 220 },
                 scrollPending: 220,
@@ -305,10 +329,9 @@ describe("initialScroll", () => {
             {},
             {
                 didFinishInitialScroll: true,
-                initialScrollSession: {
+                initialScroll: {
                     kind: "offset",
-                    previousDataLength: 0,
-                } as StateContext["state"]["initialScrollSession"],
+                } as StateContext["state"]["initialScroll"],
             },
         );
 
@@ -324,7 +347,7 @@ describe("initialScroll", () => {
 
         expect(ctx.state.didFinishInitialScroll).toBe(false);
         expect(ctx.values.get("readyToRender")).toBe(false);
-        expect(ctx.state.initialScrollSession).toMatchObject({
+        expect(ctx.state.initialScroll ?? ctx.state.initialScrollAnchor).toMatchObject({
             kind: "offset",
         });
     });

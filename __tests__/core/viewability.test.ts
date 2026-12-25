@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, it } from "bun:test";
+import { Signal } from "@/state/Signal";
+import { beforeEach, describe, expect, it, spyOn } from "bun:test";
 import "../setup"; // Import global test setup
 
-import { setupViewability, updateViewableItems } from "../../src/core/viewability";
+import { hasViewabilityConsumers, setupViewability, updateViewableItems } from "../../src/core/viewability";
 import type { StateContext } from "../../src/state/state";
 import type {
     OnViewableItemsChangedInfo,
@@ -13,7 +14,7 @@ import type {
 import type { InternalState } from "../../src/types.internal";
 import { createMockContext } from "../__mocks__/createMockContext";
 import { createMockState as createMockStateOrig } from "../__mocks__/createMockState";
-import { setLayoutValue } from "../helpers/layoutArrays";
+import { setLayoutValue } from "../helpers/layoutStore";
 
 function createMockState(
     overrides: Partial<Omit<InternalState, "props"> & { props: Partial<InternalState["props"]> }> = {},
@@ -55,6 +56,15 @@ function createMockState(
     });
 }
 
+function updateMockViewableItems(
+    state: InternalState,
+    ctx: StateContext,
+    ...args: Parameters<typeof updateViewableItems> extends [StateContext, ...infer Rest] ? Rest : never
+) {
+    ctx.state = state;
+    updateViewableItems(ctx, ...args);
+}
+
 describe("viewability system", () => {
     describe("explicit viewport occlusion", () => {
         function measure(size: number, inset: number | undefined, config: ViewabilityConfig) {
@@ -71,7 +81,6 @@ describe("viewability system", () => {
             ctx.state = state;
             let items: ViewToken[] = [];
             updateViewableItems(
-                state,
                 ctx,
                 [
                     {
@@ -152,16 +161,15 @@ describe("viewability system", () => {
                 sizes: new Map([["row", 100]]),
             });
             const ctx = createMockContext({
-                alignItemsAtEndPadding: 10,
+                [Signal.alignItemsAtEndPadding]: 10,
                 containerItemKey0: "row",
                 headerSize: 5,
                 numContainers: 1,
-                stylePaddingTop: 50,
+                [Signal.stylePaddingTop]: 50,
             });
             ctx.state = state;
 
             updateViewableItems(
-                state,
                 ctx,
                 [{ viewabilityConfig: { id: "horizontal", itemVisiblePercentThreshold: 60 } }],
                 100,
@@ -177,10 +185,25 @@ describe("viewability system", () => {
     }
 
     describe("setupViewability", () => {
-        it("should return undefined when no viewability config provided", () => {
+        it("should create an inactive default config when no viewability props are provided", () => {
             const props = {};
             const result = setupViewability(props);
-            expect(result).toBeUndefined();
+            const ctx = createMockContext();
+            expect(result).toHaveLength(1);
+            expect(result[0].viewabilityConfig).toMatchObject({ id: "", viewAreaCoveragePercentThreshold: 0 });
+            expect(hasViewabilityConsumers(ctx, result)).toBe(false);
+        });
+
+        it("should keep a config without callbacks on the cheap viewability path", () => {
+            const result = setupViewability({ viewabilityConfig: { startOffset: 40 } });
+            const ctx = createMockContext();
+
+            expect(result[0].viewabilityConfig).toMatchObject({
+                id: "",
+                startOffset: 40,
+                viewAreaCoveragePercentThreshold: 0,
+            });
+            expect(hasViewabilityConsumers(ctx, result)).toBe(false);
         });
 
         it("should create viewability config from viewabilityConfig and onViewableItemsChanged", () => {
@@ -244,7 +267,9 @@ describe("viewability system", () => {
 
             const props = { viewabilityConfigCallbackPairs: pairs };
             const result = setupViewability(props);
-            expect(result).toBe(pairs);
+            expect(result).toHaveLength(2);
+            expect(result[0]).toEqual(pairs[0]);
+            expect(result[1].viewabilityConfig.id).toBe("");
         });
 
         it("should handle edge case with missing viewabilityConfig id", () => {
@@ -275,7 +300,7 @@ describe("viewability system", () => {
                 containerItemKey4: "item-4",
                 headerSize: 0,
                 numContainers: 5,
-                stylePaddingTop: 0,
+                [Signal.stylePaddingTop]: 0,
             });
 
             mockState = createMockState();
@@ -312,8 +337,37 @@ describe("viewability system", () => {
             });
         });
 
+        it("replays current item data without changing membership or mutating old snapshots", () => {
+            const sample = () => updateMockViewableItems(mockState, mockCtx, viewabilityPairs, 500, 0, 2);
+            sample();
+            const initial = onViewableItemsChangedCalls[0].viewableItems;
+            const replacement = { id: 0, text: "new" };
+            mockState = createMockState();
+            mockState.props.data![0] = replacement;
+            sample();
+            expect(onViewableItemsChangedCalls).toHaveLength(1);
+            expect(initial[0].item.text).toBe("Item 0");
+            expect(mockCtx.mapViewabilityConfigStates.get("test-config")?.byContainer[0]?.item).toBe(replacement);
+        });
+
+        it("retains an already visible row when it takes an exiting row's container", () => {
+            updateMockViewableItems(mockState, mockCtx, viewabilityPairs, 500, 0, 1);
+            mockState.containerItemKeys.set("item-1", 0);
+            updateMockViewableItems(mockState, mockCtx, viewabilityPairs, 500, 1, 1);
+            const current = mockCtx.mapViewabilityConfigStates.get("test-config")!;
+            expect(current.byContainer[0]).toMatchObject({ isViewable: true, key: "item-1" });
+            expect(onViewableItemsChangedCalls[1].changed.map((t: ViewToken) => t.key)).toEqual(["item-0"]);
+        });
+
+        it("drops row snapshots along with a removed config", () => {
+            updateMockViewableItems(mockState, mockCtx, viewabilityPairs, 500, 0, 2);
+            expect(mockCtx.mapViewabilityConfigStates.get("test-config")?.byContainer[0]?.isViewable).toBe(true);
+            setupViewability({ viewabilityConfig: { id: "different" } }, mockCtx);
+            expect(mockCtx.mapViewabilityConfigStates.get("test-config")?.byContainer[0]).toBeUndefined();
+        });
+
         it("should update viewable items immediately when no minimumViewTime", () => {
-            updateViewableItems(mockState, mockCtx, viewabilityPairs, 500, 0, 2, 0, 4);
+            updateMockViewableItems(mockState, mockCtx, viewabilityPairs, 500, 0, 2, 0, 4);
 
             // Should trigger callback immediately
             expect(onViewableItemsChangedCalls).toHaveLength(1);
@@ -323,6 +377,77 @@ describe("viewability system", () => {
                 start: 0,
                 startBuffered: 0,
             });
+        });
+
+        it("should exclude startOffset from the effective viewability viewport", () => {
+            const calls: OnViewableItemsChangedInfo<any>[] = [];
+            const pairs: ViewabilityConfigCallbackPair[] = [
+                {
+                    onViewableItemsChanged: (info) => calls.push(info),
+                    viewabilityConfig: { id: "offset", startOffset: 100, viewAreaCoveragePercentThreshold: 0 },
+                },
+            ];
+
+            updateMockViewableItems(mockState, mockCtx, pairs, 200, 0, 1);
+
+            expect(calls).toHaveLength(1);
+            expect(calls[0].viewableItems.map((token) => token.index)).toEqual([1]);
+            expect(mockCtx.mapViewabilityAmountValues.get(1)).toMatchObject({
+                index: 1,
+                scrollSize: 100,
+                sizeVisible: 100,
+            });
+        });
+
+        it("should apply each callback pair's own startOffset", () => {
+            const calls: number[][] = [];
+            const pairs: ViewabilityConfigCallbackPair[] = [
+                {
+                    onViewableItemsChanged: (info) => calls.push(info.viewableItems.map((token) => token.index)),
+                    viewabilityConfig: { id: "full", startOffset: 0, viewAreaCoveragePercentThreshold: 0 },
+                },
+                {
+                    onViewableItemsChanged: (info) => calls.push(info.viewableItems.map((token) => token.index)),
+                    viewabilityConfig: { id: "offset", startOffset: 100, viewAreaCoveragePercentThreshold: 0 },
+                },
+            ];
+
+            updateMockViewableItems(mockState, mockCtx, pairs, 200, 0, 1);
+
+            expect(calls).toEqual([[0, 1], [1]]);
+        });
+
+        it("publishes an exit exactly once when a row ends at the top edge", () => {
+            const amounts: ViewAmountToken[] = [];
+            mockCtx.mapViewabilityAmountCallbacks.set(0, new Set([(value: ViewAmountToken) => amounts.push(value)]));
+            viewabilityPairs[0].viewabilityConfig = { id: "edge", viewAreaCoveragePercentThreshold: 0 };
+            updateMockViewableItems(mockState, mockCtx, viewabilityPairs, 200, 0, 1);
+            mockState.scroll = 100;
+            updateMockViewableItems(mockState, mockCtx, viewabilityPairs, 200, 1, 2);
+            mockState.scroll++;
+            updateMockViewableItems(mockState, mockCtx, viewabilityPairs, 200, 1, 2);
+
+            expect(onViewableItemsChangedCalls).toHaveLength(2);
+            expect(onViewableItemsChangedCalls[1].changed).toMatchObject([
+                { isViewable: false, key: "item-0" },
+                { isViewable: true, key: "item-2" },
+            ]);
+            expect(amounts.at(-1)).toMatchObject({ isViewable: false, key: "item-0" });
+        });
+
+        it("reuses prepared keys and reads missing keys once across multiple thresholds", () => {
+            const reads: number[] = [];
+            mockState.props.keyExtractor = (item: { id: number }) => {
+                reads.push(item.id);
+                return `item-${item.id}`;
+            };
+            const pairs = [...viewabilityPairs, { viewabilityConfig: { id: "second", startOffset: 60 } }];
+            updateMockViewableItems(mockState, mockCtx, pairs, 500, 0, 3);
+            expect(reads).toEqual([]);
+            mockState.idCache.length = 2;
+            updateMockViewableItems(mockState, mockCtx, pairs, 500, 0, 3);
+            expect(reads).toEqual([2, 3]);
+            expect(onViewableItemsChangedCalls).toHaveLength(1);
         });
 
         it("should delay updates when minimumViewTime is set", async () => {
@@ -339,7 +464,7 @@ describe("viewability system", () => {
 
             setupViewability({ viewabilityConfigCallbackPairs: pairs });
 
-            updateViewableItems(mockState, mockCtx, pairs, 500, 0, 2);
+            updateMockViewableItems(mockState, mockCtx, pairs, 500, 0, 2);
 
             // Should not trigger immediately
             expect(onViewableItemsChangedCalls).toHaveLength(0);
@@ -358,13 +483,13 @@ describe("viewability system", () => {
             });
 
             expect(() => {
-                updateViewableItems(emptyState, mockCtx, viewabilityPairs, 500, 0, 0);
+                updateMockViewableItems(emptyState, mockCtx, viewabilityPairs, 500, 0, 0);
             }).not.toThrow();
         });
 
         it("should track viewable items changes correctly", () => {
             // First update with items 0-2 visible
-            updateViewableItems(mockState, mockCtx, viewabilityPairs, 500, 0, 2);
+            updateMockViewableItems(mockState, mockCtx, viewabilityPairs, 500, 0, 2);
             expect(onViewableItemsChangedCalls).toHaveLength(1);
 
             const firstCall = onViewableItemsChangedCalls[0];
@@ -379,7 +504,7 @@ describe("viewability system", () => {
             onViewableItemsChangedCalls.length = 0;
 
             // Second update with different range (items 1-3)
-            updateViewableItems(mockState, mockCtx, viewabilityPairs, 500, 1, 3);
+            updateMockViewableItems(mockState, mockCtx, viewabilityPairs, 500, 1, 3);
             expect(onViewableItemsChangedCalls).toHaveLength(1);
 
             const secondCall = onViewableItemsChangedCalls[0];
@@ -417,7 +542,7 @@ describe("viewability system", () => {
                 sizeVisible: 0,
             });
 
-            updateViewableItems(mockState, mockCtx, viewabilityPairs, 500, 12, 12);
+            updateMockViewableItems(mockState, mockCtx, viewabilityPairs, 500, 12, 12);
 
             expect(onViewableItemsChangedCalls).toHaveLength(1);
             expect(onViewableItemsChangedCalls[0].viewableItems).toEqual([
@@ -426,7 +551,7 @@ describe("viewability system", () => {
         });
 
         it("should keep a moved previous viewable item viewable at its current index", () => {
-            updateViewableItems(mockState, mockCtx, viewabilityPairs, 500, 0, 2);
+            updateMockViewableItems(mockState, mockCtx, viewabilityPairs, 500, 0, 2);
             expect(onViewableItemsChangedCalls).toHaveLength(1);
             expect(onViewableItemsChangedCalls[0].viewableItems.map((token: ViewToken) => token.key)).toContain(
                 "item-2",
@@ -438,11 +563,13 @@ describe("viewability system", () => {
             mockState.props.data = data;
             mockState.idCache = data.map((item) => `item-${item.id}`);
             mockState.indexByKey = new Map(data.map((item, index) => [`item-${item.id}`, index]));
-            mockState.positions = Array.from({ length: 13 }, (_, i) => i * 100);
+            Array.from({ length: 13 }, (_, i) => i * 100).forEach((offset, index) =>
+                setLayoutValue(mockState, "positions", index, offset),
+            );
             mockState.scroll = 1000;
             mockState.sizes.set("item-2", 100);
 
-            updateViewableItems(mockState, mockCtx, viewabilityPairs, 500, 10, 12);
+            updateMockViewableItems(mockState, mockCtx, viewabilityPairs, 500, 10, 12);
 
             expect(onViewableItemsChangedCalls).toHaveLength(0);
             expect(mockCtx.mapViewabilityConfigStates?.get("test-config")?.viewableItems).toContainEqual(
@@ -454,7 +581,7 @@ describe("viewability system", () => {
         });
 
         it("should report a moved previous viewable item as not viewable when it leaves the range", () => {
-            updateViewableItems(mockState, mockCtx, viewabilityPairs, 500, 0, 2);
+            updateMockViewableItems(mockState, mockCtx, viewabilityPairs, 500, 0, 2);
             expect(onViewableItemsChangedCalls).toHaveLength(1);
             expect(onViewableItemsChangedCalls[0].viewableItems.map((token: ViewToken) => token.key)).toContain(
                 "item-2",
@@ -466,10 +593,12 @@ describe("viewability system", () => {
             mockState.props.data = data;
             mockState.idCache = data.map((item) => `item-${item.id}`);
             mockState.indexByKey = new Map(data.map((item, index) => [`item-${item.id}`, index]));
-            mockState.positions = Array.from({ length: 13 }, (_, i) => i * 100);
+            Array.from({ length: 13 }, (_, i) => i * 100).forEach((offset, index) =>
+                setLayoutValue(mockState, "positions", index, offset),
+            );
             mockState.sizes.set("item-2", 100);
 
-            updateViewableItems(mockState, mockCtx, viewabilityPairs, 500, 0, 1);
+            updateMockViewableItems(mockState, mockCtx, viewabilityPairs, 500, 0, 1);
 
             expect(onViewableItemsChangedCalls).toHaveLength(1);
             expect(onViewableItemsChangedCalls[0].viewableItems.map((token: ViewToken) => token.key)).not.toContain(
@@ -481,7 +610,7 @@ describe("viewability system", () => {
         });
 
         it("should report a removed previous viewable item as not viewable", () => {
-            updateViewableItems(mockState, mockCtx, viewabilityPairs, 500, 0, 2);
+            updateMockViewableItems(mockState, mockCtx, viewabilityPairs, 500, 0, 2);
             expect(onViewableItemsChangedCalls).toHaveLength(1);
             expect(onViewableItemsChangedCalls[0].viewableItems.map((token: ViewToken) => token.key)).toContain(
                 "item-2",
@@ -498,9 +627,9 @@ describe("viewability system", () => {
                 ["item-3", 2],
                 ["item-4", 3],
             ]);
-            mockState.positions = [0, 100, 250, 450];
+            [0, 100, 250, 450].forEach((offset, index) => setLayoutValue(mockState, "positions", index, offset));
 
-            updateViewableItems(mockState, mockCtx, viewabilityPairs, 500, 0, 1);
+            updateMockViewableItems(mockState, mockCtx, viewabilityPairs, 500, 0, 1);
 
             expect(onViewableItemsChangedCalls).toHaveLength(1);
             expect(onViewableItemsChangedCalls[0].changed).toContainEqual(
@@ -509,28 +638,33 @@ describe("viewability system", () => {
         });
 
         it("should report a previous viewable item with a missing current position as not viewable", () => {
-            updateViewableItems(mockState, mockCtx, viewabilityPairs, 500, 0, 2);
+            updateMockViewableItems(mockState, mockCtx, viewabilityPairs, 500, 0, 2);
             expect(onViewableItemsChangedCalls).toHaveLength(1);
             expect(onViewableItemsChangedCalls[0].viewableItems.map((token: ViewToken) => token.key)).toContain(
                 "item-2",
             );
 
             onViewableItemsChangedCalls.length = 0;
-            mockState.positions[2] = undefined as any;
+            const store = mockState.layout!;
+            const getOffset = store.getOffset.bind(store);
+            const offsetSpy = spyOn(store, "getOffset").mockImplementation((index) =>
+                index === 2 ? undefined : getOffset(index),
+            );
 
-            updateViewableItems(mockState, mockCtx, viewabilityPairs, 500, 0, 1);
+            updateMockViewableItems(mockState, mockCtx, viewabilityPairs, 500, 0, 1);
 
             expect(onViewableItemsChangedCalls).toHaveLength(1);
             expect(onViewableItemsChangedCalls[0].changed).toContainEqual(
                 expect.objectContaining({ index: 2, isViewable: false, key: "item-2" }),
             );
+            offsetSpy.mockRestore();
         });
 
         it("should handle scroll position changes affecting viewability", () => {
             // Scroll down so first items are out of view
             const scrolledState = createMockState({ scroll: 300 });
 
-            updateViewableItems(scrolledState, mockCtx, viewabilityPairs, 500, 2, 4);
+            updateMockViewableItems(scrolledState, mockCtx, viewabilityPairs, 500, 2, 4);
             expect(onViewableItemsChangedCalls).toHaveLength(1);
         });
 
@@ -563,28 +697,22 @@ describe("viewability system", () => {
 
             // Run updateViewableItems - the computeViewability should calculate negative sizeVisible
             // and the cleanup should remove it
-            updateViewableItems(mockState, mockCtx, viewabilityPairs, 500, 0, 2);
+            updateMockViewableItems(mockState, mockCtx, viewabilityPairs, 500, 0, 2);
 
             expect(mockCtx.mapViewabilityAmountValues.has(99)).toBe(false);
         });
 
-        it("should mark missing positions as invalid and clean them up", () => {
-            updateViewableItems(mockState, mockCtx, viewabilityPairs, 500, 0, 2);
+        it("should fall back to estimated positions when stored positions are missing", () => {
+            updateMockViewableItems(mockState, mockCtx, viewabilityPairs, 500, 0, 2);
             expect(onViewableItemsChangedCalls).toHaveLength(1);
 
             onViewableItemsChangedCalls.length = 0;
-            mockState.positions[1] = undefined;
+            setLayoutValue(mockState, "positions", 1, undefined);
 
-            updateViewableItems(mockState, mockCtx, viewabilityPairs, 500, 0, 2);
+            updateMockViewableItems(mockState, mockCtx, viewabilityPairs, 500, 0, 2);
 
-            expect(mockCtx.mapViewabilityAmountValues.has(1)).toBe(false);
-            expect(onViewableItemsChangedCalls).toHaveLength(1);
-            expect(onViewableItemsChangedCalls[0].changed).toContainEqual(
-                expect.objectContaining({
-                    isViewable: false,
-                    key: "item-1",
-                }),
-            );
+            expect(mockCtx.mapViewabilityAmountValues.has(1)).toBe(true);
+            expect(onViewableItemsChangedCalls).toHaveLength(0);
         });
 
         it("should handle corrupted viewability state gracefully", () => {
@@ -602,7 +730,7 @@ describe("viewability system", () => {
             setupViewability({ viewabilityConfigCallbackPairs: corruptedPairs });
 
             expect(() => {
-                updateViewableItems(mockState, mockCtx, corruptedPairs, 500, 0, 2);
+                updateMockViewableItems(mockState, mockCtx, corruptedPairs, 500, 0, 2);
             }).not.toThrow();
         });
 
@@ -617,7 +745,7 @@ describe("viewability system", () => {
 
             // Update with smaller range to avoid performance issues
             expect(() => {
-                updateViewableItems(largeState, mockCtx, viewabilityPairs, 500, 0, 9);
+                updateMockViewableItems(largeState, mockCtx, viewabilityPairs, 500, 0, 9);
             }).not.toThrow();
         });
 
@@ -626,7 +754,7 @@ describe("viewability system", () => {
 
             // Simulate rapid scrolling with 100 updates
             for (let i = 0; i < 100; i++) {
-                updateViewableItems(mockState, mockCtx, viewabilityPairs, 500, i % 3, (i % 3) + 2);
+                updateMockViewableItems(mockState, mockCtx, viewabilityPairs, 500, i % 3, (i % 3) + 2);
             }
 
             const duration = performance.now() - start;
@@ -658,7 +786,7 @@ describe("viewability system", () => {
 
             // Context has no container mappings
             expect(() => {
-                updateViewableItems(mockState, mockCtx, pairs, 500, 0, 2);
+                updateMockViewableItems(mockState, mockCtx, pairs, 500, 0, 2);
             }).not.toThrow();
         });
 
@@ -695,7 +823,7 @@ describe("viewability system", () => {
             setupViewability({ viewabilityConfigCallbackPairs: pairs });
 
             expect(() => {
-                updateViewableItems(extremeState, mockCtx, pairs, 500, 0, 2);
+                updateMockViewableItems(extremeState, mockCtx, pairs, 500, 0, 2);
             }).not.toThrow();
         });
 
@@ -717,7 +845,7 @@ describe("viewability system", () => {
             setupViewability({ viewabilityConfigCallbackPairs: pairs });
 
             expect(() => {
-                updateViewableItems(corruptedState, mockCtx, pairs, 500, 0, 2);
+                updateMockViewableItems(corruptedState, mockCtx, pairs, 500, 0, 2);
             }).not.toThrow();
         });
     });
@@ -735,7 +863,7 @@ describe("viewability system", () => {
                 containerItemKey4: "item-4",
                 headerSize: 30,
                 numContainers: 5,
-                stylePaddingTop: 20,
+                [Signal.stylePaddingTop]: 20,
             });
 
             mockState = createMockState({ scroll: 100 });
@@ -753,7 +881,7 @@ describe("viewability system", () => {
             ];
 
             setupViewability({ viewabilityConfigCallbackPairs: pairs });
-            updateViewableItems(mockState, mockCtx, pairs, 400, 0, 4);
+            updateMockViewableItems(mockState, mockCtx, pairs, 400, 0, 4);
 
             // Check viewability amount values were computed
             expect(mockCtx.mapViewabilityAmountValues.size).toBeGreaterThan(0);
@@ -771,7 +899,7 @@ describe("viewability system", () => {
             ];
 
             setupViewability({ viewabilityConfigCallbackPairs: pairs });
-            updateViewableItems(mockState, mockCtx, pairs, 400, 0, 4);
+            updateMockViewableItems(mockState, mockCtx, pairs, 400, 0, 4);
 
             expect(mockCtx.mapViewabilityAmountValues.size).toBeGreaterThan(0);
         });
@@ -792,7 +920,7 @@ describe("viewability system", () => {
             setupViewability({ viewabilityConfigCallbackPairs: pairs });
 
             expect(() => {
-                updateViewableItems(mockState, mockCtx, pairs, 400, 0, 2);
+                updateMockViewableItems(mockState, mockCtx, pairs, 400, 0, 2);
             }).not.toThrow();
         });
 
@@ -810,7 +938,7 @@ describe("viewability system", () => {
             ];
 
             setupViewability({ viewabilityConfigCallbackPairs: pairs });
-            updateViewableItems(mockState, mockCtx, pairs, 400, 0, 4);
+            updateMockViewableItems(mockState, mockCtx, pairs, 400, 0, 4);
 
             // Should handle gracefully
             expect(mockCtx.mapViewabilityAmountValues.size).toBeGreaterThanOrEqual(0);
@@ -820,10 +948,15 @@ describe("viewability system", () => {
             let callbackTriggered = false;
             let callbackValue: ViewAmountToken | undefined;
 
-            mockCtx.mapViewabilityAmountCallbacks.set(0, (value: ViewAmountToken) => {
-                callbackTriggered = true;
-                callbackValue = value;
-            });
+            mockCtx.mapViewabilityAmountCallbacks.set(
+                0,
+                new Set([
+                    (value: ViewAmountToken) => {
+                        callbackTriggered = true;
+                        callbackValue = value;
+                    },
+                ]),
+            );
 
             const pairs: ViewabilityConfigCallbackPair[] = [
                 {
@@ -836,7 +969,7 @@ describe("viewability system", () => {
             ];
 
             setupViewability({ viewabilityConfigCallbackPairs: pairs });
-            updateViewableItems(mockState, mockCtx, pairs, 400, 0, 2);
+            updateMockViewableItems(mockState, mockCtx, pairs, 400, 0, 2);
 
             expect(callbackTriggered).toBe(true);
             expect(callbackValue).toBeDefined();
@@ -850,7 +983,7 @@ describe("viewability system", () => {
             const mockCtx = createMockContext({
                 headerSize: 0,
                 numContainers: 100,
-                stylePaddingTop: 0,
+                [Signal.stylePaddingTop]: 0,
             });
 
             // Create container mappings for first 100 items
@@ -885,7 +1018,7 @@ describe("viewability system", () => {
             setupViewability({ viewabilityConfigCallbackPairs: pairs });
 
             const start = performance.now();
-            updateViewableItems(mockState, mockCtx, pairs, 1000, 0, 99);
+            updateMockViewableItems(mockState, mockCtx, pairs, 1000, 0, 99);
             const duration = performance.now() - start;
 
             expect(duration).toBeLessThan(50); // Should be fast even with large dataset
@@ -895,7 +1028,7 @@ describe("viewability system", () => {
             const mockCtx = createMockContext({
                 headerSize: 0,
                 numContainers: 10,
-                stylePaddingTop: 0,
+                [Signal.stylePaddingTop]: 0,
             });
 
             const mockState = createMockState();
@@ -914,7 +1047,7 @@ describe("viewability system", () => {
 
             // Perform many rapid updates
             for (let i = 0; i < 1000; i++) {
-                updateViewableItems(mockState, mockCtx, pairs, 500, i % 5, (i % 5) + 2);
+                updateMockViewableItems(mockState, mockCtx, pairs, 500, i % 5, (i % 5) + 2);
             }
 
             // Check that maps don't grow unbounded
@@ -922,3 +1055,55 @@ describe("viewability system", () => {
         });
     });
 });
+
+for (const useDataSource of [false, true]) {
+    it(`discards delayed viewability after replacing ${useDataSource ? "dataSource" : "data"}`, () => {
+        const source = (id: string) => ({ getItem: () => ({ id }), getKey: () => id, getLength: () => 1 });
+        const calls: OnViewableItemsChangedInfo[] = [];
+        const ctx = createMockContext(
+            {},
+            {
+                idCache: ["old"],
+                indexByKey: new Map([["old", 0]]),
+                props: {
+                    data: [{ id: "old" }],
+                    ...(useDataSource ? { dataSource: source("old") } : {}),
+                    estimatedItemSize: 100,
+                    keyExtractor: (item: any) => item.id,
+                },
+                scrollLength: 500,
+            },
+        );
+        setLayoutValue(ctx.state, 0, 0, 100);
+        const pairs = setupViewability({
+            onViewableItemsChanged: (info) => calls.push(info),
+            viewabilityConfig: { minimumViewTime: 100 },
+        });
+        ctx.state.viewabilityPairs = pairs;
+        let now = 0;
+        const clock = spyOn(performance, "now").mockImplementation(() => now);
+        const callbacks: Array<() => void> = [];
+        const timer = spyOn(ctx.state.scheduledWork, "timeout").mockImplementation((callback: any) => {
+            callbacks.push(callback);
+            return 1 as any;
+        });
+        try {
+            updateViewableItems(ctx, pairs, 500, 0, 0);
+            if (useDataSource) ctx.state.props.dataSource = source("new");
+            else ctx.state.props.data = [{ id: "new" }];
+            ctx.state.idCache = ["new"];
+            ctx.state.indexByKey = new Map([["new", 0]]);
+            callbacks.shift()!();
+            expect(calls).toHaveLength(0);
+            updateViewableItems(ctx, pairs, 500, 0, 0);
+            expect(calls).toHaveLength(0);
+            now = 100;
+            callbacks.shift()!();
+            expect(calls[0].viewableItems[0]).toMatchObject({ item: { id: "new" }, key: "new" });
+        } finally {
+            timer.mockRestore();
+            clock.mockRestore();
+            ctx.state.scheduledWork.dispose();
+        }
+    });
+}

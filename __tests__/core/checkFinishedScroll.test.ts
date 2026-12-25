@@ -1,12 +1,19 @@
+import { WorkKey } from "@/core/ScheduledWork";
+import { Signal } from "@/state/Signal";
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import "../setup";
 
 import { interruptUserScroll } from "../../src/core/cancelScroll";
 import { checkFinishedScroll, checkFinishedScrollFallback } from "../../src/core/checkFinishedScroll";
 import { doScrollTo } from "../../src/core/doScrollTo.native";
-import { getScrollRequestTracker } from "../../src/core/scrollRequestTracker";
+import { finishScrollTo } from "../../src/core/finishScrollTo";
+import { onScroll } from "../../src/core/onScroll";
+import { runScrollIfIdle, startScrollRequest } from "../../src/core/scrollRequestTracker";
+import { PixelRatio } from "../../src/platform/PixelRatio.native";
 import { Platform } from "../../src/platform/Platform";
+import { requestAdjust } from "../../src/utils/requestAdjust";
 import { createMockContext } from "../__mocks__/createMockContext";
+import { setLayoutValue } from "../helpers/layoutStore";
 
 describe("checkFinishedScrollFallback", () => {
     let originalPlatform: typeof Platform.OS;
@@ -48,6 +55,45 @@ describe("checkFinishedScrollFallback", () => {
         globalThis.setTimeout = originalSetTimeout;
         globalThis.clearTimeout = originalClearTimeout;
         globalThis.requestAnimationFrame = originalRequestAnimationFrame;
+    });
+
+    // Android converts a point to a float, rounds the command to a physical pixel, then
+    // reports the position in points as a float. Half-pixel ties can round either way in JS.
+    it.each([
+        [48300, 126788, false, true],
+        [100, 262, false, false],
+        [40099.9995, 105263, false, true],
+        [40099.9995, 105262, false, false],
+        [48300, 126788, true, true],
+        [48300, 126787, true, false],
+    ] as const)("checks Android landing %p at pixel %p (RTL %p)", (command, pixel, rtl, landed) => {
+        Platform.OS = "android";
+        const density = spyOn(PixelRatio, "get").mockReturnValue(2.625);
+        try {
+            const native = Math.fround(pixel / 2.625);
+            const scroll = rtl ? 60000 - native : native;
+            const offset = rtl ? 60000 - command : command;
+            const ctx = createMockContext(
+                { totalSize: 60300 },
+                {
+                    didContainersLayout: true,
+                    didFinishInitialScroll: true,
+                    hasScrolled: true,
+                    lastNativeScrollTime: Date.now(),
+                    nativeScrollGeometry: { content: 60300, length: 300 },
+                    props: { data: ["row"], horizontal: rtl, rtl },
+                    scroll,
+                    scrollingTo: { animated: true, offset, targetOffset: offset },
+                    scrollLength: 300,
+                    scrollPending: scroll,
+                },
+            );
+            checkFinishedScroll(ctx);
+            expect(!ctx.state.scrollingTo).toBe(landed);
+            expect(queue).toHaveLength(landed ? 0 : 1);
+        } finally {
+            density.mockRestore();
+        }
     });
 
     it.each(["ios", "android"] as const)("keeps %s RTL end retries in native coordinates", (platform) => {
@@ -94,6 +140,7 @@ describe("checkFinishedScrollFallback", () => {
                     didContainersLayout: true,
                     didFinishInitialScroll: true,
                     hasScrolled: true,
+                    idCache: ["item_0"],
                     lastNativeScrollTime: hasRecentProgress ? Date.now() : 0,
                     positions: [0],
                     props: { data: ["row"], getFixedItemSize: () => 1000 },
@@ -102,6 +149,7 @@ describe("checkFinishedScrollFallback", () => {
                     scrollingTo: { animated: true, index: 0, offset: 0, targetOffset: 800, viewPosition: 1 },
                     scrollLength: 200,
                     scrollPending: 400,
+                    sizesKnown: new Map([["item_0", 1000]]),
                 },
             );
             checkFinishedScrollFallback(ctx);
@@ -122,7 +170,6 @@ describe("checkFinishedScrollFallback", () => {
                 didContainersLayout: true,
                 didFinishInitialScroll: true,
                 hasScrolled: true,
-                pendingScrollResolve: resolve,
                 positions: [0],
                 props: { data: ["row"], getFixedItemSize: () => 1000 },
                 refScroller: { current: { scrollTo } } as any,
@@ -137,6 +184,7 @@ describe("checkFinishedScrollFallback", () => {
                 },
                 scrollLength: 200,
                 scrollPending: 400,
+                scrollRequest: { resolve: resolve },
             },
         );
         let now = 1000;
@@ -170,14 +218,11 @@ describe("checkFinishedScrollFallback", () => {
             {},
             {
                 hasScrolled: false,
-                initialScrollSession: {
+                initialScroll: {
                     completion: {
-                        watchdog: {
-                            targetOffset: 220,
-                        },
+                        pendingOffset: 220,
                     },
                     kind: "offset",
-                    previousDataLength: 0,
                 },
                 scrollingTo: {
                     animated: false,
@@ -205,14 +250,11 @@ describe("checkFinishedScrollFallback", () => {
             {},
             {
                 hasScrolled: false,
-                initialScrollSession: {
+                initialScroll: {
                     completion: {
-                        watchdog: {
-                            targetOffset: 220,
-                        },
+                        pendingOffset: 220,
                     },
                     kind: "offset",
-                    previousDataLength: 0,
                 },
                 scrollingTo: {
                     animated: false,
@@ -268,7 +310,6 @@ describe("checkFinishedScrollFallback", () => {
                     didContainersLayout: true,
                     didFinishInitialScroll: true,
                     hasScrolled: true,
-                    pendingScrollResolve: resolve,
                     positions: [0],
                     props: { data: ["row"], getFixedItemSize: () => 1000 },
                     refScroller: { current: { scrollTo } } as any,
@@ -283,6 +324,7 @@ describe("checkFinishedScrollFallback", () => {
                     },
                     scrollLength: 200,
                     scrollPending: 300,
+                    scrollRequest: { resolve: resolve },
                 },
             );
             checkFinishedScrollFallback(ctx);
@@ -325,7 +367,7 @@ describe("checkFinishedScrollFallback", () => {
             ctx.scrollToEnd = mock(() => false);
             const target = ctx.state.scrollingTo;
             ctx.state.scrollingTo = undefined;
-            const completion = getScrollRequestTracker(ctx).runNowIfIdle(() => {
+            const completion = runScrollIfIdle(ctx, () => {
                 ctx.state.scrollingTo = target;
                 return true;
             });
@@ -354,7 +396,6 @@ describe("checkFinishedScrollFallback", () => {
             {
                 hasScrolled: true,
                 pendingMaintainScrollAtEnd: true,
-                pendingScrollResolve: resolveScroll,
                 scroll: 300,
                 scrollAdjustHandler: {
                     commitPendingAdjust: commit,
@@ -371,6 +412,7 @@ describe("checkFinishedScrollFallback", () => {
                 } as any,
                 scrollLength: 200,
                 scrollPending: 300,
+                scrollRequest: { resolve: resolveScroll },
             },
         );
 
@@ -381,7 +423,7 @@ describe("checkFinishedScrollFallback", () => {
         expect(ctx.state.pendingMaintainScrollAtEnd).toBe(false);
         expect(ctx.state.scroll).toBe(300);
         expect(resolveScroll).toHaveBeenCalledWith();
-        expect(ctx.state.pendingScrollResolve).toBeUndefined();
+        expect(ctx.state.scrollRequest).toBeUndefined();
         expect(ctx.state.scrollingTo).toBeUndefined();
     });
 
@@ -394,7 +436,6 @@ describe("checkFinishedScrollFallback", () => {
                 {
                     didContainersLayout: true,
                     hasScrolled: true,
-                    pendingScrollResolve: resolve,
                     scroll: 300,
                     scrollingTo: {
                         animated: true,
@@ -406,10 +447,10 @@ describe("checkFinishedScrollFallback", () => {
                     },
                     scrollLength: 200,
                     scrollPending: 300,
+                    scrollRequest: { resolve: resolve },
                 },
             );
-            const tracker = getScrollRequestTracker(ctx);
-            const token = queuedReplacement ? tracker.start(resolve) : undefined;
+            const request = queuedReplacement ? startScrollRequest(ctx, resolve) : undefined;
             resolve.mockClear();
             checkFinishedScrollFallback(ctx);
             flushTimers(1);
@@ -417,9 +458,9 @@ describe("checkFinishedScrollFallback", () => {
             expect(ctx.state.scrollingTo).toBeUndefined();
             if (queuedReplacement) {
                 expect(resolve).not.toHaveBeenCalled();
-                expect(ctx.state.pendingScrollResolve).toBe(resolve);
-                expect(tracker.isCurrent(token!)).toBe(true);
-                expect(tracker.isWaitingToRun()).toBe(true);
+                expect(ctx.state.scrollRequest?.resolve).toBe(resolve);
+                expect(ctx.state.scrollRequest).toBe(request);
+                expect(!!ctx.state.scrollRequest?.waiting).toBe(true);
             } else {
                 expect(resolve).toHaveBeenCalledWith();
                 expect(ctx.values.get("isFollowingEnd")).toBe(false);
@@ -432,12 +473,11 @@ describe("checkFinishedScrollFallback", () => {
         const scrollTo = mock(() => {});
         const resolve = mock(() => {});
         const ctx = createMockContext(
-            { alignItemsAtEndPadding: 250, totalSize: 250 },
+            { [Signal.alignItemsAtEndPadding]: 250, totalSize: 250 },
             {
                 didContainersLayout: true,
                 hasScrolled: true,
                 maintainingScrollAtEnd: "animated",
-                pendingScrollResolve: resolve,
                 positions: [0, 150, 200],
                 props: {
                     alignItemsAtEndPaddingEnabled: true,
@@ -456,6 +496,7 @@ describe("checkFinishedScrollFallback", () => {
                 },
                 scrollLength: 400,
                 scrollPending: 50,
+                scrollRequest: { resolve: resolve },
                 sizesKnown: new Map([["item_2", 50]]),
             },
         );
@@ -468,7 +509,7 @@ describe("checkFinishedScrollFallback", () => {
             flushTimers(1);
             expect(scrollTo).not.toHaveBeenCalled();
             expect(resolve).not.toHaveBeenCalled();
-            expect(ctx.values.get("alignItemsAtEndPadding")).toBe(250);
+            expect(ctx.values.get(Signal.alignItemsAtEndPadding)).toBe(250);
         }
 
         // A measurement moves the end after native stops at the old target.
@@ -478,6 +519,154 @@ describe("checkFinishedScrollFallback", () => {
 
         ctx.state.scroll = 100;
         ctx.state.scrollPending = 100;
+        flushTimers(1);
+        expect(resolve).toHaveBeenCalledTimes(1);
+        expect(ctx.state.scrollingTo).toBeUndefined();
+    });
+
+    it.each([false, true])("retries a measured iOS instant index target (horizontal=%s)", (horizontal) => {
+        Platform.OS = "ios";
+        const scrollTo = mock(() => {});
+        const resolve = mock(() => {});
+        const ctx = createMockContext(
+            { totalSize: 3000 },
+            {
+                didContainersLayout: true,
+                hasScrolled: true,
+                positions: [0, 1586, 2000],
+                props: { data: [{ id: 0 }, { id: 1 }, { id: 2 }], estimatedItemSize: 72, horizontal } as any,
+                refScroller: { current: { scrollTo } } as any,
+                scroll: 1534,
+                scrollingTo: { animated: false, index: 1, offset: 1534, targetOffset: 1534, viewPosition: 0 },
+                scrollLength: 414,
+                scrollPending: 1534,
+                scrollRequest: { resolve: resolve },
+            },
+        );
+        checkFinishedScrollFallback(ctx);
+        flushTimers(1);
+        expect(resolve).not.toHaveBeenCalled();
+        expect(scrollTo).toHaveBeenCalledWith({ animated: false, x: horizontal ? 1586 : 0, y: horizontal ? 0 : 1586 });
+        ctx.state.scrollPending = 1586;
+        ctx.state.scroll = 1586;
+        flushTimers(1);
+        expect(resolve).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([true, false])(
+        "handles native MVCP adjustment before/after a queued instant command (adjustFirst=%s)",
+        (adjustFirst) => {
+            Platform.OS = "ios";
+            const estimatedTarget = 1534;
+            const measuredTarget = 1586.6666666666667;
+            const delta = measuredTarget - estimatedTarget;
+            let nativeOffset = 69053.66666666667;
+            const nativeCommands = [estimatedTarget];
+            const resolve = mock(() => {});
+            const scrollTo = mock(({ y }: { y: number }) => nativeCommands.push(y));
+            const ctx = createMockContext(
+                { totalSize: 100000 },
+                {
+                    didContainersLayout: true,
+                    hasScrolled: true,
+                    positions: [0, measuredTarget, 2000],
+                    props: { data: [{ id: 0 }, { id: 1 }, { id: 2 }], estimatedItemSize: 72 } as any,
+                    refScroller: { current: { scrollTo } } as any,
+                    scroll: measuredTarget,
+                    scrollAdjustHandler: { getAdjust: () => delta * 2 } as any,
+                    scrollingTo: {
+                        animated: false,
+                        index: 1,
+                        offset: estimatedTarget,
+                        targetOffset: estimatedTarget,
+                        viewPosition: 0,
+                    },
+                    scrollLength: 414,
+                    scrollPending: estimatedTarget,
+                    scrollRequest: { resolve: resolve },
+                },
+            );
+            checkFinishedScrollFallback(ctx);
+
+            // Measurements have changed the target, but the absolute command is
+            // still queued. Optimistic scrollPending must not resolve the request.
+            checkFinishedScroll(ctx);
+            expect(resolve).not.toHaveBeenCalled();
+            expect(ctx.state.scheduledWork.has(WorkKey.checkFinishedScrollFallback)).toBe(true);
+
+            if (adjustFirst) nativeOffset += delta;
+            nativeOffset = nativeCommands.shift()!;
+            if (!adjustFirst) nativeOffset += delta;
+            ctx.state.scroll = ctx.state.scrollPending = nativeOffset;
+            checkFinishedScroll(ctx);
+
+            if (adjustFirst) {
+                // Native applied MVCP to the previous position; the late absolute
+                // command overwrote it. Keep ownership and correct the actual gap.
+                expect(measuredTarget - nativeOffset).toBeCloseTo(delta);
+                expect(resolve).not.toHaveBeenCalled();
+                flushTimers(1);
+                expect(scrollTo).toHaveBeenCalledTimes(1);
+                expect(nativeCommands).toEqual([measuredTarget]);
+                expect(resolve).not.toHaveBeenCalled();
+                nativeOffset = nativeCommands.shift()!;
+                ctx.state.scroll = ctx.state.scrollPending = nativeOffset;
+                checkFinishedScroll(ctx);
+            }
+
+            expect(nativeOffset).toBeCloseTo(measuredTarget);
+            expect(resolve).toHaveBeenCalledTimes(1);
+            expect(ctx.state.scrollingTo).toBeUndefined();
+            expect(ctx.state.scheduledWork.has(WorkKey.checkFinishedScrollFallback)).toBe(false);
+            flushTimers(2);
+            expect(resolve).toHaveBeenCalledTimes(1);
+            expect(scrollTo).toHaveBeenCalledTimes(adjustFirst ? 1 : 0);
+        },
+    );
+
+    it("uses native RTL coordinates when retrying an instant indexed scroll", () => {
+        Platform.OS = "ios";
+        const scrollTo = mock(() => {});
+        const ctx = createMockContext(
+            { totalSize: 3000 },
+            {
+                didContainersLayout: true,
+                hasScrolled: true,
+                positions: [0, 1586, 2000],
+                props: { data: [{ id: 0 }, { id: 1 }, { id: 2 }], horizontal: true, rtl: true } as any,
+                refScroller: { current: { scrollTo } } as any,
+                scrollingTo: { animated: false, index: 1, offset: 1534, targetOffset: 1534, viewPosition: 0 },
+                scrollLength: 414,
+                scrollPending: 1534,
+            },
+        );
+        checkFinishedScrollFallback(ctx);
+        flushTimers(1);
+        expect(scrollTo).toHaveBeenCalledWith({ animated: false, x: 1000, y: 0 });
+    });
+
+    it("bounds retries when native cannot reach an instant index target", () => {
+        Platform.OS = "ios";
+        const scrollTo = mock(() => {});
+        const resolve = mock(() => {});
+        const ctx = createMockContext(
+            { totalSize: 3000 },
+            {
+                didContainersLayout: true,
+                hasScrolled: true,
+                positions: [0, 1586, 2000],
+                props: { data: [{ id: 0 }, { id: 1 }, { id: 2 }] } as any,
+                refScroller: { current: { scrollTo } } as any,
+                scrollingTo: { animated: false, index: 1, offset: 1534, targetOffset: 1534, viewPosition: 0 },
+                scrollLength: 414,
+                scrollPending: 1534,
+                scrollRequest: { resolve: resolve },
+            },
+        );
+        checkFinishedScrollFallback(ctx);
+        flushTimers(5);
+        expect(scrollTo).toHaveBeenCalledTimes(5);
+        expect(resolve).not.toHaveBeenCalled();
         flushTimers(1);
         expect(resolve).toHaveBeenCalledTimes(1);
         expect(ctx.state.scrollingTo).toBeUndefined();
@@ -591,7 +780,6 @@ describe("checkFinishedScrollFallback", () => {
             {
                 didContainersLayout: true,
                 hasScrolled: true,
-                pendingScrollResolve: resolveScroll,
                 positions: [0, 1550100],
                 props: { data: [{ id: "0" }, { id: "1" }], estimatedItemSize: 1000 } as any,
                 refScroller: { current: { scrollTo: scrollToNative } } as any,
@@ -599,6 +787,7 @@ describe("checkFinishedScrollFallback", () => {
                 scrollingTo: { animated: true, index: 1, offset: 1548100, targetOffset: 1548500, viewPosition: 1 },
                 scrollLength: 600,
                 scrollPending: 535184,
+                scrollRequest: { resolve: resolveScroll },
                 sizesKnown: new Map([["item_1", 1000]]),
             },
         );
@@ -610,7 +799,7 @@ describe("checkFinishedScrollFallback", () => {
 
         // More rows measure after that correction, moving the actual end again.
         ctx.values.set("totalSize", 1551208);
-        ctx.state.positions[1] = 1550208;
+        setLayoutValue(ctx.state, "positions", 1, 1550208);
         ctx.state.scroll = 1550500;
         ctx.state.scrollPending = 1550500;
         flushTimers(1);
@@ -631,14 +820,11 @@ describe("checkFinishedScrollFallback", () => {
             {},
             {
                 hasScrolled: false,
-                initialScrollSession: {
+                initialScroll: {
                     completion: {
-                        watchdog: {
-                            targetOffset: 220,
-                        },
+                        pendingOffset: 220,
                     },
                     kind: "offset",
-                    previousDataLength: 0,
                 } as any,
                 refScroller: {
                     current: {
@@ -668,6 +854,62 @@ describe("checkFinishedScrollFallback", () => {
         ]);
     });
 
+    it("keeps a replacement's position when native dispatch starts another scroll synchronously", () => {
+        Platform.OS = "ios";
+        const ctx = createMockContext(
+            { totalSize: 2000 },
+            {
+                didContainersLayout: true,
+                scrollingTo: { offset: 200 },
+                scrollLength: 400,
+            },
+        );
+        ctx.state.refScroller.current = {
+            scrollTo: ({ y }: { y: number }) => {
+                if (y === 200) {
+                    ctx.state.scrollingTo = { offset: 600 };
+                    doScrollTo(ctx, { offset: 600 });
+                }
+            },
+        } as any;
+
+        doScrollTo(ctx, { offset: 200 });
+        expect(ctx.state.scroll).toBe(600);
+        ctx.state.scheduledWork.dispose();
+    });
+
+    it("stops a silent Android retry when the nudge synchronously interrupts the request", () => {
+        Platform.OS = "android";
+        const writes: number[] = [];
+        const ctx = createMockContext(
+            {},
+            {
+                didContainersLayout: true,
+                hasScrolled: false,
+                initialScroll: {
+                    completion: { nativeDispatch: "sent", pendingOffset: 220 },
+                    kind: "offset",
+                    offset: 220,
+                },
+                scroll: 220,
+                scrollingTo: { isInitialScroll: true, offset: 220 },
+                scrollPending: 220,
+            },
+        );
+        ctx.state.refScroller.current = {
+            scrollTo: ({ y }: { y: number }) => {
+                writes.push(y);
+                interruptUserScroll(ctx);
+            },
+        } as any;
+
+        checkFinishedScrollFallback(ctx);
+        flushTimers(1);
+        expect(writes).toEqual([219]);
+        expect(ctx.state.scrollingTo).toBeUndefined();
+        expect(ctx.state.scheduledWork.has(WorkKey.checkFinishedScrollFallback)).toBe(false);
+    });
+
     it("jiggles silent Android initial dispatches before finishing", () => {
         Platform.OS = "android";
         const scrollToCalls: Array<{ animated: boolean; x: number; y: number }> = [];
@@ -676,15 +918,12 @@ describe("checkFinishedScrollFallback", () => {
             {
                 didContainersLayout: true,
                 hasScrolled: false,
-                initialScrollSession: {
+                initialScroll: {
                     completion: {
-                        didDispatchNativeScroll: true,
-                        watchdog: {
-                            targetOffset: 220,
-                        },
+                        nativeDispatch: "sent",
+                        pendingOffset: 220,
                     },
                     kind: "offset",
-                    previousDataLength: 0,
                 } as any,
                 refScroller: {
                     current: {
@@ -711,18 +950,191 @@ describe("checkFinishedScrollFallback", () => {
             { animated: false, x: 0, y: 219 },
             { animated: false, x: 0, y: 220 },
         ]);
-        expect(ctx.state.initialScrollSession?.completion).toMatchObject({
-            didDispatchNativeScroll: true,
-            didRetrySilentInitialScroll: true,
-            watchdog: {
-                targetOffset: 220,
-            },
+        expect(ctx.state.initialScroll?.completion).toMatchObject({
+            nativeDispatch: "retried",
+            pendingOffset: 220,
         });
         expect(ctx.state.scrollingTo).toBeDefined();
 
         flushTimers(1);
         expect(ctx.state.scrollingTo).toBeUndefined();
         expect(ctx.state.didFinishInitialScroll).toBe(true);
+    });
+
+    it("returns a silent Android retry to its target when the scroll finishes before the retry frame", () => {
+        Platform.OS = "android";
+        const frames: FrameRequestCallback[] = [];
+        globalThis.requestAnimationFrame = ((callback: FrameRequestCallback) => {
+            frames.push(callback);
+            return frames.length;
+        }) as typeof globalThis.requestAnimationFrame;
+        const originalCancelAnimationFrame = globalThis.cancelAnimationFrame;
+        globalThis.cancelAnimationFrame = ((handle: number) => {
+            frames[handle - 1] = () => {};
+        }) as typeof globalThis.cancelAnimationFrame;
+        const scrollToCalls: Array<{ animated: boolean; x: number; y: number }> = [];
+        const ctx = createMockContext(
+            {},
+            {
+                didContainersLayout: true,
+                hasScrolled: false,
+                initialScroll: {
+                    completion: {
+                        nativeDispatch: "sent",
+                        pendingOffset: 220,
+                    },
+                    kind: "offset",
+                } as any,
+                refScroller: {
+                    current: {
+                        scrollTo: (params: { animated: boolean; x: number; y: number }) => scrollToCalls.push(params),
+                    },
+                } as any,
+                scroll: 220,
+                scrollingTo: {
+                    animated: false,
+                    index: 99,
+                    isInitialScroll: true,
+                    offset: 220,
+                    targetOffset: 220,
+                    viewOffset: 0,
+                } as any,
+                scrollPending: 220,
+            },
+        );
+
+        try {
+            checkFinishedScrollFallback(ctx);
+            flushTimers(1);
+            expect(scrollToCalls).toEqual([{ animated: false, x: 0, y: 219 }]);
+
+            // Another completion check finishes the scroll while the retry frame is still pending.
+            finishScrollTo(ctx);
+            for (const frame of frames.splice(0)) {
+                frame(0);
+            }
+
+            // The list returns to its target once, instead of staying one point away from it.
+            expect(scrollToCalls).toEqual([
+                { animated: false, x: 0, y: 219 },
+                { animated: false, x: 0, y: 220 },
+            ]);
+            expect(ctx.state.scrollingTo).toBeUndefined();
+        } finally {
+            globalThis.cancelAnimationFrame = originalCancelAnimationFrame;
+        }
+    });
+
+    it("returns a silent Android retry to the target an adjustment moved while the nudge was pending", () => {
+        Platform.OS = "android";
+        const frames: FrameRequestCallback[] = [];
+        globalThis.requestAnimationFrame = ((callback: FrameRequestCallback) => {
+            frames.push(callback);
+            return frames.length;
+        }) as typeof globalThis.requestAnimationFrame;
+        const originalCancelAnimationFrame = globalThis.cancelAnimationFrame;
+        globalThis.cancelAnimationFrame = ((handle: number) => {
+            frames[handle - 1] = () => {};
+        }) as typeof globalThis.cancelAnimationFrame;
+        const scrollToCalls: Array<{ animated: boolean; x: number; y: number }> = [];
+        const ctx = createMockContext(
+            {},
+            {
+                didContainersLayout: true,
+                hasScrolled: false,
+                initialScroll: {
+                    completion: {
+                        nativeDispatch: "sent",
+                        pendingOffset: 220,
+                    },
+                    kind: "index",
+                } as any,
+                positions: Object.assign([], { 99: 220 }),
+                props: { data: Array.from({ length: 100 }, (_, id) => ({ id })) } as any,
+                refScroller: {
+                    current: {
+                        scrollTo: (params: { animated: boolean; x: number; y: number }) => scrollToCalls.push(params),
+                    },
+                } as any,
+                scroll: 220,
+                scrollingTo: {
+                    animated: false,
+                    index: 99,
+                    isInitialScroll: true,
+                    offset: 220,
+                    targetOffset: 220,
+                    viewOffset: 0,
+                } as any,
+                scrollPending: 220,
+            },
+        );
+
+        try {
+            checkFinishedScrollFallback(ctx);
+            flushTimers(1);
+            expect(scrollToCalls).toEqual([{ animated: false, x: 0, y: 219 }]);
+
+            // Rows above the target measure smaller while the nudge is pending, which moves the target up.
+            setLayoutValue(ctx.state, "positions", 99, 184);
+            requestAdjust(ctx, -36, "item-size");
+            for (const frame of frames.splice(0)) {
+                frame(0);
+            }
+
+            // The retry returns to the moved target instead of the offset recorded before the adjustment.
+            expect(scrollToCalls).toEqual([
+                { animated: false, x: 0, y: 219 },
+                { animated: false, x: 0, y: 184 },
+            ]);
+        } finally {
+            globalThis.cancelAnimationFrame = originalCancelAnimationFrame;
+        }
+    });
+
+    it("retries a native initial index scroll at the index's current offset", () => {
+        // initialScrollIndex { index: 37, viewOffset: 40 }: item 37 was at 1618 when the scroll was issued
+        Platform.OS = "ios";
+        const scrollToCalls: Array<{ animated: boolean; x: number; y: number }> = [];
+        const ctx = createMockContext(
+            { totalSize: 10000 },
+            {
+                didContainersLayout: true,
+                hasScrolled: true,
+                initialScroll: {
+                    completion: { pendingOffset: 1578 },
+                    kind: "index",
+                } as any,
+                positions: Object.assign([], { 37: 1618 }),
+                props: { data: Array.from({ length: 100 }, (_, id) => ({ id })) } as any,
+                refScroller: {
+                    current: {
+                        scrollTo: (params: { animated: boolean; x: number; y: number }) => scrollToCalls.push(params),
+                    },
+                } as any,
+                scroll: 1578,
+                scrollingTo: {
+                    animated: false,
+                    index: 37,
+                    isInitialScroll: true,
+                    offset: 1578,
+                    targetOffset: 1578,
+                    viewOffset: 40,
+                } as any,
+                scrollPending: 1578,
+            },
+        );
+
+        // Rows above item 37 measure 36 points smaller after native landed on the first target
+        setLayoutValue(ctx.state, "positions", 37, 1582);
+        requestAdjust(ctx, -36, "item-size");
+        checkFinishedScrollFallback(ctx);
+        flushTimers(1);
+
+        expect(scrollToCalls).toEqual([{ animated: false, x: 0, y: 1542 }]);
+        // The retry already lands on the adjusted target, so the queued adjustment must not shift it again
+        expect(ctx.state.initialMountAdjusts).toBeUndefined();
+        expect(ctx.state.initialScroll?.completion?.pendingOffset).toBe(1542);
+        expect(ctx.state.scrollingTo).toBeDefined();
     });
 
     it("does not finish a silent iOS bootstrap dispatch before native scroll is observed", () => {
@@ -733,15 +1145,12 @@ describe("checkFinishedScrollFallback", () => {
             {
                 didContainersLayout: true,
                 hasScrolled: false,
-                initialScrollSession: {
+                initialScroll: {
                     completion: {
-                        didDispatchNativeScroll: true,
-                        watchdog: {
-                            targetOffset: 39715,
-                        },
+                        nativeDispatch: "sent",
+                        pendingOffset: 39715,
                     },
-                    kind: "bootstrap",
-                    previousDataLength: 100,
+                    kind: "index",
                 } as any,
                 refScroller: {
                     current: {
@@ -781,12 +1190,11 @@ describe("checkFinishedScrollFallback", () => {
             {
                 didContainersLayout: true,
                 hasScrolled: true,
-                initialScrollSession: {
+                initialScroll: {
                     completion: {
-                        didDispatchNativeScroll: true,
+                        nativeDispatch: "sent",
                     },
-                    kind: "bootstrap",
-                    previousDataLength: 2,
+                    kind: "index",
                 } as any,
                 refScroller: {
                     current: {
@@ -823,14 +1231,11 @@ describe("checkFinishedScrollFallback", () => {
             { totalSize: 100 },
             {
                 hasScrolled: false,
-                initialScrollSession: {
+                initialScroll: {
                     completion: {
-                        watchdog: {
-                            targetOffset: 36,
-                        },
+                        pendingOffset: 36,
                     },
                     kind: "offset",
-                    previousDataLength: 0,
                 } as any,
                 props: {
                     data: [{ id: "item-1" }],
@@ -861,6 +1266,87 @@ describe("checkFinishedScrollFallback", () => {
         expect(ctx.state.didFinishInitialScroll).toBe(true);
     });
 
+    it.each(["stable", "moved", "pending", "unmeasured", "short", "stale", "adjusting"] as const)(
+        "checks the measured iOS end before the next frame (%s)",
+        async (scenario) => {
+            Platform.OS = "ios";
+            globalThis.requestAnimationFrame = () => 1;
+            const ctx = createMockContext(
+                { totalSize: 1000 },
+                {
+                    didContainersLayout: true,
+                    didFinishInitialScroll: false,
+                    initialMountAdjusts: scenario === "adjusting" ? [() => {}] : undefined,
+                    initialScroll: { completion: { pendingOffset: 700 }, kind: "end", viewPosition: 1 },
+                    pendingEndMeasurements: scenario === "pending" ? new Set(["last"]) : undefined,
+                    scroll: 700,
+                    scrollingTo: {
+                        animated: false,
+                        isInitialScroll: true,
+                        kind: "end",
+                        measuredInitialEnd: scenario !== "unmeasured",
+                        offset: 700,
+                        viewPosition: 1,
+                    },
+                    scrollLength: 300,
+                    scrollPending: 700,
+                },
+            );
+            onScroll(ctx, {
+                nativeEvent: {
+                    contentOffset: { x: 0, y: scenario === "short" ? 600 : 700 },
+                    contentSize: { height: scenario === "stale" ? 1200 : 1000, width: 400 },
+                    layoutMeasurement: { height: 300, width: 400 },
+                },
+            } as Parameters<typeof onScroll>[1]);
+            expect(ctx.state.didFinishInitialScroll).toBe(false);
+            // A measurement can still move the end in the scroll callback.
+            if (scenario === "moved") ctx.state.totalSize = 1100;
+            await Promise.resolve();
+            expect(ctx.state.didFinishInitialScroll).toBe(scenario === "stable");
+        },
+    );
+
+    it.each([
+        [19524500, 19524501.00002, true],
+        [19524510, 19524501.00002, false],
+        [19524500, 19524504, false],
+        [24500, 24501.00002, false],
+    ] as const)("checks a rounded iOS end at native height %p against %p", (content, totalSize, landed) => {
+        Platform.OS = "ios";
+        const length = 661 + 1 / 3;
+        const scroll = (content < 100000 ? 24500 : 19524500) - length;
+        const ctx = createMockContext(
+            { totalSize },
+            {
+                didContainersLayout: true,
+                initialScroll: {
+                    completion: { pendingOffset: totalSize - length },
+                    kind: "end",
+                    viewPosition: 1,
+                },
+                scroll: totalSize - length,
+                scrollingTo: {
+                    animated: false,
+                    isInitialScroll: true,
+                    kind: "end",
+                    offset: totalSize - length,
+                    viewPosition: 1,
+                },
+                scrollLength: length,
+                scrollPending: totalSize - length,
+            },
+        );
+        onScroll(ctx, {
+            nativeEvent: {
+                contentOffset: { x: 0, y: scroll },
+                contentSize: { height: content, width: 400 },
+                layoutMeasurement: { height: length, width: 400 },
+            },
+        } as Parameters<typeof onScroll>[1]);
+        expect(ctx.state.scrollingTo === undefined).toBe(landed);
+    });
+
     it("finishes immediately when a non-animated initial target is already aligned after layout", () => {
         Platform.OS = "android";
         const scrollToCalls: Array<{ animated: boolean; x: number; y: number }> = [];
@@ -869,14 +1355,11 @@ describe("checkFinishedScrollFallback", () => {
             {
                 didContainersLayout: true,
                 hasScrolled: false,
-                initialScrollSession: {
+                initialScroll: {
                     completion: {
-                        watchdog: {
-                            targetOffset: 220,
-                        },
+                        pendingOffset: 220,
                     },
                     kind: "offset",
-                    previousDataLength: 0,
                 } as any,
                 refScroller: {
                     current: {
@@ -911,14 +1394,11 @@ describe("checkFinishedScrollFallback", () => {
             { totalSize: 0 },
             {
                 hasScrolled: false,
-                initialScrollSession: {
+                initialScroll: {
                     completion: {
-                        watchdog: {
-                            targetOffset: 36,
-                        },
+                        pendingOffset: 36,
                     },
                     kind: "offset",
-                    previousDataLength: 0,
                 } as any,
                 props: {
                     data: [],
@@ -978,6 +1458,41 @@ describe("checkFinishedScroll", () => {
         globalThis.requestAnimationFrame = originalRequestAnimationFrame;
     });
 
+    it("keeps an iOS instant index request active until native reaches its measured position", () => {
+        Platform.OS = "ios";
+        const resolve = mock(() => {});
+        const ctx = createMockContext(
+            { totalSize: 3000 },
+            {
+                didContainersLayout: true,
+                hasScrolled: true,
+                positions: [0, 1586.6666666666667, 2000],
+                props: { data: [{ id: 0 }, { id: 1 }, { id: 2 }], estimatedItemSize: 72 } as any,
+                scroll: 1586.6666666666667,
+                scrollAdjustHandler: { getAdjust: () => 105.3333333333 } as any,
+                scrollingTo: { animated: false, index: 1, offset: 1534, targetOffset: 1534, viewPosition: 0 },
+                scrollLength: 414,
+                scrollPending: 1534,
+                scrollRequest: { resolve: resolve },
+            },
+        );
+        checkFinishedScroll(ctx);
+        pendingFrame?.(0);
+        expect(ctx.state.scrollingTo).toBeDefined();
+        expect(resolve).not.toHaveBeenCalled();
+
+        // The cumulative adjust from earlier requests must not count as arrival either.
+        ctx.state.scrollPending = 1586.6666666666667 + 105.3333333333;
+        checkFinishedScroll(ctx);
+        pendingFrame?.(0);
+        expect(resolve).not.toHaveBeenCalled();
+
+        ctx.state.scrollPending = 1586.6666666666667;
+        checkFinishedScroll(ctx);
+        pendingFrame?.(0);
+        expect(resolve).toHaveBeenCalledTimes(1);
+    });
+
     it("replaces an existing completion frame even when its handle is zero", () => {
         const ctx = createMockContext({}, { scrollingTo: { animated: true, offset: 100 } as any });
 
@@ -985,7 +1500,7 @@ describe("checkFinishedScroll", () => {
         checkFinishedScroll(ctx);
 
         expect(cancelCalls).toEqual([0]);
-        expect(ctx.state.scheduledWork.has("checkFinishedScrollFrame")).toBe(true);
+        expect(ctx.state.scheduledWork.has(WorkKey.checkFinishedScrollFrame)).toBe(true);
     });
 
     it("finishes when the scroll reaches the resolved end clamp target", () => {

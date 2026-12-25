@@ -1,4 +1,5 @@
 import type { ViewStyle } from "@/platform/scrollview-types";
+import * as slotSignal from "@/state/slotSignals";
 import { peek$, type StateContext } from "@/state/state";
 import { IS_DEV } from "@/utils/devEnvironment";
 
@@ -22,7 +23,7 @@ export function clearWarnDevOnceForTests() {
 }
 
 export function roundSize(size: number) {
-    return Math.floor(size * 8) / 8; // Round to nearest quater pixel to avoid accumulating rounding errors
+    return Math.round(size * 8) / 8; // Round to the nearest 1/8 pixel to avoid accumulating rounding errors
 }
 
 export function isNullOrUndefined(value: unknown) {
@@ -51,7 +52,7 @@ export function findContainerId(ctx: StateContext, key: string) {
 
     const numContainers = peek$(ctx, "numContainers");
     for (let i = 0; i < numContainers; i++) {
-        const itemKey = peek$(ctx, `containerItemKey${i}`);
+        const itemKey = peek$(ctx, slotSignal.key(i));
         if (itemKey === key) {
             return i;
         }

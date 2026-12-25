@@ -1,22 +1,37 @@
+import { getLayoutOffset } from "@/core/layoutAccessors";
 import { getContentSize } from "@/state/getContentSize";
 import { type StateContext, set$ } from "@/state/state";
-import { getId } from "@/utils/getId";
-import { toNativeHorizontalOffset } from "@/utils/rtl";
+import { getNativeHorizontalRTLScrollType, isHorizontalRTL, toNativeHorizontalOffset } from "@/utils/rtl";
 
 export function updateSnapToOffsets(ctx: StateContext) {
     const state = ctx.state;
-    const {
-        props: { snapToIndices },
-    } = state;
+    const indices = state.props.snapToIndices!;
+    const store = state.layout;
+    const { scrollLength } = state;
+    const rtlMode = isHorizontalRTL(state) ? getNativeHorizontalRTLScrollType(state) : undefined;
+    const contentSize = rtlMode ? getContentSize(ctx, false) : undefined;
+    if (store) {
+        const { snap } = store;
+        if (
+            snap &&
+            snap.indices === indices &&
+            snap.version === store.offsetVersion &&
+            snap.contentSize === contentSize &&
+            snap.scrollLength === scrollLength &&
+            snap.rtlMode === rtlMode
+        )
+            return;
+        store.snap = { contentSize, indices, rtlMode, scrollLength, version: store.offsetVersion };
+    }
+    const snapToOffsets: number[] = Array<number>(indices.length);
 
-    // Preserve snap coordinates when a container minimum adds space.
-    const contentSize = state.props.horizontal ? getContentSize(ctx, false) : undefined;
-    const snapToOffsets: number[] = Array<number>(snapToIndices!.length);
-    for (let i = 0; i < snapToIndices!.length; i++) {
-        const idx = snapToIndices![i];
-        getId(state, idx);
-        const logicalOffset = state.positions[idx]!;
-        snapToOffsets[i] = toNativeHorizontalOffset(state, logicalOffset, contentSize);
+    for (let i = 0; i < indices.length; i++) {
+        const index = indices[i];
+        const logicalOffset = getLayoutOffset(ctx, index);
+        snapToOffsets[i] =
+            logicalOffset === undefined
+                ? (undefined as unknown as number)
+                : toNativeHorizontalOffset(state, logicalOffset, contentSize);
     }
 
     set$(ctx, "snapToOffsets", snapToOffsets);

@@ -23,7 +23,7 @@ const margins = {
 
 const cardStyles = StyleSheet.create({
     background: {
-        ...StyleSheet.absoluteFillObject,
+        ...StyleSheet.absoluteFill,
         backgroundColor: "#272829",
     },
     image: {
@@ -57,7 +57,7 @@ const listStyles = StyleSheet.create({
         paddingVertical: margins.m,
     },
     fill: {
-        ...StyleSheet.absoluteFillObject,
+        ...StyleSheet.absoluteFill,
     },
 });
 

@@ -1,3 +1,5 @@
+import { WorkKey } from "@/core/ScheduledWork";
+import { Signal } from "@/state/Signal";
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import "../setup";
 
@@ -212,7 +214,7 @@ describe("screen reader scroll ownership", () => {
                     scroll(5680);
                 }
                 expect(state.scrollingTo).toBeUndefined();
-                expect(state.pendingScrollResolve).toBeUndefined();
+                expect(state.scrollRequest).toBeUndefined();
                 expect(state.maintainingScrollAtEnd).toBeUndefined();
                 expect(state.pendingMaintainScrollAtEnd).toBe(false);
                 expect(pending).toEqual(lateRenderedMeasurement ? ["item_57"] : []);
@@ -278,22 +280,22 @@ describe("screen reader scroll ownership", () => {
             if (owner === "queued-follow") s.pendingMaintainScrollAtEnd = true;
             if (owner === "animated-follow") s.maintainingScrollAtEnd = "animated";
             if (owner === "explicit-end") s.scrollingTo = { animated: true, isScrollToEnd: true, offset: 700 } as any;
-            if (owner === "queued-request") s.pendingScrollResolve = () => {};
-            if (owner === "native-ref") s.scheduledWork.timeout(() => {}, 500, "appScrollRearm");
+            if (owner === "queued-request") s.scrollRequest = { resolve: () => {} };
+            if (owner === "native-ref") s.scheduledWork.timeout(() => {}, 500, WorkKey.appScrollRearm);
             if (owner === "initial") {
                 s.initialScroll = { offset: 700 } as any;
                 s.didFinishInitialScroll = false;
             }
             if (owner === "mvcp") s.pendingNativeMVCPAdjust = { amount: -50, startScroll: 700 } as any;
-            if (owner === "adjust") ctx.values.set("scrollAdjustPending", -50);
+            if (owner === "adjust") ctx.values.set(Signal.scrollAdjustPending, -50);
             if (owner === "drag") s.isDragging = true;
             if (owner === "momentum") s.isMomentumScrolling = true;
             if (owner === "drag-handoff") {
                 s.userScrollContentSize = 1000;
-                s.scheduledWork.timeout(() => {}, 500, "endFollowRearm");
+                s.scheduledWork.timeout(() => {}, 500, WorkKey.endFollowRearm);
             }
             if (owner === "end-measurements") s.pendingEndMeasurements = new Set(["unmeasured"]);
-            if (owner === "queued-end") s.pendingScrollToEnd = {} as any;
+            if (owner === "queued-end") s.scrollRequest = { pendingEnd: () => {}, resolve: () => {}, waiting: true };
             if (owner === "mvcp-ignore") s.ignoreScrollFromMVCP = { gt: 0, lt: 700 };
             scroll(650);
             scroll(600);
@@ -301,19 +303,18 @@ describe("screen reader scroll ownership", () => {
             s.pendingMaintainScrollAtEnd = false;
             s.maintainingScrollAtEnd = undefined;
             s.scrollingTo = undefined;
-            s.pendingScrollResolve = undefined;
+            s.scrollRequest = undefined;
             s.initialScroll = undefined;
             s.didFinishInitialScroll = true;
             s.pendingNativeMVCPAdjust = undefined;
-            ctx.values.set("scrollAdjustPending", 0);
+            ctx.values.set(Signal.scrollAdjustPending, 0);
             s.isDragging = false;
             s.isMomentumScrolling = false;
             s.userScrollContentSize = undefined;
             s.pendingEndMeasurements = undefined;
-            s.pendingScrollToEnd = undefined;
             s.ignoreScrollFromMVCP = undefined;
-            s.scheduledWork.cancel("appScrollRearm");
-            s.scheduledWork.cancel("endFollowRearm");
+            s.scheduledWork.cancel(WorkKey.appScrollRearm);
+            s.scheduledWork.cancel(WorkKey.endFollowRearm);
             scroll(550);
             expect(callback).not.toHaveBeenCalled();
             ctx.state.scheduledWork.dispose();

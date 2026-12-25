@@ -4,8 +4,6 @@ import { registerReanimatedModuleMock } from "./__mocks__/reanimated";
 import { installLayoutInvariantHarness, resetLayoutInvariantHarness } from "./helpers/layoutInvariantHarness";
 import { cleanupRenders } from "./helpers/testingLibrary";
 
-// Define React Native globals that the source code expects
-global.nativeFabricUIManager = {}; // Set to non-null for IsNewArchitecture = true
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 // Ensure NODE_ENV defaults to a non-production value for dev-mode assertions
@@ -43,11 +41,12 @@ globalThis.cancelAnimationFrame = originalCancelAnimationFrame ?? testCancelAnim
 
 // Force Bun's resolver to use React Native specific entry points like Metro does
 const nativeModuleOverrides: Array<[string, string]> = [
+    ["@/experimental/host", "../src/experimental/host.native.ts"],
+    ["@/experimental/window", "../src/experimental/window.native.ts"],
     ["@/hooks/useOnLayoutSync", "../src/hooks/useOnLayoutSync.native.tsx"],
     ["@/core/measureContainersInLayoutEffect", "../src/core/measureContainersInLayoutEffect.native.ts"],
     ["@/components/Containers", "../src/components/Containers.native.tsx"],
     ["@/components/ListComponentScrollView", "../src/components/ListComponentScrollView.native.tsx"],
-    ["@/components/DevNumbers", "../src/components/DevNumbers.native.tsx"],
     ["@/components/PositionView", "../src/components/PositionView.native.tsx"],
     ["@/components/ScrollAdjust", "../src/components/ScrollAdjust.native.tsx"],
     ["@/platform/Animated", "../src/platform/Animated.native.tsx"],
@@ -62,7 +61,6 @@ const nativeModuleOverrides: Array<[string, string]> = [
     ["@/platform/getWindowSize", "../src/platform/getWindowSize.native.ts"],
     ["@/platform/batchedUpdates", "../src/platform/batchedUpdates.native.ts"],
     ["@/platform/flushSync", "../src/platform/flushSync.native.ts"],
-    ["@/constants-platform", "../src/constants-platform.native.ts"],
 ];
 
 // Bun's mock.restore() restores spies, but not mock.module() replacements. Snapshot
@@ -90,6 +88,12 @@ export function registerBaseModuleMocks() {
 registerBaseModuleMocks();
 installLayoutInvariantHarness();
 const nativeMocks = require("./__mocks__/react-native.ts");
+// Tests switch runtimes in place, while each shipped entry loads just one platform module.
+Object.defineProperty(nativeMocks.Platform, "isWeb", { get: () => nativeMocks.Platform.OS === "web" });
+mock.module("@/platform/Platform", () => ({
+    ...require("../src/platform/Platform.native.ts"),
+    Platform: nativeMocks.Platform,
+}));
 const defaultPlatform = { ...nativeMocks.Platform };
 const defaultI18nManager = { ...nativeMocks.I18nManager };
 baseModuleExports = nativeModuleOverrides.map(([moduleSpecifier]) => [
@@ -109,7 +113,6 @@ for (const moduleSpecifier of [
     "@/utils/useRafCoalescer",
     "@/state/state",
     "@/hooks/createResizeObserver",
-    "@/hooks/useAnimatedValue",
     "@legendapp/list/react-native",
     "@legendapp/list/react",
 ]) {

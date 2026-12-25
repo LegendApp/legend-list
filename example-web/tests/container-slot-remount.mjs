@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
 const fixture = `
+import * as slotSignal from "./src/state/slotSignals";
+import { Signal } from "./src/state/Signal";
 import * as React from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
@@ -23,16 +25,16 @@ function Row({id, itemKey}) {
 function Slots() {
     const ctx = useStateContext();
     if (!ctx.values.has("containerItemKey1")) {
-        ctx.values.set("containerLayoutEpoch", 0);
+        ctx.values.set(Signal.containerLayoutEpoch, 0);
         for (const [id, key, index] of [[0, "middle", 5], [1, "first", 0], [2, "last", 9]]) {
             ctx.values.set("containerItemKey" + id, key);
-            ctx.values.set("containerItemIndex" + id, index);
+            ctx.values.set(slotSignal.index(id), index);
         }
     }
     window.assign = key => flushSync(() => {
         set$(ctx, "containerItemKey0", key);
         // Container reassignment wakes the same parent effect in calculateItemsInView.
-        set$(ctx, "containerLayoutEpoch", peek$(ctx, "containerLayoutEpoch") + 1);
+        set$(ctx, Signal.containerLayoutEpoch, peek$(ctx, Signal.containerLayoutEpoch) + 1);
     });
     return <ContainerLayoutCoordinator>{[0, 1, 2].map(id =>
         <ContainerSlotBase key={id} id={id} ContainerComponent={Row}

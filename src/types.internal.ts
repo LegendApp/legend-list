@@ -1,27 +1,29 @@
 import type { Key } from "react";
 import * as React from "react";
 
+import type { IndexedData } from "@/core/IndexedData";
+import type { ListLayout } from "@/core/LayoutStore";
 import type { ScheduledWork } from "@/core/ScheduledWork";
 import type { ScrollAdjustHandler } from "@/core/ScrollAdjustHandler";
 import type {
-    AlwaysRenderConfig,
     AnchoredEndSpaceConfig,
+    DataSourceMutationBatch,
     Insets,
     LayoutRectangle,
+    LegendListDataSource,
+    LegendListDataSourcePropsBase,
     LegendListPropsBase,
     LegendListRef,
-    LegendListRenderItemProps,
     NativeScrollEvent,
     NativeSyntheticEvent,
     ScrollIndexWithOffsetAndContentOffset,
-    ScrollToEndOptions,
     ViewabilityConfigCallbackPairs,
     ViewStyle,
 } from "@/types.base";
 import type { StylesAsSharedValue } from "@/typesInternal";
 import type { DrawDistanceMode } from "@/utils/getEffectiveDrawDistance";
 
-export type { BaseScrollViewProps, LegendListPropsBase } from "@/types.base";
+export type { BaseScrollViewProps, LegendListDataSourcePropsBase, LegendListPropsBase } from "@/types.base";
 
 export type ScrollAdjustmentSource = "data" | "item-size" | "layout";
 
@@ -51,6 +53,7 @@ export interface LegendListScrollerRef {
 }
 
 export interface MaintainVisibleContentPositionNormalized<ItemT = any> {
+    autoscrollToTopThreshold?: number;
     data: boolean;
     size: boolean;
     shouldRestorePosition?: (item: ItemT, index: number, data: readonly ItemT[]) => boolean;
@@ -67,18 +70,24 @@ export interface MaintainScrollAtEndNormalized {
 export interface ThresholdSnapshot {
     scroll: number;
     contentSize: number;
-    data: readonly unknown[];
+    data: readonly unknown[] | LegendListDataSource<unknown> | undefined;
     dataLength?: number;
+    dataRevision?: number;
     didRearmForData?: boolean;
     isRequestPending?: boolean;
 }
 
 export type MaintainingScrollAtEndState = "pending-instant" | "pending-animated" | "instant" | "animated";
 
-export type ScrollResolve = () => void;
+export interface ScrollRequest {
+    resolve: () => void;
+    waiting?: boolean;
+    pendingEnd?: () => void;
+    stopAnimation?: boolean;
+    supersededOffsets?: { min: number; max: number; origin: number };
+}
 
 export interface ScrollTarget {
-    averageSizeSnapshot?: Record<string, number>;
     animated?: boolean;
     /** Absolute and end targets include the contentContainerStyle minimum; item targets align to rows. */
     clampToContentContainerMinSize?: boolean;
@@ -95,67 +104,64 @@ export interface ScrollTarget {
     viewPositionFallback?: "start" | "end";
 }
 
-type BootstrapInitialScrollSession = {
-    frameHandle?: number;
+export type BootstrapInitialScrollSession = {
     mountFrameCount: number;
     passCount: number;
-    previousResolvedOffset?: number;
+    needsReevaluation?: boolean;
     scroll: number;
     seedContentOffset: number;
-    targetIndexSeed?: number;
     visibleIndices?: readonly number[];
 };
 
+type ScrollViewport = { offset: number; stickyIndex: number };
+
 export type InternalScrollTarget = ScrollTarget & {
+    deferJumpBuffer?: boolean;
+    endRetry?: { size?: number; offset: number };
+    approachOffset?: number;
+    rejectedNativeOffset?: number;
+    sourceViewport?: ScrollViewport & {
+        keys: Set<string>;
+        origin?: ScrollViewport;
+        awaitingCommit?: boolean;
+        jump?: { index: number; offset: number; dispatch?: () => void; restore: () => void };
+    };
+    canSeekToStartEdge?: boolean;
     isScrollToEnd?: boolean;
     /** Web retries reissued after an animated scroll settled short of its recomputed target. */
     landingRetries?: number;
     /** Offset the latest landing retry started from, used to stop when the scroll makes no progress. */
     landingRetryFrom?: number;
+    kind?: "end";
+    measuredInitialEnd?: boolean;
     waitForInitialScrollCompletionFrame?: boolean;
 };
 
-type InitialScrollSessionCompletion = {
-    didDispatchNativeScroll?: boolean;
-    didRetrySilentInitialScroll?: boolean;
-    watchdog?: {
-        startScroll: number;
-        targetOffset: number;
-    };
-};
-
 interface InternalInitialScrollTarget extends ScrollIndexWithOffsetAndContentOffset {
+    kind?: "index" | "end" | "offset";
+    bootstrap?: BootstrapInitialScrollSession;
+    completion?: {
+        pendingOffset?: number;
+        nativeDispatch?: "sent" | "retried";
+    };
     preserveForBottomPadding?: boolean;
     preserveForFooterLayout?: boolean;
 }
 
-type InternalInitialScrollSessionBase = {
-    completion?: InitialScrollSessionCompletion;
-    previousDataLength: number;
-};
-
-type OffsetInitialScrollSession = InternalInitialScrollSessionBase & {
-    kind: "offset";
-};
-
-type BootstrapOwnedInitialScrollSession = InternalInitialScrollSessionBase & {
-    bootstrap?: BootstrapInitialScrollSession;
-    kind: "bootstrap";
-};
-
-type InternalInitialScrollSession = OffsetInitialScrollSession | BootstrapOwnedInitialScrollSession;
-
-type LegendListPropsInternal = LegendListPropsBase<any, Record<string, any>, string | undefined> & {
+type LegendListPropsInternal = (
+    | LegendListPropsBase<any, Record<string, any>, string | undefined>
+    | LegendListDataSourcePropsBase<any, Record<string, any>, string | undefined>
+) & {
     data: readonly any[];
-    renderItem: (props: LegendListRenderItemProps<any, string | undefined>) => React.ReactNode;
+    renderItem: (props: any) => React.ReactNode;
 };
 
 export interface ContainerItemMetadata {
+    dataSource?: LegendListDataSource<any>;
     data: readonly any[];
     dataChangeEpoch: number;
-    didResolveFixedItemSize?: boolean;
     fixedItemSize?: number;
-    getFixedItemSize: LegendListPropsInternal["getFixedItemSize"];
+    getFixedItemSize?: LegendListPropsInternal["getFixedItemSize"];
     getItemType: LegendListPropsInternal["getItemType"];
     itemData: any;
     itemIndex: number;
@@ -163,6 +169,7 @@ export interface ContainerItemMetadata {
 }
 
 export interface PendingDataComparison {
+    isAppend?: boolean;
     byIndex: Array<0 | 1 | 2 | undefined>;
     nextData: readonly unknown[];
     previousData: readonly unknown[];
@@ -171,6 +178,19 @@ export interface PendingDataComparison {
 export type AverageSizes = Record<string, { num: number; avg: number }>;
 
 export type AnchoredEndSpaceOwner = "list" | "scroll";
+
+/**
+ * Wraps the native content extent of a vertical list so an integration can publish its shrink on
+ * its own commit path. Horizontal lists aren't wrapped.
+ */
+export interface ContentExtentComponentInternalProps {
+    children: React.ReactNode;
+    /** Extent React is committing, including the footer and gaps. */
+    committedSize: number;
+    contentAlignItems?: ViewStyle["alignItems"];
+    contentRowGap?: number;
+    footer?: React.ReactNode;
+}
 
 // Internal bridge for integrations, not part of the public list ref contract.
 // Keyboard integrations report occlusion separately from scroll-range insets.
@@ -192,59 +212,74 @@ export interface ContentInsetForScrollOptions {
     keepInitialScrollAtEnd?: boolean;
 }
 
+export interface CollectionChange extends DataSourceMutationBatch {
+    /** @internal */
+    relocate?: (index: number, purpose: "anchor" | "size" | "render") => number;
+}
+
+interface DataSourceChange {
+    anchors?: Map<string, number>;
+    // A reset supersedes every incremental edit before the next commit.
+    batches: DataSourceMutationBatch[] | null;
+}
+
+export type NativeRenderWindow = { offset: number; before: number; after: number; speed: number };
+
 export interface InternalState {
     viewabilityInsetEnd?: number;
-    adjustingFromInitialMount?: number;
+    /** Adjustments requested before the list was ready, applied on the next frame or when it becomes ready. */
+    initialMountAdjusts?: Array<() => void>;
     anchoredEndSpacePendingReady?: boolean;
     anchoredEndSpaceReadyAnchorIndex?: number;
     anchoredEndSpaceReadyAnchorKey?: string;
     averageSizes: AverageSizes;
-    columns: Array<number | undefined>;
-    columnSpans: Array<number | undefined>;
     containerItemKeys: Map<string, number>;
-    containerItemGenerations: Array<number | undefined>;
-    containerItemMetadata: Map<number, ContainerItemMetadata>;
+    committedDataLength: number;
+    containerSlots: Array<{ generation: number; item?: ContainerItemMetadata }>;
     dataChangeEpoch: number;
+    dataChangeKeyExtractorChanged?: boolean;
     dataChangeNeedsScrollUpdate: boolean;
     freshDataTransitionEpoch: number;
-    handledDataChangeEpoch: number;
     handledFreshDataTransitionEpoch: number;
+    dataSourceChange?: DataSourceChange;
+    dataSourceSpanInvalidationIndex?: number;
     deferredPublicOnScrollEvent?: NativeSyntheticEvent<NativeScrollEvent>;
     didColumnsChange?: boolean;
     didDataChange?: boolean;
     didFinishInitialScroll?: boolean;
+    didFullDrawDistancePrewarm?: boolean;
+    drawDistanceLimit?: number;
     didLoad?: boolean;
     didMeasureHeader?: boolean;
     didContainersLayout?: boolean;
-    enableScrollForNextCalculateItemsInView: boolean;
     edgeReachedGate?: "closed" | "prepared" | "consumed-start" | "consumed-end";
     edgeReachedGateScroll?: number;
     endBuffered: number;
-    endNoBuffer: number;
+    endNoBuffer: number | null;
     endReachedSnapshot: ThresholdSnapshot | undefined;
-    firstFullyOnScreenIndex: number;
-    preservedEndAnchorCorrection?: {
-        lastRequestTime?: number;
-    };
+    firstFullyOnScreenIndex: number | undefined;
+    initialScrollAnchor?: InternalInitialScrollTarget & { lastRequestOffset?: number; lastRequestTime?: number };
+    hasEstimatedInitialLayout?: boolean;
+    prewarmAfterFirstPaint?: boolean;
     hasHadNonEmptyData: boolean;
     hasScrolled?: boolean;
+    hasViewabilityInteraction?: boolean;
     idCache: string[];
+    indexedData: IndexedData<any>;
     idsInView: string[];
     ignoreScrollFromMVCP?: { lt?: number; gt?: number };
     ignoreScrollFromMVCPIgnored?: boolean;
     indexByKey: Map<string, number>;
-    previousIndexByKey?: Map<string, number>;
-    clearPreservedInitialScrollOnNextFinish?: boolean;
-    initialScrollSession?: InternalInitialScrollSession;
+    layoutDataChangeEpoch?: number;
     initialScroll: InternalInitialScrollTarget | undefined;
     isDragging?: boolean;
     isEndReached: boolean | null;
     isFirst?: boolean;
     isStartReached: boolean | null;
     isUnmounted?: boolean;
-    lastBatchingAction: number;
     lastLayout: LayoutRectangle | undefined;
     lastFirstVisibleItemCallback?: { index: number; key: string };
+    androidContentSize?: number;
     lastNativeScroll?: number;
     lastNativeScrollTime?: number;
     nativeScrollGeometry?: { content: number; length: number };
@@ -258,7 +293,7 @@ export interface InternalState {
         direction: number;
     };
     lastScrollAdjustForHistory?: number;
-    lastScrollDelta: number;
+    itemSizeAdjustForHistory?: number;
     loadStartTime: number;
     pendingEndMeasurements?: Set<string>;
     isMomentumScrolling?: boolean;
@@ -267,8 +302,8 @@ export interface InternalState {
     layoutAdjustmentEpoch?: number;
     endFollowInterrupted?: boolean;
     visibleContentAnchor?: { key: string; offset: number; sizeOnly?: true };
+    measuringContainersInLayout?: boolean;
     maintainingScrollAtEnd?: MaintainingScrollAtEndState;
-    positionRecalculationStartIndex: number | undefined;
     mvcpAnchorLock?: {
         id: string;
         position: number;
@@ -277,7 +312,6 @@ export interface InternalState {
     };
     contentInsetOverride?: Partial<Insets> | null;
     nativeContentInset?: Insets;
-    nativeMarginTop: number;
     needsOtherAxisSize?: boolean;
     otherAxisSize?: number;
     pendingNativeMVCPAdjust?: {
@@ -288,80 +322,116 @@ export interface InternalState {
     };
     pendingMaintainScrollAtEnd?: boolean;
     pendingDataComparison?: PendingDataComparison;
-    pendingScrollToEnd?: {
-        options?: ScrollToEndOptions;
-        token: number;
+    pendingDataSourceChange?: DataSourceChange;
+    pendingStartEdgeSeek?: { observedOffset?: number };
+    scrollRequest?: ScrollRequest;
+    observeNativeWindow?: boolean;
+    readOffsetRef?: { current: ((generation: number, height: number) => number | null) | null };
+    onScrollTargetChanged?: () => void;
+    nativeMeasurement?: NativeRenderWindow & { generation: number; viewport: number };
+    synchronousScrollActive?: boolean;
+    scrollbarDragging?: boolean;
+    scrollPreparation?: {
+        animated?: boolean;
+        source: number;
+        destination: number;
+        generation: number;
+        landing?: number;
+        holdEnd: boolean;
+        release: (refreshRows?: boolean) => void;
     };
-    pendingTotalSize?: number;
-    pendingScrollResolve?: ScrollResolve | undefined;
-    runPendingScrollToEnd?: () => void;
-    positions: Array<number | undefined>;
-    positionsAreCurrent?: boolean;
+    layout?: ListLayout;
+    containerSyncAdjust?: number;
     previousData?: readonly unknown[];
-    queuedCalculateItemsInView: number | undefined;
+
     queuedInitialLayout?: boolean | undefined;
     reprocessCurrentScroll?: () => void;
     refScroller: React.RefObject<LegendListScrollerRef | null>;
+    renderRangeProjectionSettleAt?: number;
     scroll: number;
     scrollAdjustHandler: ScrollAdjustHandler;
-    scrollForNextCalculateItemsInView: { top: number | null; bottom: number | null } | undefined;
+    scrollForNextCalculateItemsInView:
+        | {
+              top: number | null;
+              bottom: number | null;
+              containsVisibleRange?: (top: number, bottom: number) => boolean;
+          }
+        | undefined;
     scrollHistory: Array<{ scroll: number; time: number }>;
+    nativeEventClockOffset?: number;
+    lastFastFlingAt?: number;
     scrollBufferDirection?: -1 | 1;
     scrollingTo?: InternalScrollTarget | undefined;
     scrollTargetPinnedRange?: { end: number; start: number };
     horizontalRTLScrollType?: "normal" | "inverted" | "negative";
+    scrollInputRange?: { endBuffered: number; startBuffered: number };
     scrollLastCalculate?: number;
     scrollLength: number;
     scrollPending: number;
-    scrollPrev: number;
-    scrollPrevTime: number;
     scrollProcessingEnabled: boolean;
     scrollTime: number;
     scheduledWork: ScheduledWork;
+    // Estimates retained across remounts or resets. Live measurements belong to sizesKnown.
     sizes: Map<string, number>;
     sizesKnown: Map<string, number>;
     fixedItemSizeKeys?: Set<string>;
     startBuffered: number;
-    startBufferedId?: string;
-    startNoBuffer: number;
+    startNoBuffer: number | null;
     startReachedSnapshot: ThresholdSnapshot | undefined;
     stickyContainerPool: Set<number>;
-    stickyContainers: Map<number, number>;
+    stickyScrollRange?: {
+        position: number;
+        currentIndex: number;
+        indices: Set<number>;
+        sorted: boolean;
+    };
     timeoutSetPaddingTop?: any;
     totalSize: number;
     triggerCalculateItemsInView?: (params?: {
+        preparingIndex?: boolean;
         doMVCP?: boolean;
         dataChanged?: boolean;
         drawDistanceMode?: DrawDistanceMode;
+        nativeWindow?: NativeRenderWindow;
+        observeOnly?: boolean;
+        nativeStartEdgeJump?: boolean;
         forceFullItemPositions?: boolean;
+        refreshFixedSizes?: boolean;
         mvcpAdjustmentSource?: ScrollAdjustmentSource;
+        initialLayout?: boolean;
         scrollVelocity?: number;
+        estimateByType?: boolean;
     }) => void;
     userScrollAnchorReset?: {
         keys: Set<string>;
     };
-    viewabilityConfigCallbackPairs: ViewabilityConfigCallbackPairs<any> | undefined;
+    viewabilityPairs: ViewabilityConfigCallbackPairs<any> | undefined;
     props: {
         alignItemsAtEnd: boolean;
         alignItemsAtEndPaddingEnabled: boolean;
         animatedProps: StylesAsSharedValue<Record<string, any>>;
         anchoredEndSpace: AnchoredEndSpaceConfig | undefined;
         anchoredEndSpaceOwner: AnchoredEndSpaceOwner;
-        alwaysRender: AlwaysRenderConfig | undefined;
+        /** Provided by integrations that apply end space outside React. */
+        contentExtentComponentInternal?: React.ComponentType<ContentExtentComponentInternalProps>;
         contentContainerAlignItems: ViewStyle["alignItems"] | undefined;
         contentContainerMinSize?: number;
-        alwaysRenderIndicesArr: number[];
         alwaysRenderIndicesSet: Set<number>;
         contentInset: Insets | undefined;
         data: readonly any[];
+        dataSource?: LegendListDataSource<any>;
         dataKey: Key | undefined;
         dataVersion: Key | undefined;
         drawDistance: number;
         contentInsetEndAdjustment: number | undefined;
         estimatedItemSize: number | undefined;
+        hasExplicitEstimate?: boolean;
         getFixedItemSize: LegendListPropsInternal["getFixedItemSize"];
         getItemType: LegendListPropsInternal["getItemType"];
+        hasItemLayoutAnimationInternal?: boolean;
+        showImmediately?: boolean;
         hideItemsUntilMeasured: LegendListPropsInternal["experimental_hideItemsUntilMeasured"];
+        hasReliableKeyExtractor: boolean;
         horizontal: boolean;
         rtl?: boolean;
         itemsAreEqual: LegendListPropsInternal["itemsAreEqual"];
@@ -387,13 +457,13 @@ export interface InternalState {
         onStartReachedThreshold: number | null | undefined;
         onStickyHeaderChange: LegendListPropsInternal["onStickyHeaderChange"];
         onFirstVisibleItemChanged: LegendListPropsInternal["onFirstVisibleItemChanged"];
+        viewabilityConfig: LegendListPropsInternal["viewabilityConfig"];
         overrideItemLayout: LegendListPropsInternal["overrideItemLayout"];
         recycleItems: boolean;
         renderItem: LegendListPropsInternal["renderItem"];
         scrollBuffer?: number;
         snapToIndices: number[] | undefined;
         positionComponentInternal: React.ComponentType<any> | undefined;
-        stickyPositionComponentInternal: React.ComponentType<any> | undefined;
         stickyHeaderIndicesArr: number[];
         stickyHeaderIndicesSet: Set<number>;
         stylePaddingBottom: number | undefined;

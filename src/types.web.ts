@@ -4,12 +4,13 @@ import type { ScrollViewMethods } from "@/components/ListComponentScrollView";
 import type { LooseLayoutChangeEvent, LooseScrollViewProps } from "@/platform/scrollview-types";
 import type {
     AnchoredEndSpaceConfig,
+    LegendListDataSourcePropsBase,
+    LegendListPropsBase,
     LegendListRef as LegendListRefBase,
     LegendListState as LegendListStateBase,
     NativeScrollEvent,
     NativeSyntheticEvent,
 } from "@/types.base";
-import type { LegendListPropsBase } from "@/types.internal";
 
 export type {
     AdaptiveRender,
@@ -20,7 +21,12 @@ export type {
     ColumnWrapperStyle,
     Insets,
     LayoutRectangle,
+    LegendListArrayDataModeProps,
     LegendListAverageItemSize,
+    LegendListDataMode,
+    LegendListDataSource,
+    LegendListDataSourceModeProps,
+    LegendListDataSourceRenderItemProps,
     LegendListMetrics,
     LegendListRecyclingState,
     LegendListRenderItemProps,
@@ -66,8 +72,9 @@ type ScrollViewPropsWeb = Omit<
         onLayout?: (event: LooseLayoutChangeEvent) => void;
     };
 
-type LegendListPropsOverrides<ItemT, TItemType extends string | undefined> = Omit<
-    LegendListPropsBase<ItemT, ScrollViewPropsWeb, TItemType>,
+type LegendListPropsOverrides<Props> = Omit<
+    Props,
+    | "synchronous"
     | "anchoredEndSpace"
     | "refScrollView"
     | "renderScrollComponent"
@@ -93,7 +100,12 @@ type LegendListPropsOverrides<ItemT, TItemType extends string | undefined> = Omi
 export type LegendListProps<
     ItemT = any,
     TItemType extends string | undefined = string | undefined,
-> = LegendListPropsOverrides<ItemT, TItemType>;
+> = LegendListPropsOverrides<LegendListPropsBase<ItemT, ScrollViewPropsWeb, TItemType>>;
+
+export type LegendListDataSourceProps<
+    ItemT = any,
+    TItemType extends string | undefined = string | undefined,
+> = LegendListPropsOverrides<LegendListDataSourcePropsBase<ItemT, ScrollViewPropsWeb, TItemType>>;
 
 export type LegendListRef = Omit<
     LegendListRefBase,
@@ -111,4 +123,8 @@ export type LegendListState = Omit<LegendListStateBase, "elementAtIndex"> & {
 
 export type LegendListComponent = <ItemT = any>(
     props: LegendListProps<ItemT> & RefAttributes<LegendListRef>,
+) => ReactElement | null;
+
+export type LegendListDataSourceComponent = <ItemT = any>(
+    props: LegendListDataSourceProps<ItemT> & RefAttributes<LegendListRef>,
 ) => ReactElement | null;
