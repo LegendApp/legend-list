@@ -216,3 +216,21 @@ test.each(["ios", "android"])("%s stays at the offset of a jump while the messag
     act(() => list.ref.current!.setItemSize("old2", { height: 110, width: 300 }));
     expect(scroll()).toBe(30);
 });
+
+test.each(["ios", "android"])("%s does not follow the end while a scroll glides away from it", (os) => {
+    const list = openChat(os, "old", { index: 100, viewPosition: 1 });
+    const state = () => list.ref.current!.getState();
+    list.settle();
+    // Reach the end from just above it, so the list follows it.
+    list.scroll(-20);
+    list.scroll(20);
+    expect(state()).toMatchObject({ isAtEnd: true, isFollowingEnd: true });
+    act(() => void list.ref.current!.scrollToOffset({ animated: true, offset: state().scroll - 400 }));
+    for (let i = 0; i < 10; i++) act(() => clock.advance(16));
+    expect(state().isFollowingEnd).toBe(false);
+    // The glide has yet to move, and native rounds the offset it reports.
+    list.scroll(0.01);
+    expect(state().isFollowingEnd).toBe(false);
+    list.scroll(-100);
+    expect(state().isFollowingEnd).toBe(false);
+});

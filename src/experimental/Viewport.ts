@@ -657,7 +657,9 @@ export class Viewport<T> {
 
         const delta = offset - scroll;
         if (!deferred) {
-            if (delta > 0 && end - offset <= 1) this.intent = inputs.maintainScrollAtEnd ? true : undefined;
+            // Before a glide leaves the end, the host can still report the end again, rounded up.
+            if (isNative && this.glide && offset - this.glide.to > 1) this.intent = undefined;
+            else if (delta > 0 && end - offset <= 1) this.intent = inputs.maintainScrollAtEnd ? true : undefined;
             // A report from before a prepend can move backward while a glide follows the end.
             else if (delta < 0 && this.intent && !(isNative && this.glide)) this.intent = undefined;
         }
