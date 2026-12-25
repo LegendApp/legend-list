@@ -1147,7 +1147,7 @@ export class Viewport<T> {
                 // The preceding header may have a different height from its estimate.
                 // Resolve the pair even when a fling skipped the entire section.
                 for (const y of windows) {
-                    if (isNative && !jump && y !== scroll && y !== approach) continue;
+                    if (isNative && !jump && !this.late && y !== scroll && y !== approach) continue;
                     const pos = headers.at(store, y - leading);
                     if (pos < 0) continue;
                     const current = headers.indices[pos];

@@ -328,7 +328,8 @@ export function windowOffsets<T>(view: Viewport<T>) {
 
     const { approach, geometry, jump, late, pin } = view;
     // Three writes can be pending at once: a jump, its replacement and the replacement's correction.
-    const windows = [scroll, ...(late?.sent.slice(-3) ?? [])];
+    const windows = [scroll];
+    if (late) windows.push(...late.sent.slice(-3));
     if (approach) {
         const { start = scroll, to } = approach;
         if (to !== undefined) {
@@ -366,7 +367,8 @@ export function windowBounds<T>(
         start === approach?.start
             ? { bottom: approach.bottom! - leading, top: approach.top! - leading }
             : (command && native) ||
-                (jump && (start !== scroll || (inputs.ios && start !== end && abs(start - jump.origin) > height)))
+                ((jump || view.late) && start !== scroll) ||
+                (jump && inputs.ios && start !== end && abs(start - jump.origin) > height)
               ? { bottom: at + height + lead, top: at - (start !== scroll || !inputs.ios ? lead : 1.5 * view.distance) }
               : drawBounds(view, at, start === scroll ? native : undefined);
 

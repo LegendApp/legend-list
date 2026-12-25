@@ -813,6 +813,8 @@ function stickyJumps(controller = false, onStartReached?: () => void, recycle = 
         },
         drag: (y: number) =>
             act(() => surface.onScrollBeginDrag!({ nativeEvent: { contentOffset: { x: 0, y } } } as never)),
+        endDrag: (y: number) =>
+            act(() => surface.onScrollEndDrag!({ nativeEvent: { contentOffset: { x: 0, y } } } as never)),
         events,
         frames: () => act(() => clock.advance(32)),
         headers,
@@ -1101,6 +1103,8 @@ describe.each([
             expect(list.mounted()).toEqual(expect.arrayContaining([1, 2, 30, 31, 97, 98, 156, 157]));
             list.scroll(3000);
             expect(list.mounted()).toEqual(expect.arrayContaining([30, 31, 97, 98, 156, 157]));
+            list.scroll(16000);
+            expect(list.mounted()).toEqual(expect.arrayContaining([97, 98, 157, 158]));
             list.scroll(9990);
             expect(list.state().scroll).toBe(9990);
             expect(list.mounted()).not.toContain(31);
@@ -1130,6 +1134,199 @@ describe.each([
         } finally {
             list.close();
         }
+    });
+});
+
+describe.each([
+    ["drag", false],
+    ["drag", true],
+    ["cancelScroll", false],
+    ["cancelScroll", true],
+] as const)("a jump after a %s that native has not caught up with, adapter: %p", (stop, adapter) => {
+    let list: ReturnType<typeof stickyJumps>;
+    const halt = () => (stop === "drag" ? list.drag(5000) : act(() => list.ref.current!.cancelScroll()));
+    // The rows on each 300 pt screen. Row 50 is 500 pt tall, and row 80 is 40 pt.
+    const at5000 = [50];
+    const at10000 = [97, 98, 99];
+    const at16000 = [157, 158, 159];
+    const covers = (...rows: number[][]) => expect(list.mounted()).toEqual(expect.arrayContaining(rows.flat()));
+    const lands = (offset: number) => {
+        list.scroll(offset);
+        list.frames();
+        expect(list.state().scroll).toBe(offset);
+        list.wait(1200);
+        expect(list.state().scroll).toBe(offset);
+    };
+    beforeEach(() => {
+        list = stickyJumps(adapter, undefined, false);
+        list.scroll(5000);
+        list.frames();
+    });
+    afterEach(() => list.close());
+
+    test("lands after the stopped jump's report", async () => {
+        const settled = mock();
+        list.move(16000);
+        halt();
+        act(() => void list.jump(10000).then(settled));
+        covers(at5000, at10000, at16000);
+        // UIKit runs both commands in order. A finger on the screen moves the first one a little.
+        for (const y of stop === "drag" ? [16005, 16012] : [16000]) {
+            list.scroll(y);
+            await Promise.resolve();
+            expect(settled).not.toHaveBeenCalled();
+            expect(list.state().scroll).toBe(10000);
+            covers(at10000, at16000);
+        }
+        lands(10000);
+        await Promise.resolve();
+        expect(settled).toHaveBeenCalledTimes(1);
+        expect(list.mounted()).not.toContain(158);
+        expect(list.writes).toEqual([16000, 10000]);
+    });
+
+    test("remembers every jump that was stopped", () => {
+        list.move(16000);
+        halt();
+        halt();
+        list.move(3000);
+        // This jump is stopped before React commits it, so native never hears of it.
+        act(() => {
+            void list.jump(12000);
+            list.ref.current!.cancelScroll();
+        });
+        covers(at16000, [30, 31, 32]);
+        list.move(10000);
+        for (const y of [16000, 3000]) {
+            list.scroll(y);
+            expect(list.state().scroll).toBe(10000);
+        }
+        lands(10000);
+    });
+
+    test.each([5000, 5100])("returns to the screen that native is about to leave (%i)", (offset) => {
+        list.move(16000);
+        halt();
+        list.move(offset);
+        expect(list.writes).toEqual([16000, offset]);
+        list.scroll(16000);
+        expect(list.state().scroll).toBe(offset);
+        lands(offset);
+    });
+
+    test("remembers the first jump after a return to the current screen is stopped too", () => {
+        list.move(16000);
+        halt();
+        list.move(5000);
+        halt();
+        covers(at5000, at16000);
+        list.move(10000);
+        list.scroll(16000);
+        expect(list.state().scroll).toBe(10000);
+        lands(10000);
+    });
+
+    test("ignores a stopped jump's report that arrives after the new one lands", () => {
+        list.move(16000);
+        halt();
+        list.move(10000);
+        list.scroll(10000);
+        list.scroll(16000);
+        list.frames();
+        expect(list.state().scroll).toBe(10000);
+    });
+
+    test("returns to the current screen without stopping the jump first", () => {
+        list.move(16000);
+        list.move(5000);
+        list.frames();
+        covers(at5000, at16000);
+        list.scroll(16000);
+        expect(list.state().scroll).toBe(5000);
+        lands(5000);
+    });
+
+    test("remembers a stopped jump within the current screen", () => {
+        list.move(5200);
+        halt();
+        list.scroll(5010);
+        list.move(10000);
+        list.scroll(5200);
+        expect(list.state().scroll).toBe(10000);
+        lands(10000);
+    });
+
+    test("covers the stopped jump while an animated one starts", () => {
+        list.move(16000);
+        halt();
+        act(() => void list.ref.current!.scrollToOffset({ animated: true, offset: 5400 }));
+        covers(at5000, at16000);
+        list.scroll(16000);
+        covers(at16000);
+        list.scroll(5400);
+        list.wait(1200);
+        expect(list.state().scroll).toBe(5400);
+        expect(list.mounted()).not.toContain(158);
+    });
+
+    test("follows native when neither jump arrives", () => {
+        list.move(16000);
+        halt();
+        list.move(10000);
+        list.wait(1200);
+        list.scroll(4800);
+        expect(list.state().scroll).toBe(4800);
+        expect(list.mounted()).not.toContain(158);
+    });
+
+    test("still accepts a clamp and a drag", () => {
+        list.move(16000);
+        halt();
+        list.move(12000);
+        list.scroll(10000, 10300);
+        expect(list.state().scroll).toBe(10000);
+        list.wait(1200);
+        list.move(16000);
+        halt();
+        list.move(12000);
+        list.scroll(16000);
+        list.drag(16000);
+        list.scroll(15800);
+        expect(list.state().scroll).toBe(15800);
+    });
+
+    test("follows a stopped jump that arrives after a jump to the start gave up", () => {
+        list.close();
+        list = stickyJumps(adapter, mock(), false);
+        list.scroll(5000);
+        list.frames();
+        list.move(16000);
+        halt();
+        list.move(0);
+        list.wait(150);
+        list.scroll(16000);
+        expect(list.state().scroll).toBe(16000);
+    });
+
+    test("does not take a later visit to the stopped offset for a late report", () => {
+        list.move(16000);
+        halt();
+        list.scroll(16000);
+        list.scroll(15000);
+        list.endDrag(15000);
+        list.wait(600);
+        list.move(3000);
+        list.scroll(16000);
+        expect(list.state().scroll).toBe(16000);
+    });
+
+    test("mounts only the stopped jump's screen and header, and drops them when time runs out", () => {
+        list.move(16000);
+        halt();
+        covers([150], at16000);
+        expect(list.mounted().filter((row) => row > 150)).toEqual([156, ...at16000]);
+        list.wait(600);
+        expect(list.mounted()).not.toContain(158);
     });
 });
 
