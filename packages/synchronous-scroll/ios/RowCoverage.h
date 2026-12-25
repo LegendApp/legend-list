@@ -46,29 +46,34 @@ inline double insetCoastTarget(double target, double source, double scale) {
 
 inline bool coversRows(const std::vector<Row> &rows, double position, double end, double scale, bool exactEdges) {
     const double tolerance = scale > 0 ? 0 : coverageTolerance;
+    const double start = position;
+    bool covered = false;
     const Row *previous = nullptr;
     for (const Row &row : rows) {
+        // Rows are ordered by top. Even a row spanning the viewport can overlap the next one
+        // while Fabric is committing a new measurement. Check until the last visible seam.
+        if (covered && row.y >= end) break;
         if (row.y == row.end) {
             if (previous && row.index == previous->index + 1 && withinRowRounding(position, std::fabs(row.y - position))) {
                 previous = &row;
             }
             continue;
         }
-        if (row.end <= position) continue;
+        if (row.end <= start) continue;
         if (previous && row.index != previous->index + 1) return false;
         if (scale > 0 && previous) {
             // Distinct Fabric layouts can differ by roundoff at the same interior pixel.
             if (std::fabs(row.y - position) * scale > 1.0 / 1024 ||
                 std::round(row.y * scale) != std::round(position * scale)) return false;
-        } else if (previous ? !withinRowRounding(position, row.y - position)
+        } else if (previous ? !withinRowRounding(position, std::fabs(row.y - position))
                             : row.y > position + (exactEdges ? 0 : tolerance)) {
             return false;
         }
-        if (row.end >= end - (exactEdges ? 0 : tolerance)) return true;
+        covered = row.end >= end - (exactEdges ? 0 : tolerance);
         position = row.end;
         previous = &row;
     }
-    return false;
+    return covered;
 }
 }
 #endif

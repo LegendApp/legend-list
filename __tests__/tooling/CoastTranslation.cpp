@@ -44,6 +44,19 @@ static void testRowCoverage() {
     rows[1].y += 2;
     assert(!coversRows(rows, 19522845, 19523200, 0, false));
 
+    // A newly recycled row can grow past its estimated end before its neighbour moves.
+    assert(!coversRows({{0, 140, 0, 1}, {100, 200, 1, 2}}, 50, 150, 0, false));
+    assert(!coversRows({{0, 180, 0, 1}, {100, 200, 1, 2}}, 50, 150, 0, true));
+    assert(!coversRows({{0, 140, 0, 1}, {100, 110, 1, 2}, {140, 200, 2, 3}}, 50, 150, 0, false));
+    assert(coversRows({{0, 180, 0, 1}, {100, 200, 1, 2}}, 0, 100, 0, true));
+    assert(coversRows({{0, 101, 0, 1}, {100, 200, 1, 2}}, 50, 150, 0, true));
+    assert(coversRows({{0, 100, 0, 1}, {100, 200, 1, 2}}, 50, 150, 0, true));
+
+    // A provisional row fully inside another must not be skipped, even with matching outer indices.
+    assert(!coversRows({{0, 140, 0, 1}, {100, 110, 9, 2}, {140, 200, 1, 3}}, 50, 150, 0, true));
+    assert(coversRows({{0, 140, 0, 1}, {100, 200, 1, 2}}, 140, 200, 0, true));
+    assert(!coversRows({{0, 140, 0, 1}, {100, 200, 1, 2}}, 110, 120, 3, false));
+
     // At ordinary offsets, retain the one-point tolerance.
     assert(!coversRows({{0, 98.5, 0, 1}, {100, 200, 1, 2}}, 50, 150, 0, false));
     assert(coversRows({{0, 99, 0, 1}, {100, 200, 1, 2}}, 50, 150, 0, true));
