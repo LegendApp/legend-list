@@ -1,4 +1,5 @@
 import type { Insets, LegendListRef, LegendListState } from "@/types.base";
+import type { ContentInsetForScrollOptions } from "@/types.internal";
 import { type ScrollSamples, velocity } from "@/utils/getScrollVelocity";
 import { cancelFrame, timestamp } from "./clock";
 import { Events } from "./Events";
@@ -12,7 +13,7 @@ import { nativeOffset, recordScroll } from "./window";
 
 type Inset = Partial<Insets> | null | undefined;
 type Ref = LegendListRef & {
-    reportContentInsetForScrollInternal(inset: Inset): void;
+    reportContentInsetForScrollInternal(inset: Inset, options?: ContentInsetForScrollOptions): void;
     reportViewabilityInsetEndInternal(end: number): void;
 };
 
@@ -56,6 +57,10 @@ export class Controls<T> {
     }
     inset: Inset;
     suppressFollow?: boolean;
+    // The keyboard controller moves the content for this inset.
+    private driven?: boolean;
+    // The opening that a gesture or a scroll to another place ended.
+    private left?: number;
     occluded = 0;
     anchorOffset = 0;
     reversed?: boolean;
@@ -215,11 +220,13 @@ export class Controls<T> {
         this.releaseJump();
         this.view.deferred = undefined;
         this.view.intent = false;
+        this.left = this.view.opening;
         this.notify();
     };
     gesture = (release = true) => {
         if (release) this.interrupt();
         else this.releaseJump();
+        this.left = this.view.opening;
         if (!this.interacted) {
             this.interacted = true;
             this.events.visibility();
@@ -265,6 +272,7 @@ export class Controls<T> {
         this.clock = undefined;
         view.lastFastFlingAt = -Infinity;
         view.deferred = view.intent = view.held = undefined;
+        if (!("end" in target) || target.viewOffset) this.left = view.opening;
         return new Promise<void>((done) => {
             this.setPending(done);
             if (!view.height || !this.motion?.drive(target, animated, interrupted)) this.land(target);
@@ -402,8 +410,7 @@ export class Controls<T> {
             positionAtIndex: v.positionAtIndex,
             positionByKey: this.position,
             // A keyboard taller than the list can move the native view beyond the capped inset.
-            scroll:
-                relative ?? (this.suppressFollow && scroll >= frame.total - height ? max(scroll, observed) : scroll),
+            scroll: relative ?? (this.driven && scroll >= frame.total - height ? max(scroll, observed) : scroll),
             scrollLength: height,
             scrollVelocity: velocity(this.history, timestamp()),
             sizeAtIndex: (index) => g.known(index),
@@ -415,7 +422,8 @@ export class Controls<T> {
         };
     };
     private refresh = () => this.publish(this.view.refresh());
-    private report = (inset: Inset, suppressFollow = false) => {
+    private report = (inset: Inset, driven = false, suppressFollow = driven) => {
+        this.driven = driven;
         this.suppressFollow = suppressFollow;
         this.inset = inset;
         this.refresh();
@@ -443,8 +451,14 @@ export class Controls<T> {
             this.interacted = true;
             this.refresh();
         },
-        reportContentInset: this.report,
-        reportContentInsetForScrollInternal: (inset) => this.report(inset, true),
+        reportContentInset: (inset) => this.report(inset),
+        reportContentInsetForScrollInternal: (inset, options) => {
+            // The keyboard moves the content from the offset it saw when it started. An inset that
+            // arrives while the list still opens at its end has to move that end too.
+            const { opening = 0 } = this.view;
+            const atEnd = this.props.initialScrollAtEnd && opening !== this.left && timestamp() < opening;
+            this.report(inset, true, !(options?.keepInitialScrollAtEnd && atEnd));
+        },
         reportViewabilityInsetEndInternal: (end) => {
             this.occluded = end;
             this.refresh();

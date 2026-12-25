@@ -204,10 +204,9 @@ export interface LegendListInternalRef extends LegendListRef {
 
 export interface ContentInsetForScrollOptions {
     /**
-     * Keep an initial scroll-at-end at the end with this inset: retarget it while it settles, then
-     * hold the end while the inset's owner settles. The owner moves the content itself, but its
-     * move may start from a stale offset or land after its inset report, and a scroll the list sent
-     * before it may still be queued. Only for an owner that moves the content once per inset change.
+     * Move an initial scroll-at-end with this inset while the list is still opening. The inset's owner
+     * moves the content itself, but it may start from an offset the list has since left. Only for an
+     * owner that moves the content once per inset change.
      */
     keepInitialScrollAtEnd?: boolean;
 }

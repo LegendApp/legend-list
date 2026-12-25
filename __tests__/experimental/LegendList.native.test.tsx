@@ -2081,6 +2081,77 @@ test("keeps keyboard-owned space out of the native layer and leaves opening moti
     }
 });
 
+test.each([
+    ["opening", 0, 750, undefined],
+    ["opened", 2100, 700, undefined],
+    ["scrolled away", 0, 300, 300],
+    ["dragged a little and released", 0, 680, 680],
+    ["sent to an offset near the end", 0, 680, "offset"],
+    ["sent short of the end", 0, 680, "end"],
+])("moves the initial end with a keyboard inset only while the list opens (%s)", (_, elapsed, position, left) => {
+    let now = 0;
+    const timers = installFakeClock();
+    const clock = spyOn(performance, "now").mockImplementation(() => now);
+    const ref = React.createRef<Handle>();
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    anchoredEndSpaceOwnerInternal="scroll"
+                    data={Array(20).fill(0)}
+                    estimatedItemSize={50}
+                    getFixedItemSize={() => 50}
+                    initialScrollAtEnd
+                    keyExtractor={(_item, index) => String(index)}
+                    maintainScrollAtEnd
+                    ref={ref}
+                    renderItem={() => null}
+                />,
+            );
+        });
+        const host = tree.root.findByType(ScrollView);
+        act(() => host.props.onLayout({ nativeEvent: { layout: { height: 300, width: 300 } } }));
+        const scroll = (y: number) => act(() => host.props.onScroll({ nativeEvent: { contentOffset: { y } } }));
+        scroll(700);
+        now += elapsed;
+        if (left === "offset") {
+            act(() => void ref.current!.scrollToOffset({ animated: false, offset: 680 }));
+            scroll(680);
+        } else if (left === "end") {
+            act(() => void ref.current!.scrollToEnd({ animated: false, viewOffset: 20 }));
+            scroll(680);
+            now += 200;
+            act(() => timers.advance(200));
+        } else if (left) {
+            const at = (y: number) => ({ nativeEvent: { contentOffset: { y }, velocity: { y: 0 } } });
+            act(() => host.props.onScrollBeginDrag(at(700)));
+            scroll(left);
+            act(() => host.props.onScrollEndDrag(at(left)));
+            // Let the release settle.
+            now += 200;
+            act(() => timers.advance(200));
+        }
+        const internal = ref.current as Handle & {
+            reportContentInsetForScrollInternal: (
+                value: { bottom: number },
+                options: { keepInitialScrollAtEnd: boolean },
+            ) => void;
+        };
+        act(() => internal.reportContentInsetForScrollInternal({ bottom: 50 }, { keepInitialScrollAtEnd: true }));
+        expect(ref.current!.getState().scroll).toBe(position);
+        if (elapsed || left) return;
+        // The controller can move past the reported inset when the keyboard exceeds the viewport.
+        act(() => internal.reportContentInsetForScrollInternal({ bottom: 350 }, { keepInitialScrollAtEnd: true }));
+        scroll(1059);
+        expect(ref.current!.getState().scroll).toBe(1059);
+    } finally {
+        act(() => tree?.unmount());
+        clock.mockRestore();
+        timers.restore();
+    }
+});
+
 test("issues a covered grid offset before an animated replacement in the same batch", () => {
     const saved = Platform.OS;
     Object.assign(Platform, { OS: "ios" });
