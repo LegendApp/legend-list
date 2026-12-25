@@ -3,7 +3,7 @@ import { Animated, Platform, type ScrollViewProps, Text, View } from "react-nati
 
 import { LegendList, useAdaptiveRender, useAdaptiveRenderChange } from "@/experimental/LegendList.native";
 import type { LegendListRef } from "@/types.base";
-import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, expect, mock, spyOn, test } from "bun:test";
 import { act } from "../helpers/testingLibrary";
 import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
 import { installFakeClock } from "../helpers/webScrollHarness";
@@ -762,7 +762,7 @@ test("keeps RTL sticky headers and snap offsets in the host's coordinates as the
     }
 });
 
-function stickyJumps(controller = false) {
+function stickyJumps(controller = false, onStartReached?: () => void) {
     const clock = installFakeClock();
     const ref = React.createRef<LegendListRef>();
     const headers: number[] = [];
@@ -786,6 +786,7 @@ function stickyJumps(controller = false) {
                 getFixedItemSize={(item) => (item === 50 ? 500 : item === 80 ? 40 : 100)}
                 keyExtractor={String}
                 onScroll={(event) => events.push(event.nativeEvent.contentOffset.y)}
+                onStartReached={onStartReached}
                 onStickyHeaderChange={(header) => headers.push(header.index)}
                 recycleItems
                 ref={ref}
@@ -842,43 +843,97 @@ test("discovers the skipped sticky predecessor before pinning a short header aft
     }
 });
 
-test("keeps Android's source screen painted until the controller applies an instant index jump", () => {
-    const os = Platform.OS;
-    Object.assign(Platform, { OS: "android" });
-    const list = stickyJumps(true);
+test.each([
+    ["ios", false],
+    ["ios", true],
+    ["android", false],
+    ["android", true],
+] as const)(
+    "keeps the source screen painted until %s applies an instant index jump, adapter: %p",
+    (platform, adapter) => {
+        const os = Platform.OS;
+        Object.assign(Platform, { OS: platform });
+        const list = stickyJumps(adapter);
+        try {
+            list.scroll(3000);
+            expect(list.mounted()).toEqual(expect.arrayContaining([30, 31, 32]));
+            act(() => {
+                void list.ref.current!.scrollToIndex({ animated: false, index: 151 });
+            });
+            // Fabric can draw the newly assigned slots before the scroll command arrives.
+            expect(list.writes.at(-1)).toBe(15440);
+            expect(list.mounted()).toEqual(expect.arrayContaining([30, 31, 32, 151, 152, 153]));
+            list.scroll(15440);
+            list.frames();
+            expect(list.mounted()).toEqual(expect.arrayContaining([151, 152, 153]));
+        } finally {
+            list.close();
+            Object.assign(Platform, { OS: os });
+        }
+    },
+);
+
+test.each([false, true])(
+    "keeps the physical window and the two newest destinations during rapid jumps, adapter: %p",
+    (adapter) => {
+        const list = stickyJumps(adapter);
+        try {
+            list.move(10000);
+            list.move(16000);
+            list.scroll(10000);
+            expect(list.headers).toEqual([0, 80, 150]);
+            expect(list.state().activeStickyIndex).toBe(150);
+            const mounted = list.mounted();
+            for (const row of [0, 1, 2, 80, 96, 97, 98, 99, 150, 156, 157, 158, 159]) expect(mounted).toContain(row);
+            expect(mounted.length).toBeLessThan(26);
+            list.scroll(16000);
+            list.frames();
+            expect(list.mounted()).not.toContain(0);
+            expect(list.writes).toEqual([10000, 16000]);
+        } finally {
+            list.close();
+        }
+    },
+);
+
+test.each([false, true])("asks for older rows after an instant jump lands near the start, adapter: %p", (adapter) => {
+    const onStartReached = mock();
+    const list = stickyJumps(adapter, onStartReached);
     try {
-        list.scroll(3000);
-        expect(list.mounted()).toEqual(expect.arrayContaining([30, 31, 32]));
-        act(() => {
-            void list.ref.current!.scrollToIndex({ animated: false, index: 151 });
-        });
-        // Fabric can draw the newly assigned slots before the scroll command arrives.
-        expect(list.writes.at(-1)).toBe(15440);
-        expect(list.mounted()).toEqual(expect.arrayContaining([30, 31, 32, 151, 152, 153]));
-        list.scroll(15440);
+        list.scroll(17000);
         list.frames();
-        expect(list.mounted()).toEqual(expect.arrayContaining([151, 152, 153]));
+        onStartReached.mockClear();
+        list.move(100);
+        expect(onStartReached).not.toHaveBeenCalled();
+        list.scroll(100);
+        list.frames();
+        expect(onStartReached).toHaveBeenCalledTimes(1);
     } finally {
         list.close();
-        Object.assign(Platform, { OS: os });
     }
 });
 
-test("keeps the physical window and the two newest destinations during rapid jumps", () => {
-    const list = stickyJumps();
+test.each([false, true])("an instant jump lands while the glide it replaces still reports, adapter: %p", (adapter) => {
+    const list = stickyJumps(adapter);
     try {
-        list.move(10000);
-        list.move(16000);
-        list.scroll(10000);
-        expect(list.headers).toEqual([0, 80, 150]);
-        expect(list.state().activeStickyIndex).toBe(150);
-        const mounted = list.mounted();
-        for (const row of [0, 1, 2, 80, 96, 97, 98, 99, 150, 156, 157, 158, 159]) expect(mounted).toContain(row);
-        expect(mounted.length).toBeLessThan(26);
-        list.scroll(16000);
+        list.scroll(17000);
         list.frames();
-        expect(list.mounted()).not.toContain(0);
-        expect(list.writes).toEqual([10000, 16000]);
+        act(() => {
+            void list.ref.current!.scrollToOffset({ animated: true, offset: 5000 });
+        });
+        list.frames();
+        // The glide starts near its destination, but the list hears about it after the jump.
+        expect(list.writes).toEqual([5900, 5000]);
+        list.move(1000);
+        list.scroll(5900);
+        list.scroll(5700);
+        // The rows under the glide stay on screen, and the destination stays mounted.
+        expect(list.mounted()).toEqual(expect.arrayContaining([53, 54, 10, 11, 12]));
+        expect(list.state().scroll).toBe(1000);
+        list.scroll(1000);
+        list.frames();
+        expect(list.state().scroll).toBe(1000);
+        expect(list.writes.at(-1)).toBe(1000);
     } finally {
         list.close();
     }

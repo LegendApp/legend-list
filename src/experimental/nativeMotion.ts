@@ -51,9 +51,11 @@ export function acknowledge<T>(c: Controls<T>, offset: number, epsilon: number, 
     const waiting = awaitingOffset !== undefined;
     if (!jump && !waiting) return false;
     const near = (y: number) => abs(offset - y) <= epsilon;
-    // Until native applies a write it can still report where the jump began, or the fling that the jump interrupts.
+    // Until native applies a write it can still report where the jump began, or the fling or glide that it interrupts.
     const before =
-        jump && waiting && (near(jump.start) || (c.active && abs(offset - jump.start) < abs(offset - awaitingOffset)));
+        jump &&
+        waiting &&
+        (jump.glide || near(jump.start) || (c.active && abs(offset - jump.start) < abs(offset - awaitingOffset)));
     // Native can report earlier writes even after acknowledging the last one in a batch.
     const earlier = before || jump?.sent.some((y, i, all) => (request || i < all.length - 1) && near(y));
     // A row can measure before the first receipt. That receipt has the previous size and isn't a clamp.
@@ -240,11 +242,10 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         }
         if (!controls.host?.current?.scrollTo) return false;
         if (!animated) {
-            // Fabric can draw Android's destination before the controller receives the command.
-            const { synchronous, ios } = v.inputs;
-            if (!synchronous || (synchronous === true && !ios)) {
+            // Fabric can draw the destination rows before native applies the command. Keep the rows on screen until then.
+            if (v.inputs.synchronous !== "macos") {
                 const origin = controls.observed ?? v.scroll;
-                v.jump = interrupted ?? { origin, sent: [], start: origin, step: v.lastStep };
+                v.jump = interrupted ?? { glide: animating(), origin, sent: [], start: origin, step: v.lastStep };
             }
             return false;
         }

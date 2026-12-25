@@ -217,7 +217,15 @@ export class Viewport<T> {
     // Imperative navigation can be batched with a parent data or layout update.
     request?: Target;
     split?: boolean;
-    jump?: { origin: number; reported?: number; sent: number[]; start: number; step: number; waiting?: boolean };
+    jump?: {
+        glide?: boolean;
+        origin: number;
+        reported?: number;
+        sent: number[];
+        start: number;
+        step: number;
+        waiting?: boolean;
+    };
     approach?: Approach;
     // The last direct native step between consecutive observed samples.
     private stride = 0;
