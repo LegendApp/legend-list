@@ -8,7 +8,7 @@
 - Fix: Jumping to an offset lands there even if the rows it shows turn out taller or shorter than estimated.
 - Fix: On iOS, far jumps in regular and masonry lists stay at the requested offset or item when the rows above them measure.
 - Fix: On iOS with the synchronous scroll adapter, far jumps no longer flash an empty frame before they land, and landing near the start calls `onStartReached`.
-- Fix: On iOS, an instant jump that interrupts an animated scroll lands where it was asked to.
+- Fix: On iOS, an instant jump that interrupts an animated scroll keeps its rows mounted and reports a steady position while the animation's last events arrive.
 - Fix: On Android, animated scrolls across a long list no longer show blank areas. On iOS and Android they land on the same item if older items load on the way, and reaching the start calls `onStartReached`.
 - Fix: Native lists stop reporting that they follow the end once an animated scroll leaves it.
 - Fix: The synchronous scroll adapter keeps a distant Android jump when the content gets shorter before it lands. Requires an adapter newer than 0.2.2.

@@ -3,7 +3,7 @@ import { Animated, Platform, type ScrollViewProps, Text, View } from "react-nati
 
 import { LegendList, useAdaptiveRender, useAdaptiveRenderChange } from "@/experimental/LegendList.native";
 import type { LegendListRef } from "@/types.base";
-import { afterAll, beforeAll, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { act } from "../helpers/testingLibrary";
 import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
 import { installFakeClock } from "../helpers/webScrollHarness";
@@ -823,6 +823,7 @@ function stickyJumps(controller = false, onStartReached?: () => void) {
                 } as never),
             ),
         state: () => ref.current!.getState(),
+        wait: (ms: number) => act(() => clock.advance(ms)),
         writes,
     };
 }
@@ -913,17 +914,27 @@ test.each([false, true])("asks for older rows after an instant jump lands near t
     }
 });
 
-test.each([false, true])("an instant jump lands while the glide it replaces still reports, adapter: %p", (adapter) => {
-    const list = stickyJumps(adapter);
-    try {
-        list.scroll(17000);
-        list.frames();
+describe.each([false, true])("an instant jump that replaces a glide, adapter: %p", (adapter) => {
+    let list: ReturnType<typeof stickyJumps>;
+    const onStartReached = mock();
+    const glide = (offset: number) => {
         act(() => {
-            void list.ref.current!.scrollToOffset({ animated: true, offset: 5000 });
+            void list.ref.current!.scrollToOffset({ animated: true, offset });
         });
         list.frames();
-        // The glide starts near its destination, but the list hears about it after the jump.
+    };
+    beforeEach(() => {
+        list = stickyJumps(adapter, onStartReached);
+        list.scroll(17000);
+        list.frames();
+        glide(5000);
+        // The glide starts near its destination, but the list only hears about it after the jump.
         expect(list.writes).toEqual([5900, 5000]);
+        onStartReached.mockClear();
+    });
+    afterEach(() => list.close());
+
+    test("lands while the glide still reports", () => {
         list.move(1000);
         list.scroll(5900);
         list.scroll(5700);
@@ -934,9 +945,85 @@ test.each([false, true])("an instant jump lands while the glide it replaces stil
         list.frames();
         expect(list.state().scroll).toBe(1000);
         expect(list.writes.at(-1)).toBe(1000);
-    } finally {
-        list.close();
-    }
+    });
+
+    test.each(["offset", "index"])("accepts a clamp to a shorter native end while going to an %s", (kind) => {
+        if (kind === "offset") list.move(16000);
+        else
+            act(() => {
+                void list.ref.current!.scrollToIndex({ animated: false, index: 151, viewOffset: -560 });
+            });
+        expect(list.state().scroll).toBe(16000);
+        list.scroll(5900);
+        expect(list.state().scroll).toBe(16000);
+        const writes = list.writes.length;
+        list.scroll(10000, 10300);
+        expect(list.state().scroll).toBe(10000);
+        expect(list.mounted()).toEqual(expect.arrayContaining([96, 97, 98]));
+        list.wait(1200);
+        expect(list.state().scroll).toBe(10000);
+        expect(list.writes).toHaveLength(writes);
+    });
+
+    test("does not mistake a late report from the old end for a clamp", () => {
+        list.move(1000);
+        list.scroll(5900, 6200);
+        expect(list.state().scroll).toBe(1000);
+        list.scroll(1000);
+        list.frames();
+        expect(list.state().scroll).toBe(1000);
+    });
+
+    test.each([true, false])("follows native after a jump to the start gets no reply (lands late: %p)", (late) => {
+        list.move(0);
+        list.scroll(5700);
+        expect(list.state().scroll).toBe(0);
+        list.wait(150);
+        expect(onStartReached).not.toHaveBeenCalled();
+        if (late) list.scroll(0);
+        else
+            for (const y of [5600, 5400]) {
+                list.scroll(y);
+                expect(list.state().scroll).toBe(y);
+            }
+        list.wait(1000);
+        expect(list.state().scroll).toBe(late ? 0 : 5400);
+        expect(onStartReached).toHaveBeenCalledTimes(late ? 1 : 0);
+    });
+
+    test("a chained jump keeps the glide's protection only while the glide can report", () => {
+        list.move(0);
+        list.move(16000);
+        list.scroll(5700);
+        expect(list.state().scroll).toBe(16000);
+        list.scroll(16000);
+        list.wait(1000);
+        // This jump gets no reply, and the glide is long over when the next one replaces it.
+        glide(5000);
+        list.move(0);
+        list.wait(1000);
+        list.move(12000);
+        list.scroll(3000);
+        expect(list.state().scroll).toBe(3000);
+    });
+
+    test("follows native again as soon as the jump arrives", () => {
+        list.move(16000);
+        list.scroll(16000);
+        list.scroll(15500);
+        expect(list.state().scroll).toBe(15500);
+        list.wait(1000);
+        expect(list.state().scroll).toBe(15500);
+    });
+
+    test("stops at the physical position when cancelled", () => {
+        list.move(16000);
+        list.scroll(5700);
+        act(() => list.ref.current!.cancelScroll());
+        expect(list.state().scroll).toBe(5700);
+        list.scroll(5600);
+        expect(list.state().scroll).toBe(5600);
+    });
 });
 
 test.each(["after first", "after second", "during third", "after third"])(

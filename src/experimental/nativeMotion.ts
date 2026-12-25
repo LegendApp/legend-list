@@ -45,17 +45,28 @@ export function expectOffset<T>(c: Controls<T>, offset: number, retry?: (value: 
     c.expire(500, () => (replay && v.scroll === offset ? replay(offset) : c.finishJump()));
 }
 
-export function acknowledge<T>(c: Controls<T>, offset: number, epsilon: number, extent = Infinity) {
+export function acknowledge<T>(
+    c: Controls<T>,
+    offset: number,
+    epsilon: number,
+    extent = Infinity,
+    animating?: boolean,
+) {
     const { awaitingOffset, view } = c;
     const { jump, request } = view;
     const waiting = awaitingOffset !== undefined;
     if (!jump && !waiting) return false;
     const near = (y: number) => abs(offset - y) <= epsilon;
-    // Until native applies a write it can still report where the jump began, or the fling or glide that it interrupts.
+    // The glide that a pending jump interrupts can report any position on its way.
+    const gliding = c.moving && waiting && animating;
+    // Until native applies a write it can still report where the jump began, or the fling that it interrupts.
+    // No clamp is past the target, so a glide's position there also comes from before the write.
     const before =
         jump &&
         waiting &&
-        (jump.glide || near(jump.start) || (c.active && abs(offset - jump.start) < abs(offset - awaitingOffset)));
+        ((c.active && abs(offset - jump.start) < abs(offset - awaitingOffset)) ||
+            near(jump.start) ||
+            (gliding && offset > awaitingOffset));
     // Native can report earlier writes even after acknowledging the last one in a batch.
     const earlier = before || jump?.sent.some((y, i, all) => (request || i < all.length - 1) && near(y));
     // A row can measure before the first receipt. That receipt has the previous size and isn't a clamp.
@@ -69,7 +80,7 @@ export function acknowledge<T>(c: Controls<T>, offset: number, epsilon: number, 
             arrived(c, offset);
             return true;
         }
-        if (jump && earlier) {
+        if (jump && (earlier || gliding)) {
             if (before) jump.start = offset;
             // A late report after the landing changes nothing.
             if (request || waiting) {
@@ -104,7 +115,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
 
     const android = ReactNative.Platform.OS === "android";
     // A native animation outlives the command that cancels it.
-    const animating = () => !!delay && !controls.active;
+    const animating = () => !controls.active && delay > 0;
     let extent = Infinity;
     let unmountedOffset: number | undefined;
     let retry: number | undefined;
@@ -245,7 +256,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             // Fabric can draw the destination rows before native applies the command. Keep the rows on screen until then.
             if (v.inputs.synchronous !== "macos") {
                 const origin = controls.observed ?? v.scroll;
-                v.jump = interrupted ?? { glide: animating(), origin, sent: [], start: origin, step: v.lastStep };
+                v.jump = interrupted ?? { origin, sent: [], start: origin, step: v.lastStep };
             }
             return false;
         }
@@ -404,6 +415,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
     }
     const landed = (y?: number) => !!v.glide && abs(y! - v.glide.to) < 0.5;
     const motion = {
+        animating,
         cancel() {
             v.glide = undefined;
             clearWrite();

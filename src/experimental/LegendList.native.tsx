@@ -1187,7 +1187,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                       finite(value) &&
                       !settling &&
                       !oldOffset &&
-                      !acknowledge(controls, value, epsilon, contentSize?.[axis]) &&
+                      !acknowledge(controls, value, epsilon, contentSize?.[axis], motion.animating()) &&
                       (abs(value - viewport.scroll) > tolerance
                           ? controls.active || (!pendingInitial && abs(value - hostPosition.offset) > tolerance)
                           : // A window reported before a write landed can still hold the rows at the old offset.
