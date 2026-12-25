@@ -1,14 +1,15 @@
 import { getObservedScrollOffset } from "@/core/observedScroll";
+import { WorkKey } from "@/core/ScheduledWork";
 import type { StateContext } from "@/state/state";
 
 const NATIVE_SCROLL_IDLE_MS = 200;
 
 export function hasNativeScrollToStart(ctx: StateContext) {
-    return ctx.state.scheduledWork.has("nativeScrollToStart");
+    return ctx.state.scheduledWork.has(WorkKey.nativeScrollToStart);
 }
 
 export function cancelNativeScrollToStart(ctx: StateContext) {
-    ctx.state.scheduledWork.cancel("nativeScrollToStart");
+    ctx.state.scheduledWork.cancel(WorkKey.nativeScrollToStart);
 }
 
 /** Home owns its boundary through arrival, late measurements and the browser's final frames. */
@@ -60,7 +61,7 @@ export function beginNativeScrollToStart(ctx: StateContext) {
         // An old scrollend can arrive after Home was accepted but before it moved.
         if (getObservedScrollOffset(ctx) <= 1) settle();
     };
-    state.scheduledWork.register("nativeScrollToStart", () => {
+    state.scheduledWork.register(WorkKey.nativeScrollToStart, () => {
         active = false;
         clearTimeout(idle);
         cancelFrame();

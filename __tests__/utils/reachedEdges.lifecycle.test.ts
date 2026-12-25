@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { describe, expect, it } from "bun:test";
 import "../setup";
 
@@ -12,7 +13,7 @@ function scenario(size = 566, viewport = 474, callbacks = "both", threshold = 0.
     const start: number[] = [];
     const end: number[] = [];
     const ctx = createMockContext(
-        { footerSize: 0, headerSize: 0, stylePaddingTop: 0, totalSize: size },
+        { footerSize: 0, headerSize: 0, [Signal.stylePaddingTop]: 0, totalSize: size },
         {
             props: {
                 data: size ? Array.from({ length: 15 }, (_, id) => ({ id })) : [],
@@ -282,7 +283,7 @@ describe("reached edges lifecycle", () => {
                 ctx.state.props.stylePaddingLeft = 10;
                 ctx.state.props.stylePaddingRight = 6;
             } else {
-                ctx.values.set("stylePaddingTop", 10);
+                ctx.values.set(Signal.stylePaddingTop, 10);
                 ctx.state.props.stylePaddingBottom = 6;
             }
             setDidLayout(ctx);
@@ -327,6 +328,31 @@ describe("reached edges lifecycle", () => {
         expect(start).toHaveLength(1);
         expect(end).toHaveLength(1);
     });
+
+    for (const edge of ["start", "end"] as const) {
+        it(`keeps the new scroll position when the ${edge} callback immediately leaves its window`, () => {
+            const { ctx } = scenario(2400, 400, edge);
+            const atEdge = edge === "start" ? 0 : 2000;
+            let count = 0;
+            ctx.state.queuedInitialLayout = true;
+            ctx.state.scroll = atEdge;
+            ctx.state.props[edge === "start" ? "onStartReached" : "onEndReached"] = () => {
+                if (++count === 1) {
+                    ctx.state.scrollingTo = { animated: false, offset: 1000 };
+                    ctx.state.scroll = 1000;
+                    checkThresholds(ctx);
+                    ctx.state.scrollingTo = undefined;
+                }
+            };
+
+            checkThresholds(ctx);
+            expect(count).toBe(1);
+            expect(edge === "start" ? ctx.state.isStartReached : ctx.state.isEndReached).toBe(false);
+            ctx.state.scroll = atEdge;
+            checkThresholds(ctx);
+            expect(count).toBe(2);
+        });
+    }
 
     it("does not redispatch recursively when a callback synchronously rechecks thresholds", () => {
         const { ctx, start, end } = scenario();

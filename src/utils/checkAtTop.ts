@@ -1,23 +1,20 @@
 import { EDGE_POSITION_EPSILON } from "@/constants";
-import { getContentSize } from "@/state/getContentSize";
 import { type StateContext, set$ } from "@/state/state";
-import { checkThreshold } from "@/utils/checkThreshold";
+import { checkThreshold, isOutsideThresholdHysteresis } from "@/utils/checkThreshold";
 import {
-    canDispatchReachedEdge,
-    dispatchReachedEdge,
     getDistanceFromStart,
     type ReachedEdge,
     resetSharedEdgeGateIfOutsideHysteresis,
 } from "@/utils/edgeReachedGate";
 import { hasActiveInitialScroll } from "@/utils/hasActiveInitialScroll";
 
-export function checkAtTop(ctx: StateContext, allowedEdge?: ReachedEdge, allowGateCreatedInCurrentCheck?: boolean) {
+export function checkAtTop(ctx: StateContext, allowedEdge?: ReachedEdge | "both") {
     const state = ctx?.state;
     if (!state) {
         return;
     }
     const {
-        props: { data, onStartReachedThreshold },
+        props: { onStartReachedThreshold },
         scrollLength,
     } = state;
 
@@ -28,32 +25,13 @@ export function checkAtTop(ctx: StateContext, allowedEdge?: ReachedEdge, allowGa
     set$(ctx, "isAtStart", distanceFromStart <= EDGE_POSITION_EPSILON);
     set$(ctx, "isNearStart", distanceFromStart <= threshold);
 
-    const shouldSkipThresholdChecks =
-        !state.queuedInitialLayout || hasActiveInitialScroll(state) || !!state.scrollingTo;
-
-    if (!shouldSkipThresholdChecks) {
-        state.isStartReached = checkThreshold(
-            distanceFromStart,
-            false,
-            threshold,
-            state.isStartReached,
-            state.startReachedSnapshot,
-            { contentSize: getContentSize(ctx), data, dataLength: data.length, scroll: state.scroll },
-            (distance) => {
-                if (
-                    state.props.onStartReached &&
-                    canDispatchReachedEdge(ctx, "start", allowedEdge, allowGateCreatedInCurrentCheck)
-                ) {
-                    dispatchReachedEdge(ctx, "start", () =>
-                        state.props.onStartReached!({ distanceFromStart: distance }),
-                    );
-                    return true;
-                }
-                return false;
-            },
-            (snapshot) => {
-                state.startReachedSnapshot = snapshot;
-            },
-        );
+    // An in-flight seek can leave a delivered start. Only the landing may deliver another one.
+    if (
+        state.queuedInitialLayout &&
+        !hasActiveInitialScroll(state) &&
+        (!state.scrollingTo ||
+            (state.startReachedSnapshot && isOutsideThresholdHysteresis(distanceFromStart, false, threshold)))
+    ) {
+        checkThreshold(ctx, "start", distanceFromStart, threshold, allowedEdge);
     }
 }

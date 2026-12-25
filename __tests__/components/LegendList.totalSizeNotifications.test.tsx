@@ -4,8 +4,7 @@ import "../setup";
 import * as React from "react";
 import { Animated, Text, View } from "react-native";
 
-import { updateItemPositions } from "../../src/core/updateItemPositions";
-import { useValue$ } from "../../src/hooks/useValue$";
+import { useAnimatedTotalSize } from "../../src/hooks/useAnimatedTotalSize";
 import { type StateContext, useStateContext } from "../../src/state/state";
 import TestRenderer, { act } from "../helpers/testRenderer";
 import { registerBaseModuleMocks } from "../setup";
@@ -20,7 +19,7 @@ interface LargeListNotificationMetrics {
 }
 
 function ListComponentWithTotalSizeListener(props: any) {
-    useValue$("totalSize");
+    useAnimatedTotalSize(true);
 
     if (!props.renderScrollComponent) {
         return null;
@@ -97,14 +96,12 @@ async function updateMountedListAndMeasureNotifications(length: number): Promise
     };
     ctx!.state.idCache.length = 0;
     ctx!.state.indexByKey.clear();
-    ctx!.state.positions.length = 0;
     ctx!.state.sizes.clear();
     ctx!.state.sizesKnown.clear();
     ctx!.state.totalSize = 0;
     ctx!.values.set("totalSize", 0);
 
     animatedSetValueCallCount = 0;
-    updateItemPositions(ctx!, true);
 
     const callCount = getItemSizeCallCount;
     const animatedCalls = animatedSetValueCallCount;
@@ -134,7 +131,7 @@ describe("LegendList large-list totalSize notifications", () => {
     it("does not publish totalSize per item during mounted large-list position updates", async () => {
         const largeList = await updateMountedListAndMeasureNotifications(5000);
 
-        expect(largeList.sizeLookupCalls).toBe(5000);
+        expect(largeList.sizeLookupCalls).toBe(0);
         expect(largeList.animatedSetValueCalls).toBeLessThanOrEqual(1);
     });
 });

@@ -1,3 +1,4 @@
+import { WorkKey } from "@/core/ScheduledWork";
 import { describe, expect, it } from "bun:test";
 import "../setup";
 
@@ -105,12 +106,12 @@ describe("getEffectiveDrawDistance", () => {
             scheduleFullDrawDistancePrewarm(ctx);
             scheduleFullDrawDistancePrewarm(ctx);
 
-            expect(ctx.state.scheduledWork.has("fullDrawDistancePrewarm")).toBe(true);
+            expect(ctx.state.scheduledWork.has(WorkKey.fullDrawDistancePrewarm)).toBe(true);
 
             clock.advance(100);
 
             expect(calculateCount).toBe(1);
-            expect(ctx.state.scheduledWork.has("fullDrawDistancePrewarm")).toBe(false);
+            expect(ctx.state.scheduledWork.has(WorkKey.fullDrawDistancePrewarm)).toBe(false);
         } finally {
             clock.restore();
         }
@@ -185,7 +186,7 @@ describe("getEffectiveDrawDistance", () => {
             scheduleFullDrawDistancePrewarm(ctx);
 
             expect(rafCallbacks).toHaveLength(0);
-            expect(ctx.state.scheduledWork.has("fullDrawDistancePrewarm")).toBe(false);
+            expect(ctx.state.scheduledWork.has(WorkKey.fullDrawDistancePrewarm)).toBe(false);
         } finally {
             globalThis.requestAnimationFrame = originalRAF;
         }

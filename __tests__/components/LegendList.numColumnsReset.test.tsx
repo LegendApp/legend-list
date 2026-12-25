@@ -1,6 +1,7 @@
 import { Fragment, StrictMode } from "react";
 import { Text } from "react-native";
 
+import { Signal } from "@/state/Signal";
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 import { calculateItemsInView } from "../../src/core/calculateItemsInView";
 import { doMaintainScrollAtEnd } from "../../src/core/doMaintainScrollAtEnd";
@@ -26,7 +27,6 @@ function callThroughCheckResetContainers(
         for (const key in state.averageSizes) {
             delete state.averageSizes[key];
         }
-        state.positionRecalculationStartIndex = 0;
         state.scrollForNextCalculateItemsInView = undefined;
     }
 
@@ -76,7 +76,7 @@ function registerLegendListMocks() {
         ) => {
             checkResetContainersCalls.push({
                 didColumnsChange: !!options?.didColumnsChange,
-                numColumns: ctx.values.get("numColumns"),
+                numColumns: ctx.values.get(Signal.numColumns),
             });
             callThroughCheckResetContainers(ctx, data, options);
         },

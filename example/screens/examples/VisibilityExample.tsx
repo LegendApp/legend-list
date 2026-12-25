@@ -63,11 +63,12 @@ function VisibilityRow({ item, metrics }: { item: VisibilityItem; metrics: DemoM
         },
         [item.title, metrics, opacity],
     );
-    const resetOpacity = useCallback(() => opacity.setValue(EDGE_OPACITY), [opacity]);
 
     metrics.increment("rowRenders");
+    useRecyclingEffect(() => {
+        opacity.setValue(EDGE_OPACITY);
+    }, [opacity]);
     useViewabilityAmount(onViewabilityAmount);
-    useRecyclingEffect(resetOpacity);
 
     return (
         <Animated.View style={[styles.row, { backgroundColor: item.color, height: item.height, opacity }]}>

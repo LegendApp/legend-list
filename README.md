@@ -1,5 +1,9 @@
 # Legend List
 
+Development on `main` targets v4. The `v3` branch carries maintenance fixes for v3.
+
+Version 4 requires React 18 or later. React Native apps must use the New Architecture (Fabric).
+
 **Legend List** is a high-performance list component for **React Native**, written purely in Typescript with no native dependencies. It is a drop-in replacement for `FlatList` and `FlashList` with better performance, especially when handling dynamically sized items.
 
 <video src="https://github.com/user-attachments/assets/8641e305-ab06-4fb3-a96a-fd220df84985"></video>
@@ -19,6 +23,27 @@
 For more information, listen to the Legend List episode of the [React Native Radio Podcast](https://infinite.red/react-native-radio/rnr-325-legend-list-with-jay-meistrich) and the [livestream with Expo](https://www.youtube.com/watch?v=XpZMveUCke8).
 
 ---
+## Masonry
+
+Import `MasonryList` from `@legendapp/list/masonry` for React Native or `@legendapp/list/masonry-react` for React DOM. The regular list leaves out the masonry implementation.
+
+```tsx
+import { MasonryList } from "@legendapp/list/masonry";
+
+<MasonryList
+    data={photos}
+    keyExtractor={(photo) => photo.id}
+    numColumns={2}
+    columnWrapperStyle={{ gap: 8 }}
+    estimatedItemSize={180}
+    renderItem={({ item }) => <PhotoCard photo={item} />}
+/>
+```
+
+Masonry uses two equal-width columns by default. Each new card goes in the shortest column using its known or estimated height. Cards can change columns on first measurement. After that, they keep their column when heights change. Use stable keys to preserve placement across appends and prepends. Supply `getFixedItemSize` for more accurate placement when heights are known in advance. Each column reuses the list’s sparse size index. Unvisited stretches use the estimated height, so distant jumps can settle as more sizes become known.
+
+This entry supports vertical arrays. Use gaps for spacing. Column spans, sticky headers, horizontal layout and synchronous native scrolling are unsupported.
+
 ## ✨ Additional Features
 
 Beyond standard `FlatList` capabilities:
@@ -28,7 +53,7 @@ Beyond standard `FlatList` capabilities:
     *   `false` (default): Creates new item components every time. Less performant but safer if items have complex internal state.
 *   `maintainScrollAtEnd`: Keeps the list pinned to the tail when the user is already near the end (within `maintainScrollAtEndThreshold * screen height`). Pass `true` for all triggers, or `{ animated?: boolean, on?: { dataChange?: boolean, dataAppend?: boolean, footerLayout?: boolean, layout?: boolean, itemLayout?: boolean } }`; `dataAppend` follows only additions that preserve existing item keys in order. If `on` is omitted, the object form also enables all triggers.
 *   `onUserScroll` (experimental): Runs once per accepted user gesture, including inferred native accessibility scrolling. See the [API JSDoc](https://github.com/LegendApp/legend-list/blob/main/src/types.base.ts#L376-L394) for supported input, gesture grouping, and native commands that require `cancelScroll()`.
-*   `maintainVisibleContentPosition`: Keeps visible content steady during size/layout changes while scrolling up or when items resize above the viewport (default). Pass `true` or `{ data: true }` to also anchor during data updates; pass `false` to disable JS size/data stabilization; pass `{ size: false }` to opt out of scroll-time stabilization. Native maintainVisibleContentPosition is enabled when either size or data stabilization is enabled. Set `{ data: true, autoscrollToTopThreshold: 100 }` to animate to the start after prepending when the pre-adjustment offset is at or within the threshold.
+*   `maintainVisibleContentPosition`: Keeps visible content steady during size/layout changes while scrolling up or when items resize above the viewport (default). Pass `true` or `{ data: true }` to also anchor during data updates; pass `false` to disable JS size/data stabilization; pass `{ size: false }` to opt out of scroll-time stabilization. Set `{ anchor: "end" }` to keep the last visible item in place during resizing, or `{ anchor: "end", data: true }` to also anchor when prepending messages. Native maintainVisibleContentPosition is enabled when either size or data stabilization is enabled. Set `{ data: true, autoscrollToTopThreshold: 100 }` to animate to the start after prepending when the pre-adjustment offset is at or within the threshold.
 *   `showImmediately`: (boolean, opt-in) Renders rows on the first commit from an estimated viewport instead of waiting for layout. Wrong size estimates or an initial scroll target can shift the first frame.
 *   `alignItemsAtEnd`: (boolean) Useful for chat UIs, content smaller than the View will be aligned to the bottom of the list.
 
@@ -112,7 +137,59 @@ export default LegendListExample
 
 ```
 
+### Mutation-aware data sources
+
+Pass an array as `data={items}`. If your app owns a document, paged cache or other store, use `dataSource` to read rows on demand and notify the list of edits.
+
+```tsx
+import { LegendList, useDataSource } from "@legendapp/list/react-native";
+
+function Document({ store }: { store: LineStore }) {
+    const lines = useDataSource({
+        getLength: () => store.lineCount,
+        getItem: index => store.getLine(index),
+        getKey: index => store.getLineId(index),
+    });
+
+    return (
+        <LegendList
+            dataSource={lines}
+            estimatedItemSize={24}
+            recycleItems
+            renderItem={({ item }) => item && <Line line={item} />}
+        />
+    );
+}
+```
+
+Edit the store first, then call `lines.insert(index, count)`, `lines.remove(index, count)`, `lines.move(from, to)` or `lines.update(index)`. Use `lines.batch(() => { ... })` to publish several edits together. On the web, import the same helpers from `@legendapp/list/react`.
+
+See the [data-source guide](docs/data-source.md) for batching, key lookup and performance considerations, and [v4 sparse layout migration](docs/v4-migration.md) for changes to distant offsets, estimates and state queries.
+
 ---
+
+### Synchronous scroll (experimental)
+
+[Try synchronous scrolling in Legend List 4](SYNCHRONOUS.md) for a walkthrough and the 10,000-message chat example.
+
+With Expo Prebuild, use Expo CLI to install the adapter and add the plugin to `app.json` automatically.
+
+```sh
+npx expo install @legendapp/list@next @legendapp/list-synchronous-scroll@next
+```
+
+Rebuild your native app. See [platform setup](SYNCHRONOUS.md#install-the-preview) for dynamic Expo configs and projects without Expo Prebuild.
+
+```tsx
+import { LegendList } from "@legendapp/list/react-native";
+import { synchronousScroll } from "@legendapp/list-synchronous-scroll";
+
+<LegendList data={items} renderItem={renderItem} synchronous={synchronousScroll} />;
+```
+
+The same adapter works with the native Animated, Reanimated, keyboard-aware, and SectionList exports. Omit the prop to use ordinary scrolling. The native controller is available for opted-in vertical, single-column lists on supported Fabric builds. Apps that use only `@legendapp/list` have no companion package to autolink.
+
+During a gesture the controller can hold the viewport while JavaScript prepares an uncovered destination. A distant move may take longer to appear, especially when JavaScript is busy.
 
 ### Paging at reached edges
 
@@ -165,6 +242,12 @@ Multiple lists can share the same element, including lists in separate columns. 
 
 1. `bun i`
 2. `bun run build` will build the package to the `dist` folder.
+
+### Publishing the two packages
+
+List and its synchronous adapter have independent versions. Set the new List version in the root manifest. Only bump the adapter version in `packages/synchronous-scroll/package.json` when its published files change. The build pins that version as an optional peer.
+
+After setting an unpublished List version, use `bun run publish:next --dry-run` to check the plan. The `publish:next`, `publish:beta` and `publish` scripts use the same channel for both packages. A new adapter publishes first. An existing version with the same tarball integrity is reused without moving its tags, including on retry. A mismatch blocks publication. Check for packaging or toolchain differences before bumping a version.
 
 ## Running the Example
 

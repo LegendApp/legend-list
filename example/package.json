@@ -23,6 +23,7 @@
     },
     "dependencies": {
         "@expo/vector-icons": "^15.0.3",
+        "@legendapp/list-synchronous-scroll": "file:../packages/synchronous-scroll",
         "@legendapp/motion": "^2.4.0",
         "@legendapp/state": "^3.0.0-beta.19",
         "@shopify/flash-list": "~2.3.2",
@@ -80,6 +81,10 @@
             "FORCE_REACT_RENDER_FOR_SETTLED_ANIMATIONS": true,
             "USE_COMMIT_HOOK_ONLY_FOR_REACT_COMMITS": true
         }
+    },
+    "overrides": {
+        "react": "19.3.0",
+        "react-native": "0.88.1"
     },
     "private": true
 }

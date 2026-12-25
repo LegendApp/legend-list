@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { beforeEach, describe, expect, it, spyOn } from "bun:test";
 import "../setup"; // Import global test setup
 
@@ -28,7 +29,7 @@ describe("onScroll", () => {
         mockCtx = createMockContext(
             {
                 contentSize: 1000,
-                numColumns: 1,
+                [Signal.numColumns]: 1,
             },
             {
                 firstFullyOnScreenIndex: undefined,
@@ -58,6 +59,24 @@ describe("onScroll", () => {
     });
 
     describe("basic scroll handling", () => {
+        for (const [name, offset, notify, animated, expected] of [
+            ["a repeated release", 100, false, false, 300],
+            ["a new release offset", 110, false, false, 110],
+            ["an ordinary sample", 100, true, false, 100],
+            ["an animation in progress", 100, false, true, 100],
+        ] as const) {
+            it(`only filters a stale drag-end or momentum-end echo during a seek (${name})`, () => {
+                mockCtx.values.set("totalSize", 1000);
+                mockState.lastNativeScroll = 100;
+                mockState.scroll = 300;
+                setScrollingTo({ animated, offset: 300, targetOffset: 300 });
+                mockScrollEvent.nativeEvent.contentOffset.y = offset;
+                onScroll(mockCtx, mockScrollEvent, notify);
+                expect(mockState.scroll).toBe(expected);
+                expect(onScrollCalls.length).toBe(notify ? 1 : 0);
+            });
+        }
+
         it("preserves external offsets before the list during a pending scroll request", () => {
             mockState.props.hasExternalScroll = true;
             mockState.scrollingTo = { animated: true, offset: 300 } as any;
@@ -111,7 +130,6 @@ describe("onScroll", () => {
 
             expect(mockState.scrollPending).toBe(100);
             expect(mockState.scroll).toBe(100);
-            expect(mockState.scrollPrev).toBe(0);
             expect(mockState.hasScrolled).toBe(true);
         });
 
@@ -213,10 +231,7 @@ describe("onScroll", () => {
                 index: 2,
                 viewOffset: 0,
             } as any;
-            mockState.initialScrollSession = {
-                kind: "bootstrap",
-                previousDataLength: 0,
-            } as any;
+            mockState.initialScroll = { ...mockState.initialScroll, kind: "index" } as any;
 
             try {
                 onScroll(mockCtx, mockScrollEvent);
@@ -243,10 +258,7 @@ describe("onScroll", () => {
                 preserveForFooterLayout: true,
                 viewOffset: 0,
             } as any;
-            mockState.initialScrollSession = {
-                kind: "bootstrap",
-                previousDataLength: 1,
-            } as any;
+            mockState.initialScroll = { ...mockState.initialScroll, kind: "index" } as any;
 
             try {
                 onScroll(mockCtx, mockScrollEvent);
@@ -262,20 +274,15 @@ describe("onScroll", () => {
             onScroll(mockCtx, mockScrollEvent);
 
             expect(mockState.scrollTime).toBeGreaterThan(0);
-            expect(mockState.lastBatchingAction).toBe(mockState.scrollTime);
-            expect(mockState.scrollTime).toBeGreaterThanOrEqual(mockState.scrollPrevTime ?? 0);
         });
 
         it("keeps the initial scroll watchdog active for zero-offset events that do not move toward the target", () => {
-            mockState.initialScrollSession = {
+            mockState.initialScroll = {
+                ...mockState.initialScroll,
                 completion: {
-                    watchdog: {
-                        startScroll: 0,
-                        targetOffset: 220,
-                    },
+                    pendingOffset: 220,
                 },
-                kind: "bootstrap",
-                previousDataLength: 0,
+                kind: "index",
             };
             setScrollingTo({ animated: false, index: 5, isInitialScroll: true, offset: 220 });
             mockState.scroll = 220;
@@ -283,23 +290,17 @@ describe("onScroll", () => {
 
             onScroll(mockCtx, mockScrollEvent);
 
-            expect(mockState.initialScrollSession?.completion?.watchdog).toEqual({
-                startScroll: 0,
-                targetOffset: 220,
-            });
+            expect(mockState.initialScroll?.completion?.pendingOffset).toBe(220);
             expect(mockState.hasScrolled).toBe(false);
         });
 
         it("keeps the initial scroll watchdog active for intermediate native movement below the target", () => {
-            mockState.initialScrollSession = {
+            mockState.initialScroll = {
+                ...mockState.initialScroll,
                 completion: {
-                    watchdog: {
-                        startScroll: 0,
-                        targetOffset: 220,
-                    },
+                    pendingOffset: 220,
                 },
-                kind: "bootstrap",
-                previousDataLength: 0,
+                kind: "index",
             };
             setScrollingTo({ animated: false, index: 5, isInitialScroll: true, offset: 220 });
             mockState.scroll = 220;
@@ -307,16 +308,13 @@ describe("onScroll", () => {
 
             onScroll(mockCtx, mockScrollEvent);
 
-            expect(mockState.initialScrollSession?.completion?.watchdog).toEqual({
-                startScroll: 0,
-                targetOffset: 220,
-            });
+            expect(mockState.initialScroll?.completion?.pendingOffset).toBe(220);
             expect(mockState.hasScrolled).toBe(false);
         });
 
         it("ignores negative inset-change events after finished end initial scroll", () => {
             mockState.didFinishInitialScroll = true;
-            mockState.initialScroll = {
+            mockState.initialScrollAnchor = {
                 contentOffset: 80749,
                 index: 151,
                 viewOffset: -8,
@@ -339,15 +337,12 @@ describe("onScroll", () => {
         });
 
         it("clears the initial scroll watchdog once native scroll reaches the target", () => {
-            mockState.initialScrollSession = {
+            mockState.initialScroll = {
+                ...mockState.initialScroll,
                 completion: {
-                    watchdog: {
-                        startScroll: 0,
-                        targetOffset: 220,
-                    },
+                    pendingOffset: 220,
                 },
-                kind: "bootstrap",
-                previousDataLength: 0,
+                kind: "index",
             };
             setScrollingTo({ animated: false, index: 5, isInitialScroll: true, offset: 220 });
             mockState.scroll = 0;
@@ -355,7 +350,7 @@ describe("onScroll", () => {
 
             onScroll(mockCtx, mockScrollEvent);
 
-            expect(mockState.initialScrollSession?.completion?.watchdog).toBeUndefined();
+            expect(mockState.initialScroll?.completion?.pendingOffset).toBeUndefined();
             expect(mockState.hasScrolled).toBe(true);
         });
     });
@@ -423,7 +418,6 @@ describe("onScroll", () => {
                 onScroll(mockCtx, mockScrollEvent);
 
                 expect(mockState.scroll).toBe(0); // Ignored events must not update committed scroll state
-                expect(mockState.scrollPrev).toBe(0); // Previous scroll stays unchanged
                 expect(mockState.scrollHistory.length).toBe(1); // History still records sample
                 expect(triggerCalculateItemsInViewSpy).not.toHaveBeenCalled();
             } finally {
@@ -441,7 +435,6 @@ describe("onScroll", () => {
                 onScroll(mockCtx, mockScrollEvent);
 
                 expect(mockState.scroll).toBe(0);
-                expect(mockState.scrollPrev).toBe(0);
                 expect(mockState.scrollHistory.length).toBe(1);
                 expect(triggerCalculateItemsInViewSpy).not.toHaveBeenCalled();
             } finally {
@@ -486,14 +479,12 @@ describe("onScroll", () => {
                 mockScrollEvent.nativeEvent.contentOffset.y = 30;
                 onScroll(mockCtx, mockScrollEvent);
                 expect(mockState.scroll).toBe(0);
-                expect(mockState.scrollPrev).toBe(0);
                 expect(mockState.scrollHistory.length).toBe(1);
 
                 // Test above gt threshold
                 mockScrollEvent.nativeEvent.contentOffset.y = 250;
                 onScroll(mockCtx, mockScrollEvent);
                 expect(mockState.scroll).toBe(0);
-                expect(mockState.scrollPrev).toBe(0);
                 expect(mockState.scrollHistory.length).toBe(2);
 
                 expect(triggerCalculateItemsInViewSpy).not.toHaveBeenCalled();
@@ -715,13 +706,11 @@ describe("onScroll", () => {
             // First scroll
             onScroll(mockCtx, mockScrollEvent);
             expect(mockState.scroll).toBe(100);
-            expect(mockState.scrollPrev).toBe(0);
 
             // Second scroll
             mockScrollEvent.nativeEvent.contentOffset.y = 200;
             onScroll(mockCtx, mockScrollEvent);
             expect(mockState.scroll).toBe(200);
-            expect(mockState.scrollPrev).toBe(100);
         });
 
         it("should update scrollPending before processing", () => {

@@ -1,6 +1,8 @@
 import * as React from "react";
 import { Text } from "react-native";
 
+import { Signal } from "@/state/Signal";
+import * as slotSignal from "@/state/slotSignals";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import { Platform } from "../../src/platform/Platform";
 import { useArr$ } from "../../src/state/state";
@@ -141,7 +143,7 @@ function IntegrationContainer({
     getRenderedItem: (key: string, containerId: number) => any;
     id: number;
 }) {
-    const [data, itemKey, extraData] = useArr$([`containerItemData${id}`, `containerItemKey${id}`, "extraData"]);
+    const [data, itemKey, extraData] = useArr$([slotSignal.data(id), `containerItemKey${id}`, Signal.extraData]);
     const renderedItemInfo = React.useMemo(
         () => (itemKey !== undefined ? getRenderedItem(itemKey, id) : null),
         [data, extraData, getRenderedItem, itemKey],
@@ -386,9 +388,10 @@ describe("LegendList initial scroll integration", () => {
         await scenario.fireLayout();
 
         expect(Math.abs((scenario.ref.current?.getState().scroll ?? 0) - 450) <= 1).toBe(true);
+        expect(scenario.ref.current?.getState().startBuffered).toBe(4);
         expectRenderedWindow(scenario.renderer, {
             absent: ["Item 0", "Item 9"],
-            present: ["Item 4", "Item 5"],
+            present: ["Item 5", "Item 6"],
         });
 
         await scenario.cleanup();
@@ -407,9 +410,10 @@ describe("LegendList initial scroll integration", () => {
         await scenario.fireLayout();
 
         expectScrollClose(scenario.ref, 425);
+        expect(scenario.ref.current?.getState().startBuffered).toBe(4);
         expectRenderedWindow(scenario.renderer, {
             absent: ["Item 0", "Item 9"],
-            present: ["Item 4", "Item 5"],
+            present: ["Item 5", "Item 6"],
         });
 
         await scenario.cleanup();
@@ -641,6 +645,7 @@ describe("LegendList initial scroll integration", () => {
     });
 
     it("preserves a fresh dataKey transition across a render before parent layout effects", async () => {
+        const firstVisible = mock(() => {});
         const initialData = createItems(5).map((item) => ({ ...item, id: `initial-${item.id}` }));
         const nextData = createItems(10).map((item) => ({ ...item, id: `next-${item.id}` }));
         const scenario = await renderInitialScrollScenario({
@@ -650,6 +655,8 @@ describe("LegendList initial scroll integration", () => {
                 dataKey: "initial",
                 getFixedItemSize: () => 100,
                 initialScrollOffset: 300,
+                onFirstVisibleItemChanged: firstVisible,
+                viewabilityConfig: { startOffset: 110 },
             },
             platform: "ios",
             strictMode: true,
@@ -662,10 +669,13 @@ describe("LegendList initial scroll integration", () => {
             dataKey: "next",
             getFixedItemSize: () => 100,
             initialScrollOffset: 800,
+            onFirstVisibleItemChanged: firstVisible,
+            viewabilityConfig: { startOffset: 110 },
         });
 
         expectScrollClose(scenario.ref, 800);
         expectScrollCallsContain(scenario.scrollCalls, 800);
+        expect(firstVisible.mock.calls.at(-1)?.[0]).toMatchObject({ index: 9 });
 
         await scenario.cleanup();
     });

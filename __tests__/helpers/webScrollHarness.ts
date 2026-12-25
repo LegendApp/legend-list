@@ -1,12 +1,20 @@
 import { interruptUserScroll } from "@/core/cancelScroll";
+import { Signal } from "@/state/Signal";
 import { onScroll } from "../../src/core/onScroll";
 import { getContentSize } from "../../src/state/getContentSize";
 import type { StateContext } from "../../src/state/state";
 import type { LegendListRef } from "../../src/types";
 import { createImperativeHandle } from "../../src/utils/createImperativeHandle";
 import { createMockContext } from "../__mocks__/createMockContext";
+import { clearLayoutValues, getLayoutValue, setLayoutValue } from "./layoutStore";
 
 type Listener = (...args: any[]) => void;
+
+// The sticky layer holds the window while the inner layer offsets the rows.
+export function mockListContent(children: unknown[] = []) {
+    const node = (firstElementChild: unknown) => ({ firstElementChild, style: {} });
+    return node(node(node({ children })));
+}
 
 /** Deterministic timers and frames: each 16ms tick runs frames first, then due timers. */
 export function installFakeClock() {
@@ -115,7 +123,7 @@ export function createWebScrollHarness(options: WebScrollHarnessOptions = {}) {
     const clock = installFakeClock();
     const data = Array.from({ length: itemCount }, (_, index) => ({ id: index }));
     const ctx: StateContext = createMockContext(
-        { headerSize: 0, stylePaddingTop: 0 },
+        { headerSize: 0, [Signal.stylePaddingTop]: 0 },
         {
             horizontalRTLScrollType,
             props: { data, estimatedItemSize: 100, horizontal, rtl } as any,
@@ -129,12 +137,12 @@ export function createWebScrollHarness(options: WebScrollHarnessOptions = {}) {
         let position = 0;
         state.idCache.length = 0;
         state.indexByKey.clear();
-        state.positions.length = 0;
+        clearLayoutValues(state, "positions");
         for (let index = 0; index < state.props.data.length; index++) {
             const id = `item_${index}`;
             state.idCache[index] = id;
             state.indexByKey.set(id, index);
-            state.positions[index] = position;
+            setLayoutValue(state, "positions", index, position);
             state.sizes.set(id, sizes[index]!);
             state.sizesKnown.set(id, sizes[index]!);
             position += sizes[index]!;
@@ -310,7 +318,7 @@ export function createWebScrollHarness(options: WebScrollHarnessOptions = {}) {
         },
         state,
         targetOffsetForIndex(index: number) {
-            return clamp(state.positions[index]!);
+            return clamp(getLayoutValue(state, "positions", index)!);
         },
     };
 }

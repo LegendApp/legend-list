@@ -1,18 +1,20 @@
 import * as React from "react";
-import { useMemo, useRef } from "react";
+import { useMemo } from "react";
 
 import { PositionView, PositionViewSticky } from "@/components/PositionView";
 import { Separator } from "@/components/Separator";
 import { useContainerMeasurement } from "@/hooks/useContainerMeasurement";
 import { Platform } from "@/platform/Platform";
-import type { DimensionValue, LooseView, StyleProp, ViewStyle } from "@/platform/scrollview-types";
-import { ContextContainer, type ContextContainerType } from "@/state/ContextContainer";
-import { useArr$, useListContext } from "@/state/state";
+import type { DimensionValue, StyleProp, ViewStyle } from "@/platform/scrollview-types";
+import { ContextContainer } from "@/state/ContextContainer";
+import { Signal } from "@/state/Signal";
+import * as slotSignal from "@/state/slotSignals";
+import { ContainerStyleContext, useArr$, useStateContext } from "@/state/state";
 import type { ColumnWrapperStyle, StickyHeaderConfig } from "@/types.base";
 import { type GetRenderedItem, typedMemo } from "@/types.internal";
-import { isHorizontalRTL } from "@/utils/rtl";
+import { isHorizontalRTLProps } from "@/utils/rtl";
 
-const useRegisterViewRef = React.useInsertionEffect ?? React.useLayoutEffect;
+const verticalItemStyle: ViewStyle = { left: 0, position: "absolute", right: 0, top: 0 };
 
 export function getContainerPositionStyle({
     columnWrapperStyle,
@@ -58,7 +60,7 @@ export function getContainerPositionStyle({
         ? {
               bottom: contentContainerAlignItems === "flex-end" && numColumns === 1 ? 0 : undefined,
               boxSizing: paddingStyles ? "border-box" : undefined,
-              direction: isHorizontalRTLList && Platform.OS === "web" ? "ltr" : undefined,
+              direction: isHorizontalRTLList && Platform.isWeb ? "ltr" : undefined,
               flexDirection: hasItemSeparator ? "row" : undefined,
               height: otherAxisSize,
               left: 0,
@@ -78,7 +80,7 @@ export function getContainerPositionStyle({
 }
 
 // biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
-export const Container = typedMemo(function Container<ItemT>({
+export const Container = /* @__PURE__ */ typedMemo(function Container<ItemT>({
     id,
     itemKey,
     recycleItems,
@@ -95,71 +97,61 @@ export const Container = typedMemo(function Container<ItemT>({
     ItemSeparatorComponent?: React.ComponentType<{ leadingItem: ItemT }>;
     stickyHeaderConfig?: StickyHeaderConfig;
 }) {
-    const { live: ctx, render: renderCtx } = useListContext();
-    const { columnWrapperStyle, animatedScrollY } = renderCtx;
-    const isHorizontalRTLList = isHorizontalRTL(renderCtx.state);
-    const positionComponentInternal = renderCtx.state.props.positionComponentInternal;
-    const stickyPositionComponentInternal = renderCtx.state.props.stickyPositionComponentInternal;
-
-    const [column = 0, span = 1, data, itemIndex, numColumns = 1, extraData, isSticky] = useArr$([
-        `containerColumn${id}`,
-        `containerSpan${id}`,
-        `containerItemData${id}`,
-        `containerItemIndex${id}`,
-        "numColumns",
-        "extraData",
-        `containerSticky${id}`,
+    const ctx = useStateContext();
+    const containerStyle = React.useContext(ContainerStyleContext);
+    const { columnWrapperStyle, animatedScrollY } = containerStyle ?? ctx;
+    const { contentContainerAlignItems, positionComponentInternal, rtl } = containerStyle ?? ctx.state.props;
+    const single = containerStyle?.numColumns === 1;
+    const [data, dataVersion, extraData, itemIndex, column = 0, span = 1, columns = 1] = useArr$([
+        slotSignal.data(id),
+        slotSignal.dataVersion(id),
+        Signal.extraData,
+        slotSignal.index(id),
+        ...(single ? ([] as const) : ([slotSignal.column(id), slotSignal.span(id), Signal.numColumns] as const)),
     ]);
+    const numColumns = containerStyle?.numColumns ?? columns;
+    // A new header must pin in the same commit that enables it.
+    const isSticky = containerStyle?.stickyHeaderIndicesSet.has(itemIndex);
 
-    const ref = useRef<LooseView>(null);
-    const { onLayout, triggerLayout } = useContainerMeasurement({
+    const { onLayout, ref } = useContainerMeasurement({
         containerId: id,
         ctx,
         horizontal,
         itemKey,
-        ref,
     });
 
-    const resolvedColumn = column > 0 ? column : 1;
-    const resolvedSpan = Math.min(Math.max(span || 1, 1), numColumns);
-    const otherAxisPos: DimensionValue | undefined =
-        numColumns > 1 ? `${((resolvedColumn - 1) / numColumns) * 100}%` : 0;
-    const otherAxisSize: DimensionValue | undefined =
-        numColumns > 1 ? `${(resolvedSpan / numColumns) * 100}%` : undefined;
-    // Style is memoized because it's used as a dependency in PositionView.
-    // It's unlikely to change since the position is usually the only style prop that changes.
-    const style: StyleProp<ViewStyle> = useMemo(
-        () =>
-            getContainerPositionStyle({
-                columnWrapperStyle,
-                contentContainerAlignItems: renderCtx.state.props.contentContainerAlignItems,
-                hasItemSeparator: !!ItemSeparatorComponent,
-                horizontal,
-                isHorizontalRTLList,
-                numColumns,
-                otherAxisPos,
-                otherAxisSize,
-            }),
-        [
-            horizontal,
-            isHorizontalRTLList,
-            otherAxisPos,
-            otherAxisSize,
+    const style = useMemo(() => {
+        if (!horizontal && numColumns === 1 && !columnWrapperStyle) return verticalItemStyle;
+        return getContainerPositionStyle({
             columnWrapperStyle,
-            renderCtx.state.props.contentContainerAlignItems,
+            contentContainerAlignItems,
+            hasItemSeparator: !!ItemSeparatorComponent,
+            horizontal,
+            isHorizontalRTLList: isHorizontalRTLProps({ horizontal, rtl }),
             numColumns,
-            ItemSeparatorComponent,
-        ],
-    );
+            otherAxisPos: numColumns > 1 ? `${(((column > 0 ? column : 1) - 1) / numColumns) * 100}%` : 0,
+            otherAxisSize:
+                numColumns > 1 ? `${(Math.min(Math.max(span || 1, 1), numColumns) / numColumns) * 100}%` : undefined,
+        });
+    }, [
+        horizontal,
+        rtl,
+        column,
+        span,
+        columnWrapperStyle,
+        contentContainerAlignItems,
+        numColumns,
+        ItemSeparatorComponent,
+    ]);
 
     // Cache the read flag with its render, so learning that the index was read
     // does not itself invalidate the row on the next layout-only commit.
     const renderCache = useMemo(
         () => ({ readsIndex: false, value: undefined as ReturnType<GetRenderedItem> | undefined }),
-        [itemKey, data, extraData],
+        [itemKey, data, dataVersion, extraData],
     );
     const cached = renderCache.value;
-    const getItemType = renderCtx.state.props.getItemType;
+    const getItemType = ctx.state.props.getItemType;
     // A new index changes the output only if renderItem read it or the item's type changes.
     if (
         cached === undefined ||
@@ -174,34 +166,15 @@ export const Container = typedMemo(function Container<ItemT>({
         renderCache.readsIndex = false;
         renderCache.value =
             itemKey !== undefined
-                ? getRenderedItem(
-                      itemKey,
-                      id,
-                      () => {
-                          renderCache.readsIndex = true;
-                      },
-                      renderCtx,
-                  )
+                ? getRenderedItem(itemKey, id, () => {
+                      renderCache.readsIndex = true;
+                  })
                 : null;
     }
     const renderedItemInfo = renderCache.value;
     const { renderedItem } = renderedItemInfo || {};
 
-    useRegisterViewRef(() => {
-        ctx.viewRefs.set(id, ref);
-        return () => {
-            if (ctx.viewRefs.get(id) === ref) ctx.viewRefs.delete(id);
-        };
-    }, [ctx, id]);
-    const contextValue = useMemo<ContextContainerType>(() => ({ containerId: id, triggerLayout }), [id, triggerLayout]);
-
-    const PositionComponent = isSticky
-        ? stickyPositionComponentInternal
-            ? stickyPositionComponentInternal
-            : PositionViewSticky
-        : positionComponentInternal
-          ? positionComponentInternal
-          : PositionView;
+    const PositionComponent = isSticky ? PositionViewSticky : (positionComponentInternal ?? PositionView);
 
     return (
         <PositionComponent
@@ -209,12 +182,17 @@ export const Container = typedMemo(function Container<ItemT>({
             horizontal={horizontal}
             id={id}
             key={recycleItems ? undefined : itemKey}
+            nativeID={
+                !Platform.isWeb && containerStyle?.synchronous && renderedItemInfo
+                    ? `legend-list-sync-row:${itemIndex}`
+                    : undefined
+            }
             onLayout={onLayout}
             refView={ref as React.RefObject<any>}
             stickyHeaderConfig={stickyHeaderConfig}
             style={style as any}
         >
-            <ContextContainer.Provider value={contextValue}>
+            <ContextContainer.Provider value={ref}>
                 {renderedItem}
                 {renderedItemInfo && ItemSeparatorComponent && (
                     <Separator ItemSeparatorComponent={ItemSeparatorComponent} leadingItem={renderedItemInfo.item} />

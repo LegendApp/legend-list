@@ -43,7 +43,7 @@ const webScrollTypes = new WeakMap<HTMLElement, HorizontalRTLScrollType>();
 type HorizontalRTLState = Pick<InternalState, "horizontalRTLScrollType"> & Partial<Pick<InternalState, "refScroller">>;
 
 export function getNativeHorizontalRTLScrollType(state: HorizontalRTLState | undefined): HorizontalRTLScrollType {
-    if (Platform.OS === "web") {
+    if (Platform.isWeb) {
         const owner = state?.refScroller?.current?.getScrollableNode?.() as HTMLElement | null | undefined;
         // External and window owners can remain LTR even when the list renders RTL.
         if (owner && typeof getComputedStyle === "function") {
@@ -55,11 +55,11 @@ export function getNativeHorizontalRTLScrollType(state: HorizontalRTLState | und
             return mode;
         }
     }
-    return state?.horizontalRTLScrollType ?? (Platform.OS === "web" ? "negative" : "inverted");
+    return state?.horizontalRTLScrollType ?? (Platform.isWeb ? "negative" : "inverted");
 }
 
 export function invalidateHorizontalRTLScrollType(state: Pick<InternalState, "props"> & HorizontalRTLState) {
-    if (Platform.OS === "web" && isHorizontalRTL(state)) {
+    if (Platform.isWeb && isHorizontalRTL(state)) {
         const owner = state.refScroller?.current?.getScrollableNode?.() as HTMLElement | null | undefined;
         if (owner) webScrollTypes.delete(owner);
     }
@@ -101,7 +101,7 @@ export function toPhysicalHorizontalItemPosition(
     }
 
     // LTR owners scroll in physical item order, including for RTL list content.
-    if (Platform.OS === "web" && getNativeHorizontalRTLScrollType(state) === "normal") return logicalPosition;
+    if (Platform.isWeb && getNativeHorizontalRTLScrollType(state) === "normal") return logicalPosition;
     return Math.max(0, listSize - logicalPosition - itemSize);
 }
 
@@ -141,7 +141,7 @@ export function peekLogicalHorizontalOffset(
         return rawOffset;
     }
     let mode = getNativeHorizontalRTLScrollType(state);
-    if (rawOffset < 0 && (Platform.OS !== "web" || mode !== "normal")) {
+    if (rawOffset < 0 && (!Platform.isWeb || mode !== "normal")) {
         mode = "negative";
     }
     if (mode === "negative") {
@@ -166,7 +166,7 @@ export function toLogicalHorizontalOffset(
     const maxOffset = getHorizontalMaxOffset(state, contentWidth);
 
     const mode = getNativeHorizontalRTLScrollType(state);
-    if (Platform.OS === "web" && mode === "normal") {
+    if (Platform.isWeb && mode === "normal") {
         state.horizontalRTLScrollType = "normal";
         return clampHorizontalOffset(rawOffset, maxOffset);
     }

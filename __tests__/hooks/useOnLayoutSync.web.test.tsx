@@ -8,6 +8,7 @@ import TestRenderer, { act } from "../helpers/testRenderer";
 
 let resizeObserverCallback: ((entry: ResizeObserverEntry) => void) | undefined;
 const originalHTMLElement = globalThis.HTMLElement;
+const observing = new Set<Element>();
 
 class MockHTMLElement {
     getBoundingClientRect: () => DOMRect;
@@ -43,7 +44,8 @@ async function importWebUseOnLayoutSync() {
     mock.module("@/hooks/createResizeObserver", () => ({
         createResizeObserver: (_element: Element, callback: (entry: ResizeObserverEntry) => void) => {
             resizeObserverCallback = callback;
-            return () => {};
+            observing.add(_element);
+            return () => observing.delete(_element);
         },
     }));
 
@@ -52,10 +54,38 @@ async function importWebUseOnLayoutSync() {
 
 afterEach(() => {
     resizeObserverCallback = undefined;
+    observing.clear();
     globalThis.HTMLElement = originalHTMLElement;
 });
 
 describe("useOnLayoutSync web measurement baseline", () => {
+    it("measures replaced footer content before the next observer delivery", async () => {
+        globalThis.HTMLElement = MockHTMLElement as unknown as typeof HTMLElement;
+        const { useOnLayoutSync } = await importWebUseOnLayoutSync();
+        mock.module("@/hooks/useOnLayoutSync", () => ({ useContainerOnLayout: useOnLayoutSync, useOnLayoutSync }));
+        const { LayoutView } = await import("../../src/platform/LayoutView.tsx?web-footer");
+        let height = 30;
+        const element = new MockHTMLElement(() => createRect(320, height)) as unknown as HTMLElement;
+        const heights: number[] = [];
+        const footer = (label: string) => (
+            <LayoutView onLayoutChange={(rect) => heights.push(rect.height)} style={{}}>
+                {label}
+            </LayoutView>
+        );
+        let renderer: TestRenderer.ReactTestRenderer;
+        act(() => {
+            renderer = TestRenderer.create(footer("child"), { createNodeMock: () => element });
+        });
+        const observer = resizeObserverCallback;
+        height = 300;
+        act(() => renderer!.update(footer("parent")));
+        expect(heights).toEqual([30, 300]);
+        expect(resizeObserverCallback).toBe(observer);
+        act(() => resizeObserverCallback!(createEntry(element, height, height)));
+        expect(heights).toEqual([30, 300]);
+        act(() => renderer!.unmount());
+    });
+
     it("uses current layout callbacks after data changes without resubscribing", async () => {
         globalThis.HTMLElement = MockHTMLElement as unknown as typeof HTMLElement;
         const { useOnLayoutSync } = await importWebUseOnLayoutSync();
@@ -106,6 +136,74 @@ describe("useOnLayoutSync web measurement baseline", () => {
         act(() => renderer!.unmount());
     });
 
+    it("follows the committed element when a row changes its wrapper without changing keys", async () => {
+        globalThis.HTMLElement = MockHTMLElement as unknown as typeof HTMLElement;
+        const { useOnLayoutSync } = await importWebUseOnLayoutSync();
+        const first = new MockHTMLElement(() => createRect(320, 40)) as unknown as HTMLElement;
+        const second = new MockHTMLElement(() => createRect(320, 55)) as unknown as HTMLElement;
+        const onLayoutChange = mock();
+        function Probe({ node }: { node: HTMLElement | null }) {
+            const ref = React.useRef<HTMLElement | null>(null);
+            React.useLayoutEffect(() => {
+                ref.current = node;
+            }, [node]);
+            useOnLayoutSync({ measureInLayoutEffect: false, onLayoutChange, ref });
+            return null;
+        }
+        let renderer: TestRenderer.ReactTestRenderer;
+        act(() => {
+            renderer = TestRenderer.create(<Probe node={first} />);
+        });
+        const old = resizeObserverCallback;
+        expect([...observing]).toEqual([first]);
+        act(() => renderer.update(<Probe node={first} />));
+        expect(resizeObserverCallback).toBe(old);
+        act(() => renderer.update(<Probe node={second} />));
+        expect([...observing]).toEqual([second]);
+        expect(resizeObserverCallback).not.toBe(old);
+        act(() => resizeObserverCallback?.(createEntry(second, 52, 55)));
+        expect(onLayoutChange).toHaveBeenCalledWith({ height: 55, width: 320, x: 0, y: 0 }, false);
+        act(() => renderer.update(<Probe node={null} />));
+        expect(observing.size).toBe(0);
+        act(() => renderer.update(<Probe node={first} />));
+        expect([...observing]).toEqual([first]);
+        act(() => renderer.unmount());
+        expect(observing.size).toBe(0);
+    });
+
+    it("delivers changes independently to two layout listeners on one viewport", async () => {
+        const { useOnLayoutSync } = await importWebUseOnLayoutSync();
+        const element = new MockHTMLElement(() => createRect(320, 100)) as unknown as HTMLElement;
+        const first = mock(),
+            second = mock();
+        function Probe({ notify }: { notify: () => void }) {
+            const ref = React.useRef(element);
+            useOnLayoutSync({ onLayoutChange: notify, ref });
+            return null;
+        }
+        let a!: TestRenderer.ReactTestRenderer, b!: TestRenderer.ReactTestRenderer;
+        act(() => {
+            a = TestRenderer.create(<Probe notify={first} />);
+        });
+        const onFirst = resizeObserverCallback;
+        act(() => {
+            b = TestRenderer.create(<Probe notify={second} />);
+        });
+        const entry = createEntry(element, 80, 90);
+        act(() => {
+            onFirst?.(entry);
+            resizeObserverCallback?.(entry);
+            onFirst?.(entry);
+            resizeObserverCallback?.(entry);
+        });
+        expect(first).toHaveBeenCalledTimes(2);
+        expect(second).toHaveBeenCalledTimes(2);
+        act(() => {
+            a.unmount();
+            b.unmount();
+        });
+    });
+
     it("uses the parent measurement without another bounding rect read", async () => {
         globalThis.HTMLElement = MockHTMLElement as unknown as typeof HTMLElement;
         const { useOnLayoutSync } = await importWebUseOnLayoutSync();
@@ -140,6 +238,15 @@ describe("useOnLayoutSync web measurement baseline", () => {
 
         expect(onLayoutChange).toHaveBeenCalledTimes(1);
         expect(onLayoutChange).toHaveBeenCalledWith({ height: 220, width: 320, x: 0, y: 0 }, false);
+
+        setContainerLayoutBaseline(element, createRect(320, 280));
+        act(() => {
+            resizeObserverCallback?.(createEntry(element, 212, 220));
+            resizeObserverCallback?.(createEntry(element, 212, 220));
+        });
+        expect(onLayoutChange).toHaveBeenCalledTimes(2);
+        expect(onLayoutChange).toHaveBeenLastCalledWith({ height: 220, width: 320, x: 0, y: 0 }, false);
+        expect(getBoundingClientRect).not.toHaveBeenCalled();
     });
 
     it("emits the first observer measurement when no parent baseline exists", async () => {

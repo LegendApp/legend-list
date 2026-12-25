@@ -1,6 +1,8 @@
 import React from "react";
 
+import { Signal } from "@/state/Signal";
 import { beforeEach, describe, expect, it, mock } from "bun:test";
+import { getContainerSlot } from "../../src/core/containerItemMetadata";
 import "../setup"; // Import global test setup
 import { Text } from "react-native";
 
@@ -29,7 +31,7 @@ describe("getRenderedItem", () => {
     beforeEach(() => {
         mockCtx = createMockContext(
             {
-                extraData: null,
+                [Signal.extraData]: null,
             },
             {
                 indexByKey: new Map([
@@ -84,7 +86,7 @@ describe("getRenderedItem", () => {
             const extraData = { theme: "dark", version: "1.0" };
             const renderItem = mock((props: any) => React.createElement("div", null, props.extraData.theme));
             mockState.props.renderItem = renderItem;
-            mockCtx.values.set("extraData", extraData);
+            mockCtx.values.set(Signal.extraData, extraData);
 
             const result = getRenderedItem(mockCtx, "item_1", containerId);
 
@@ -246,7 +248,7 @@ describe("getRenderedItem", () => {
 
             mockState.props.getItemType = () => "message";
             mockState.props.renderItem = complexRenderItem;
-            mockCtx.values.set("extraData", { theme: "dark" });
+            mockCtx.values.set(Signal.extraData, { theme: "dark" });
 
             const result = getRenderedItem(mockCtx, "item_1", containerId);
 
@@ -294,7 +296,7 @@ describe("getRenderedItem", () => {
 
     describe("context interaction", () => {
         it("should handle missing extraData in context", () => {
-            mockCtx.values.delete("extraData");
+            mockCtx.values.delete(Signal.extraData);
 
             const result = getRenderedItem(mockCtx, "item_0", containerId);
 
@@ -306,7 +308,7 @@ describe("getRenderedItem", () => {
             const testCases = [null, undefined, "", 0, false, [], {}, { complex: { nested: "data" } }];
 
             testCases.forEach((extraData, _idx) => {
-                mockCtx.values.set("extraData", extraData);
+                mockCtx.values.set(Signal.extraData, extraData);
 
                 const result = getRenderedItem(mockCtx, "item_0", containerId);
 
@@ -383,6 +385,34 @@ describe("getRenderedItem", () => {
     });
 
     describe("container assignment metadata", () => {
+        it("renders an assigned source placeholder but never the next occupant of a removed row", () => {
+            const getItem = mock(() => ({ id: "new", name: "Replacement" }));
+            mockState.props.dataSource = {
+                getItem,
+                getKey: () => "new",
+                getLength: () => 1,
+                getRevision: () => 1,
+                subscribe: () => () => {},
+            };
+            const slot = getContainerSlot(mockState, containerId);
+            slot.item = createContainerItemMetadata(mockState, 0, undefined);
+            const renderItem = mock(() => null);
+            mockState.props.renderItem = renderItem;
+
+            const placeholder = getRenderedItem(mockCtx, "item_0", containerId);
+            expect(placeholder?.item).toBeUndefined();
+            expect(renderItem).toHaveBeenCalledTimes(1);
+            expect(getItem).not.toHaveBeenCalled();
+
+            mockState.indexByKey.delete("item_0");
+            expect(getRenderedItem(mockCtx, "item_0", containerId)).toBeNull();
+            slot.item = undefined;
+            mockState.indexByKey.set("new", 0);
+            expect(getRenderedItem(mockCtx, "new", containerId)).toBeNull();
+            expect(renderItem).toHaveBeenCalledTimes(1);
+            expect(getItem).not.toHaveBeenCalled();
+        });
+
         it("renders the container's coherent previous assignment while a prepended data generation is pending", () => {
             const previousData = Array.from({ length: 4 }, (_, index) => ({
                 id: `existing-${index}`,
@@ -396,9 +426,11 @@ describe("getRenderedItem", () => {
             mockState.props.data = previousData;
             mockState.props.renderItem = renderItem;
             mockState.indexByKey = new Map(previousData.map((item, index) => [item.id, index]));
-            mockState.containerItemMetadata.set(
-                7,
-                createContainerItemMetadata(mockState, 1, previousData[1], "existing"),
+            getContainerSlot(mockState, 7).item = createContainerItemMetadata(
+                mockState,
+                1,
+                previousData[1],
+                "existing",
             );
 
             mockState.dataChangeEpoch += 1;
@@ -434,9 +466,11 @@ describe("getRenderedItem", () => {
             mockState.dataChangeEpoch = 1;
             mockState.props.data = nextData;
             mockState.indexByKey = new Map(previousData.map((item, index) => [item.id, index]));
-            mockState.containerItemMetadata.set(
-                7,
-                createContainerItemMetadata(mockState, 3, previousData[1], "existing"),
+            getContainerSlot(mockState, 7).item = createContainerItemMetadata(
+                mockState,
+                3,
+                previousData[1],
+                "existing",
             );
 
             const result = getRenderedItem(mockCtx, "existing-1", 7);
@@ -449,7 +483,7 @@ describe("getRenderedItem", () => {
             const data = [{ id: "assigned", name: "Assigned" }];
             mockState.props.data = data;
             mockState.indexByKey.clear();
-            mockState.containerItemMetadata.set(4, createContainerItemMetadata(mockState, 0, data[0], "row"));
+            getContainerSlot(mockState, 4).item = createContainerItemMetadata(mockState, 0, data[0], "row");
 
             const result = getRenderedItem(mockCtx, "assigned", 4);
 
@@ -462,7 +496,7 @@ describe("getRenderedItem", () => {
             const nextData = [{ id: "stable", name: "After" }];
             mockState.props.data = previousData;
             mockState.indexByKey = new Map([["stable", 0]]);
-            mockState.containerItemMetadata.set(2, createContainerItemMetadata(mockState, 0, previousData[0], "row"));
+            getContainerSlot(mockState, 2).item = createContainerItemMetadata(mockState, 0, previousData[0], "row");
             mockState.props.data = nextData;
 
             const result = getRenderedItem(mockCtx, "stable", 2);

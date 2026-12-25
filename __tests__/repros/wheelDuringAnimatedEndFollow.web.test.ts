@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { afterEach, describe, expect, it, mock } from "bun:test";
 import "../setup";
 
@@ -181,7 +182,7 @@ describe("web user scroll during an animated end follow", () => {
         try {
             h.measure({ 0: 100 + pending });
             requestAdjust(h.ctx, pending, "item-size");
-            expect(h.ctx.values.get("scrollAdjustPending")).toBe(pending);
+            expect(h.ctx.values.get(Signal.scrollAdjustPending)).toBe(pending);
             act(() => {
                 expect(interruptUserScroll(h.ctx, delta)).toBe(true);
             });
@@ -190,7 +191,7 @@ describe("web user scroll during an animated end follow", () => {
             expect(h.browser.offset).toBe(expected);
             expect(h.state.scroll).toBe(expected);
             expect(h.state.scrollPending).toBe(expected);
-            expect(h.ctx.values.get("scrollAdjustPending")).toBe(0);
+            expect(h.ctx.values.get(Signal.scrollAdjustPending)).toBe(0);
         } finally {
             act(() => rendered?.unmount());
         }

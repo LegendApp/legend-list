@@ -1,68 +1,65 @@
-import { addTotalSize } from "@/core/addTotalSize";
-import { cancelScrollCompletionChecks, syncScrollActive } from "@/core/cancelImperativeScroll";
+import { detachScrollRequest, replaceScrollTarget, syncScrollActive } from "@/core/cancelImperativeScroll";
 import { doMaintainScrollAtEnd } from "@/core/doMaintainScrollAtEnd";
 import { finishInitialScroll } from "@/core/finishInitialScroll";
+import { getDataLength } from "@/core/IndexedData";
 import { recalculateSettledScroll } from "@/core/recalculateSettledScroll";
-import { PlatformAdjustBreaksScroll } from "@/platform/Platform";
+import { WorkKey } from "@/core/ScheduledWork";
+import { Platform, PlatformAdjustBreaksScroll } from "@/platform/Platform";
 import type { StateContext } from "@/state/state";
+import { scheduleFullDrawDistancePrewarm } from "@/utils/getEffectiveDrawDistance";
 
 export function finishScrollTo(ctx: StateContext) {
     const state = ctx.state;
-    if (state?.scrollingTo) {
-        // A silent-dispatch retry nudged the native offset away and returns on the next frame; return now instead.
-        state.scheduledWork.flush("checkFinishedScrollRetryFrame");
-        cancelScrollCompletionChecks(state);
-        // An older active scroll can finish while its replacement still waits for layout.
-        // Its completion must not settle or release the newer request's ownership.
-        const resolvePendingScroll = ctx.scrollRequestTracker?.isWaitingToRun()
-            ? undefined
-            : state.pendingScrollResolve;
-        if (resolvePendingScroll) {
-            state.pendingScrollResolve = undefined;
-        }
-
-        // Save scrollingTo before clearing it so we can pass it to commitPendingAdjust
-        const scrollingTo = state.scrollingTo;
-
+    const scrollingTo = state?.scrollingTo;
+    if (scrollingTo) {
+        // A retry can synchronously dispatch a replacement through the scroller.
+        state.scheduledWork.flush(WorkKey.checkFinishedScrollRetryFrame);
+        if (state.scrollingTo !== scrollingTo) return;
+        const request = state.scrollRequest?.waiting ? undefined : state.scrollRequest;
+        const finishesInitialScroll = scrollingTo.isInitialScroll || state.initialScroll !== undefined;
+        const waitForCompletionFrame = finishesInitialScroll && !!scrollingTo.waitForInitialScrollCompletionFrame;
+        // A deferred reveal must remain cancellable through its completion frame.
+        const resolve = waitForCompletionFrame ? undefined : detachScrollRequest(state, request);
         state.scrollHistory.length = 0;
-        state.scrollingTo = undefined;
-        state.scrollTargetPinnedRange = undefined;
+        replaceScrollTarget(state);
         syncScrollActive(ctx);
 
-        if (state.pendingTotalSize !== undefined) {
-            addTotalSize(ctx, null, state.pendingTotalSize);
-        }
-
-        if (PlatformAdjustBreaksScroll) {
+        if (PlatformAdjustBreaksScroll || Platform.OS === "macos") {
             state.scrollAdjustHandler.commitPendingAdjust(scrollingTo);
         }
 
         const complete = () => {
-            resolvePendingScroll?.();
+            if (waitForCompletionFrame) {
+                if (request && state.scrollRequest !== request) return;
+                detachScrollRequest(state, request)?.();
+                syncScrollActive(ctx);
+            } else {
+                resolve?.();
+            }
             if (state.pendingMaintainScrollAtEnd) {
                 state.maintainingScrollAtEnd = undefined;
-                doMaintainScrollAtEnd(ctx, { immediate: !!scrollingTo.isInitialScroll });
+                doMaintainScrollAtEnd(ctx, {
+                    immediate: !!scrollingTo.isInitialScroll,
+                    viewOffset: scrollingTo.isScrollToEnd ? scrollingTo.viewOffset : undefined,
+                });
             }
         };
 
-        if (scrollingTo.isInitialScroll || state.initialScroll) {
-            const isOffsetSession = state.initialScrollSession?.kind === "offset";
+        if (finishesInitialScroll) {
+            const isOffsetSession = state.initialScroll?.kind === "offset";
             const shouldPreserveResizeTarget =
-                !!scrollingTo.isInitialScroll &&
-                !state.clearPreservedInitialScrollOnNextFinish &&
-                state.props.data.length > 0 &&
-                state.initialScroll?.viewPosition === 1;
+                !!scrollingTo.isInitialScroll && getDataLength(state) > 0 && state.initialScroll?.viewPosition === 1;
             finishInitialScroll(ctx, {
                 onFinished: complete,
-                preserveTarget: (isOffsetSession && state.props.data.length === 0) || shouldPreserveResizeTarget,
+                preserveTarget: (isOffsetSession && getDataLength(state) === 0) || shouldPreserveResizeTarget,
                 recalculateItems: true,
-                schedulePreservedTargetClear: shouldPreserveResizeTarget,
                 syncObservedOffset: isOffsetSession,
-                waitForCompletionFrame: !!scrollingTo.waitForInitialScrollCompletionFrame,
+                waitForCompletionFrame,
             });
             return;
         }
 
+        if (!Platform.isWeb && scrollingTo.deferJumpBuffer) scheduleFullDrawDistancePrewarm(ctx, true);
         recalculateSettledScroll(ctx);
         complete();
     }

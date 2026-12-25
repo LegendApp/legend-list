@@ -1,7 +1,14 @@
 import { evaluateBootstrapInitialScroll } from "@/core/bootstrapInitialScroll";
 import { getScrollRangeEnd } from "@/core/clampScrollOffset";
 import { measureContainerLayoutSize, setContainerLayoutBaseline } from "@/core/containerLayoutBaseline";
-import { type ItemSizeMeasurement, isContainerItemCurrent, updateItemSizesBatch } from "@/core/updateItemSizes";
+import { WorkKey } from "@/core/ScheduledWork";
+import {
+    type ItemSizeMeasurement,
+    isContainerItemCurrent,
+    ownsContainer,
+    updateItemSizesBatch,
+} from "@/core/updateItemSizes";
+import * as slotSignal from "@/state/slotSignals";
 import { peek$, type StateContext } from "@/state/state";
 import { getId } from "@/utils/getId";
 
@@ -11,20 +18,18 @@ export function measureContainersInLayoutEffect(
 ) {
     const dataChangeEpoch = ctx.state.dataChangeEpoch;
     const measurements: (ItemSizeMeasurement & { containerId: number; generation: number })[] = [];
-    const containerIds =
-        ctx.state.initialScrollSession?.kind === "bootstrap" && ctx.state.initialScrollSession.bootstrap
-            ? ctx.viewRefs.keys()
-            : (targetContainerIds ?? ctx.viewRefs.keys());
+    const containerIds = ctx.state.initialScroll?.bootstrap
+        ? ctx.viewRefs.keys()
+        : (targetContainerIds ?? ctx.viewRefs.keys());
 
     for (const containerId of containerIds) {
         const viewRef = ctx.viewRefs.get(containerId);
-        const itemKey = peek$(ctx, `containerItemKey${containerId}`);
+        const itemKey = peek$(ctx, slotSignal.key(containerId));
         const element = viewRef?.current as HTMLElement | null;
         if (itemKey !== undefined && element && isContainerItemCurrent(ctx, containerId, itemKey)) {
-            const generation = ctx.state.containerItemGenerations[containerId] ?? 0;
+            const generation = ctx.state.containerSlots[containerId]?.generation ?? 0;
             const size = measureContainerLayoutSize(element);
-            // ResizeObserver uses this same border-box baseline to recognize the
-            // subsequent observer delivery as confirmation rather than a new change.
+            if (!size) continue;
             setContainerLayoutBaseline(element, size);
             measurements.push({
                 containerId,
@@ -44,20 +49,14 @@ export function measureContainersInLayoutEffect(
         } finally {
             layoutState.measuringContainersInLayout = wasMeasuringInLayout;
         }
-        if (ctx.state.initialScrollSession?.kind !== "bootstrap" || !ctx.state.initialScrollSession.bootstrap) return;
+        if (!ctx.state.initialScroll?.bootstrap) return;
         ctx.state.scheduledWork.microtask(() => {
             const state = ctx.state;
-            const bootstrap =
-                state.initialScrollSession?.kind === "bootstrap" ? state.initialScrollSession.bootstrap : undefined;
+            const bootstrap = state.initialScroll?.bootstrap;
             if (bootstrap?.visibleIndices?.length && state.dataChangeEpoch === dataChangeEpoch) {
                 const measuredKeys = new Set<string>();
                 for (const { containerId, generation, itemKey } of measurements) {
-                    if (
-                        peek$(ctx, `containerItemKey${containerId}`) === itemKey &&
-                        (state.containerItemGenerations[containerId] ?? 0) === generation
-                    ) {
-                        measuredKeys.add(itemKey);
-                    }
+                    if (ownsContainer(ctx, containerId, itemKey, generation)) measuredKeys.add(itemKey);
                 }
                 const isCurrentViewportMeasured = bootstrap.visibleIndices.every((index) =>
                     measuredKeys.has(getId(state, index)),
@@ -82,6 +81,6 @@ export function measureContainersInLayoutEffect(
                     evaluateBootstrapInitialScroll(ctx);
                 }
             }
-        }, "bootstrapMeasuredLayout");
+        }, WorkKey.bootstrapMeasuredLayout);
     }
 }

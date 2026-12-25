@@ -1,9 +1,9 @@
 import * as React from "react";
 
-import { IsNewArchitecture } from "@/constants-platform";
 import { batchItemSizeUpdates } from "@/core/updateItemSizes";
 import { Platform } from "@/platform/Platform";
 import type { LooseScrollViewProps } from "@/platform/scrollview-types";
+import { Signal } from "@/state/Signal";
 import { peek$, useStateContext } from "@/state/state";
 import type { LegendListRef } from "@/types.base";
 import type { LegendListPropsBase } from "@/types.internal";
@@ -18,9 +18,14 @@ const keyExtractor = (item: string) => item;
 const Empty = () => <div data-empty />;
 
 type Props = Partial<Extract<LegendListPropsBase<string, LooseScrollViewProps>, { data: readonly string[] }>>;
-type ScrollPhase = "onScroll" | "onScrollBeginDrag" | "onScrollEndDrag" | "onMomentumScrollBegin";
+type ScrollPhase =
+    | "onScroll"
+    | "onScrollBeginDrag"
+    | "onScrollEndDrag"
+    | "onMomentumScrollBegin"
+    | "onMomentumScrollEnd";
 
-export async function mountList(platform: "android" | "ios" | "web", overrides: Props = {}, legacy = false) {
+export async function mountList(platform: "android" | "ios" | "web", overrides: Props = {}) {
     Platform.OS = platform;
     const clock = installFakeClock();
     const emitResize = { current: undefined as ((entry: ResizeObserverEntry) => void) | undefined };
@@ -43,7 +48,7 @@ export async function mountList(platform: "android" | "ios" | "web", overrides: 
         const { ScrollAdjust } = scrollAdjust;
         mock.module("@/components/Containers", () => ({ Containers }));
         mock.module("@/components/PositionView", () => ({ PositionView, PositionViewSticky }));
-        mock.module("@/hooks/useOnLayoutSync", () => ({ useOnLayoutSync }));
+        mock.module("@/hooks/useOnLayoutSync", () => ({ useContainerOnLayout: useOnLayoutSync, useOnLayoutSync }));
         mock.module("@/platform/getWindowSize", () => ({ getWindowSize }));
         mock.module("@/components/ScrollAdjust", () => ({ ScrollAdjust }));
         mock.module("@/hooks/createResizeObserver", () => ({
@@ -53,11 +58,6 @@ export async function mountList(platform: "android" | "ios" | "web", overrides: 
         }));
         globalThis.HTMLElement = class {} as typeof HTMLElement;
     }
-    if (legacy) {
-        mock.module("@/constants-platform", () => ({ IsNewArchitecture: false }));
-    }
-    expect(IsNewArchitecture).toBe(!legacy);
-
     const { LegendList } = await import("../../src/components/LegendList?show-immediately");
     const listRef = React.createRef<LegendListRef>();
     const scrollWrites: number[] = [];
@@ -147,7 +147,8 @@ export async function mountList(platform: "android" | "ios" | "web", overrides: 
                 }),
             );
         },
-        endPadding: () => peek$(ctx, "alignItemsAtEndPadding") ?? 0,
+        endPadding: () => peek$(ctx, Signal.alignItemsAtEndPadding) ?? 0,
+        extent: (height: number) => act(() => nativeProps.onContentSizeChange!(250, height)),
         firstCommit: () => firstCommit,
         layout: (size: number) => {
             const layout = overrides.horizontal
@@ -198,7 +199,7 @@ export async function mountList(platform: "android" | "ios" | "web", overrides: 
         rows: () => snapshot(),
         scrollWrites,
         state: () => ctx.state,
-        tick: () => act(() => clock.tick()),
+        tick: (ms?: number) => act(() => clock.tick(ms)),
         tree: () => mounted!.toJSON(),
         unmount: () => {
             act(() => mounted?.unmount());

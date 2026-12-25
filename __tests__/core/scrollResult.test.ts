@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import "../setup";
 
@@ -9,12 +10,13 @@ import { finishInitialScroll } from "@/core/finishInitialScroll";
 import { interruptMaintainScrollAtEnd } from "@/core/finishMaintainScrollAtEnd";
 import { handleLayout } from "@/core/handleLayout";
 import { resetLayoutCachesForDataChange } from "@/core/resetLayoutCachesForDataChange";
-import { updateItemPositions } from "@/core/updateItemPositions";
+import { reconcileActiveScrollTarget } from "@/core/scrollTo";
 import * as platform from "@/platform/Platform";
 import { Platform } from "@/platform/Platform";
 import { createImperativeHandle } from "@/utils/createImperativeHandle";
 import { normalizeMaintainVisibleContentPosition } from "@/utils/normalizeMaintainVisibleContentPosition";
 import { requestAdjust } from "@/utils/requestAdjust";
+import { rebuildTestLayout } from "../helpers/layoutStore";
 import {
     createWebScrollHarness,
     flushMicrotasks,
@@ -81,7 +83,7 @@ describe("imperative scroll results", () => {
                 );
                 await flushMicrotasks();
                 // Applying an adjust moves Android's ScrollAdjust anchor, which cancels the replacement's animation.
-                expect(h.ctx.values.get("scrollAdjustPending")).toBe(100);
+                expect(h.ctx.values.get(Signal.scrollAdjustPending)).toBe(100);
                 expect(h.scrollToCalls.at(-1)).toMatchObject({ animated: true });
                 const calls = h.scrollToCalls.length;
                 h.browser.runToEnd();
@@ -90,7 +92,7 @@ describe("imperative scroll results", () => {
                 expect(next.resolved).toBe(true);
                 // The replacement's destination already accounts for the superseded adjustment.
                 expect(h.scrollToCalls.length).toBe(calls);
-                expect(h.ctx.values.get("scrollAdjustPending")).toBe(0);
+                expect(h.ctx.values.get(Signal.scrollAdjustPending)).toBe(0);
                 expect(h.state.scroll).toBe(landing);
             });
         }
@@ -103,7 +105,7 @@ describe("imperative scroll results", () => {
             // rendered 500 px higher, so index 50 is already at the native offset the browser is heading to.
             h.measure({ 30: 300, 31: 300, 32: 200 });
             requestAdjust(h.ctx, 500, "item-size");
-            expect(h.ctx.values.get("scrollAdjustPending")).toBe(500);
+            expect(h.ctx.values.get(Signal.scrollAdjustPending)).toBe(500);
 
             for (let i = 0; i < 100 && !scroll.resolved; i++) {
                 h.browser.step(400);
@@ -113,7 +115,7 @@ describe("imperative scroll results", () => {
             expect(scroll.resolved).toBe(true);
             expect(h.scrollToCalls).toEqual([{ animated: true, y: 5000 }]);
             expect(h.browser.offset).toBe(5000);
-            expect(h.ctx.values.get("scrollAdjustPending")).toBe(0);
+            expect(h.ctx.values.get(Signal.scrollAdjustPending)).toBe(0);
             expect(h.state.scroll).toBe(5500);
         });
 
@@ -130,7 +132,7 @@ describe("imperative scroll results", () => {
             }
             expect(scroll.resolved).toBe(true);
             expect(h.scrollToCalls.length).toBeLessThanOrEqual(2);
-            expect(h.ctx.values.get("scrollAdjustPending")).toBe(0);
+            expect(h.ctx.values.get(Signal.scrollAdjustPending)).toBe(0);
         });
 
         it("retries a short landing toward the target's rendered offset while an adjustment is deferred", async () => {
@@ -154,6 +156,25 @@ describe("imperative scroll results", () => {
             expect(h.state.scroll).toBe(5500);
         });
 
+        it("retries an end request at the rendered offset before committing the deferred measurement", async () => {
+            const h = harness!;
+            const scroll = trackScroll(h.ref.scrollToEnd({ animated: true, viewOffset: 25 }));
+            h.browser.step(1000);
+            h.measure({ 30: 300, 31: 300, 32: 200 });
+            requestAdjust(h.ctx, 300, "item-size");
+            for (let i = 0; i < 100 && !scroll.resolved; i++) {
+                h.browser.step(400);
+                h.clock.tick();
+                await flushMicrotasks();
+            }
+            expect(h.scrollToCalls).toEqual([
+                { animated: true, y: 9475 },
+                { animated: true, y: 9675 },
+            ]);
+            expect(scroll.resolved).toBe(true);
+            expect(h.state.scroll).toBe(9975);
+        });
+
         it("commits a superseded animation's deferred adjustments when its replacement stops it", async () => {
             const h = harness!;
             trackScroll(h.ref.scrollToIndex({ animated: true, index: 40 }));
@@ -161,8 +182,8 @@ describe("imperative scroll results", () => {
             requestAdjust(h.ctx, 100, "item-size");
             trackScroll(createImperativeHandle(h.ctx).scrollIndexIntoView({ index: 2 }));
             await flushMicrotasks();
-            expect(h.ctx.values.get("scrollAdjustPending")).toBe(0);
-            expect(h.ctx.values.get("scrollAdjust")).toBe(100);
+            expect(h.ctx.values.get(Signal.scrollAdjustPending)).toBe(0);
+            expect(h.ctx.values.get(Signal.scrollAdjust)).toBe(100);
         });
 
         for (const [replacement, landing] of [
@@ -186,7 +207,7 @@ describe("imperative scroll results", () => {
                 h.clock.advance(100);
                 await flushMicrotasks();
                 expect(next.resolved).toBe(true);
-                expect(h.ctx.values.get("scrollAdjustPending")).toBe(0);
+                expect(h.ctx.values.get(Signal.scrollAdjustPending)).toBe(0);
                 expect(h.state.scroll).toBe(landing);
             });
         }
@@ -205,8 +226,8 @@ describe("imperative scroll results", () => {
                 const next = trackScroll(h.ref.scrollToItem({ animated: true, item: "missing" as never }));
                 await flushMicrotasks();
                 expect(next.resolved).toBe(true);
-                expect(h.ctx.values.get("scrollAdjustPending")).toBe(0);
-                expect(h.ctx.values.get("scrollAdjust")).toBe(adjust);
+                expect(h.ctx.values.get(Signal.scrollAdjustPending)).toBe(0);
+                expect(h.ctx.values.get(Signal.scrollAdjust)).toBe(adjust);
             });
         }
     });
@@ -283,11 +304,10 @@ describe("imperative scroll results", () => {
         });
         const h = harness;
         h.browser.moveTo(500);
-        h.state.initialScrollSession = { kind: "offset" } as any;
+        h.state.initialScroll = { kind: "offset" } as any;
         finishInitialScroll(h.ctx, { syncObservedOffset: true });
         expect(h.state.scroll).toBe(500);
         expect(h.state.scrollPending).toBe(500);
-        expect(h.state.scrollPrev).toBe(500);
     });
 
     it("settles a key still missing after the settle window without dispatch", async () => {
@@ -308,7 +328,8 @@ describe("imperative scroll results", () => {
         const result = trackScroll(h.ref.scrollToEnd({ animated: true }));
         h.browser.step(400);
         h.setData(110);
-        updateItemPositions(h.ctx, true);
+        rebuildTestLayout(h.ctx);
+        reconcileActiveScrollTarget(h.ctx);
         await flushMicrotasks();
         h.browser.runToEnd();
         h.clock.advance(100);
@@ -325,7 +346,8 @@ describe("imperative scroll results", () => {
         const result = trackScroll(h.ref.scrollToEnd({ animated: false }));
         h.state.scroll = h.state.scrollPending = 9500;
         h.setData(110);
-        updateItemPositions(h.ctx, true);
+        rebuildTestLayout(h.ctx);
+        reconcileActiveScrollTarget(h.ctx);
         checkFinishedScrollFallback(h.ctx);
         await flushMicrotasks();
         h.clock.advance(100);
@@ -376,6 +398,31 @@ describe("imperative scroll results", () => {
         });
     }
 
+    it.each(["scrollToKey", "scrollToItem", "scrollItemIntoView"] as const)(
+        "keeps the replacement's key when a scroller redirects %s during dispatch",
+        async (method) => {
+            const { browser, clock, ref, state } = harness!;
+            state.props.keyExtractor = (item: { id: number }) => `item_${item.id}`;
+            const scroller = state.refScroller.current!;
+            const send = scroller.scrollTo;
+            let redirected: Promise<void> | undefined;
+            scroller.scrollTo = () => {
+                scroller.scrollTo = send;
+                redirected = ref.scrollToKey({ animated: true, key: "item_20" });
+            };
+            const first =
+                method === "scrollToKey"
+                    ? ref.scrollToKey({ animated: true, key: "item_50" })
+                    : ref[method]({ animated: true, item: state.props.data[50] });
+            expect(state.scrollingTo?.key).toBe("item_20");
+            reconcileActiveScrollTarget(harness!.ctx);
+            browser.runToEnd();
+            clock.advance(100);
+            await Promise.all([first, redirected]);
+            expect(browser.offset).toBe(2000);
+        },
+    );
+
     for (const method of ["scrollToItem", "scrollItemIntoView"] as const) {
         it(`settles a missing ${method} item`, async () => {
             const h = harness!;
@@ -389,7 +436,8 @@ describe("imperative scroll results", () => {
             const result = trackScroll(h.ref[method]({ animated: true, item: h.state.props.data[50] }));
             h.browser.step(400);
             h.setData(10);
-            updateItemPositions(h.ctx, true);
+            rebuildTestLayout(h.ctx);
+            reconcileActiveScrollTarget(h.ctx);
             await flushMicrotasks();
             expect(result.value).toBeUndefined();
             expect(h.state.scrollingTo).toBeUndefined();
@@ -401,8 +449,10 @@ describe("imperative scroll results", () => {
             h.browser.step(400);
             h.state.props.data = [{ id: -1 }, ...h.state.props.data.map((item: { id: number }) => ({ ...item }))];
             resetLayoutCachesForDataChange(h.state);
-            updateItemPositions(h.ctx, true);
+            rebuildTestLayout(h.ctx);
+            reconcileActiveScrollTarget(h.ctx);
             expect(h.state.scrollingTo?.index).toBe(51);
+            await flushMicrotasks();
             expect(result.resolved).toBe(false);
             h.browser.runToEnd();
             h.clock.advance(100);
@@ -428,7 +478,8 @@ describe("imperative scroll results", () => {
         const resizedKey = h.state.scrollingTo?.key;
         h.state.props.data = h.state.props.data.filter((entry: { id: number }) => entry !== item);
         resetLayoutCachesForDataChange(h.state);
-        updateItemPositions(h.ctx, true);
+        rebuildTestLayout(h.ctx);
+        reconcileActiveScrollTarget(h.ctx);
         h.browser.runToEnd();
         h.clock.advance(100);
         await flushMicrotasks();
@@ -443,7 +494,8 @@ describe("imperative scroll results", () => {
         const result = trackScroll(h.ref.scrollToItem({ animated: true, item: h.state.props.data[50] }));
         h.browser.step(400);
         h.state.props.data = h.state.props.data.map((item: { id: number }) => ({ ...item }));
-        updateItemPositions(h.ctx, true);
+        rebuildTestLayout(h.ctx);
+        reconcileActiveScrollTarget(h.ctx);
         expect(h.state.scrollingTo?.index).toBe(50);
         h.browser.runToEnd();
         h.clock.advance(100);
@@ -618,7 +670,8 @@ describe("imperative scroll results", () => {
         const result = trackScroll(h.ref.scrollToIndex({ animated: true, index: 50 }));
         h.browser.step(400);
         h.setData(10);
-        updateItemPositions(h.ctx, true);
+        rebuildTestLayout(h.ctx);
+        reconcileActiveScrollTarget(h.ctx);
         await flushMicrotasks();
         expect(result.value).toBeUndefined();
         expect(h.state.scrollingTo).toBeUndefined();

@@ -15,7 +15,7 @@ export function checkAllSizesKnown(
         const index = state.indexByKey.get(key);
         if (index !== undefined && index >= start && index <= end) {
             hasMountedIndex = true;
-            const id = getId(state, index);
+            const id = state.idCache[index] ?? getId(state, index);
             if (id === undefined || !state.sizesKnown.has(id)) {
                 return false;
             }

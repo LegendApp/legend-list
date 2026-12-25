@@ -1,17 +1,18 @@
-// biome-ignore lint/style/useImportType: Leaving this out makes it crash in some environments
 import * as React from "react";
 
 import { ContainerLayoutCoordinator } from "@/components/ContainerLayoutCoordinator";
 import { ContainerSlot } from "@/components/ContainerSlot";
 import { useFreshDataTransitionVisibility } from "@/hooks/useFreshDataTransitionVisibility";
-import { useArr$, useListContext } from "@/state/state";
+import { Signal } from "@/state/Signal";
+import { ContainerStyleContext, useArr$, useStateContext } from "@/state/state";
 import type { StickyHeaderConfig } from "@/types.base";
 import { type GetRenderedItem, typedMemo } from "@/types.internal";
 import { hasActiveInitialScroll } from "@/utils/hasActiveInitialScroll";
-import { isHorizontalRTL } from "@/utils/rtl";
+import { isHorizontalRTLProps } from "@/utils/rtl";
 
 export interface ContainersProps<ItemT> {
     contentRowGap?: number;
+    flowColumns?: number;
     footer?: React.ReactNode;
     freshDataTransitionEpoch: number;
     horizontal: boolean;
@@ -30,20 +31,21 @@ interface ContainersInnerProps {
 }
 
 // biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
-const ContainersInner = typedMemo(function ContainersInner({
+const ContainersInner = /* @__PURE__ */ typedMemo(function ContainersInner({
     freshDataTransitionEpoch,
     horizontal,
     numColumns,
     children,
 }: ContainersInnerProps) {
-    const { live, render: ctx } = useListContext();
-    const isPrepared = ctx !== live;
-    const columnWrapperStyle = ctx.columnWrapperStyle;
-    const isHorizontalRTLList = isHorizontalRTL(ctx.state);
+    const ctx = useStateContext();
+    const containerStyle = React.useContext(ContainerStyleContext);
+    const { columnWrapperStyle } = containerStyle ?? ctx;
+    const props = containerStyle ?? ctx.state.props;
+    const isHorizontalRTLList = isHorizontalRTLProps(props);
     const [otherAxisSize, readyToRender, totalSize] = useArr$(["otherAxisSize", "readyToRender", "totalSize"]);
-    const showEstimatedItems = !!ctx.state.hasEstimatedInitialLayout && !hasActiveInitialScroll(ctx.state);
+    const showEstimatedItems = !!props.showImmediately && !hasActiveInitialScroll(ctx.state);
     const canShowItems = !!readyToRender || showEstimatedItems;
-    const isVisible = useFreshDataTransitionVisibility(canShowItems, freshDataTransitionEpoch, isPrepared);
+    const isVisible = useFreshDataTransitionVisibility(canShowItems, freshDataTransitionEpoch);
 
     const style: React.CSSProperties = horizontal
         ? {
@@ -56,7 +58,7 @@ const ContainersInner = typedMemo(function ContainersInner({
           }
         : { height: totalSize, minWidth: otherAxisSize, opacity: isVisible ? 1 : 0, position: "relative" };
 
-    if (!canShowItems && !isPrepared) {
+    if (!canShowItems) {
         style.pointerEvents = "none";
     }
 
@@ -88,7 +90,7 @@ const ContainersInner = typedMemo(function ContainersInner({
 });
 
 // biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
-export const Containers = typedMemo(function Containers<ItemT>({
+export const Containers = /* @__PURE__ */ typedMemo(function Containers<ItemT>({
     freshDataTransitionEpoch,
     horizontal,
     recycleItems,
@@ -97,7 +99,7 @@ export const Containers = typedMemo(function Containers<ItemT>({
     getRenderedItem,
     stickyHeaderConfig,
 }: ContainersProps<ItemT>) {
-    const [numContainersPooled, numColumns] = useArr$(["numContainersPooled", "numColumns"]);
+    const [numContainersPooled, numColumns] = useArr$(["numContainersPooled", Signal.numColumns]);
 
     const containers: React.ReactNode[] = [];
     for (let i = 0; renderRows && i < numContainersPooled; i++) {

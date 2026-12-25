@@ -39,17 +39,26 @@
             "@/utils/*": [
                 "./src/utils/*"
             ],
+            "@legendapp/list/masonry": [
+                "./src/experimental/masonry"
+            ],
+            "@legendapp/list/masonry-react": [
+                "./src/experimental/masonry-react"
+            ],
             "@legendapp/list/react-native": [
-                "./src/react-native"
+                "./src/experimental/react-native"
             ],
             "@legendapp/list/react": [
-                "./src/react"
+                "./src/experimental/react"
             ],
             "@legendapp/list/animated": [
                 "./src/integrations/animated"
             ],
             "@legendapp/list/keyboard": [
                 "./src/integrations/keyboard"
+            ],
+            "@legendapp/list/section-list": [
+                "./src/section-list"
             ],
             "@legendapp/list/reanimated": [
                 "./src/integrations/reanimated"

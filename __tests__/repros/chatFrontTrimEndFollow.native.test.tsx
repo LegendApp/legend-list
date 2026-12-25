@@ -1,7 +1,9 @@
 import * as React from "react";
 import { Text } from "react-native";
 
+import { Signal } from "@/state/Signal";
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
+import { getLayoutOffset, getLayoutSize } from "../../src/core/layoutAccessors";
 import "../setup";
 
 import { LegendList } from "../../src/components/LegendList";
@@ -100,7 +102,7 @@ async function runChat(platform: "ios" | "android" | "web", mvcpData: boolean, t
                     observe();
                 }
             }
-            const adjust = peek$(ctx, "scrollAdjust") ?? 0;
+            const adjust = peek$(ctx, Signal.scrollAdjust) ?? 0;
             if (adjust !== appliedAdjust) {
                 scroll += adjust - appliedAdjust;
                 appliedAdjust = adjust;
@@ -124,8 +126,8 @@ async function runChat(platform: "ios" | "android" | "web", mvcpData: boolean, t
     const screenBottom = (key: string) => {
         const index = ctx.state.indexByKey.get(key);
         if (index === undefined) return undefined;
-        const top = ctx.state.positions[index];
-        const size = ctx.state.sizes.get(key);
+        const top = getLayoutOffset(ctx, index);
+        const size = getLayoutSize(ctx, index);
         if (top === undefined || size === undefined) return undefined;
         return getStartOffsetAdjustment(ctx) + top + size - scroll;
     };

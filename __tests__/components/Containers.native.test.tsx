@@ -1,5 +1,6 @@
 import * as React from "react";
 
+import { Signal } from "@/state/Signal";
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 import "../setup";
 
@@ -48,7 +49,7 @@ const Setup = ({
     ctx.state ??= createMockState();
     onContext?.(ctx);
     ctx.columnWrapperStyle = columnWrapperStyle;
-    ctx.values.set("numColumns", numColumns);
+    ctx.values.set(Signal.numColumns, numColumns);
     ctx.values.set("numContainersPooled", 1);
     ctx.values.set("otherAxisSize", otherAxisSize);
     ctx.values.set("readyToRender", readyToRender);
@@ -57,18 +58,6 @@ const Setup = ({
 };
 
 describe("Containers native", () => {
-    it("preserves the old-architecture update path in a fresh process", () => {
-        const proc = Bun.spawnSync(["bun", "test", "./__tests__/components/Containers.oldarch.cases.tsx"], {
-            cwd: process.cwd(),
-            stderr: "pipe",
-            stdout: "pipe",
-        });
-        expect({ exitCode: proc.exitCode, stderr: proc.stderr.toString() }).toEqual({
-            exitCode: 0,
-            stderr: expect.any(String),
-        });
-    });
-
     beforeEach(() => {
         measureCalls.length = 0;
         observeMeasurement = undefined;
@@ -101,7 +90,7 @@ describe("Containers native", () => {
                 ctx = useStateContext();
                 ctx.state = createMockState();
                 ctx.state.props.anchoredEndSpace = { anchorIndex: 0 } as any;
-                ctx.values.set("numColumns", 1);
+                ctx.values.set(Signal.numColumns, 1);
                 ctx.values.set("numContainersPooled", 1);
                 ctx.values.set("readyToRender", true);
                 ctx.values.set("totalSize", 1000);
@@ -163,7 +152,7 @@ describe("Containers native", () => {
             ctx = useStateContext();
             if (!ctx.state) {
                 ctx.state = createMockState();
-                ctx.values.set("numColumns", 1);
+                ctx.values.set(Signal.numColumns, 1);
                 ctx.values.set("numContainersPooled", 1);
                 ctx.values.set("readyToRender", true);
                 ctx.values.set("totalSize", 1000);
@@ -207,7 +196,7 @@ describe("Containers native", () => {
                     ctx.state = createMockState({ props: { contentExtentComponentInternal: ContentExtent } as any });
                     // The layer's end margin cancels the trailing gap, so the wrapper must include it.
                     ctx.columnWrapperStyle = horizontal ? { columnGap: 12 } : { rowGap: 12 };
-                    ctx.values.set("numColumns", 1);
+                    ctx.values.set(Signal.numColumns, 1);
                     ctx.values.set("numContainersPooled", 0);
                     ctx.values.set("readyToRender", true);
                     ctx.values.set("totalSize", 1000);

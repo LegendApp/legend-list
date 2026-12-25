@@ -197,6 +197,34 @@ describe("KeyboardAwareLegendList", () => {
         uiJobs.length = 0;
     });
 
+    it("exports the canonical keyboard integration APIs", async () => {
+        const keyboard = await import("../../src/integrations/keyboard?keyboard-export-test");
+
+        expect(typeof keyboard.KeyboardAwareLegendList).toBe("object");
+        expect(typeof keyboard.useKeyboardChatComposerInset).toBe("function");
+        expect(typeof keyboard.useKeyboardScrollToEnd).toBe("function");
+        expect("KeyboardAvoidingLegendList" in keyboard).toBe(false);
+        expect("KeyboardChatLegendList" in keyboard).toBe(false);
+    });
+
+    it("forwards keyboard-controller behavior props into KeyboardChatScrollView", async () => {
+        const freeze = createSharedValue(false);
+
+        await renderKeyboardAwareLegendList({
+            applyWorkaroundForContentInsetHitTestBug: true,
+            freeze,
+            keyboardLiftBehavior: "whenAtEnd",
+            keyboardOffset: 18,
+        });
+
+        const scrollElement = lastAnimatedLegendListProps.renderScrollComponent({});
+
+        expect(scrollElement.props.applyWorkaroundForContentInsetHitTestBug).toBe(true);
+        expect(scrollElement.props.freeze).toBe(freeze);
+        expect(scrollElement.props.keyboardLiftBehavior).toBe("whenAtEnd");
+        expect(scrollElement.props.offset).toBe(18);
+    });
+
     it("bridges anchored end space updates into blankSpace and preserves upstream callbacks", async () => {
         const onSizeChanged = mock(() => {});
         const onReady = mock(() => {});

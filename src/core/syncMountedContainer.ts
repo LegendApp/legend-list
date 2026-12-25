@@ -1,29 +1,44 @@
 import { POSITION_OUT_OF_VIEW } from "@/constants";
+import { getDataComparison } from "@/core/checkStructuralDataChange";
 import { updateContainerItemMetadata } from "@/core/containerItemMetadata";
+import { getDataItem } from "@/core/IndexedData";
+import type { LayoutStore } from "@/core/LayoutStore";
+import * as slotSignal from "@/state/slotSignals";
 import { type DeferredListeners, peek$, type StateContext, set$ } from "@/state/state";
 import { getId } from "@/utils/getId";
-import { getItemSize } from "@/utils/getItemSize";
-import { toPhysicalHorizontalItemPosition } from "@/utils/rtl";
+import { isHorizontalRTL, toPhysicalHorizontalItemPosition } from "@/utils/rtl";
+
+export function refreshContainerData(ctx: StateContext, id: number, deferred?: DeferredListeners) {
+    const versionKey = slotSignal.dataVersion(id);
+    set$(ctx, versionKey, (peek$(ctx, versionKey) ?? 0) + 1, deferred);
+}
 
 export function syncMountedContainer(
     ctx: StateContext,
     containerIndex: number,
     itemIndex: number,
-    options?: { deferred?: DeferredListeners; scrollAdjustPending?: number; updateLayout?: boolean },
+    options?: {
+        assigned?: boolean;
+        deferred?: DeferredListeners;
+        layout?: LayoutStore;
+        scrollAdjustPending?: number;
+        updateLayout?: boolean;
+    },
 ) {
     const state = ctx.state;
     const {
-        columns,
-        columnSpans,
-        positions,
-        props: { data, itemsAreEqual, keyExtractor },
+        props: { itemsAreEqual, keyExtractor },
     } = state;
-    const item = data[itemIndex];
-    if (item === undefined) {
+    // A new assignment already published this exact item and its type. A source
+    // may return a different object on a second read, even in the same pass.
+    const assigned = options?.assigned ? state.containerSlots[containerIndex]?.item : undefined;
+    const indexedData = state.indexedData;
+    const item = assigned ? assigned.itemData : getDataItem(state, itemIndex, containerIndex);
+    if (item === undefined && indexedData.array) {
         return { didChangePosition: false, didRefreshData: false };
     }
+    if (!assigned) updateContainerItemMetadata(state, containerIndex, itemIndex, item);
     const itemKey = state.idCache[itemIndex] ?? getId(state, itemIndex);
-    const metadata = updateContainerItemMetadata(state, containerIndex, itemIndex, item);
 
     const deferred = options?.deferred;
     const updateLayout = options?.updateLayout ?? true;
@@ -31,88 +46,56 @@ export function syncMountedContainer(
     let didRefreshData = false;
 
     if (updateLayout) {
-        const positionValue = positions[itemIndex];
-        if (positionValue === undefined) {
-            set$(ctx, `containerPosition${containerIndex}`, POSITION_OUT_OF_VIEW, deferred);
+        const layout: LayoutStore | undefined = options?.layout ?? state.layout;
+        if (!layout?.hasIndex(itemIndex)) {
+            set$(ctx, slotSignal.position(containerIndex), POSITION_OUT_OF_VIEW, deferred);
             return { didChangePosition: false, didRefreshData: false };
         }
 
-        const logicalPosition = (positionValue || 0) - (options?.scrollAdjustPending ?? 0);
-        const itemSize =
-            state.sizes.get(itemKey) ??
-            getItemSize(ctx, itemKey, itemIndex, item, undefined, undefined, undefined, metadata);
-        const position = toPhysicalHorizontalItemPosition(state, logicalPosition, itemSize, peek$(ctx, "totalSize"));
-        const column = columns[itemIndex] || 1;
-        const span = columnSpans[itemIndex] || 1;
-
-        const prevPos = peek$(ctx, `containerPosition${containerIndex}`);
-        const prevColumn = peek$(ctx, `containerColumn${containerIndex}`);
-        const prevSpan = peek$(ctx, `containerSpan${containerIndex}`);
-
-        if (position > POSITION_OUT_OF_VIEW && position !== prevPos) {
-            set$(ctx, `containerPosition${containerIndex}`, position, deferred);
+        const logicalPosition = layout.getOffset(itemIndex) - (options?.scrollAdjustPending ?? 0);
+        const position = isHorizontalRTL(state)
+            ? toPhysicalHorizontalItemPosition(
+                  state,
+                  logicalPosition,
+                  layout.getSize(itemIndex),
+                  peek$(ctx, "totalSize"),
+              )
+            : logicalPosition;
+        if (position > POSITION_OUT_OF_VIEW && position !== peek$(ctx, slotSignal.position(containerIndex))) {
+            set$(ctx, slotSignal.position(containerIndex), position, deferred);
             didChangePosition = true;
         }
-        if (column >= 0 && column !== prevColumn) {
-            set$(ctx, `containerColumn${containerIndex}`, column, deferred);
-        }
-        if (span !== prevSpan) {
-            set$(ctx, `containerSpan${containerIndex}`, span, deferred);
-        }
+        set$(ctx, slotSignal.column(containerIndex), layout.getColumn?.(itemIndex) ?? 1, deferred);
+        set$(ctx, slotSignal.span(containerIndex), layout.getSpan?.(itemIndex) ?? 1, deferred);
     }
 
-    const prevIndex = peek$(ctx, `containerItemIndex${containerIndex}`);
-    if (prevIndex !== itemIndex) {
-        set$(ctx, `containerItemIndex${containerIndex}`, itemIndex, deferred);
-    }
+    if (assigned) return { didChangePosition, didRefreshData };
 
-    const prevData = peek$(ctx, `containerItemData${containerIndex}`);
-    const updateData = () => {
-        set$(ctx, `containerItemData${containerIndex}`, item, deferred);
+    set$(ctx, slotSignal.index(containerIndex), itemIndex, deferred);
+    const prevData = peek$(ctx, slotSignal.data(containerIndex));
+    if (state.dataSourceChange?.batches === null && Object.is(prevData, item)) {
+        // A reset can replace the contents of a retained object in place.
+        refreshContainerData(ctx, containerIndex, deferred);
         didRefreshData = true;
-    };
-
-    if (prevData !== item) {
-        const pendingDataComparison =
-            state.pendingDataComparison?.previousData === state.previousData &&
-            state.pendingDataComparison?.nextData === data
-                ? state.pendingDataComparison
-                : undefined;
-        const cachedComparison = pendingDataComparison?.byIndex[itemIndex] ?? 0;
-
-        if (cachedComparison === 2) {
-            updateData();
-        } else if (cachedComparison !== 1) {
-            const nextItemKey = peek$(ctx, `containerItemKey${containerIndex}`) ?? itemKey;
-            const prevKey = keyExtractor?.(prevData, itemIndex);
-            if (prevData === undefined || !keyExtractor || prevKey !== nextItemKey) {
-                updateData();
-            } else if (!itemsAreEqual) {
-                updateData();
-            } else {
-                const isEqual = itemsAreEqual(prevData, item, itemIndex, data);
-
-                if (
-                    !state.pendingDataComparison ||
-                    state.pendingDataComparison.previousData !== state.previousData ||
-                    state.pendingDataComparison.nextData !== data
-                ) {
-                    if (state.previousData) {
-                        state.pendingDataComparison = {
-                            byIndex: [],
-                            nextData: data,
-                            previousData: state.previousData,
-                        };
-                    }
-                }
-                if (state.pendingDataComparison?.byIndex) {
-                    state.pendingDataComparison.byIndex[itemIndex] = isEqual ? 1 : 2;
-                }
-
-                if (!isEqual) {
-                    updateData();
-                }
-            }
+    } else if (prevData !== item) {
+        const data = indexedData.array;
+        const comparison = data && getDataComparison(state, data);
+        const cached = comparison?.byIndex[itemIndex];
+        let equal = cached === 1;
+        if (
+            !cached &&
+            data &&
+            prevData !== undefined &&
+            itemsAreEqual &&
+            keyExtractor &&
+            keyExtractor(prevData, itemIndex) === (peek$(ctx, slotSignal.key(containerIndex)) ?? itemKey)
+        ) {
+            equal = itemsAreEqual(prevData, item, itemIndex, data);
+            if (comparison) comparison.byIndex[itemIndex] = equal ? 1 : 2;
+        }
+        if (!equal) {
+            set$(ctx, slotSignal.data(containerIndex), item, deferred);
+            didRefreshData = true;
         }
     }
 

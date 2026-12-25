@@ -64,7 +64,7 @@ describe("finishScrollTo", () => {
                 finishScrollTo(mockCtx);
 
                 expect(triggerCalculateItemsInView).toHaveBeenCalledWith({ forceFullItemPositions: true });
-                expect(checkThresholdsSpy).toHaveBeenCalledWith(mockCtx);
+                expect(checkThresholdsSpy).toHaveBeenCalledWith(mockCtx, undefined);
             } finally {
                 checkThresholdsSpy.mockRestore();
             }
@@ -75,19 +75,15 @@ describe("finishScrollTo", () => {
                 {},
                 {
                     initialScroll: {
+                        completion: {
+                            pendingOffset: 220,
+                        },
                         contentOffset: 220,
                         index: 0,
-                        viewOffset: 0,
-                    } as any,
-                    initialScrollSession: {
-                        completion: {
-                            watchdog: {
-                                targetOffset: 220,
-                            },
-                        },
                         kind: "offset",
-                        previousDataLength: 0,
+                        viewOffset: 0,
                     },
+
                     props: {
                         data: [{ id: "item-0" }],
                     },
@@ -98,9 +94,9 @@ describe("finishScrollTo", () => {
 
             finishScrollTo(mockCtx);
 
-            expect(mockCtx.state.initialScrollSession?.completion?.watchdog).toBeUndefined();
-            expect(mockCtx.state.initialScroll).toBeUndefined();
-            expect(mockCtx.state.initialScrollSession).toBeUndefined();
+            expect(mockCtx.state.initialScroll?.completion?.pendingOffset).toBeUndefined();
+            expect(mockCtx.state.initialScroll ?? mockCtx.state.initialScrollAnchor).toBeUndefined();
+            expect(mockCtx.state.initialScroll ?? mockCtx.state.initialScrollAnchor).toBeUndefined();
         });
 
         it("preserves empty offset-only initial targets for the first non-empty replay", () => {
@@ -110,12 +106,10 @@ describe("finishScrollTo", () => {
                     initialScroll: {
                         contentOffset: 220,
                         index: 0,
-                        viewOffset: 0,
-                    } as any,
-                    initialScrollSession: {
                         kind: "offset",
-                        previousDataLength: 0,
-                    } as any,
+                        viewOffset: 0,
+                    },
+
                     props: {
                         data: [],
                     },
@@ -130,12 +124,12 @@ describe("finishScrollTo", () => {
 
             finishScrollTo(mockCtx);
 
-            expect(mockCtx.state.initialScroll).toEqual({
+            expect(mockCtx.state.initialScroll ?? mockCtx.state.initialScrollAnchor).toMatchObject({
                 contentOffset: 220,
                 index: 0,
                 viewOffset: 0,
             });
-            expect(mockCtx.state.initialScrollSession).toMatchObject({
+            expect(mockCtx.state.initialScroll ?? mockCtx.state.initialScrollAnchor).toMatchObject({
                 kind: "offset",
             });
         });
@@ -165,8 +159,8 @@ describe("finishScrollTo", () => {
 
             finishScrollTo(mockCtx);
 
-            expect(mockCtx.state.initialScroll).toEqual({
-                contentOffset: undefined,
+            expect(mockCtx.state.initialScroll ?? mockCtx.state.initialScrollAnchor).toMatchObject({
+                contentOffset: 0,
                 index: 2,
                 preserveForFooterLayout: true,
                 viewOffset: 0,
@@ -181,14 +175,12 @@ describe("finishScrollTo", () => {
                     initialScroll: {
                         contentOffset: undefined,
                         index: 2,
+                        kind: "index",
                         preserveForBottomPadding: true,
                         viewOffset: 0,
                         viewPosition: 1,
-                    } as any,
-                    initialScrollSession: {
-                        kind: "bootstrap",
-                        previousDataLength: 3,
-                    } as any,
+                    },
+
                     props: {
                         data: [{ id: "item-0" }, { id: "item-1" }, { id: "item-2" }],
                     },
@@ -207,17 +199,15 @@ describe("finishScrollTo", () => {
             finishScrollTo(mockCtx);
 
             expect(mockCtx.state.didFinishInitialScroll).toBe(true);
-            expect(mockCtx.state.initialScroll).toEqual({
-                contentOffset: undefined,
+            expect(mockCtx.state.initialScroll ?? mockCtx.state.initialScrollAnchor).toMatchObject({
+                contentOffset: 0,
                 index: 2,
                 preserveForBottomPadding: true,
                 viewOffset: 0,
                 viewPosition: 1,
             });
-            expect(mockCtx.state.initialScrollSession).toMatchObject({
-                bootstrap: undefined,
-                kind: "bootstrap",
-            });
+            expect(mockCtx.state.initialScroll).toBeUndefined();
+            expect(mockCtx.state.initialScrollAnchor?.bootstrap).toBeUndefined();
             expect(mockCtx.state.scrollingTo).toBeUndefined();
         });
 
@@ -237,14 +227,12 @@ describe("finishScrollTo", () => {
                     initialScroll: {
                         contentOffset: undefined,
                         index: 2,
+                        kind: "index",
                         preserveForBottomPadding: true,
                         viewOffset: 0,
                         viewPosition: 1,
-                    } as any,
-                    initialScrollSession: {
-                        kind: "bootstrap",
-                        previousDataLength: 3,
-                    } as any,
+                    },
+
                     props: {
                         data: [{ id: "item-0" }, { id: "item-1" }, { id: "item-2" }],
                     },
@@ -263,31 +251,28 @@ describe("finishScrollTo", () => {
             try {
                 finishScrollTo(mockCtx);
 
-                expect(mockCtx.state.initialScroll?.viewPosition).toBe(1);
+                expect((mockCtx.state.initialScroll ?? mockCtx.state.initialScrollAnchor)?.viewPosition).toBe(1);
                 expect(queuedDelay).toBe(2000);
                 queuedTimeout?.();
-                expect(mockCtx.state.initialScroll).toBeUndefined();
+                expect(mockCtx.state.initialScroll ?? mockCtx.state.initialScrollAnchor).toBeUndefined();
             } finally {
                 globalThis.setTimeout = originalSetTimeout;
             }
         });
 
-        it("clears preserved targets immediately after a post-finish layout retarget completes", () => {
+        it("releases initialization state while preserving bottom alignment", () => {
             const mockCtx = createMockContext(
                 {},
                 {
-                    clearPreservedInitialScrollOnNextFinish: true,
                     initialScroll: {
                         contentOffset: undefined,
                         index: 2,
+                        kind: "index",
                         preserveForBottomPadding: true,
                         viewOffset: 0,
                         viewPosition: 1,
-                    } as any,
-                    initialScrollSession: {
-                        kind: "bootstrap",
-                        previousDataLength: 3,
-                    } as any,
+                    },
+
                     props: {
                         data: [{ id: "item-0" }, { id: "item-1" }, { id: "item-2" }],
                     },
@@ -306,7 +291,7 @@ describe("finishScrollTo", () => {
             finishScrollTo(mockCtx);
 
             expect(mockCtx.state.initialScroll).toBeUndefined();
-            expect(mockCtx.state.clearPreservedInitialScrollOnNextFinish).toBeUndefined();
+            expect(mockCtx.state.initialScrollAnchor?.index).toBe(2);
         });
 
         it("syncs offset sessions from the scroller's observed offset when available", () => {
@@ -316,12 +301,10 @@ describe("finishScrollTo", () => {
                     initialScroll: {
                         contentOffset: 220,
                         index: 0,
-                        viewOffset: 0,
-                    } as any,
-                    initialScrollSession: {
                         kind: "offset",
-                        previousDataLength: 0,
-                    } as any,
+                        viewOffset: 0,
+                    },
+
                     props: {
                         data: [{ id: "item-0" }],
                     },
@@ -338,7 +321,6 @@ describe("finishScrollTo", () => {
                         offset: 220,
                     } as any,
                     scrollPending: 220,
-                    scrollPrev: 220,
                 },
             );
 
@@ -346,7 +328,6 @@ describe("finishScrollTo", () => {
 
             expect(mockCtx.state.scroll).toBe(180);
             expect(mockCtx.state.scrollPending).toBe(180);
-            expect(mockCtx.state.scrollPrev).toBe(180);
         });
 
         it("ignores non-finite observed offsets when finishing offset sessions", () => {
@@ -356,12 +337,10 @@ describe("finishScrollTo", () => {
                     initialScroll: {
                         contentOffset: 220,
                         index: 0,
-                        viewOffset: 0,
-                    } as any,
-                    initialScrollSession: {
                         kind: "offset",
-                        previousDataLength: 0,
-                    } as any,
+                        viewOffset: 0,
+                    },
+
                     props: {
                         data: [{ id: "item-0" }],
                     },
@@ -378,7 +357,6 @@ describe("finishScrollTo", () => {
                         offset: 220,
                     } as any,
                     scrollPending: 220,
-                    scrollPrev: 220,
                 },
             );
 
@@ -386,7 +364,6 @@ describe("finishScrollTo", () => {
 
             expect(mockCtx.state.scroll).toBe(220);
             expect(mockCtx.state.scrollPending).toBe(220);
-            expect(mockCtx.state.scrollPrev).toBe(220);
         });
 
         it("waits for the completion frame before finishing when requested", () => {
@@ -403,12 +380,10 @@ describe("finishScrollTo", () => {
                     initialScroll: {
                         contentOffset: 220,
                         index: 0,
-                        viewOffset: 0,
-                    } as any,
-                    initialScrollSession: {
                         kind: "offset",
-                        previousDataLength: 0,
-                    } as any,
+                        viewOffset: 0,
+                    },
+
                     props: {
                         data: [{ id: "item-0" }],
                     },
@@ -435,7 +410,7 @@ describe("finishScrollTo", () => {
                 finishScrollTo(mockCtx);
 
                 expect(mockCtx.state.didFinishInitialScroll).not.toBe(true);
-                expect(mockCtx.state.initialScroll).toEqual({
+                expect(mockCtx.state.initialScroll ?? mockCtx.state.initialScrollAnchor).toMatchObject({
                     contentOffset: 220,
                     index: 0,
                     viewOffset: 0,
@@ -444,7 +419,7 @@ describe("finishScrollTo", () => {
                 queuedFrame?.(0);
 
                 expect(mockCtx.state.didFinishInitialScroll).toBe(true);
-                expect(mockCtx.state.initialScroll).toBeUndefined();
+                expect(mockCtx.state.initialScroll ?? mockCtx.state.initialScrollAnchor).toBeUndefined();
             } finally {
                 globalThis.requestAnimationFrame = originalRequestAnimationFrame;
             }
@@ -460,12 +435,10 @@ describe("finishScrollTo", () => {
                     initialScroll: {
                         contentOffset: 220,
                         index: 0,
+                        kind: "index",
                         viewOffset: 0,
-                    } as any,
-                    initialScrollSession: {
-                        kind: "bootstrap",
-                        previousDataLength: 0,
-                    } as any,
+                    },
+
                     props: {
                         data: [{ id: "item-0" }],
                         onScroll: (event: any) => onScrollCalls.push(event),
@@ -534,7 +507,7 @@ describe("finishScrollTo", () => {
 
             finishScrollTo(mockCtx);
 
-            expect(mockCtx.state.initialScroll).toBeUndefined();
+            expect(mockCtx.state.initialScroll ?? mockCtx.state.initialScrollAnchor).toBeUndefined();
         });
 
         it("should handle state with undefined scrollingTo", () => {

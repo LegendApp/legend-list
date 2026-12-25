@@ -1,3 +1,4 @@
+import { getObservedBox, observedBoxes } from "@/core/containerLayoutBaseline";
 import { batchItemSizeUpdates } from "@/core/updateItemSizes";
 
 let globalResizeObserver: ResizeObserver | null = null;
@@ -9,20 +10,14 @@ function getGlobalResizeObserver(): ResizeObserver {
             // here lets updateItemSizes flush once per list instead of once per entry.
             batchItemSizeUpdates(() => {
                 for (const entry of entries) {
-                    const callbacks = callbackMap.get(entry.target);
-                    if (callbacks) {
-                        for (const callback of callbacks) {
-                            callback(entry);
-                        }
-                    }
+                    const box = observedBoxes.get(entry.target);
+                    if (box) for (const callback of box.callbacks) callback(entry);
                 }
             });
         });
     }
     return globalResizeObserver;
 }
-
-const callbackMap = new WeakMap<Element, Set<(entry: ResizeObserverEntry) => void>>();
 
 export function createResizeObserver(
     element: Element | null,
@@ -33,23 +28,16 @@ export function createResizeObserver(
         return () => {};
     }
 
-    const observer = getGlobalResizeObserver();
-
-    const callbacks = callbackMap.get(element) ?? new Set();
-    if (callbacks.size === 0) {
-        callbackMap.set(element, callbacks);
-        // Parent layout-effect measurement uses getBoundingClientRect, so observing the
-        // border box keeps both paths on identical geometry, including padding and gaps.
-        observer.observe(element, { box: "border-box" });
+    const box = getObservedBox(element);
+    if (!box.observer) {
+        box.observer = getGlobalResizeObserver();
+        box.observer.observe(element, { box: "border-box" });
     }
-
-    callbacks.add(callback);
-
+    box.callbacks.add(callback);
     return () => {
-        callbacks.delete(callback);
-        if (callbacks.size === 0) {
-            callbackMap.delete(element);
-            observer.unobserve(element);
+        if (box.callbacks.delete(callback) && !box.callbacks.size) {
+            observedBoxes.delete(element);
+            box.observer?.unobserve(element);
         }
     };
 }

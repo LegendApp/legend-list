@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { describe, expect, it, spyOn } from "bun:test";
 import "../setup";
 
@@ -30,10 +31,10 @@ function createPrecomputeContext(options?: {
     const ctx = createMockContext(
         {
             headerSize: 0,
-            numColumns: 1,
+            [Signal.numColumns]: 1,
             numContainers: 5,
             numContainersPooled: 5,
-            stylePaddingTop: 0,
+            [Signal.stylePaddingTop]: 0,
         },
         {
             props: {
@@ -52,7 +53,7 @@ function createPrecomputeContext(options?: {
     );
 
     if (options?.viewabilityCalls) {
-        ctx.state.viewabilityConfigCallbackPairs = [
+        ctx.state.viewabilityPairs = [
             {
                 onViewableItemsChanged: (info: { viewableItems: ViewToken<TestItem>[] }) => {
                     options.viewabilityCalls!.push(info);

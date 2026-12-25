@@ -1,20 +1,40 @@
+import { findIndexForKey } from "@/core/IndexedData";
 import type { ContainerItemMetadata, InternalState } from "@/types.internal";
-import { getId } from "@/utils/getId";
+import { forgetItemSize, resolveFixedItemSize } from "@/utils/layoutMeasurement";
 
+export interface ContainerAllocation extends ContainerItemMetadata {
+    containerIndex: number;
+}
+
+export type PreparedItems = Map<number, ContainerAllocation>;
+
+export function createContainerAllocation(state: InternalState, itemIndex: number) {
+    return createContainerItemMetadata(state, itemIndex, state.indexedData.getItem(itemIndex));
+}
+
+// A physical container outlives its item. Keep its generation through removal and reuse.
+export function getContainerSlot(state: InternalState, id: number) {
+    state.containerSlots[id] ??= { generation: 0 };
+    return state.containerSlots[id];
+}
+
+// The row passed to sizing becomes the slot's assignment, including its resolved size.
 export function createContainerItemMetadata(
     state: InternalState,
     itemIndex: number,
     itemData: any,
-    itemType?: string,
-): ContainerItemMetadata {
+    itemType = itemData === undefined ? undefined : state.props.getItemType?.(itemData, itemIndex),
+): ContainerAllocation {
+    const { data, dataSource, getItemType } = state.props;
     return {
-        data: state.props.data,
+        containerIndex: -1,
+        data,
         dataChangeEpoch: state.dataChangeEpoch,
-        getFixedItemSize: state.props.getFixedItemSize,
-        getItemType: state.props.getItemType,
+        dataSource,
+        getItemType,
         itemData,
         itemIndex,
-        itemType,
+        itemType: getItemType ? (itemType ?? "") : itemType,
     };
 }
 
@@ -23,10 +43,10 @@ export function updateContainerItemMetadata(
     containerId: number,
     itemIndex: number,
     itemData: any,
-    itemType?: string,
 ) {
     const { getItemType } = state.props;
-    const previousMetadata = state.containerItemMetadata.get(containerId);
+    const slot = getContainerSlot(state, containerId);
+    const previousMetadata = slot.item;
     if (
         previousMetadata?.dataChangeEpoch === state.dataChangeEpoch &&
         previousMetadata.getItemType === getItemType &&
@@ -36,10 +56,8 @@ export function updateContainerItemMetadata(
         return previousMetadata;
     }
 
-    const resolvedItemType = itemType ?? (getItemType ? (getItemType(itemData, itemIndex) ?? "") : undefined);
-    const metadata = createContainerItemMetadata(state, itemIndex, itemData, resolvedItemType);
-    state.containerItemMetadata.set(containerId, metadata);
-    return metadata;
+    slot.item = createContainerItemMetadata(state, itemIndex, itemData);
+    return slot.item;
 }
 
 export function resolveContainerItemMetadata(
@@ -48,45 +66,60 @@ export function resolveContainerItemMetadata(
     itemIndex: number,
     itemData: any,
 ) {
-    const { getFixedItemSize } = state.props;
     const metadata = updateContainerItemMetadata(state, containerId, itemIndex, itemData);
-
-    if (metadata.getFixedItemSize !== getFixedItemSize) {
-        metadata.didResolveFixedItemSize = false;
-        metadata.fixedItemSize = undefined;
-        metadata.getFixedItemSize = getFixedItemSize;
-    }
-    if (getFixedItemSize && !metadata.didResolveFixedItemSize) {
-        // The flag also caches an intentional undefined result for dynamic items.
-        metadata.fixedItemSize = getFixedItemSize(itemData, itemIndex, metadata.itemType ?? "");
-        metadata.didResolveFixedItemSize = true;
-    }
-
+    resolveFixedItemSize(state, itemIndex, itemData, metadata);
     return metadata;
 }
 
-export function invalidateFixedItemSizes(state: InternalState, recheckMeasuredItems = true) {
-    for (const key of state.fixedItemSizeKeys ?? []) {
-        state.sizesKnown.delete(key);
+export function clearItemSizeHistory(state: InternalState, mode: "sizes" | "full" = "full") {
+    if (mode === "full") {
+        state.sizes.clear();
+        state.fixedItemSizeKeys?.clear();
+    } else if (state.layout) {
+        // Retain geometry as estimates until mounted rows measure again.
+        for (const [key, size] of state.sizesKnown) state.sizes.set(key, size);
     }
-    state.fixedItemSizeKeys?.clear();
-    const { data, getFixedItemSize, getItemType } = state.props;
-    if (recheckMeasuredItems && getFixedItemSize && state.sizesKnown.size > 0) {
-        // A measured row that now has a fixed size must drop its stale measurement.
-        // indexByKey can be stale before the first layout, so resolve keys from the current data.
-        for (let index = 0; index < data.length; index++) {
-            const key = getId(state, index);
-            const item = data[index];
-            if (
-                state.sizesKnown.has(key) &&
-                getFixedItemSize(item, index, getItemType ? (getItemType(item, index) ?? "") : "") !== undefined
-            ) {
-                state.sizesKnown.delete(key);
-            }
+    state.sizesKnown.clear();
+    state.averageSizes = {};
+    invalidateFixedItemSizes(state);
+}
+
+// A fixed height can depend on both the item and its position.
+export function clearChangedFixedSizes(state: InternalState, previous?: readonly unknown[]) {
+    const keys = state.fixedItemSizeKeys;
+    if (!keys?.size) return;
+    const data = state.props.data;
+    for (const key of keys) {
+        const i = state.indexByKey.get(key);
+        if (previous && i !== undefined && i < data.length && previous[i] === data[i]) continue;
+        forgetItemSize(state, key);
+    }
+}
+
+export function invalidateFixedItemSizes(state: InternalState) {
+    clearChangedFixedSizes(state);
+    if (state.props.getFixedItemSize) {
+        const data = state.indexedData;
+        for (const key of state.sizesKnown.keys()) {
+            const index = findIndexForKey(state, key);
+            if (index === undefined) continue;
+            if (resolveFixedItemSize(state, index, data.getItem(index)) !== undefined) forgetItemSize(state, key);
         }
     }
-    for (const metadata of state.containerItemMetadata.values()) {
-        metadata.didResolveFixedItemSize = false;
+    for (const slot of state.containerSlots) {
+        const metadata = slot?.item;
+        if (!metadata) continue;
+        metadata.getFixedItemSize = undefined;
         metadata.fixedItemSize = undefined;
+    }
+}
+
+// A reset can retain container keys while replacing the content they measured.
+// Revoke callbacks immediately, before the queued render/layout measures the new content.
+export function invalidateContainerMeasurements(state: InternalState) {
+    for (const slot of state.containerSlots) {
+        if (!slot) continue;
+        slot.generation++;
+        slot.item = undefined;
     }
 }

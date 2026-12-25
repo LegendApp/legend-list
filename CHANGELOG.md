@@ -1,3 +1,38 @@
+## Unreleased
+
+- Feat: Use `MasonryList` from `@legendapp/list/masonry` on React Native or `@legendapp/list/masonry-react` on web for variable-height cards and responsive columns.
+- Perf: Native lists can update visible rows without rendering the entire scroll container.
+- Perf: Lists that start empty render the first screen before preparing extra rows when data arrives.
+- Fix: Chats keep their position more reliably when rows resize or the list opens at the end. On Android, jumping near the start while older messages load no longer leaves a gap or shifts the messages.
+- Fix: The synchronous scroll adapter 0.2.2 keeps Android flings more consistent as rows mount. Update the adapter and rebuild the native app if you use synchronous scrolling.
+- Fix: Jumping to an offset lands there even if the rows it shows turn out taller or shorter than estimated.
+- Fix: On iOS, far jumps in regular and masonry lists stay at the requested offset or item when the rows above them measure.
+- Fix: On Android, animated scrolls across a long list no longer show blank areas. On iOS and Android they land on the same item if older items load on the way, and reaching the start calls `onStartReached`.
+- Fix: Native lists stop reporting that they follow the end once an animated scroll leaves it.
+- Fix: The synchronous scroll adapter keeps a distant Android jump when the content gets shorter before it lands. Requires an adapter newer than 0.2.2.
+- Fix: Touches beside a sticky header on native reach the rows underneath.
+- Fix: End-aligned web lists keep rows visible during large scroll steps.
+- Feat: The optional synchronous scroll adapter now includes an Expo config plugin that registers the Android scroll manager during prebuild.
+- Fix: Retain index-keyed measurements across array edits and preserve existing public wrapper and handwritten-ref types.
+- Fix: Clamp invalid fixed sizes and measurements to zero and fall back to 100 for invalid estimates, with a development warning instead of propagating NaN or negative geometry.
+- Breaking: Replace `KeyboardAvoidingLegendList` from `@legendapp/list/keyboard-legacy` with `KeyboardAwareLegendList` from `@legendapp/list/keyboard`.
+- Breaking: `getState().listen` no longer exposes `lastPositionUpdate`, `numContainers` or `numContainersPooled`. `lastItemKeys` remains available.
+- Breaking: `useRecyclingEffect` now runs on mount and accepts React effect dependencies. Pass `[]` for mount and key changes. Without dependencies it runs after every render. See [recycling examples](docs/v4-migration.md#migrating-userecyclingeffect).
+- Breaking: Viewability now honors `waitForInteraction` and visibility hooks replay after subscription. Invalid `numColumns` values fall back to 1.
+- Breaking: `sizeAtIndex` can return `undefined` until a size is known. Key lookups can find unrendered items and may require a linear scan. A missing `scrollToKey` target resolves without scrolling on the next list commit.
+- Breaking: Sparse layout uses a shared estimate for unknown rows. Distant offsets, total size and snap points can change as rows resolve. An array jump with `getFixedItemSize` can resolve the entire prefix through the target. See the [v4 migration guide](docs/v4-migration.md).
+- Feat: Use [`createDataSource` or `useDataSource`](docs/data-source.md) for indexed storage and incremental edits.
+
+## 3.10.0
+
+- Feat: Set `maintainVisibleContentPosition.anchor` to `"start"` or `"end"` to keep the first or last visible item in place independently of whether the list follows the end. #597
+- Fix: Hidden or detached web lists keep their measured row sizes when data changes, preventing runaway rendering in hidden tabs. #559
+- Fix: On iOS and Android, fractional scroll adjustments keep rows aligned more precisely on long lists. #602
+- Fix: On native, visible rows stay in place when a header above the viewport resizes, including when the list shrinks near the end. #607
+- Fix: On iOS Safari, scroll corrections keep the visible row in place when older messages load or rows resize, though loading older messages can stop an active drag or fling. #636 #642
+- Fix: Lists with fixed row sizes no longer warn about inaccurate estimates when all newly requested rows have known sizes.
+- Perf: When `dataKey` changes, the list reuses spare rows and waits for the new rows to render before expanding the scroll buffer.
+
 ## 3.9.4
 
 - Perf: On web, lists sharing a scroll element or the window no longer mount extra rows when other content, including another list, sits above them.
