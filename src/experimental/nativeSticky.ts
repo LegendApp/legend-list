@@ -1,14 +1,15 @@
 import type * as React from "react";
-import { Animated, type ScrollView } from "react-native";
+import type { ScrollView } from "react-native";
 
 import type { Controls } from "./Controls";
 import { finite, max, min } from "./math";
+import { ReactNative } from "./nativeHost";
 import { useLayoutEffect, useMemo } from "./reactHooks";
 import { nativeOffset } from "./window.native";
 
-type Offset = Animated.Value & { __onAnimatedValueUpdateReceived?: (value: number) => void };
+type Offset = ReactNative.Animated.Value & { __onAnimatedValueUpdateReceived?: (value: number) => void };
 type Binding = { detach(): void };
-const animation = Animated as typeof Animated & {
+const animation = ReactNative.Animated as typeof ReactNative.Animated & {
     attachNativeEvent?(target: unknown, event: string, mapping: object[]): Binding;
 };
 
@@ -35,7 +36,7 @@ export function useNativeSticky<T>(
         if (!enabled || (!Header && !attach)) return;
         if (Header) return { Header };
         let value = nativeOffset(controls, controls.observed ?? controls.view.scroll);
-        const offset: Offset = new Animated.Value(value);
+        const offset: Offset = new ReactNative.Animated.Value(value);
         let target: unknown;
         let binding: Binding | undefined;
         let last: number | undefined;
@@ -132,7 +133,7 @@ export function stickyShift(
     return prior.shift + pinAt(pin, scroll) - pinAt(prior.pin, scroll);
 }
 
-export function stickyTranslation(offset: Animated.Value, pin: Pin) {
+export function stickyTranslation(offset: ReactNative.Animated.Value, pin: Pin) {
     const { start, distance, release, reverseOrigin } = pin;
     if (distance <= 0) return 0;
     const bounded = finite(distance);

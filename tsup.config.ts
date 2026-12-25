@@ -61,11 +61,13 @@ const external = [
 ];
 
 const webEntryPoints: Record<string, string> = {
+    "masonry-react": "src/experimental/masonry-react.ts",
     react: "src/experimental/react.ts",
 };
 
 const nativeEntryPoints = {
     animated: "src/integrations/animated.tsx",
+    masonry: "src/experimental/masonry.ts",
     keyboard: "src/integrations/keyboard.tsx",
     "react-native": "src/experimental/react-native.ts",
     reanimated: "src/integrations/reanimated.tsx",

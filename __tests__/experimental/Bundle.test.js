@@ -31,6 +31,8 @@ test("rejects a mixed platform graph or a fallback to the public list", async ()
     };
     const publicList = 'export { LegendList } from "./src/react";';
     const independent = `export { LegendList as Candidate } from ${JSON.stringify(candidate())};`;
+    const masonry = await graph(`${independent}export { masonryGeometry } from "./src/experimental/MasonryLayout";`);
+    expect(() => checkGraph(masonry, false)).toThrow(/Default list imported masonry/);
     const bothWindows = await graph(`${independent}export { previousJump } from "./src/experimental/window.native";`);
     expect(() => checkGraph(bothWindows, false)).toThrow(/Unexpected window implementation/);
     for (const contents of [publicList, independent + publicList]) {

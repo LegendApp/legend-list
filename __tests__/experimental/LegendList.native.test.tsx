@@ -13,6 +13,7 @@ import {
 } from "react-native";
 
 import { createDataSource, type DataSource, useDataSource } from "@/data-source";
+import { createMasonry } from "@/experimental/createMasonry";
 import {
     LegendList,
     type LegendListRef,
@@ -5403,5 +5404,44 @@ test("an explicit carousel height tolerates pixel rounding as its recycled paren
         act(() => tree?.unmount());
         ratio.mockRestore();
         Object.assign(Platform, { OS: os });
+    }
+});
+
+test("iOS ignores superseded masonry scroll corrections until a drag takes over", () => {
+    const previous = Platform.OS;
+    Platform.OS = "ios";
+    const List = createMasonry(LegendList) as typeof LegendList;
+    const ref = React.createRef<LegendListRef>();
+    const data = Array.from({ length: 1000 }, (_, i) => i);
+    const list = (columns: number) => (
+        <List data={data} estimatedItemSize={100} numColumns={columns} ref={ref} renderItem={() => null} />
+    );
+    let tree!: ReactTestRenderer;
+    const host = () => tree.root.findByType(ScrollView).props;
+    const scroll = (y: number) => ({
+        nativeEvent: { contentOffset: { y }, contentSize: { height: 25000 }, layoutMeasurement: { height: 400 } },
+    });
+    try {
+        act(() => {
+            tree = TestRenderer.create(list(2));
+        });
+        act(() => host().onLayout({ nativeEvent: { layout: { height: 400, width: 360 } } }));
+        act(() => host().onScroll(scroll(6000)));
+        act(() => tree.update(list(4)));
+        expect(ref.current!.getState().scroll).toBe(3000);
+        act(() => host().onScroll(scroll(6000)));
+        expect(ref.current!.getState().scroll).toBe(3000);
+        act(() => host().onScroll(scroll(3000)));
+        act(() => host().onScroll(scroll(6000)));
+        expect(ref.current!.getState().scroll).toBe(3000);
+        const distance = ref.current!.getState().distanceFromEnd;
+        act(() => host().onMomentumScrollEnd(scroll(6000)));
+        expect(ref.current!.getState().distanceFromEnd).toBe(distance);
+        act(() => host().onScrollBeginDrag(scroll(3000)));
+        act(() => host().onScroll(scroll(3100)));
+        expect(ref.current!.getState().scroll).toBe(3100);
+    } finally {
+        act(() => tree.unmount());
+        Platform.OS = previous;
     }
 });

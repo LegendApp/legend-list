@@ -27,6 +27,7 @@ export function checkGraph(metafile, native, standalone = false) {
             }
         }
         const file = relative(process.cwd(), resolve(path)).replaceAll("\\", "/");
+        assert.notEqual(file, "src/experimental/MasonryLayout.ts", "Default list imported masonry");
         if (file === "<stdin>" || file.startsWith("src/experimental/")) continue;
         if (standalone || file.startsWith("src/") || file.startsWith("dist/")) {
             assert.ok(shared.has(file), "Independent list imported " + path);

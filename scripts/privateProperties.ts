@@ -214,7 +214,6 @@ const viewportPrivate = [
     "applyData",
     "blocks",
     "cells",
-    "clearIfUnused",
     "columns",
     "commandPool",
     "controls",
@@ -244,6 +243,16 @@ const viewportPrivate = [
     "stride",
     "variable",
     "watchers",
+    // Sparse column runs and their checkpoints are private to the masonry entry.
+    "checkpoint",
+    "lanes",
+    "locked",
+    "lockedUntil",
+    "packedUntil",
+    "runs",
+    "savedBottom",
+    "savedCount",
+    "savedRuns",
     // Internal row, motion and render options.
     "anchorFromEnd",
     "byKey",
@@ -328,7 +337,6 @@ const viewportFields = [
     "negativeRTL",
     "nextFrame",
     "observed",
-    "observing",
     "occluded",
     "onPhysicalScroll",
     "outside",
@@ -361,5 +369,14 @@ export const experimentalProperties = {
     mangleQuoted: true,
 };
 
-// Reanimated reads this field across separately built entry points.
-export const mangleCache = { layoutAdjustmentEpoch: "_la" };
+// Keep shared names stable across independently built Reanimated and masonry entries.
+export const mangleCache = {
+    columns: "_c",
+    dirtyFrom: "_df",
+    estimate: "_e",
+    estimateFromRows: "_ef",
+    lastAt: "_lt",
+    layoutAdjustmentEpoch: "_la",
+    matchIndex: "_mi",
+    resolveTarget: "_rt",
+};

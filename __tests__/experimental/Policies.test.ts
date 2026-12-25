@@ -1,5 +1,6 @@
 import { createDataSource } from "@/data-source";
 import { Controls } from "@/experimental/Controls";
+import { subscribeRow } from "@/experimental/Events";
 import { Geometry } from "@/experimental/Geometry";
 import type { ListProps } from "@/experimental/useViewport";
 import { Viewport } from "@/experimental/Viewport";
@@ -602,13 +603,28 @@ test("applies the initial offset to numeric indices and keeps an explicit object
     }
 });
 
+test("a new row observer receives an already visible item once, including after resubscription", () => {
+    const c = mount({ ...inputs, onViewableItemsChanged: () => {} });
+    const seen: number[] = [];
+    const observer = { id: "", key: "0", notify: () => seen.push(c.view.scroll) };
+    const stop = subscribeRow(c.events, observer);
+    c.commit();
+    stop();
+    c.view.update({ observed: 20 });
+    c.commit();
+    const again = subscribeRow(c.events, observer);
+    c.commit();
+    again();
+    expect(seen).toEqual([0, 20]);
+});
+
 test("a late per-row subscriber can request the default visibility group alongside named pairs", () => {
     const c = mount({
         ...inputs,
         viewabilityConfigCallbackPairs: [{ onViewableItemsChanged: () => {}, viewabilityConfig: { id: "named" } }],
     });
     const amounts: number[] = [];
-    const stop = c.events.subscribe({ key: "0", notify: (value) => amounts.push(value.sizeVisible) });
+    const stop = subscribeRow(c.events, { key: "0", notify: (value) => amounts.push(value.sizeVisible) });
     expect(amounts).toEqual([50]);
     c.view.update({ observed: 20 });
     c.commit();

@@ -23,6 +23,27 @@ Version 4 requires React 18 or later. React Native apps must use the New Archite
 For more information, listen to the Legend List episode of the [React Native Radio Podcast](https://infinite.red/react-native-radio/rnr-325-legend-list-with-jay-meistrich) and the [livestream with Expo](https://www.youtube.com/watch?v=XpZMveUCke8).
 
 ---
+## Masonry
+
+Import `MasonryList` from `@legendapp/list/masonry` for React Native or `@legendapp/list/masonry-react` for React DOM. The regular list leaves out the masonry implementation.
+
+```tsx
+import { MasonryList } from "@legendapp/list/masonry";
+
+<MasonryList
+    data={photos}
+    keyExtractor={(photo) => photo.id}
+    numColumns={2}
+    columnWrapperStyle={{ gap: 8 }}
+    estimatedItemSize={180}
+    renderItem={({ item }) => <PhotoCard photo={item} />}
+/>
+```
+
+Masonry uses two equal-width columns by default. Each new card goes in the shortest column using its known or estimated height. Cards can change columns on first measurement. After that, they keep their column when heights change. Use stable keys to preserve placement across appends and prepends. Supply `getFixedItemSize` for more accurate placement when heights are known in advance. Each column reuses the list’s sparse size index. Unvisited stretches use the estimated height, so distant jumps can settle as more sizes become known.
+
+This entry supports vertical arrays. Use gaps for spacing. Column spans, sticky headers, horizontal layout and synchronous native scrolling are unsupported.
+
 ## ✨ Additional Features
 
 Beyond standard `FlatList` capabilities:

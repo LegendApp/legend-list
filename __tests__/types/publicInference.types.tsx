@@ -186,3 +186,25 @@ const base: AnimatedLegendListPropsBase<Item> = {
     },
 };
 void base;
+
+import { MasonryList as NativeMasonry } from "@legendapp/list/masonry";
+import { MasonryList as WebMasonry } from "@legendapp/list/masonry-react";
+
+const cards = [{ id: "photo" }];
+const nativeMasonry = <NativeMasonry data={cards} renderItem={({ item }) => item.id} />;
+const webMasonry = <WebMasonry data={cards} renderItem={({ item }) => item.id} />;
+// @ts-expect-error Masonry supports vertical columns only.
+const horizontalMasonry = <WebMasonry data={cards} horizontal renderItem={() => null} />;
+void nativeMasonry;
+void webMasonry;
+void horizontalMasonry;
+
+// @ts-expect-error Masonry only supports array data.
+const sourceMasonry = <NativeMasonry dataSource={source} renderItem={() => null} />;
+// @ts-expect-error Masonry needs an array.
+const missingData = <WebMasonry renderItem={() => null} />;
+// @ts-expect-error Masonry needs a renderer.
+const missingRenderer = <NativeMasonry data={cards} />;
+void sourceMasonry;
+void missingData;
+void missingRenderer;

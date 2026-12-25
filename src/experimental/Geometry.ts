@@ -323,7 +323,7 @@ export class Geometry<T> {
         return averages;
     }
     // Visit confirmed cells, or also provisional ones and those kept through an empty array.
-    private each(visit: (i: number, cell: Cell) => boolean | void, all?: boolean) {
+    protected each(visit: (i: number, cell: Cell) => boolean | void, all?: boolean) {
         // Visit keyed measurements in their original order. A mixed list also has unkeyed fixed heights.
         const ordered = all && this.ordered.length;
         if (ordered) {
@@ -787,18 +787,27 @@ export class Geometry<T> {
     at(y: number) {
         return y >= this.total ? this.length : this.first(this.position(inclusive(y), true));
     }
-    lastAt(offset: number) {
+    lastAt(offset: number, _top?: number) {
         return this.first(this.row(min(this.at(offset), this.length - 1)) + 1) - 1;
     }
 
     column(index: number) {
         return this.packing?.column[index] ?? index % this.columns;
     }
+    left(index: number) {
+        return this.columns > 1 ? (`${(this.column(index) * 100) / this.columns}%` as const) : "0%";
+    }
     span(index: number) {
         return this.packing?.span[index] ?? 1;
     }
 
-    visit(start: number, bottom: number, emit: (index: number, y: number) => void) {
+    visit(
+        start: number,
+        bottom: number,
+        emit: (index: number, y: number) => void,
+        _top?: number,
+        _mounted?: readonly { index: number }[],
+    ) {
         if (start >= this.length) return;
         // Overlapping windows can start partway through a grid row already visited.
         let row = this.row(start);
