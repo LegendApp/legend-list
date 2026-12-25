@@ -762,7 +762,7 @@ test("keeps RTL sticky headers and snap offsets in the host's coordinates as the
     }
 });
 
-function stickyJumps(controller = false, onStartReached?: () => void) {
+function stickyJumps(controller = false, onStartReached?: () => void, recycle = true) {
     const clock = installFakeClock();
     const ref = React.createRef<LegendListRef>();
     const headers: number[] = [];
@@ -788,7 +788,7 @@ function stickyJumps(controller = false, onStartReached?: () => void) {
                 onScroll={(event) => events.push(event.nativeEvent.contentOffset.y)}
                 onStartReached={onStartReached}
                 onStickyHeaderChange={(header) => headers.push(header.index)}
-                recycleItems
+                recycleItems={recycle}
                 ref={ref}
                 renderItem={({ item }) => <Text>{String(item)}</Text>}
                 renderScrollComponent={(props) => <Host {...props} />}
@@ -809,6 +809,8 @@ function stickyJumps(controller = false, onStartReached?: () => void) {
             act(() => tree.unmount());
             clock.restore();
         },
+        drag: (y: number) =>
+            act(() => surface.onScrollBeginDrag!({ nativeEvent: { contentOffset: { x: 0, y } } } as never)),
         events,
         frames: () => act(() => clock.advance(32)),
         headers,
@@ -823,6 +825,7 @@ function stickyJumps(controller = false, onStartReached?: () => void) {
                 } as never),
             ),
         state: () => ref.current!.getState(),
+        unmount: () => act(() => tree.unmount()),
         wait: (ms: number) => act(() => clock.advance(ms)),
         writes,
     };
@@ -1024,6 +1027,126 @@ describe.each([false, true])("an instant jump that replaces a glide, adapter: %p
         list.scroll(5600);
         expect(list.state().scroll).toBe(5600);
     });
+});
+
+describe.each([
+    ["drag", false],
+    ["drag", true],
+    ["cancelScroll", false],
+    ["cancelScroll", true],
+] as const)("a %s before an iOS jump lands, adapter: %p", (stop, adapter) => {
+    const start = (...targets: number[]) => {
+        const onStartReached = mock();
+        // Without recycling, every mounted row is one that the list wants.
+        const list = stickyJumps(adapter, onStartReached, false);
+        list.scroll(5000);
+        list.frames();
+        onStartReached.mockClear();
+        // A glide has just come within reach of the start.
+        act(() => void list.ref.current!.scrollToOffset({ animated: true, offset: 0 }));
+        list.scroll(100);
+        const settled = mock();
+        for (const target of targets) act(() => void list.jump(target).then(settled));
+        if (stop === "drag") list.drag(100);
+        else act(() => list.ref.current!.cancelScroll());
+        return { list, onStartReached, settled };
+    };
+
+    test("keeps the native position and covers the landing without loading a page", async () => {
+        const { list, onStartReached, settled } = start(3000);
+        try {
+            await Promise.resolve();
+            expect(settled).toHaveBeenCalledTimes(1);
+            expect(list.state().scroll).toBe(100);
+            expect(list.mounted()).toEqual(expect.arrayContaining([1, 2, 3, 30, 31]));
+            expect(onStartReached).not.toHaveBeenCalled();
+            // The finger can move the old screen before UIKit runs the command.
+            list.scroll(112);
+            expect(list.mounted()).toEqual(expect.arrayContaining([1, 2, 3, 30, 31]));
+            list.scroll(2980);
+            expect(list.state().scroll).toBe(2980);
+            list.scroll(2900);
+            expect(list.state().scroll).toBe(2900);
+            expect(list.mounted()).toEqual(expect.arrayContaining([29, 30]));
+            expect(list.mounted()).not.toContain(1);
+            list.wait(600);
+            expect(list.state().scroll).toBe(2900);
+        } finally {
+            list.close();
+        }
+    });
+
+    test("recovers when native drops the jump", () => {
+        const { list, onStartReached } = start(3000);
+        try {
+            expect(onStartReached).not.toHaveBeenCalled();
+            list.wait(600);
+            expect(list.state().scroll).toBe(100);
+            // The reader really is at the start.
+            expect(onStartReached).toHaveBeenCalledTimes(1);
+            list.scroll(400);
+            expect(list.state().scroll).toBe(400);
+            expect(list.mounted()).not.toContain(31);
+        } finally {
+            list.close();
+        }
+    });
+
+    test("covers a superseded jump and the one that replaced it", () => {
+        const { list, onStartReached } = start(3000, 10000);
+        try {
+            expect(list.mounted()).toEqual(expect.arrayContaining([1, 2, 30, 31, 97, 98]));
+            list.scroll(3000);
+            expect(list.mounted()).toEqual(expect.arrayContaining([30, 31, 97, 98]));
+            list.scroll(9990);
+            expect(list.state().scroll).toBe(9990);
+            expect(list.mounted()).not.toContain(31);
+            expect(onStartReached).not.toHaveBeenCalled();
+        } finally {
+            list.close();
+        }
+    });
+
+    test("loads no page after unmounting", () => {
+        const { list, onStartReached } = start(3000);
+        list.unmount();
+        list.wait(600);
+        list.close();
+        expect(onStartReached).not.toHaveBeenCalled();
+    });
+
+    test("a new jump replaces the stopped one", () => {
+        const { list } = start(3000);
+        try {
+            list.move(10000);
+            list.scroll(10000);
+            list.frames();
+            list.wait(600);
+            expect(list.state().scroll).toBe(10000);
+            expect(list.mounted()).not.toContain(31);
+        } finally {
+            list.close();
+        }
+    });
+});
+
+test.each(["lands", "expires"])("loads the page at the start as soon as an iOS jump there %s", (end) => {
+    const onStartReached = mock();
+    const list = stickyJumps(true, onStartReached);
+    try {
+        list.scroll(5000);
+        list.frames();
+        onStartReached.mockClear();
+        list.move(100);
+        if (end === "lands") {
+            list.scroll(100);
+            list.drag(100);
+            // An unacknowledged write is sent once more before the jump expires.
+        } else list.wait(1050);
+        expect(onStartReached).toHaveBeenCalledTimes(1);
+    } finally {
+        list.close();
+    }
 });
 
 test.each(["after first", "after second", "during third", "after third"])(

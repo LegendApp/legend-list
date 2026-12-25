@@ -197,7 +197,7 @@ export class Controls<T> {
         cancelFrame(this.animation);
         this.animation = undefined;
         this.clear();
-        view.jump = view.approach = view.request = view.landing = view.animate = undefined;
+        view.jump = view.late = view.approach = view.request = view.landing = view.animate = undefined;
         this.resolve();
         if (!isNative) this.webAnimating = false;
         view.fling = false;
@@ -207,8 +207,17 @@ export class Controls<T> {
         this.releaseJump(this.view.jump?.reported ?? this.view.scroll);
     };
     private releaseJump(issued?: number) {
-        const jump = this.view.jump;
+        const { awaitingOffset, view } = this;
+        const { jump } = view;
         this.cancel();
+        // UIKit still runs a jump that was sent before the reader or the app stopped it.
+        if (isNative && view.inputs?.ios && jump && issued === undefined && awaitingOffset !== undefined) {
+            view.late = { held: true, sent: jump.sent };
+            this.expire(500, () => {
+                view.late = undefined;
+                this.events.edges();
+            });
+        }
         if (isNative && jump && !this.detached) this.observeScroll?.(issued ?? this.observed ?? jump.origin);
     }
     private interrupt = () => {

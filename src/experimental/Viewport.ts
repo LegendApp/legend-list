@@ -218,6 +218,8 @@ export class Viewport<T> {
     request?: Target;
     split?: boolean;
     jump?: { origin: number; reported?: number; sent: number[]; start: number; step: number; waiting?: boolean };
+    // Writes that native can still apply after their jump was stopped. No page loads until native reports.
+    late?: { held: boolean; sent: number[] };
     approach?: Approach;
     // The last direct native step between consecutive observed samples.
     private stride = 0;

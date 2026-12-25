@@ -326,8 +326,8 @@ export function windowOffsets<T>(view: Viewport<T>) {
     // Rows follow the native window. Observed motion and callbacks still use view.scroll.
     const scroll = native?.offset ?? view.scroll;
 
-    const { approach, geometry, jump, pin } = view;
-    const windows = [scroll];
+    const { approach, geometry, jump, late, pin } = view;
+    const windows = [scroll, ...(late?.sent.slice(-2) ?? [])];
     if (approach) {
         const { start = scroll, to } = approach;
         if (to !== undefined) {

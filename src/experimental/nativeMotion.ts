@@ -53,7 +53,12 @@ export function acknowledge<T>(
     animating?: boolean,
 ) {
     const { awaitingOffset, view } = c;
-    const { jump, request } = view;
+    const { jump, late, request } = view;
+    if (late) {
+        late.held = false;
+        // The stopped jump has landed under the reader's finger.
+        if (abs(offset - late.sent.at(-1)!) < view.height) view.late = undefined;
+    }
     const waiting = awaitingOffset !== undefined;
     if (!jump && !waiting) return false;
     const near = (y: number) => abs(offset - y) <= epsilon;
