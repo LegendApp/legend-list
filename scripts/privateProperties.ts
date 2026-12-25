@@ -215,15 +215,10 @@ const viewportPrivate = [
     "blocks",
     "cells",
     "columns",
-    "commandPool",
     "controls",
-    "dragGeneration",
-    "dirtyFrom",
-    "extraPins",
     "firstVisible",
     "fixedRows",
     "forward",
-    "invalidated",
     "observers",
     "ordered",
     "overlap",
@@ -268,7 +263,6 @@ const viewportPrivate = [
     "mountedSize",
     "nativeMomentum",
     "outdated",
-    "ownsOffset",
     "pinStart",
     "refreshJump",
     "reverseOrigin",
@@ -277,7 +271,6 @@ const viewportPrivate = [
     "stamp",
     "waitForEndLayout",
     "waitForInitial",
-    "waitingForSize",
 ] as const;
 const viewportFields = [
     ...viewportPrivate,
@@ -365,11 +358,9 @@ export const experimentalProperties = {
 // Keep shared names stable across independently built Reanimated and masonry entries.
 export const mangleCache = {
     columns: "_c",
-    dirtyFrom: "_df",
     estimate: "_e",
     estimateFromRows: "_ef",
     lastAt: "_lt",
     layoutAdjustmentEpoch: "_la",
     matchIndex: "_mi",
-    resolveTarget: "_rt",
 };
