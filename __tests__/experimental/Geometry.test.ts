@@ -159,8 +159,8 @@ test("resolving a long fixed prefix whose deviations cancel stays fast and exact
     // Alternating deviations sum to zero in most tree nodes after every second row.
     const alternating = create((i) => (i & 1 ? 60 : 40));
     const started = performance.now();
-    alternating.resolveTarget(80_000);
-    alternating.resolveTarget(95_600);
+    alternating.resolveRows(80_000);
+    alternating.resolveRows(95_600);
     expect(performance.now() - started).toBeLessThan(250);
     expect(alternating.offset(95_601)).toBe(95_601 * 50 - 10);
 
@@ -168,8 +168,8 @@ test("resolving a long fixed prefix whose deviations cancel stays fast and exact
     const declared = (i: number) =>
         i % 1009 === 7 ? undefined : i % 997 === 3 ? 0 : i % 499 === 5 ? 333 : i & 1 ? 60 : 40;
     const geometry = create(declared);
-    geometry.resolveTarget(80_000);
-    geometry.resolveTarget(95_600);
+    geometry.resolveRows(80_000);
+    geometry.resolveRows(95_600);
     geometry.measure(7, 70);
     const tops = [0];
     for (let i = 0; i < length; i++) tops.push(tops[i]! + (i === 7 ? 70 : i > 95_600 ? 50 : (declared(i) ?? 50)));

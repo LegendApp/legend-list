@@ -58,7 +58,7 @@ export class Controls<T> {
     suppressFollow?: boolean;
     occluded = 0;
     anchorOffset = 0;
-    negativeRTL?: boolean;
+    reversed?: boolean;
     get moving() {
         return !!this.pending;
     }
@@ -92,15 +92,15 @@ export class Controls<T> {
         cancel?(): void;
         follow?(): void;
     };
-    onPhysicalScroll?: (offset: number) => void;
+    observeScroll?: (offset: number) => void;
     // Native seeks wait for this offset. See nativeMotion.
     awaitingOffset?: number;
     private timeout?: ReturnType<typeof setTimeout>;
-    setDeadline(ms: number, onTimeout: () => void) {
+    expire(ms: number, onTimeout: () => void) {
         clearTimeout(this.timeout);
         this.timeout = setTimeout(onTimeout, ms);
     }
-    clearWait() {
+    clear() {
         clearTimeout(this.timeout);
         this.timeout = this.awaitingOffset = undefined;
     }
@@ -115,7 +115,7 @@ export class Controls<T> {
                 !this.view.needsRows(true))
         )
             return false;
-        this.setDeadline(max(0, min(160, landing.expires - timestamp())), () => {
+        this.expire(max(0, min(160, landing.expires - timestamp())), () => {
             this.cancel();
             // A final scroll event isn't guaranteed after motion deferred the edge callbacks.
             if (!this.detached) this.events.edges();
@@ -170,7 +170,7 @@ export class Controls<T> {
     commit() {
         const { view } = this;
         // Keep resolving an end request while Android mounts its destination.
-        if (isNative && view.jump?.waitingForSize) return;
+        if (isNative && view.jump?.waiting) return;
         view.request = undefined;
         this.motion?.commit?.();
         if (this.moving && this.awaitingOffset === undefined) {
@@ -195,7 +195,7 @@ export class Controls<T> {
         this.motion?.cancel?.();
         cancelFrame(this.animation);
         this.animation = undefined;
-        this.clearWait();
+        this.clear();
         view.jump = view.approach = view.request = view.landing = view.animate = undefined;
         this.resolve();
         if (!isNative) this.webAnimating = false;
@@ -208,7 +208,7 @@ export class Controls<T> {
     private releaseJump(issued?: number) {
         const jump = this.view.jump;
         this.cancel();
-        if (isNative && jump && !this.detached) this.onPhysicalScroll?.(issued ?? this.observed ?? jump.origin);
+        if (isNative && jump && !this.detached) this.observeScroll?.(issued ?? this.observed ?? jump.origin);
     }
     private interrupt = () => {
         this.releaseJump();
@@ -283,7 +283,7 @@ export class Controls<T> {
     }: Parameters<Ref["scrollIndexIntoView"]>[0]) {
         const v = this.view;
         if (index >= 0 && index < v.geometry.length) {
-            v.geometry.resolveTarget(index);
+            v.geometry.resolveRows(index);
             const top = v.leading + v.positionAtIndex(index) + itemOffset;
             const start = top - (viewportMargin?.start ?? 0);
             const end =
@@ -318,7 +318,7 @@ export class Controls<T> {
     snapOffsets(indices: number[] | undefined) {
         if (!indices) return;
         const { view: v } = this;
-        const inverted = v.inputs?.inverted && (this.negativeRTL || v.endOffset);
+        const inverted = v.inputs?.inverted && (this.reversed || v.endOffset);
         const key = [indices, v.geometry, v.geometry.revision, v.leading, inverted];
         const last = this.snap;
         if (last && sameValues(key, last.key)) return last.value;

@@ -110,7 +110,7 @@ export function masonryGeometry<T>(Base: typeof Geometry<T>, inputs: ListInputs<
                 if (index !== undefined) this.lock(index, column);
             }
         }
-        override resolveTarget(index: number) {
+        override resolveRows(index: number) {
             this.resolve(index);
         }
         override measure(index: number, size: number, key?: string, time?: number) {
@@ -128,7 +128,7 @@ export function masonryGeometry<T>(Base: typeof Geometry<T>, inputs: ListInputs<
                 } else this.lanes = undefined;
                 this.changed = true;
             }
-            this.dirtyFrom = Math.min(this.dirtyFrom, index);
+            this.dirty = Math.min(this.dirty, index);
             this.revision++;
             return true;
         }

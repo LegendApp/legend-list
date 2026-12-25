@@ -135,10 +135,10 @@ export class Slots<T> {
             signal.layout = layout;
             place(signal, row, origin, changed);
         }
-        let dirtyFrom = 0;
+        let dirty = 0;
         if (isNative && view) {
-            dirtyFrom = view.geometry.dirtyFrom;
-            view.geometry.dirtyFrom = Infinity;
+            dirty = view.geometry.dirty;
+            view.geometry.dirty = Infinity;
         }
         if (!count && view && signals.length) reserveSlots(view, signals);
         if (signals.length > count) this.grow?.(signals.length);
@@ -152,7 +152,7 @@ export class Slots<T> {
             let kept = isNative && signal.move ? view?.released.get(row.key) : undefined;
             if (isNative && view && kept?.slot === slot) {
                 // A released row still on screen moves with measurements above it.
-                const top = kept.index > dirtyFrom ? view.geometry.offset(kept.index) : kept.top;
+                const top = kept.index > dirty ? view.geometry.offset(kept.index) : kept.top;
                 if (abs(top - kept.top) > 1e-7) {
                     kept = { ...kept, top };
                     view.released.set(kept.key, kept);

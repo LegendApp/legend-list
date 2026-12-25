@@ -18,7 +18,7 @@ export function markerTranslation(shift: number, scale: number, fabricIOS: boole
 
 export function nativeOffset<T>(controls: Controls<T>, value: number, width = controls.view.frame.total) {
     if (!controls.view.inputs?.inverted) return value;
-    return controls.negativeRTL ? -value : max(0, width - controls.view.height - value);
+    return controls.reversed ? -value : max(0, width - controls.view.height - value);
 }
 
 export function scrollTo<T>(controls: Controls<T>, offset: number, animated = false) {
@@ -60,12 +60,12 @@ export function applyWindow<T>(view: Viewport<T>, change: WindowUpdate) {
     let offset = view.scroll;
     if ("dragging" in change) {
         const { dragging } = change;
-        if (dragging === (view.dragGeneration === view.generation)) return;
+        if (dragging === (view.dragging === view.generation)) return;
         if (dragging) {
             view.seek = undefined;
             view.drawLimit = Infinity;
         }
-        view.dragGeneration = dragging ? view.generation : undefined;
+        view.dragging = dragging ? view.generation : undefined;
         if (view.pin || dragging) return;
     } else if ("prepare" in change) {
         const { prepare, currentOffset } = change;
@@ -76,9 +76,9 @@ export function applyWindow<T>(view: Viewport<T>, change: WindowUpdate) {
             const source = currentOffset ?? offset;
             // A correction at the source would supersede the host's pending scroll command.
             const android = inputs.synchronous === true && !inputs.ios;
-            const ownsOffset = !!change.animated || (android && abs(prepare - source) > view.height);
-            view.seek = ownsOffset && !change.animated ? prepare : undefined;
-            view.pin = { destination: prepare, ownsOffset, source };
+            const owns = !!change.animated || (android && abs(prepare - source) > view.height);
+            view.seek = owns && !change.animated ? prepare : undefined;
+            view.pin = { destination: prepare, owns, source };
         } else {
             if (!pin) return;
             if (currentOffset === undefined) view.seek = undefined;
@@ -200,7 +200,7 @@ export function drawBounds<T>(view: Viewport<T>, offset: number, native?: Native
     if (native) return { bottom: offset + height + native.after, top: max(0, offset - native.before) };
     const compact =
         inputs.synchronous === "macos" &&
-        (view.dragGeneration === view.generation || (pin && abs(pin.destination - pin.source) > height));
+        (view.dragging === view.generation || (pin && abs(pin.destination - pin.source) > height));
     const requested = view.distance;
     const buffer = compact ? 0 : min(drawLimit ?? requested, requested);
     let { top, bottom } = view.bounds(offset, buffer);
@@ -238,10 +238,7 @@ export function drawBounds<T>(view: Viewport<T>, offset: number, native?: Native
 export function endHeld<T>(view: Viewport<T>) {
     const p = view.pin;
     return (
-        p &&
-        p.landing === undefined &&
-        p.destination < p.source - 1 &&
-        (p.ownsOffset || view.inputs?.synchronous === "macos")
+        p && p.landing === undefined && p.destination < p.source - 1 && (p.owns || view.inputs?.synchronous === "macos")
     );
 }
 
@@ -357,8 +354,8 @@ export function windowBounds<T>(
 ) {
     const { inputs, jump, approach, leading, height, sample: native, geometry: store, frame: previous } = view;
     // Android protects both ends of a raw scrollTo until native confirms the move.
-    const command = inputs.synchronous === true && !inputs.ios && view.pin?.ownsOffset;
-    if (command) view.commandPool ??= pool;
+    const command = inputs.synchronous === true && !inputs.ios && view.pin?.owns;
+    if (command) view.reserve ??= pool;
     // Resolve the end buffer before iOS acknowledges the jump. Discovering a shorter
     // prefix on the next commit can otherwise move the native scroll away from the end.
     const at = max(0, min(start, end)) - leading;
@@ -405,14 +402,14 @@ export function measurementAnchor<T>(view: Viewport<T>, anchor: number) {
 
 export function trimAfterJump<T>(view: Viewport<T>, count: number) {
     const { released } = view;
-    if (view.commandPool === undefined) return;
+    if (view.reserve === undefined) return;
     // Keep the destination and its usual recycling pool. Extra slots can stay empty.
     for (const row of released.values()) {
-        if (count + released.size <= view.commandPool!) break;
+        if (count + released.size <= view.reserve!) break;
         released.delete(row.key);
         view.discard(row.slot, row.type);
     }
-    view.commandPool = undefined;
+    view.reserve = undefined;
 }
 
 export function reserveSlots<T>(view: Viewport<T>, signals: import("./slots").Signal<T>[]) {

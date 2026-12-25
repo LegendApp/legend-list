@@ -128,7 +128,7 @@ test("size reads reuse a live key map without computing type averages", () => {
 
 test("fixed size keys are confirmed again after a prepend even at an unchanged height", () => {
     const { ref, view } = mount({ ...inputs, getFixedItemSize: () => 50 });
-    view.geometry.resolveTarget(80);
+    view.geometry.resolveRows(80);
     expect(ref.getState().sizes.get("80")).toBe(50);
     view.update({ inputs: { ...view.inputs, data: [-1, ...data] } });
     const sizes = ref.getState().sizes;

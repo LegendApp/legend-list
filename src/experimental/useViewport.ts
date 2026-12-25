@@ -154,24 +154,20 @@ export function contentPadding(
 
 // These props invalidate layout and must never be forwarded to the scroll host.
 const layoutNames =
-    "alignItemsAtEnd anchoredEndSpace columnWrapperStyle dataVersion estimatedItemSize experimental_hideItemsUntilMeasured getFixedItemSize getItemType hasItemLayoutAnimationInternal initialScrollAtEnd initialScrollIndex initialScrollOffset itemsAreEqual keyExtractor maintainScrollAtEnd maintainScrollAtEndThreshold maintainVisibleContentPosition numColumns onItemSizeChanged overrideItemLayout positionComponentInternal recycleItems rtl stickyHeaderConfig stickyHeaderIndices viewabilityConfig viewabilityConfigCallbackPairs";
+    "keyExtractor viewabilityConfigCallbackPairs viewabilityConfig getFixedItemSize stickyHeaderIndices onItemSizeChanged columnWrapperStyle stickyHeaderConfig getItemType itemsAreEqual maintainVisibleContentPosition experimental_hideItemsUntilMeasured recycleItems hasItemLayoutAnimationInternal initialScrollAtEnd overrideItemLayout positionComponentInternal initialScrollOffset initialScrollIndex rtl maintainScrollAtEndThreshold anchoredEndSpace alignItemsAtEnd numColumns maintainScrollAtEnd estimatedItemSize dataVersion";
 type Names<S extends string> = S extends `${infer Name} ${infer Rest}` ? Name | Names<Rest> : S;
 const layoutKeys = layoutNames.split(" ") as Names<typeof layoutNames>[];
 const listKeys = new Set<string>(
     (
         layoutNames +
-        " data dataSource dataKey children renderItem extraData alwaysRender drawDistance synchronous estimatedListSize " +
-        "ItemSeparatorComponent ListEmptyComponent ListFooterComponent ListFooterComponentStyle ListHeaderComponent " +
-        "ListHeaderComponentStyle estimatedHeaderSize contentInsetEndAdjustment onEndReached onEndReachedThreshold " +
-        "onLoad onReady onMetricsChange onFirstVisibleItemChanged experimental_adaptiveRender onRefresh onUserScroll " +
-        "onStartReached onStartReachedThreshold onStickyHeaderChange onViewableItemsChanged progressViewOffset " +
-        "showImmediately refScrollView refreshing renderScrollComponent snapToIndices useWindowScroll " +
-        "contentContainerStyle contentContainerClassName scrollElement onLayout onScroll"
+        " onReady onViewableItemsChanged refreshing onRefresh showImmediately onLayout progressViewOffset renderItem refScrollView renderScrollComponent drawDistance dataKey experimental_adaptiveRender alwaysRender onFirstVisibleItemChanged onUserScroll contentContainerClassName data onMetricsChange onLoad extraData onScroll children useWindowScroll contentContainerStyle scrollElement synchronous onStickyHeaderChange snapToIndices contentInsetEndAdjustment dataSource"
     ).split(" "),
 );
 export function hostProps<P extends object>(props: P) {
     const result: Record<string, unknown> = {};
-    for (const key in props) if (!listKeys.has(key) && !key.endsWith("Internal")) result[key] = props[key];
+    for (const key in props)
+        if (!listKeys.has(key) && !/^(List|Item|estimated|on(Start|End)Reached)|Internal$/.test(key))
+            result[key] = props[key];
     return result;
 }
 
@@ -547,7 +543,7 @@ export function useViewport<T>(
     }, []);
     useImperativeHandle(listRef, () => controls.ref, []);
     useLayoutEffect(() => {
-        controls.onPhysicalScroll = observe;
+        controls.observeScroll = observe;
         return controls.attach();
     }, []);
 

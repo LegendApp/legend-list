@@ -217,7 +217,7 @@ export class Viewport<T> {
     // Imperative navigation can be batched with a parent data or layout update.
     request?: Target;
     split?: boolean;
-    jump?: { origin: number; reported?: number; sent: number[]; start: number; step: number; waitingForSize?: boolean };
+    jump?: { origin: number; reported?: number; sent: number[]; start: number; step: number; waiting?: boolean };
     approach?: Approach;
     // The last direct native step between consecutive observed samples.
     private stride = 0;
@@ -248,7 +248,8 @@ export class Viewport<T> {
     private aimed?: boolean;
     geometry = new Geometry<T>();
     height = 0;
-    dragGeneration?: number;
+    // The generation in which a scrollbar drag began, while it lasts.
+    dragging?: number;
     forward?: boolean;
     nativeSize?: number;
     beforeShift?: number;
@@ -260,13 +261,13 @@ export class Viewport<T> {
     drawLimit?: number;
     seek?: number;
     // The synchronous controller pins both windows until the physical scroll arrives.
-    pin?: { source: number; destination: number; landing?: number; ownsOffset: boolean };
+    pin?: { source: number; destination: number; landing?: number; owns: boolean };
     // The last native window until a scroll sample, a jump or a change of coordinates.
     sample?: NativeSample;
-    refreshSample?: () => void;
+    resample?: () => void;
     queuedEnd?: boolean;
     private allocated = 0;
-    commandPool?: number;
+    reserve?: number;
     // Native rows that left the window, by key. Each keeps its slot, content and position until reclaimed.
     readonly released = new Map<string, Row<T>>();
     // Empty slots by the type they last rendered.
@@ -452,7 +453,7 @@ export class Viewport<T> {
         const previous = this.geometry;
         const before = this.inputs;
         const refilling =
-            !previous.length && previous.hasMeasurements && previous.sampled && next.estimateFromRows === "visible";
+            !previous.length && previous.measured && previous.sampled && next.estimateFromRows === "visible";
         const resized = !!before?.cross && before.cross !== next.cross;
         const gap = next.columnWrapperStyle;
         const columnsChanged = next.numColumns !== before?.numColumns;
@@ -579,7 +580,7 @@ export class Viewport<T> {
                 (!held && !next.anchorOffset && (prior > anchorIndex || (top < 0 && index > prior)))
             )
                 this.overlap = index;
-            if (source && index > prior && previous.hasMeasurements) store.fill(index - 1);
+            if (source && index > prior && previous.measured) store.fill(index - 1);
             // The surviving candidate already carries the restored key, even after a fallback.
             if (held || receipts) this.held = { index, key: anchor.prior.key, receipts };
 
@@ -680,7 +681,7 @@ export class Viewport<T> {
             if (!this.split && (isWeb || (!pin && (!headers || this.nativeSticky))) && offset >= 0 && offset <= end) {
                 // Pinned and retained rows can sit outside the contiguous draw window.
                 const { rows } = this.frame;
-                const last = headers ? headers.last : rows.at(-1 - this.extraPins);
+                const last = headers ? headers.last : rows.at(-1 - this.pins);
                 const { top, bottom } = drawBounds(this, local);
                 if (
                     last &&
@@ -802,10 +803,7 @@ export class Viewport<T> {
             if (
                 (isNative || !this.browserMotion || this.held?.receipts) &&
                 !this.fling &&
-                !(
-                    isNative &&
-                    (this.pin?.ownsOffset || (this.inputs.synchronous === "macos" && (this.pin || follow)))
-                ) &&
+                !(isNative && (this.pin?.owns || (this.inputs.synchronous === "macos" && (this.pin || follow)))) &&
                 anchor < previous.length &&
                 (this.held || (!landing && keepSize(this.inputs.maintainVisibleContentPosition)))
             ) {
@@ -852,7 +850,7 @@ export class Viewport<T> {
             if (priorHeader === inputs.header || keepSize(inputs.maintainVisibleContentPosition))
                 offset += this.leading - priorLeading;
         }
-        if (layout && this.landing && !(isNative && this.landing.initial && this.pin?.ownsOffset)) {
+        if (layout && this.landing && !(isNative && this.landing.initial && this.pin?.owns)) {
             if (timestamp() < this.landing.expires) target ??= this.landing.target;
             else this.landing = undefined;
         }
@@ -863,7 +861,7 @@ export class Viewport<T> {
         if (target) offset = this.destination(target);
         if (
             inputs.dataSource &&
-            store.hasMeasurements &&
+            store.measured &&
             abs(offset - minOffset) <= 1 &&
             ((target && this.scroll > minOffset + 1) ||
                 (observed && this.scroll - offset > height && abs((observed.nativeSize ?? 0) - total) < 0.5))
@@ -891,7 +889,7 @@ export class Viewport<T> {
             }
         }
         // A delayed measurement or buffer expansion can run after UIKit has moved again.
-        if (isNative && (measured || refill) && !target && !this.pin && offset === incoming) this.refreshSample?.();
+        if (isNative && (measured || refill) && !target && !this.pin && offset === incoming) this.resample?.();
         let changeToPublish = input;
         // A fixed-size callback can move the end while discovering rows in this window.
         for (;;) {
@@ -939,7 +937,7 @@ export class Viewport<T> {
         if ("end" in target) return max(this.minOffset, this.endOffset) - (target.viewOffset ?? 0);
         if (!store.length) return 0;
         const index = max(0, min(Math.trunc(target.index), store.length - 1));
-        store.resolveTarget(index, this.landing?.initial);
+        store.resolveRows(index, this.landing?.initial);
         const space = this.height - store.size(index);
         const fallback = target.viewPositionFallback;
         const alignment =
@@ -959,16 +957,16 @@ export class Viewport<T> {
 
     // Pin-only rows follow the regular window and sticky headers. Keep the frame if
     // every requested row is mounted and every extra row still has a reason to stay.
-    private extraPins = 0;
+    private pins = 0;
     pinsFit(pin?: AlwaysRenderConfig) {
-        if (!pin) return !this.extraPins;
+        if (!pin) return !this.pins;
         const { rows } = this.frame;
         const wanted = new Set<number | string>();
         eachPin(pin, this.geometry.length, (id) => wanted.add(id));
         return (
             rows.every(({ index, key }, i) => {
                 const byIndex = wanted.delete(index);
-                return wanted.delete(key) || byIndex || i < rows.length - this.extraPins;
+                return wanted.delete(key) || byIndex || i < rows.length - this.pins;
             }) && !wanted.size
         );
     }
@@ -978,7 +976,7 @@ export class Viewport<T> {
         const { rows, total } = this.frame;
         const step = abs(offset - scroll);
         if (
-            rows.length === this.extraPins ||
+            rows.length === this.pins ||
             this.split ||
             step >= distance ||
             (observed && (drawLimit !== Infinity || (isNative && (inputs.numColumns ?? 1) > 1))) ||
@@ -994,7 +992,7 @@ export class Viewport<T> {
         )
             return false;
         const first = rows[0],
-            last = rows.at(-1 - this.extraPins)!;
+            last = rows.at(-1 - this.pins)!;
         const top = offset - this.leading;
         // The host can advance another step before replacement rows commit.
         // Pinned windows do not retain adjacent rows, so keep the full margin ahead.
@@ -1125,7 +1123,7 @@ export class Viewport<T> {
         const previousSticky = this.activeStickyIndex;
         this.activeStickyIndex = -1;
         const mounted = pin || headers ? new Set(rows.map((row) => row.index)) : undefined;
-        this.extraPins = 0;
+        this.pins = 0;
         if (mounted) {
             const include = (value: number | undefined) => {
                 const i = value!;
@@ -1153,7 +1151,7 @@ export class Viewport<T> {
             if (pin) {
                 const base = rows.length;
                 eachPin(pin, store.length, (id) => include(typeof id === "string" ? store.index(id) : id));
-                this.extraPins = rows.length - base;
+                this.pins = rows.length - base;
             }
             if (current >= 0 && !this.nativeSticky) {
                 const i = rows.findIndex((entry) => entry.index === current);

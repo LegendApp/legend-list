@@ -62,7 +62,7 @@ export class Geometry<T> {
     // The unmeasured rows before the last position we placed.
     private unknown = 0;
     // A cell with an older or equal timestamp is a provisional height.
-    private invalidated = 0;
+    private stale = 0;
     // Array remounts reuse the latest surviving measurements in insertion order.
     private ordered: number[] = [];
     // Sizes by item. One column shares the row blocks.
@@ -88,7 +88,7 @@ export class Geometry<T> {
     private prefix = 0;
     revision = 0;
     // Only rows after the first changed height can need a new position.
-    dirtyFrom = 0;
+    dirty = 0;
 
     private inputs: ListInputs<T>;
     private readonly fixed: ListInputs<T>["getFixedItemSize"];
@@ -118,15 +118,15 @@ export class Geometry<T> {
         this.count = this.packing?.first.length ?? Math.ceil(length / columns);
         // An array can supply a better estimate without reading every row up to an initial index.
         if (inputs.data && this.fixed && inputs.estimateFromRows) {
-            this.resolveTarget(min(length, 20) - 1);
+            this.resolveRows(min(length, 20) - 1);
             if (!this.variable) this.estimate = this.cells[0]?.sum / this.prefix || this.estimate;
             // The last sampled grid row can have cells that still use the estimate.
             if (columns > 1 && length) this.fitRow(this.row(this.prefix - 1));
-            if (!this.estimate) this.resolveTarget(length - 1);
+            if (!this.estimate) this.resolveRows(length - 1);
         } else if (!this.estimate) this.estimate = 100;
     }
 
-    get hasMeasurements() {
+    get measured() {
         return this.each((_, cell) => cell.key !== undefined, true);
     }
 
@@ -134,7 +134,7 @@ export class Geometry<T> {
     reflow(next: ListInputs<T>) {
         this.inputs = next;
         this.byKey = undefined;
-        this.invalidated++;
+        this.stale++;
         // Keep array keys so the next refresh can relocate these provisional heights.
         if (next.dataSource) {
             this.each((_, cell) => {
@@ -159,7 +159,7 @@ export class Geometry<T> {
             (fixed
                 ? this.packing || this.variable || !this.estimate || next.getItemType !== before.getItemType
                 : // Provisional rows have no key to follow, so only a rebuild can drop them.
-                  this.columns > 1 || this.invalidated || this.samples !== this.ordered.length)
+                  this.columns > 1 || this.stale || this.samples !== this.ordered.length)
         )
             return false;
         const shift = data.length - prior.length;
@@ -168,7 +168,7 @@ export class Geometry<T> {
         if (fixed && shift) while (start && prior[start - 1] === data[start - 1 + shift]) start--;
         if (!start) {
             // Index-dependent sizes stay as hints until resolve() reads the latest item.
-            this.invalidated++;
+            this.stale++;
             this.prefix = 0;
         } else if (!fixed) {
             const key = next.keyExtractor;
@@ -259,7 +259,7 @@ export class Geometry<T> {
         if (!keep) return false;
         this.length = this.count = last + 1;
         this.revision++;
-        this.dirtyFrom = 0;
+        this.dirty = 0;
         if (!append && inputs.estimateFromRows === true) this.estimate = inputs.estimatedItemSize || 100;
         if (tail && !this.raw(last)) this.keepTail(last, tail);
         return true;
@@ -330,7 +330,7 @@ export class Geometry<T> {
             if (this.ordered.some((i) => visit(i, this.raw(i)!))) return true;
             if (!this.fixed) return false;
         }
-        const since = all ? -1 : this.length ? this.invalidated : Infinity;
+        const since = all ? -1 : this.length ? this.stale : Infinity;
         // Skip entire stale blocks.
         return this.cells.some(
             (b) =>
@@ -348,11 +348,11 @@ export class Geometry<T> {
 
         if (!this.length) {
             // Keep measurements through a transient empty array.
-            if (!source && carry && previous.hasMeasurements) {
+            if (!source && carry && previous.measured) {
                 this.blocks = previous.blocks;
                 this.cells = previous.cells;
                 this.ordered = previous.ordered;
-                this.invalidated = previous.invalidated;
+                this.stale = previous.stale;
             }
             return;
         }
@@ -364,8 +364,8 @@ export class Geometry<T> {
             return index;
         };
         const retain = (i: number, { size, key, time }: Cell) => {
-            if (i < this.length && !this.resolve(i) && (key !== undefined || (edited && time <= previous.invalidated)))
-                this.measure(i, size, key, +(time > previous.invalidated));
+            if (i < this.length && !this.resolve(i) && (key !== undefined || (edited && time <= previous.stale)))
+                this.measure(i, size, key, +(time > previous.stale));
         };
         if (carry)
             previous.each((i, cell) => {
@@ -427,7 +427,7 @@ export class Geometry<T> {
             if (dataSource) this.each((i, cell) => cell.key !== undefined && indices.push(i) === limit);
             for (const index of indices) {
                 const { key, time, size } = this.raw(index)!;
-                if (time <= this.invalidated) continue;
+                if (time <= this.stale) continue;
                 rows.delete(key!);
                 rows.set(key!, [index, size, data?.[index], index === length - 1, inputs]);
                 if (rows.size > limit) rows.delete(rows.keys().next().value!);
@@ -471,7 +471,7 @@ export class Geometry<T> {
     }
     known(index: number) {
         const cell = this.raw(index);
-        if (cell && index < this.length && cell.time > this.invalidated) return cell.size;
+        if (cell && index < this.length && cell.time > this.stale) return cell.size;
     }
 
     // Only requested keys are remembered, and a remembered index is checked before use. A miss
@@ -569,7 +569,7 @@ export class Geometry<T> {
         return true;
     }
 
-    resolveTarget(index: number, initial?: boolean) {
+    resolveRows(index: number, initial?: boolean) {
         if (!this.fixed || index >= this.length) return;
         if (initial || this.inputs.dataSource) this.resolve(index);
         else
@@ -582,7 +582,7 @@ export class Geometry<T> {
     private fixedRows: Cell[] = [];
     // Identical unkeyed cells can share a size and a measurement generation.
     // Overwriting a cache entry leaves existing rows intact.
-    private shared(size: number, time = this.invalidated + 1, key?: string): Cell {
+    private shared(size: number, time = this.stale + 1, key?: string): Cell {
         if (key !== undefined) return { key, size, time };
         const bucket = size & 511;
         const cached = this.fixedRows[bucket];
@@ -591,7 +591,7 @@ export class Geometry<T> {
         this.fixedRows[bucket] = cell;
         return cell;
     }
-    measure(index: number, size: number, key?: string, time = this.invalidated + 1, filling?: boolean) {
+    measure(index: number, size: number, key?: string, time = this.stale + 1, filling?: boolean) {
         if (index < 0 || index >= this.length || !(size >= 0 && size < Infinity)) return false;
         this.byKey?.set(key ?? this.key(index), size);
         const cell = this.shared(size, time, key);
@@ -633,7 +633,7 @@ export class Geometry<T> {
         }
         if (cell.size === (old?.size ?? this.estimate) && (!this.free || old)) return false;
         this.revision++;
-        this.dirtyFrom = min(row, this.dirtyFrom);
+        this.dirty = min(row, this.dirty);
         return true;
     }
     get total() {
@@ -674,7 +674,7 @@ export class Geometry<T> {
         if (next > height * 2 || abs(next - this.estimate) < (this.free ? next / 50 : 0.01)) return false;
         this.estimate = next;
         this.revision++;
-        this.dirtyFrom = 0;
+        this.dirty = 0;
         return true;
     }
     // Keep a row in place by sharing the error among the unmeasured rows above it. Avoid an offset write

@@ -551,7 +551,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         const sampleAt = (offset: number) => {
             return { after: receipt.reach, before: receipt.reach, generation, offset, viewport: viewport.height };
         };
-        const refreshSample = () => {
+        const resample = () => {
             // UIKit can still report the old offset while the write is in flight.
             if (receipt.awaiting && !receipt.confirm) return;
             const live = readOffset();
@@ -568,10 +568,10 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             function attachController() {
                 if (!Controller) return;
                 active = true;
-                if (readOffsetRef) viewport.refreshSample = refreshSample;
+                if (readOffsetRef) viewport.resample = resample;
                 return () => {
                     active = false;
-                    viewport.refreshSample = undefined;
+                    viewport.resample = undefined;
                     clearTimeout(timeout);
                     viewport.update({ dragging: false, generation });
                     release();
@@ -1147,9 +1147,9 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                       return onScroll?.(event);
                   if (finite(timestamp)) receipt.timestamp = timestamp;
                   if (!h && !props.contentInset && !controls.inset) viewport.nativeInset = contentInset?.top;
-                  if (h && rtl && raw < 0 && !controls.negativeRTL) {
+                  if (h && rtl && raw < 0 && !controls.reversed) {
                       // Sticky headers and snap offsets use the host's coordinates.
-                      controls.negativeRTL = true;
+                      controls.reversed = true;
                       refreshCoordinates();
                   }
                   const value = nativeOffset(controls, raw, contentSize?.width);

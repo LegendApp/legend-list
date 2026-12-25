@@ -22,7 +22,7 @@ function arrived<T>(c: Controls<T>, offset: number) {
         v.jump.origin = offset;
         v.jump.reported = undefined;
     }
-    c.clearWait();
+    c.clear();
     if (c.waitForRows()) return;
     v.landing = undefined;
     if (c.moving) c.nextFrame(c.finishJump);
@@ -39,10 +39,10 @@ export function expectOffset<T>(c: Controls<T>, offset: number, retry?: (value: 
     if (offset === c.observed) return arrived(c, offset);
     c.awaitingOffset = offset;
     // A lost native event must not block the caller or authorize a page load.
-    if (seekingStart(c)) return c.setDeadline(100, c.resolve);
+    if (seekingStart(c)) return c.expire(100, c.resolve);
     // Fabric can drop the command during a destination commit. Only replay an unacknowledged jump.
     const replay = sent?.length === 1 && v.request && !("end" in v.request) && retry;
-    c.setDeadline(500, () => (replay && v.scroll === offset ? replay(offset) : c.finishJump()));
+    c.expire(500, () => (replay && v.scroll === offset ? replay(offset) : c.finishJump()));
 }
 
 export function acknowledge<T>(c: Controls<T>, offset: number, epsilon: number, extent = Infinity) {
@@ -114,8 +114,8 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         v.endWrite = false;
     }
     function send(y: number) {
-        if (v.jump?.waitingForSize) {
-            v.jump.waitingForSize = false;
+        if (v.jump?.waiting) {
+            v.jump.waiting = false;
             v.request = undefined;
         }
         const projected =
@@ -165,7 +165,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
     }
     function write(y: number) {
         moved = true;
-        if (v.jump?.waitingForSize && unmountedOffset === y) return;
+        if (v.jump?.waiting && unmountedOffset === y) return;
         clearWrite();
         if (v.fling) return;
         if (!fits(y)) {
@@ -177,7 +177,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                 if (android && missed === v.scroll) send(missed);
             }, 450);
             if (android) {
-                if (v.jump) v.jump.waitingForSize = true;
+                if (v.jump) v.jump.waiting = true;
                 return;
             }
             // iOS applies the first write when the extent arrives in this same frame.
@@ -491,7 +491,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                 v.atEnd
             )
                 return true;
-            if (v.jump?.waitingForSize) return true;
+            if (v.jump?.waiting) return true;
             if (distance < 1) clearWrite();
             if (delay) wait(landed(y) ? 16 : delay);
             if (!reader || controls.active || controls.moving || landing) {
