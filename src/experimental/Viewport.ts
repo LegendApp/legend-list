@@ -217,7 +217,16 @@ export class Viewport<T> {
     // Imperative navigation can be batched with a parent data or layout update.
     request?: Target;
     split?: boolean;
-    jump?: { origin: number; reported?: number; sent: number[]; start: number; step: number; waiting?: boolean };
+    jump?: {
+        // It replaced an animated scroll that native was still running.
+        glide?: boolean;
+        origin: number;
+        reported?: number;
+        sent: number[];
+        start: number;
+        step: number;
+        waiting?: boolean;
+    };
     // Writes that native can still apply after their jump was stopped. No page loads until native reports.
     late?: { held: boolean; sent: number[] };
     approach?: Approach;

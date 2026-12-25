@@ -45,13 +45,7 @@ export function expectOffset<T>(c: Controls<T>, offset: number, retry?: (value: 
     c.expire(500, () => (replay && v.scroll === offset ? replay(offset) : c.finishJump()));
 }
 
-export function acknowledge<T>(
-    c: Controls<T>,
-    offset: number,
-    epsilon: number,
-    extent = Infinity,
-    animating?: boolean,
-) {
+export function acknowledge<T>(c: Controls<T>, offset: number, epsilon: number, extent = Infinity) {
     const { awaitingOffset, view } = c;
     const { jump, late, request } = view;
     if (late) {
@@ -63,7 +57,7 @@ export function acknowledge<T>(
     if (!jump && !waiting) return false;
     const near = (y: number) => abs(offset - y) <= epsilon;
     // The glide that a pending jump interrupts can report any position on its way.
-    const gliding = c.moving && waiting && animating;
+    const gliding = c.moving && waiting && jump?.glide;
     // Until native applies a write it can still report where the jump began, or the fling that it interrupts.
     // No clamp is past the target, so a glide's position there also comes from before the write.
     const before =
@@ -261,7 +255,10 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             // Fabric can draw the destination rows before native applies the command. Keep the rows on screen until then.
             if (v.inputs.synchronous !== "macos") {
                 const origin = controls.observed ?? v.scroll;
-                v.jump = interrupted ?? { origin, sent: [], start: origin, step: v.lastStep };
+                v.jump = {
+                    ...(interrupted ?? { origin, sent: [], start: origin, step: v.lastStep }),
+                    glide: animating(),
+                };
             }
             return false;
         }
@@ -420,7 +417,6 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
     }
     const landed = (y?: number) => !!v.glide && abs(y! - v.glide.to) < 0.5;
     const motion = {
-        animating,
         cancel() {
             v.glide = undefined;
             clearWrite();

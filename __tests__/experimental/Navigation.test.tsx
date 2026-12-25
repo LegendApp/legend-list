@@ -1152,6 +1152,31 @@ test.each(["lands", "expires"])("loads the page at the start as soon as an iOS j
     }
 });
 
+test("a glide report that waited while JS was busy cannot end the jump that replaced the glide", () => {
+    const clock = installFakeClock();
+    const host = setup();
+    try {
+        host.layout();
+        host.scroll(1000);
+        act(() => clock.advance(32));
+        act(() => void host.list.scrollToOffset({ animated: true, offset: 100 }));
+        act(() => clock.advance(32));
+        host.scroll(900);
+        // Rows that shift under the glide leave it 100 ms to report.
+        host.prepend();
+        act(() => void host.list.scrollToOffset({ animated: false, offset: 200 }));
+        act(() => clock.advance(200));
+        host.scroll(700);
+        expect(host.list.getState().scroll).toBe(200);
+        host.scroll(200);
+        act(() => clock.advance(32));
+        expect(host.list.getState().scroll).toBe(200);
+    } finally {
+        host.unmount();
+        clock.restore();
+    }
+});
+
 test.each(["after first", "after second", "during third", "after third"])(
     "keeps the native screen covered when its report arrives %s jump",
     (when) => {
