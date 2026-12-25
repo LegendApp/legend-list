@@ -3927,6 +3927,52 @@ test("native insets extend the minimum without changing row alignment or excludi
     }
 });
 
+test("an iOS bounce past the end of a horizontal RTL list keeps its coordinates", () => {
+    const previous = Platform.OS;
+    Platform.OS = "ios";
+    const ref = React.createRef<Handle>();
+    let tree: ReactTestRenderer | undefined;
+    let surface!: React.ComponentProps<typeof ScrollView>;
+    const Host = React.forwardRef((props: React.ComponentProps<typeof ScrollView>, forwarded) => {
+        surface = props;
+        React.useImperativeHandle(forwarded, () => ({ scrollTo: () => {} }));
+        return null;
+    });
+    const scroll = (x: number) =>
+        act(() =>
+            surface.onScroll!({
+                nativeEvent: { contentOffset: { x }, contentSize: { width: 1000 }, layoutMeasurement: { width: 300 } },
+            } as never),
+        );
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    data={Array.from({ length: 20 }, (_, i) => i)}
+                    estimatedItemSize={50}
+                    getFixedItemSize={() => 50}
+                    horizontal
+                    keyExtractor={String}
+                    ref={ref}
+                    renderItem={() => null}
+                    renderScrollComponent={(props) => <Host {...props} />}
+                    rtl
+                />,
+            );
+        });
+        act(() => surface.onLayout!({ nativeEvent: { layout: { height: 300, width: 300 } } } as never));
+        // The end of an inverted list is native 0. A bounce past it reports a negative offset.
+        scroll(0);
+        expect(ref.current!.getState().scroll).toBe(700);
+        scroll(-40);
+        scroll(0);
+        expect(ref.current!.getState()).toMatchObject({ isAtEnd: true, scroll: 700 });
+    } finally {
+        act(() => tree?.unmount());
+        Platform.OS = previous;
+    }
+});
+
 test.each([false, true])(
     "retries row measurements after a hidden page swaps its data (horizontal %s)",
     (horizontal) => {
