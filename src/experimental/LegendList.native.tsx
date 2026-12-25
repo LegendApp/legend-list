@@ -1140,9 +1140,17 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                   const raw = contentOffset[coordinate] + pendingOffset;
                   // A custom scroll host can deliver an old event after the destination has mounted.
                   // Keep forwarding it, but don't replace the visible rows with the old window.
+                  // An inverted host measures from the far end, so an offset read against an old width is a wrong item.
+                  const staleWidth =
+                      h &&
+                      rtl &&
+                      !controls.reversed &&
+                      !!contentSize?.width &&
+                      abs(contentSize.width - viewport.frame.total) > epsilon;
                   if (
                       (timestamp && timestamp < (receipt.timestamp ?? 0)) ||
-                      (!pendingOffset && staleOffset(contentSize?.height, raw))
+                      (!pendingOffset && staleOffset(contentSize?.height, raw)) ||
+                      staleWidth
                   )
                       return onScroll?.(event);
                   if (finite(timestamp)) receipt.timestamp = timestamp;
