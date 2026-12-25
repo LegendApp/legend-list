@@ -1,6 +1,6 @@
 # Independent viewport rewrite
 
-The v4 package on `main` uses [src/experimental](../src/experimental). The comparison scripts read the synchronous reference sources at `7b6d92f44` from Git. The historical results below use their original baselines, starting with `005fa3f1`.
+The v4 package on `main` uses [src/experimental](../src/experimental). The comparison scripts read the synchronous reference sources at `41babde85` from Git. The historical results below use their original baselines, starting with `005fa3f1`.
 
 ## Reproduce
 

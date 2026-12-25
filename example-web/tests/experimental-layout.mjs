@@ -24,7 +24,7 @@ try {
     if (reference) {
         const archive = execFileSync(
             "git",
-            ["archive", "7b6d92f449bf10933035fd1db3ef540d045b3954", "src", "tsconfig.json"],
+            ["archive", "41babde852d3f0b4042819ae021791aeaf0f3210", "src", "tsconfig.json"],
             { maxBuffer: 5000000 },
         );
         execFileSync("tar", ["-xf", "-", "-C", temporary], { input: archive });
@@ -94,7 +94,7 @@ try {
     assert.deepEqual(errors, []);
     console.log(
         browser.version(),
-        reference ? "7b6d92f4" : "rewrite",
+        reference ? "41babde8" : "rewrite",
         count,
         "layouts,",
         replay?.length ?? steps,

@@ -10,7 +10,7 @@ import { candidate, checkGraph, measure, measureReference } from "./experimental
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
 const require = createRequire(import.meta.url);
 const esbuild = createRequire(require.resolve("tsup"))("esbuild");
-const base = "7b6d92f449bf10933035fd1db3ef540d045b3954";
+const base = "41babde852d3f0b4042819ae021791aeaf0f3210";
 const built = process.argv.includes("--package") ? resolve("dist/react.mjs") : undefined;
 const production = {
     plugins: built
