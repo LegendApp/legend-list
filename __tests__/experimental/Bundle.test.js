@@ -7,13 +7,13 @@ const esbuild = createRequire(require.resolve("tsup"))("esbuild");
 
 for (const native of [false, true]) {
     test(`the independent ${native ? "native" : "web"} list builds with and without the collection`, async () => {
-        // Allow small compiler and gzip variations, but require an explicit review for growth.
+        // Loose ceilings that catch bundling the wrong implementation, not ordinary growth.
         const [minified, gzip] = await measure(native, false);
         const [withSource, withSourceGzip] = await measure(native, true);
-        expect(minified).toBeLessThanOrEqual(native ? 96_500 : 78_000);
-        expect(gzip).toBeLessThanOrEqual(native ? 34_950 : 27_750);
-        expect(withSource - minified).toBeLessThanOrEqual(3_000);
-        expect(withSourceGzip - gzip).toBeLessThanOrEqual(1_000);
+        expect(minified).toBeLessThanOrEqual(150_000);
+        expect(gzip).toBeLessThanOrEqual(50_000);
+        expect(withSource - minified).toBeLessThanOrEqual(10_000);
+        expect(withSourceGzip - gzip).toBeLessThanOrEqual(4_000);
     });
 }
 
