@@ -19,6 +19,42 @@ function setup(options = inputs) {
 }
 
 describe("experimental viewport", () => {
+    describe.each(["native", "web"])("a %s jump to an offset", (host) => {
+        const chat = { ...inputs, alignItemsAtEnd: true, maintainScrollAtEnd: true };
+        const measure = (v: Viewport<number>, indexes: number[], size = 80) =>
+            v.update({
+                frame: v.frame,
+                measurements: indexes.map((index) => [v.frame.rows.find((row) => row.index === index)!, size]),
+            });
+        test.each([
+            ["a chat", chat],
+            ["a feed", inputs],
+        ])("keeps %s at the top while its rows measure in batches", (_, options) => {
+            if (host === "web") useWebHost();
+            const v = setup(options);
+            v.update({ target: { offset: 2000 } });
+            v.update({ observed: 1900 });
+            v.update({ target: { offset: 0 } });
+            // The last row on screen measures first.
+            for (const batch of [[3], [1, 2], [0]]) {
+                measure(v, batch);
+                expect(v.scroll).toBe(0);
+            }
+            expect(v.positionAtIndex(3)).toBe(240);
+        });
+
+        test("stops holding the offset once the reader scrolls", () => {
+            if (host === "web") useWebHost();
+            const v = setup(chat);
+            v.update({ target: { offset: 2000 } });
+            v.update({ observed: 1900 });
+            v.update({ target: { offset: 0 } });
+            v.update({ observed: 20 });
+            measure(v, [0, 1]);
+            expect(v.scroll).toBe(80);
+        });
+    });
+
     test.each([72, 320])("a reverse fling retains the measured message below a newly visible %i pt row", (height) => {
         const v = new Viewport<number>();
         v.update({

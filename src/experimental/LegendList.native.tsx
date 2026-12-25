@@ -17,7 +17,7 @@ import { type Pin, type StickyDriver, stickyShift, stickyTranslation, useNativeS
 import { Position, type PositionComponent } from "./Position.native";
 import { cloneElement, memo, useCallback, useLayoutEffect, useMemo, useReducer, useRef, useState } from "./reactHooks";
 import { Commit, Line, Pool, type Signal, useListener } from "./slots";
-import { endHeld, markerTranslation, nativeOffset, needsInitialRows, scrollTo } from "./window.native";
+import { endHeld, markerTranslation, nativeOffset, scrollTo } from "./window.native";
 
 export { internal } from "./Position.native";
 
@@ -1073,7 +1073,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                                       follow: followNativeEnd,
                                       height: viewport.height,
                                       offset: viewport.scroll,
-                                      pending: placing && ready && !needsInitialRows(viewport),
+                                      pending: placing && ready && !viewport.needsRows(),
                                   }
                                 : undefined
                         }

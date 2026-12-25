@@ -244,6 +244,8 @@ export class Viewport<T> {
     // Until when a new list is still settling at its first position.
     opening?: number;
     landing?: { target: Target; expires: number; initial?: boolean };
+    // An offset jump holds its offset until the rows it shows have measured. No row is in place before that.
+    private aimed?: boolean;
     geometry = new Geometry<T>();
     height = 0;
     dragGeneration?: number;
@@ -588,6 +590,12 @@ export class Viewport<T> {
         return anchor;
     }
 
+    // Whether a row on screen still has an estimated size.
+    needsRows() {
+        const { start, end, geometry } = this;
+        return this.frame.rows.some((row) => row.index >= start && row.index <= end && geometry.needsSize(row));
+    }
+
     // The row at the scroll offset.
     private get visible() {
         return this.geometry.at(this.scroll - this.leading + (this.inputs.anchorOffset ?? 0));
@@ -655,12 +663,14 @@ export class Viewport<T> {
         }
 
         const local = offset - leading;
-        if (event) {
-            if (abs(delta) > 1) {
+        if (abs(delta) > 1) {
+            this.aimed = false;
+            if (event) {
                 if (this.held?.receipts) this.held = undefined;
                 if (this.landing?.initial) this.landing = undefined;
             }
-
+        }
+        if (event) {
             this.stride = observeMotion(this, offset, delta, event.nativeSize, event.speed);
             if (this.scrollWithin(offset, true)) return true;
             if (!this.split && (isWeb || (!pin && (!headers || this.nativeSticky))) && offset >= 0 && offset <= end) {
@@ -746,6 +756,7 @@ export class Viewport<T> {
             if (anchor) {
                 restored = anchor.index;
                 offset += this.geometry.offset(anchor.index) - anchor.prior.top;
+                if (offset !== incoming) this.aimed = false;
                 // A prepend moves the requested window with the rows while the gesture is active.
                 if (isNative && this.sample && this.deferred) {
                     this.sample.generation = this.generation;
@@ -779,11 +790,13 @@ export class Viewport<T> {
                 (this.anchorFromEnd && bottom > 0
                     ? previous.lastAt(bottom - 0.001)
                     : measurementAnchor(this, this.overlap ?? this.visible));
+            const landing = this.aimed && !this.held && this.needsRows();
             const moved = this.measure(measured.measurements, anchor);
             if (moved === undefined) return this.frame;
             // AppKit defers end following until the next frame. A second, top-row correction
             // would make a late report of the old end look like a reversal.
             if (
+                !landing &&
                 (isNative || !this.browserMotion || this.held?.receipts) &&
                 !this.fling &&
                 !(
@@ -809,6 +822,7 @@ export class Viewport<T> {
                 this.approach = change.approach;
                 restored = this.overlap ??= this.start;
             } else target = (change as { target: Target }).target;
+            this.aimed = !!target && "offset" in target;
         } else if (observed || hostUpdate) {
             if (hostUpdate) {
                 // Count a host-confirmed offset as motion only once.

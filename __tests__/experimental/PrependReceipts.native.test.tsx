@@ -24,12 +24,13 @@ afterEach(() => {
     Object.assign(Platform, { OS: system });
 });
 
-const heightOf = (key: string) => (key === "loader" ? 112 : 45);
+// Rows are estimated at 45 once some have measured. The first messages are taller.
+const heightOf = (key: string) => (key === "loader" ? 112 : /^old\d$/.test(key) ? 80 : 45);
 const synchronous = { getController: () => () => null };
 const page = (name: string, length: number) => Array.from({ length }, (_, index) => `${name}${index}`);
 
 /** A chat whose host mounts each commit when told to and reports its offset later, as Fabric does. */
-function openChat(os: string) {
+function openChat(os: string, first = "a", initialScrollIndex?: { index: number; viewPosition: number }) {
     Object.assign(Platform, { OS: os });
     const ref = React.createRef<LegendListRef>();
     const native = { rows: new Map<string, number>(), shift: 0, total: 0, y: 0 };
@@ -53,6 +54,7 @@ function openChat(os: string) {
             drawDistance={350}
             estimatedItemSize={60}
             getFixedItemSize={(item) => (item === "pill" ? 36 : undefined)}
+            initialScrollIndex={initialScrollIndex}
             keyExtractor={(item) => item}
             maintainScrollAtEnd
             maintainVisibleContentPosition
@@ -64,10 +66,13 @@ function openChat(os: string) {
         />
     );
     const styles = () => tree!.root.findAllByType(View).map((view) => StyleSheet.flatten(view.props.style) as any);
+    /** Measure every row from the top, as the host does for a commit. */
     const measure = () =>
         act(() => {
-            for (const { props } of tree!.root.findAllByType(Row))
-                if (props.id !== "pill") ref.current!.setItemSize(props.id, { height: heightOf(props.id), width: 300 });
+            const { positionByKey } = ref.current!.getState();
+            const ids = tree!.root.findAllByType(Row).map(({ props }) => props.id as string);
+            ids.sort((a, b) => positionByKey(a)! - positionByKey(b)!);
+            for (const id of ids) if (id !== "pill") ref.current!.setItemSize(id, { height: heightOf(id), width: 300 });
         });
     const list = {
         /** The rows on screen and where they are, or undefined when they leave part of the viewport empty. */
@@ -122,6 +127,15 @@ function openChat(os: string) {
             reports.push({ total: native.total, y: native.y });
             list.report();
         },
+        /** Mount, measure and report until nothing is left to do. */
+        settle() {
+            for (let i = 0; i < 8; i++) {
+                measure();
+                list.mount();
+                while (list.reports) list.report();
+                act(() => clock.advance(100));
+            }
+        },
         show(data: string[]) {
             act(() => tree!.update(chat(data)));
             measure();
@@ -135,7 +149,7 @@ function openChat(os: string) {
         },
     };
     act(() => {
-        tree = TestRenderer.create(chat(["pill", ...page("a", 100)]));
+        tree = TestRenderer.create(chat(["pill", ...page(first, 100)]));
     });
     act(() => host.onLayout({ nativeEvent: { layout: { height: VIEWPORT, width: 300 } } }));
     measure();
@@ -181,4 +195,24 @@ test.each([
     list.mount();
     expect(state().scroll).toBe(from - 200);
     expect(kept()).toEqual({ a1: 281, a5: 461 });
+});
+
+test.each(["ios", "android"])("%s stays at the offset of a jump while the messages there measure", (os) => {
+    const list = openChat(os, "old", { index: 100, viewPosition: 1 });
+    const scroll = () => list.ref.current!.getState().scroll;
+    list.settle();
+    expect(scroll()).toBeGreaterThan(3000);
+    const jump = (offset: number) => {
+        act(() => void list.ref.current!.scrollToOffset({ animated: false, offset }));
+        list.settle();
+        expect(scroll()).toBe(offset);
+    };
+    // The taller first messages are just above this one.
+    jump(1000);
+    jump(0);
+    expect(scroll()).toBe(0);
+    expect(list.drawn()).toMatchObject({ old0: 36, old1: 116, old6: 516, pill: 0 });
+    // Once they have sizes, a message that grows keeps the last one on screen in place again.
+    act(() => list.ref.current!.setItemSize("old2", { height: 110, width: 300 }));
+    expect(scroll()).toBe(30);
 });
