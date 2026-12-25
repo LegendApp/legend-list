@@ -703,7 +703,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         display: h || props.alignItemsAtEnd ? "flex" : undefined,
         flexDirection: h ? undefined : "column",
         height: "100%",
-        justifyContent: props.alignItemsAtEnd ? "flex-end" : undefined,
+        justifyContent: placeholder && props.alignItemsAtEnd ? "flex-end" : undefined,
         [h ? "minWidth" : "minHeight"]: "max-content",
         direction: rtl === undefined ? undefined : rtl ? "rtl" : "ltr",
         ...content,
@@ -719,6 +719,13 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         position: "relative",
         ...(!placeholder && { [h ? "paddingInline" : "paddingBlock"]: 0 }),
     };
+    // Absolute rows ignore the padding of their containing block. This box is in flow, so CSS insets
+    // it across the axis and the rows, header and footer resolve against it.
+    const contentBox: React.CSSProperties = {
+        height: "100%",
+        position: "relative",
+        width: "100%",
+    };
     // A compositor scroll can outrun React by several screens. Keep the last complete
     // window in view until its replacement commits. The outer layer still owns the full extent.
     // Offset with layout rather than a transform: past 2^24 px Chrome hit-tests transformed
@@ -730,7 +737,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         if (!node) return;
         if (v.height) node.style[axis] = `${stream.frame.total}px`;
         const inner = node.firstElementChild!.firstElementChild as HTMLElement;
-        if (v.fling && !h && !owner) inner.style.top = `${-v.scroll}px`;
+        // Only the committed fast layout uses this offset. It would shift the content box.
+        if (v.fling && inner.style.position === "absolute") inner.style.top = `${-v.scroll}px`;
         if (footer.current) footer.current.style[start] = `${v.leading + v.geometry.total}px`;
     };
     const shapeOf = () => [
@@ -756,7 +764,15 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             style={fast ? { ...style, display: "block", overflow: "clip" } : style}
         >
             <div style={fast ? { height: 1, position: "sticky", top: 0 } : { display: "contents" }}>
-                <div style={fast ? { position: "absolute", top: -v.scroll, width: "100%" } : { display: "contents" }}>
+                <div
+                    style={
+                        fast
+                            ? { position: "absolute", top: -v.scroll, width: "100%" }
+                            : placeholder
+                              ? { display: "contents" }
+                              : contentBox
+                    }
+                >
                     <Commit
                         frame={frame}
                         outdated={outdated}
