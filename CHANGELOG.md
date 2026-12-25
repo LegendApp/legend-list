@@ -3,8 +3,11 @@
 - Feat: Use `MasonryList` from `@legendapp/list/masonry` on React Native or `@legendapp/list/masonry-react` on web for variable-height cards and responsive columns.
 - Perf: Native lists can update visible rows without rendering the entire scroll container.
 - Perf: Lists that start empty render the first screen before preparing extra rows when data arrives.
-- Fix: Chats keep their position more reliably when rows resize or the list opens at the end. On Android, jumping near the start while older messages load can still cause a brief gap and a position shift.
+- Fix: Chats keep their position more reliably when rows resize or the list opens at the end. On Android, jumping near the start while older messages load no longer leaves a gap or shifts the messages.
 - Fix: The synchronous scroll adapter 0.2.2 keeps Android flings more consistent as rows mount. Update the adapter and rebuild the native app if you use synchronous scrolling.
+- Fix: Jumping to an offset lands there even if the rows it shows turn out taller or shorter than estimated.
+- Fix: Native lists stop reporting that they follow the end once an animated scroll leaves it.
+- Fix: The synchronous scroll adapter keeps a distant Android jump when the content gets shorter before it lands. Requires an adapter newer than 0.2.2.
 - Fix: Touches beside a sticky header on native reach the rows underneath.
 - Fix: End-aligned web lists keep rows visible during large scroll steps.
 - Feat: The optional synchronous scroll adapter now includes an Expo config plugin that registers the Android scroll manager during prebuild.

@@ -3,6 +3,7 @@ import { isNative } from "@/experimental/host";
 import { masonryGeometry } from "@/experimental/MasonryLayout";
 import { type ListInputs, Viewport } from "@/experimental/Viewport";
 import { expect, test } from "bun:test";
+import { useWebHost } from "../helpers/useWebHost";
 
 const inputs: ListInputs<number> = {
     data: [500, 50, 80, 120, 90, 100, 90, 110, 50, 80, 100, 120],
@@ -450,4 +451,44 @@ test("a temporarily empty array hides retained masonry measurements until refill
     expect(empty.total).toBe(0);
     expect(empty.rows).toHaveLength(0);
     expect(view.update({ height: 400, inputs: props }).total).toBe(300);
+});
+
+test.each(["native", "web"])("a %s masonry offset jump holds until its cards measure", (host) => {
+    if (host === "web") useWebHost();
+    const view = new Viewport<number>();
+    const props = {
+        ...inputs,
+        data: Array.from({ length: 1000 }, (_, i) => i),
+        drawDistance: 250,
+        getFixedItemSize: undefined,
+        keyExtractor: String,
+    };
+    // Cards above the screen measure first.
+    const measure = () => {
+        const card = view.frame.rows.find((r) => view.geometry.needsSize(r));
+        if (card) view.update({ frame: view.frame, measurements: [[card, 120 + (card.index % 5) * 22]] });
+        return !!card;
+    };
+    view.update({ height: 400, inputs: props });
+    while (measure());
+    for (const offset of [6025, 0, 3010]) {
+        view.update({ target: { offset } });
+        while (view.needsRows()) {
+            measure();
+            expect(view.scroll).toBe(offset);
+        }
+    }
+    while (measure());
+    // The jump is over. A column change keeps the leading card in place, even after browser motion.
+    const row = view.frame.rows.find((r) => view.geometry.offset(r.index) >= view.scroll)!;
+    const y = view.geometry.offset(row.index) - view.scroll;
+    const wider = { ...props, numColumns: 3 };
+    view.browserMotion = host === "web";
+    view.update({ height: 400, inputs: wider });
+    expect(view.geometry.offset(row.index) - view.scroll).toBe(y);
+    for (const card of view.frame.rows) {
+        const current = view.frame.rows.find((r) => r.index === card.index);
+        if (current) view.update({ frame: view.frame, measurements: [[current, 260 - (card.index % 3) * 40]] });
+        expect(view.geometry.offset(row.index) - view.scroll).toBe(y);
+    }
 });
