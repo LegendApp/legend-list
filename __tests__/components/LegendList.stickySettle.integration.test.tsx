@@ -274,11 +274,11 @@ describe("native sticky headers copy the settled offset into the JS value", () =
             list.endDrag(900);
             list.rerender([0]);
             await flushFrames();
-            // A settle with no scroll since rebinding must not move native back to 100.
+            // Rebinding seeds the current offset. A settle with no scroll since must not move native back to 100.
             list.beginDrag(900);
             list.endDrag(900);
             await waitForSettle();
-            expect(list.settled()).toEqual([]);
+            expect(list.settled()).toEqual([900]);
         } finally {
             list.unmount();
         }
