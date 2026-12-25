@@ -1,5 +1,6 @@
 ## Unreleased
 
+- Feat: Use `MasonryList` from `@legendapp/list/masonry` on React Native or `@legendapp/list/masonry-react` on web for variable-height cards and responsive columns.
 - Perf: Native lists can update visible rows without rendering the entire scroll container.
 - Perf: Lists that start empty render the first screen before preparing extra rows when data arrives.
 - Fix: Chats keep their position more reliably when rows resize or the list opens at the end. On Android, jumping near the start while older messages load can still cause a brief gap and a position shift.
