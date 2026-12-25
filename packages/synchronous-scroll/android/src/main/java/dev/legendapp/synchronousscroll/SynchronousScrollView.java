@@ -216,7 +216,12 @@ public final class SynchronousScrollView extends ReactScrollView implements Scro
     @Override
     public void scrollTo(int x, int y) {
         int source = getScrollY();
-        if (x != getScrollX() || y != source) finish(false);
+        if (x != getScrollX() || y != source) {
+            // Shorter content clamps the offset that a command is about to leave. The command still decides where to go.
+            boolean commanded = pending != null && pending.motion() == Motion.COMMAND;
+            finish(false);
+            if (commanded) return;
+        }
         super.scrollTo(x, y);
         // Direct scroll commands bypass onOverScrolled. Report the actual, possibly clamped, offset.
         if (input == null && optedIn && controller != null && getScrollY() != source && getChildCount() == 1) {
