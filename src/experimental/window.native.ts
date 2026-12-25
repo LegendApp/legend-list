@@ -457,7 +457,7 @@ export function applyShift<T>(
 ) {
     const { inputs } = view;
     // Android would show new rows or sizes in a chat at its end before a separate write could correct them.
-    const following = view.deferred || view.nativeEnd;
+    const following = view.fling || view.deferred || view.nativeEnd;
     if (
         (inputs.nativeAnchor === true || following) &&
         (anchorEnd || ((view.overlap !== undefined || inputs.dataSource || following) && restored))

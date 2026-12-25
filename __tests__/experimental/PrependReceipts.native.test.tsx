@@ -40,8 +40,9 @@ function openChat(os: string, first = "a", initialScrollIndex?: { index: number;
     const Host = React.forwardRef((props: any, forwarded) => {
         host = props;
         React.useImperativeHandle(forwarded, () => ({
-            scrollTo: ({ y }: { y: number }) => {
-                command = y;
+            scrollTo: ({ animated, y }: { animated: boolean; y: number }) => {
+                if (animated) list.glides.push(y);
+                else command = y;
             },
         }));
         return <View>{props.children}</View>;
@@ -88,6 +89,8 @@ function openChat(os: string, first = "a", initialScrollIndex?: { index: number;
             }
             return at >= Math.min(native.total, native.y + VIEWPORT) - 1 ? shown : undefined;
         },
+        /** The destination of each animated scroll. */
+        glides: [] as number[],
         /** Mount the last commit. Android applies a scroll command before the anchor moves with its rows. */
         mount() {
             const state = ref.current!.getState();
@@ -105,6 +108,11 @@ function openChat(os: string, first = "a", initialScrollIndex?: { index: number;
             command = undefined;
             act(() => host.onContentSizeChange(300, native.total));
             if (native.y !== before) reports.push({ total: native.total, y: native.y });
+        },
+        /** Measure the rows that rendered and run the list's next frame. */
+        next() {
+            measure();
+            act(() => clock.tick(16));
         },
         ref,
         /** Deliver the oldest scroll event that native has queued for JS. */
@@ -146,6 +154,9 @@ function openChat(os: string, first = "a", initialScrollIndex?: { index: number;
             act(() => host.onScrollBeginDrag({ nativeEvent }));
             act(() => host.onScrollEndDrag({ nativeEvent }));
             act(() => clock.advance(500));
+        },
+        get y() {
+            return native.y;
         },
     };
     act(() => {
@@ -233,4 +244,23 @@ test.each(["ios", "android"])("%s does not follow the end while a scroll glides 
     expect(state().isFollowingEnd).toBe(false);
     list.scroll(-100);
     expect(state().isFollowingEnd).toBe(false);
+});
+
+test("Android starts a long glide only once the rows measured for it have moved the native content", () => {
+    const list = openChat("android", "old", { index: 100, viewPosition: 1 });
+    list.settle();
+    const start = list.ref.current!.getState().scroll;
+    act(() => void list.ref.current!.scrollToOffset({ animated: true, offset: 0 }));
+    // The rows above are shorter than their estimates. Android mounts the correction a few frames later.
+    for (let i = 0; i < 4; i++) list.next();
+    expect(list.ref.current!.getState().scroll).not.toBeCloseTo(start, 0);
+    expect(list.glides).toEqual([]);
+    list.mount();
+    while (list.reports) list.report();
+    list.next();
+    expect(list.glides).toEqual([0]);
+    // The glide starts three screens from the top, where every row is mounted.
+    list.mount();
+    expect(list.y).toBe(3 * VIEWPORT);
+    expect(list.drawn()).toBeDefined();
 });

@@ -5,7 +5,7 @@ import { cancelFrame, timestamp } from "./clock";
 import { getOptions } from "./getOptions";
 import { abs, max, min } from "./math";
 import { ReactNative } from "./nativeHost";
-import { endTarget, type Target } from "./Viewport";
+import { endTarget, type IndexTarget, type Target } from "./Viewport";
 import { sameValues } from "./validation";
 import { previousJump, scrollTo } from "./window.native";
 
@@ -211,8 +211,26 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         });
         return true;
     }
-    let committed = v.scroll;
-    let afterCommit: (() => void) | undefined;
+    // A page that loads during the glide moves the offset with the row that is there.
+    function followOffset(offset: number): Target {
+        const { generation } = v;
+        let into: number;
+        let row: IndexTarget;
+        let followed: Target;
+        return {
+            get offset() {
+                if (v.generation === generation) {
+                    // Rows above can still measure, so another row can take this offset.
+                    row = { index: v.geometry.at(offset - v.leading) };
+                    into = offset - v.positionAtIndex(row.index);
+                    followed = controls.follow(row);
+                }
+                return followed === row ? offset : into + v.positionAtIndex((followed as IndexTarget).index);
+            },
+        };
+    }
+    // The approach that React last committed.
+    let mounted: typeof v.approach;
     function drive(target: Target, animated: boolean, interrupted?: typeof v.jump): boolean {
         // Superseding a jump must preserve the physical window and outstanding writes.
         if (!animated && !interrupted) {
@@ -230,36 +248,38 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             }
             return false;
         }
-        const since = timestamp();
+        let since = timestamp();
         const short = () => extent < v.frame.total - 1;
         if (android && "end" in target && short()) {
             return waitFor(
                 () => short() && timestamp() - since < 500,
                 () => {
-                    extent = max(extent, v.frame.total);
+                    extent = Infinity;
                     drive(target, true);
                 },
             );
         }
-        target = controls.follow(target);
+        target = "offset" in target ? followOffset(target.offset) : controls.follow(target);
         function destination() {
             return min(max(0, v.endOffset), max(v.minOffset, v.destination(target)));
         }
+        // Native adds a correction it hasn't mounted yet to the next command.
+        const stale = () => abs((controls.observed ?? v.scroll) - v.scroll) >= 1;
         let retries = 0;
-        const goal = destination();
         function issue(to: number) {
             v.fling = true;
             glide(to, (y = controls.observed ?? v.scroll) => {
                 const next = destination();
                 // A shift that stopped the glide doesn't count as a failed attempt.
-                if (abs(y - next) < 1 || (!moved && retries++ > 1)) return controls.cancel();
-                moved = false;
-                issue(next);
+                if (abs(y - next) < 1 || (!moved && retries++ > 1)) return controls.finish();
+                if (moved) begin();
+                else issue(next);
             });
         }
         // Android restarts its animator on every scrollTo. Measure the route before moving,
         // including short jumps that start at the current scroll position.
-        const route = android && (!("offset" in target) || !v.inputs.getFixedItemSize);
+        // An offset in a list of only fixed rows needs no measurements.
+        const route = android && !("offset" in target && v.inputs.getFixedItemSize && !v.geometry.measured);
         let waits = 0;
         const prepareNextFrame = () => controls.nextFrame(prepare);
         function prepare() {
@@ -275,27 +295,34 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                 const bottom = max(start, ahead) + v.height;
                 const prepared = v.approach;
                 if (prepared?.start !== start || prepared.top! > top || prepared.bottom! < bottom) {
-                    afterCommit = prepareNextFrame;
-                    return controls.publish(v.update({ approach: { bottom, start, to, top } }));
+                    controls.publish(v.update({ approach: { bottom, start, to, top } }));
+                    return prepareNextFrame();
                 }
-                if (route && waits++ < 6 && v.needsRows(true)) return prepareNextFrame();
+                if (mounted !== prepared || (route && waits++ < 12 && (stale() || v.needsRows(true))))
+                    return prepareNextFrame();
                 if (far) scrollTo(controls, start);
                 if (v.approach !== prepared) return;
             }
             issue(to);
         }
-        // A short animation can start immediately if the host has not supplied row sizes.
-        const screens = route && v.geometry.revision ? 1 : 4;
-        if ((android || ReactNative.Platform.OS === "ios") && abs(goal - v.scroll) > screens * v.height) {
-            prepare();
-        } else {
-            if (v.inputs.getFixedItemSize) controls.publish(v.update({ approach: { to: goal } }));
-            const go = () => issue("end" in target ? min(goal, destination()) : destination());
-            // The commit can move the content, which would stop a glide sent with it.
-            if (v.scroll !== committed) afterCommit = () => controls.nextFrame(go);
-            else if ("index" in target || ("end" in target && !android)) controls.nextFrame(go);
-            else go();
+        function begin() {
+            const goal = destination();
+            since = timestamp();
+            waits = 0;
+            moved = false;
+            // A short animation can start immediately if the host has not supplied row sizes.
+            const screens = route && v.geometry.revision ? 1 : 4;
+            if ((android || ReactNative.Platform.OS === "ios") && abs(goal - v.scroll) > screens * v.height) {
+                prepare();
+            } else {
+                if (v.inputs.getFixedItemSize) controls.publish(v.update({ approach: { to: goal } }));
+                const go = () => issue("end" in target ? min(goal, destination()) : destination());
+                // The commit can move the content, which would stop a glide sent with it.
+                if (stale() || "index" in target || ("end" in target && !android)) controls.nextFrame(go);
+                else go();
+            }
         }
+        begin();
         return true;
     }
     let begun = false;
@@ -377,12 +404,12 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
     const landed = (y?: number) => !!v.glide && abs(y! - v.glide.to) < 0.5;
     const motion = {
         cancel() {
-            afterCommit = v.glide = undefined;
+            v.glide = undefined;
             clearWrite();
             reveal?.();
         },
         commit() {
-            committed = v.scroll;
+            mounted = v.approach;
             // A glide sent with this commit starts after its write, but before Fabric mounts its shift.
             moved &&= !!v.glide;
             if (shift !== v.shift) {
@@ -391,10 +418,6 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                 // iOS stops the glide without reporting it.
                 if (v.glide && !android) wait(100);
             }
-            if (v.jump) return;
-            const start = afterCommit;
-            afterCommit = undefined;
-            start?.();
         },
         drag() {
             // This drag began before the host started the last automatic glide.

@@ -115,13 +115,14 @@ export class Controls<T> {
                 !this.view.needsRows(true))
         )
             return false;
-        this.expire(max(0, min(160, landing.expires - timestamp())), () => {
-            this.cancel();
-            // A final scroll event isn't guaranteed after motion deferred the edge callbacks.
-            if (!this.detached) this.events.edges();
-        });
+        this.expire(max(0, min(160, landing.expires - timestamp())), this.finish);
         return true;
     }
+    finish = () => {
+        this.cancel();
+        // A final scroll event isn't guaranteed after motion deferred the edge callbacks.
+        if (!this.detached) this.events.edges();
+    };
     resolve = () => {
         this.pending?.();
         this.setPending();

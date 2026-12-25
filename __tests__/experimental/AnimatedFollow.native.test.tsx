@@ -46,6 +46,7 @@ function chat(os: "android" | "ios", fixed: boolean, animated = true, step = 16,
     const queue: (() => void)[] = [];
     let ends = 1;
     const reached: number[] = [];
+    const started: number[] = [];
     const rendered = new Set<Item>();
     const measured = new Set<Item>();
     const Host = React.forwardRef((props: any, forwarded) => {
@@ -98,6 +99,9 @@ function chat(os: "android" | "ios", fixed: boolean, animated = true, step = 16,
                     reached.push(rows.length);
                 }}
                 onEndReachedThreshold={0.1}
+                onStartReached={() => {
+                    started.push(rows.length);
+                }}
                 ref={ref}
                 renderItem={({ item }: { item: Item }) => {
                     rendered.add(item);
@@ -204,6 +208,7 @@ function chat(os: "android" | "ios", fixed: boolean, animated = true, step = 16,
     settle();
     // Opening corrections run before the list is shown.
     reversed = false;
+    started.length = 0;
     return {
         change(edit: (current: Item[]) => Item[], anchored = true) {
             rows = edit(rows);
@@ -285,6 +290,8 @@ function chat(os: "android" | "ios", fixed: boolean, animated = true, step = 16,
             return reversed;
         },
         settle,
+        // The row count each time the list reached its start.
+        started,
         // A finger down stops the glide without starting a drag.
         touch: stop,
         unmount() {
@@ -898,6 +905,70 @@ test.each(platforms.flatMap((os) => [true, false].map((fixed) => [os, fixed] as 
         }
     },
 );
+
+test.each(platforms.flatMap((os) => [true, false].map((fixed) => [os, fixed] as const)))(
+    "history that loads while a scroll glides to the top doesn't change the message it lands on, %s (fixed %p)",
+    (os, fixed) => {
+        for (const offset of [0, 40]) {
+            const host = chat(os, fixed);
+            try {
+                act(() => void host.ref.current!.scrollToOffset({ animated: true, offset }));
+                for (let start = host.y; host.y === start; ) host.frame();
+                for (let i = 0; i < 6; i++) host.frame();
+                expect(host.y).toBeGreaterThan(offset);
+                const sent = host.commands.length;
+                host.change((rows) => [...Array.from({ length: 50 }, (_, i) => ({ id: 900 + i })), ...rows]);
+                host.settle();
+                // The rest of the way is animated, and the first message is where it would have been.
+                expect(host.commands.slice(sent).every((command) => command.animated)).toBe(true);
+                expect(host.place("1000")).toBeCloseTo(-offset, 1);
+                const y = host.y;
+                host.settle();
+                expect(host.y).toBe(y);
+            } finally {
+                host.restore();
+            }
+        }
+    },
+);
+
+test.each(platforms.flatMap((os) => [true, false].map((fixed) => [os, fixed] as const)))(
+    "a glide to the top asks for the previous page once it lands, %s (fixed %p)",
+    (os, fixed) => {
+        const host = chat(os, fixed);
+        try {
+            act(() => void host.ref.current!.scrollToOffset({ animated: true, offset: 0 }));
+            host.settle();
+            expect(host.y).toBe(0);
+            expect(host.started).toHaveLength(1);
+            host.change((rows) => [...Array.from({ length: 50 }, (_, i) => ({ id: 900 + i })), ...rows]);
+            host.settle();
+            expect(host.place("1000")).toBeCloseTo(0, 1);
+            expect(host.started).toHaveLength(1);
+        } finally {
+            host.restore();
+        }
+    },
+);
+
+test.each(platforms)("a drag ends a glide to the top that a loading page moved on %s", (os) => {
+    const host = chat(os, false);
+    try {
+        act(() => void host.ref.current!.scrollToOffset({ animated: true, offset: 0 }));
+        for (let start = host.y; host.y === start; ) host.frame();
+        for (let i = 0; i < 6; i++) host.frame();
+        host.change((rows) => [{ id: 900 }, { id: 901 }, ...rows]);
+        host.frame();
+        host.drag(-120);
+        const place = host.place("1012");
+        const sent = host.commands.filter((command) => command.animated).length;
+        host.settle();
+        expect(host.commands.filter((command) => command.animated).length).toBe(sent);
+        expect(Math.abs(host.place("1012") - place)).toBeLessThan(1);
+    } finally {
+        host.restore();
+    }
+});
 
 test.each(platforms)("an animated scroll corrects a target that moved by 1.5 points on %s", (os) => {
     const host = chat(os, false, true, 16, false);
