@@ -1552,7 +1552,7 @@ test("forwards an explicit near-end write once even when native already reported
     }
 });
 
-test.each(["land", "drag", "animate"])("defers the distant iOS jump buffer until %s", (action) => {
+test.each(["land", "drag", "animate"])("defers the buffer below a distant iOS jump until %s", (action) => {
     const system = Platform.OS;
     Object.assign(Platform, { OS: "ios" });
     const clock = installFakeClock();
@@ -1563,12 +1563,15 @@ test.each(["land", "drag", "animate"])("defers the distant iOS jump buffer until
         act(() => {
             void ref.scrollToOffset({ animated: false, offset: 600 });
         });
-        expect(ref.getState().startBuffered).toBe(12);
+        // The rows just above mount with the jump, so they can't move it when they measure.
+        const jump = ref.getState();
+        expect(jump).toMatchObject({ endBuffered: jump.end, start: 12 });
+        expect(jump.startBuffered).toBeLessThan(12);
         if (action === "land") {
             list.scroll(600);
             list.scroll(600);
             act(() => clock.advance(32));
-            expect(ref.getState().startBuffered).toBeLessThan(12);
+            expect(ref.getState().endBuffered).toBeGreaterThan(jump.endBuffered);
             expect(ref.getState().start).toBe(12);
         } else if (action === "animate") {
             act(() => {

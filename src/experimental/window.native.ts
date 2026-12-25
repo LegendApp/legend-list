@@ -366,7 +366,7 @@ export function windowBounds<T>(
             ? { bottom: approach.bottom! - leading, top: approach.top! - leading }
             : (command && native) ||
                 (jump && (start !== scroll || (inputs.ios && start !== end && abs(start - jump.origin) > height)))
-              ? { bottom: at + height + lead, top: at - lead }
+              ? { bottom: at + height + lead, top: at - (start !== scroll || !inputs.ios ? lead : 1.5 * view.distance) }
               : drawBounds(view, at, start === scroll ? native : undefined);
 
     // A taller measured row can push its neighbour just past the buffer.
