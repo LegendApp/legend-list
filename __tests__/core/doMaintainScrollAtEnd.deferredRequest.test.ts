@@ -5,6 +5,7 @@ import { finishScrollTo } from "../../src/core/finishScrollTo";
 import { set$ } from "../../src/state/state";
 import { createImperativeHandle } from "../../src/utils/createImperativeHandle";
 import { createMockContext } from "../__mocks__/createMockContext";
+import { setLayoutValues } from "../helpers/layoutStore";
 
 describe("end following while an imperative request waits for layout", () => {
     const originalRAF = globalThis.requestAnimationFrame;
@@ -48,6 +49,21 @@ describe("end following while an imperative request waits for layout", () => {
         }
         await Promise.resolve();
     };
+
+    it("cancels active and queued end following immediately for an explicit scroll request", async () => {
+        ctx.state.maintainingScrollAtEnd = "instant";
+        ctx.state.pendingMaintainScrollAtEnd = true;
+        ctx.state.didDataChange = true;
+        const request = createImperativeHandle(ctx).scrollToOffset({ animated: false, offset: 100 });
+
+        expect(ctx.state.maintainingScrollAtEnd).toBeUndefined();
+        expect(ctx.state.pendingMaintainScrollAtEnd).toBe(false);
+        // The explicit request owns the list even while it waits for layout.
+        expect(doMaintainScrollAtEnd(ctx)).toBe(false);
+        expect(follow).not.toHaveBeenCalled();
+        cancelImperativeScroll(ctx.state);
+        await request;
+    });
 
     it("does not follow an offscreen list whose local offset is clamped to the end", async () => {
         ctx.state.refScroller.current!.isScrollInRange = () => false;
@@ -120,9 +136,9 @@ describe("end following while an imperative request waits for layout", () => {
         expect(ctx.state.pendingMaintainScrollAtEnd).toBe(false);
 
         ctx.state.didDataChange = true;
-        ctx.state.runPendingScrollToEnd?.();
+        ctx.state.scrollRequest?.pendingEnd?.();
         ctx.state.props.data = [...ctx.state.props.data, { id: "c" }];
-        ctx.state.positions = [0, 500, 1000];
+        setLayoutValues(ctx.state, "positions", [0, 500, 1000]);
         set$(ctx, "totalSize", 1500);
         doMaintainScrollAtEnd(ctx);
         expect(ctx.state.pendingMaintainScrollAtEnd).toBe(false);

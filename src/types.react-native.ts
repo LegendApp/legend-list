@@ -3,9 +3,7 @@ import type {
     Insets,
     NativeScrollEvent,
     NativeSyntheticEvent,
-    ScrollResponderMixin,
     ScrollView,
-    ScrollViewComponent,
     ScrollViewProps,
     StyleProp,
     View,
@@ -14,10 +12,11 @@ import type {
 
 import type {
     AnchoredEndSpaceConfig,
+    LegendListDataSourcePropsBase,
+    LegendListPropsBase,
     LegendListRef as LegendListRefBase,
     LegendListState as LegendListStateBase,
 } from "@/types.base";
-import type { LegendListPropsBase } from "@/types.internal";
 
 export type {
     AdaptiveRender,
@@ -28,7 +27,12 @@ export type {
     ColumnWrapperStyle,
     Insets,
     LayoutRectangle,
+    LegendListArrayDataModeProps,
     LegendListAverageItemSize,
+    LegendListDataMode,
+    LegendListDataSource,
+    LegendListDataSourceModeProps,
+    LegendListDataSourceRenderItemProps,
     LegendListMetrics,
     LegendListRecyclingState,
     LegendListRenderItemProps,
@@ -44,6 +48,8 @@ export type {
     ScrollIndexWithOffsetPosition,
     StickyHeaderConfig,
     StyleProp,
+    SynchronousScrollAdapter,
+    SynchronousScrollControllerProps,
     ViewAmountToken,
     ViewabilityAmountCallback,
     ViewabilityCallback,
@@ -54,8 +60,8 @@ export type {
     ViewToken,
 } from "@/types.base";
 
-type LegendListPropsOverrides<ItemT, TItemType extends string | undefined> = Omit<
-    LegendListPropsBase<ItemT, ScrollViewProps, TItemType>,
+type LegendListPropsOverrides<Props> = Omit<
+    Props,
     | "anchoredEndSpace"
     | "contentInsetEndAdjustment"
     | "onScroll"
@@ -66,7 +72,7 @@ type LegendListPropsOverrides<ItemT, TItemType extends string | undefined> = Omi
 > & {
     anchoredEndSpace?: AnchoredEndSpaceConfig;
     onScroll?: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
-    refScrollView?: React.Ref<ScrollView>;
+    refScrollView?: React.Ref<React.ComponentRef<typeof ScrollView>>;
     renderScrollComponent?: (props: ScrollViewProps) => React.ReactElement<ScrollViewProps>;
     ListHeaderComponentStyle?: StyleProp<ViewStyle> | undefined;
     ListFooterComponentStyle?: StyleProp<ViewStyle> | undefined;
@@ -75,24 +81,33 @@ type LegendListPropsOverrides<ItemT, TItemType extends string | undefined> = Omi
 export type LegendListProps<
     ItemT = any,
     TItemType extends string | undefined = string | undefined,
-> = LegendListPropsOverrides<ItemT, TItemType>;
+> = LegendListPropsOverrides<LegendListPropsBase<ItemT, ScrollViewProps, TItemType>>;
+
+export type LegendListDataSourceProps<
+    ItemT = any,
+    TItemType extends string | undefined = string | undefined,
+> = LegendListPropsOverrides<LegendListDataSourcePropsBase<ItemT, ScrollViewProps, TItemType>>;
 
 export type LegendListRef = Omit<
     LegendListRefBase,
     "getAnimatableRef" | "getNativeScrollRef" | "getScrollResponder" | "reportContentInset"
 > & {
     /** Call cancelScroll() before scrolling it directly so end following and list scrolling stop first. */
-    getAnimatableRef(): React.ElementRef<typeof ScrollViewComponent>;
+    getAnimatableRef(): React.ComponentRef<typeof ScrollView>;
     /** Call cancelScroll() before scrolling it directly so end following and list scrolling stop first. */
-    getNativeScrollRef(): React.ElementRef<typeof ScrollViewComponent>;
-    getScrollResponder(): ScrollResponderMixin;
+    getNativeScrollRef(): React.ComponentRef<typeof ScrollView>;
+    getScrollResponder(): ReturnType<React.ComponentRef<typeof ScrollView>["getScrollResponder"]>;
     reportContentInset(inset?: Partial<Insets> | null): void;
 };
 
 export type LegendListState = Omit<LegendListStateBase, "elementAtIndex"> & {
-    elementAtIndex: (index: number) => View | null | undefined;
+    elementAtIndex: (index: number) => React.ComponentRef<typeof View> | null | undefined;
 };
 
 export type LegendListComponent = <ItemT = any>(
     props: LegendListProps<ItemT> & React.RefAttributes<LegendListRef>,
+) => React.ReactElement | null;
+
+export type LegendListDataSourceComponent = <ItemT = any>(
+    props: LegendListDataSourceProps<ItemT> & React.RefAttributes<LegendListRef>,
 ) => React.ReactElement | null;

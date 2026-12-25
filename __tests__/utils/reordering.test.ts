@@ -70,6 +70,39 @@ describe("sortDOMElements", () => {
         expect(elements.map((element) => element.id)).toEqual(["second", "third", "first"]);
     });
 
+    it("moves the fewest rows possible without moving the focused row", () => {
+        const rows = [0, 1, 2, 3].map((id) => createElement(String(id)));
+        const elements = [rows[1], rows[3], rows[0], rows[2]];
+        const container = createContainer(elements);
+        const editable = {};
+        rows[3].contains = (node) => node === editable;
+        const moveBefore = mock(container.insertBefore);
+        Object.assign(container, { isConnected: true, moveBefore, ownerDocument: { activeElement: editable } });
+        sortDOMElements(container, new Map(rows.map((row, index) => [row, index])));
+        expect(elements).toEqual(rows);
+        expect(moveBefore).toHaveBeenCalledTimes(2);
+        expect(moveBefore.mock.calls.map(([el]) => el)).not.toContain(rows[3]);
+    });
+
+    it("preserves the relative order of tied indices and unassigned slots", () => {
+        const [a, b, c, d, e, f] = ["a", "b", "c", "d", "e", "f"].map(createElement);
+        const elements = [d, a, b, f, c, e];
+        const container = createContainer(elements);
+        const indices = new Map([
+            [a, 3],
+            [b, 1],
+            [c, 3],
+            [e, 1],
+        ]);
+        sortDOMElements(container, indices);
+        expect(elements).toEqual([b, e, a, c, d, f]);
+        const insert = spyOn(container, "insertBefore");
+        const append = spyOn(container, "appendChild");
+        sortDOMElements(container, indices);
+        expect(insert).not.toHaveBeenCalled();
+        expect(append).not.toHaveBeenCalled();
+    });
+
     for (const mode of ["atomic", "fallback", "detached", "editable", "shadow"] as const) {
         it(`preserves sorted order for every five-row permutation using ${mode} moves`, () => {
             const rows = [0, 1, 2, 3, 4].map((id) => createElement(String(id)));

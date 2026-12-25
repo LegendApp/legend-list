@@ -34,7 +34,11 @@ import Reanimated, {
 import type { AnchoredEndSpaceConfig } from "@legendapp/list/react";
 import type { LegendListRef } from "@legendapp/list/react-native";
 import { internal } from "@legendapp/list/react-native";
-import { AnimatedLegendList, type AnimatedLegendListProps } from "@legendapp/list/reanimated";
+import {
+    AnimatedLegendList,
+    type AnimatedLegendListDataSourceProps,
+    type AnimatedLegendListProps,
+} from "@legendapp/list/reanimated";
 
 const { typedForwardRef, useCombinedRef } = internal;
 
@@ -145,8 +149,8 @@ type KeyboardChatScrollViewPropsUnique = Omit<
     | "offset"
 >;
 
-type KeyboardAwareLegendListProps<ItemT> = Omit<
-    AnimatedLegendListProps<ItemT>,
+type KeyboardAwareLegendListPropsOverrides<Props> = Omit<
+    Props,
     "anchoredEndSpace" | "contentInsetEndAdjustment" | "renderScrollComponent"
 > &
     KeyboardChatScrollViewPropsUnique & {
@@ -154,6 +158,11 @@ type KeyboardAwareLegendListProps<ItemT> = Omit<
         contentInsetEndAdjustment?: SharedValue<number>;
         keyboardOffset?: number;
     };
+
+type KeyboardAwareLegendListProps<ItemT> = KeyboardAwareLegendListPropsOverrides<AnimatedLegendListProps<ItemT>>;
+type KeyboardAwareLegendListDataSourceProps<ItemT> = KeyboardAwareLegendListPropsOverrides<
+    AnimatedLegendListDataSourceProps<ItemT>
+>;
 
 type KeyboardChatScrollViewContentInsets = Parameters<
     NonNullable<KeyboardChatScrollViewProps["onContentInsetChange"]>
@@ -185,7 +194,7 @@ type KeyboardChatComposerInsetListRef = {
 };
 
 type KeyboardChatComposerRef = {
-    current: Pick<View, "measure"> | null;
+    current: Pick<React.ComponentRef<typeof View>, "measure"> | null;
 };
 
 export function useKeyboardChatComposerInset(
@@ -307,7 +316,7 @@ export function useKeyboardScrollToEnd({ freeze: freezeProp, listRef }: UseKeybo
 
 // biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
 export const KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLegendList<ItemT>(
-    props: KeyboardAwareLegendListProps<ItemT>,
+    props: KeyboardAwareLegendListProps<ItemT> | KeyboardAwareLegendListDataSourceProps<ItemT>,
     forwardedRef: ForwardedRef<LegendListRef>,
 ) {
     const {
@@ -523,7 +532,7 @@ export const KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLeg
     );
 
     const AnimatedLegendListInternal = AnimatedLegendList as unknown as React.ComponentType<
-        AnimatedLegendListProps<ItemT> & {
+        (AnimatedLegendListProps<ItemT> | AnimatedLegendListDataSourceProps<ItemT>) & {
             anchoredEndSpace?: AnchoredEndSpaceConfig;
             anchoredEndSpaceOwnerInternal?: "list" | "scroll";
             contentExtentComponentInternal?: typeof ReanimatedContentExtent;
@@ -544,4 +553,9 @@ export const KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLeg
             />
         </HoldContentShrinkContext.Provider>
     );
-});
+}) as {
+    <ItemT>(
+        props: KeyboardAwareLegendListDataSourceProps<ItemT> & React.RefAttributes<LegendListRef>,
+    ): React.ReactElement | null;
+    <ItemT>(props: KeyboardAwareLegendListProps<ItemT> & React.RefAttributes<LegendListRef>): React.ReactElement | null;
+};

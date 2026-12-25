@@ -2,7 +2,8 @@
 import * as React from "react";
 
 import { Container } from "@/components/Container";
-import { useArr$ } from "@/state/state";
+import * as slotSignal from "@/state/slotSignals";
+import { useSelector$ } from "@/state/state";
 import type { StickyHeaderConfig } from "@/types.base";
 import { type GetRenderedItem, typedMemo } from "@/types.internal";
 
@@ -29,7 +30,7 @@ export function ContainerSlotBase<ItemT>({
     stickyHeaderConfig,
     ContainerComponent = Container,
 }: ContainerSlotProps<ItemT>) {
-    const [itemKey] = useArr$([`containerItemKey${id}`]);
+    const itemKey = useSelector$(slotSignal.key(id));
 
     if (itemKey === undefined) {
         return null;
@@ -48,7 +49,4 @@ export function ContainerSlotBase<ItemT>({
     );
 }
 
-// biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
-export const ContainerSlot = typedMemo(function ContainerSlot<ItemT>(props: ContainerSlotProps<ItemT>) {
-    return <ContainerSlotBase {...props} />;
-});
+export const ContainerSlot = /* @__PURE__ */ typedMemo(ContainerSlotBase);

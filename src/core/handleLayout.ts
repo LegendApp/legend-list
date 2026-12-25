@@ -1,3 +1,4 @@
+import { devChecks } from "@/components/useDevChecks";
 import { calculateItemsInView } from "@/core/calculateItemsInView";
 import { doInitialAllocateContainers } from "@/core/doInitialAllocateContainers";
 import { doMaintainScrollAtEnd } from "@/core/doMaintainScrollAtEnd";
@@ -5,10 +6,9 @@ import { scrollToIndex } from "@/core/scrollToIndex";
 import { updateContentMetricsState } from "@/core/updateContentMetricsState";
 import { getWindowSize } from "@/platform/getWindowSize";
 import type { LayoutRectangle } from "@/platform/scrollview-types";
-import { type StateContext, set$ } from "@/state/state";
+import { Signal } from "@/state/Signal";
+import { peek$, type StateContext, set$ } from "@/state/state";
 import { checkThresholds } from "@/utils/checkThresholds";
-import { IS_DEV } from "@/utils/devEnvironment";
-import { warnDevOnce } from "@/utils/helpers";
 import { invalidateHorizontalRTLScrollType } from "@/utils/rtl";
 
 export function handleLayout(
@@ -59,7 +59,6 @@ export function handleLayout(
         state.scrollLength = scrollLength;
         state.otherAxisSize = otherAxisSize;
         updateContentMetricsState(ctx);
-        state.lastBatchingAction = Date.now();
         state.scrollForNextCalculateItemsInView = undefined;
 
         const didAllocate = scrollLength > 0 && doInitialAllocateContainers(ctx);
@@ -83,7 +82,7 @@ export function handleLayout(
             scrollToIndex(ctx, { ...scrollTarget, forceScroll: true, index: scrollTarget.index });
         }
         if (didChange || otherAxisSize !== prevOtherAxisSize) {
-            set$(ctx, "scrollSize", { height: layout.height, width: layout.width });
+            set$(ctx, Signal.scrollSize, { height: layout.height, width: layout.width });
         }
 
         if (maintainScrollAtEnd?.onLayout) {
@@ -93,20 +92,24 @@ export function handleLayout(
 
         if (state) {
             // If the measured cross-axis space only contains padding, derive the other axis from item size.
-            // 10 is just a magic number to account for border/outline or rounding errors.
+            const crossAxisTolerance = 10; // Allow for borders and rounding on both measurement and recovery.
             const crossAxisPadding = state.props.horizontal
                 ? (state.props.stylePaddingTop || 0) + (state.props.stylePaddingBottom || 0)
                 : (state.props.stylePaddingLeft || 0) + (state.props.stylePaddingRight || 0);
-            state.needsOtherAxisSize = otherAxisSize - crossAxisPadding < 10;
+            const availableSize = otherAxisSize - crossAxisPadding;
+            state.needsOtherAxisSize = availableSize < crossAxisTolerance;
+            const itemSize = peek$(ctx, "otherAxisSize");
+            // Horizontal native rows also use this measurement as their height. Release it on growth,
+            // but keep the list's own automatic size (including layouts with padding).
+            const staleSize =
+                itemSize > availableSize || (state.props.horizontal && availableSize - itemSize >= crossAxisTolerance);
+            if (!state.needsOtherAxisSize && staleSize && otherAxisSize !== itemSize) {
+                set$(ctx, "otherAxisSize", undefined);
+            }
         }
 
-        if (IS_DEV && measuredLength === 0) {
-            warnDevOnce(
-                "height0",
-                `List ${
-                    state.props.horizontal ? "width" : "height"
-                } is 0. You may need to set a style or \`flex: \` for the list, because children are absolutely positioned.`,
-            );
+        if (measuredLength === 0) {
+            devChecks?.zeroLength(state.props.horizontal);
         }
     }
     setCanRender(true);

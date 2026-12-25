@@ -3,6 +3,45 @@ import type { Key } from "react";
 
 import type { LegendListListenerType, ListenerTypeValueMap } from "@/state/state";
 
+export type SynchronousScrollControllerProps = {
+    generation?: number;
+    /** @internal Retry once the parent scroll ref has attached. */
+    resolveScrollTagRef?: { current: (() => void) | null };
+    scrollViewRef: React.RefObject<unknown>;
+    onScrollbarDrag?: (dragging: boolean) => void;
+    /** @internal Latest applied offset for a matching data generation and viewport. */
+    readOffsetRef?: { current: ((generation: number, height: number) => number | null) | null };
+    /** @internal Only list-owned iOS containers have fully observable layout changes. */
+    cacheRowGeometry?: boolean;
+    initialPlacement?: { offset: number; height: number; content: number; follow: boolean; pending: boolean };
+    onInitialPlacement?: () => void;
+    prepareCommands?: boolean;
+    suppressScrollEvents?: boolean;
+    windowDistance?: number;
+    estimatedSize?: number;
+    onWindow?: (window: {
+        /** Position before the proposed step, in scroll coordinates. */
+        currentOffset: number;
+        offset: number;
+        before: number;
+        after: number;
+        speed: number;
+        content: number;
+        viewport: number;
+    }) => void;
+    onPrepareScroll: (offset: number | null, currentOffset?: number, animated?: boolean) => void;
+};
+
+export type SynchronousScrollAdapter = {
+    /** @internal Select first-mount rows and end-following behavior for the iOS controller. */
+    getOpening?(props: object, placing: boolean, minHeight?: unknown): { seed: boolean; follow: boolean } | undefined;
+    getController(): React.ComponentType<SynchronousScrollControllerProps> | undefined;
+    /** @internal Pin sticky rows directly on the scroll host when supported. */
+    getStickyHeader?(): React.ComponentType<any> | undefined;
+    /** @internal Identify an opted-in scroll host while preserving its user-provided ID. */
+    getScrollViewNativeID?(nativeID: string | undefined): string | undefined;
+};
+
 export interface Insets {
     top: number;
     left: number;
@@ -23,6 +62,8 @@ export interface NativeScrollEvent {
     layoutMeasurement: { width: number; height: number };
     contentInset: Insets;
     zoomScale: number;
+    /** Native event emission time in milliseconds, when available. */
+    timestamp?: number;
 }
 
 export interface NativeSyntheticEvent<T> {
@@ -77,8 +118,64 @@ export type BaseScrollViewProps<TScrollView> = Omit<
     | "onScroll"
 >;
 
-// Core props for data mode
-interface DataModeProps<ItemT, TItemType extends string | undefined> {
+export type DataSourceOperation =
+    /** Removes and inserts logical items at `index`. Inserted items begin with estimated layout. */
+    | { type: "splice"; index: number; deleteCount: number; insertCount: number }
+    /** Moves a retained range to `to`, where `to` is evaluated after removing the range. */
+    | { type: "move"; from: number; to: number; count: number }
+    /** Rerenders a retained range and optionally invalidates its known scroll-axis geometry. */
+    | { type: "update"; index: number; count: number; layout: "preserve" | "invalidate" }
+    /** Requests full safe reconciliation when a precise incremental description is unavailable. */
+    | { type: "reset" };
+
+export interface DataSourceMutationBatch {
+    /** Source length after every operation in this batch has been applied. */
+    length: number;
+    /** Ordered operations whose indexes refer to the result of each preceding operation. */
+    operations: DataSourceOperation[];
+    /** Source length before this atomic batch. */
+    previousLength: number;
+    /** Revision observed before this atomic batch. */
+    previousRevision: number;
+    /** Current monotonic source revision after this atomic batch. */
+    revision: number;
+}
+
+export interface LegendListDataSource<ItemT> {
+    /** Returns the item at a logical index, or `undefined` when that item is not currently loaded. */
+    getItem(index: number): ItemT | undefined;
+
+    /** Optional reverse lookup for keys the list has not prepared yet. */
+    getIndex?(key: string): number | undefined;
+
+    /** Returns the stable unique key for a logical index without requiring the item to be loaded. */
+    getKey(index: number): string;
+
+    /** Returns the current logical item count, including unloaded items. */
+    getLength(): number;
+
+    /** Returns the monotonically increasing revision represented by the current readable source state. */
+    getRevision(): number;
+
+    /**
+     * Subscribes to atomic, ordered mutation batches emitted after the source reaches its new readable state.
+     * Returns a cleanup callback that releases the listener.
+     */
+    subscribe(listener: (batch: DataSourceMutationBatch) => void): () => void;
+}
+
+export interface LegendListDataSourceRenderItemProps<
+    ItemT,
+    TItemType extends string | number | undefined = string | number | undefined,
+> {
+    dataSource: LegendListDataSource<ItemT>;
+    extraData: any;
+    index: number;
+    item: ItemT | undefined;
+    type: TItemType;
+}
+
+export interface LegendListArrayDataModeProps<ItemT, TItemType extends string | undefined> {
     /**
      * Array of items to render in the list.
      * @required when using data mode
@@ -93,7 +190,27 @@ interface DataModeProps<ItemT, TItemType extends string | undefined> {
     renderItem: (props: LegendListRenderItemProps<ItemT, TItemType>) => React.ReactNode;
 
     children?: never;
+    dataSource?: never;
 }
+
+export interface LegendListDataSourceModeProps<ItemT, TItemType extends string | undefined> {
+    children?: never;
+    data?: never;
+
+    /**
+     * Indexed source that owns logical item access, stable identity, and precise mutation notifications.
+     */
+    dataSource: LegendListDataSource<ItemT>;
+
+    /**
+     * Renders a loaded item or an unloaded logical item represented by `item: undefined`.
+     */
+    renderItem: (props: LegendListDataSourceRenderItemProps<ItemT, TItemType>) => React.ReactNode;
+}
+
+export type LegendListDataMode<ItemT, TItemType extends string | undefined = string | undefined> =
+    | LegendListArrayDataModeProps<ItemT, TItemType>
+    | LegendListDataSourceModeProps<ItemT, TItemType>;
 
 // Core props for children mode
 interface ChildrenModeProps {
@@ -105,6 +222,7 @@ interface ChildrenModeProps {
     children: React.ReactNode;
 
     data?: never;
+    dataSource?: never;
     renderItem?: never;
 }
 
@@ -146,8 +264,15 @@ interface LegendListSpecificProps<ItemT, TItemType extends string | undefined> {
     drawDistance?: number;
 
     /**
-     * Estimated size of each item in pixels, a hint for the first render. After some
-     * items are rendered, the average size of rendered items will be used instead.
+     * Opt into native scroll preparation with the adapter from
+     * `@legendapp/list-synchronous-scroll`. Unsupported platforms and list layouts use ordinary scrolling.
+     */
+    synchronous?: SynchronousScrollAdapter;
+
+    /**
+     * Initial estimate of item size in pixels. The first visible items can raise
+     * a supplied estimate. Later measurements can lower it gradually at idle.
+     * Use getItemType for lists with different row sizes.
      * @default undefined
      */
     estimatedItemSize?: number;
@@ -272,6 +397,7 @@ interface LegendListSpecificProps<ItemT, TItemType extends string | undefined> {
      * - size (default: true) stabilizes during size/layout changes while scrolling.
      * - data (default: false) stabilizes when the data array changes.
      * - shouldRestorePosition can opt out specific items from data-change anchoring.
+     * - anchor picks the visible item that stays in place: the first with "start" or the last with "end".
      * - autoscrollToTopThreshold animates to the start after anchoring near the start.
      * - undefined (default) enables scroll stabilization but skips data-change anchoring.
      * - true enables both JS behaviors; false disables both.
@@ -355,7 +481,7 @@ interface LegendListSpecificProps<ItemT, TItemType extends string | undefined> {
 
     /**
      * Keeps a newly recycled item laid out but invisible until its size has been measured, so it is never painted at
-     * the estimated position it was recycled to. Only applies on the new architecture.
+     * the estimated position it was recycled to.
      *
      * This trades a possible flash at the wrong position for an extra render and native commit per recycled row, so it
      * is worth enabling only for lists with dynamically sized items whose estimates are visibly wrong. Items with a
@@ -468,7 +594,7 @@ interface LegendListSpecificProps<ItemT, TItemType extends string | undefined> {
     renderScrollComponent?: (props: any) => React.ReactElement | null;
 
     /**
-     * Array of item indices to use as snap points.
+     * Array of item indices to use as snap points. Pass a new array when the indices or their order change.
      */
     snapToIndices?: number[];
 
@@ -503,16 +629,39 @@ interface LegendListSpecificProps<ItemT, TItemType extends string | undefined> {
     useWindowScroll?: boolean;
 }
 
-// Clean final type composition
+type ItemEventCallbackKeys =
+    | "onFirstVisibleItemChanged"
+    | "onItemSizeChanged"
+    | "onViewableItemsChanged"
+    | "viewabilityConfigCallbackPairs";
+
+type ItemEventCallbacks<ItemT> = Pick<LegendListSpecificProps<ItemT, string | undefined>, ItemEventCallbackKeys>;
+
 export type LegendListPropsBase<
     ItemT,
     TScrollViewProps = Record<string, any>,
     TItemType extends string | undefined = string | undefined,
 > = BaseScrollViewProps<TScrollViewProps> &
     LegendListSpecificProps<ItemT, TItemType> &
-    (DataModeProps<ItemT, TItemType> | ChildrenModeProps);
+    (LegendListArrayDataModeProps<ItemT, TItemType> | ChildrenModeProps);
+
+// Source event payloads include unloaded items; layout callbacks require loaded items.
+export type LegendListDataSourcePropsBase<
+    ItemT,
+    TScrollViewProps = Record<string, any>,
+    TItemType extends string | undefined = string | undefined,
+> = BaseScrollViewProps<TScrollViewProps> &
+    Omit<LegendListSpecificProps<ItemT, TItemType>, ItemEventCallbackKeys> &
+    LegendListDataSourceModeProps<ItemT, TItemType> &
+    ItemEventCallbacks<ItemT | undefined>;
 
 export interface MaintainVisibleContentPositionConfig<ItemT = any> {
+    /**
+     * Which visible item stays in place when sizes or data change. "start" keeps the first visible item in place
+     * and "end" keeps the last. Defaults to "end" for lists with both alignItemsAtEnd and maintainScrollAtEnd,
+     * and "start" otherwise.
+     */
+    anchor?: "start" | "end";
     /**
      * After anchoring, animates to the start if the pre-adjustment offset was at or within this threshold.
      * Use with `data: true` to animate after prepending rows.
@@ -655,13 +804,17 @@ export type LegendListState = {
     scroll: number;
     scrollLength: number;
     scrollVelocity: number;
-    sizeAtIndex: (index: number) => number;
+    /** The known size, or undefined until the item has been prepared or measured. */
+    sizeAtIndex: (index: number) => number | undefined;
     sizes: Map<string, number>;
     start: number;
     startBuffered: number;
 };
 
 export type LegendListRef = {
+    /** Releases waitForInteraction viewability tracking and recalculates the visible items. */
+    recordInteraction?(): void;
+
     /** Cancels queued and active scrolling, settles its promise, and stops at the observed offset. */
     cancelScroll(): void;
     /** Scrolls by stable item identity through prepends; resolves without scrolling if the key is missing or removed. */
@@ -875,6 +1028,14 @@ export interface ViewabilityConfig {
      * Infinity prevents new items from becoming viewable without scheduling a timer.
      */
     minimumViewTime?: number | undefined;
+
+    /**
+     * Distance in pixels from the viewport's start edge to exclude from viewability calculations.
+     * This changes viewability callbacks only; it does not affect rendering, scrolling, padding,
+     * or content insets. Negative and non-finite values are treated as 0.
+     * @default 0
+     */
+    startOffset?: number | undefined;
 
     /**
      * Percent of viewport that must be covered for a partially occluded item to count as

@@ -2,10 +2,6 @@ import { Platform } from "@/platform/Platform";
 import { getHorizontalInsetEnd, isHorizontalRTL } from "@/utils/rtl";
 import { peek$, type StateContext } from "./state";
 
-function getContentInsetEndAdjustmentEnd(adjustment?: number) {
-    return Math.max(0, adjustment ?? 0);
-}
-
 export function getContentInsetEnd(ctx: StateContext, contentInsetEndAdjustmentOverride?: number) {
     const state = ctx.state;
     const { props } = state;
@@ -16,11 +12,11 @@ export function getContentInsetEnd(ctx: StateContext, contentInsetEndAdjustmentO
     // scroll range never has, so those platforms keep the reported inset.
     const contentInset = Platform.OS === "ios" ? props.contentInset : undefined;
     const baseInset = contentInset ?? state.nativeContentInset;
-    const contentInsetEndAdjustment = getContentInsetEndAdjustmentEnd(
-        contentInsetEndAdjustmentOverride ?? props.contentInsetEndAdjustment,
+    const contentInsetEndAdjustment = Math.max(
+        0,
+        contentInsetEndAdjustmentOverride ?? props.contentInsetEndAdjustment ?? 0,
     );
-    const anchoredEndSpaceSize = peek$(ctx, "anchoredEndSpaceSize");
-    const anchoredEndInset = props.anchoredEndSpace && anchoredEndSpaceSize ? anchoredEndSpaceSize : 0;
+    const anchoredEndInset = props.anchoredEndSpace ? peek$(ctx, "anchoredEndSpaceSize") || 0 : 0;
 
     const overrideInset = state.contentInsetOverride ?? undefined;
     const mergedInset = overrideInset
@@ -32,7 +28,7 @@ export function getContentInsetEnd(ctx: StateContext, contentInsetEndAdjustmentO
     // List-owned space is padding in addition to UIKit's inset. Web's spacer and
     // scroll-view-owned insets already include that space. Native RTL retains
     // its overlapping inset convention for scroll-coordinate conversion.
-    return Platform.OS !== "web" && props.anchoredEndSpaceOwner === "list" && !isHorizontalRTL(state)
+    return !Platform.isWeb && props.anchoredEndSpaceOwner === "list" && !isHorizontalRTL(state)
         ? endInset + anchoredEndInset
         : Math.max(endInset, anchoredEndInset);
 }

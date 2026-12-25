@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { expect, it } from "bun:test";
 import "../setup";
 
@@ -11,7 +12,7 @@ it("only restores estimates for the same items, indices, renderer and layout con
     const extraData = {};
     const context = (items = data, render = renderItem, extra = extraData) =>
         createMockContext(
-            { extraData: extra },
+            { [Signal.extraData]: extra },
             {
                 indexByKey: new Map(items.map((item, index) => [item.id, index])),
                 lastLayout: { height: 200, width: 320, x: 0, y: 0 },

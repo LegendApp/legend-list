@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { peek$, type StateContext, set$ } from "@/state/state";
 
 // Consumes the next parent measurement scope. `undefined` means no request was
@@ -51,7 +52,22 @@ export function scheduleContainerLayout(ctx: StateContext, target?: number | Rea
     // The first request wakes the parent coordinator. Further requests only extend its
     // pending scope, so a commit with many changed rows still produces one parent pass.
     if (!isAlreadyScheduled) {
-        const nextEpoch = (peek$(ctx, "containerLayoutEpoch") ?? 0) + 1;
-        set$(ctx, "containerLayoutEpoch", nextEpoch);
+        const nextEpoch = (peek$(ctx, Signal.containerLayoutEpoch) ?? 0) + 1;
+        set$(ctx, Signal.containerLayoutEpoch, nextEpoch);
     }
+}
+
+// Fabric sends no onLayout to a row whose frame is unchanged when a hidden list is shown. The next
+// row or rows layer onLayout measures the rows a pass skipped while the list was hidden.
+export function measureRowsSkippedWhileHidden(ctx: StateContext) {
+    const containerIds = ctx.hiddenRowContainerIds;
+    if (containerIds) {
+        ctx.hiddenRowContainerIds = undefined;
+        scheduleContainerLayout(ctx, containerIds);
+    }
+}
+
+// Invalidating geometry must also wake mounted rows whose dimensions did not change.
+export function triggerMountedContainerLayouts(ctx: StateContext) {
+    scheduleContainerLayout(ctx);
 }

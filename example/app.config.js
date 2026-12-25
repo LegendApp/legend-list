@@ -6,6 +6,8 @@ export default ({ config }) => {
     const bundleIdentifier = 'com.legendapp.listtest';
     return {
         ...config,
+        // The showcase type checks the shared source against its own React Native declarations.
+        experiments: { ...config.experiments, tsconfigPaths: false },
         newArchEnabled: true,
         ios: {
             supportsTablet: true,

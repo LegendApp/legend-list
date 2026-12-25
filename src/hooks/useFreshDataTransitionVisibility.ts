@@ -18,5 +18,5 @@ export function useFreshDataTransitionVisibility(readyToRender: boolean, transit
 
     // Web layout effects place the incoming rows before paint. Keep the mounted layer
     // visible while bootstrap converges instead of blanking an already presented list.
-    return Platform.OS === "web" ? readyToRender || hasPresentedContent.current : readyToRender && !isTransitionPending;
+    return Platform.isWeb ? readyToRender || hasPresentedContent.current : readyToRender && !isTransitionPending;
 }

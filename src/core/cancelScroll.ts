@@ -7,6 +7,7 @@ import { cancelNativeScrollToStart } from "@/core/nativeScrollToStart";
 import { getObservedScrollOffset } from "@/core/observedScroll";
 import { updateScroll } from "@/core/updateScroll";
 import { Platform } from "@/platform/Platform";
+import { Signal } from "@/state/Signal";
 import { peek$, type StateContext } from "@/state/state";
 
 /** Returns whether it stopped a running animation with an instant write. */
@@ -15,16 +16,23 @@ export function cancelScroll(
     stopAnimation = true,
     commitAdjust = true,
     inputDelta = 0,
-    cancelledAnimationOffset?: number,
+    cancelledOffset?: number,
 ) {
     const { state } = ctx;
-    // Without a native observation, scrollPending has not yet absorbed deferred adjustments.
+    // Before the first native event an instant jump already changed state.scroll.
+    // Use its source, or scrollPending when adjustments are still deferred.
+    const source = !Platform.isWeb ? state.scrollingTo?.sourceViewport : undefined;
     const observed =
-        cancelledAnimationOffset ??
-        getObservedScrollOffset(ctx, peek$(ctx, "scrollAdjustPending") ? state.scrollPending : undefined);
+        cancelledOffset ??
+        getObservedScrollOffset(
+            ctx,
+            source?.origin?.offset ??
+                source?.offset ??
+                (peek$(ctx, Signal.scrollAdjustPending) ? state.scrollPending : undefined),
+        );
     // A superseded animation keeps running natively while its replacement waits to dispatch.
     const wasAnimating =
-        cancelledAnimationOffset !== undefined || !!state.scrollingTo?.animated || !!ctx.scrollRequestTracker?.cancel();
+        cancelledOffset !== undefined || !!state.scrollingTo?.animated || !!state.scrollRequest?.stopAnimation;
     const stopped = wasAnimating && stopAnimation;
     const stopOffset = stopped && inputDelta ? clampScrollOffset(ctx, observed + inputDelta) : observed;
     releaseScrollOwners(ctx, true);
@@ -32,7 +40,7 @@ export function cancelScroll(
     // Deferred adjustments are not applied natively yet, so the observed offset is current even
     // inside their MVCP ignore window; dropping it would count them twice in the commit below.
     const ignoreScrollFromMVCP = state.ignoreScrollFromMVCP;
-    if (peek$(ctx, "scrollAdjustPending")) state.ignoreScrollFromMVCP = undefined;
+    if (peek$(ctx, Signal.scrollAdjustPending)) state.ignoreScrollFromMVCP = undefined;
     updateScroll(ctx, stopOffset, true, { markHasScrolled: false });
     state.ignoreScrollFromMVCP = ignoreScrollFromMVCP;
     if (stopped) stopScrollAnimation(ctx, observed, inputDelta);
@@ -60,8 +68,7 @@ export function stopScrollAnimation(ctx: StateContext, observed = getObservedScr
 
 function releaseScrollOwners(ctx: StateContext, supersedeInitial: boolean) {
     const { state } = ctx;
-    cancelNativeScrollToStart(ctx);
-    ctx.scrollRequestTracker?.cancel();
+    if (Platform.isWeb) cancelNativeScrollToStart(ctx);
     interruptMaintainScrollAtEnd(ctx);
     cancelImperativeScroll(state);
     // Before supersedeInitialScroll, whose released onScroll may set a new anchor re-entrantly.
@@ -78,10 +85,10 @@ export function interruptUserScroll(ctx: StateContext, inputDelta = 0, cancelled
     if (
         cancelledAnimationOffset !== undefined ||
         ctx.state.scrollingTo ||
-        ctx.scrollRequestTracker?.isWaitingToRun() ||
+        ctx.state.scrollRequest?.waiting ||
         (ctx.state.initialScroll && !ctx.state.didFinishInitialScroll)
     ) {
-        return cancelScroll(ctx, Platform.OS === "web", true, inputDelta, cancelledAnimationOffset) && inputDelta !== 0;
+        return cancelScroll(ctx, Platform.isWeb, true, inputDelta, cancelledAnimationOffset) && inputDelta !== 0;
     }
     releaseScrollOwners(ctx, false);
     return false;

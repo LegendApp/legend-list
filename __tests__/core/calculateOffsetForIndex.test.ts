@@ -1,10 +1,13 @@
+import { Signal } from "@/state/Signal";
 import { beforeEach, describe, expect, it } from "bun:test";
 import "../setup"; // Import global test setup
 
 import { calculateOffsetForIndex } from "../../src/core/calculateOffsetForIndex";
+import { syncLayoutStoreStructure } from "../../src/core/layoutStoreLifecycle";
 import type { StateContext } from "../../src/state/state";
 import type { InternalState } from "../../src/types.internal";
 import { createMockContext } from "../__mocks__/createMockContext";
+import { getLayoutValue, setLayoutValues } from "../helpers/layoutStore";
 
 describe("calculateOffsetForIndex", () => {
     let mockCtx: StateContext;
@@ -49,32 +52,61 @@ describe("calculateOffsetForIndex", () => {
             const result = calculateOffsetForIndex(mockCtx, 0);
             expect(result).toBe(0);
         });
+
+        it("should use the active prefix layout store when positions are not materialized", () => {
+            mockState.props.data = Array.from({ length: 100 }, (_, index) => ({ id: `item-${index}` }));
+            mockState.props.estimatedItemSize = 50;
+            mockState.props.keyExtractor = (item: { id: string }) => item.id;
+            syncLayoutStoreStructure(mockCtx);
+
+            const result = calculateOffsetForIndex(mockCtx, 20);
+
+            expect(result).toBe(1000);
+            expect(getLayoutValue(mockState, "positions", 20)).toBeUndefined();
+        });
+
+        it("keeps distant variable fixed offsets sparse and estimate-backed", () => {
+            let fixedSizeCalls = 0;
+            mockState.props.data = Array.from({ length: 1_000_000 }, (_, index) => index);
+            mockState.props.estimatedItemSize = 100;
+            mockState.props.getFixedItemSize = (_item, index) => {
+                fixedSizeCalls++;
+                return index === 0 ? 300 : 60;
+            };
+            mockState.layout = undefined;
+            mockState.idCache.length = 0;
+            syncLayoutStoreStructure(mockCtx);
+
+            expect(calculateOffsetForIndex(mockCtx, 900_000)).toBe(90_000_000);
+            expect(fixedSizeCalls).toBe(0);
+            expect(mockState.layout?.getMeasuredCount()).toBe(0);
+        });
     });
 
     describe("padding top exclusion", () => {
         it("should not add stylePaddingTop to position", () => {
-            mockCtx.values.set("stylePaddingTop", 50);
+            mockCtx.values.set(Signal.stylePaddingTop, 50);
 
             const result = calculateOffsetForIndex(mockCtx, 1);
             expect(result).toBe(100);
         });
 
         it("should handle zero stylePaddingTop", () => {
-            mockCtx.values.set("stylePaddingTop", 0);
+            mockCtx.values.set(Signal.stylePaddingTop, 0);
 
             const result = calculateOffsetForIndex(mockCtx, 1);
             expect(result).toBe(100);
         });
 
         it("should ignore negative stylePaddingTop", () => {
-            mockCtx.values.set("stylePaddingTop", -25);
+            mockCtx.values.set(Signal.stylePaddingTop, -25);
 
             const result = calculateOffsetForIndex(mockCtx, 1);
             expect(result).toBe(100);
         });
 
         it("should not add stylePaddingTop when it's null/undefined", () => {
-            mockCtx.values.set("stylePaddingTop", null);
+            mockCtx.values.set(Signal.stylePaddingTop, null);
 
             const result = calculateOffsetForIndex(mockCtx, 1);
             expect(result).toBe(100);
@@ -113,7 +145,7 @@ describe("calculateOffsetForIndex", () => {
 
     describe("combined offsets", () => {
         it("should ignore stylePaddingTop and headerSize when both are provided", () => {
-            mockCtx.values.set("stylePaddingTop", 25);
+            mockCtx.values.set(Signal.stylePaddingTop, 25);
             mockCtx.values.set("headerSize", 40);
 
             const result = calculateOffsetForIndex(mockCtx, 2);
@@ -121,7 +153,7 @@ describe("calculateOffsetForIndex", () => {
         });
 
         it("should handle both negative values", () => {
-            mockCtx.values.set("stylePaddingTop", -10);
+            mockCtx.values.set(Signal.stylePaddingTop, -10);
             mockCtx.values.set("headerSize", -20);
 
             const result = calculateOffsetForIndex(mockCtx, 2);
@@ -129,7 +161,7 @@ describe("calculateOffsetForIndex", () => {
         });
 
         it("should handle mixed positive/negative values", () => {
-            mockCtx.values.set("stylePaddingTop", 30);
+            mockCtx.values.set(Signal.stylePaddingTop, 30);
             mockCtx.values.set("headerSize", -15);
 
             const result = calculateOffsetForIndex(mockCtx, 2);
@@ -137,7 +169,7 @@ describe("calculateOffsetForIndex", () => {
         });
 
         it("should handle undefined index with offsets", () => {
-            mockCtx.values.set("stylePaddingTop", 25);
+            mockCtx.values.set(Signal.stylePaddingTop, 25);
             mockCtx.values.set("headerSize", 40);
 
             const result = calculateOffsetForIndex(mockCtx, undefined);
@@ -180,7 +212,7 @@ describe("calculateOffsetForIndex", () => {
     describe("keyExtractor integration", () => {
         it("should work with custom keyExtractor", () => {
             mockState.props.keyExtractor = (item: any) => `custom_${item.id}`;
-            mockState.positions = [0, 150, 300];
+            setLayoutValues(mockState, "positions", [0, 150, 300]);
 
             const result = calculateOffsetForIndex(mockCtx, 1);
             expect(result).toBe(150);
@@ -188,7 +220,7 @@ describe("calculateOffsetForIndex", () => {
 
         it("should handle keyExtractor returning different types", () => {
             mockState.props.keyExtractor = (_: any, index: number) => index.toString(); // Returns string
-            mockState.positions = [0, 120, 280];
+            setLayoutValues(mockState, "positions", [0, 120, 280]);
 
             const result = calculateOffsetForIndex(mockCtx, 1);
             expect(result).toBe(120);
@@ -204,7 +236,7 @@ describe("calculateOffsetForIndex", () => {
                 largePositions[i] = i * 100;
                 largeData.push({ id: i, text: `Item ${i}` });
             }
-            mockState.positions = largePositions;
+            setLayoutValues(mockState, "positions", largePositions);
             mockState.props.data = largeData;
 
             const start = Date.now();
@@ -230,7 +262,7 @@ describe("calculateOffsetForIndex", () => {
     describe("real world scenarios", () => {
         it("should handle chat interface pattern (extra top inset)", () => {
             // Simulate chat UI with extra top inset
-            mockCtx.values.set("stylePaddingTop", 200); // Space above messages
+            mockCtx.values.set(Signal.stylePaddingTop, 200); // Space above messages
             mockCtx.values.set("headerSize", 0);
 
             const result = calculateOffsetForIndex(mockCtx, 2);
@@ -239,7 +271,7 @@ describe("calculateOffsetForIndex", () => {
 
         it("should handle list with sticky header", () => {
             mockCtx.values.set("headerSize", 60); // Sticky header
-            mockCtx.values.set("stylePaddingTop", 10); // Additional spacing
+            mockCtx.values.set(Signal.stylePaddingTop, 10); // Additional spacing
 
             const result = calculateOffsetForIndex(mockCtx, 1);
             expect(result).toBe(100);
@@ -261,11 +293,11 @@ describe("calculateOffsetForIndex", () => {
             expect(result).toBe(0); // Default when key not found
         });
 
-        it("should work when positions has sparse/missing entries", () => {
-            mockState.positions = [0, undefined, 250, 400];
+        it("should fall back to estimated layout when stored positions are sparse", () => {
+            setLayoutValues(mockState, "positions", [0, undefined, 250, 400]);
 
             const result = calculateOffsetForIndex(mockCtx, 1);
-            expect(result).toBe(0);
+            expect(result).toBe(100);
         });
     });
 });

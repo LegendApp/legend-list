@@ -17,7 +17,7 @@ export function updateContentInsetEndAdjustment(ctx: StateContext, previousConte
         updateScroll(ctx, state.scroll, true, { markHasScrolled: false });
 
         const didRetargetInitialScroll = retargetActiveInitialScrollAtEnd(ctx);
-        if (!didRetargetInitialScroll && wasWithinEndThreshold && (Platform.OS !== "web" || insetDiff > 0)) {
+        if (!didRetargetInitialScroll && wasWithinEndThreshold && (!Platform.isWeb || insetDiff > 0)) {
             requestAdjust(ctx, insetDiff);
         }
     }

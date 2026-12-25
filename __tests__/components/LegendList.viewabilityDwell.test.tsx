@@ -39,7 +39,13 @@ async function advance(ms: number) {
     });
 }
 
-async function mount({ horizontal = false, columns = 1, strict = false, synchronousLayout = false } = {}) {
+async function mount({
+    showImmediately = false,
+    horizontal = false,
+    columns = 1,
+    strict = false,
+    synchronousLayout = false,
+} = {}) {
     const calls: OnViewableItemsChangedInfo<(typeof initialData)[number]>[] = [];
     let data = initialData;
     let currentConfig: ViewabilityConfig | undefined = config;
@@ -59,6 +65,7 @@ async function mount({ horizontal = false, columns = 1, strict = false, synchron
                 recycleItems={false}
                 renderItem={() => null}
                 renderScrollComponent={(props) => <Surface {...props} synchronousLayout={synchronousLayout} />}
+                showImmediately={showImmediately}
                 viewabilityConfig={currentConfig}
                 viewabilityConfigCallbackPairs={pairs}
             />
@@ -259,6 +266,22 @@ describe("mounted minimumViewTime", () => {
         list.rendered.unmount();
     });
 
+    it("starts fresh after scrolling without any viewability consumers", async () => {
+        const list = await mount();
+        await advance(280);
+        expect(list.calls[0].viewableItems.map((t) => t.key)).toEqual(["0", "1"]);
+        list.setCallback(undefined);
+        list.scroll(400);
+        await advance(280);
+        const changes: string[][] = [];
+        list.setCallback(({ changed }) => changes.push(changed.map((t) => (t.isViewable ? "+" : "-") + t.key)));
+        await advance(190);
+        expect(changes).toEqual([]);
+        await advance(80);
+        expect(changes).toEqual([["+4", "+5"]]);
+        list.rendered.unmount();
+    });
+
     it("starts a replacement config id without waiting for another scroll", async () => {
         const list = await mount();
         await advance(190);
@@ -320,20 +343,23 @@ describe("mounted minimumViewTime", () => {
         list.rendered.unmount();
     });
 
-    it("restarts dwell after all mounted data is cleared and restored before the old deadline", async () => {
-        const list = await mount();
-        await advance(190);
-        list.replace([]);
-        await advance(20);
-        list.replace(initialData);
-        await advance(50);
-        expect(list.calls).toEqual([]);
-        await advance(190);
-        expect(list.calls).toEqual([]);
-        await advance(10);
-        expect(list.calls.at(-1)!.viewableItems.map((token) => token.key)).toEqual(["0", "1"]);
-        list.rendered.unmount();
-    });
+    it.each([false, true])(
+        "restarts dwell after clearing and restoring mounted data (showImmediately: %s)",
+        async (showImmediately) => {
+            const list = await mount({ showImmediately });
+            await advance(190);
+            list.replace([]);
+            await advance(20);
+            list.replace(initialData);
+            await advance(50);
+            expect(list.calls).toEqual([]);
+            await advance(190);
+            expect(list.calls).toEqual([]);
+            await advance(10);
+            expect(list.calls.at(-1)!.viewableItems.map((token) => token.key)).toEqual(["0", "1"]);
+            list.rendered.unmount();
+        },
+    );
 
     it("reports exits when all mounted data is cleared after dwell completes", async () => {
         const list = await mount();

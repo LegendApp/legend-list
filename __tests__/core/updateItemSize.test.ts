@@ -1,3 +1,4 @@
+import { WorkKey } from "@/core/ScheduledWork";
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import "../setup"; // Import global test setup
 
@@ -5,11 +6,17 @@ import { Platform } from "@/platform/Platform";
 import * as calculateItemsInViewModule from "../../src/core/calculateItemsInView";
 import * as doMaintainScrollAtEndModule from "../../src/core/doMaintainScrollAtEnd";
 import { interruptMaintainScrollAtEnd } from "../../src/core/finishMaintainScrollAtEnd";
-import { getScrollRequestTracker } from "../../src/core/scrollRequestTracker";
+import {
+    materializeLayoutStoreRange,
+    maybeFlushInitialLayoutStoreEstimate,
+    syncLayoutStoreState,
+    syncLayoutStoreStructure,
+} from "../../src/core/layoutStoreLifecycle";
 import { updateItemSizes, updateOneItemSize } from "../../src/core/updateItemSizes";
 import type { StateContext } from "../../src/state/state";
 import type { InternalState } from "../../src/types.internal";
-import { getItemSize } from "../../src/utils/getItemSize";
+import { checkThresholds } from "../../src/utils/checkThresholds";
+import { getItemSizeAtIndex } from "../../src/utils/getItemSize";
 import { normalizeMaintainVisibleContentPosition } from "../../src/utils/normalizeMaintainVisibleContentPosition";
 import { createMockContext } from "../__mocks__/createMockContext";
 
@@ -73,9 +80,178 @@ describe("item size update functions", () => {
 
             const diff = updateOneItemSize(mockCtx, "item_0", sizeObj);
 
-            expect(diff).toBe(50); // 150 - 100 (estimated size from getItemSize)
+            expect(diff).toBe(50);
             expect(mockState.sizesKnown.get("item_0")).toBe(150);
-            expect(mockState.sizes.get("item_0")).toBe(150);
+            expect(mockState.sizes.has("item_0")).toBe(false);
+        });
+
+        it("replaces a retained estimate even if the measurement equals it", () => {
+            mockState.idCache[0] = "item_0";
+            mockState.sizes.set("item_0", 80);
+            const store = syncLayoutStoreStructure(mockCtx)!;
+            expect(store.getSize(0)).toBe(80);
+            expect(updateOneItemSize(mockCtx, "item_0", { height: 80, width: 400 })).toBe(0);
+            expect(store.getMeasuredCount()).toBe(1);
+            expect(mockState.sizesKnown.get("item_0")).toBe(80);
+            expect(mockState.sizes.size).toBe(0);
+        });
+
+        it("updates an active prefix layout store and syncs aggregate total size", () => {
+            const store = syncLayoutStoreStructure(mockCtx)!;
+            syncLayoutStoreState(mockCtx);
+
+            const diff = updateOneItemSize(mockCtx, "item_0", { height: 150, width: 400 });
+
+            expect(diff).toBe(50);
+            expect(store.getSize(0)).toBe(150);
+            expect(mockState.sizesKnown.get("item_0")).toBe(150);
+            expect(mockState.sizes.get("item_0")).toBeUndefined();
+            expect(mockState.totalSize).toBe(550);
+        });
+
+        it("replaces prefix layout store measurements when items are remeasured", () => {
+            const store = syncLayoutStoreStructure(mockCtx)!;
+            store.setMeasuredSize(0, 150);
+            mockState.sizes.set("item_0", 150);
+            mockState.sizesKnown.set("item_0", 150);
+            syncLayoutStoreState(mockCtx);
+
+            const diff = updateOneItemSize(mockCtx, "item_0", { height: 120, width: 400 });
+
+            expect(diff).toBe(-30);
+            expect(store.getSize(0)).toBe(120);
+            expect(mockState.totalSize).toBe(520);
+        });
+
+        it("flushes the initial visible average into the prefix layout estimate", () => {
+            const store = syncLayoutStoreStructure(mockCtx)!;
+            syncLayoutStoreState(mockCtx);
+            materializeLayoutStoreRange(mockCtx, 0, 2);
+            mockState.startBuffered = 0;
+            mockState.startNoBuffer = 0;
+            mockState.endBuffered = 2;
+            mockState.endNoBuffer = 2;
+
+            updateOneItemSize(mockCtx, "item_0", { height: 50, width: 400 });
+            updateOneItemSize(mockCtx, "item_1", { height: 50, width: 400 });
+
+            expect(store.getEstimatedSize()).toBe(100);
+
+            updateOneItemSize(mockCtx, "item_2", { height: 50, width: 400 });
+
+            expect(store.getEstimatedSize()).toBe(50);
+            expect(mockState.totalSize).toBe(250);
+            expect(Object.keys(mockState.idCache)).toEqual(["0", "1", "2"]);
+        });
+
+        it("defers the initial estimate flush while an indexed scroll is active", () => {
+            const store = syncLayoutStoreStructure(mockCtx)!;
+            syncLayoutStoreState(mockCtx);
+            materializeLayoutStoreRange(mockCtx, 0, 2);
+            mockState.startBuffered = 0;
+            mockState.startNoBuffer = 0;
+            mockState.endBuffered = 2;
+            mockState.endNoBuffer = 2;
+            mockState.scrollingTo = { animated: true, index: 4, offset: 400 };
+
+            updateOneItemSize(mockCtx, "item_0", { height: 50, width: 400 });
+            updateOneItemSize(mockCtx, "item_1", { height: 50, width: 400 });
+            updateOneItemSize(mockCtx, "item_2", { height: 50, width: 400 });
+
+            expect(store.getEstimatedSize()).toBe(100);
+            expect(mockState.layout?.didFlushInitialEstimate).toBe(false);
+
+            mockState.scrollingTo = undefined;
+            expect(maybeFlushInitialLayoutStoreEstimate(mockCtx)).toBe(true);
+            expect(store.getEstimatedSize()).toBe(50);
+        });
+
+        it("keeps equal-to-estimate prefix measurements measured after the initial estimate flush", () => {
+            const store = syncLayoutStoreStructure(mockCtx)!;
+            syncLayoutStoreState(mockCtx);
+            materializeLayoutStoreRange(mockCtx, 0, 2);
+            mockState.startBuffered = 0;
+            mockState.startNoBuffer = 0;
+            mockState.endBuffered = 2;
+            mockState.endNoBuffer = 2;
+
+            updateOneItemSize(mockCtx, "item_0", { height: 50, width: 400 });
+            updateOneItemSize(mockCtx, "item_1", { height: 50, width: 400 });
+
+            const diff = updateOneItemSize(mockCtx, "item_2", { height: 100, width: 400 });
+
+            expect(diff).toBe(0);
+            expect(store.getEstimatedSize()).toBeCloseTo(200 / 3);
+            expect(store.getSize(2)).toBe(100);
+            expect(store.getOffset(3)).toBe(200);
+        });
+
+        it("returns zero for sub-threshold prefix measurements while recording them", () => {
+            const store = syncLayoutStoreStructure(mockCtx)!;
+            store.setEstimatedSize(200 / 3);
+            syncLayoutStoreState(mockCtx);
+
+            const diff = updateOneItemSize(mockCtx, "item_0", { height: 66.7, width: 400 });
+
+            expect(diff).toBe(0);
+            expect(store.getSize(0)).toBe(66.75);
+            expect(store.getOffset(1)).toBe(66.75);
+            expect(store.getMeasuredCount()).toBe(1);
+            expect(mockState.sizesKnown.get("item_0")).toBe(66.75);
+        });
+
+        it("ignores stale prefix measurements outside the active store length", () => {
+            syncLayoutStoreStructure(mockCtx);
+            mockState.props.data = mockState.props.data.slice(0, 2);
+            syncLayoutStoreStructure(mockCtx);
+            mockState.indexByKey.set("item_4", 4);
+
+            const diff = updateOneItemSize(mockCtx, "item_4", { height: 80, width: 400 });
+
+            expect(diff).toBe(0);
+            expect(mockState.sizesKnown.get("item_4")).toBeUndefined();
+            expect(mockState.sizes.get("item_4")).toBeUndefined();
+        });
+
+        it("preserves size caches for measurements missing an index mapping", () => {
+            mockState.indexByKey.delete("item_4");
+
+            const diff = updateOneItemSize(mockCtx, "item_4", { height: 80, width: 400 });
+
+            expect(diff).toBe(-20);
+            expect(mockState.sizesKnown.get("item_4")).toBe(80);
+            expect(mockState.sizes.has("item_4")).toBe(false);
+        });
+
+        it("requests an MVCP correction when the initial estimate flush moves the anchor", () => {
+            const dataLength = 20;
+            mockState.props.data = Array.from({ length: dataLength }, (_, index) => ({ id: `item_${index}` }));
+            mockState.props.maintainVisibleContentPosition = normalizeMaintainVisibleContentPosition(true);
+            mockState.indexByKey.clear();
+            for (let index = 0; index < dataLength; index++) {
+                mockState.indexByKey.set(`item_${index}`, index);
+            }
+            const requestedAdjustments: number[] = [];
+            mockState.scrollAdjustHandler.requestAdjust = (amount) => {
+                requestedAdjustments.push(amount);
+            };
+
+            const store = syncLayoutStoreStructure(mockCtx)!;
+            syncLayoutStoreState(mockCtx);
+            materializeLayoutStoreRange(mockCtx, 10, 12);
+            mockState.startBuffered = 10;
+            mockState.startNoBuffer = 10;
+            mockState.endBuffered = 12;
+            mockState.endNoBuffer = 12;
+
+            updateOneItemSize(mockCtx, "item_10", { height: 50, width: 400 });
+            updateOneItemSize(mockCtx, "item_11", { height: 50, width: 400 });
+            updateOneItemSize(mockCtx, "item_12", { height: 50, width: 400 });
+
+            expect(store.getEstimatedSize()).toBe(50);
+            expect(requestedAdjustments).toEqual([-500]);
+            expect(Object.keys(mockState.idCache)).toEqual(["10", "11", "12"]);
+            expect(mockState.totalSize).toBe(1000);
         });
 
         it("should call getFixedItemSize with the correct item", () => {
@@ -88,9 +264,9 @@ describe("item size update functions", () => {
 
             const diff = updateOneItemSize(mockCtx, "item_0", sizeObj);
 
-            expect(diff).toBe(50); // 150 - 100 (estimated size from getItemSize)
+            expect(diff).toBe(50);
             expect(mockState.sizesKnown.get("item_0")).toBe(150);
-            expect(mockState.sizes.get("item_0")).toBe(150);
+            expect(mockState.sizes.has("item_0")).toBe(false);
             expect(calledItem).toBe(mockState.props.data[0]);
         });
 
@@ -116,27 +292,27 @@ describe("item size update functions", () => {
 
         it("ignores one-physical-pixel raw measurement noise for known item sizes", () => {
             mockState.sizesKnown.set("item_0", 66.625);
-            mockState.sizes.set("item_0", 66.625);
+            syncLayoutStoreStructure(mockCtx)!.setMeasuredSize(0, 66.625);
 
             const diff = updateOneItemSize(mockCtx, "item_0", { height: 66.333984375, width: 400 });
 
             expect(diff).toBe(0);
             expect(mockState.sizesKnown.get("item_0")).toBe(66.625);
-            expect(mockState.sizes.get("item_0")).toBe(66.625);
+            expect(mockState.layout?.getSize(0)).toBe(66.625);
         });
 
         it("keeps web whole-pixel size changes responsive", () => {
             const prevPlatform = Platform.OS;
             Platform.OS = "web";
             mockState.sizesKnown.set("item_0", 66);
-            mockState.sizes.set("item_0", 66);
+            syncLayoutStoreStructure(mockCtx)!.setMeasuredSize(0, 66);
 
             try {
                 const diff = updateOneItemSize(mockCtx, "item_0", { height: 66.7, width: 400 });
 
                 expect(diff).toBe(1);
                 expect(mockState.sizesKnown.get("item_0")).toBe(67);
-                expect(mockState.sizes.get("item_0")).toBe(67);
+                expect(mockState.layout?.getSize(0)).toBe(67);
             } finally {
                 Platform.OS = prevPlatform;
             }
@@ -212,13 +388,12 @@ describe("item size update functions", () => {
             expect(average.avg).toBe(80);
         });
 
-        it("should round sizes to quarter pixels", () => {
+        it("should round sizes to the nearest eighth pixel", () => {
             const sizeObj = { height: 150.123456, width: 400 };
 
             updateOneItemSize(mockCtx, "item_0", sizeObj);
 
-            const expectedSize = Math.floor(150.123456 * 8) / 8; // Quarter pixel rounding
-            expect(mockState.sizesKnown.get("item_0")).toBe(expectedSize);
+            expect(mockState.sizesKnown.get("item_0")).toBe(150.125);
         });
 
         it("should handle zero and negative sizes", () => {
@@ -304,15 +479,16 @@ describe("item size update functions", () => {
                     rafCallback = callback;
                     return 1;
                 });
-                runTrackedScrollToEnd = mock(() => new Promise<void>(() => {}));
+                runTrackedScrollToEnd = mock(() => true);
 
                 mockState.props.maintainScrollAtEnd = {
                     animated: false,
                     on: { itemLayout: true },
                 };
-                getScrollRequestTracker(mockCtx).runNowIfIdle = () => runTrackedScrollToEnd();
-                mockState.totalSize = 1000;
-                mockCtx.values.set("totalSize", 1000);
+                mockCtx.scrollToEnd = () => runTrackedScrollToEnd();
+                mockState.props.data = Array.from({ length: 10 }, (_, index) => ({ id: `item${index + 1}` }));
+                syncLayoutStoreStructure(mockCtx);
+                syncLayoutStoreState(mockCtx);
                 mockState.scroll = 400;
             });
 
@@ -367,6 +543,7 @@ describe("item size update functions", () => {
                     interruptMaintainScrollAtEnd(mockCtx);
                     mockState.scroll = 380;
                     mockState.isDragging = false;
+                    checkThresholds(mockCtx);
 
                     updateItemAndFlush(mockCtx, "item_0", { height: 150, width: 400 });
                     await Promise.resolve();
@@ -439,21 +616,20 @@ describe("item size update functions", () => {
             doMaintainScrollAtEndSpy.mockRestore();
         });
 
-        it("keeps totalSize correct when an averaged size is cached before measurement", () => {
+        it("reads an estimate without changing the layout total before measurement", () => {
             const ctx = createMockContext(
                 {
                     numContainers: 0,
                     readyToRender: true,
                 },
                 {
-                    averageSizes: { "": { avg: 20, num: 1 } },
                     didContainersLayout: true,
                     didFinishInitialScroll: true,
                     endBuffered: -1,
                     indexByKey: new Map([["item_0", 0]]),
                     props: {
                         data: [{ id: "item1", name: "First" }],
-                        estimatedItemSize: undefined,
+                        estimatedItemSize: 20,
                         onItemSizeChanged: undefined,
                     },
                     startBuffered: 1,
@@ -462,8 +638,10 @@ describe("item size update functions", () => {
             );
             const state = ctx.state;
 
-            // Prime the cache with an averaged size without touching totalSize.
-            getItemSize(ctx, "item_0", 0, state.props.data[0], true);
+            syncLayoutStoreStructure(ctx);
+            syncLayoutStoreState(ctx);
+            expect(getItemSizeAtIndex(ctx, 0)).toBe(20);
+            expect(state.sizes.size).toBe(0);
 
             expect(state.totalSize).toBe(20);
 
@@ -571,7 +749,7 @@ describe("item size update functions", () => {
 
                     expect(calculateSpy).not.toHaveBeenCalled();
                     expect(rafCallbacks.length).toBe(1);
-                    expect(mockState.scheduledWork.has("mvcpRecalculate")).toBe(true);
+                    expect(mockState.scheduledWork.has(WorkKey.mvcpRecalculate)).toBe(true);
 
                     rafCallbacks[0](0);
 
@@ -580,7 +758,7 @@ describe("item size update functions", () => {
                         doMVCP: true,
                         mvcpAdjustmentSource: "item-size",
                     });
-                    expect(mockState.scheduledWork.has("mvcpRecalculate")).toBe(false);
+                    expect(mockState.scheduledWork.has(WorkKey.mvcpRecalculate)).toBe(false);
                 } finally {
                     rafSpy.mockRestore();
                     calculateSpy.mockRestore();
@@ -626,7 +804,7 @@ describe("item size update functions", () => {
                         // The end follow scrolls to the new total, so positions must commit with it.
                         expect(calculateSpy).toHaveBeenCalledTimes(1);
                         expect(rafSpy).not.toHaveBeenCalled();
-                        expect(mockState.scheduledWork.has("mvcpRecalculate")).toBe(false);
+                        expect(mockState.scheduledWork.has(WorkKey.mvcpRecalculate)).toBe(false);
                     } finally {
                         rafSpy.mockRestore();
                         maintainSpy.mockRestore();
@@ -660,7 +838,7 @@ describe("item size update functions", () => {
                     };
 
                     updateItemAndFlush(mockCtx, "item_0", { height: 150, width: 400 });
-                    expect(mockState.scheduledWork.has("mvcpRecalculate")).toBe(true);
+                    expect(mockState.scheduledWork.has(WorkKey.mvcpRecalculate)).toBe(true);
 
                     mockState.mvcpAnchorLock = undefined;
                     updateItemAndFlush(mockCtx, "item_0", { height: 180, width: 400 });
@@ -671,7 +849,7 @@ describe("item size update functions", () => {
                         doMVCP: true,
                         mvcpAdjustmentSource: "item-size",
                     });
-                    expect(mockState.scheduledWork.has("mvcpRecalculate")).toBe(false);
+                    expect(mockState.scheduledWork.has(WorkKey.mvcpRecalculate)).toBe(false);
                 } finally {
                     globalThis.cancelAnimationFrame = originalCancelAnimationFrame;
                     rafSpy.mockRestore();
@@ -706,7 +884,7 @@ describe("item size update functions", () => {
                         expect(calculateSpy).toHaveBeenNthCalledWith(1, mockCtx);
                         expect(calculateSpy).toHaveBeenNthCalledWith(2, mockCtx);
                         expect(mockState.userScrollAnchorReset).toBeUndefined();
-                        expect(mockState.scheduledWork.has("mvcpRecalculate")).toBe(false);
+                        expect(mockState.scheduledWork.has(WorkKey.mvcpRecalculate)).toBe(false);
                     } finally {
                         rafSpy.mockRestore();
                         calculateSpy.mockRestore();
@@ -744,7 +922,7 @@ describe("item size update functions", () => {
                     expect(calculateSpy).toHaveBeenNthCalledWith(2, mockCtx);
                     expect(rafCallbacks.length).toBe(0);
                     expect(mockState.userScrollAnchorReset?.keys).toEqual(new Set(["item_2", "item_3"]));
-                    expect(mockState.scheduledWork.has("mvcpRecalculate")).toBe(false);
+                    expect(mockState.scheduledWork.has(WorkKey.mvcpRecalculate)).toBe(false);
                 } finally {
                     rafSpy.mockRestore();
                     calculateSpy.mockRestore();
@@ -779,7 +957,7 @@ describe("item size update functions", () => {
                     expect(calculateSpy).toHaveBeenCalledTimes(2);
                     expect(rafCallbacks.length).toBe(0);
                     expect(mockState.userScrollAnchorReset?.keys).toEqual(new Set(["item_2", "item_3"]));
-                    expect(mockState.scheduledWork.has("mvcpRecalculate")).toBe(false);
+                    expect(mockState.scheduledWork.has(WorkKey.mvcpRecalculate)).toBe(false);
 
                     for (let i = 2; i < 4; i++) {
                         updateItemAndFlush(mockCtx, `item_${i}`, { height: 150 + i * 10, width: 400 });
@@ -824,7 +1002,7 @@ describe("item size update functions", () => {
                     expect(calculateSpy).toHaveBeenNthCalledWith(2, mockCtx);
                     expect(rafCallbacks.length).toBe(0);
                     expect(mockState.userScrollAnchorReset?.keys).toEqual(new Set(["item_2", "item_3"]));
-                    expect(mockState.scheduledWork.has("mvcpRecalculate")).toBe(false);
+                    expect(mockState.scheduledWork.has(WorkKey.mvcpRecalculate)).toBe(false);
                 } finally {
                     rafSpy.mockRestore();
                     calculateSpy.mockRestore();

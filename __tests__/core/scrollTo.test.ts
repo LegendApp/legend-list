@@ -1,13 +1,17 @@
+import { WorkKey } from "@/core/ScheduledWork";
+import { Signal } from "@/state/Signal";
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import "../setup";
 
 import { checkFinishedScroll } from "@/core/checkFinishedScroll";
 import * as doScrollToModule from "@/core/doScrollTo";
+import { syncLayoutStoreState, syncLayoutStoreStructure } from "@/core/layoutStoreLifecycle";
 import { scrollTo } from "@/core/scrollTo";
 import * as updateScrollModule from "@/core/updateScroll";
 import { Platform } from "@/platform/Platform";
 import type { StateContext } from "@/state/state";
 import { createMockContext } from "../__mocks__/createMockContext";
+import { setLayoutValue } from "../helpers/layoutStore";
 
 describe("scrollTo", () => {
     let mockCtx: StateContext;
@@ -41,7 +45,7 @@ describe("scrollTo", () => {
             mockCtx.state.scrollPending = 25;
             mockCtx.state.didFinishInitialScroll = true;
             const resolve = mock(() => {});
-            mockCtx.state.pendingScrollResolve = resolve;
+            mockCtx.state.scrollRequest = { resolve: resolve };
             let frame: FrameRequestCallback | undefined;
             const frameSpy = spyOn(globalThis, "requestAnimationFrame").mockImplementation((callback) => {
                 frame = callback;
@@ -80,10 +84,10 @@ describe("scrollTo", () => {
         globalThis.cancelAnimationFrame = ((id: number) => {
             cancelCalls.push(id);
         }) as typeof cancelAnimationFrame;
-        mockCtx.state.scheduledWork.frame(() => {}, "checkFinishedScrollFrame");
-        mockCtx.state.scheduledWork.frame(() => {}, "checkFinishedScrollRetryFrame");
-        mockCtx.state.scheduledWork.timeout(() => {}, 100, "checkFinishedScrollFallback");
-        mockCtx.state.scheduledWork.register("platformScrollCompletion", platformCleanup);
+        mockCtx.state.scheduledWork.frame(() => {}, WorkKey.checkFinishedScrollFrame);
+        mockCtx.state.scheduledWork.frame(() => {}, WorkKey.checkFinishedScrollRetryFrame);
+        mockCtx.state.scheduledWork.timeout(() => {}, 100, WorkKey.checkFinishedScrollFallback);
+        mockCtx.state.scheduledWork.register(WorkKey.platformScrollCompletion, platformCleanup);
 
         try {
             scrollTo(mockCtx, { animated: true, offset: 60 });
@@ -95,13 +99,14 @@ describe("scrollTo", () => {
         expect(cancelCalls).toHaveLength(2);
         expect(clearTimeoutCalls).toHaveLength(1);
         expect(platformCleanup).toHaveBeenCalledTimes(1);
-        expect(mockCtx.state.scheduledWork.has("checkFinishedScrollFrame")).toBe(false);
-        expect(mockCtx.state.scheduledWork.has("checkFinishedScrollRetryFrame")).toBe(false);
-        expect(mockCtx.state.scheduledWork.has("checkFinishedScrollFallback")).toBe(false);
-        expect(mockCtx.state.scheduledWork.has("platformScrollCompletion")).toBe(false);
+        expect(mockCtx.state.scheduledWork.has(WorkKey.checkFinishedScrollFrame)).toBe(false);
+        expect(mockCtx.state.scheduledWork.has(WorkKey.checkFinishedScrollRetryFrame)).toBe(false);
+        expect(mockCtx.state.scheduledWork.has(WorkKey.checkFinishedScrollFallback)).toBe(false);
+        expect(mockCtx.state.scheduledWork.has(WorkKey.platformScrollCompletion)).toBe(false);
     });
 
     it("keeps initial iOS scrolls local while arming the native watchdog", () => {
+        mockCtx.state.initialScroll = { contentOffset: 120, kind: "offset" };
         scrollTo(mockCtx, {
             animated: false,
             isInitialScroll: true,
@@ -117,10 +122,7 @@ describe("scrollTo", () => {
             offset: 120,
             targetOffset: 120,
         });
-        expect(mockCtx.state.initialScrollSession?.completion?.watchdog).toEqual({
-            startScroll: 25,
-            targetOffset: 120,
-        });
+        expect(mockCtx.state.initialScroll?.completion?.pendingOffset).toBe(120);
         expect(mockCtx.state.hasScrolled).toBe(false);
         expect(updateScrollSpy).not.toHaveBeenCalled();
     });
@@ -150,35 +152,12 @@ describe("scrollTo", () => {
         expect(mockCtx.state.scrollPending).toBe(700);
     });
 
-    it("captures a frozen average size snapshot when starting a scroll", () => {
-        mockCtx.state.averageSizes = {
-            "": { avg: 80, num: 4 },
-            large: { avg: 120, num: 2 },
-        };
-
-        scrollTo(mockCtx, {
-            animated: true,
-            index: 5,
-            itemSize: 80,
-            offset: 200,
-        });
-
-        expect(mockCtx.state.scrollingTo).toMatchObject({
-            animated: true,
-            averageSizeSnapshot: { "": 80, large: 120 },
-            index: 5,
-            itemSize: 80,
-            offset: 200,
-            targetOffset: 200,
-        });
-    });
-
     it("precomputes the target range for non-animated imperative scrolls", () => {
         mockCtx.state.props.data = Array.from({ length: 10 }, (_, index) => ({ id: index }));
         mockCtx.state.props.estimatedItemSize = 80;
         mockCtx.state.scrollLength = 300;
         for (let index = 0; index < 10; index++) {
-            mockCtx.state.positions[index] = index * 80;
+            setLayoutValue(mockCtx.state, "positions", index, index * 80);
         }
 
         scrollTo(mockCtx, {
@@ -194,6 +173,7 @@ describe("scrollTo", () => {
         });
         expect(updateScrollSpy).toHaveBeenCalledWith(mockCtx, 200, true, {
             markHasScrolled: false,
+            preparingIndex: false,
         });
         expect(doScrollToSpy).toHaveBeenCalledWith(mockCtx, {
             animated: false,
@@ -210,7 +190,7 @@ describe("scrollTo", () => {
         mockCtx.state.scrollLength = 100;
         mockCtx.state.triggerCalculateItemsInView = triggerCalculateItemsInView;
         for (let index = 0; index < 20; index++) {
-            mockCtx.state.positions[index] = index * 50;
+            setLayoutValue(mockCtx.state, "positions", index, index * 50);
         }
 
         scrollTo(mockCtx, {
@@ -229,13 +209,14 @@ describe("scrollTo", () => {
         expect(mockCtx.state.scroll).toBe(25);
     });
 
-    it("does not expand scroll target pins through uncomputed tail positions", () => {
+    it("pins the target viewport from estimated store offsets", () => {
         const triggerCalculateItemsInView = mock(() => undefined);
         mockCtx.state.props.data = Array.from({ length: 10_000 }, (_, index) => ({ id: index }));
         mockCtx.state.props.estimatedItemSize = 50;
         mockCtx.state.scrollLength = 100;
         mockCtx.state.triggerCalculateItemsInView = triggerCalculateItemsInView;
-        mockCtx.state.positions[900] = 45_000;
+        syncLayoutStoreStructure(mockCtx);
+        syncLayoutStoreState(mockCtx);
 
         scrollTo(mockCtx, {
             animated: true,
@@ -245,18 +226,20 @@ describe("scrollTo", () => {
         });
 
         expect(mockCtx.state.scrollTargetPinnedRange).toEqual({
-            end: 900,
+            end: 902,
             start: 900,
         });
         expect(triggerCalculateItemsInView).toHaveBeenCalledWith();
     });
 
-    it("pins only the target index when its position is not computed yet", () => {
+    it("pins the target viewport from the prefix layout store when positions are sparse", () => {
         const triggerCalculateItemsInView = mock(() => undefined);
         mockCtx.state.props.data = Array.from({ length: 10_000 }, (_, index) => ({ id: index }));
         mockCtx.state.props.estimatedItemSize = 50;
         mockCtx.state.scrollLength = 100;
         mockCtx.state.triggerCalculateItemsInView = triggerCalculateItemsInView;
+        syncLayoutStoreStructure(mockCtx);
+        syncLayoutStoreState(mockCtx);
 
         scrollTo(mockCtx, {
             animated: true,
@@ -266,9 +249,33 @@ describe("scrollTo", () => {
         });
 
         expect(mockCtx.state.scrollTargetPinnedRange).toEqual({
-            end: 900,
+            end: 902,
             start: 900,
         });
+        expect(triggerCalculateItemsInView).toHaveBeenCalledWith();
+    });
+
+    it("pins offset-only animated scroll targets from the prefix layout store", () => {
+        const triggerCalculateItemsInView = mock(() => undefined);
+        mockCtx.state.props.data = Array.from({ length: 10_000 }, (_, index) => ({ id: index }));
+        mockCtx.state.props.estimatedItemSize = 50;
+        mockCtx.state.scrollForNextCalculateItemsInView = { bottom: 250, top: 50 };
+        mockCtx.state.scrollLength = 100;
+        mockCtx.state.triggerCalculateItemsInView = triggerCalculateItemsInView;
+        syncLayoutStoreStructure(mockCtx);
+        syncLayoutStoreState(mockCtx);
+
+        scrollTo(mockCtx, {
+            animated: true,
+            offset: 45_000,
+        });
+
+        expect(mockCtx.state.scrollTargetPinnedRange).toEqual({
+            end: 902,
+            start: 900,
+        });
+        expect(mockCtx.state.scrollForNextCalculateItemsInView).toBeUndefined();
+        expect(updateScrollSpy).not.toHaveBeenCalled();
         expect(triggerCalculateItemsInView).toHaveBeenCalledWith();
     });
 
@@ -279,7 +286,7 @@ describe("scrollTo", () => {
         mockCtx.state.scrollLength = 100;
         mockCtx.state.triggerCalculateItemsInView = triggerCalculateItemsInView;
         for (let index = 0; index < 20; index++) {
-            mockCtx.state.positions[index] = index * 50;
+            setLayoutValue(mockCtx.state, "positions", index, index * 50);
         }
 
         scrollTo(mockCtx, {
@@ -298,7 +305,7 @@ describe("scrollTo", () => {
         expect(triggerCalculateItemsInView).toHaveBeenCalledWith();
     });
 
-    it("pins offset-only animated scroll targets from the position table", () => {
+    it("pins offset-only animated scroll targets from explicit test offsets", () => {
         const triggerCalculateItemsInView = mock(() => undefined);
         mockCtx.state.props.data = Array.from({ length: 20 }, (_, index) => ({ id: index }));
         mockCtx.state.props.estimatedItemSize = 50;
@@ -306,7 +313,7 @@ describe("scrollTo", () => {
         mockCtx.state.scrollLength = 100;
         mockCtx.state.triggerCalculateItemsInView = triggerCalculateItemsInView;
         for (let index = 0; index < 20; index++) {
-            mockCtx.state.positions[index] = index * 50;
+            setLayoutValue(mockCtx.state, "positions", index, index * 50);
         }
 
         scrollTo(mockCtx, {
@@ -339,11 +346,11 @@ describe("scrollTo", () => {
             mockCtx.state.totalSize = 120 * 64;
             mockCtx.state.scrollLength = 812;
             mockCtx.values.set("headerSize", geometry.header);
-            mockCtx.values.set("stylePaddingTop", geometry.padding);
-            mockCtx.values.set("alignItemsAtEndPadding", geometry.alignment);
-            mockCtx.values.set("scrollAdjustPending", geometry.pending);
+            mockCtx.values.set(Signal.stylePaddingTop, geometry.padding);
+            mockCtx.values.set(Signal.alignItemsAtEndPadding, geometry.alignment);
+            mockCtx.values.set(Signal.scrollAdjustPending, geometry.pending);
             for (let index = 0; index < 120; index++) {
-                mockCtx.state.positions[index] = index * 64;
+                setLayoutValue(mockCtx.state, "positions", index, index * 64);
             }
             scrollTo(mockCtx, { animated: true, offset: geometry.offset });
             expect(mockCtx.state.scrollTargetPinnedRange).toEqual({ end: geometry.end, start: geometry.start });
@@ -355,10 +362,10 @@ describe("scrollTo", () => {
         mockCtx.state.props.getFixedItemSize = () => 10;
         mockCtx.state.totalSize = 300;
         mockCtx.state.scrollLength = 10;
-        mockCtx.values.set("stylePaddingTop", 0.7);
-        mockCtx.values.set("scrollAdjustPending", 0.1);
+        mockCtx.values.set(Signal.stylePaddingTop, 0.7);
+        mockCtx.values.set(Signal.scrollAdjustPending, 0.1);
         for (let index = 0; index < 30; index++) {
-            mockCtx.state.positions[index] = index * 10;
+            setLayoutValue(mockCtx.state, "positions", index, index * 10);
         }
 
         scrollTo(mockCtx, { animated: true, offset: 100.1 });
@@ -368,38 +375,45 @@ describe("scrollTo", () => {
 
     it("pins visible cells when the last cell in the leading row is shorter than the scroll offset", () => {
         mockCtx.state.props.data = ["tall", "short", "nextTall", "nextShort"];
-        mockCtx.state.positions = [0, 0, 300, 300];
         mockCtx.state.props.numColumns = 2;
-        mockCtx.values.set("numColumns", 2);
+        mockCtx.values.set(Signal.numColumns, 2);
         mockCtx.state.sizesKnown = new Map([
             ["item_0", 300],
             ["item_1", 50],
             ["item_2", 300],
             ["item_3", 50],
         ]);
+        mockCtx.state.props.keyExtractor = (item) => item;
+        syncLayoutStoreStructure(mockCtx);
+        mockCtx.state.layout!.setMeasuredSize(0, 300);
+        mockCtx.state.layout!.setMeasuredSize(1, 50);
+        mockCtx.state.layout!.setMeasuredSize(2, 300);
+        mockCtx.state.layout!.setMeasuredSize(3, 50);
         mockCtx.state.scrollLength = 200;
         scrollTo(mockCtx, { animated: true, offset: 100 });
         expect(mockCtx.state.scrollTargetPinnedRange).toEqual({ end: 3, start: 0 });
     });
 
-    it("skips offset-only target pinning when known positions do not cover the target offset", () => {
+    it("pins offset-only target ranges from estimated store offsets", () => {
         const triggerCalculateItemsInView = mock(() => undefined);
         mockCtx.state.props.data = Array.from({ length: 10_000 }, (_, index) => ({ id: index }));
         mockCtx.state.props.estimatedItemSize = 50;
         mockCtx.state.scrollLength = 100;
         mockCtx.state.triggerCalculateItemsInView = triggerCalculateItemsInView;
         mockCtx.state.totalSize = 500_000;
-        for (let index = 0; index < 100; index++) {
-            mockCtx.state.positions[index] = index * 50;
-        }
+        syncLayoutStoreStructure(mockCtx);
+        syncLayoutStoreState(mockCtx);
 
         scrollTo(mockCtx, {
             animated: true,
             offset: 45_000,
         });
 
-        expect(mockCtx.state.scrollTargetPinnedRange).toBeUndefined();
-        expect(triggerCalculateItemsInView).not.toHaveBeenCalled();
+        expect(mockCtx.state.scrollTargetPinnedRange).toEqual({
+            end: 902,
+            start: 900,
+        });
+        expect(triggerCalculateItemsInView).toHaveBeenCalledWith();
     });
 
     it("does not precompute the target range for synthetic noScrollingTo scrolls", () => {
@@ -413,15 +427,12 @@ describe("scrollTo", () => {
     });
 
     it("preserves the original watchdog start scroll across forced retries", () => {
-        mockCtx.state.initialScrollSession = {
+        mockCtx.state.initialScroll = {
+            ...mockCtx.state.initialScroll,
             completion: {
-                watchdog: {
-                    startScroll: 25,
-                    targetOffset: 100,
-                },
+                pendingOffset: 100,
             },
-            kind: "bootstrap",
-            previousDataLength: 0,
+            kind: "index",
         };
         mockCtx.state.scroll = 80;
 
@@ -438,23 +449,17 @@ describe("scrollTo", () => {
             isInitialScroll: true,
             offset: 140,
         });
-        expect(mockCtx.state.initialScrollSession?.completion?.watchdog).toEqual({
-            startScroll: 25,
-            targetOffset: 140,
-        });
+        expect(mockCtx.state.initialScroll?.completion?.pendingOffset).toBe(140);
         expect(mockCtx.state.hasScrolled).toBe(false);
     });
 
     it("clears a stale watchdog target when an initial retry recomputes to zero", () => {
-        mockCtx.state.initialScrollSession = {
+        mockCtx.state.initialScroll = {
+            ...mockCtx.state.initialScroll,
             completion: {
-                watchdog: {
-                    startScroll: 25,
-                    targetOffset: 36,
-                },
+                pendingOffset: 36,
             },
-            kind: "bootstrap",
-            previousDataLength: 0,
+            kind: "index",
         };
 
         scrollTo(mockCtx, {
@@ -470,7 +475,7 @@ describe("scrollTo", () => {
             isInitialScroll: true,
             offset: 0,
         });
-        expect(mockCtx.state.initialScrollSession?.completion?.watchdog).toBeUndefined();
+        expect(mockCtx.state.initialScroll?.completion?.pendingOffset).toBeUndefined();
         expect(mockCtx.state.scrollingTo).toEqual({
             animated: false,
             isInitialScroll: true,
