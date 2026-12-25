@@ -479,7 +479,7 @@ export class Viewport<T> {
         const layout = next.layoutInternal;
         const keep = next.maintainVisibleContentPosition;
         const keepSizes = keepSize(keep);
-        if (this.held?.receipts && !keepSizes) this.held = undefined;
+        if (!keepSizes && this.held?.receipts) this.held = undefined;
         if (
             !structural &&
             !layoutChanged &&
@@ -590,10 +590,12 @@ export class Viewport<T> {
         return anchor;
     }
 
-    // Whether a row on screen still has an estimated size.
-    needsRows() {
+    // Whether a row on screen, or any mounted row, still has an estimated size.
+    needsRows(all?: boolean) {
         const { start, end, geometry } = this;
-        return this.frame.rows.some((row) => row.index >= start && row.index <= end && geometry.needsSize(row));
+        return this.frame.rows.some(
+            (row) => geometry.needsSize(row) && (all || (row.index >= start && row.index <= end)),
+        );
     }
 
     // The row at the scroll offset.
@@ -667,12 +669,12 @@ export class Viewport<T> {
         const local = offset - leading;
         if (abs(delta) > 1) {
             this.aimed = false;
-            if (event) {
+        }
+        if (event) {
+            if (abs(delta) > 1) {
                 if (this.held?.receipts) this.held = undefined;
                 if (this.landing?.initial) this.landing = undefined;
             }
-        }
-        if (event) {
             this.stride = observeMotion(this, offset, delta, event.nativeSize, event.speed);
             if (this.scrollWithin(offset, true)) return true;
             if (!this.split && (isWeb || (!pin && (!headers || this.nativeSticky))) && offset >= 0 && offset <= end) {
@@ -792,13 +794,12 @@ export class Viewport<T> {
                 (this.anchorFromEnd && bottom > 0
                     ? previous.lastAt(bottom - 0.001)
                     : measurementAnchor(this, this.overlap ?? this.visible));
-            const landing = this.aimed && !this.held && this.needsRows();
+            const landing = this.aimed && this.needsRows();
             const moved = this.measure(measured.measurements, anchor);
             if (moved === undefined) return this.frame;
             // AppKit defers end following until the next frame. A second, top-row correction
             // would make a late report of the old end look like a reversal.
             if (
-                !landing &&
                 (isNative || !this.browserMotion || this.held?.receipts) &&
                 !this.fling &&
                 !(
@@ -806,7 +807,7 @@ export class Viewport<T> {
                     (this.pin?.ownsOffset || (this.inputs.synchronous === "macos" && (this.pin || follow)))
                 ) &&
                 anchor < previous.length &&
-                (this.held || keepSize(this.inputs.maintainVisibleContentPosition))
+                (this.held || (!landing && keepSize(this.inputs.maintainVisibleContentPosition)))
             ) {
                 if (isNative && this.seek !== undefined) this.seek += moved;
                 offset += moved;
@@ -824,7 +825,7 @@ export class Viewport<T> {
                 this.approach = change.approach;
                 restored = this.overlap ??= this.start;
             } else target = (change as { target: Target }).target;
-            this.aimed = !!target && "offset" in target;
+            this.aimed = target && "offset" in target;
         } else if (observed || hostUpdate) {
             if (hostUpdate) {
                 // Count a host-confirmed offset as motion only once.

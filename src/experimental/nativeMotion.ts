@@ -278,8 +278,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                     afterCommit = prepareNextFrame;
                     return controls.publish(v.update({ approach: { bottom, start, to, top } }));
                 }
-                if (route && waits++ < 6 && v.frame.rows.some((row) => v.geometry.needsSize(row)))
-                    return prepareNextFrame();
+                if (route && waits++ < 6 && v.needsRows(true)) return prepareNextFrame();
                 if (far) scrollTo(controls, start);
                 if (v.approach !== prepared) return;
             }

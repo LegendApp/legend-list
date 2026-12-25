@@ -548,7 +548,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         sizes.revision = revision();
         // Size new rows the next paint can show. ResizeObserver's update would commit after it.
         if (sizes.layout) {
-            const { start: from, end: to } = v;
             const measurements: [Row<T>, number][] = [];
             if (
                 reflow ||
@@ -556,7 +555,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 controls.webAnimating ||
                 v.browserMotion ||
                 (props.maintainScrollAtEnd && v.followingEnd) ||
-                fresh.some((row) => row.index >= from && row.index <= to && v.geometry.needsSize(row))
+                v.needsRows()
             )
                 for (const row of fresh) readRow(measurements, row);
             controls.measureRows(shown, measurements);

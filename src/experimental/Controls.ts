@@ -107,12 +107,12 @@ export class Controls<T> {
     // A React commit and a native receipt can arrive in either order. Both wait
     // for the destination to measure before releasing an instant jump.
     waitForRows() {
-        const { landing, frame, geometry } = this.view;
+        const { landing } = this.view;
         if (
             !landing ||
             ((isNative || !this.webAnimating) &&
-                !this.motion?.waitForEndLayout?.() &&
-                !frame.rows.some((row) => geometry.needsSize(row)))
+                !(isNative && this.motion?.waitForEndLayout?.()) &&
+                !this.view.needsRows(true))
         )
             return false;
         this.setDeadline(max(0, min(160, landing.expires - timestamp())), () => {
