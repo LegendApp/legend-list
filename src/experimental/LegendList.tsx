@@ -15,6 +15,7 @@ import {
     type Handle,
     hostProps,
     type ListProps,
+    useContentGap,
     useScrollCallback,
     useViewport,
 } from "./useViewport";
@@ -57,9 +58,9 @@ function flat(style: unknown): React.CSSProperties | undefined {
 }
 
 function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
-    const props = normalizeProps(inputProps);
+    const content = flat(inputProps.contentContainerStyle);
+    const { props } = useContentGap(normalizeProps(inputProps), content);
     const { horizontal: h, rtl, ItemSeparatorComponent: Separator } = props;
-    const content = flat(props.contentContainerStyle);
     const outer = flat(props.style);
     const { showsHorizontalScrollIndicator: showX = true, showsVerticalScrollIndicator: showY = true } = props;
     const host = useRef<HTMLElement | null>(null);

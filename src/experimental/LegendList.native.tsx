@@ -30,6 +30,7 @@ import {
     type ListProps,
     placementTolerance,
     type RenderSeparator,
+    useContentGap,
     useScrollCallback,
     useViewport,
 } from "./useViewport";
@@ -355,16 +356,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const host = useRef<NativeScroller>(null);
     const { horizontal: h, ItemSeparatorComponent: Separator } = normalized;
     const content = ReactNative.StyleSheet.flatten(normalized.contentContainerStyle);
-    // Rows are positioned absolutely. Geometry uses rowGap along the scroll axis on both orientations.
-    const rowSpacing = content?.rowGap ?? content?.gap;
-    const columnSpacing = content?.columnGap ?? content?.gap;
-    const spacing = useMemo(() => {
-        const x = finite(columnSpacing) ? columnSpacing : 0;
-        const y = finite(rowSpacing) ? rowSpacing : 0;
-        if (x || y) return { columnGap: h ? y : x, rowGap: h ? x : y };
-    }, [h, rowSpacing, columnSpacing]);
-    const props: Props<T> =
-        spacing && !normalized.columnWrapperStyle ? { ...normalized, columnWrapperStyle: spacing } : normalized;
+    const { props, spacing } = useContentGap(normalized, content);
     const rtl = props.rtl ?? ReactNative.I18nManager?.isRTL;
     const axis = h ? "width" : "height";
     const coordinate = h ? "x" : "y";

@@ -796,8 +796,10 @@ async function runPolicies(browser, reference) {
             window.read=()=>{
                 const s=ref.current.getState();
                 return {offset:s.scroll,length:s.contentLength,start:s.start,end:s.end,
-                    rows:[...document.querySelectorAll("[data-id]")].map(node=>[+node.dataset.id,node.getBoundingClientRect().top])
-                        .filter(([,top])=>top<200&&top>-50).sort((a,b)=>a[1]-b[1])};
+                    rows:[...document.querySelectorAll("[data-id]")].map(node=>{
+                        const {top,left,width}=node.getBoundingClientRect();
+                        return [+node.dataset.id,top,left,width];
+                    }).filter(([,top])=>top<200&&top>-50).sort((a,b)=>a[1]-b[1]||a[0]-b[0])};
             };
         `,
         },
@@ -1230,6 +1232,9 @@ async function runPolicies(browser, reference) {
         await mount("padding", { contentContainerStyle: { paddingTop: 21, paddingBottom: 14 } });
         await page.evaluate(() => window.jump("scrollToIndex", { index: 44, viewOffset: 13 }));
         await capture("padding");
+        await mount("content gap", { contentContainerStyle: { gap: 12 } });
+        await page.evaluate(() => window.jump("scrollToIndex", { index: 44 }));
+        await capture("content gap");
         for (const minHeight of [380, "160%"]) {
             await mount("minimum-" + minHeight, { contentContainerStyle: { minHeight } }, [0, 1]);
             for (const [method, options] of [
