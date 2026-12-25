@@ -11,6 +11,7 @@
 - Fix: Native lists stop reporting that they follow the end once an animated scroll leaves it.
 - Fix: The synchronous scroll adapter keeps a distant Android jump when the content gets shorter before it lands. Requires an adapter newer than 0.2.2.
 - Fix: Touches beside a sticky header on native reach the rows underneath.
+- Fix: Lists with several sticky headers reserve containers for them up front, instead of warning and creating more while scrolling.
 - Fix: End-aligned web lists keep rows visible during large scroll steps.
 - Feat: The optional synchronous scroll adapter now includes an Expo config plugin that registers the Android scroll manager during prebuild.
 - Fix: Retain index-keyed measurements across array edits and preserve existing public wrapper and handwritten-ref types.

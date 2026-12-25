@@ -44,7 +44,11 @@ export function doInitialAllocateContainers(ctx: StateContext): boolean | undefi
         }
 
         set$(ctx, "numContainers", numContainers);
-        set$(ctx, "numContainersPooled", getInitialContainerPoolSize(dataLength, numContainers, fullWindowCount));
+        set$(
+            ctx,
+            "numContainersPooled",
+            getInitialContainerPoolSize(dataLength, numContainers, fullWindowCount, state.props.stickyHeaderIndicesArr),
+        );
 
         if (state.lastLayout || state.hasEstimatedInitialLayout) {
             if (state.initialScroll && !state.hasEstimatedInitialLayout) {
