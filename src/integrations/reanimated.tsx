@@ -1,6 +1,13 @@
 import * as React from "react";
 import { type ComponentProps, useCallback } from "react";
-import { type LayoutChangeEvent, type ScrollViewProps, type StyleProp, View, type ViewStyle } from "react-native";
+import {
+    type LayoutChangeEvent,
+    Platform,
+    type ScrollViewProps,
+    type StyleProp,
+    View,
+    type ViewStyle,
+} from "react-native";
 import Reanimated, {
     type SharedValue,
     useAnimatedRef,
@@ -117,7 +124,11 @@ const ReanimatedScrollBridge = typedMemo(function ReanimatedScrollBridgeComponen
             {scrollOffset && (
                 <ReanimatedScrollOffsetTracker animatedScrollRef={animatedScrollRef} scrollOffset={scrollOffset} />
             )}
-            <ScrollComponent {...props} ref={combinedRef} />
+            <ScrollComponent
+                {...props}
+                ref={combinedRef}
+                scrollEventThrottle={Platform.OS === "web" && !renderScrollComponent ? 1 : props.scrollEventThrottle}
+            />
         </>
     );
 });
