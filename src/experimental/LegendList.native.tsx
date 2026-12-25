@@ -497,13 +497,22 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         const enabled = read();
         setForwarded((last) => (enabled ? (last ?? read) : undefined));
     };
+    const ratio = ReactNative.PixelRatio.get();
+    const epsilon = 1 / ratio + 0.01;
     const [headerSize, footerSize] = useMemo(
         () =>
-            [setHeader, setFooter].map((setSize) => ({
-                onLayout: (event: LayoutChangeEvent) => setSize(event.nativeEvent.layout[axis]),
-                ref: (node: NativeView | null) => measureNow(node, (width, height) => setSize(h ? width : height)),
-            })),
-        [h],
+            [setHeader, setFooter].map((setSize) => {
+                // An end-aligned footer moves when its size changes, and a fractional size can snap one
+                // pixel smaller or larger depending on position. Keep the larger one so it settles.
+                const tolerance = props.alignItemsAtEnd && setSize === setFooter ? epsilon : 0;
+                const accept = (size: number) =>
+                    setSize((last) => (last! > size && last! - size <= tolerance ? last : size));
+                return {
+                    onLayout: (event: LayoutChangeEvent) => accept(event.nativeEvent.layout[axis]),
+                    ref: (node: NativeView | null) => measureNow(node, (width, height) => accept(h ? width : height)),
+                };
+            }),
+        [h, epsilon, props.alignItemsAtEnd],
     );
     const [initial] = useState(() => {
         const value =
@@ -652,8 +661,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     };
     useLayoutEffect(() => (stream.ran !== frame ? followEnd(frame) : undefined), [frame]);
 
-    const ratio = ReactNative.PixelRatio.get();
-    const epsilon = 1 / ratio + 0.01;
     // At large offsets Fabric subtracts rounded float coordinates to measure Android rows.
     const isDistant = () => android && viewport.scroll >= 2 ** 18;
     const distant = isDistant();

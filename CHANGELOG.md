@@ -10,6 +10,7 @@
 - Fix: On Android, animated scrolls across a long list no longer show blank areas. On iOS and Android they land on the same item if older items load on the way, and reaching the start calls `onStartReached`.
 - Fix: Native lists stop reporting that they follow the end once an animated scroll leaves it.
 - Fix: The synchronous scroll adapter keeps a distant Android jump when the content gets shorter before it lands. Requires an adapter newer than 0.2.2.
+- Fix: On Android, an end-aligned list with a fractional footer height no longer lays out every frame. #548 #550
 - Fix: Touches beside a sticky header on native reach the rows underneath.
 - Fix: End-aligned web lists keep rows visible during large scroll steps.
 - Feat: The optional synchronous scroll adapter now includes an Expo config plugin that registers the Android scroll manager during prebuild.
