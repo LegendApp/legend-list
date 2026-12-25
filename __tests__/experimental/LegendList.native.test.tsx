@@ -1651,6 +1651,23 @@ test.each(["missing", "received", "drag"])("recovers an unacknowledged Android c
     }
 });
 
+test("retries an unacknowledged Android opening at an index even when every row has a fixed size", () => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: "android" });
+    const clock = installFakeClock();
+    const list = motionList({ initialScrollIndex: 10, maintainScrollAtEnd: false }, false);
+    try {
+        list.extent(1000);
+        // Android can drop the first write while it mounts, so the opening is sent again until a scroll reports it.
+        act(() => clock.advance(100));
+        expect(list.writes).toEqual([499, 500]);
+    } finally {
+        list.unmount();
+        clock.restore();
+        Object.assign(Platform, { OS: system });
+    }
+});
+
 test("waits for Android to mount keyboard padding before following the end", () => {
     const system = Platform.OS;
     Object.assign(Platform, { OS: "android" });
