@@ -3967,6 +3967,11 @@ test("an iOS bounce past the end of a horizontal RTL list keeps its coordinates"
         scroll(-40);
         scroll(0);
         expect(ref.current!.getState()).toMatchObject({ isAtEnd: true, scroll: 700 });
+        // A fast fling can skip native 0 and go from 30 straight to a negative offset.
+        scroll(30);
+        scroll(-20);
+        scroll(0);
+        expect(ref.current!.getState()).toMatchObject({ isAtEnd: true, scroll: 700 });
     } finally {
         act(() => tree?.unmount());
         Platform.OS = previous;
