@@ -113,3 +113,33 @@ describe("AnimatedLegendList worklet event handlers", () => {
         expect(lastLegendListProps.onScroll).toBe(listener);
     });
 });
+
+describe("Reanimated scroll bridge throttle", () => {
+    for (const os of ["ios", "android", "web"] as const) {
+        it(`passes the appropriate internal scroll throttle on ${os}`, async () => {
+            const { Platform } = await import("react-native");
+            const original = Platform.OS;
+            const throttles: number[] = [];
+            const observe = (props: { scrollEventThrottle: number }) => {
+                throttles.push(props.scrollEventThrottle);
+                return null;
+            };
+            registerReanimatedModuleMock({ createAnimatedComponent: createAnimatedComponentMock, ScrollView: observe });
+            const { AnimatedLegendList } = await import("../../src/integrations/reanimated?throttle-test");
+            try {
+                Object.assign(Platform, { OS: os });
+                act(() => {
+                    TestRenderer.create(
+                        <AnimatedLegendList data={["row"]} renderItem={() => null} scrollEventThrottle={16} />,
+                    );
+                });
+                act(() => {
+                    TestRenderer.create(lastLegendListProps.renderScrollComponent({ scrollEventThrottle: 0 }));
+                });
+                expect(throttles.at(-1)).toBe(os === "web" ? 1 : 0);
+            } finally {
+                Object.assign(Platform, { OS: original });
+            }
+        });
+    }
+});
