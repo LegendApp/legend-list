@@ -1,6 +1,8 @@
 import * as React from "react";
 import { Text } from "react-native";
 
+import { Signal } from "@/state/Signal";
+import * as slotSignal from "@/state/slotSignals";
 import { beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import * as calculateItemsInViewModule from "../../src/core/calculateItemsInView";
 import { getContainerLayoutEffectScope } from "../../src/core/scheduleContainerLayout";
@@ -69,7 +71,7 @@ describe("Containers layout-effect measurement scheduling", () => {
 
         function LayoutCoordinator({ children }: { children: React.ReactNode }) {
             const ctx = useStateContext();
-            const [containerLayoutEpoch] = useArr$(["containerLayoutEpoch"]);
+            const [containerLayoutEpoch] = useArr$([Signal.containerLayoutEpoch]);
 
             React.useLayoutEffect(() => {
                 const targetContainerIds = getContainerLayoutEffectScope(ctx);
@@ -118,17 +120,17 @@ describe("Containers layout-effect measurement scheduling", () => {
                 ctx.state = state;
                 ctx.state.containerItemKeys.set("a", 0);
                 ctx.state.containerItemKeys.set("b", 1);
-                set$(ctx, "containerColumn0", 1);
-                set$(ctx, "containerColumn1", 1);
-                set$(ctx, "containerSpan0", 1);
-                set$(ctx, "containerSpan1", 1);
-                set$(ctx, "containerItemData0", data[0]);
-                set$(ctx, "containerItemData1", data[1]);
+                set$(ctx, slotSignal.column(0), 1);
+                set$(ctx, slotSignal.column(1), 1);
+                set$(ctx, slotSignal.span(0), 1);
+                set$(ctx, slotSignal.span(1), 1);
+                set$(ctx, slotSignal.data(0), data[0]);
+                set$(ctx, slotSignal.data(1), data[1]);
                 set$(ctx, "containerItemKey0", "a");
                 set$(ctx, "containerItemKey1", "b");
                 set$(ctx, "containerPosition0", 0);
                 set$(ctx, "containerPosition1", 100);
-                set$(ctx, "numColumns", 1);
+                set$(ctx, Signal.numColumns, 1);
                 set$(ctx, "numContainers", 2);
                 set$(ctx, "numContainersPooled", 2);
                 set$(ctx, "otherAxisSize", 320);
@@ -258,13 +260,14 @@ describe("Containers layout-effect measurement scheduling", () => {
         );
         let ctx: ReturnType<typeof useStateContext>;
         let scrollProps: any;
-        const committedIndices: number[] = [];
+        let measuredBeforeRemap = false;
         const Surface = React.forwardRef((props: any, ref: React.Ref<any>) => {
             ctx = useStateContext();
             scrollProps = props;
             React.useImperativeHandle(ref, () => ({ measure: () => {}, scrollTo: () => {} }));
             React.useLayoutEffect(() => {
-                committedIndices.push(ctx.state.indexByKey.get("0")!);
+                measuredBeforeRemap ||=
+                    ctx.state.didDataChange && ctx.state.layoutDataChangeEpoch !== ctx.state.dataChangeEpoch;
                 measureContainersInLayoutEffect(ctx);
             });
             return <>{props.children}</>;
@@ -295,11 +298,15 @@ describe("Containers layout-effect measurement scheduling", () => {
                 scrollProps.onLayout({ nativeEvent: { layout: { height: 500, width: 320, x: 0, y: 0 } } });
             });
             renders.length = 0;
-            committedIndices.length = 0;
+            measuredBeforeRemap = false;
             measuredHeights.set(0, 180);
             items = [...Array.from({ length: 50 }, (_, index) => ({ id: String(index - 50) })), ...items];
             await act(async () => renderer!.update(list()));
-            expect(committedIndices[0]).toBe(50);
+            // Child layout may run before the sparse layout pass remaps keys.
+            // Its measurement must still reach the retained row at the new index.
+            expect(measuredBeforeRemap).toBe(true);
+            expect(ctx!.state.indexByKey.get("0")).toBe(50);
+            expect(ctx!.state.sizesKnown.get("0")).toBe(180);
             expect(renders).toEqual(["-1"]);
             expect(ctx!.state.startBuffered).toBeGreaterThanOrEqual(49);
         } finally {
@@ -341,7 +348,7 @@ describe("Containers layout-effect measurement scheduling", () => {
         measuredHeights.set(0, 180);
 
         await act(async () => {
-            set$(ctx, "extraData", { version: 1 });
+            set$(ctx, Signal.extraData, { version: 1 });
         });
         await act(async () => {
             await new Promise((resolve) => setTimeout(resolve, 0));

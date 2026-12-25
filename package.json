@@ -1,6 +1,6 @@
 {
     "name": "@legendapp/list",
-    "version": "3.7.3",
+    "version": "4.0.0-next.10",
     "description": "Legend List is a drop-in replacement for FlatList with much better performance and supporting dynamically sized items.",
     "sideEffects": false,
     "private": false,
@@ -17,33 +17,49 @@
             "require": "./keyboard.js",
             "default": "./keyboard.js"
         },
-        "./keyboard-legacy": {
-            "types": "./keyboard-legacy.d.ts",
-            "import": "./keyboard-legacy.mjs",
-            "require": "./keyboard-legacy.js",
-            "default": "./keyboard-legacy.js"
-        },
         "./reanimated": {
             "types": "./reanimated.d.ts",
             "import": "./reanimated.mjs",
             "require": "./reanimated.js",
             "default": "./reanimated.js"
         },
+        "./masonry": {
+            "types": "./masonry.d.ts",
+            "browser": {
+                "import": "./masonry-react.mjs",
+                "require": "./masonry-react.js",
+                "default": "./masonry-react.js"
+            },
+            "react-native": {
+                "import": "./masonry.mjs",
+                "require": "./masonry.js",
+                "default": "./masonry.js"
+            },
+            "import": "./masonry-react.mjs",
+            "require": "./masonry-react.js",
+            "default": "./masonry-react.js"
+        },
+        "./masonry-react": {
+            "types": "./masonry-react.d.ts",
+            "import": "./masonry-react.mjs",
+            "require": "./masonry-react.js",
+            "default": "./masonry-react.js"
+        },
         "./react-native": {
             "types": "./react-native.d.ts",
             "browser": {
-                "import": "./react-native.web.mjs",
-                "require": "./react-native.web.js",
-                "default": "./react-native.web.js"
+                "import": "./react.mjs",
+                "require": "./react.js",
+                "default": "./react.js"
             },
             "react-native": {
                 "import": "./react-native.mjs",
                 "require": "./react-native.js",
                 "default": "./react-native.js"
             },
-            "import": "./react-native.web.mjs",
-            "require": "./react-native.web.js",
-            "default": "./react-native.web.js"
+            "import": "./react.mjs",
+            "require": "./react.js",
+            "default": "./react.js"
         },
         "./section-list": {
             "types": "./section-list.d.ts",
@@ -66,30 +82,45 @@
         "npm": ">=8.11.0"
     },
     "scripts": {
+        "bench:mutation-scaling": "bun run benchmarks/mutation-scaling.ts",
+        "bench:data-source": "bun run benchmarks/data-source-baseline.ts",
+        "bench:engines": "bun run benchmarks/profile-engines.ts",
+        "bench:sparse-layout": "bun run benchmarks/sparse-sequence-layout.ts",
         "prebuild": "bun run lint && bun run prebuild.ts",
         "build": "tsup",
+        "build:experimental": "bun run prebuild.ts && tsup --config scripts/experimental/tsup.config.ts && bun run postbuild.ts --experimental && tsc --project scripts/experimental",
         "postbuild": "bun run postbuild.ts",
         "prep-changelog": "bun run prep-changelog.ts",
-        "publish": "bun run testsilently && bun run prep-changelog && bun run build && cd dist && npm publish && cd .. && bun run create-release.ts",
-        "publish:next": "bun run testsilently && bun run build && cd dist && npm publish --tag next",
-        "publish:beta": "bun run testsilently && bun run build && cd dist && npm publish --tag beta",
+        "publish": "bun run scripts/publish.ts latest",
+        "publish:next": "bun run scripts/publish.ts next",
+        "publish:beta": "bun run scripts/publish.ts beta",
         "test": "bun test",
+        "test:experimental": "node scripts/experimental/check.mjs",
+        "test:experimental:regressions": "LIST_STRICT_REGRESSIONS=1 bun test --isolate __tests__/experimental",
+        "test:experimental:input": "node example-web/tests/input/input.mjs",
+        "test:experimental:ios": "bash scripts/experimental/ios/run.sh",
+        "test:experimental:web": "node scripts/experimental/check.mjs --web",
         "testsilently": "bun test > /dev/null 2>&1",
         "test:watch": "bun test --watch",
         "test:coverage": "bun test --coverage",
-        "lint": "bunx biome check ./src ./__tests__ ./example/app ./example/screens ./example-web",
-        "lint:fix": "bunx biome check --write ./src ./__tests__ ./example/app ./example/screens ./example-web",
-        "lint:fix-unsafe": "bunx biome check --write --unsafe ./src ./__tests__ ./example/app ./example/screens ./example-web",
+        "lint": "bunx biome check ./src ./__tests__ ./benchmarks ./example/app ./example/screens ./example-web ./scripts",
+        "lint:fix": "bunx biome check --write ./src ./__tests__ ./benchmarks ./example/app ./example/screens ./example-web ./scripts",
+        "lint:fix-unsafe": "bunx biome check --write --unsafe ./src ./__tests__ ./benchmarks ./example/app ./example/screens ./example-web ./scripts",
         "test:visualize": "bun run visualize-tests.js && open test-visualization.html",
-        "tsc": "status=0; bun run tsc:src || status=1; bun run tsc:example || status=1; bun run tsc:example-web || status=1; exit $status",
+        "tsc": "status=0; bun run tsc:src || status=1; bun run tsc:types || status=1; bun run tsc:example || status=1; bun run tsc:example-web || status=1; exit $status",
         "tsc:src": "tsc --noEmit --project tsconfig.src.json",
+        "tsc:types": "tsc --noEmit --project tsconfig.type-tests.json",
         "tsc:example": "cd example && tsc --noEmit --project tsconfig.json",
         "tsc:example-oldarch": "cd example-oldarch && tsc --noEmit --project tsconfig.json",
         "tsc:example-web": "cd example-web && tsc --noEmit --project tsconfig.json",
-        "tsc:go": "tsgo --noEmit --project tsconfig.src.json"
+        "tsc:go": "tsgo --noEmit --project tsconfig.src.json",
+        "test:regressions": "bun run scripts/test-known-regressions.ts",
+        "tsc:package-types": "tsc --noEmit --project tsconfig.package-types.json",
+        "test:coverage:branch": "bun run scripts/branch-coverage.ts",
+        "test:release": "bun run test:coverage:branch && bun run tsc:src && bun run tsc:types && bun run build && bun run tsc:package-types && bun run test:regressions"
     },
     "peerDependencies": {
-        "react": "*"
+        "react": ">=18"
     },
     "peerDependenciesMeta": {
         "react-dom": {
@@ -108,7 +139,6 @@
         "@types/react": "~19.1.10",
         "@types/react-dom": "^19.2.0",
         "@types/react-test-renderer": "^19.1.0",
-        "@types/use-sync-external-store": "^1.5.0",
         "@typescript/native-preview": "^7.0.0-dev.20250816.1",
         "jest": "^30.0.4",
         "react": "19.1.0",
@@ -139,8 +169,5 @@
         "extends": [
             "@commitlint/config-conventional"
         ]
-    },
-    "dependencies": {
-        "use-sync-external-store": "^1.5.0"
     }
 }

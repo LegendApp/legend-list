@@ -281,7 +281,7 @@ export const styles = StyleSheet.create({
         color: "#E0F2FE",
     },
     chatAttachmentScrim: {
-        ...StyleSheet.absoluteFillObject,
+        ...StyleSheet.absoluteFill,
         backgroundColor: "rgba(15, 23, 42, 0.14)",
     },
     chatAttachmentSubtitle: {

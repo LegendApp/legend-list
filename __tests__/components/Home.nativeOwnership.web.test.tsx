@@ -1,4 +1,6 @@
+import { WorkKey } from "@/core/ScheduledWork";
 import { afterEach, expect, it } from "bun:test";
+import { setLayoutValue } from "../helpers/layoutStore";
 import "../setup";
 
 import { calculateItemsInView } from "@/core/calculateItemsInView";
@@ -105,7 +107,7 @@ function setup(following = true, supportsScrollEnd = true) {
             const id = `item_${index}`;
             ctx.state.idCache[index] = id;
             ctx.state.indexByKey.set(id, index);
-            ctx.state.positions[index] = index * 61;
+            setLayoutValue(ctx.state, "positions", index, index * 61);
             ctx.state.sizes.set(id, 61);
             ctx.state.sizesKnown.set(id, 61);
         }
@@ -314,7 +316,7 @@ for (const input of ["wheel", "PageDown", "End", "explicit", "dispose", "unmount
             } else {
                 act(() => h.dispatch("keydown", { defaultPrevented: false, key: input }));
             }
-            expect(h.ctx.state.scheduledWork.has("nativeScrollToStart")).toBe(false);
+            expect(h.ctx.state.scheduledWork.has(WorkKey.nativeScrollToStart)).toBe(false);
             if (input !== "unmount") {
                 h.node.scrollTop = 1000;
                 h.ctx.state.scroll = 1000;
@@ -343,7 +345,10 @@ for (const replacement of ["Home", "PageDown", "dispose"] as const) {
         act(() => h.dispatch("scrollend"));
         act(() => h.clock.tick());
         act(() => h.clock.tick());
-        expect(h.ctx.state.scheduledWork.has("nativeScrollToStart")).toBe(replacement === "Home");
-        expect(h.clock.pendingTimerCount()).toBe(replacement === "Home" ? 1 : 0);
+        expect(h.ctx.state.scheduledWork.has(WorkKey.nativeScrollToStart)).toBe(replacement === "Home");
+        // The large jump also queues the draw distance prewarm.
+        const prewarmPending = replacement !== "dispose";
+        expect(h.ctx.state.scheduledWork.has(WorkKey.fullDrawDistancePrewarm)).toBe(prewarmPending);
+        expect(h.clock.pendingTimerCount()).toBe(Number(replacement === "Home") + Number(prewarmPending));
     });
 }

@@ -17,15 +17,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The browser comparison builds its reference from the pinned ancestor.
+          fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.3.14
       - uses: actions/cache@v4
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock', 'example-web/bun.lock') }}
       - run: bun install --frozen-lockfile
       - run: bun run tsc:src
       # Prevent module mocks from leaking between test files.
       - run: bun run test --isolate
       - run: bun run build
+      - run: bun install --cwd example-web --frozen-lockfile
+      - run: example-web/node_modules/.bin/playwright install --with-deps --only-shell chromium
+      - run: bun run test:experimental:web

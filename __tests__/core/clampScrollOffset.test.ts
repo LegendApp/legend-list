@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { beforeEach, describe, expect, it } from "bun:test";
 import "../setup";
 
@@ -14,7 +15,7 @@ describe("clampScrollOffset", () => {
             {
                 footerSize: 0,
                 headerSize: 0,
-                stylePaddingTop: 0,
+                [Signal.stylePaddingTop]: 0,
                 totalSize: 1000,
             },
             {

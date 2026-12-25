@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import "../setup"; // Import global test setup
 
@@ -15,7 +16,7 @@ describe("setPaddingTop", () => {
 
     beforeEach(() => {
         mockCtx = createMockContext({
-            stylePaddingTop: 0,
+            [Signal.stylePaddingTop]: 0,
             totalSize: 1000,
         });
         mockCtx.state = {};
@@ -54,32 +55,32 @@ describe("setPaddingTop", () => {
         it("should set stylePaddingTop when provided", () => {
             setPaddingTop(mockCtx, { stylePaddingTop: 50 });
 
-            expect(setSpy).toHaveBeenCalledWith(mockCtx, "stylePaddingTop", 50);
+            expect(setSpy).toHaveBeenCalledWith(mockCtx, Signal.stylePaddingTop, 50);
         });
 
         it("should not set stylePaddingTop when undefined", () => {
             setPaddingTop(mockCtx, { stylePaddingTop: undefined });
 
-            expect(setSpy).not.toHaveBeenCalledWith(mockCtx, "stylePaddingTop", expect.anything());
+            expect(setSpy).not.toHaveBeenCalledWith(mockCtx, Signal.stylePaddingTop, expect.anything());
         });
 
         it("should handle zero stylePaddingTop", () => {
             setPaddingTop(mockCtx, { stylePaddingTop: 0 });
 
-            expect(setSpy).toHaveBeenCalledWith(mockCtx, "stylePaddingTop", 0);
+            expect(setSpy).toHaveBeenCalledWith(mockCtx, Signal.stylePaddingTop, 0);
         });
 
         it("should handle negative stylePaddingTop", () => {
             setPaddingTop(mockCtx, { stylePaddingTop: -25 });
 
-            expect(setSpy).toHaveBeenCalledWith(mockCtx, "stylePaddingTop", -25);
+            expect(setSpy).toHaveBeenCalledWith(mockCtx, Signal.stylePaddingTop, -25);
         });
     });
 
     describe("scroll prevention logic", () => {
         beforeEach(() => {
             // Set up initial state with existing padding
-            mockCtx.values.set("stylePaddingTop", 100);
+            mockCtx.values.set(Signal.stylePaddingTop, 100);
             mockCtx.values.set("totalSize", 2000);
         });
 
@@ -90,7 +91,7 @@ describe("setPaddingTop", () => {
             expect(setSpy).toHaveBeenCalledWith(mockCtx, "totalSize", 2100); // 2000 + 100
 
             // Should set new padding
-            expect(setSpy).toHaveBeenCalledWith(mockCtx, "stylePaddingTop", 50);
+            expect(setSpy).toHaveBeenCalledWith(mockCtx, Signal.stylePaddingTop, 50);
 
             // Should have scheduled a timeout
             expect(timeoutCallbacks).toHaveLength(1);
@@ -100,7 +101,7 @@ describe("setPaddingTop", () => {
             setPaddingTop(mockCtx, { stylePaddingTop: 150 }); // Increasing from 100 to 150
 
             // Should only set new padding, not modify totalSize
-            expect(setSpy).toHaveBeenCalledWith(mockCtx, "stylePaddingTop", 150);
+            expect(setSpy).toHaveBeenCalledWith(mockCtx, Signal.stylePaddingTop, 150);
             expect(setSpy).not.toHaveBeenCalledWith(mockCtx, "totalSize", expect.anything());
 
             // Should not schedule timeout
@@ -111,7 +112,7 @@ describe("setPaddingTop", () => {
             setPaddingTop(mockCtx, { stylePaddingTop: 100 }); // Same as current
 
             // Should only set padding
-            expect(setSpy).toHaveBeenCalledWith(mockCtx, "stylePaddingTop", 100);
+            expect(setSpy).toHaveBeenCalledWith(mockCtx, Signal.stylePaddingTop, 100);
             expect(setSpy).not.toHaveBeenCalledWith(mockCtx, "totalSize", expect.anything());
 
             // Should not schedule timeout
@@ -136,40 +137,40 @@ describe("setPaddingTop", () => {
         });
 
         it("should handle zero previous stylePaddingTop", () => {
-            mockCtx.values.set("stylePaddingTop", 0);
+            mockCtx.values.set(Signal.stylePaddingTop, 0);
 
             setPaddingTop(mockCtx, { stylePaddingTop: 50 }); // Increasing from 0 to 50
 
             // Should not trigger scroll prevention (increasing)
-            expect(setSpy).toHaveBeenCalledWith(mockCtx, "stylePaddingTop", 50);
+            expect(setSpy).toHaveBeenCalledWith(mockCtx, Signal.stylePaddingTop, 50);
             expect(setSpy).not.toHaveBeenCalledWith(mockCtx, "totalSize", expect.anything());
             expect(timeoutCallbacks).toHaveLength(0);
         });
 
         it("should handle null previous stylePaddingTop", () => {
-            mockCtx.values.set("stylePaddingTop", null);
+            mockCtx.values.set(Signal.stylePaddingTop, null);
 
             setPaddingTop(mockCtx, { stylePaddingTop: 50 });
 
             // Should treat null as 0, so no scroll prevention needed
-            expect(setSpy).toHaveBeenCalledWith(mockCtx, "stylePaddingTop", 50);
+            expect(setSpy).toHaveBeenCalledWith(mockCtx, Signal.stylePaddingTop, 50);
             expect(setSpy).not.toHaveBeenCalledWith(mockCtx, "totalSize", expect.anything());
         });
 
         it("should handle undefined previous stylePaddingTop", () => {
-            mockCtx.values.delete("stylePaddingTop");
+            mockCtx.values.delete(Signal.stylePaddingTop);
 
             setPaddingTop(mockCtx, { stylePaddingTop: 50 });
 
             // Should treat undefined as 0, so no scroll prevention needed
-            expect(setSpy).toHaveBeenCalledWith(mockCtx, "stylePaddingTop", 50);
+            expect(setSpy).toHaveBeenCalledWith(mockCtx, Signal.stylePaddingTop, 50);
             expect(setSpy).not.toHaveBeenCalledWith(mockCtx, "totalSize", expect.anything());
         });
     });
 
     describe("scroll prevention with different totalSize values", () => {
         beforeEach(() => {
-            mockCtx.values.set("stylePaddingTop", 80);
+            mockCtx.values.set(Signal.stylePaddingTop, 80);
         });
 
         it("should handle zero totalSize", () => {
@@ -242,7 +243,7 @@ describe("setPaddingTop", () => {
                 stylePaddingTop: Number.MAX_SAFE_INTEGER,
             });
 
-            expect(setSpy).toHaveBeenCalledWith(mockCtx, "stylePaddingTop", Number.MAX_SAFE_INTEGER);
+            expect(setSpy).toHaveBeenCalledWith(mockCtx, Signal.stylePaddingTop, Number.MAX_SAFE_INTEGER);
         });
 
         it("should handle NaN padding values", () => {
@@ -250,7 +251,7 @@ describe("setPaddingTop", () => {
                 stylePaddingTop: NaN,
             });
 
-            expect(setSpy).toHaveBeenCalledWith(mockCtx, "stylePaddingTop", NaN);
+            expect(setSpy).toHaveBeenCalledWith(mockCtx, Signal.stylePaddingTop, NaN);
         });
 
         it("should handle Infinity padding values", () => {
@@ -258,7 +259,7 @@ describe("setPaddingTop", () => {
                 stylePaddingTop: Infinity,
             });
 
-            expect(setSpy).toHaveBeenCalledWith(mockCtx, "stylePaddingTop", Infinity);
+            expect(setSpy).toHaveBeenCalledWith(mockCtx, Signal.stylePaddingTop, Infinity);
         });
 
         it("should handle floating point values", () => {
@@ -266,7 +267,7 @@ describe("setPaddingTop", () => {
                 stylePaddingTop: 12.345,
             });
 
-            expect(setSpy).toHaveBeenCalledWith(mockCtx, "stylePaddingTop", 12.345);
+            expect(setSpy).toHaveBeenCalledWith(mockCtx, Signal.stylePaddingTop, 12.345);
         });
 
         it("should handle state errors gracefully", () => {
@@ -294,7 +295,7 @@ describe("setPaddingTop", () => {
 
     describe("timeout behavior", () => {
         beforeEach(() => {
-            mockCtx.values.set("stylePaddingTop", 100);
+            mockCtx.values.set(Signal.stylePaddingTop, 100);
             mockCtx.values.set("totalSize", 2000);
         });
 
@@ -360,7 +361,7 @@ describe("setPaddingTop", () => {
         });
 
         it("should not accumulate excessive timeout callbacks", () => {
-            mockCtx.values.set("stylePaddingTop", 100);
+            mockCtx.values.set(Signal.stylePaddingTop, 100);
 
             // Many reductions in quick succession
             for (let i = 99; i >= 0; i--) {
@@ -388,14 +389,14 @@ describe("setPaddingTop", () => {
     describe("integration patterns", () => {
         it("should handle chat UI pattern (reducing top padding)", () => {
             // Common in chat UIs: start with large padding, reduce as content loads
-            mockCtx.values.set("stylePaddingTop", 400);
+            mockCtx.values.set(Signal.stylePaddingTop, 400);
             mockCtx.values.set("totalSize", 1500);
 
             setPaddingTop(mockCtx, { stylePaddingTop: 100 }); // Reduce significantly
 
             // Should prevent scroll jump
             expect(setSpy).toHaveBeenCalledWith(mockCtx, "totalSize", 1900); // 1500 + 400
-            expect(setSpy).toHaveBeenCalledWith(mockCtx, "stylePaddingTop", 100);
+            expect(setSpy).toHaveBeenCalledWith(mockCtx, Signal.stylePaddingTop, 100);
 
             // After timeout
             setSpy.mockClear();
@@ -406,7 +407,7 @@ describe("setPaddingTop", () => {
         it("should handle progressive loading pattern", () => {
             // Progressive loading: padding reduces as more content loads
             const paddingValues = [200, 150, 100, 50, 0];
-            mockCtx.values.set("stylePaddingTop", 250);
+            mockCtx.values.set(Signal.stylePaddingTop, 250);
 
             paddingValues.forEach((padding) => {
                 setPaddingTop(mockCtx, { stylePaddingTop: padding });

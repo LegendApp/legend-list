@@ -1,3 +1,4 @@
+import { WorkKey } from "@/core/ScheduledWork";
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import "../setup";
 
@@ -185,6 +186,90 @@ describe.each([false, true])("native end following during momentum (screen reade
             clock = undefined;
         });
 
+        it("follows after a cancelled request and a stationary release", async () => {
+            const list = await mountFollowingList();
+            try {
+                act(() => {
+                    void list.ref.current!.scrollToOffset({ animated: true, offset: 400 });
+                });
+                await flushFrames();
+                list.writes.length = 0;
+                list.beginDrag();
+                list.scroll(690);
+                list.endDrag();
+                await list.append();
+                expect(list.writes).toEqual([]);
+                // No momentum pair arrives; the bounded release window resumes following.
+                await advanceTime(150);
+                await flushFrames();
+                expect(list.writes.map(({ y }) => y)).toEqual([750]);
+            } finally {
+                list.unmount();
+            }
+        });
+
+        it.each([690, 500])(
+            "settles released-drag growth across Suspense before momentum at offset %s",
+            async (offset) => {
+                const list = await mountFollowingList();
+                try {
+                    const ctx = list.context();
+                    const { state } = ctx;
+                    list.beginDrag();
+                    list.scroll(offset);
+                    list.endDrag();
+                    await list.append(3);
+                    expect(state.isMomentumScrolling).toBe(false);
+                    expect(list.writes).toEqual([]);
+
+                    list.setSuspended(true);
+                    expect(state.isUnmounted).toBe(true);
+                    await advanceTime(150);
+                    expect(list.writes).toEqual([]);
+                    list.setSuspended(false);
+                    expect(list.context()).toBe(ctx);
+                    expect(state.isUnmounted).toBe(false);
+
+                    await advanceTime(150);
+                    await flushFrames();
+                    expect(list.writes.map(({ y }) => y)).toEqual(offset === 690 ? [850] : []);
+                    if (offset === 690) list.scroll(850);
+                    await flushFrames();
+                    expect(peek$(ctx, "isFollowingEnd")).toBe(offset === 690);
+                    expect(peek$(ctx, "isScrollActive")).toBe(false);
+                    list.writes.length = 0;
+                    await list.append();
+                    expect(list.writes.map(({ y }) => y)).toEqual(offset === 690 ? [900] : []);
+                } finally {
+                    list.unmount();
+                }
+            },
+        );
+
+        it.each([false, true])("defers growth after finger release (momentum begins: %s)", async (begins) => {
+            const list = await mountFollowingList();
+            try {
+                list.beginDrag();
+                list.scroll(690);
+                list.endDrag();
+                await list.append();
+                await advanceTime(99);
+                expect(list.writes).toEqual([]);
+
+                // A flick takes over the pending release before its 100ms timeout.
+                if (begins) list.beginMomentum();
+                await advanceTime(50);
+                if (begins) {
+                    expect(list.writes).toEqual([]);
+                    list.endMomentum();
+                }
+                await flushFrames();
+                expect(list.writes.map(({ y }) => y)).toEqual([750]);
+            } finally {
+                list.unmount();
+            }
+        });
+
         it.each([690, 500])("recovers dropped momentum-end across Suspense at offset %s", async (offset) => {
             const list = await mountFollowingList();
             try {
@@ -348,7 +433,7 @@ describe.each([false, true])("native end following during momentum (screen reade
                 list.beginMomentum();
                 for (let i = 0; i < 2; i++) {
                     list.setSuspended(true);
-                    expect(list.context().state.scheduledWork.has("endFollowRearm")).toBe(false);
+                    expect(list.context().state.scheduledWork.has(WorkKey.endFollowRearm)).toBe(false);
                     list.setSuspended(false);
                     await flushFrames();
                     // Consume the historical reveal command, then move before the watchdog.
@@ -791,35 +876,6 @@ describe.each([false, true])("native end following during momentum (screen reade
         list.unmount();
     });
 
-    it("suspends following from finger release until a flick begins", async () => {
-        const list = await mountFollowingList();
-        list.beginDrag();
-        list.scroll(690);
-        list.endDrag();
-        // Rows arrive before the native momentum-begin event. The release must
-        // already be treated as user momentum, not as an idle end follow.
-        await list.append();
-        expect(list.writes).toEqual([]);
-        list.unmount();
-    });
-
-    it("resumes following when momentum never arrives after a release", async () => {
-        const list = await mountFollowingList();
-        list.beginDrag();
-        list.scroll(690);
-        list.endDrag();
-        await list.append();
-        expect(list.writes).toEqual([]);
-        // Native can drop or never emit the momentum pair (for example a
-        // stationary release on iOS, or a release at a clamped edge), so the
-        // safety timeout must resume the deferred follow.
-        await act(async () => {
-            await new Promise((resolve) => setTimeout(resolve, 150));
-        });
-        expect(list.writes.map(({ y }) => y)).toEqual([750]);
-        list.unmount();
-    });
-
     it("recovers end following when momentum-end never arrives after a begin", async () => {
         const list = await mountFollowingList();
         list.beginDrag();
@@ -925,65 +981,6 @@ describe.each([false, true])("native end following during momentum (screen reade
         list.unmount();
     });
 
-    it("follows after a cancelled request and a stationary release", async () => {
-        const list = await mountFollowingList();
-        act(() => {
-            void list.ref.current!.scrollToOffset({ animated: true, offset: 400 });
-        });
-        await flushFrames();
-        list.writes.length = 0;
-        list.beginDrag();
-        list.scroll(690);
-        list.endDrag();
-        await list.append();
-        expect(list.writes).toEqual([]);
-        // No momentum pair arrives; the bounded release window resumes following.
-        await act(async () => {
-            await new Promise((resolve) => setTimeout(resolve, 150));
-        });
-        expect(list.writes.map(({ y }) => y)).toEqual([750]);
-        list.unmount();
-    });
-
-    it.each([690, 500])("settles released-drag growth across Suspense before momentum at offset %s", async (offset) => {
-        const list = await mountFollowingList();
-        try {
-            const ctx = list.context();
-            const { state } = ctx;
-            list.beginDrag();
-            list.scroll(offset);
-            list.endDrag();
-            await list.append(3);
-            expect(state.isMomentumScrolling).toBe(false);
-            expect(list.writes).toEqual([]);
-
-            list.setSuspended(true);
-            expect(state.isUnmounted).toBe(true);
-            await act(async () => {
-                await new Promise((resolve) => setTimeout(resolve, 150));
-            });
-            expect(list.writes).toEqual([]);
-            list.setSuspended(false);
-            expect(list.context()).toBe(ctx);
-            expect(state.isUnmounted).toBe(false);
-
-            await act(async () => {
-                await new Promise((resolve) => setTimeout(resolve, 150));
-            });
-            await flushFrames();
-            expect(list.writes.map(({ y }) => y)).toEqual(offset === 690 ? [850] : []);
-            if (offset === 690) list.scroll(850);
-            await flushFrames();
-            expect(peek$(ctx, "isFollowingEnd")).toBe(offset === 690);
-            expect(peek$(ctx, "isScrollActive")).toBe(false);
-            list.writes.length = 0;
-            await list.append();
-            expect(list.writes.map(({ y }) => y)).toEqual(offset === 690 ? [900] : []);
-        } finally {
-            list.unmount();
-        }
-    });
-
     it.each([7433, 7200])(
         "settles growth when momentum ends while Suspense hides layout effects at offset %s",
         async (offset) => {
@@ -998,15 +995,14 @@ describe.each([false, true])("native end following during momentum (screen reade
                 list.scroll(offset + 14);
                 list.endDrag();
                 list.beginMomentum();
-                // Commit an append and the fallback together, as an app's native
-                // momentum-begin callback can do. Hidden layout effects cannot follow.
+                // The fallback commits while the list update is still suspended.
                 list.setSuspended(true, 1);
                 expect(list.ref.current).toBeNull();
                 expect(handle.getState().contentLength).toBe(8000);
                 // UIKit can still deliver its final frame and end to the hidden view.
                 now += 1;
                 list.scroll(offset);
-                expect(handle.getState().contentLength).toBe(8080);
+                expect(handle.getState().contentLength).toBe(8000);
                 list.endMomentum(offset);
                 expect(list.events).toEqual(["dragBegin", "dragEnd", "momentumBegin", "momentumEnd"]);
                 expect(list.writes).toEqual([]);
@@ -1017,6 +1013,7 @@ describe.each([false, true])("native end following during momentum (screen reade
                     await new Promise((resolve) => setTimeout(resolve, 150));
                 });
                 await flushFrames();
+                expect(handle.getState().contentLength).toBe(8080);
                 // Credit the appended 80px for the reader 67px from the old end,
                 // inside the 125px threshold, while preserving a reader farther away.
                 expect(list.writes.map(({ y }) => y)).toEqual(offset === 7433 ? [7580] : []);

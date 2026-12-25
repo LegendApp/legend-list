@@ -13,7 +13,7 @@ const { width } = Dimensions.get("window");
 const SIZE = width / 2;
 const styles = StyleSheet.create({
   container: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     justifyContent: "center",
     alignItems: "center",
   },

@@ -1,9 +1,10 @@
+import { Signal } from "@/state/Signal";
 import { peek$, type StateContext, set$ } from "@/state/state";
 
 export function setPaddingTop(ctx: StateContext, { stylePaddingTop }: { stylePaddingTop?: number }) {
     const state = ctx.state;
     if (stylePaddingTop !== undefined) {
-        const prevStylePaddingTop = peek$(ctx, "stylePaddingTop") || 0;
+        const prevStylePaddingTop = peek$(ctx, Signal.stylePaddingTop) || 0;
         if (stylePaddingTop < prevStylePaddingTop) {
             // If reducing top padding then we need to make sure the ScrollView doesn't
             // scroll itself because the height reduced.
@@ -18,6 +19,6 @@ export function setPaddingTop(ctx: StateContext, { stylePaddingTop }: { stylePad
         }
 
         // Now set the padding
-        set$(ctx, "stylePaddingTop", stylePaddingTop);
+        set$(ctx, Signal.stylePaddingTop, stylePaddingTop);
     }
 }

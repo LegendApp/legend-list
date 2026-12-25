@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { beforeEach, describe, expect, it } from "bun:test";
 import "../setup"; // Import global test setup
 
@@ -6,6 +7,7 @@ import type { StateContext } from "../../src/state/state";
 import type { ScrollIndexWithOffsetPosition } from "../../src/types.base";
 import type { InternalState } from "../../src/types.internal";
 import { createMockContext } from "../__mocks__/createMockContext";
+import { setLayoutValue } from "../helpers/layoutStore";
 
 describe("calculateOffsetWithOffsetPosition", () => {
     let mockState: InternalState;
@@ -74,7 +76,7 @@ describe("calculateOffsetWithOffsetPosition", () => {
         });
 
         it("should add stylePaddingTop and headerSize for index-based offsets", () => {
-            mockCtx.values.set("stylePaddingTop", 12);
+            mockCtx.values.set(Signal.stylePaddingTop, 12);
             mockCtx.values.set("headerSize", 40);
             const result = callCalculateOffset(150, { index: 1 });
             expect(result).toBe(202);
@@ -226,6 +228,7 @@ describe("calculateOffsetWithOffsetPosition", () => {
         it("should fall back to estimated size when not cached", () => {
             // Remove from cache
             mockState.sizesKnown.delete("item_1");
+            setLayoutValue(mockState, "positions", 1, undefined);
 
             const params = {
                 index: 1,

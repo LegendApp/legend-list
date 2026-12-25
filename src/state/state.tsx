@@ -1,71 +1,20 @@
 import * as React from "react";
-import { useSyncExternalStore } from "use-sync-external-store/shim";
 
-import type { DoScrollToParams } from "@/core/doScrollParams";
-import type { ScrollRequestTracker } from "@/core/scrollRequestTracker";
+import type { ItemSizeMeasurement } from "@/core/updateItemSizes";
 import { type AnimatedValue, createAnimatedValue } from "@/platform/Animated";
 import type { LooseView } from "@/platform/scrollview-types";
+import { Signal } from "@/state/Signal";
 import type {
     ColumnWrapperStyle,
     ScrollToEndOptions,
     ViewAmountToken,
     ViewabilityAmountCallback,
     ViewabilityCallback,
-    ViewabilityConfigCallbackPair,
     ViewToken,
 } from "@/types.base";
 import type { InternalScrollTarget, InternalState, MaintainVisibleContentPositionNormalized } from "@/types.internal";
 
-// This is an implementation of a simple state management system, inspired by Legend State.
-// It stores values and listeners in Maps, with peek$ and set$ functions to get and set values.
-// The set$ function also triggers the listeners.
-//
-// This is definitely not general purpose and has one big optimization/caveat: use$ is only ever called
-// once for each unique name. So we don't need to manage a Set of listeners or dispose them,
-// which saves needing useEffect hooks or managing listeners in a Set.
-
-export type ListenerType =
-    | "activeStickyIndex"
-    | "alignItemsAtEndPadding"
-    | "anchoredEndSpaceSize"
-    | "containerLayoutEpoch"
-    | "debugComputedScroll"
-    | "debugRawScroll"
-    | "extraData"
-    | "footerSize"
-    | "headerSize"
-    | "lastItemKeys"
-    | "lastPositionUpdate"
-    | "maintainVisibleContentPosition"
-    | "numColumns"
-    | "numContainers"
-    | "numContainersPooled"
-    | "otherAxisSize"
-    | "readyToRender"
-    | "isScrollActive"
-    | "scrollAdjust"
-    | "scrollAdjustPending"
-    | "scrollAdjustUserOffset"
-    | "scrollSize"
-    | "snapToOffsets"
-    | "stickySettle"
-    | "stylePaddingTop"
-    | "totalSize"
-    | "isFollowingEnd"
-    | "isAtEnd"
-    | "isAtStart"
-    | "isNearEnd"
-    | "isNearStart"
-    | "isWithinMaintainScrollAtEndThreshold"
-    | "adaptiveRender"
-    | `containerColumn${number}`
-    | `containerSpan${number}`
-    | `containerItemData${number}`
-    | `containerItemIndex${number}`
-    | `containerItemKey${number}`
-    | `containerLayoutReady${number}`
-    | `containerPosition${number}`
-    | `containerSticky${number}`;
+export type ListenerType = keyof ListenerTypeValueMap;
 
 export type LegendListListenerType = Extract<
     ListenerType,
@@ -92,13 +41,10 @@ export type LegendListListenerType = Extract<
 
 export type ListenerTypeValueMap = {
     activeStickyIndex: number;
-    alignItemsAtEndPadding: number;
+    [Signal.alignItemsAtEndPadding]: number;
     anchoredEndSpaceSize: number;
-    containerLayoutEpoch: number;
-    animatedScrollY: any;
-    debugComputedScroll: number;
-    debugRawScroll: number;
-    extraData: any;
+    [Signal.containerLayoutEpoch]: number;
+    [Signal.extraData]: any;
     footerSize: number;
     headerSize: number;
     isFollowingEnd: boolean;
@@ -109,110 +55,116 @@ export type ListenerTypeValueMap = {
     isWithinMaintainScrollAtEndThreshold: boolean;
     lastItemKeys: string[];
     lastPositionUpdate: number;
-    maintainVisibleContentPosition: MaintainVisibleContentPositionNormalized;
-    numColumns: number;
+    [Signal.maintainVisibleContentPosition]: MaintainVisibleContentPositionNormalized;
+    [Signal.numColumns]: number;
     numContainers: number;
     numContainersPooled: number;
     otherAxisSize: number;
     readyToRender: boolean;
     isScrollActive: boolean;
-    scrollAdjust: number;
-    scrollAdjustPending: number;
-    scrollAdjustUserOffset: number;
-    scrollSize: { width: number; height: number };
+    [Signal.scrollAdjust]: number;
+    [Signal.scrollAdjustPending]: number;
+    [Signal.scrollAdjustUserOffset]: number;
+    [Signal.scrollSize]: { width: number; height: number };
     snapToOffsets: number[];
-    stickySettle: number;
-    stylePaddingTop: number;
+    [Signal.stickySettle]: number;
+    [Signal.stylePaddingTop]: number;
     totalSize: number;
     adaptiveRender: "normal" | "light";
-} & {
-    [K in ListenerType as K extends `containerItemKey${number}` ? K : never]: string;
-} & {
-    [K in ListenerType as K extends `containerLayoutReady${number}` ? K : never]: boolean;
-} & {
-    [K in ListenerType as K extends `containerItemData${number}` ? K : never]: any;
-} & {
-    [K in ListenerType as K extends `containerItemIndex${number}` ? K : never]: number;
-} & {
-    [K in ListenerType as K extends `containerPosition${number}` ? K : never]: number;
-} & {
-    [K in ListenerType as K extends `containerColumn${number}` ? K : never]: number;
-} & {
-    [K in ListenerType as K extends `containerSpan${number}` ? K : never]: number;
-} & {
-    [K in ListenerType as K extends `containerSticky${number}` ? K : never]: boolean;
+    [key: `${Signal.slotColumn}${number}`]: number;
+    [key: `${Signal.slotDataVersion}${number}`]: number;
+    [key: `${Signal.slotData}${number}`]: any;
+    [key: `${Signal.slotIndex}${number}`]: number;
+    [key: `containerItemKey${number}`]: string;
+    [key: `containerLayoutReady${number}`]: boolean;
+    [key: `containerPosition${number}`]: number;
+    [key: `${Signal.slotSpan}${number}`]: number;
 };
+
+export interface ViewabilityState {
+    dataChangeEpoch?: number;
+    byContainer: (ViewToken | undefined)[];
+    end: number;
+    endBuffered: number;
+    start: number;
+    startBuffered: number;
+    viewableItems: ViewToken[];
+    minimumViewTime?: {
+        dataSource: object | undefined;
+        dataKey: InternalState["props"]["dataKey"];
+        since: Map<string, number>;
+        deadline?: number;
+    };
+}
 
 export interface StateContext {
     animatedScrollY: AnimatedValue;
     columnWrapperStyle: ColumnWrapperStyle | undefined;
-    containerLayoutTriggers: Map<number, () => void>;
-    contextNum: number; // For debug checking that it's the right context
     listeners: Map<ListenerType, Set<(value: any) => void>>;
-    mapViewabilityCallbacks: Map<string, ViewabilityCallback>;
-    mapViewabilityValues: Map<string, ViewToken>;
-    mapViewabilityAmountCallbacks: Map<number, ViewabilityAmountCallback>;
+    mapViewabilityCallbacks: Map<string, Set<ViewabilityCallback>>;
+    mapViewabilityAmountCallbacks: Map<number, Set<ViewabilityAmountCallback>>;
     mapViewabilityAmountValues: Map<number, ViewAmountToken>;
-    mapViewabilityConfigStates: Map<
-        string,
-        {
-            end: number;
-            endBuffered: number;
-            previousStart: number;
-            previousEnd: number;
-            start: number;
-            startBuffered: number;
-            viewableItems: ViewToken[];
-            // minimumViewTime tracking: when each currently visible key became visible,
-            // plus the latest pair, scroll size and deadline for the single pending timer.
-            deadline?: number;
-            pair?: ViewabilityConfigCallbackPair<any>;
-            scrollSize?: number;
-            since?: Map<string, number>;
-        }
-    >;
+    mapViewabilityConfigStates: Map<string, ViewabilityState>;
     pendingContainerIds: Set<number> | null | undefined;
+    pendingBufferFill?: boolean;
+    pendingDragSizes?: ItemSizeMeasurement[];
+    // Rows skipped by a layout pass while the list was hidden; see measureRowsSkippedWhileHidden.
+    hiddenRowContainerIds?: Set<number>;
     positionListeners: Map<string, Set<(value: any) => void>>;
     state: InternalState;
     scrollAxisGap: number;
-    scrollRequestTracker?: ScrollRequestTracker;
     clearTemporaryScrollAdjust?: () => void;
     // Late-bound by LegendList so lower-level scroll modules can call back up without import cycles.
     doMaintainScrollAtEnd?: () => boolean;
-    doScrollTo?: (params: DoScrollToParams) => void;
     interruptUserScroll?: () => void;
     scrollTo?: (params: InternalScrollTarget) => void;
     scrollToEnd?: (options?: ScrollToEndOptions) => boolean;
+    prepareStickyCommit?: () => void;
+    onRowObserversChanged?: () => void;
+    onStickyScroll?: (offset: number) => void;
+    syncStickyOffset?: (offset: number) => void;
     values: Map<ListenerType, any>;
-    viewRefs: Map<number, React.RefObject<LooseView | null>>;
+    viewRefs: Map<number, React.RefObject<LooseView | null> & { triggerLayout: () => void }>;
 }
 
-const ContextState = React.createContext<StateContext | null>(null);
+const ContextState = /* @__PURE__ */ React.createContext<StateContext | null>(null);
+type ContainerStyle = Pick<StateContext, "columnWrapperStyle" | "animatedScrollY"> &
+    Pick<
+        InternalState["props"],
+        | "contentContainerAlignItems"
+        | "contentExtentComponentInternal"
+        | "horizontal"
+        | "positionComponentInternal"
+        | "rtl"
+        | "showImmediately"
+        | "stickyHeaderIndicesSet"
+    > & {
+        anchoredEndSpace: boolean;
+        numColumns: number;
+        StickyHeader?: React.ComponentType<any>;
+        synchronous: boolean;
+    };
+export const ContainerStyleContext = /* @__PURE__ */ React.createContext<ContainerStyle | undefined>(undefined);
 const SIGNAL_NAMES_SEPARATOR = "\0";
 type NonEmptySignalNames = readonly [ListenerType, ...ListenerType[]];
-
-let contextNum = 0;
 
 export function StateProvider({ children }: { children: React.ReactNode }) {
     const [value] = React.useState<StateContext>(() => ({
         animatedScrollY: createAnimatedValue(0),
         columnWrapperStyle: undefined,
-        containerLayoutTriggers: new Map<number, () => void>(),
-        contextNum: contextNum++,
         listeners: new Map(),
-        mapViewabilityAmountCallbacks: new Map<number, ViewabilityAmountCallback>(),
+        mapViewabilityAmountCallbacks: new Map(),
         mapViewabilityAmountValues: new Map<number, ViewAmountToken>(),
-        mapViewabilityCallbacks: new Map<string, ViewabilityCallback>(),
+        mapViewabilityCallbacks: new Map(),
         mapViewabilityConfigStates: new Map(),
-        mapViewabilityValues: new Map<string, ViewToken>(),
         pendingContainerIds: undefined,
         positionListeners: new Map(),
         scrollAxisGap: 0,
         state: undefined as any,
         values: new Map<ListenerType, any>([
-            ["alignItemsAtEndPadding", 0],
-            ["containerLayoutEpoch", 0],
-            ["stylePaddingTop", 0],
+            [Signal.alignItemsAtEndPadding, 0],
+            [Signal.containerLayoutEpoch, 0],
+            [Signal.stylePaddingTop, 0],
             ["headerSize", 0],
             ["numContainers", 0],
             ["activeStickyIndex", -1],
@@ -223,9 +175,9 @@ export function StateProvider({ children }: { children: React.ReactNode }) {
             ["isWithinMaintainScrollAtEndThreshold", false],
             ["adaptiveRender", "normal"],
             ["totalSize", 0],
-            ["scrollAdjustPending", 0],
+            [Signal.scrollAdjustPending, 0],
         ]),
-        viewRefs: new Map<number, React.RefObject<LooseView | null>>(),
+        viewRefs: new Map(),
     }));
     return <ContextState.Provider value={value}>{children}</ContextState.Provider>;
 }
@@ -234,63 +186,42 @@ export function useStateContext() {
     return React.useContext(ContextState)!;
 }
 
-function createSelectorFunctionsArr(ctx: StateContext | null, signalNames: readonly ListenerType[]) {
-    if (!ctx) {
-        const emptyValues: any[] = [];
-        return {
-            get: () => emptyValues,
-            subscribe: () => () => {},
-        };
-    }
-
-    let lastValues: any[] = [];
-    let lastSignalValues: any[] = [];
-
+function createSignalStore(ctx: StateContext | null, names: readonly ListenerType[]) {
+    let snapshot: any[] = [];
     return {
         get: () => {
-            const currentValues: any[] = [];
-            let hasChanged = false;
-
-            for (let i = 0; i < signalNames.length; i++) {
-                const value = peek$(ctx, signalNames[i]);
-                currentValues.push(value);
-
-                // Check if this value has changed from last time
-                if (value !== lastSignalValues[i]) {
-                    hasChanged = true;
+            if (!ctx) return snapshot;
+            // React can read before subscribing or before deferred listeners run.
+            // Copy only when a value changes and preserve all prior snapshots.
+            let next = snapshot;
+            for (let i = 0; i < names.length; i++) {
+                const value = peek$(ctx, names[i]);
+                if (i >= snapshot.length || !Object.is(value, snapshot[i])) {
+                    if (next === snapshot) next = snapshot.slice();
+                    next[i] = value;
                 }
             }
-
-            // Update our cached signal values regardless
-            lastSignalValues = currentValues;
-
-            // Only create a new array reference if something changed
-            if (hasChanged) {
-                lastValues = currentValues;
-            }
-
-            return lastValues;
+            snapshot = next;
+            return snapshot;
         },
-        subscribe: (cb: (value: any) => void) => {
-            const listeners: (() => void)[] = [];
-            for (const signalName of signalNames) {
-                listeners.push(listen$(ctx, signalName, cb));
-            }
+        subscribe: (cb: () => void) => {
+            if (!ctx) return () => {};
+            for (const name of names) addListener(ctx.listeners, name, cb);
             return () => {
-                for (const listener of listeners) {
-                    listener();
-                }
+                for (const name of names) ctx.listeners.get(name)?.delete(cb);
             };
         },
     };
 }
 
-function getSignalNamesKey(signalNames: NonEmptySignalNames): string {
-    return signalNames.length === 1 ? signalNames[0] : signalNames.join(SIGNAL_NAMES_SEPARATOR);
-}
-
-function getSignalNamesFromKey(signalNamesKey: string): NonEmptySignalNames {
-    return signalNamesKey.split(SIGNAL_NAMES_SEPARATOR) as unknown as NonEmptySignalNames;
+function addListener<K, T>(map: Map<K, Set<T>>, name: K, cb: T) {
+    let subscribers = map.get(name);
+    if (!subscribers) {
+        subscribers = new Set();
+        map.set(name, subscribers);
+    }
+    subscribers.add(cb);
+    return subscribers;
 }
 
 export function listen$<T extends ListenerType>(
@@ -298,15 +229,8 @@ export function listen$<T extends ListenerType>(
     signalName: T,
     cb: (value: ListenerTypeValueMap[T]) => void,
 ): () => void {
-    const { listeners } = ctx;
-    let setListeners = listeners.get(signalName);
-    if (!setListeners) {
-        setListeners = new Set();
-        listeners.set(signalName, setListeners);
-    }
-    setListeners!.add(cb);
-
-    return () => setListeners!.delete(cb);
+    const subscribers = addListener(ctx.listeners, signalName, cb);
+    return () => subscribers.delete(cb);
 }
 
 // Function to get value based on ListenerType without requiring generic type
@@ -318,161 +242,90 @@ export function peek$<T extends ListenerType>(
     return values.get(signalName);
 }
 
+// Listeners that set$ collects instead of calling, so the caller can call each one once.
+export type DeferredListeners = Map<(value: any) => void, any>;
+
 export function set$<T extends ListenerType>(
     ctx: StateContext,
     signalName: T,
     value: ListenerTypeValueMap[T] | undefined,
+    deferred?: DeferredListeners,
 ) {
     const { listeners, values } = ctx;
-    if (values.get(signalName) !== value) {
+    if (!Object.is(values.get(signalName), value)) {
         values.set(signalName, value);
         const setListeners = listeners.get(signalName);
         if (setListeners) {
             for (const listener of setListeners) {
-                listener(value);
+                if (deferred) {
+                    deferred.set(listener, value);
+                } else {
+                    listener(value);
+                }
             }
         }
     }
 }
 
-export function listenPosition$<T extends ListenerType>(
-    ctx: StateContext,
-    key: string,
-    cb: (value: ListenerTypeValueMap[T]) => void,
-) {
-    const { positionListeners } = ctx;
-    let setListeners = positionListeners.get(key);
-    if (!setListeners) {
-        setListeners = new Set();
-        positionListeners.set(key, setListeners);
-    }
-    setListeners!.add(cb);
-
-    return () => setListeners!.delete(cb);
+export function subscribeToKey<K, T>(map: Map<K, Set<T>>, key: K, cb: T, onEmpty?: () => void) {
+    const listeners = addListener(map, key, cb);
+    return () => {
+        if (listeners.delete(cb) && !listeners.size) {
+            map.delete(key);
+            onEmpty?.();
+        }
+    };
 }
 
-export function notifyPosition$<T extends ListenerType>(
-    ctx: StateContext,
-    key: string,
-    value: ListenerTypeValueMap[T] | undefined,
-) {
-    const { positionListeners } = ctx;
-    const setListeners = positionListeners.get(key);
-    if (setListeners) {
-        for (const listener of setListeners) {
-            listener(value);
+export function listenPosition$(ctx: StateContext, key: string, cb: (value: number) => void) {
+    return subscribeToKey(ctx.positionListeners, key, cb, () => ctx.state.layout?.positionListenerOffsets?.delete(key));
+}
+
+export function notifyPosition$(ctx: StateContext, key: string, offset: number | undefined) {
+    const listeners = ctx.positionListeners.get(key);
+    if (!listeners) return;
+    const layout = ctx.state.layout;
+    if (layout) {
+        if (offset === undefined) {
+            layout.positionListenerOffsets?.delete(key);
+        } else {
+            layout.positionListenerOffsets ??= new Map();
+            const offsets = layout.positionListenerOffsets;
+            if (offsets.get(key) === offset) return;
+            offsets.set(key, offset);
         }
     }
+    for (const listener of listeners) listener(offset);
 }
 
-export function useArr$<T extends ListenerType>(signalNames: [T]): [ListenerTypeValueMap[T]];
-export function useArr$<T1 extends ListenerType, T2 extends ListenerType>(
-    signalNames: [T1, T2],
-): [ListenerTypeValueMap[T1], ListenerTypeValueMap[T2]];
-export function useArr$<T1 extends ListenerType, T2 extends ListenerType, T3 extends ListenerType>(
-    signalNames: [T1, T2, T3],
-): [ListenerTypeValueMap[T1], ListenerTypeValueMap[T2], ListenerTypeValueMap[T3]];
-export function useArr$<
-    T1 extends ListenerType,
-    T2 extends ListenerType,
-    T3 extends ListenerType,
-    T4 extends ListenerType,
->(
-    signalNames: [T1, T2, T3, T4],
-): [ListenerTypeValueMap[T1], ListenerTypeValueMap[T2], ListenerTypeValueMap[T3], ListenerTypeValueMap[T4]];
-export function useArr$<
-    T1 extends ListenerType,
-    T2 extends ListenerType,
-    T3 extends ListenerType,
-    T4 extends ListenerType,
-    T5 extends ListenerType,
->(
-    signalNames: [T1, T2, T3, T4, T5],
-): [
-    ListenerTypeValueMap[T1],
-    ListenerTypeValueMap[T2],
-    ListenerTypeValueMap[T3],
-    ListenerTypeValueMap[T4],
-    ListenerTypeValueMap[T5],
-];
-export function useArr$<
-    T1 extends ListenerType,
-    T2 extends ListenerType,
-    T3 extends ListenerType,
-    T4 extends ListenerType,
-    T5 extends ListenerType,
-    T6 extends ListenerType,
->(
-    signalNames: [T1, T2, T3, T4, T5, T6],
-): [
-    ListenerTypeValueMap[T1],
-    ListenerTypeValueMap[T2],
-    ListenerTypeValueMap[T3],
-    ListenerTypeValueMap[T4],
-    ListenerTypeValueMap[T5],
-    ListenerTypeValueMap[T6],
-];
-export function useArr$<
-    T1 extends ListenerType,
-    T2 extends ListenerType,
-    T3 extends ListenerType,
-    T4 extends ListenerType,
-    T5 extends ListenerType,
-    T6 extends ListenerType,
-    T7 extends ListenerType,
->(
-    signalNames: [T1, T2, T3, T4, T5, T6, T7],
-): [
-    ListenerTypeValueMap[T1],
-    ListenerTypeValueMap[T2],
-    ListenerTypeValueMap[T3],
-    ListenerTypeValueMap[T4],
-    ListenerTypeValueMap[T5],
-    ListenerTypeValueMap[T6],
-    ListenerTypeValueMap[T7],
-];
-export function useArr$<
-    T1 extends ListenerType,
-    T2 extends ListenerType,
-    T3 extends ListenerType,
-    T4 extends ListenerType,
-    T5 extends ListenerType,
-    T6 extends ListenerType,
-    T7 extends ListenerType,
-    T8 extends ListenerType,
->(
-    signalNames: [T1, T2, T3, T4, T5, T6, T7, T8],
-): [
-    ListenerTypeValueMap[T1],
-    ListenerTypeValueMap[T2],
-    ListenerTypeValueMap[T3],
-    ListenerTypeValueMap[T4],
-    ListenerTypeValueMap[T5],
-    ListenerTypeValueMap[T6],
-    ListenerTypeValueMap[T7],
-    ListenerTypeValueMap[T8],
-];
-export function useArr$<T extends ListenerType>(signalNames: readonly [T, ...T[]]): ListenerTypeValueMap[T][] {
+export function useArr$<T extends NonEmptySignalNames>(signalNames: T): { [K in keyof T]: ListenerTypeValueMap[T[K]] };
+export function useArr$(signalNames: NonEmptySignalNames) {
     const ctx = React.useContext(ContextState);
-    const signalNamesKey = getSignalNamesKey(signalNames);
+    const key = signalNames.join(SIGNAL_NAMES_SEPARATOR);
     const { subscribe, get } = React.useMemo(
-        () => createSelectorFunctionsArr(ctx, getSignalNamesFromKey(signalNamesKey)),
-        [ctx, signalNamesKey],
+        () => createSignalStore(ctx, key.split(SIGNAL_NAMES_SEPARATOR) as ListenerType[]),
+        [ctx, key],
     );
-    const value = useSyncExternalStore(subscribe, get, get);
-
-    return value;
+    return React.useSyncExternalStore(subscribe, get, get);
 }
-export function useSelector$<T extends ListenerType, T2>(
+
+export function useSelector$<T extends ListenerType>(signalName: T): ListenerTypeValueMap[T];
+export function useSelector$<T extends ListenerType, R>(
     signalName: T,
-    selector: (value: ListenerTypeValueMap[T]) => T2,
-): T2 {
+    selector: (value: ListenerTypeValueMap[T]) => R,
+): R;
+export function useSelector$<T extends ListenerType, R>(
+    signalName: T,
+    selector?: (value: ListenerTypeValueMap[T]) => R,
+) {
     const ctx = React.useContext(ContextState);
-    const { subscribe, get } = React.useMemo(() => createSelectorFunctionsArr(ctx, [signalName]), [ctx, signalName]);
-    const getSelectedValue = React.useCallback(() => selector(get()[0]), [get, selector]);
-
-    // Return a selected value based on the signal name, so it only re-renders when the selected value changes
-    const value = useSyncExternalStore(subscribe, getSelectedValue, getSelectedValue);
-
-    return value;
+    const { get, subscribe } = React.useMemo(
+        () => ({
+            get: () => ctx?.values.get(signalName),
+            subscribe: (cb: () => void) => (ctx ? listen$(ctx, signalName, cb) : () => {}),
+        }),
+        [ctx, signalName],
+    );
+    const read = selector ? () => selector(get()) : get;
+    return React.useSyncExternalStore(subscribe, read, read);
 }

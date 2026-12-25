@@ -1,11 +1,15 @@
 import * as React from "react";
 import { Text } from "react-native";
 
+import { Signal } from "@/state/Signal";
+import * as slotSignal from "@/state/slotSignals";
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 import { measureContainersInLayoutEffect } from "../../src/core/measureContainersInLayoutEffect.native";
 import { getContainerLayoutEffectScope } from "../../src/core/scheduleContainerLayout";
+import { syncMountedContainer } from "../../src/core/syncMountedContainer";
 import { type StateContext, StateProvider, set$, useArr$, useStateContext } from "../../src/state/state";
 import { createImperativeHandle } from "../../src/utils/createImperativeHandle";
+import { getRenderedItem as renderAssignedItem } from "../../src/utils/getRenderedItem";
 import { createMockState } from "../__mocks__/createMockState";
 import TestRenderer, { act } from "../helpers/testRenderer";
 import { registerBaseModuleMocks } from "../setup";
@@ -50,7 +54,7 @@ async function flushAsync() {
 
 function LayoutCoordinator({ children }: { children: React.ReactNode }) {
     const ctx = useStateContext();
-    const [containerLayoutEpoch] = useArr$(["containerLayoutEpoch"]);
+    const [containerLayoutEpoch] = useArr$([Signal.containerLayoutEpoch]);
 
     React.useLayoutEffect(() => {
         const targetContainerIds = getContainerLayoutEffectScope(ctx);
@@ -70,6 +74,79 @@ beforeEach(() => {
     measuredHeights.clear();
 });
 
+describe("Container assigned index", () => {
+    it("refreshes retained row content and callbacks after prepend, reorder, and deletion", async () => {
+        const a = { id: "a", label: "Alpha" };
+        const b = { id: "b", label: "Beta" };
+        const x = { id: "x", label: "Extra" };
+        let ctx!: StateContext;
+        const onPress = mock((_index: number) => {});
+        const { Container } = await import("../../src/components/Container?retained-index");
+        const getRenderedItem = (key: string, id: number, onReadIndex?: () => void) =>
+            renderAssignedItem(ctx, key, id, onReadIndex);
+
+        function Harness() {
+            ctx = useStateContext();
+            const initialized = React.useRef(false);
+            if (!initialized.current) {
+                ctx.state = createMockState({
+                    idCache: ["a", "b"],
+                    indexByKey: new Map([
+                        ["a", 0],
+                        ["b", 1],
+                    ]),
+                    props: {
+                        data: [a, b],
+                        keyExtractor: (item: TestItem) => item.id,
+                        renderItem: ({ item, index }: { item: TestItem; index: number }) => (
+                            <Text onPress={() => onPress(index)} testID="retained-row">{`${item.id}:${index}`}</Text>
+                        ),
+                    },
+                });
+                set$(ctx, Signal.numColumns, 1);
+                set$(ctx, "containerItemKey0", "b");
+                set$(ctx, slotSignal.data(0), b);
+                syncMountedContainer(ctx, 0, 1, { updateLayout: false });
+                initialized.current = true;
+            }
+            return <Container getRenderedItem={getRenderedItem} horizontal={false} id={0} itemKey="b" recycleItems />;
+        }
+
+        let renderer!: TestRenderer.ReactTestRenderer;
+        await act(async () => {
+            renderer = TestRenderer.create(
+                <StateProvider>
+                    <Harness />
+                </StateProvider>,
+            );
+        });
+        try {
+            const assertRow = (index: number) => {
+                const row = renderer.root.findByProps({ testID: "retained-row" });
+                expect(row.props.children).toBe(`b:${index}`);
+                row.props.onPress();
+                expect(onPress).toHaveBeenLastCalledWith(index);
+            };
+            assertRow(1);
+            for (const data of [[x, a, b], [b, x, a], [a, b], [b]]) {
+                const index = data.indexOf(b);
+                await act(async () => {
+                    ctx.state.previousData = ctx.state.props.data;
+                    ctx.state.props.data = data;
+                    ctx.state.idCache = data.map((item) => item.id);
+                    ctx.state.indexByKey = new Map(data.map((item, i) => [item.id, i]));
+                    ctx.state.dataChangeEpoch++;
+                    syncMountedContainer(ctx, 0, index, { updateLayout: false });
+                });
+                assertRow(index);
+            }
+        } finally {
+            await act(async () => renderer.unmount());
+            ctx.state.scheduledWork.dispose();
+        }
+    });
+});
+
 describe("Container clearCaches measurement", () => {
     it("passes its physical container id to the render lookup", async () => {
         const data: TestItem[] = [{ id: "a", label: "Alpha" }];
@@ -87,12 +164,12 @@ describe("Container clearCaches measurement", () => {
                         keyExtractor: (item: TestItem) => item.id,
                     },
                 });
-                set$(ctx, "containerColumn7", 1);
-                set$(ctx, "containerSpan7", 1);
-                set$(ctx, "containerItemData7", data[0]);
+                set$(ctx, slotSignal.column(7), 1);
+                set$(ctx, slotSignal.span(7), 1);
+                set$(ctx, slotSignal.data(7), data[0]);
                 set$(ctx, "containerItemKey7", "a");
                 set$(ctx, "containerPosition7", 0);
-                set$(ctx, "numColumns", 1);
+                set$(ctx, Signal.numColumns, 1);
                 didInitialize.current = true;
             }
 
@@ -155,12 +232,12 @@ describe("Container clearCaches measurement", () => {
                         sizesAtRecalculate.push(ctx.state.sizesKnown.get("a"));
                     },
                 });
-                set$(ctx, "containerColumn0", 1);
-                set$(ctx, "containerSpan0", 1);
-                set$(ctx, "containerItemData0", data[0]);
+                set$(ctx, slotSignal.column(0), 1);
+                set$(ctx, slotSignal.span(0), 1);
+                set$(ctx, slotSignal.data(0), data[0]);
                 set$(ctx, "containerItemKey0", "a");
                 set$(ctx, "containerPosition0", 0);
-                set$(ctx, "numColumns", 1);
+                set$(ctx, Signal.numColumns, 1);
                 set$(ctx, "numContainers", 1);
                 set$(ctx, "totalSize", 80);
                 didInitialize.current = true;
@@ -240,12 +317,12 @@ describe("Container clearCaches measurement", () => {
                     startBuffered: 0,
                     totalSize: 80,
                 });
-                set$(ctx, "containerColumn0", 1);
-                set$(ctx, "containerSpan0", 1);
-                set$(ctx, "containerItemData0", data[0]);
+                set$(ctx, slotSignal.column(0), 1);
+                set$(ctx, slotSignal.span(0), 1);
+                set$(ctx, slotSignal.data(0), data[0]);
                 set$(ctx, "containerItemKey0", "a");
                 set$(ctx, "containerPosition0", 0);
-                set$(ctx, "numColumns", 1);
+                set$(ctx, Signal.numColumns, 1);
                 set$(ctx, "totalSize", 80);
                 didInitialize.current = true;
             }
@@ -280,13 +357,14 @@ describe("Container clearCaches measurement", () => {
             );
         });
 
-        expect(ctxReady?.containerLayoutTriggers.size).toBe(1);
+        expect(ctxReady?.viewRefs.size).toBe(1);
+        expect(ctxReady?.viewRefs.get(0)?.triggerLayout).toBeFunction();
 
         await act(async () => {
             renderer!.unmount();
         });
 
-        expect(ctxReady?.containerLayoutTriggers.size).toBe(0);
+        expect(ctxReady?.viewRefs.size).toBe(0);
     });
 
     it("updates a non-pending layout-effect measurement while batching pending containers", async () => {
@@ -331,17 +409,17 @@ describe("Container clearCaches measurement", () => {
                     totalSize: 200,
                     userScrollAnchorReset: { keys: new Set(["b"]) },
                 });
-                set$(ctx, "containerColumn0", 1);
-                set$(ctx, "containerColumn1", 1);
-                set$(ctx, "containerSpan0", 1);
-                set$(ctx, "containerSpan1", 1);
-                set$(ctx, "containerItemData0", data[0]);
-                set$(ctx, "containerItemData1", data[1]);
+                set$(ctx, slotSignal.column(0), 1);
+                set$(ctx, slotSignal.column(1), 1);
+                set$(ctx, slotSignal.span(0), 1);
+                set$(ctx, slotSignal.span(1), 1);
+                set$(ctx, slotSignal.data(0), data[0]);
+                set$(ctx, slotSignal.data(1), data[1]);
                 set$(ctx, "containerItemKey0", "a");
                 set$(ctx, "containerItemKey1", "b");
                 set$(ctx, "containerPosition0", 0);
                 set$(ctx, "containerPosition1", 100);
-                set$(ctx, "numColumns", 1);
+                set$(ctx, Signal.numColumns, 1);
                 set$(ctx, "numContainers", 2);
                 set$(ctx, "totalSize", 200);
                 ctx.state.containerItemKeys.set("a", 0);

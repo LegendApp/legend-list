@@ -1,8 +1,8 @@
+import { Signal } from "@/state/Signal";
 import "../setup"; // Import global test setup
 
 import { interruptUserScroll } from "../../src/core/cancelScroll";
 import { doMaintainScrollAtEnd } from "../../src/core/doMaintainScrollAtEnd";
-import { doScrollTo } from "../../src/core/doScrollTo";
 import { scrollTo } from "../../src/core/scrollTo";
 import type { StateContext } from "../../src/state/state";
 import type { InternalState } from "../../src/types.internal";
@@ -24,16 +24,16 @@ export function createMockContext(
     const defaults: Record<string, any> = {
         activeStickyIndex: state.activeStickyIndex ?? -1,
         adaptiveRender: "normal",
-        alignItemsAtEndPadding: 0,
+        [Signal.alignItemsAtEndPadding]: 0,
         contentInset: { ...DEFAULT_CONTENT_INSET },
         isAtEnd: state.isAtEnd ?? false,
         isAtStart: state.isAtStart ?? false,
         isNearEnd: state.isNearEnd ?? false,
         isNearStart: state.isNearStart ?? false,
         isWithinMaintainScrollAtEndThreshold: state.isWithinMaintainScrollAtEndThreshold ?? false,
-        scrollAdjust: 0,
-        scrollAdjustPending: 0,
-        scrollAdjustUserOffset: 0,
+        [Signal.scrollAdjust]: 0,
+        [Signal.scrollAdjustPending]: 0,
+        [Signal.scrollAdjustUserOffset]: 0,
         scrollingTo: undefined,
         totalSize: state.totalSize ?? 0,
     };
@@ -105,14 +105,11 @@ export function createMockContext(
     const ctx: StateContext = {
         animatedScrollY,
         columnWrapperStyle: undefined,
-        containerLayoutTriggers: new Map() as StateContext["containerLayoutTriggers"],
-        contextNum: 0,
         listeners,
         mapViewabilityAmountCallbacks: new Map() as StateContext["mapViewabilityAmountCallbacks"],
         mapViewabilityAmountValues: new Map() as StateContext["mapViewabilityAmountValues"],
         mapViewabilityCallbacks: new Map() as StateContext["mapViewabilityCallbacks"],
         mapViewabilityConfigStates: new Map() as StateContext["mapViewabilityConfigStates"],
-        mapViewabilityValues: new Map() as StateContext["mapViewabilityValues"],
         pendingContainerIds: undefined,
         positionListeners: new Map(),
         scrollAxisGap: 0,
@@ -130,7 +127,6 @@ export function createMockContext(
     };
     // Mirror the late-bound commands LegendList installs.
     ctx.doMaintainScrollAtEnd = () => doMaintainScrollAtEnd(ctx);
-    ctx.doScrollTo = (params) => doScrollTo(ctx, params);
     ctx.interruptUserScroll = () => interruptUserScroll(ctx);
     ctx.scrollTo = (params) => scrollTo(ctx, params);
     return ctx;

@@ -1,10 +1,13 @@
+import { WorkKey } from "@/core/ScheduledWork";
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import "../setup"; // Import global test setup
 
+import { doScrollTo } from "../../src/core/doScrollTo.native";
 import { Platform } from "../../src/platform/Platform";
 import type { StateContext } from "../../src/state/state";
 import type { InternalState } from "../../src/types.internal";
 import { requestAdjust } from "../../src/utils/requestAdjust";
+import { setInitialRenderState } from "../../src/utils/setInitialRenderState";
 import { createMockContext } from "../__mocks__/createMockContext";
 
 describe("requestAdjust", () => {
@@ -42,7 +45,6 @@ describe("requestAdjust", () => {
                     },
                 } as any,
                 scrollLength: 500,
-                scrollPrev: 90,
             },
         );
         mockState = mockCtx.state;
@@ -77,6 +79,24 @@ describe("requestAdjust", () => {
         globalThis.requestAnimationFrame = originalRAF;
         globalThis.setTimeout = originalSetTimeout;
         globalThis.clearTimeout = originalClearTimeout;
+    });
+
+    it("keeps the native animation's offset stable while measuring prepared rows", () => {
+        mockState.scrollPreparation = {
+            animated: true,
+            destination: 0,
+            generation: mockState.dataChangeEpoch,
+            holdEnd: false,
+            release: () => {},
+            source: 100,
+        };
+        requestAdjust(mockCtx, 50, "item-size");
+        expect(mockState.scroll).toBe(100);
+        expect(scrollAdjustHandlerCalls).toEqual([]);
+        requestAdjust(mockCtx, 30, "data");
+        mockState.scrollPreparation.animated = false;
+        requestAdjust(mockCtx, 50, "item-size");
+        expect(scrollAdjustHandlerCalls).toEqual([30, 50]);
     });
 
     describe("threshold behavior", () => {
@@ -148,12 +168,10 @@ describe("requestAdjust", () => {
         });
 
         it("should preserve other state properties", () => {
-            const originalScrollPrev = mockState.scrollPrev;
             const originalScrollTime = mockState.scrollTime;
 
             requestAdjust(mockCtx, 25);
 
-            expect(mockState.scrollPrev).toBe(originalScrollPrev);
             expect(mockState.scrollTime).toBe(originalScrollTime);
         });
     });
@@ -185,6 +203,75 @@ describe("requestAdjust", () => {
             expect(scrollAdjustHandlerCalls[0]).toBe(25);
         });
 
+        it("applies an adjustment queued before the list was ready in the pass that reveals it", () => {
+            // An item above the initial scroll target measured smaller than its estimate while the list was hidden
+            mockState.didFinishInitialScroll = false;
+            mockCtx.values.set("readyToRender", false);
+            const adjustCountsAtLoad: number[] = [];
+            mockState.props.onLoad = () => adjustCountsAtLoad.push(scrollAdjustHandlerCalls.length);
+
+            requestAdjust(mockCtx, -45, "item-size");
+            setInitialRenderState(mockCtx, { didInitialScroll: true });
+
+            // Ready in the same call, without waiting for the queued frame, and the adjustment already applied
+            expect(mockCtx.values.get("readyToRender")).toBe(true);
+            expect(scrollAdjustHandlerCalls).toEqual([-45]);
+            expect(adjustCountsAtLoad).toEqual([1]);
+
+            rafCallbacks[0]();
+
+            expect(scrollAdjustHandlerCalls).toEqual([-45]);
+        });
+
+        it("applies several queued adjustments in order on the next frame", () => {
+            mockCtx.values.set("readyToRender", false);
+
+            requestAdjust(mockCtx, 10);
+            requestAdjust(mockCtx, 5);
+            expect(rafCallbacks).toHaveLength(1);
+            rafCallbacks[0]();
+
+            expect(scrollAdjustHandlerCalls).toEqual([10, 5]);
+            expect(mockState.initialMountAdjusts).toEqual([]);
+        });
+
+        it("skips a deferred adjustment that a later native scroll already includes", () => {
+            // Positions move right away, so a native scroll issued before the frame already targets the
+            // adjusted offset. Moving the anchor as well would shift the list a second time.
+            mockCtx.values.set("readyToRender", false);
+            mockState.refScroller = { current: { scrollTo: () => {} } } as any;
+
+            requestAdjust(mockCtx, -36, "item-size");
+            doScrollTo(mockCtx, { offset: mockState.scroll });
+            rafCallbacks[0]();
+            setInitialRenderState(mockCtx, { didInitialScroll: true });
+
+            expect(scrollAdjustHandlerCalls).toHaveLength(0);
+            expect(mockCtx.values.get("readyToRender")).toBe(true);
+        });
+
+        it("applies the remaining adjustment when a queued adjustment is skipped", () => {
+            mockCtx.values.set("readyToRender", false);
+
+            requestAdjust(mockCtx, 10, "item-size");
+            requestAdjust(mockCtx, 5, "data");
+            mockState.scrollingTo = { animated: false, offset: 120 };
+            rafCallbacks[0]();
+
+            expect(scrollAdjustHandlerCalls).toEqual([5]);
+        });
+
+        it("applies a deferred adjustment when no native scroll lands before its frame", () => {
+            mockCtx.values.set("readyToRender", false);
+            mockState.refScroller = { current: { scrollTo: () => {} } } as any;
+
+            doScrollTo(mockCtx, { offset: mockState.scroll });
+            requestAdjust(mockCtx, -36, "item-size");
+            rafCallbacks[0]();
+
+            expect(scrollAdjustHandlerCalls).toEqual([-36]);
+        });
+
         it("should handle undefined readyToRender as falsy", () => {
             mockState.didContainersLayout = mockState.didFinishInitialScroll = true;
             mockCtx.values.delete("readyToRender");
@@ -204,7 +291,7 @@ describe("requestAdjust", () => {
 
             expect(mockState.scroll).toBe(120);
             expect(mockState.ignoreScrollFromMVCP).toBeUndefined();
-            expect(mockState.scheduledWork.has("ignoreScrollFromMVCP")).toBe(false);
+            expect(mockState.scheduledWork.has(WorkKey.clearMVCPScrollIgnore)).toBe(false);
             expect(timeoutCallbacks).toHaveLength(0);
         });
 
@@ -212,7 +299,7 @@ describe("requestAdjust", () => {
             requestAdjust(mockCtx, 20);
 
             expect(mockState.ignoreScrollFromMVCP).toEqual({ lt: 110 });
-            expect(mockState.scheduledWork.has("ignoreScrollFromMVCP")).toBe(true);
+            expect(mockState.scheduledWork.has(WorkKey.clearMVCPScrollIgnore)).toBe(true);
             expect(timeoutCallbacks).toHaveLength(1);
         });
 
@@ -267,7 +354,7 @@ describe("requestAdjust", () => {
             requestDataAdjust(20);
 
             expect(timeoutCallbacks.size).toBe(1);
-            expect(mockState.scheduledWork.has("ignoreScrollFromMVCP")).toBe(true);
+            expect(mockState.scheduledWork.has(WorkKey.clearMVCPScrollIgnore)).toBe(true);
 
             // Execute timeout
             const callbacks = Array.from(timeoutCallbacks.values());
@@ -342,7 +429,7 @@ describe("requestAdjust", () => {
 
             // Second adjustment should clear first timeout
             requestDataAdjust(15);
-            expect(mockState.scheduledWork.has("ignoreScrollFromMVCP")).toBe(true);
+            expect(mockState.scheduledWork.has(WorkKey.clearMVCPScrollIgnore)).toBe(true);
             expect(Array.from(timeoutCallbacks.keys())[0]).not.toBe(firstTimeout);
             expect(timeoutCallbacks.size).toBe(1); // Old one cleared, new one added
         });
@@ -502,7 +589,8 @@ describe("requestAdjust", () => {
 
             const duration = performance.now() - start;
             expect(duration).toBeLessThan(10);
-            expect(rafCallbacks).toHaveLength(100);
+            // One frame applies the whole queue
+            expect(rafCallbacks).toHaveLength(1);
             expect(scrollAdjustHandlerCalls).toHaveLength(0); // None executed yet
         });
     });
@@ -544,7 +632,7 @@ describe("requestAdjust", () => {
 
             // Clear and create new timeout
             requestAdjust(mockCtx, 15, "data");
-            expect(mockState.scheduledWork.has("ignoreScrollFromMVCP")).toBe(true);
+            expect(mockState.scheduledWork.has(WorkKey.clearMVCPScrollIgnore)).toBe(true);
             expect(Array.from(timeoutCallbacks.keys())[0]).not.toBe(timeoutHandle);
             expect(timeoutCallbacks.has(timeoutHandle)).toBe(false); // Old one cleared
 
