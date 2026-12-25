@@ -208,6 +208,44 @@ describe.each([false, true])("native end following during momentum (screen reade
             }
         });
 
+        it.each([690, 500])(
+            "settles released-drag growth across Suspense before momentum at offset %s",
+            async (offset) => {
+                const list = await mountFollowingList();
+                try {
+                    const ctx = list.context();
+                    const { state } = ctx;
+                    list.beginDrag();
+                    list.scroll(offset);
+                    list.endDrag();
+                    await list.append(3);
+                    expect(state.isMomentumScrolling).toBe(false);
+                    expect(list.writes).toEqual([]);
+
+                    list.setSuspended(true);
+                    expect(state.isUnmounted).toBe(true);
+                    await advanceTime(150);
+                    expect(list.writes).toEqual([]);
+                    list.setSuspended(false);
+                    expect(list.context()).toBe(ctx);
+                    expect(state.isUnmounted).toBe(false);
+
+                    await advanceTime(150);
+                    await flushFrames();
+                    expect(list.writes.map(({ y }) => y)).toEqual(offset === 690 ? [850] : []);
+                    if (offset === 690) list.scroll(850);
+                    await flushFrames();
+                    expect(peek$(ctx, "isFollowingEnd")).toBe(offset === 690);
+                    expect(peek$(ctx, "isScrollActive")).toBe(false);
+                    list.writes.length = 0;
+                    await list.append();
+                    expect(list.writes.map(({ y }) => y)).toEqual(offset === 690 ? [900] : []);
+                } finally {
+                    list.unmount();
+                }
+            },
+        );
+
         it.each([false, true])("defers growth after finger release (momentum begins: %s)", async (begins) => {
             const list = await mountFollowingList();
             try {
@@ -941,45 +979,6 @@ describe.each([false, true])("native end following during momentum (screen reade
         // The cancelled request cannot block the deferred follow.
         expect(list.writes.map(({ y }) => y)).toEqual([750]);
         list.unmount();
-    });
-
-    it.each([690, 500])("settles released-drag growth across Suspense before momentum at offset %s", async (offset) => {
-        const list = await mountFollowingList();
-        try {
-            const ctx = list.context();
-            const { state } = ctx;
-            list.beginDrag();
-            list.scroll(offset);
-            list.endDrag();
-            await list.append(3);
-            expect(state.isMomentumScrolling).toBe(false);
-            expect(list.writes).toEqual([]);
-
-            list.setSuspended(true);
-            expect(state.isUnmounted).toBe(true);
-            await act(async () => {
-                await new Promise((resolve) => setTimeout(resolve, 150));
-            });
-            expect(list.writes).toEqual([]);
-            list.setSuspended(false);
-            expect(list.context()).toBe(ctx);
-            expect(state.isUnmounted).toBe(false);
-
-            await act(async () => {
-                await new Promise((resolve) => setTimeout(resolve, 150));
-            });
-            await flushFrames();
-            expect(list.writes.map(({ y }) => y)).toEqual(offset === 690 ? [850] : []);
-            if (offset === 690) list.scroll(850);
-            await flushFrames();
-            expect(peek$(ctx, "isFollowingEnd")).toBe(offset === 690);
-            expect(peek$(ctx, "isScrollActive")).toBe(false);
-            list.writes.length = 0;
-            await list.append();
-            expect(list.writes.map(({ y }) => y)).toEqual(offset === 690 ? [900] : []);
-        } finally {
-            list.unmount();
-        }
     });
 
     it.each([7433, 7200])(
