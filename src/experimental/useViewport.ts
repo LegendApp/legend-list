@@ -35,6 +35,8 @@ type Common<T> = Omit<
     positionComponentInternal?: unknown;
     hasItemLayoutAnimationInternal?: boolean;
     anchoredEndSpaceOwnerInternal?: "list" | "scroll";
+    /** The end inset a custom scroll component has yet to apply. The content holds its space until then. */
+    pendingContentInsetEndInternal?: number;
     contentInset?: Partial<import("@/types.base").Insets>;
 };
 type Info<T> = { index: number; extraData: unknown; type: string | undefined; item: T };
@@ -296,7 +298,9 @@ export function useViewport<T>(
     function offsets(report?: Partial<import("@/types.base").Insets> | null) {
         const end = horizontal ? (inverted ? "left" : "right") : "bottom";
         const native = isNative && ios ? props.contentInset : undefined;
-        const inset = (report?.[end] ?? native?.[end] ?? 0) + max(0, props.contentInsetEndAdjustment ?? 0);
+        const inset =
+            (report?.[end] ?? props.pendingContentInsetEndInternal ?? native?.[end] ?? 0) +
+            max(0, props.contentInsetEndAdjustment ?? 0);
         const outside = isNative && props.anchoredEndSpaceOwnerInternal !== "scroll" && !inverted;
         return {
             insetEnd: paddingEnd,

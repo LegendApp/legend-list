@@ -405,11 +405,22 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const nativeWindow = !!Controller && distance > 0 && (ios || android);
     const [sampled, setSampled] = useState(false);
     const anchored = props.initialScrollAtEnd || props.initialScrollIndex != null;
+    // A custom scroll component can report an inset that moves the end, unless the list knows it up front.
+    const [reserves] = useState(
+        () =>
+            android &&
+            !h &&
+            !!props.initialScrollAtEnd &&
+            (!renderScrollComponent || props.pendingContentInsetEndInternal !== undefined),
+    );
     const [visible, reveal] = useReducer(
         () => true,
-        !!(props.showImmediately || (getFixedItemSize && !ios && !android) || !anchored),
+        !!((props.showImmediately && !reserves) || (getFixedItemSize && !ios && !android) || !anchored),
     );
     const placing = ios && !visible;
+    // Android clamps an offset to the content height it already has, so the content stays tall until the
+    // measured rows, their height and their offset can arrive in one commit.
+    const reserving = reserves && !visible;
     // A measured opening can move away from the seed before iOS confirms its offset.
     const suppress =
         nativeWindow &&
@@ -516,11 +527,15 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const [coordinateEpoch, refreshCoordinates] = useReducer((n: number) => n + 1, 0);
     const generation = frame.generation;
     // Mount the iOS offset with the measured rows. After reveal UIKit owns the offset.
-    const placed = useRef(initial);
-    const mountOffset = placing && !h && generation ? { x: 0, y: viewport.scroll } : placed.current;
+    // Android must receive a new offset on reveal even when the estimate was exact.
+    const placed = useRef(reserving ? undefined : initial);
+    const reserved = useRef(reserving);
+    const mountOffset =
+        (placing && !h && generation) || (reserved.current && visible) ? { x: 0, y: viewport.scroll } : placed.current;
     const motion = useMemo(() => nativeMotion(controls, !!h), [h]);
     useLayoutEffect(() => {
         if (visible || !ready) return;
+        if (reserving) return reveal();
         // A followed end can still receive the old screen-sized offset after the host shrinks.
         const retargeted = opening?.follow && props.initialScrollAtEnd && initial?.y !== viewport.scroll;
         if (!retargeted && frame.rows.length && frame.rows.every((row) => row.fixed)) return reveal();
@@ -637,6 +652,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const { resolveScrollTagRef } = preparation;
     useLayoutEffect(() => {
         placed.current = mountOffset;
+        reserved.current = reserving;
         receipt.confirm = suppress;
         receipt.reach = windowDistance;
         resolveScrollTagRef.current?.();
@@ -762,12 +778,14 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const Header = useMemo(() => (needsHeader ? adapter?.getStickyHeader?.() : undefined), [needsHeader, adapter]);
     const sticky = useNativeSticky(controls, host, coordinate, refreshCoordinates, Header);
     const Extent = !h && props.contentExtentComponentInternal;
+    // Until the scroll view applies its inset, the layer owns the entire gap, including anchored blank space.
+    const pendingInset = props.pendingContentInsetEndInternal !== undefined;
     const outer = () =>
         (viewport.inputs?.outside ?? 0) + (props.anchoredEndSpaceOwnerInternal === "scroll" ? viewport.trailing : 0);
     // The percentage resolves against the row layer. Insets outside it belong in the offset.
     // The total always includes the outer space, so a new total alone never moves the origin.
     const origin = viewport.leading;
-    const rowOuter = props.alignItemsAtEnd ? outer() : 0;
+    const rowOuter = props.alignItemsAtEnd && !pendingInset ? outer() : 0;
     const multi = columns > 1;
     const gap = columnGap(props.columnWrapperStyle);
     const available = viewport.inputs?.cross ?? 0;
@@ -929,7 +947,12 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const layer = (
         <Commit frame={frame} outdated={outdated} run={run} same={same} stream={stream}>
             {(shown, hold) => {
-                const extent = max(0, shown.total - outer());
+                const contentSize = max(0, shown.total - outer());
+                const extent = reserving
+                    ? max(RESERVED_EXTENT, 2 * shown.total)
+                    : pendingInset
+                      ? shown.total
+                      : contentSize;
                 const markRows = layerID && !h && extent !== viewport.geometry.total;
                 const rows = (
                     <ReactNative.View
@@ -1006,7 +1029,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                                 }}
                             />
                         )}
-                        {Extent ? <Extent committedSize={extent}>{rows}</Extent> : rows}
+                        {/* Keep both the reservation and the temporary gap out of the keyboard wrapper’s minimum. */}
+                        {Extent ? <Extent committedSize={reserving ? 0 : contentSize}>{rows}</Extent> : rows}
                     </>
                 );
             }}
@@ -1106,7 +1130,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         nativeID: (Controller && adapter?.getScrollViewNativeID?.(props.nativeID)) ?? props.nativeID,
         onContentSizeChange: (width, height) => {
             motion.mountedSize(h ? width : height);
-            props.onContentSizeChange?.(width, height);
+            if (!reserving) props.onContentSizeChange?.(width, height);
         },
         onLayout: (event) => {
             const { width, height } = event.nativeEvent.layout;
@@ -1237,6 +1261,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         ),
     );
 }
+// The minimum reservation leaves subpixel precision for ordinary lists.
+const RESERVED_EXTENT = 500_000;
 export const LegendList = React.forwardRef(List) as <T>(
     props: Props<T> & React.RefAttributes<Handle>,
 ) => React.ReactElement;
