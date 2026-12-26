@@ -65,6 +65,10 @@ export function finishMaintainScrollAtEnd(ctx: StateContext) {
         const nextScroll = clampScrollOffset(ctx, state.scroll + nextPadding - currentPadding);
         // iOS clamps the native offset when the padding shrinks, before MVCP applies this adjustment.
         const nativeScroll = Platform.OS === "ios" ? clampScrollOffset(ctx, state.scroll) : state.scroll;
+        if (Platform.OS === "ios" && nextPadding < currentPadding && state.lastNativeScroll !== undefined) {
+            // A sticky handler can attach before the clamp's scroll event. Negative inset offsets stay raw.
+            state.lastNativeScroll = Math.min(state.lastNativeScroll, clampScrollOffset(ctx, state.lastNativeScroll));
+        }
         state.scroll = nativeScroll;
         requestAdjust(ctx, nextScroll - nativeScroll);
     }

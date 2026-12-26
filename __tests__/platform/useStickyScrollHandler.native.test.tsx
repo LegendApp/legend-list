@@ -4,6 +4,8 @@ import * as React from "react";
 import { Animated } from "react-native";
 
 import { describe, expect, it, mock, spyOn } from "bun:test";
+import { finishMaintainScrollAtEnd } from "../../src/core/finishMaintainScrollAtEnd";
+import { Platform } from "../../src/platform/Platform";
 import type { LooseScrollView } from "../../src/platform/scrollview-types";
 import { useStickyScrollHandler } from "../../src/platform/useStickyScrollHandler.native";
 import { set$ } from "../../src/state/state";
@@ -243,5 +245,46 @@ describe("useStickyScrollHandler.native", () => {
 
         expect(setValueSpy).not.toHaveBeenCalled();
         probe.unmount();
+    });
+
+    it.each([
+        { native: 250, platform: "ios" as const, seed: 50 },
+        { native: -96, platform: "ios" as const, seed: -96 },
+        { native: 250, platform: "android" as const, seed: 250 },
+    ])("seeds $platform offset $native after the end padding shrinks", ({ native, platform, seed }) => {
+        const originalPlatform = Platform.OS;
+        Platform.OS = platform;
+        const probe = mountProbe();
+        try {
+            const { ctx } = probe;
+            probe.update({ indices: [] });
+            const setValueSpy = spyOn(ctx.animatedScrollY, "setValue");
+            for (const [name, value] of [
+                ["alignItemsAtEndPadding", 200],
+                ["readyToRender", true],
+                ["totalSize", 450],
+            ] as const) {
+                ctx.values.set(name, value);
+            }
+            Object.assign(ctx.state.props, { alignItemsAtEnd: true, alignItemsAtEndPaddingEnabled: true });
+            Object.assign(ctx.state, {
+                lastLayout: { height: 400, width: 320, x: 0, y: 0 },
+                lastNativeScroll: native,
+                lastNativeScrollTime: 123,
+                scroll: native,
+                scrollLength: 400,
+            });
+
+            finishMaintainScrollAtEnd(ctx);
+            expect(ctx.values.get("alignItemsAtEndPadding")).toBe(0);
+            expect(ctx.state.lastNativeScrollTime).toBe(123);
+
+            probe.update({ indices: [0] });
+            expect(setValueSpy.mock.calls).toEqual([[seed]]);
+        } finally {
+            probe.unmount();
+            probe.ctx.state.scheduledWork.dispose();
+            Platform.OS = originalPlatform;
+        }
     });
 });

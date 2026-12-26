@@ -925,6 +925,7 @@ describe("doMaintainScrollAtEnd", () => {
 
             // iOS clamps into the smaller range before native MVCP applies ScrollAdjust.
             mockState.scroll = scroll;
+            mockState.lastNativeScroll = scroll;
             nativeScroll = Math.min(scroll, Math.max(0, size - 400));
             const clampedScroll = nativeScroll;
             await finishNextImperativeScroll();
@@ -932,6 +933,7 @@ describe("doMaintainScrollAtEnd", () => {
             expect(mockCtx.values.get("alignItemsAtEndPadding")).toBe(Math.max(0, 400 - size));
             expect(nativeScroll).toBe(expectedScroll);
             expect(mockState.scroll).toBe(expectedScroll);
+            expect(mockState.lastNativeScroll).toBe(clampedScroll);
             if (clampedScroll === expectedScroll) {
                 expect(requestAdjust).not.toHaveBeenCalled();
             } else {
