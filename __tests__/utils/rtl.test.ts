@@ -240,6 +240,7 @@ describe("rtl horizontal coordinate helpers", () => {
     });
 
     it("normalizes negative native offsets into logical offsets", () => {
+        Platform.OS = "android";
         state.horizontalRTLScrollType = "normal";
         expect(peekLogicalHorizontalOffset(state, -120, 700)).toBe(120);
         expect(toLogicalHorizontalOffset(state, -120, 1000)).toBe(120);

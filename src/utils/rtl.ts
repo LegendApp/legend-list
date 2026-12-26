@@ -171,6 +171,12 @@ export function toLogicalHorizontalOffset(
         return clampHorizontalOffset(rawOffset, maxOffset);
     }
 
+    // iOS always reports RTL offsets inverted; a negative one is a bounce past the end, not another convention.
+    if (Platform.OS === "ios") {
+        state.horizontalRTLScrollType = "inverted";
+        return maxOffset === undefined ? rawOffset : clampHorizontalOffset(maxOffset - rawOffset, maxOffset);
+    }
+
     if (rawOffset < 0 || mode === "negative") {
         state.horizontalRTLScrollType = "negative";
         return clampHorizontalOffset(-rawOffset, maxOffset);

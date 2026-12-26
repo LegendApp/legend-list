@@ -748,7 +748,16 @@ test("keeps RTL sticky headers and snap offsets in the host's coordinates as the
         expect(surface.snapToOffsets).toEqual([2720, 2520]);
         offset.setValue(2720 - 260);
         expect(header()).toBe(-60);
-        // The first negative offset reveals a host that reports RTL offsets as negative numbers.
+        // iOS always measures from the far end. Bouncing past it must not change the coordinates.
+        act(() => surface.onScroll!({ nativeEvent: { contentOffset: { x: -80, y: 0 } } } as never));
+        expect(surface.snapToOffsets).toEqual([2720, 2520]);
+        expect(ref.current!.getState().scroll).toBe(2720);
+        act(() => surface.onScroll!({ nativeEvent: { contentOffset: { x: 0, y: 0 } } } as never));
+        expect(ref.current!.getState().scroll).toBe(2720);
+        expect(ref.current!.getState().end).toBe(59);
+        // Elsewhere the first negative offset reveals a host that reports RTL offsets as negative numbers.
+        Object.assign(Platform, { OS: "android" });
+        act(() => tree.update(app(60)));
         act(() => surface.onScroll!({ nativeEvent: { contentOffset: { x: -260, y: 0 } } } as never));
         offset.setValue(-260);
         expect(header()).toBe(-60);
@@ -756,6 +765,7 @@ test("keeps RTL sticky headers and snap offsets in the host's coordinates as the
         expect(snaps.at(-1)).toBe(surface.snapToOffsets!);
         stop();
     } finally {
+        Object.assign(Platform, { OS: "ios" });
         act(() => tree?.unmount());
         driver.mockRestore();
         clock.restore();

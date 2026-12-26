@@ -1154,8 +1154,9 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                       return onScroll?.(event);
                   if (finite(timestamp)) receipt.timestamp = timestamp;
                   if (!h && !props.contentInset && !controls.inset) viewport.nativeInset = contentInset?.top;
-                  if (h && rtl && raw < 0 && !controls.reversed) {
-                      // Sticky headers and snap offsets use the host's coordinates.
+                  if (h && rtl && raw < 0 && !ios && !controls.reversed) {
+                      // Sticky headers and snap offsets use the host's coordinates. iOS always measures
+                      // from the far end, so a negative offset there is only a bounce.
                       controls.reversed = true;
                       refreshCoordinates();
                   }
