@@ -796,8 +796,10 @@ async function runPolicies(browser, reference) {
             window.read=()=>{
                 const s=ref.current.getState();
                 return {offset:s.scroll,length:s.contentLength,start:s.start,end:s.end,
-                    rows:[...document.querySelectorAll("[data-id]")].map(node=>[+node.dataset.id,node.getBoundingClientRect().top])
-                        .filter(([,top])=>top<200&&top>-50).sort((a,b)=>a[1]-b[1])};
+                    rows:[...document.querySelectorAll("[data-id]")].map(node=>{
+                        const {top,left,width}=node.getBoundingClientRect();
+                        return [+node.dataset.id,top,left,width];
+                    }).filter(([,top])=>top<200&&top>-50).sort((a,b)=>a[1]-b[1]||a[0]-b[0])};
             };
         `,
         },
@@ -1230,6 +1232,34 @@ async function runPolicies(browser, reference) {
         await mount("padding", { contentContainerStyle: { paddingTop: 21, paddingBottom: 14 } });
         await page.evaluate(() => window.jump("scrollToIndex", { index: 44, viewOffset: 13 }));
         await capture("padding");
+        const inset = { padding: 24, paddingLeft: "2rem", paddingRight: 10 };
+        for (const [name, options] of [
+            ["side padding", {}],
+            ["pinned side padding", { stickyHeaderIndices: [0, 40, 80] }],
+            ["grid side padding", { numColumns: 2 }],
+            ["end side padding", { alignItemsAtEnd: true }],
+        ]) {
+            await mount(name, { contentContainerStyle: inset, ...options });
+            await capture(name);
+            // Leave the fast scroll layout before reading the rows again.
+            await page.evaluate(() => window.jump("scrollToIndex", { index: 44 }));
+            await page.waitForTimeout(100);
+            await capture(name + " after a jump");
+        }
+        // Rows clip to their cells, so a rect alone doesn't show that a row is visible.
+        for (const layout of [{ alignItems: "center" }, { alignItems: "flex-end" }, { flexDirection: "column" }]) {
+            const name = "horizontal " + Object.values(layout)[0];
+            await mount(name, { contentContainerStyle: { ...layout, paddingBlock: 8 }, horizontal: true });
+            const visible = await page.evaluate(() => {
+                const row = document.querySelector('[data-id="1"]');
+                const { left, top } = row.getBoundingClientRect();
+                return document.elementFromPoint(left + 2, top + 2) === row;
+            });
+            assert.ok(visible, name + " hides its rows");
+        }
+        await mount("content gap", { contentContainerStyle: { gap: 12 } });
+        await page.evaluate(() => window.jump("scrollToIndex", { index: 44 }));
+        await capture("content gap");
         for (const minHeight of [380, "160%"]) {
             await mount("minimum-" + minHeight, { contentContainerStyle: { minHeight } }, [0, 1]);
             for (const [method, options] of [

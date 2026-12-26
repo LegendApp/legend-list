@@ -134,6 +134,24 @@ export function CustomScroll<P>({ render, options }: { render: (props: P) => Rea
 
 type Padding = Partial<Record<"padding" | "paddingLeft" | "paddingRight" | "paddingTop" | "paddingBottom", unknown>>;
 
+// Rows are positioned absolutely. Geometry uses rowGap along the scroll axis on both orientations.
+export function useContentGap<P extends { horizontal?: boolean | null; columnWrapperStyle?: unknown }>(
+    normalized: P,
+    content: Partial<Record<"gap" | "rowGap" | "columnGap", unknown>> | null | undefined,
+) {
+    const { horizontal: h } = normalized;
+    const row = content?.rowGap ?? content?.gap;
+    const column = content?.columnGap ?? content?.gap;
+    const spacing = useMemo(() => {
+        const x = finite(column) ? column : 0;
+        const y = finite(row) ? row : 0;
+        if (x || y) return { columnGap: h ? y : x, rowGap: h ? x : y };
+    }, [h, row, column]);
+    const props: P =
+        spacing && !normalized.columnWrapperStyle ? { ...normalized, columnWrapperStyle: spacing } : normalized;
+    return { props, spacing };
+}
+
 export function contentPadding(
     style: Padding | null | undefined,
     horizontal?: boolean,
