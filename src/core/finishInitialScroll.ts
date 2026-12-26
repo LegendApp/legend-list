@@ -6,6 +6,7 @@ import { getObservedScrollOffset } from "@/core/observedScroll";
 import { recalculateSettledScroll } from "@/core/recalculateSettledScroll";
 import { Platform } from "@/platform/Platform";
 import { type StateContext, set$ } from "@/state/state";
+import { isReservingInitialEnd } from "@/utils/isReservingInitialEnd";
 import { setInitialRenderState } from "@/utils/setInitialRenderState";
 
 const PRESERVED_INITIAL_SCROLL_FALLBACK_CLEAR_DELAY_MS = 2000;
@@ -39,6 +40,8 @@ export function supersedeInitialScroll(ctx: StateContext) {
             state.scrollTargetPinnedRange = undefined;
         }
 
+        // The new target scrolls by command, so its offset must not be replaced by the reserved one.
+        if (isReservingInitialEnd(ctx)) set$(ctx, "initialEndOffset", undefined);
         initialScrollCompletion.resetFlags(state);
         setInitialScrollSession(state, { bootstrap: null });
         finishInitialScroll(ctx);

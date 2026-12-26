@@ -27,6 +27,7 @@ import { getScrollVelocity } from "@/utils/getScrollVelocity";
 import { hasActiveInitialScroll } from "@/utils/hasActiveInitialScroll";
 import { isNullOrUndefined } from "@/utils/helpers";
 import { isInMVCPActiveMode } from "@/utils/isInMVCPActiveMode";
+import { isReservingInitialEnd } from "@/utils/isReservingInitialEnd";
 import { isHorizontalRTL } from "@/utils/rtl";
 import { setDidLayout } from "@/utils/setDidLayout";
 
@@ -277,8 +278,14 @@ function finishRange(
             : checkAllSizesKnown(state, state.startNoBuffer, state.endNoBuffer) ||
               checkAllSizesKnown(state, state.startBuffered, state.endBuffered);
         if (isInitialLayoutReady) {
-            setDidLayout(ctx);
-            handleInitialScrollLayoutReady(ctx);
+            if (state.initialScroll && isReservingInitialEnd(ctx)) {
+                // The commit that reveals the rows carries the offset, so nothing has to scroll.
+                state.scroll = state.scrollPending = resolveInitialScrollOffset(ctx, state.initialScroll);
+                setDidLayout(ctx);
+            } else {
+                setDidLayout(ctx);
+                handleInitialScrollLayoutReady(ctx);
+            }
         }
     }
 

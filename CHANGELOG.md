@@ -1,3 +1,7 @@
+## Unreleased
+
+- Perf: On Android, `LegendList` and `KeyboardAwareLegendList` with `initialScrollAtEnd` show their last rows as soon as they are measured, instead of keeping them hidden until the native scroll view confirms the offset. #684
+
 ## 3.10.0
 
 - Feat: Set `maintainVisibleContentPosition.anchor` to `"start"` or `"end"` to keep the first or last visible item in place independently of whether the list follows the end. #597

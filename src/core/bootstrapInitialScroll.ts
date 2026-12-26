@@ -17,6 +17,7 @@ import { checkAllSizesKnown } from "@/utils/checkAllSizesKnown";
 import { IS_DEV } from "@/utils/devEnvironment";
 import { getId } from "@/utils/getId";
 import { getItemSize } from "@/utils/getItemSize";
+import { isReservingInitialEnd } from "@/utils/isReservingInitialEnd";
 import { getStylePaddingEnd, peekLogicalHorizontalOffset } from "@/utils/rtl";
 
 const DEFAULT_BOOTSTRAP_REVEAL_EPSILON = 1;
@@ -158,7 +159,9 @@ function startBootstrapInitialScrollSession(
 
 function queueBootstrapInitialScrollReevaluation(state: InternalState) {
     requestAnimationFrame(() => {
-        if (!state.isUnmounted && getBootstrapInitialScrollSession(state)) {
+        const bootstrapInitialScroll = getBootstrapInitialScrollSession(state);
+        if (!state.isUnmounted && bootstrapInitialScroll) {
+            bootstrapInitialScroll.didPassFrame = true;
             state.triggerCalculateItemsInView?.({ forceFullItemPositions: true });
         }
     });
@@ -767,22 +770,26 @@ export function evaluateBootstrapInitialScroll(ctx: StateContext) {
         previousResolvedOffset !== undefined &&
         Math.abs(previousResolvedOffset - resolvedOffset) <= DEFAULT_BOOTSTRAP_REVEAL_EPSILON &&
         doVisibleIndicesMatch(previousVisibleIndices, visibleIndices);
-    if (!didRevealSettle) {
+    const isReserving = isReservingInitialEnd(ctx);
+    // Commits from one task mount together, so the tall content needs a frame before the offset uses it.
+    if (!didRevealSettle || (isReserving && !bootstrapInitialScroll.didPassFrame)) {
         // This pass becomes the baseline; the next matching pass proves stability.
         queueBootstrapInitialScrollReevaluation(state);
         return;
     }
 
     if (
-        Platform.OS !== "web" &&
-        Platform.OS !== "android" &&
-        Math.abs(bootstrapInitialScroll.seedContentOffset - resolvedOffset) <= 1 &&
-        Math.abs(getObservedBootstrapInitialScrollOffset(state) - resolvedOffset) <= 1
+        isReserving ||
+        (Platform.OS !== "web" &&
+            Platform.OS !== "android" &&
+            Math.abs(bootstrapInitialScroll.seedContentOffset - resolvedOffset) <= 1 &&
+            Math.abs(getObservedBootstrapInitialScrollOffset(state) - resolvedOffset) <= 1)
     ) {
         // Non-Android native can finish without a follow-up scroll when the
         // mount seed already landed exactly where bootstrap converged.
         // Android can drop the mount-time contentOffset while content is still
-        // materializing, so it must always dispatch the final scroll.
+        // materializing, so it must dispatch the final scroll unless the
+        // content holds that space for an offset that commits with the rows.
         finishBootstrapInitialScrollWithoutScroll(ctx, resolvedOffset);
     } else {
         clearBootstrapInitialScrollSession(state);
@@ -818,7 +825,7 @@ function abortBootstrapInitialScroll(ctx: StateContext) {
     const bootstrapInitialScroll = getBootstrapInitialScrollSession(state);
     const initialScroll = state.initialScroll;
 
-    if (bootstrapInitialScroll && initialScroll && state.refScroller.current) {
+    if (bootstrapInitialScroll && initialScroll && state.refScroller.current && !isReservingInitialEnd(ctx)) {
         clearBootstrapInitialScrollSession(state);
 
         dispatchInitialScroll(ctx, {

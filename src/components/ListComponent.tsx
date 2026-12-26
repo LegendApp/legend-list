@@ -130,7 +130,11 @@ export const ListComponent = typedMemo(function ListComponent<ItemT>({
 }: ListComponentProps<ItemT>) {
     const { live: ctx, render: renderCtx } = useListContext();
     const maintainVisibleContentPosition = renderCtx.state.props.maintainVisibleContentPosition;
-    const [anchoredEndSpaceSize = 0, otherAxisSize = 0] = useArr$(["anchoredEndSpaceSize", "otherAxisSize"]);
+    const [anchoredEndSpaceSize = 0, otherAxisSize = 0, initialEndOffset] = useArr$([
+        "anchoredEndSpaceSize",
+        "otherAxisSize",
+        "initialEndOffset",
+    ]);
     const shouldRenderAlignItemsAtEndSpacer = renderCtx.state.props.alignItemsAtEndPaddingEnabled;
     const shouldMaterializeAnchoredEndSpace =
         !!renderCtx.state.props.anchoredEndSpace &&
@@ -143,6 +147,17 @@ export const ListComponent = typedMemo(function ListComponent<ItemT>({
             [`padding${paddingEnd}`]: extractPadding({}, contentContainerStyle, paddingEnd) + anchoredEndSpaceSize,
         };
     }
+    const isReservingInitialEnd = initialEndOffset === null && renderCtx.state.props.data.length > 0;
+    const contentOffset = initialEndOffset ?? initialContentOffset;
+    const pendingContentInsetEnd = renderCtx.state.props.pendingContentInsetEndInternal;
+    const pendingInsetStyle: ViewStyle | undefined =
+        pendingContentInsetEnd === undefined
+            ? undefined
+            : {
+                  paddingBottom:
+                      extractPadding({}, contentContainerStyle, "Bottom") +
+                      Math.max(pendingContentInsetEnd, anchoredEndSpaceSize),
+              };
     const autoOtherAxisStyle = getAutoOtherAxisStyle({
         horizontal,
         needsOtherAxisSize: renderCtx.state.needsOtherAxisSize,
@@ -257,13 +272,16 @@ export const ListComponent = typedMemo(function ListComponent<ItemT>({
                 horizontal ? { height: "100%" } : {},
                 contentContainerStyle,
                 anchoredEndSpaceStyle,
+                pendingInsetStyle,
+                // The offset is still at the start, so a header would flash before the end shows.
+                isReservingInitialEnd ? { opacity: 0 } : undefined,
                 Platform.OS === "web" ? { boxSizing: "border-box" } : undefined,
             ]}
             contentOffset={
-                initialContentOffset !== undefined
+                contentOffset !== undefined
                     ? horizontal
-                        ? { x: initialContentOffset, y: 0 }
-                        : { x: 0, y: initialContentOffset }
+                        ? { x: contentOffset, y: 0 }
+                        : { x: 0, y: contentOffset }
                     : undefined
             }
             horizontal={horizontal}
