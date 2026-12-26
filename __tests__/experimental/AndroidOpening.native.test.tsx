@@ -44,7 +44,7 @@ const rowIn = (node: any): number | undefined => {
 };
 
 type Measure = (x: number, y: number, width: number, height: number) => void;
-type Commit = { extent: number; offset?: number; opacity: number };
+type Commit = { anchor: number; extent: number; offset?: number; opacity: number };
 
 /** A Fabric host: rows measure synchronously, and each frame runs its commands before its commits. */
 function openChat(
@@ -59,6 +59,7 @@ function openChat(
         alignItemsAtEnd?: boolean;
         recycleItems?: boolean;
         estimatedListSize?: { height: number; width: number };
+        getItemType?: (item: unknown, index: number) => string;
         maintainScrollAtEnd?: boolean;
         onContentSizeChange?: (width: number, height: number) => void;
     } = {},
@@ -69,10 +70,15 @@ function openChat(
     const native = { extent: 0, offset: 0 };
     let padding = 0;
     let applied: number | undefined;
+    let anchored = 0;
     let tree: ReactTestRenderer | undefined;
     const surface = () => tree!.root.findByType(ScrollView as never).props as any;
     const layerStyle = () =>
         tree!.root.findAll((n) => n.type === (View as never) && n.props.style?.opacity !== undefined)[0]?.props.style;
+    // The marker that maintainVisibleContentPosition follows.
+    const anchor = (): number =>
+        tree!.root.findAll((n) => n.type === (View as never) && n.props.style?.top === 10_000_000)[0]?.props.style
+            .transform[0].translateY ?? 0;
     // Simulate a delayed shrink by retaining the largest minimum throughout the test.
     let minimum = 0;
     function Extent({ children, committedSize }: React.PropsWithChildren<{ committedSize: number }>) {
@@ -85,7 +91,12 @@ function openChat(
         if (!tree) return;
         const { height = 0, opacity } = layerStyle();
         if (opacity === 0 && listProps.onContentSizeChange) surface().onContentSizeChange(WIDTH, height);
-        commits.push({ extent: Math.max(height, minimum), offset: surface().contentOffset?.y, opacity });
+        commits.push({
+            anchor: anchor(),
+            extent: Math.max(height, minimum),
+            offset: surface().contentOffset?.y,
+            opacity,
+        });
     };
     // A scroll component that owns the end inset, such as the one that follows the keyboard.
     const custom = (pending?: number) =>
@@ -127,6 +138,7 @@ function openChat(
         );
     const frame = () => {
         const { extent, offset } = native;
+        let shift = 0;
         for (const y of commands.splice(0)) native.offset = clamp(y);
         for (const commit of commits.splice(0)) {
             // Android applies props, and with them the offset, before the new layout.
@@ -136,7 +148,11 @@ function openChat(
             }
             native.extent = commit.extent;
             native.offset = clamp(native.offset);
+            shift += commit.anchor - anchored;
+            anchored = commit.anchor;
         }
+        // Android follows the marker once every commit of the frame has mounted.
+        native.offset = clamp(native.offset + shift);
         // The scroll event still carries the size from before these commits.
         if (native.offset !== offset) scrolled(extent);
         if (native.extent !== extent) act(() => surface().onContentSizeChange(WIDTH, native.extent));
@@ -176,7 +192,7 @@ test("shows the measured end in the first Android frame", () => {
         expect(before.opacity).toBe(0);
         // The offset is clamped to the height that is already mounted.
         expect(before.extent).toBeGreaterThanOrEqual(scroll + HEIGHT);
-        expect(shown).toEqual({ extent: contentLength, offset: scroll, opacity: 1 });
+        expect(shown).toEqual({ anchor: 0, extent: contentLength, offset: scroll, opacity: 1 });
         chat.frame();
         expect(chat.native).toEqual({ extent: contentLength, offset: contentLength - HEIGHT });
     } finally {
@@ -213,13 +229,13 @@ test("keeps the Android reservation out of the anchored keyboard wrapper during 
 test("reserves the full anchored gap until Android applies the keyboard inset", () => {
     const chat = openChat(() => 120, { alignItemsAtEnd: true, anchorIndex: 199, inset: 90, recycleItems: true });
     try {
-        const offset = 199 * 120;
         chat.frame();
+        const offset = chat.ref.current!.getState().contentLength - HEIGHT;
         expect(chat.native).toEqual({ extent: offset + HEIGHT, offset });
         expect(chat.lastRowTop()).toBe(0);
         chat.applyInset(HEIGHT - 120);
         chat.frame();
-        expect(chat.native).toEqual({ extent: 200 * 120, offset });
+        expect(chat.native).toEqual({ extent: offset + 120, offset });
         expect(chat.lastRowTop()).toBe(0);
     } finally {
         chat.unmount();
@@ -280,6 +296,42 @@ test("stays at the Android end when measuring rows above first shrinks and then 
         const { contentLength, isAtEnd } = chat.ref.current!.getState();
         expect(chat.native).toEqual({ extent: contentLength, offset: contentLength - HEIGHT });
         expect(isAtEnd).toBe(true);
+    } finally {
+        chat.unmount();
+    }
+});
+
+test.each([
+    ["a taller row", 400],
+    ["a shorter row", 40],
+])("keeps the end in every Android frame when %s above it measures after the reveal", (_, above) => {
+    const chat = openChat((index) => (index > 193 ? 120 : above));
+    try {
+        for (let i = 0; i < 20; i++) {
+            chat.frame();
+            expect(chat.native.extent - chat.native.offset).toBe(HEIGHT);
+        }
+        // Native moved the offset with the rows, so no later command can move them again.
+        expect(chat.ref.current!.getState().isAtEnd).toBe(true);
+    } finally {
+        chat.unmount();
+    }
+});
+
+test("mounts only the rows that show at the end when rows are taller than the estimate", () => {
+    const measured = new Set<number>();
+    const chat = openChat(
+        (index) => {
+            measured.add(index);
+            return index === 199 ? 50 : 1500;
+        },
+        { getItemType: (_, index) => (index === 199 ? "short" : "tall") },
+    );
+    try {
+        expect(chat.commits.at(-1)!.opacity).toBe(1);
+        expect([...measured].sort()).toEqual([198, 199]);
+        chat.frame();
+        expect(chat.native.extent - chat.native.offset).toBe(HEIGHT);
     } finally {
         chat.unmount();
     }

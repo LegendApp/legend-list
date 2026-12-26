@@ -208,6 +208,7 @@ export function useViewport<T>(
         minSize,
         seedRows,
         placing,
+        fillsFromEnd,
         ios,
         inverted,
         nativeAnchor,
@@ -219,6 +220,7 @@ export function useViewport<T>(
         minSize?: unknown;
         seedRows?: boolean;
         placing?: boolean;
+        fillsFromEnd?: boolean;
         ios?: boolean;
         inverted?: boolean;
         nativeAnchor?: ListInputs<T>["nativeAnchor"];
@@ -334,6 +336,7 @@ export function useViewport<T>(
     }
     const [viewport] = useState(() => {
         const view = new Viewport<T>();
+        view.fillsFromEnd = !!fillsFromEnd;
         const initial = props.initialScrollIndex;
         // Android can still be settling an interior target when the first scroll starts.
         const keepBuffer =
@@ -352,6 +355,7 @@ export function useViewport<T>(
         if (seed > 0) view.update({ ...layout(), height: seed });
         return view;
     });
+    viewport.fillsFromEnd = !!fillsFromEnd;
     const [stream] = useState((): Stream<T> => {
         // Avoid mounting a screenful of variable rows before the host can report its height.
         // The native end offset still applies when the measured window mounts.
@@ -367,6 +371,7 @@ export function useViewport<T>(
     let { frame } = stream;
     if (filling) {
         const draft = new Viewport<T>();
+        draft.fillsFromEnd = !!fillsFromEnd;
         draft.drawLimit = viewport.drawLimit;
         frame = draft.update(layout());
     }

@@ -632,7 +632,8 @@ export class Viewport<T> {
             // Revealing a row can require a commit even if it matched the estimate.
             if (
                 known === undefined &&
-                (this.awaitingRows ||
+                (this.fillsFromEnd ||
+                    this.awaitingRows ||
                     inputs.experimental_hideItemsUntilMeasured ||
                     (inputs.anchoredEndSpace && index >= inputs.anchoredEndSpace.anchorIndex))
             )
@@ -896,11 +897,17 @@ export class Viewport<T> {
                 target = endTarget;
                 // Android clamps a shrinking extent itself. Grow the anchor in the same
                 // Fabric commit as the rows instead of waiting for onContentSizeChange.
-                anchorEnd = isNative && !!this.nativeEnd && end > incoming && (!!measured || !!input);
+                anchorEnd =
+                    isNative && !!(this.nativeEnd || this.openedAtEnd) && end > incoming && (!!measured || !!input);
             }
         }
         // A delayed measurement or buffer expansion can run after UIKit has moved again.
         if (isNative && (measured || refill) && !target && !this.pin && offset === incoming) this.resample?.();
+        // Rows above can still measure after an Android opening is revealed at its end.
+        if (this.openedAtEnd && measured && !this.deferred && oldEnd - incoming <= 1) {
+            const end = total - height;
+            anchorEnd ||= end > incoming && (target ? "end" in target : end - offset <= 1);
+        }
         let changeToPublish = input;
         // A fixed-size callback can move the end while discovering rows in this window.
         for (;;) {
@@ -926,7 +933,10 @@ export class Viewport<T> {
             if (revision === store.revision) {
                 if (isNative && this.scroll !== incoming) {
                     if (inputs.ios && measured && !target) frame.correction = this.scroll;
+                    const { shift } = this;
                     if (inputs.nativeAnchor) applyShift(this, incoming, anchorEnd, anchor !== undefined, !!input);
+                    // A separate write has to land before the anchor can move from the end again.
+                    if (this.scroll > incoming && this.shift === shift) this.openedAtEnd = false;
                 }
                 if (target) this.intent = mode && end - this.scroll <= 1 ? true : undefined;
                 return frame;
@@ -968,6 +978,11 @@ export class Viewport<T> {
 
     // Pin-only rows follow the regular window and sticky headers. Keep the frame if
     // every requested row is mounted and every extra row still has a reason to stay.
+    fillsFromEnd = false;
+    // The fill has not reached the top of the viewport yet.
+    filling = false;
+    // An Android opening was revealed at its end and the reader has not moved it yet.
+    openedAtEnd = false;
     private pins = 0;
     pinsFit(pin?: AlwaysRenderConfig) {
         if (!pin) return !this.pins;
@@ -1122,6 +1137,21 @@ export class Viewport<T> {
                 appends(edit, edit.previousLength)
             )
                 first--;
+            if (this.fillsFromEnd && columns === 1) {
+                // A low estimate would mount many tall rows that never show. While the end is hidden, fill up from
+                // the last row and stop at a kind of row that has no measured size yet.
+                const { getItemType } = inputs;
+                const sized = store.averages();
+                const canSize = (index: number) => {
+                    if (store.resolve(index) || store.known(index) !== undefined) return true;
+                    const item = getItemType && store.item(index);
+                    return !!sized[(item !== undefined && getItemType?.(item, index)) || "default"];
+                };
+                let next = store.lastAt(bottom, top);
+                while (next > first && canSize(next)) next--;
+                this.filling = next > max(first, store.at(scroll - this.leading));
+                first = next;
+            }
             if (start === scroll) {
                 const empty = first >= store.length;
                 this.startBuffered = empty ? -1 : first;

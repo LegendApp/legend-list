@@ -159,7 +159,10 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             const seeded = seed === goal && ticks >= 2 && controls.observed === undefined;
             // iOS can drop a followed end write and report the top inset before a retry lands.
             const landing = v.landing?.initial || (end && !android);
-            if (!landing || !v.scroll || seeded || timestamp() - start >= 450) reveal?.();
+            // The offset can land while rows still fill the viewport from its end.
+            const landed = controls.observed !== undefined && abs(controls.observed - goal) < 1;
+            const done = !v.filling && (!landing || !v.scroll || seeded || landed);
+            if (done || timestamp() - start >= 450) reveal?.();
             else {
                 if (android && ticks === 3) send(max(0, goal - 1));
                 if (ticks === 4) send(goal);
@@ -461,7 +464,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             controls.gesture(false);
             controls.events.prepare();
             v.intent = undefined;
-            v.nativeEnd = false;
+            v.nativeEnd = v.openedAtEnd = false;
             controls.active = true;
             v.deferred = { growth: 0, late };
             // Android stops the last glide before it reports a drag. A glide that arrives later runs against
@@ -534,7 +537,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                     }
                     return true;
                 }
-                reveal();
+                if (!v.filling) reveal();
             }
             // A late end event from the previous content size must not cancel initial alignment.
             if (
