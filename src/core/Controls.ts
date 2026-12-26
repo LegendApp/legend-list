@@ -1,17 +1,17 @@
 import type { ListProps } from "@/hooks/useViewport";
 import { isNative } from "@/platform/host";
-import type { Insets, LegendListRef, LegendListState } from "@/types.base";
+import type { LegendListRef, LegendListState } from "@/types.base";
 import { cancelFrame, timestamp } from "@/utils/clock";
 import { getOptions } from "@/utils/getOptions";
 import { type ScrollSamples, velocity } from "@/utils/getScrollVelocity";
 import { abs, finite, max, min } from "@/utils/math";
-import type { ContentInsetForScrollOptions } from "@/viewportTypes";
+import type { ContentInsetForScrollOptions, ReportedInset } from "@/viewportTypes";
 import { Events } from "./Events";
 import type { Frame, Measurement, Row, Target, Viewport } from "./Viewport";
 import { sameValues } from "./validation";
 import { nativeOffset, recordScroll } from "./window";
 
-type Inset = Partial<Insets> | null | undefined;
+type Inset = ReportedInset | null | undefined;
 type Ref = LegendListRef & {
     reportContentInsetForScrollInternal(inset: Inset, options?: ContentInsetForScrollOptions): void;
     reportViewabilityInsetEndInternal(end: number): void;
