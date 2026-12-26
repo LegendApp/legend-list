@@ -1,5 +1,6 @@
 import { checkResetContainers } from "@/core/checkResetContainers";
 import { getContentInsetTop } from "@/core/clampScrollOffset";
+import { pruneRemovedItemSizes } from "@/core/containerItemMetadata";
 import { doInitialAllocateContainers } from "@/core/doInitialAllocateContainers";
 import { doMaintainScrollAtEnd } from "@/core/doMaintainScrollAtEnd";
 import { finishMaintainScrollAtEnd } from "@/core/finishMaintainScrollAtEnd";
@@ -154,6 +155,9 @@ export function commitLayout(
             refreshGeometry)
     )
         maybeUpdateAnchoredEndSpace(ctx);
-    if (dataChanged) finishDataChange(state);
+    if (dataChanged) {
+        pruneRemovedItemSizes(state);
+        finishDataChange(state);
+    }
     state.didColumnsChange = state.didDataChange = state.isFirst = false;
 }

@@ -84,6 +84,25 @@ export function clearItemSizeHistory(state: InternalState, mode: "sizes" | "full
     invalidateFixedItemSizes(state);
 }
 
+// Rows can return after a filter or refresh, so sweep only once enough removed keys accumulate.
+const MAX_REMOVED_ITEM_SIZES = 1000;
+
+// Data sources report their removals. Arrays need a comparison with the current keys.
+export function pruneRemovedItemSizes(state: InternalState) {
+    const { indexedData, props, sizes, sizesKnown } = state;
+    const length = indexedData.array?.length;
+    if (!length || !props.hasReliableKeyExtractor || sizesKnown.size + sizes.size <= length + MAX_REMOVED_ITEM_SIZES) {
+        return;
+    }
+    const keys = new Set<string>();
+    for (let index = 0; index < length; index++) keys.add(indexedData.getKey(index));
+    for (const cache of [sizesKnown, sizes]) {
+        for (const key of cache.keys()) {
+            if (!keys.has(key)) forgetItemSize(state, key);
+        }
+    }
+}
+
 // A fixed height can depend on both the item and its position.
 export function clearChangedFixedSizes(state: InternalState, previous?: readonly unknown[]) {
     const keys = state.fixedItemSizeKeys;
