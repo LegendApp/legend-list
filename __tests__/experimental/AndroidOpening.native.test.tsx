@@ -47,7 +47,22 @@ type Measure = (x: number, y: number, width: number, height: number) => void;
 type Commit = { extent: number; offset?: number; opacity: number };
 
 /** A Fabric host: rows measure synchronously, and each frame runs its commands before its commits. */
-function openChat(sizeOf: (index: number) => number, length = 200, inset?: number) {
+function openChat(
+    sizeOf: (index: number) => number,
+    {
+        inset,
+        anchorIndex,
+        ...listProps
+    }: {
+        inset?: number;
+        anchorIndex?: number;
+        alignItemsAtEnd?: boolean;
+        recycleItems?: boolean;
+        estimatedListSize?: { height: number; width: number };
+        maintainScrollAtEnd?: boolean;
+        onContentSizeChange?: (width: number, height: number) => void;
+    } = {},
+) {
     const ref = React.createRef<Handle>();
     const commits: Commit[] = [];
     const commands: number[] = [];
@@ -58,23 +73,35 @@ function openChat(sizeOf: (index: number) => number, length = 200, inset?: numbe
     const surface = () => tree!.root.findByType(ScrollView as never).props as any;
     const layerStyle = () =>
         tree!.root.findAll((n) => n.type === (View as never) && n.props.style?.opacity !== undefined)[0]?.props.style;
+    // Simulate a delayed shrink by retaining the largest minimum throughout the test.
+    let minimum = 0;
+    function Extent({ children, committedSize }: React.PropsWithChildren<{ committedSize: number }>) {
+        React.useLayoutEffect(() => {
+            minimum = Math.max(minimum, committedSize);
+        }, [committedSize]);
+        return <>{children}</>;
+    }
     const record = () => {
         if (!tree) return;
         const { height = 0, opacity } = layerStyle();
-        commits.push({ extent: height, offset: surface().contentOffset?.y, opacity });
+        if (opacity === 0 && listProps.onContentSizeChange) surface().onContentSizeChange(WIDTH, height);
+        commits.push({ extent: Math.max(height, minimum), offset: surface().contentOffset?.y, opacity });
     };
     // A scroll component that owns the end inset, such as the one that follows the keyboard.
     const custom = (pending?: number) =>
         inset !== undefined && {
+            anchoredEndSpace: anchorIndex === undefined ? undefined : { anchorIndex },
             anchoredEndSpaceOwnerInternal: "scroll" as const,
+            contentExtentComponentInternal: anchorIndex === undefined ? undefined : Extent,
             pendingContentInsetEndInternal: pending,
             renderScrollComponent: (props: object) => <ScrollView {...props} />,
         };
     const list = (pending?: number) => (
         <React.Profiler id="list" onRender={record}>
             <LegendList
-                data={Array.from({ length }, (_, i) => i)}
+                data={Array.from({ length: 200 }, (_, i) => i)}
                 estimatedItemSize={150}
+                {...listProps}
                 initialScrollAtEnd
                 keyExtractor={String}
                 ref={ref as never}
@@ -125,14 +152,20 @@ function openChat(sizeOf: (index: number) => number, length = 200, inset?: numbe
         });
     });
     act(() => tree!.update(list(inset)));
-    const applyInset = () => {
-        padding = inset!;
+    const applyInset = (bottom = inset!) => {
+        padding = bottom;
         act(() => {
-            ref.current!.reportContentInset({ bottom: inset! });
+            ref.current!.reportContentInset({ bottom });
             tree!.update(list());
         });
     };
-    return { applyInset, commits, frame, native, ref, unmount: () => act(() => tree!.unmount()) };
+    const lastRowTop = () => {
+        const row = tree!.root.findAll(
+            (node) => node.type === (View as never) && node.props.style?.top === "100%" && rowIn(node) === 199,
+        )[0];
+        return native.extent + row.props.style.marginTop - native.offset;
+    };
+    return { applyInset, commits, frame, lastRowTop, native, ref, unmount: () => act(() => tree!.unmount()) };
 }
 
 test("shows the measured end in the first Android frame", () => {
@@ -151,9 +184,64 @@ test("shows the measured end in the first Android frame", () => {
     }
 });
 
+test("reports the measured content height without exposing the Android reservation", () => {
+    const heights: number[] = [];
+    const chat = openChat(() => 150, { onContentSizeChange: (_, height) => heights.push(height) });
+    try {
+        chat.frame();
+        expect(heights).toEqual([200 * 150]);
+    } finally {
+        chat.unmount();
+    }
+});
+
+test("keeps the Android reservation out of the anchored keyboard wrapper during a delayed shrink", () => {
+    const heights: number[] = [];
+    const chat = openChat(() => 120, {
+        anchorIndex: 190,
+        inset: 90,
+        onContentSizeChange: (_, height) => heights.push(height),
+    });
+    try {
+        chat.frame();
+        expect(heights).toEqual([chat.ref.current!.getState().contentLength]);
+    } finally {
+        chat.unmount();
+    }
+});
+
+test("reserves the full anchored gap until Android applies the keyboard inset", () => {
+    const chat = openChat(() => 120, { alignItemsAtEnd: true, anchorIndex: 199, inset: 90, recycleItems: true });
+    try {
+        const offset = 199 * 120;
+        chat.frame();
+        expect(chat.native).toEqual({ extent: offset + HEIGHT, offset });
+        expect(chat.lastRowTop()).toBe(0);
+        chat.applyInset(HEIGHT - 120);
+        chat.frame();
+        expect(chat.native).toEqual({ extent: 200 * 120, offset });
+        expect(chat.lastRowTop()).toBe(0);
+    } finally {
+        chat.unmount();
+    }
+});
+
+test("applies the first Android offset even when both estimates are exact", () => {
+    const chat = openChat(() => 150, {
+        estimatedListSize: { height: HEIGHT, width: WIDTH },
+        maintainScrollAtEnd: true,
+    });
+    try {
+        chat.frame();
+        expect(chat.native.offset).toBe(200 * 150 - HEIGHT);
+    } finally {
+        chat.unmount();
+    }
+});
+
 test("holds the space of an end inset until the Android scroll view has applied it", () => {
     const inset = 90;
-    const chat = openChat((index) => 80 + (index % 5) * 40, 200, inset);
+    const chat = openChat((index) => 80 + (index % 5) * 40, { inset });
     try {
         chat.frame();
         const { contentLength } = chat.ref.current!.getState();
@@ -164,6 +252,20 @@ test("holds the space of an end inset until the Android scroll view has applied 
             chat.frame();
             expect(chat.native).toEqual({ extent: contentLength - inset, offset });
         }
+    } finally {
+        chat.unmount();
+    }
+});
+
+test("keeps recycled bottom-aligned rows above the composer during inset handoff", () => {
+    const inset = 90;
+    const chat = openChat(() => 150, { alignItemsAtEnd: true, inset, recycleItems: true });
+    try {
+        chat.frame();
+        expect(chat.lastRowTop()).toBe(HEIGHT - inset - 150);
+        chat.applyInset();
+        chat.frame();
+        expect(chat.lastRowTop()).toBe(HEIGHT - inset - 150);
     } finally {
         chat.unmount();
     }

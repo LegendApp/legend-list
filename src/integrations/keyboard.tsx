@@ -445,7 +445,7 @@ export const KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLeg
                 };
             }
             // Before its first layout the scroll view has no inset to report.
-            if (Platform.OS === "android" && !insets.bottom && viewportHeight.value === 0) return;
+            if (pendingInset !== undefined && !insets.bottom && viewportHeight.value === 0) return;
             setPendingInset(undefined);
             reportedInsets.current = insets;
             const list = refLegendList.current;
@@ -468,7 +468,7 @@ export const KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLeg
                 list?.reportContentInset(insets);
             }
         },
-        [endScrollFreeze, getEndInset, keyboard, keyboardLiftBehavior, keyboardTarget, viewportHeight],
+        [endScrollFreeze, getEndInset, keyboard, keyboardLiftBehavior, keyboardTarget, pendingInset, viewportHeight],
     );
     const reportClosingInset = useCallback((bottom: number) => {
         refLegendList.current?.reportContentInset({ ...reportedInsets.current, bottom });

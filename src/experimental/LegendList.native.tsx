@@ -527,7 +527,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const [coordinateEpoch, refreshCoordinates] = useReducer((n: number) => n + 1, 0);
     const generation = frame.generation;
     // Mount the iOS offset with the measured rows. After reveal UIKit owns the offset.
-    const placed = useRef(initial);
+    // Android must receive a new offset on reveal even when the estimate was exact.
+    const placed = useRef(reserving ? undefined : initial);
     const reserved = useRef(reserving);
     const mountOffset =
         (placing && !h && generation) || (reserved.current && visible) ? { x: 0, y: viewport.scroll } : placed.current;
@@ -777,12 +778,14 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const Header = useMemo(() => (needsHeader ? adapter?.getStickyHeader?.() : undefined), [needsHeader, adapter]);
     const sticky = useNativeSticky(controls, host, coordinate, refreshCoordinates, Header);
     const Extent = !h && props.contentExtentComponentInternal;
+    // Until the scroll view applies its inset, the layer owns the entire gap, including anchored blank space.
+    const pendingInset = props.pendingContentInsetEndInternal !== undefined;
     const outer = () =>
         (viewport.inputs?.outside ?? 0) + (props.anchoredEndSpaceOwnerInternal === "scroll" ? viewport.trailing : 0);
     // The percentage resolves against the row layer. Insets outside it belong in the offset.
     // The total always includes the outer space, so a new total alone never moves the origin.
     const origin = viewport.leading;
-    const rowOuter = props.alignItemsAtEnd ? outer() : 0;
+    const rowOuter = props.alignItemsAtEnd && !pendingInset ? outer() : 0;
     const multi = columns > 1;
     const gap = columnGap(props.columnWrapperStyle);
     const available = viewport.inputs?.cross ?? 0;
@@ -944,9 +947,12 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const layer = (
         <Commit frame={frame} outdated={outdated} run={run} same={same} stream={stream}>
             {(shown, hold) => {
+                const contentSize = max(0, shown.total - outer());
                 const extent = reserving
                     ? max(RESERVED_EXTENT, 2 * shown.total)
-                    : max(0, shown.total - outer() + (props.pendingContentInsetEndInternal ?? 0));
+                    : pendingInset
+                      ? shown.total
+                      : contentSize;
                 const markRows = layerID && !h && extent !== viewport.geometry.total;
                 const rows = (
                     <ReactNative.View
@@ -1023,7 +1029,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                                 }}
                             />
                         )}
-                        {Extent ? <Extent committedSize={extent}>{rows}</Extent> : rows}
+                        {/* Keep both the reservation and the temporary gap out of the keyboard wrapper’s minimum. */}
+                        {Extent ? <Extent committedSize={reserving ? 0 : contentSize}>{rows}</Extent> : rows}
                     </>
                 );
             }}
@@ -1123,7 +1130,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         nativeID: (Controller && adapter?.getScrollViewNativeID?.(props.nativeID)) ?? props.nativeID,
         onContentSizeChange: (width, height) => {
             motion.mountedSize(h ? width : height);
-            props.onContentSizeChange?.(width, height);
+            if (!reserving) props.onContentSizeChange?.(width, height);
         },
         onLayout: (event) => {
             const { width, height } = event.nativeEvent.layout;
@@ -1254,7 +1261,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         ),
     );
 }
-// Small enough to keep Fabric's float positions exact to a fraction of a pixel.
+// The minimum reservation leaves subpixel precision for ordinary lists.
 const RESERVED_EXTENT = 500_000;
 export const LegendList = React.forwardRef(List) as <T>(
     props: Props<T> & React.RefAttributes<Handle>,

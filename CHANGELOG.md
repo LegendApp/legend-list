@@ -4,8 +4,8 @@
 - Perf: Native lists can update visible rows without rendering the entire scroll container.
 - Perf: Lists that start empty render the first screen before preparing extra rows when data arrives.
 - Fix: Chats keep their position more reliably when rows resize or the list opens at the end. On Android, jumping near the start while older messages load no longer leaves a gap or shifts the messages.
-- Perf: On Android, `LegendList` and `KeyboardAwareLegendList` with `initialScrollAtEnd` show their last rows as soon as they are measured, instead of keeping them hidden until the native scroll view confirms the offset.
-- Fix: On Android, `showImmediately` with `initialScrollAtEnd` no longer shows rows at estimated positions before the list reaches its end.
+- Perf: Vertical Android lists with `initialScrollAtEnd` show their last rows as soon as they are measured when using the default scroll view or `KeyboardAwareLegendList` with `contentInsetEndAdjustment`.
+- Fix: On these lists, `showImmediately` with `initialScrollAtEnd` no longer shows rows at estimated positions before the list reaches its end.
 - Fix: On Android, a list that opens at the end no longer stops short of it when measuring the rows above first shrinks and then grows the content.
 - Fix: The synchronous scroll adapter 0.2.2 keeps Android flings more consistent as rows mount. Update the adapter and rebuild the native app if you use synchronous scrolling.
 - Fix: Jumping to an offset lands there even if the rows it shows turn out taller or shorter than estimated.
