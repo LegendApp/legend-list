@@ -1651,6 +1651,23 @@ test.each(["missing", "received", "drag"])("recovers an unacknowledged Android c
     }
 });
 
+test("retries an unacknowledged Android opening at an index even when every row has a fixed size", () => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: "android" });
+    const clock = installFakeClock();
+    const list = motionList({ initialScrollIndex: 10, maintainScrollAtEnd: false }, false);
+    try {
+        list.extent(1000);
+        // Android can drop the first write while it mounts, so the opening is sent again until a scroll reports it.
+        act(() => clock.advance(100));
+        expect(list.writes).toEqual([499, 500]);
+    } finally {
+        list.unmount();
+        clock.restore();
+        Object.assign(Platform, { OS: system });
+    }
+});
+
 test("waits for Android to mount keyboard padding before following the end", () => {
     const system = Platform.OS;
     Object.assign(Platform, { OS: "android" });
@@ -5446,5 +5463,47 @@ test("iOS ignores superseded masonry scroll corrections until a drag takes over"
     } finally {
         act(() => tree.unmount());
         Platform.OS = previous;
+    }
+});
+
+test("reveals an Android RTL list at its first item at once when every row fits", () => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: "android" });
+    const clock = installFakeClock();
+    let tree!: ReactTestRenderer;
+    const Host = React.forwardRef((props: ScrollViewProps, ref) => {
+        React.useImperativeHandle(ref, () => ({
+            measure: (read: (x: number, y: number, width: number, height: number) => void) => read(0, 0, 300, 300),
+            scrollTo: () => {},
+        }));
+        return <View>{props.children}</View>;
+    });
+    const opacities = () =>
+        tree.root
+            .findAll((node) => node.type === View && node.props.style?.opacity !== undefined)
+            .map((node) => node.props.style.opacity);
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    data={[0, 1, 2]}
+                    estimatedItemSize={50}
+                    getFixedItemSize={() => 50}
+                    horizontal
+                    initialScrollIndex={0}
+                    keyExtractor={String}
+                    renderItem={() => null}
+                    renderScrollComponent={(props) => <Host {...props} />}
+                    rtl
+                />,
+            );
+        });
+        // Three rows of 50 fit in 300, so native 0 is logical 0 and no scroll event will come.
+        act(() => clock.advance(100));
+        expect(opacities()).not.toContain(0);
+    } finally {
+        act(() => tree?.unmount());
+        clock.restore();
+        Object.assign(Platform, { OS: system });
     }
 });
