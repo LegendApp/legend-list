@@ -1124,7 +1124,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                   ? { paddingHorizontal: 0, paddingLeft: 0, paddingRight: 0 }
                   : { paddingBottom: 0, paddingTop: 0, paddingVertical: 0 },
         ],
-        contentInsetAdjustmentBehavior: "never",
+        contentInsetAdjustmentBehavior: props.contentInsetAdjustmentBehavior ?? "never",
         ...(mountOffset && { contentOffset: mountOffset }),
         maintainVisibleContentPosition: anchor ? { minIndexForVisible: 0 } : undefined,
         nativeID: (Controller && adapter?.getScrollViewNativeID?.(props.nativeID)) ?? props.nativeID,
