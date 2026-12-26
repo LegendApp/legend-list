@@ -27,7 +27,7 @@ import { checkFinishedScrollFallback } from "@/core/checkFinishedScroll";
 import { checkResetContainers } from "@/core/checkResetContainers";
 import { checkStructuralDataChange } from "@/core/checkStructuralDataChange";
 import { getContentInsetTop } from "@/core/clampScrollOffset";
-import { invalidateFixedItemSizes } from "@/core/containerItemMetadata";
+import { invalidateFixedItemSizes, pruneRemovedItemSizes } from "@/core/containerItemMetadata";
 import { resetContainerLayoutReady } from "@/core/containerLayoutReady";
 import { doInitialAllocateContainers } from "@/core/doInitialAllocateContainers";
 import { doMaintainScrollAtEnd } from "@/core/doMaintainScrollAtEnd";
@@ -1003,6 +1003,7 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
             calculateItemsInView(ctx);
         }
         if (didDataChange) {
+            if (keyExtractorProp) pruneRemovedItemSizes(state);
             state.pendingDataComparison = undefined;
             state.previousIndexByKey = undefined;
         }
