@@ -903,6 +903,22 @@ test.each([false, true])(
     },
 );
 
+test.each([false, true])("a late report cannot move the next jump's source, adapter: %p", (adapter) => {
+    const list = stickyJumps(adapter, undefined, false);
+    try {
+        list.move(16000);
+        list.move(10000);
+        list.scroll(10000);
+        list.scroll(16000);
+        list.frames();
+        expect(list.state().scroll).toBe(10000);
+        list.move(3000);
+        expect(list.mounted()).toEqual(expect.arrayContaining([97, 98, 99, 30, 31, 32]));
+    } finally {
+        list.close();
+    }
+});
+
 test.each([false, true])("asks for older rows after an instant jump lands near the start, adapter: %p", (adapter) => {
     const onStartReached = mock();
     const list = stickyJumps(adapter, onStartReached);

@@ -82,8 +82,10 @@ export function acknowledge<T>(c: Controls<T>, offset: number, epsilon: number, 
         }
         if (jump && (earlier || gliding)) {
             if (before) jump.start = offset;
-            // A late report after the landing changes nothing.
-            if (request || waiting) {
+            if (!request && !waiting) {
+                // A late report must not replace the landed screen as the next jump's origin.
+                c.observed = jump.origin;
+            } else {
                 jump.reported = offset;
                 // A superseded write can move the screen until the winning jump lands.
                 if (jump.origin !== offset) {
