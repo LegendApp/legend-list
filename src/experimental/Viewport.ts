@@ -217,7 +217,18 @@ export class Viewport<T> {
     // Imperative navigation can be batched with a parent data or layout update.
     request?: Target;
     split?: boolean;
-    jump?: { origin: number; reported?: number; sent: number[]; start: number; step: number; waiting?: boolean };
+    jump?: {
+        // It replaced an animated scroll that native was still running.
+        glide?: boolean;
+        origin: number;
+        reported?: number;
+        sent: number[];
+        start: number;
+        step: number;
+        waiting?: boolean;
+    };
+    // Writes that native can still apply after their jump was stopped. No page loads until native reports.
+    late?: { held: boolean; sent: number[] };
     approach?: Approach;
     // The last direct native step between consecutive observed samples.
     private stride = 0;
@@ -1136,7 +1147,7 @@ export class Viewport<T> {
                 // The preceding header may have a different height from its estimate.
                 // Resolve the pair even when a fling skipped the entire section.
                 for (const y of windows) {
-                    if (isNative && !jump && y !== scroll && y !== approach) continue;
+                    if (isNative && !jump && !this.late && y !== scroll && y !== approach) continue;
                     const pos = headers.at(store, y - leading);
                     if (pos < 0) continue;
                     const current = headers.indices[pos];

@@ -326,7 +326,8 @@ export function windowOffsets<T>(view: Viewport<T>) {
     // Rows follow the native window. Observed motion and callbacks still use view.scroll.
     const scroll = native?.offset ?? view.scroll;
 
-    const { approach, geometry, jump, pin } = view;
+    const { approach, geometry, jump, late, pin } = view;
+    // Three writes can be pending at once: a jump, its replacement and the replacement's correction.
     const windows = [scroll];
     if (approach) {
         const { start = scroll, to } = approach;
@@ -340,7 +341,8 @@ export function windowOffsets<T>(view: Viewport<T>) {
         }
         windows.push(start);
     } else if (pin) windows.push(pin.source, pin.destination);
-    else if (jump) windows.push(jump.origin, previousJump(view) ?? jump.origin);
+    else if (jump) windows.push(jump.origin, ...jump.sent.slice(-3));
+    else if (late) windows.push(...late.sent.slice(-3));
     return windows;
 }
 
@@ -365,7 +367,8 @@ export function windowBounds<T>(
         start === approach?.start
             ? { bottom: approach.bottom! - leading, top: approach.top! - leading }
             : (command && native) ||
-                (jump && (start !== scroll || (inputs.ios && start !== end && abs(start - jump.origin) > height)))
+                ((jump || view.late) && start !== scroll) ||
+                (jump && inputs.ios && start !== end && abs(start - jump.origin) > height)
               ? { bottom: at + height + lead, top: at - (start !== scroll || !inputs.ios ? lead : 1.5 * view.distance) }
               : drawBounds(view, at, start === scroll ? native : undefined);
 

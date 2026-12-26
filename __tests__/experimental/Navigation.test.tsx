@@ -3,7 +3,7 @@ import { Animated, Platform, type ScrollViewProps, Text, View } from "react-nati
 
 import { LegendList, useAdaptiveRender, useAdaptiveRenderChange } from "@/experimental/LegendList.native";
 import type { LegendListRef } from "@/types.base";
-import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { act } from "../helpers/testingLibrary";
 import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
 import { installFakeClock } from "../helpers/webScrollHarness";
@@ -762,7 +762,12 @@ test("keeps RTL sticky headers and snap offsets in the host's coordinates as the
     }
 });
 
-function stickyJumps(controller = false) {
+function stickyJumps(
+    controller = false,
+    onStartReached?: () => void,
+    recycle = true,
+    stickyHeaderIndices = [0, 50, 80, 150],
+) {
     const clock = installFakeClock();
     const ref = React.createRef<LegendListRef>();
     const headers: number[] = [];
@@ -786,17 +791,20 @@ function stickyJumps(controller = false) {
                 getFixedItemSize={(item) => (item === 50 ? 500 : item === 80 ? 40 : 100)}
                 keyExtractor={String}
                 onScroll={(event) => events.push(event.nativeEvent.contentOffset.y)}
+                onStartReached={onStartReached}
                 onStickyHeaderChange={(header) => headers.push(header.index)}
-                recycleItems
+                recycleItems={recycle}
                 ref={ref}
                 renderItem={({ item }) => <Text>{String(item)}</Text>}
                 renderScrollComponent={(props) => <Host {...props} />}
-                stickyHeaderIndices={[0, 50, 80, 150]}
+                stickyHeaderIndices={stickyHeaderIndices}
                 synchronous={controller ? { getController: () => () => null } : undefined}
             />,
         );
     });
-    act(() => surface.onLayout!({ nativeEvent: { layout: { height: 300, width: 300 } } } as never));
+    const layout = (height: number) =>
+        act(() => surface.onLayout!({ nativeEvent: { layout: { height, width: 300 } } } as never));
+    layout(300);
     act(() => clock.advance(200));
     const jump = (offset: number) => ref.current!.scrollToOffset({ animated: false, offset });
     const move = (offset: number) =>
@@ -808,10 +816,15 @@ function stickyJumps(controller = false) {
             act(() => tree.unmount());
             clock.restore();
         },
+        drag: (y: number) =>
+            act(() => surface.onScrollBeginDrag!({ nativeEvent: { contentOffset: { x: 0, y } } } as never)),
         events,
         frames: () => act(() => clock.advance(32)),
         headers,
         jump,
+        layout,
+        momentumEnd: (y: number) =>
+            act(() => surface.onMomentumScrollEnd!({ nativeEvent: { contentOffset: { x: 0, y } } } as never)),
         mounted: () => tree.root.findAllByType(Text).map((node) => Number(node.props.children)),
         move,
         ref,
@@ -822,6 +835,8 @@ function stickyJumps(controller = false) {
                 } as never),
             ),
         state: () => ref.current!.getState(),
+        unmount: () => act(() => tree.unmount()),
+        wait: (ms: number) => act(() => clock.advance(ms)),
         writes,
     };
 }
@@ -842,45 +857,418 @@ test("discovers the skipped sticky predecessor before pinning a short header aft
     }
 });
 
-test("keeps Android's source screen painted until the controller applies an instant index jump", () => {
-    const os = Platform.OS;
-    Object.assign(Platform, { OS: "android" });
-    const list = stickyJumps(true);
+test.each([
+    ["ios", false],
+    ["ios", true],
+    ["android", false],
+    ["android", true],
+] as const)(
+    "keeps the source screen painted until %s applies an instant index jump, adapter: %p",
+    (platform, adapter) => {
+        const os = Platform.OS;
+        Object.assign(Platform, { OS: platform });
+        const list = stickyJumps(adapter);
+        try {
+            list.scroll(3000);
+            expect(list.mounted()).toEqual(expect.arrayContaining([30, 31, 32]));
+            act(() => {
+                void list.ref.current!.scrollToIndex({ animated: false, index: 151 });
+            });
+            // Fabric can draw the newly assigned slots before the scroll command arrives.
+            expect(list.writes.at(-1)).toBe(15440);
+            expect(list.mounted()).toEqual(expect.arrayContaining([30, 31, 32, 151, 152, 153]));
+            list.scroll(15440);
+            list.frames();
+            expect(list.mounted()).toEqual(expect.arrayContaining([151, 152, 153]));
+        } finally {
+            list.close();
+            Object.assign(Platform, { OS: os });
+        }
+    },
+);
+
+test.each([false, true])(
+    "keeps the physical window and the two newest destinations during rapid jumps, adapter: %p",
+    (adapter) => {
+        const list = stickyJumps(adapter);
+        try {
+            list.move(10000);
+            list.move(16000);
+            list.scroll(10000);
+            expect(list.headers).toEqual([0, 80, 150]);
+            expect(list.state().activeStickyIndex).toBe(150);
+            const mounted = list.mounted();
+            for (const row of [0, 1, 2, 80, 96, 97, 98, 99, 150, 156, 157, 158, 159]) expect(mounted).toContain(row);
+            expect(mounted.length).toBeLessThan(26);
+            list.scroll(16000);
+            list.frames();
+            expect(list.mounted()).not.toContain(0);
+            expect(list.writes).toEqual([10000, 16000]);
+        } finally {
+            list.close();
+        }
+    },
+);
+
+test.each([false, true])("a short jump cannot end its replacement, adapter: %p", async (adapter) => {
+    // Sticky headers disable the shortcut for a jump inside the mounted rows.
+    const list = stickyJumps(adapter, undefined, false, []);
+    const settled = mock();
     try {
-        list.scroll(3000);
-        expect(list.mounted()).toEqual(expect.arrayContaining([30, 31, 32]));
-        act(() => {
-            void list.ref.current!.scrollToIndex({ animated: false, index: 151 });
-        });
-        // Fabric can draw the newly assigned slots before the scroll command arrives.
-        expect(list.writes.at(-1)).toBe(15440);
-        expect(list.mounted()).toEqual(expect.arrayContaining([30, 31, 32, 151, 152, 153]));
-        list.scroll(15440);
+        list.scroll(5000);
+        list.wait(200);
+        list.move(5050);
+        act(() => void list.jump(10000).then(settled));
+        expect(list.writes).toEqual([5050, 10000]);
+        list.scroll(5050);
         list.frames();
-        expect(list.mounted()).toEqual(expect.arrayContaining([151, 152, 153]));
+        await Promise.resolve();
+        expect(settled).not.toHaveBeenCalled();
+        expect(list.state().scroll).toBe(10000);
+        expect(list.mounted()).toContain(97);
+        list.scroll(10000);
+        list.frames();
+        await Promise.resolve();
+        expect(settled).toHaveBeenCalledTimes(1);
     } finally {
         list.close();
-        Object.assign(Platform, { OS: os });
     }
 });
 
-test("keeps the physical window and the two newest destinations during rapid jumps", () => {
-    const list = stickyJumps();
+test.each([false, true])("a late report cannot move the next jump's source, adapter: %p", (adapter) => {
+    const list = stickyJumps(adapter, undefined, false);
     try {
-        list.move(10000);
         list.move(16000);
+        list.move(10000);
         list.scroll(10000);
-        expect(list.headers).toEqual([0, 80, 150]);
-        expect(list.state().activeStickyIndex).toBe(150);
-        const mounted = list.mounted();
-        for (const row of [0, 1, 2, 80, 96, 97, 98, 99, 150, 156, 157, 158, 159]) expect(mounted).toContain(row);
-        expect(mounted.length).toBeLessThan(26);
         list.scroll(16000);
         list.frames();
-        expect(list.mounted()).not.toContain(0);
-        expect(list.writes).toEqual([10000, 16000]);
+        expect(list.state().scroll).toBe(10000);
+        list.move(3000);
+        expect(list.mounted()).toEqual(expect.arrayContaining([97, 98, 99, 30, 31, 32]));
     } finally {
         list.close();
+    }
+});
+
+test.each([false, true])("asks for older rows after an instant jump lands near the start, adapter: %p", (adapter) => {
+    const onStartReached = mock();
+    const list = stickyJumps(adapter, onStartReached);
+    try {
+        list.scroll(17000);
+        list.frames();
+        onStartReached.mockClear();
+        list.move(100);
+        expect(onStartReached).not.toHaveBeenCalled();
+        list.scroll(100);
+        list.frames();
+        expect(onStartReached).toHaveBeenCalledTimes(1);
+    } finally {
+        list.close();
+    }
+});
+
+describe.each([false, true])("an instant jump that replaces a glide, adapter: %p", (adapter) => {
+    let list: ReturnType<typeof stickyJumps>;
+    const onStartReached = mock();
+    const glide = (offset: number) => {
+        act(() => {
+            void list.ref.current!.scrollToOffset({ animated: true, offset });
+        });
+        list.frames();
+    };
+    beforeEach(() => {
+        list = stickyJumps(adapter, onStartReached);
+        list.scroll(17000);
+        list.frames();
+        glide(5000);
+        // The glide starts near its destination, but the list only hears about it after the jump.
+        expect(list.writes).toEqual([5900, 5000]);
+        onStartReached.mockClear();
+    });
+    afterEach(() => list.close());
+
+    test("lands while the glide still reports", () => {
+        list.move(1000);
+        list.scroll(5900);
+        list.scroll(5700);
+        // The rows under the glide stay on screen, and the destination stays mounted.
+        expect(list.mounted()).toEqual(expect.arrayContaining([53, 54, 10, 11, 12]));
+        expect(list.state().scroll).toBe(1000);
+        list.scroll(1000);
+        list.frames();
+        expect(list.state().scroll).toBe(1000);
+        expect(list.writes.at(-1)).toBe(1000);
+    });
+
+    test.each(["offset", "index"])("accepts a clamp to a shorter native end while going to an %s", (kind) => {
+        if (kind === "offset") list.move(16000);
+        else
+            act(() => {
+                void list.ref.current!.scrollToIndex({ animated: false, index: 151, viewOffset: -560 });
+            });
+        expect(list.state().scroll).toBe(16000);
+        list.scroll(5900);
+        expect(list.state().scroll).toBe(16000);
+        const writes = list.writes.length;
+        list.scroll(10000, 10300);
+        expect(list.state().scroll).toBe(10000);
+        expect(list.mounted()).toEqual(expect.arrayContaining([96, 97, 98]));
+        list.wait(1200);
+        expect(list.state().scroll).toBe(10000);
+        expect(list.writes).toHaveLength(writes);
+    });
+
+    test("does not mistake a late report from the old end for a clamp", () => {
+        list.move(1000);
+        list.scroll(5900, 6200);
+        expect(list.state().scroll).toBe(1000);
+        list.scroll(1000);
+        list.frames();
+        expect(list.state().scroll).toBe(1000);
+    });
+
+    test.each([true, false])("follows native after a jump to the start gets no reply (lands late: %p)", (late) => {
+        list.move(0);
+        list.scroll(5700);
+        expect(list.state().scroll).toBe(0);
+        list.wait(150);
+        expect(onStartReached).not.toHaveBeenCalled();
+        if (late) list.scroll(0);
+        else
+            for (const y of [5600, 5400]) {
+                list.scroll(y);
+                expect(list.state().scroll).toBe(y);
+            }
+        list.wait(1000);
+        expect(list.state().scroll).toBe(late ? 0 : 5400);
+        expect(onStartReached).toHaveBeenCalledTimes(late ? 1 : 0);
+    });
+
+    test("a chained jump keeps the glide's protection only while the glide can report", () => {
+        list.move(0);
+        list.move(16000);
+        list.scroll(5700);
+        expect(list.state().scroll).toBe(16000);
+        list.scroll(16000);
+        list.wait(1000);
+        // This jump gets no reply, and the glide is long over when the next one replaces it.
+        glide(5000);
+        list.move(0);
+        list.wait(1000);
+        list.move(12000);
+        list.scroll(3000);
+        expect(list.state().scroll).toBe(3000);
+    });
+
+    test("follows native again as soon as the jump arrives", () => {
+        list.move(16000);
+        list.scroll(16000);
+        list.scroll(15500);
+        expect(list.state().scroll).toBe(15500);
+        list.wait(1000);
+        expect(list.state().scroll).toBe(15500);
+    });
+
+    test("stops at the physical position when cancelled", () => {
+        list.move(16000);
+        list.scroll(5700);
+        act(() => list.ref.current!.cancelScroll());
+        expect(list.state().scroll).toBe(5700);
+        list.scroll(5600);
+        expect(list.state().scroll).toBe(5600);
+    });
+});
+
+describe.each([
+    ["drag", false],
+    ["drag", true],
+    ["cancelScroll", false],
+    ["cancelScroll", true],
+] as const)("a %s before an iOS jump lands, adapter: %p", (stop, adapter) => {
+    const start = (...targets: number[]) => {
+        const onStartReached = mock();
+        // Without recycling, every mounted row is one that the list wants.
+        const list = stickyJumps(adapter, onStartReached, false);
+        list.scroll(5000);
+        list.frames();
+        onStartReached.mockClear();
+        // A glide has just come within reach of the start.
+        act(() => void list.ref.current!.scrollToOffset({ animated: true, offset: 0 }));
+        list.scroll(100);
+        const settled = mock();
+        for (const target of targets) act(() => void list.jump(target).then(settled));
+        if (stop === "drag") list.drag(100);
+        else act(() => list.ref.current!.cancelScroll());
+        return { list, onStartReached, settled };
+    };
+
+    test("keeps the native position and covers the landing without loading a page", async () => {
+        const { list, onStartReached, settled } = start(3000);
+        try {
+            await Promise.resolve();
+            expect(settled).toHaveBeenCalledTimes(1);
+            expect(list.state().scroll).toBe(100);
+            expect(list.mounted()).toEqual(expect.arrayContaining([1, 2, 3, 30, 31]));
+            expect(onStartReached).not.toHaveBeenCalled();
+            // The finger can move the old screen before UIKit runs the command.
+            list.scroll(112);
+            expect(list.mounted()).toEqual(expect.arrayContaining([1, 2, 3, 30, 31]));
+            list.scroll(2980);
+            expect(list.state().scroll).toBe(2980);
+            list.scroll(2900);
+            expect(list.state().scroll).toBe(2900);
+            expect(list.mounted()).toEqual(expect.arrayContaining([29, 30]));
+            expect(list.mounted()).not.toContain(1);
+            list.wait(600);
+            expect(list.state().scroll).toBe(2900);
+        } finally {
+            list.close();
+        }
+    });
+
+    test("recovers when native drops the jump", () => {
+        const { list, onStartReached } = start(3000);
+        try {
+            expect(onStartReached).not.toHaveBeenCalled();
+            list.wait(600);
+            expect(list.state().scroll).toBe(100);
+            // The reader really is at the start.
+            expect(onStartReached).toHaveBeenCalledTimes(1);
+            list.scroll(400);
+            expect(list.state().scroll).toBe(400);
+            expect(list.mounted()).not.toContain(31);
+        } finally {
+            list.close();
+        }
+    });
+
+    test("covers superseded jumps and the one that replaced them", () => {
+        const { list, onStartReached } = start(3000, 16000, 10000);
+        try {
+            expect(list.mounted()).toEqual(expect.arrayContaining([1, 2, 30, 31, 97, 98, 156, 157]));
+            list.scroll(3000);
+            expect(list.mounted()).toEqual(expect.arrayContaining([30, 31, 97, 98, 156, 157]));
+            list.scroll(16000);
+            expect(list.mounted()).toEqual(expect.arrayContaining([97, 98, 157, 158]));
+            list.scroll(9990);
+            expect(list.state().scroll).toBe(9990);
+            expect(list.mounted()).not.toContain(31);
+            expect(onStartReached).not.toHaveBeenCalled();
+        } finally {
+            list.close();
+        }
+    });
+
+    test("loads no page after unmounting", () => {
+        const { list, onStartReached } = start(3000);
+        list.unmount();
+        list.wait(600);
+        list.close();
+        expect(onStartReached).not.toHaveBeenCalled();
+    });
+
+    test("releases the stopped jump's rows after the deadline", () => {
+        const { list } = start(16000);
+        try {
+            expect(list.mounted()).toEqual(expect.arrayContaining([150, 157, 158, 159]));
+            list.wait(600);
+            expect(list.mounted()).not.toContain(158);
+        } finally {
+            list.close();
+        }
+    });
+
+    test("a new jump replaces the stopped one", async () => {
+        const { list } = start(16000);
+        const settled = mock();
+        try {
+            act(() => void list.jump(10000).then(settled));
+            if (stop === "drag") {
+                // UIKit applies the first jump while the finger is moving.
+                expect(list.mounted()).toContain(157);
+                // An instant write can end momentum before the drag ends.
+                list.scroll(16000);
+                list.momentumEnd(16000);
+                list.scroll(16005);
+                list.frames();
+                await Promise.resolve();
+                expect(settled).not.toHaveBeenCalled();
+                expect(list.mounted()).toEqual(expect.arrayContaining([157, 97]));
+            } else expect(list.mounted()).not.toContain(157);
+            list.scroll(10000);
+            list.frames();
+            await Promise.resolve();
+            expect(settled).toHaveBeenCalledTimes(1);
+            list.wait(600);
+            expect(list.state().scroll).toBe(10000);
+            expect(list.mounted()).not.toContain(157);
+        } finally {
+            list.close();
+        }
+    });
+});
+
+test.each([false, true])("keeps the current screen when an instant jump goes out and back, adapter: %p", (adapter) => {
+    const list = stickyJumps(adapter, undefined, false);
+    try {
+        list.scroll(5000);
+        list.frames();
+        list.move(16000);
+        list.move(5000);
+        list.frames();
+        expect(list.mounted()).toEqual(expect.arrayContaining([50, 157, 158, 159]));
+        list.scroll(16000);
+        expect(list.state().scroll).toBe(5000);
+        list.scroll(5000);
+        list.frames();
+        expect(list.state().scroll).toBe(5000);
+    } finally {
+        list.close();
+    }
+});
+
+test.each(["lands", "expires"])("loads the page at the start as soon as an iOS jump there %s", (end) => {
+    const onStartReached = mock();
+    const list = stickyJumps(true, onStartReached);
+    try {
+        list.scroll(5000);
+        list.frames();
+        onStartReached.mockClear();
+        list.move(100);
+        if (end === "lands") {
+            list.scroll(100);
+            list.drag(100);
+            // An unacknowledged write is sent once more before the jump expires.
+        } else list.wait(1050);
+        expect(onStartReached).toHaveBeenCalledTimes(1);
+    } finally {
+        list.close();
+    }
+});
+
+test("a glide report that waited while JS was busy cannot end the jump that replaced the glide", () => {
+    const clock = installFakeClock();
+    const host = setup();
+    try {
+        host.layout();
+        host.scroll(1000);
+        act(() => clock.advance(32));
+        act(() => void host.list.scrollToOffset({ animated: true, offset: 100 }));
+        act(() => clock.advance(32));
+        host.scroll(900);
+        // Rows that shift under the glide leave it 100 ms to report.
+        host.prepend();
+        act(() => void host.list.scrollToOffset({ animated: false, offset: 200 }));
+        act(() => clock.advance(200));
+        host.scroll(700);
+        expect(host.list.getState().scroll).toBe(200);
+        host.scroll(200);
+        act(() => clock.advance(32));
+        expect(host.list.getState().scroll).toBe(200);
+    } finally {
+        host.unmount();
+        clock.restore();
     }
 });
 
@@ -914,6 +1302,21 @@ test.each(["after first", "after second", "during third", "after third"])(
         }
     },
 );
+
+test("covers every screen that native can show while a replaced jump and its correction are pending", () => {
+    const list = stickyJumps(true, undefined, false);
+    const pending = [0, 1, 2, 96, 97, 98, 156, 157, 158, 55, 56, 57];
+    try {
+        // A jump, its replacement and the replacement's correction for measured rows.
+        for (const offset of [10000, 16000, 6000]) list.move(offset);
+        expect(list.mounted()).toEqual(expect.arrayContaining(pending));
+        // The list can render again before native reports.
+        list.layout(310);
+        expect(list.mounted()).toEqual(expect.arrayContaining(pending));
+    } finally {
+        list.close();
+    }
+});
 
 test("publishes the winning sticky header only once React commits a batch", () => {
     const list = stickyJumps();
