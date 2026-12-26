@@ -1329,7 +1329,7 @@ test.each([
     const ref = React.createRef<Handle>();
     let tree!: ReactTestRenderer;
     const height = 661 + 1 / 3;
-    const count = 100;
+    const count = 20;
     try {
         act(() => {
             tree = TestRenderer.create(
@@ -1406,7 +1406,7 @@ test("keeps a followed initial end hidden on its window while iOS drops the writ
                 <LegendList
                     alignItemsAtEnd
                     data={Array.from({ length: 190 }, (_, i) => i)}
-                    estimatedItemSize={180}
+                    estimatedItemSize={720}
                     initialScrollAtEnd
                     keyExtractor={String}
                     maintainScrollAtEnd
