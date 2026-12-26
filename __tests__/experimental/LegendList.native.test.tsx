@@ -3927,6 +3927,56 @@ test("native insets extend the minimum without changing row alignment or excludi
     }
 });
 
+test("an RTL list ignores a scroll event that still reports the width from before its rows grew", () => {
+    const previous = Platform.OS;
+    Platform.OS = "android";
+    const ref = React.createRef<Handle>();
+    let tree: ReactTestRenderer | undefined;
+    let surface!: React.ComponentProps<typeof ScrollView>;
+    const Host = React.forwardRef((props: React.ComponentProps<typeof ScrollView>, forwarded) => {
+        surface = props;
+        React.useImperativeHandle(forwarded, () => ({ scrollTo: () => {} }));
+        return null;
+    });
+    const app = (length: number) => (
+        <LegendList
+            data={Array.from({ length }, (_, i) => i)}
+            estimatedItemSize={50}
+            getFixedItemSize={() => 50}
+            horizontal
+            keyExtractor={String}
+            ref={ref}
+            renderItem={() => null}
+            renderScrollComponent={(props) => <Host {...props} />}
+            rtl
+        />
+    );
+    const scroll = (x: number, width: number) =>
+        act(() =>
+            surface.onScroll!({
+                nativeEvent: { contentOffset: { x }, contentSize: { width }, layoutMeasurement: { width: 300 } },
+            } as never),
+        );
+    try {
+        act(() => {
+            tree = TestRenderer.create(app(20));
+        });
+        act(() => surface.onLayout!({ nativeEvent: { layout: { height: 300, width: 300 } } } as never));
+        // An inverted host measures from the far end: logical 500 is native 1000 - 300 - 500.
+        scroll(200, 1000);
+        expect(ref.current!.getState().scroll).toBe(500);
+        // Six rows are added at the end, which is the native start. Logical 500 is now native 500.
+        act(() => tree!.update(app(26)));
+        scroll(500, 1000);
+        expect(ref.current!.getState().scroll).toBe(500);
+        scroll(500, 1300);
+        expect(ref.current!.getState().scroll).toBe(500);
+    } finally {
+        act(() => tree?.unmount());
+        Platform.OS = previous;
+    }
+});
+
 test.each([false, true])(
     "retries row measurements after a hidden page swaps its data (horizontal %s)",
     (horizontal) => {
