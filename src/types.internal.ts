@@ -99,6 +99,7 @@ export interface ScrollTarget {
 }
 
 type BootstrapInitialScrollSession = {
+    didPassFrame?: boolean;
     frameHandle?: number;
     mountFrameCount: number;
     passCount: number;
@@ -406,6 +407,8 @@ export interface InternalState {
         renderItem: LegendListPropsInternal["renderItem"];
         scrollBuffer?: number;
         snapToIndices: number[] | undefined;
+        /** End inset that a custom scroll component has yet to apply. The content holds its space until then. */
+        pendingContentInsetEndInternal?: number;
         positionComponentInternal: React.ComponentType<any> | undefined;
         stickyPositionComponentInternal: React.ComponentType<any> | undefined;
         stickyHeaderIndicesArr: number[];

@@ -85,6 +85,7 @@ import { getAlwaysRenderIndices } from "@/utils/getAlwaysRenderIndices";
 import { getId } from "@/utils/getId";
 import { getRenderedItem } from "@/utils/getRenderedItem";
 import { extractPadding, isArray, warnDevOnce } from "@/utils/helpers";
+import { isReservingInitialEnd } from "@/utils/isReservingInitialEnd";
 import { normalizeMaintainScrollAtEnd } from "@/utils/normalizeMaintainScrollAtEnd";
 import { normalizeMaintainVisibleContentPosition } from "@/utils/normalizeMaintainVisibleContentPosition";
 import { requestAdjust } from "@/utils/requestAdjust";
@@ -219,6 +220,7 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         anchoredEndSpaceOwnerInternal,
         contentExtentComponentInternal,
         hasItemLayoutAnimationInternal,
+        pendingContentInsetEndInternal,
         positionComponentInternal,
         stickyPositionComponentInternal,
         ...restProps
@@ -227,6 +229,7 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
             InternalState["props"],
             | "contentExtentComponentInternal"
             | "hasItemLayoutAnimationInternal"
+            | "pendingContentInsetEndInternal"
             | "positionComponentInternal"
             | "stickyPositionComponentInternal"
         > & { anchoredEndSpaceOwnerInternal?: AnchoredEndSpaceOwner };
@@ -393,6 +396,17 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
             const hasEstimatedInitialLayout =
                 shouldEstimateInitialLayout && Number.isFinite(initialScrollLength) && initialScrollLength > 0;
             ctx.values.set("adaptiveRender", experimental_adaptiveRender?.initialMode ?? "normal");
+            if (
+                (Platform.OS === "android" || Platform.OS === "ios") &&
+                IsNewArchitecture &&
+                !horizontal &&
+                initialScrollAtEnd &&
+                !showImmediately &&
+                // A custom scroll component can report an inset that moves the end, unless the list knows it up front.
+                (!renderScrollComponent || pendingContentInsetEndInternal !== undefined)
+            ) {
+                ctx.values.set("initialEndOffset", null);
+            }
 
             ctx.state = {
                 averageSizes: {},
@@ -614,6 +628,7 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         onStickyHeaderChange,
         onUserScroll,
         overrideItemLayout,
+        pendingContentInsetEndInternal,
         positionComponentInternal,
         recycleItems: !!recycleItems,
         renderItem: renderItem!,
@@ -704,7 +719,10 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         }
 
         const resolvedOffset = initialScroll.contentOffset ?? resolveInitialScrollOffset(ctx, initialScroll);
-        return usesBootstrapInitialScroll && state.initialScrollSession?.kind === "bootstrap" && Platform.OS === "web"
+        return usesBootstrapInitialScroll &&
+            state.initialScrollSession?.kind === "bootstrap" &&
+            // iOS accepts an offset past its content, and a keyboard that opens now moves the list from there.
+            (Platform.OS === "web" || (Platform.OS === "android" && isReservingInitialEnd(ctx)))
             ? undefined
             : resolvedOffset;
     }, [usesBootstrapInitialScroll]);

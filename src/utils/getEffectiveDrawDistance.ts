@@ -1,5 +1,6 @@
 import { peek$, type StateContext } from "@/state/state";
 import { hasActiveInitialScroll } from "@/utils/hasActiveInitialScroll";
+import { isReservingInitialEnd } from "@/utils/isReservingInitialEnd";
 import { toLogicalHorizontalOffset } from "@/utils/rtl";
 
 export const INITIAL_DRAW_DISTANCE = 50;
@@ -14,9 +15,17 @@ export type DrawDistanceMode = "visible-first";
 export function getEffectiveDrawDistance(ctx: StateContext, mode?: DrawDistanceMode): number {
     const drawDistance = ctx.state.props.drawDistance;
     const initialScroll = ctx.state.initialScroll;
-    const needsFullInitialDrawDistance = initialScroll !== undefined && (initialScroll.viewPosition ?? 0) > 0;
+    // A reserved end shows the visible rows first, then widens like any other list.
+    const isWideningReservedEnd =
+        isReservingInitialEnd(ctx) ||
+        (peek$(ctx, "initialEndOffset") !== undefined && ctx.state.drawDistanceLimit !== undefined);
+    const needsFullInitialDrawDistance =
+        initialScroll !== undefined && (initialScroll.viewPosition ?? 0) > 0 && !isWideningReservedEnd;
     const shouldCapDrawDistance =
-        mode === "visible-first" || (!needsFullInitialDrawDistance && !peek$(ctx, "readyToRender"));
+        mode === "visible-first" ||
+        // Android clamps to the end while rows above it shrink, which needs the inset to be applied only once.
+        !!ctx.state.props.pendingContentInsetEndInternal ||
+        (!needsFullInitialDrawDistance && !peek$(ctx, "readyToRender"));
 
     if (shouldCapDrawDistance) {
         return Math.min(drawDistance, INITIAL_DRAW_DISTANCE);

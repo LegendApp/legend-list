@@ -20,6 +20,9 @@ const isFabric = IsNewArchitecture;
 // Old architecture keeps both on the Animated update path.
 const useCommittedMinSize = isFabric ? () => useArr$(["totalSize"])[0] : () => undefined;
 
+// Small enough to keep Fabric's float positions exact to a fraction of a pixel.
+const RESERVED_EXTENT = 500_000;
+
 interface ContainersLayerProps {
     children: React.ReactNode;
     contentRowGap?: number;
@@ -42,16 +45,21 @@ const ContainersLayer = typedMemo(function ContainersLayer({
     const isPrepared = ctx !== live;
     const columnWrapperStyle = ctx.columnWrapperStyle;
     const animatedSize = useValue$("totalSize");
-    const minSize = useCommittedMinSize();
-    // Without end space set outside React, the committed size already lands with the row positions.
-    // An attached Animated size would add a Fabric setNativeProps commit per change.
-    const size = isFabric && !ctx.state.props.anchoredEndSpace ? minSize : animatedSize;
-    const [readyToRender, numColumns, otherAxisSize = 0, footerSize = 0] = useArr$([
+    const committedSize = useCommittedMinSize();
+    const [readyToRender, numColumns, otherAxisSize = 0, footerSize = 0, initialEndOffset] = useArr$([
         "readyToRender",
         "numColumns",
         "otherAxisSize",
         "footerSize",
+        "initialEndOffset",
     ]);
+    // Android clamps an offset to the content height it already has, so the content stays tall until the
+    // measured rows, their height and their offset can arrive in one commit.
+    const isReserving = initialEndOffset === null && !!committedSize;
+    const minSize = isReserving ? Math.max(RESERVED_EXTENT, 2 * committedSize) : committedSize;
+    // Without end space set outside React, the committed size already lands with the row positions.
+    // An attached Animated size would add a Fabric setNativeProps commit per change.
+    const size = isReserving || (isFabric && !ctx.state.props.anchoredEndSpace) ? minSize : animatedSize;
     const showEstimatedItems = !!ctx.state.hasEstimatedInitialLayout && !hasActiveInitialScroll(ctx.state);
     const canShowItems = !!readyToRender || showEstimatedItems;
     const isVisible = useFreshDataTransitionVisibility(canShowItems, freshDataTransitionEpoch, isPrepared);
@@ -94,7 +102,7 @@ const ContainersLayer = typedMemo(function ContainersLayer({
     const ContentExtent = isFabric && !horizontal ? ctx.state.props.contentExtentComponentInternal : undefined;
 
     if (ContentExtent) {
-        const rowsExtent = renderRows ? Math.max(0, (minSize ?? 0) - gapY) : 0;
+        const rowsExtent = renderRows ? Math.max(0, (committedSize ?? 0) - gapY) : 0;
         const footerExtent = footer ? footerSize + (renderRows ? (contentRowGap ?? 0) : 0) : 0;
         return (
             <ContentExtent

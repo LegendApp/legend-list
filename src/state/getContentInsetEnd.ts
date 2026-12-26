@@ -26,8 +26,9 @@ export function getContentInsetEnd(ctx: StateContext, contentInsetEndAdjustmentO
     const mergedInset = overrideInset
         ? { bottom: 0, left: 0, right: 0, top: 0, ...baseInset, ...overrideInset }
         : baseInset;
+    const pendingInset = overrideInset ? undefined : props.pendingContentInsetEndInternal;
     const endInset =
-        ((horizontal ? getHorizontalInsetEnd(state, mergedInset) : mergedInset?.bottom) || 0) +
+        ((horizontal ? getHorizontalInsetEnd(state, mergedInset) : (pendingInset ?? mergedInset?.bottom)) || 0) +
         contentInsetEndAdjustment;
     // List-owned space is padding in addition to UIKit's inset. Web's spacer and
     // scroll-view-owned insets already include that space. Native RTL retains
