@@ -342,7 +342,7 @@ export function windowOffsets<T>(view: Viewport<T>) {
         windows.push(start);
     } else if (pin) windows.push(pin.source, pin.destination);
     else if (jump) windows.push(jump.origin, ...jump.sent.slice(-3));
-    else if (late) windows.push(...late.jump.sent.slice(-3));
+    else if (late) windows.push(...late.sent.slice(-3));
     return windows;
 }
 

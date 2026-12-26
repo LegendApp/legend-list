@@ -49,25 +49,26 @@ export function expectOffset<T>(c: Controls<T>, offset: number, retry?: (value: 
 export function acknowledge<T>(c: Controls<T>, offset: number, epsilon: number, extent = Infinity) {
     const { awaitingOffset, view } = c;
     const { jump, late, request } = view;
-    const waiting = awaitingOffset !== undefined;
     if (late) {
         late.held = false;
         // The stopped jump has landed under the reader's finger.
-        const rest = abs(offset - late.jump.sent.at(-1)!);
-        if (rest < view.height && rest < abs(offset - view.scroll)) view.late = undefined;
+        if (abs(offset - late.sent.at(-1)!) < view.height) view.late = undefined;
     }
+    const waiting = awaitingOffset !== undefined;
     if (!jump && !waiting) return false;
     const near = (y: number) => abs(offset - y) <= epsilon;
-    // A finger can move the screen a little from where a write left it.
-    const from = (y: number) =>
-        near(y) || (c.moving && c.active && waiting && abs(offset - y) < abs(offset - awaitingOffset));
     // The glide that a pending jump interrupts can report any position on its way.
     const gliding = c.moving && waiting && jump?.glide;
     // Until native applies a write it can still report where the jump began, or the fling that it interrupts.
     // No clamp is past the target, so a glide's position there also comes from before the write.
-    const before = jump && waiting && (from(jump.start) || (gliding && offset > awaitingOffset));
+    const before =
+        jump &&
+        waiting &&
+        ((c.moving && c.active && abs(offset - jump.start) < abs(offset - awaitingOffset)) ||
+            near(jump.start) ||
+            (gliding && offset > awaitingOffset));
     // Native can report earlier writes even after acknowledging the last one in a batch.
-    const earlier = before || (c.moving && jump?.sent.some((y, i, all) => (request || i < all.length - 1) && from(y)));
+    const earlier = before || jump?.sent.some((y, i, all) => (request || i < all.length - 1) && near(y));
     // A row can measure before the first receipt. That receipt has the previous size and isn't a clamp.
     const clamped =
         jump &&

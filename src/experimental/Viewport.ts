@@ -154,17 +154,6 @@ type InputChange<T> = {
 export type Measurement<T> = [Pick<Row<T>, "key" | "fixed" | "index">, number];
 type LayoutChange<T> = InputChange<T> | { frame: Frame<T>; measurements: Measurement<T>[] };
 
-type Jump = {
-    // It replaced an animated scroll that native was still running.
-    glide?: boolean;
-    origin: number;
-    reported?: number;
-    sent: number[];
-    start: number;
-    step: number;
-    waiting?: boolean;
-};
-
 // Only a distant scroll prepares a window where its glide starts.
 type Approach = { to?: number; start?: number; top?: number; bottom?: number };
 
@@ -228,9 +217,18 @@ export class Viewport<T> {
     // Imperative navigation can be batched with a parent data or layout update.
     request?: Target;
     split?: boolean;
-    jump?: Jump;
-    // A stopped jump can still reach the screen. Wait for native before loading a page.
-    late?: { held: boolean; jump: Jump };
+    jump?: {
+        // It replaced an animated scroll that native was still running.
+        glide?: boolean;
+        origin: number;
+        reported?: number;
+        sent: number[];
+        start: number;
+        step: number;
+        waiting?: boolean;
+    };
+    // Writes that native can still apply after their jump was stopped. No page loads until native reports.
+    late?: { held: boolean; sent: number[] };
     approach?: Approach;
     // The last direct native step between consecutive observed samples.
     private stride = 0;

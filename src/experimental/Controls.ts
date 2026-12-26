@@ -213,7 +213,7 @@ export class Controls<T> {
         if (!isNative || !jump || this.detached) return;
         // UIKit can still apply a write after the reader stops the jump.
         if (view.inputs?.ios && issued === undefined && awaitingOffset !== undefined) {
-            view.late = { held: true, jump };
+            view.late = { held: true, sent: jump.sent };
             this.expire(500, () => {
                 view.late = undefined;
                 this.publish(view.update({ refreshJump: true }));
@@ -268,7 +268,7 @@ export class Controls<T> {
     private move(target: Target, animated = true) {
         if (this.detached) return Promise.resolve();
         const view = this.view;
-        const interrupted = view.jump ?? view.late?.jump;
+        const interrupted = view.jump;
         if (isNative && animated && interrupted) this.releaseJump(interrupted.sent.at(-1));
         else this.cancel();
         this.history.length = 0;
