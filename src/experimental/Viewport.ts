@@ -534,11 +534,13 @@ export class Viewport<T> {
         const boundary = top + this.height;
         const reflow = !!layout && (columnsChanged || resized) && keepSizes && top > 0;
         const keepData = (structural || !layout || keepSizes) && (keep === true || config?.data);
+        // New fixed sizes (a fold, split view or rotation changes the width of every row) keep the visible row.
+        const resizedRows = !structural && keepSizes && !sameSizing(before, next);
         const { held } = this;
         const candidates: Anchor[] = [];
         if (held && !(held.receipts && structural && keepData))
             candidates.push({ ...held, top: previous.offset(held.index) });
-        else if (!replaced && (reflow || keepData))
+        else if (!replaced && (reflow || keepData || resizedRows))
             for (const { index, key, item } of this.frame.rows) {
                 if (index < anchorIndex) continue;
                 const y = previous.offset(index);

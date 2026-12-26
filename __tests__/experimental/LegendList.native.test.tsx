@@ -3927,6 +3927,119 @@ test("native insets extend the minimum without changing row alignment or excludi
     }
 });
 
+test("an RTL list ignores a scroll event that still reports the width from before its rows grew", () => {
+    const previous = Platform.OS;
+    Platform.OS = "android";
+    const ref = React.createRef<Handle>();
+    let tree: ReactTestRenderer | undefined;
+    let surface!: React.ComponentProps<typeof ScrollView>;
+    const Host = React.forwardRef((props: React.ComponentProps<typeof ScrollView>, forwarded) => {
+        surface = props;
+        React.useImperativeHandle(forwarded, () => ({ scrollTo: () => {} }));
+        return null;
+    });
+    const app = (length: number) => (
+        <LegendList
+            data={Array.from({ length }, (_, i) => i)}
+            estimatedItemSize={50}
+            getFixedItemSize={() => 50}
+            horizontal
+            keyExtractor={String}
+            ref={ref}
+            renderItem={() => null}
+            renderScrollComponent={(props) => <Host {...props} />}
+            rtl
+        />
+    );
+    const scroll = (x: number, width: number) =>
+        act(() =>
+            surface.onScroll!({
+                nativeEvent: { contentOffset: { x }, contentSize: { width }, layoutMeasurement: { width: 300 } },
+            } as never),
+        );
+    try {
+        act(() => {
+            tree = TestRenderer.create(app(20));
+        });
+        act(() => surface.onLayout!({ nativeEvent: { layout: { height: 300, width: 300 } } } as never));
+        // An inverted host measures from the far end: logical 500 is native 1000 - 300 - 500.
+        scroll(200, 1000);
+        expect(ref.current!.getState().scroll).toBe(500);
+        // Six rows are added at the end, which is the native start. Logical 500 is now native 500.
+        act(() => tree!.update(app(26)));
+        scroll(500, 1000);
+        expect(ref.current!.getState().scroll).toBe(500);
+        scroll(500, 1300);
+        expect(ref.current!.getState().scroll).toBe(500);
+    } finally {
+        act(() => tree?.unmount());
+        Platform.OS = previous;
+    }
+});
+
+test.each([false, true])(
+    "a paged list keeps its item when a width change gives every row a new fixed size (rtl %p)",
+    (rtl) => {
+        const previous = Platform.OS;
+        Platform.OS = "android";
+        const clock = installFakeClock();
+        const ref = React.createRef<Handle>();
+        let tree: ReactTestRenderer | undefined;
+        let surface!: React.ComponentProps<typeof ScrollView>;
+        const writes: number[] = [];
+        const Host = React.forwardRef((props: React.ComponentProps<typeof ScrollView>, forwarded) => {
+            surface = props;
+            React.useImperativeHandle(forwarded, () => ({ scrollTo: ({ x }: { x: number }) => writes.push(x) }));
+            return null;
+        });
+        const data = Array.from({ length: 40 }, (_, i) => i);
+        // A foldable, split view or rotation changes the list width, and with it every page.
+        const app = (width: number) => (
+            <LegendList
+                data={data}
+                getFixedItemSize={() => width}
+                horizontal
+                keyExtractor={String}
+                ref={ref}
+                renderItem={() => null}
+                renderScrollComponent={(props) => <Host {...props} />}
+                rtl={rtl}
+            />
+        );
+        try {
+            act(() => {
+                tree = TestRenderer.create(app(300));
+            });
+            act(() => surface.onLayout!({ nativeEvent: { layout: { height: 600, width: 300 } } } as never));
+            act(() => {
+                void ref.current!.scrollToIndex({ animated: false, index: 10 });
+            });
+            // The host confirms the landing, and the reader stays on the page for a while.
+            const native = rtl ? 12000 - 300 - 3000 : 3000;
+            act(() =>
+                surface.onScroll!({
+                    nativeEvent: {
+                        contentOffset: { x: native },
+                        contentSize: { width: 12000 },
+                        layoutMeasurement: { width: 300 },
+                    },
+                } as never),
+            );
+            act(() => clock.advance(3000));
+            expect(ref.current!.getState().scroll).toBe(3000);
+            act(() => tree!.update(app(180)));
+            act(() => surface.onLayout!({ nativeEvent: { layout: { height: 600, width: 180 } } } as never));
+            act(() => clock.advance(100));
+            // Item 10 again: 10 × 180 from the start, or measured from the far end of 40 × 180 when inverted.
+            expect(writes.at(-1)).toBe(rtl ? 40 * 180 - 180 - 1800 : 1800);
+        } finally {
+            act(() => tree?.unmount());
+            clock.restore();
+            Platform.OS = previous;
+        }
+    },
+);
+
 test.each([false, true])(
     "retries row measurements after a hidden page swaps its data (horizontal %s)",
     (horizontal) => {
