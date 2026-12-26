@@ -196,7 +196,19 @@ export interface ContentExtentComponentInternalProps {
 // Keyboard integrations report occlusion separately from scroll-range insets.
 export interface LegendListInternalRef extends LegendListRef {
     reportViewabilityInsetEndInternal?: (inset: number) => void;
-    reportContentInsetForScrollInternal?: LegendListRef["reportContentInset"];
+    reportContentInsetForScrollInternal?: (
+        inset: Parameters<LegendListRef["reportContentInset"]>[0],
+        options?: ContentInsetForScrollOptions,
+    ) => void;
+}
+
+export interface ContentInsetForScrollOptions {
+    /**
+     * Move an initial scroll-at-end with this inset while the list is still opening. The inset's owner
+     * moves the content itself, but it may start from an offset the list has since left. Only for an
+     * owner that moves the content once per inset change.
+     */
+    keepInitialScrollAtEnd?: boolean;
 }
 
 export interface CollectionChange extends DataSourceMutationBatch {
