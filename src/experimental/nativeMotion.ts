@@ -37,7 +37,7 @@ export function expectOffset<T>(c: Controls<T>, offset: number, retry?: (value: 
     const sent = v.jump?.sent;
     if (sent && sent.push(offset) > 32) sent.shift();
     // Native already shows this offset, unless it has yet to run an earlier write.
-    if (offset === c.observed && !v.late && !(abs(sent?.at(-2)! - offset) >= 1)) return arrived(c, offset);
+    if (offset === c.observed && abs((sent?.at(-2) ?? offset) - offset) < 1) return arrived(c, offset);
     c.awaitingOffset = offset;
     // A lost native event must not block the caller or authorize a page load.
     if (seekingStart(c)) return c.expire(100, c.resolve);
@@ -50,26 +50,24 @@ export function acknowledge<T>(c: Controls<T>, offset: number, epsilon: number, 
     const { awaitingOffset, view } = c;
     const { jump, late, request } = view;
     const waiting = awaitingOffset !== undefined;
-    if (late && !jump) {
+    if (late) {
         late.held = false;
         // The stopped jump has landed under the reader's finger.
-        const rest = abs(offset - late.sent.at(-1)!);
+        const rest = abs(offset - late.jump.sent.at(-1)!);
         if (rest < view.height && rest < abs(offset - view.scroll)) view.late = undefined;
     }
     if (!jump && !waiting) return false;
     const near = (y: number) => abs(offset - y) <= epsilon;
-    // A finger moves the screen a little from where a write left it.
-    const from = (y: number) => near(y) || (c.moving && c.active && abs(offset - y) < abs(offset - awaitingOffset!));
+    // A finger can move the screen a little from where a write left it.
+    const from = (y: number) =>
+        near(y) || (c.moving && c.active && waiting && abs(offset - y) < abs(offset - awaitingOffset));
     // The glide that a pending jump interrupts can report any position on its way.
     const gliding = c.moving && waiting && jump?.glide;
     // Until native applies a write it can still report where the jump began, or the fling that it interrupts.
     // No clamp is past the target, so a glide's position there also comes from before the write.
     const before = jump && waiting && (from(jump.start) || (gliding && offset > awaitingOffset));
     // Native can report earlier writes even after acknowledging the last one in a batch.
-    const earlier =
-        before ||
-        (c.moving && late?.sent.some(from)) ||
-        jump?.sent.some((y, i, all) => (request || i < all.length - 1) && near(y));
+    const earlier = before || (c.moving && jump?.sent.some((y, i, all) => (request || i < all.length - 1) && from(y)));
     // A row can measure before the first receipt. That receipt has the previous size and isn't a clamp.
     const clamped =
         jump &&

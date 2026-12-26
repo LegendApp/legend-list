@@ -1185,23 +1185,21 @@ describe.each([
         expect(list.writes).toEqual([16000, 10000]);
     });
 
-    test("remembers every jump that was stopped", () => {
+    test("releases old rows after repeated stops and follows the next swipe", () => {
         list.move(16000);
         halt();
         halt();
         list.move(3000);
-        // This jump is stopped before React commits it, so native never hears of it.
         act(() => {
             void list.jump(12000);
             list.ref.current!.cancelScroll();
         });
-        covers(at16000, [30, 31, 32]);
-        list.move(10000);
-        for (const y of [16000, 3000]) {
-            list.scroll(y);
-            expect(list.state().scroll).toBe(10000);
-        }
-        lands(10000);
+        list.scroll(3000);
+        list.wait(600);
+        expect(list.mounted()).not.toContain(158);
+        list.drag(3000);
+        list.scroll(3200);
+        expect(list.state().scroll).toBe(3200);
     });
 
     test.each([5000, 5100])("returns to the screen that native is about to leave (%i)", (offset) => {
@@ -1256,13 +1254,11 @@ describe.each([
         lands(10000);
     });
 
-    test("covers the stopped jump while an animated one starts", () => {
+    test("an animation can take over after a stop", () => {
         list.move(16000);
         halt();
         act(() => void list.ref.current!.scrollToOffset({ animated: true, offset: 5400 }));
-        covers(at5000, at16000);
         list.scroll(16000);
-        covers(at16000);
         list.scroll(5400);
         list.wait(1200);
         expect(list.state().scroll).toBe(5400);

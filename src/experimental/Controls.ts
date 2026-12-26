@@ -208,22 +208,18 @@ export class Controls<T> {
     };
     private releaseJump(issued?: number) {
         const { awaitingOffset, view } = this;
-        const { jump, late } = view;
+        const { jump } = view;
         this.cancel();
-        if (isNative && (jump || late)) {
-            const at = issued ?? this.observed ?? jump?.origin ?? view.scroll;
-            // UIKit still runs every jump that was sent before the reader or the app stopped it.
-            const sent = [...(late?.sent ?? []), ...(jump?.sent ?? [])].slice(-32);
-            const pending = awaitingOffset !== undefined || abs(sent.at(-1)! - at) >= 1;
-            if (view.inputs?.ios && issued === undefined && pending) {
-                view.late = { held: true, sent };
-                this.expire(500, () => {
-                    view.late = undefined;
-                    this.publish(view.update({ refreshJump: true }));
-                });
-            }
-            if (jump && !this.detached) this.observeScroll?.(at);
+        if (!isNative || !jump || this.detached) return;
+        // UIKit can still apply a write after the reader stops the jump.
+        if (view.inputs?.ios && issued === undefined && awaitingOffset !== undefined) {
+            view.late = { held: true, jump };
+            this.expire(500, () => {
+                view.late = undefined;
+                this.publish(view.update({ refreshJump: true }));
+            });
         }
+        this.observeScroll?.(issued ?? this.observed ?? jump.origin);
     }
     private interrupt = () => {
         this.releaseJump();
@@ -272,10 +268,9 @@ export class Controls<T> {
     private move(target: Target, animated = true) {
         if (this.detached) return Promise.resolve();
         const view = this.view;
-        const { jump: interrupted, late } = view;
+        const interrupted = view.jump ?? view.late?.jump;
         if (isNative && animated && interrupted) this.releaseJump(interrupted.sent.at(-1));
         else this.cancel();
-        view.late = late;
         this.history.length = 0;
         this.clock = undefined;
         view.lastFastFlingAt = -Infinity;
