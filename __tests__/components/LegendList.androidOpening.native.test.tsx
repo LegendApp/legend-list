@@ -13,6 +13,7 @@ const HEIGHT = 700;
 const WIDTH = 360;
 const LENGTH = 200;
 const sizeOf = (index: number) => 80 + (index % 5) * 40;
+const rendered = new Set<number>();
 const system = Platform.OS;
 let clock: ReturnType<typeof installFakeClock>;
 
@@ -42,10 +43,27 @@ afterEach(() => {
 type Measure = (x: number, y: number, width: number, height: number) => void;
 type Commit = { extent: number; offset?: number; opacity: number };
 
-const Row = ({ item }: { item: number }) => <>{item}</>;
+const Row = ({ item }: { item: number; size: number }) => {
+    rendered.add(item);
+    return <>{item}</>;
+};
 
 /** A Fabric host: rows measure synchronously, and Android applies an offset before the new layout. */
-async function openChat(inset?: number) {
+async function openChat({
+    inset,
+    length = LENGTH,
+    os = "android",
+    size = sizeOf,
+    ...listProps
+}: {
+    getItemType?: (item: number) => string;
+    length?: number;
+    inset?: number;
+    os?: typeof Platform.OS;
+    size?: (index: number) => number;
+} = {}) {
+    Platform.OS = os;
+    rendered.clear();
     const { LegendList } = await import("../../src/components/LegendList?android-opening");
     const ref = React.createRef<LegendListRef>();
     const commits: Commit[] = [];
@@ -62,13 +80,14 @@ async function openChat(inset?: number) {
     const list = (pending?: number) => (
         <React.Profiler id="list" onRender={record}>
             <LegendList
-                data={Array.from({ length: LENGTH }, (_, i) => i)}
+                data={Array.from({ length }, (_, i) => i)}
                 estimatedItemSize={150}
+                {...listProps}
                 initialScrollAtEnd
                 keyExtractor={String}
                 recycleItems
                 ref={ref}
-                renderItem={({ item }: { item: number }) => <Row item={item} />}
+                renderItem={({ item }: { item: number }) => <Row item={item} size={size(item)} />}
                 {...((inset !== undefined && {
                     anchoredEndSpaceOwnerInternal: "scroll",
                     pendingContentInsetEndInternal: pending,
@@ -90,7 +109,7 @@ async function openChat(inset?: number) {
                 return {
                     measure: (read: Measure) => {
                         const row = tree!.root.find((n) => typeof n.type === "string" && n.props.ref === viewRef);
-                        read(0, 0, WIDTH, sizeOf(row.findByType(Row).props.item));
+                        read(0, 0, WIDTH, row.findByType(Row).props.size);
                     },
                 };
             },
@@ -128,7 +147,7 @@ test("shows the measured end in one Android commit", async () => {
 
 test("holds the space of an end inset until the Android scroll view has applied it", async () => {
     const inset = 90;
-    const chat = await openChat(inset);
+    const chat = await openChat({ inset });
     try {
         await chat.frame();
         await chat.frame();
@@ -142,6 +161,40 @@ test("holds the space of an end inset until the Android scroll view has applied 
         await chat.applyInset(inset);
         expect(chat.commits.at(-1)).toEqual({ ...shown, extent: contentLength - inset });
         expect(chat.ref.current!.getState()).toMatchObject({ contentLength, scroll });
+        expect(chat.scrolls).toEqual([]);
+    } finally {
+        chat.unmount();
+    }
+});
+
+test.each(["android", "ios"] as const)("mounts only the tall rows that show at the end on %s", async (os) => {
+    // The estimate is far too low, and the last row says nothing about the size of the others.
+    const status = LENGTH - 1;
+    const chat = await openChat({
+        getItemType: (item) => (item === status ? "status" : "message"),
+        os,
+        size: (index) => (index === status ? 48 : 1500),
+    });
+    try {
+        await chat.frame();
+        await chat.frame();
+        const { contentLength, scroll } = chat.ref.current!.getState();
+        expect(chat.commits.at(-1)).toEqual({ extent: contentLength, offset: contentLength - HEIGHT, opacity: 1 });
+        expect(scroll).toBe(contentLength - HEIGHT);
+        expect([...rendered].sort()).toEqual([status - 1, status]);
+        expect(chat.scrolls).toEqual([]);
+    } finally {
+        chat.unmount();
+    }
+});
+
+test("replaces the start offset of a short iOS list after its first mount", async () => {
+    const chat = await openChat({ length: 2, os: "ios" });
+    try {
+        // iOS keeps the first offset of a mount, so the final one has to come in a later task.
+        expect(chat.commits.at(-1)).toMatchObject({ offset: 300, opacity: 0 });
+        await chat.frame();
+        expect(chat.commits.at(-1)).toMatchObject({ offset: 0, opacity: 1 });
         expect(chat.scrolls).toEqual([]);
     } finally {
         chat.unmount();

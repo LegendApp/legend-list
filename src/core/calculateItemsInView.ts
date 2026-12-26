@@ -418,6 +418,7 @@ export function calculateItemsInView(
         const bootstrapInitialScrollState =
             state.initialScrollSession?.kind === "bootstrap" ? state.initialScrollSession.bootstrap : undefined;
         const suppressInitialScrollSideEffects = !!bootstrapInitialScrollState;
+        const isFindingReservedEnd = suppressInitialScrollSideEffects && isReservingInitialEnd(ctx);
         const prevNumContainers = peek$(ctx, "numContainers");
         if (!data || scrollLength === 0 || !prevNumContainers) {
             return;
@@ -636,6 +637,12 @@ export function calculateItemsInView(
         // the new tail instead of the pre-update end-of-list.
         totalSize = getContentSize(ctx, includeContentContainerMinSize);
 
+        if (isFindingReservedEnd && initialScroll) {
+            // Each measured row moves the end. Rows at the previous end would mount far from the final one.
+            updateScroll(resolveInitialScrollOffset(ctx, initialScroll));
+            updateScrollRange();
+        }
+
         if (positionRecalculationStartIndex !== undefined) {
             // Clear the invalidation marker after using it for position updates.
             state.positionRecalculationStartIndex = undefined;
@@ -796,6 +803,20 @@ export function calculateItemsInView(
                     foundEnd = true;
                 }
             }
+        }
+
+        // A low estimate would mount many tall rows that never show. While the end is hidden, fill up from the
+        // last row and stop at a kind of row that has no measured size yet. The next pass continues from its size.
+        if (startBuffered !== null && endBuffered !== null && numColumns === 1 && isFindingReservedEnd) {
+            const { getItemType } = state.props;
+            const canSize = (index: number) =>
+                state.sizesKnown.has(getId(state, index)) ||
+                state.averageSizes[getItemType?.(data[index], index) ?? ""]?.num > 0;
+            let start = endBuffered;
+            while (start > startBuffered && canSize(start)) start--;
+            startBuffered = start;
+            startBufferedId = getId(state, start);
+            nextTop = positions[start];
         }
 
         visibleRange.endBuffered = endBuffered;

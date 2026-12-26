@@ -771,8 +771,13 @@ export function evaluateBootstrapInitialScroll(ctx: StateContext) {
         Math.abs(previousResolvedOffset - resolvedOffset) <= DEFAULT_BOOTSTRAP_REVEAL_EPSILON &&
         doVisibleIndicesMatch(previousVisibleIndices, visibleIndices);
     const isReserving = isReservingInitialEnd(ctx);
-    // Commits from one task mount together, so the tall content needs a frame before the offset uses it.
-    if (!didRevealSettle || (isReserving && !bootstrapInitialScroll.didPassFrame)) {
+    // Commits from one task mount together. Android then has no tall content yet to accept the offset, and iOS
+    // starts from the offset of the first commit.
+    const needsFrame =
+        isReserving &&
+        !bootstrapInitialScroll.didPassFrame &&
+        (Platform.OS === "android" || Math.abs(bootstrapInitialScroll.seedContentOffset - resolvedOffset) > 1);
+    if (!didRevealSettle || needsFrame) {
         // This pass becomes the baseline; the next matching pass proves stability.
         queueBootstrapInitialScrollReevaluation(state);
         return;

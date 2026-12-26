@@ -1,6 +1,6 @@
 ## Unreleased
 
-- Perf: On Android, `LegendList` and `KeyboardAwareLegendList` with `initialScrollAtEnd` show their last rows as soon as they are measured, instead of keeping them hidden until the native scroll view confirms the offset. #684
+- Perf: On Android and iOS, `LegendList` and `KeyboardAwareLegendList` with `initialScrollAtEnd` show their last rows as soon as they are measured, instead of keeping them hidden until the native scroll view confirms the offset. They also mount only the last rows that fit when `estimatedItemSize` is too low. #684
 
 ## 3.10.0
 

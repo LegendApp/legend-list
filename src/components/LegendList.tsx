@@ -397,7 +397,7 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
                 shouldEstimateInitialLayout && Number.isFinite(initialScrollLength) && initialScrollLength > 0;
             ctx.values.set("adaptiveRender", experimental_adaptiveRender?.initialMode ?? "normal");
             if (
-                Platform.OS === "android" &&
+                (Platform.OS === "android" || Platform.OS === "ios") &&
                 IsNewArchitecture &&
                 !horizontal &&
                 initialScrollAtEnd &&
@@ -721,7 +721,8 @@ const LegendListInner = typedForwardRef(function LegendListInner<T>(
         const resolvedOffset = initialScroll.contentOffset ?? resolveInitialScrollOffset(ctx, initialScroll);
         return usesBootstrapInitialScroll &&
             state.initialScrollSession?.kind === "bootstrap" &&
-            (Platform.OS === "web" || isReservingInitialEnd(ctx))
+            // iOS accepts an offset past its content, and a keyboard that opens now moves the list from there.
+            (Platform.OS === "web" || (Platform.OS === "android" && isReservingInitialEnd(ctx)))
             ? undefined
             : resolvedOffset;
     }, [usesBootstrapInitialScroll]);

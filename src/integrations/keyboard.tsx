@@ -343,9 +343,9 @@ export const KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLeg
     const keyboardTarget = useSharedValue(initialKeyboardHeight);
     // Worklets deep-copy captured objects; keep only the primitive in the reaction scope.
     const isHorizontal = !!rest.horizontal;
-    // Android applies the inset after the first layout, but the first frame already opens at the end.
+    // The scroll view applies the inset after its first layout, but the first frame already opens at the end.
     const [pendingInset, setPendingInset] = useState(() =>
-        Platform.OS === "android" && !isHorizontal && rest.initialScrollAtEnd && contentInsetEndAdjustment
+        !isHorizontal && rest.initialScrollAtEnd && contentInsetEndAdjustment
             ? Math.max(0, contentInsetEndAdjustment.value)
             : undefined,
     );
@@ -431,7 +431,7 @@ export const KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLeg
                 };
             }
             // Before its first layout the scroll view has no inset to report.
-            if (Platform.OS === "android" && !insets.bottom && dimensions.value.viewport === 0) return;
+            if (!insets.bottom && dimensions.value.viewport === 0) return;
             setPendingInset(undefined);
             reportedInsets.current = insets;
             const list = refLegendList.current;
