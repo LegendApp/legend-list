@@ -17,8 +17,11 @@ export function ScrollAdjust() {
     const layoutOffset = useTranslation ? bias : bias + scrollOffset;
     const horizontal = !!ctx.state?.props.horizontal;
 
+    // Keep this view native: maintainVisibleContentPosition anchors on it, and Android's
+    // horizontal ScrollView content view ignores collapsableChildren, so it would be flattened.
     return (
         <View
+            collapsable={false}
             style={{
                 height: 0,
                 left: horizontal ? layoutOffset : 0,
