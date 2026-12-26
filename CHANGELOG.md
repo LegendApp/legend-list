@@ -29,6 +29,7 @@
 - Breaking: `sizeAtIndex` can return `undefined` until a size is known. Key lookups can find unrendered items and may require a linear scan. A missing `scrollToKey` target resolves without scrolling on the next list commit.
 - Breaking: Sparse layout uses a shared estimate for unknown rows. Distant offsets, total size and snap points can change as rows resolve. An array jump with `getFixedItemSize` can resolve the entire prefix through the target. See the [v4 migration guide](docs/v4-migration.md).
 - Feat: Use [`createDataSource` or `useDataSource`](docs/data-source.md) for indexed storage and incremental edits.
+- Fix: Lists that keep replacing rows, such as feeds with a sliding window of items, no longer keep the measured size of every removed row. #544
 
 ## 3.10.0
 
