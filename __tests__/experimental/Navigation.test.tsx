@@ -762,7 +762,12 @@ test("keeps RTL sticky headers and snap offsets in the host's coordinates as the
     }
 });
 
-function stickyJumps(controller = false, onStartReached?: () => void, recycle = true) {
+function stickyJumps(
+    controller = false,
+    onStartReached?: () => void,
+    recycle = true,
+    stickyHeaderIndices = [0, 50, 80, 150],
+) {
     const clock = installFakeClock();
     const ref = React.createRef<LegendListRef>();
     const headers: number[] = [];
@@ -792,7 +797,7 @@ function stickyJumps(controller = false, onStartReached?: () => void, recycle = 
                 ref={ref}
                 renderItem={({ item }) => <Text>{String(item)}</Text>}
                 renderScrollComponent={(props) => <Host {...props} />}
-                stickyHeaderIndices={[0, 50, 80, 150]}
+                stickyHeaderIndices={stickyHeaderIndices}
                 synchronous={controller ? { getController: () => () => null } : undefined}
             />,
         );
@@ -818,6 +823,8 @@ function stickyJumps(controller = false, onStartReached?: () => void, recycle = 
         headers,
         jump,
         layout,
+        momentumEnd: (y: number) =>
+            act(() => surface.onMomentumScrollEnd!({ nativeEvent: { contentOffset: { x: 0, y } } } as never)),
         mounted: () => tree.root.findAllByType(Text).map((node) => Number(node.props.children)),
         move,
         ref,
@@ -902,6 +909,31 @@ test.each([false, true])(
         }
     },
 );
+
+test.each([false, true])("a short jump cannot end its replacement, adapter: %p", async (adapter) => {
+    // Sticky headers disable the shortcut for a jump inside the mounted rows.
+    const list = stickyJumps(adapter, undefined, false, []);
+    const settled = mock();
+    try {
+        list.scroll(5000);
+        list.wait(200);
+        list.move(5050);
+        act(() => void list.jump(10000).then(settled));
+        expect(list.writes).toEqual([5050, 10000]);
+        list.scroll(5050);
+        list.frames();
+        await Promise.resolve();
+        expect(settled).not.toHaveBeenCalled();
+        expect(list.state().scroll).toBe(10000);
+        expect(list.mounted()).toContain(97);
+        list.scroll(10000);
+        list.frames();
+        await Promise.resolve();
+        expect(settled).toHaveBeenCalledTimes(1);
+    } finally {
+        list.close();
+    }
+});
 
 test.each([false, true])("a late report cannot move the next jump's source, adapter: %p", (adapter) => {
     const list = stickyJumps(adapter, undefined, false);
@@ -1147,16 +1179,30 @@ describe.each([
         }
     });
 
-    test("a new jump replaces the stopped one", () => {
-        const { list } = start(3000);
+    test("a new jump replaces the stopped one", async () => {
+        const { list } = start(16000);
+        const settled = mock();
         try {
-            list.move(10000);
-            expect(list.mounted()).not.toContain(31);
+            act(() => void list.jump(10000).then(settled));
+            if (stop === "drag") {
+                // UIKit applies the first jump while the finger is moving.
+                expect(list.mounted()).toContain(157);
+                // An instant write can end momentum before the drag ends.
+                list.scroll(16000);
+                list.momentumEnd(16000);
+                list.scroll(16005);
+                list.frames();
+                await Promise.resolve();
+                expect(settled).not.toHaveBeenCalled();
+                expect(list.mounted()).toEqual(expect.arrayContaining([157, 97]));
+            } else expect(list.mounted()).not.toContain(157);
             list.scroll(10000);
             list.frames();
+            await Promise.resolve();
+            expect(settled).toHaveBeenCalledTimes(1);
             list.wait(600);
             expect(list.state().scroll).toBe(10000);
-            expect(list.mounted()).not.toContain(31);
+            expect(list.mounted()).not.toContain(157);
         } finally {
             list.close();
         }

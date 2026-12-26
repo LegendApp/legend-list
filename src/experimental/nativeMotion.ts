@@ -59,16 +59,15 @@ export function acknowledge<T>(c: Controls<T>, offset: number, epsilon: number, 
     const near = (y: number) => abs(offset - y) <= epsilon;
     // The glide that a pending jump interrupts can report any position on its way.
     const gliding = c.moving && waiting && jump?.glide;
-    // Until native applies a write it can still report where the jump began, or the fling that it interrupts.
-    // No clamp is past the target, so a glide's position there also comes from before the write.
-    const before =
-        jump &&
-        waiting &&
-        ((c.moving && c.active && abs(offset - jump.start) < abs(offset - awaitingOffset)) ||
-            near(jump.start) ||
-            (gliding && offset > awaitingOffset));
+    // A finger may have moved the screen since UIKit applied an earlier write.
+    const from = (y: number) =>
+        near(y) || (waiting && c.moving && c.active && abs(offset - y) < abs(offset - awaitingOffset));
+    // No clamp is past the target, so a glide's position there predates the write.
+    const before = jump && waiting && (from(jump.start) || (gliding && offset > awaitingOffset));
     // Native can report earlier writes even after acknowledging the last one in a batch.
-    const earlier = before || jump?.sent.some((y, i, all) => (request || i < all.length - 1) && near(y));
+    const earlier =
+        before ||
+        jump?.sent.some((y, i, all) => (request || i < all.length - 1) && (view.inputs.ios ? from(y) : near(y)));
     // A row can measure before the first receipt. That receipt has the previous size and isn't a clamp.
     const clamped =
         jump &&
@@ -246,9 +245,9 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
     }
     // The approach that React last committed.
     let mounted: typeof v.approach;
-    function drive(target: Target, animated: boolean, interrupted?: typeof v.jump): boolean {
+    function drive(target: Target, animated: boolean, interrupted?: typeof v.jump, pending?: number): boolean {
         // Superseding a jump must preserve the physical window and outstanding writes.
-        if (!animated && !interrupted) {
+        if (!animated && !interrupted && pending === undefined) {
             // The Android animator outlives an instant scrollTo. Wait for its final receipt.
             if (android && animating()) return waitFor(animating, () => controls.land(target));
             if ("offset" in target && controls.scrollWithin?.(target.offset)) return true;
@@ -258,10 +257,13 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             // Fabric can draw the destination rows before native applies the command. Keep the rows on screen until then.
             if (v.inputs.synchronous !== "macos") {
                 const origin = controls.observed ?? v.scroll;
-                v.jump = {
-                    ...(interrupted ?? { origin, sent: [], start: origin, step: v.lastStep }),
-                    glide: animating(),
+                v.jump = interrupted ?? {
+                    origin,
+                    sent: pending === undefined ? [] : [pending],
+                    start: origin,
+                    step: v.lastStep,
                 };
+                v.jump.glide = animating();
             }
             return false;
         }

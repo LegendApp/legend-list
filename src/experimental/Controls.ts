@@ -86,7 +86,7 @@ export class Controls<T> {
     }
     motion?: {
         waitForEndLayout?(): boolean;
-        drive(target: Target, animated: boolean, interrupted?: Viewport<T>["jump"]): boolean;
+        drive(target: Target, animated: boolean, interrupted?: Viewport<T>["jump"], pending?: number): boolean;
         write?(offset: number): void;
         commit?(): void;
         cancel?(): void;
@@ -269,15 +269,22 @@ export class Controls<T> {
         if (this.detached) return Promise.resolve();
         const view = this.view;
         const interrupted = view.jump;
+        // UIKit may still apply a short scroll or a jump interrupted by a drag.
+        const pending =
+            isNative && view.inputs?.ios
+                ? (this.awaitingOffset ?? (view.deferred ? view.late?.sent.at(-1) : undefined))
+                : undefined;
         if (isNative && animated && interrupted) this.releaseJump(interrupted.sent.at(-1));
         else this.cancel();
         this.history.length = 0;
         this.clock = undefined;
         view.lastFastFlingAt = -Infinity;
-        view.deferred = view.intent = view.held = undefined;
+        // The earlier write can report momentum end while the finger is still down.
+        if (animated || pending === undefined) view.deferred = undefined;
+        view.intent = view.held = undefined;
         return new Promise<void>((done) => {
             this.setPending(done);
-            if (!view.height || !this.motion?.drive(target, animated, interrupted)) this.land(target);
+            if (!view.height || !this.motion?.drive(target, animated, interrupted, pending)) this.land(target);
         });
     }
     private itemIndex(item: T) {
