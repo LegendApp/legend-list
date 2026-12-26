@@ -94,6 +94,10 @@ export interface ListInputs<T> {
     insetStart?: number;
     insetEnd?: number;
     scrollInset?: number;
+    /** Set while scrollInset includes the keyboard: the parts that were there before it opened. */
+    restingInset?: number;
+    /** The part of restingInset that adds to the anchored end space instead of sharing it. */
+    fixedInset?: number;
     minimum?: number;
     outside?: number;
     insetTop?: number;
@@ -303,6 +307,8 @@ export class Viewport<T> {
     leading = 0;
     space = 0;
     spaceReady?: boolean;
+    /** The viewport height since the keyboard joined scrollInset, or -1 if it has changed. */
+    liftHeight?: number;
     private resolveSpace() {
         const { anchoredEndSpace: config, insetEnd = 0, footer = 0 } = this.inputs;
         const g = this.geometry;
@@ -358,9 +364,19 @@ export class Viewport<T> {
             alignItemsAtEnd,
             minimum = 0,
             outside = 0,
+            restingInset,
+            fixedInset = 0,
         } = this.inputs;
         const total = this.geometry.total + header + footer + insetStart + insetEnd + this.trailing;
-        const pad = alignItemsAtEnd ? max(0, this.height - total - outside) : 0;
+        // The keyboard scrolls short content up. Shrinking the padding too would lift it twice.
+        // Native drops part of that scroll if the list resizes meanwhile. Then the padding places the rows
+        // until the keyboard closes.
+        if (restingInset === undefined) this.liftHeight = undefined;
+        else if (this.liftHeight === undefined) this.liftHeight = this.height;
+        else if (this.liftHeight !== this.height) this.liftHeight = -1;
+        const lifted =
+            this.liftHeight === this.height ? max(0, this.trailing - fixedInset - max(this.space, restingInset!)) : 0;
+        const pad = alignItemsAtEnd ? max(0, this.height - total + lifted - outside) : 0;
         this.leading = header + insetStart + pad;
         this.content = total + pad;
         return max(minimum, this.content) + outside;

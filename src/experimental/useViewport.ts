@@ -295,7 +295,7 @@ export function useViewport<T>(
     const headerSize = measuredHeader ?? props.estimatedHeaderSize ?? 0;
     const footerSize = measuredFooter ?? 0;
     const estimate = (estimatedItemSize ?? 100) + (props.ItemSeparatorComponent ? separator : 0);
-    function offsets(report?: Partial<import("@/types.base").Insets> | null) {
+    function offsets(report?: import("@/types.internal").ReportedInset | null) {
         const end = horizontal ? (inverted ? "left" : "right") : "bottom";
         const native = isNative && ios ? props.contentInset : undefined;
         const inset =
@@ -303,12 +303,14 @@ export function useViewport<T>(
             max(0, props.contentInsetEndAdjustment ?? 0);
         const outside = isNative && props.anchoredEndSpaceOwnerInternal !== "scroll" && !inverted;
         return {
+            fixedInset: report?.fixed,
             insetEnd: paddingEnd,
             insetStart: paddingStart,
             insetTop: isNative && ios && !horizontal ? max(0, report?.top ?? native?.top ?? 0) : 0,
             inverted,
             minimum: finite(minSize) ? minSize : 0,
             outside: +outside && inset,
+            restingInset: report?.resting,
             scrollInset: outside ? 0 : inset,
         };
     }

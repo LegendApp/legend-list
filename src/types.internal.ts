@@ -192,6 +192,14 @@ export interface ContentExtentComponentInternalProps {
     footer?: React.ReactNode;
 }
 
+/** An inset from a keyboard integration. */
+export interface ReportedInset extends Partial<Insets> {
+    /** While the keyboard is open, the inset from before it opened, without the fixed part. */
+    resting?: number;
+    /** The static content inset. */
+    fixed?: number;
+}
+
 // Internal bridge for integrations, not part of the public list ref contract.
 // Keyboard integrations report occlusion separately from scroll-range insets.
 export interface LegendListInternalRef extends LegendListRef {
