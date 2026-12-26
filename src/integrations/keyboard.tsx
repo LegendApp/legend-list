@@ -168,6 +168,12 @@ type KeyboardChatScrollViewContentInsets = Parameters<
     NonNullable<KeyboardChatScrollViewProps["onContentInsetChange"]>
 >[0];
 
+type ReportedInset = KeyboardChatScrollViewContentInsets & { fixed?: number; resting?: number };
+
+function closedInset(insets: ReportedInset | undefined, bottom: number) {
+    return { ...insets, bottom, fixed: undefined, resting: undefined };
+}
+
 type KeyboardViewabilityListRef = LegendListRef & {
     reportViewabilityInsetEndInternal?: (inset: number) => void;
     reportContentInsetForScrollInternal?: (
@@ -350,7 +356,8 @@ export const KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLeg
     const frozenClose = useSharedValue(false);
     const closeOffset = useSharedValue(0);
     const endScrollFreeze = typeof freeze === "object" ? getEndScrollFreeze(freeze) : undefined;
-    const reportedInsets = useRef<KeyboardChatScrollViewContentInsets | undefined>(undefined);
+    const reportedInsets = useRef<ReportedInset | undefined>(undefined);
+    const restingInset = useRef<number | undefined>(undefined);
     const initialKeyboardHeight = KeyboardController.state().height;
     const keyboard = useSharedValue({ height: initialKeyboardHeight, progress: initialKeyboardHeight > 0 ? 1 : 0 });
     // The height the keyboard is moving to; while it is open the controller owns the lift.
@@ -433,7 +440,7 @@ export const KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLeg
         [blankSpace, contentInsetEndAdjustment, staticBottomInset, viewportHeight],
     );
     const onContentInsetChange = useCallback(
-        (insets: KeyboardChatScrollViewContentInsets) => {
+        (insets: ReportedInset) => {
             // Android applies only dynamic padding; the report also includes the iOS-only static prop.
             const staticInset = staticContentInsetRef.current;
             if (Platform.OS !== "ios" && staticInset) {
@@ -447,11 +454,21 @@ export const KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLeg
             // Before its first layout the scroll view has no inset to report.
             if (pendingInset !== undefined && !insets.bottom && viewportHeight.value === 0) return;
             setPendingInset(undefined);
+            if (!isHorizontal) {
+                const composer = contentInsetEndAdjustment?.value ?? 0;
+                const closed = staticBottomInset + Math.max(blankSpace.value, composer);
+                // The controller scrolls by whatever the inset gains over an open keyboard, including composer
+                // resizes. Keep the inset from before it opened, so the list's padding doesn't move the
+                // content a second time. Native rounds the inset to a pixel.
+                const lifted = (insets.bottom ?? 0) > closed + 1;
+                if (!lifted || restingInset.current === undefined) restingInset.current = closed - staticBottomInset;
+                if (lifted) insets = { ...insets, fixed: staticBottomInset, resting: restingInset.current };
+            }
             reportedInsets.current = insets;
             const list = refLegendList.current;
             // Frozen controller padding still includes the keyboard when the composer changes.
             if (endScrollFreeze?.value === "animated") {
-                list?.reportContentInsetForScrollInternal?.({ ...insets, bottom: getEndInset() });
+                list?.reportContentInsetForScrollInternal?.(closedInset(insets, getEndInset()));
             } else if (
                 (keyboardTarget.value > 0 || keyboard.value.height > 0) &&
                 list?.reportContentInsetForScrollInternal
@@ -468,10 +485,22 @@ export const KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLeg
                 list?.reportContentInset(insets);
             }
         },
-        [endScrollFreeze, getEndInset, keyboard, keyboardLiftBehavior, keyboardTarget, pendingInset, viewportHeight],
+        [
+            blankSpace,
+            contentInsetEndAdjustment,
+            endScrollFreeze,
+            getEndInset,
+            isHorizontal,
+            keyboard,
+            keyboardLiftBehavior,
+            keyboardTarget,
+            pendingInset,
+            staticBottomInset,
+            viewportHeight,
+        ],
     );
     const reportClosingInset = useCallback((bottom: number) => {
-        refLegendList.current?.reportContentInset({ ...reportedInsets.current, bottom });
+        refLegendList.current?.reportContentInset(closedInset(reportedInsets.current, bottom));
     }, []);
     useLayoutEffect(() => {
         if (typeof freeze !== "object") return;
@@ -479,7 +508,7 @@ export const KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLeg
             prepare: () => {
                 const report = refLegendList.current?.reportContentInsetForScrollInternal;
                 if (isHorizontal || !viewportHeight.value || keyboard.value.height === 0 || !report) return false;
-                report({ ...reportedInsets.current, bottom: getEndInset() });
+                report(closedInset(reportedInsets.current, getEndInset()));
                 return true;
             },
             restore: () => {

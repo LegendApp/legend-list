@@ -381,7 +381,7 @@ describe("KeyboardAwareLegendList", () => {
 
         scrollElement.props.onContentInsetChange(insets);
 
-        expect(reportContentInsetMock).toHaveBeenCalledWith(insets);
+        expect(reportContentInsetMock).toHaveBeenCalledWith({ ...insets, fixed: 0, resting: 0 });
         expect(lastAnimatedLegendListProps.onContentInsetChange).toBeUndefined();
     });
 
@@ -401,7 +401,9 @@ describe("KeyboardAwareLegendList", () => {
 
             expect(reportContentInsetMock).toHaveBeenLastCalledWith({
                 bottom: 50,
+                fixed: 0,
                 left: 0,
+                resting: 0,
                 right: 0,
                 top: 0,
             });
@@ -421,7 +423,14 @@ describe("KeyboardAwareLegendList", () => {
             const scrollElement = lastAnimatedLegendListProps.renderScrollComponent({});
             scrollElement.props.onContentInsetChange({ bottom: 150, left: 0, right: 0, top: 0 });
 
-            expect(reportContentInsetMock).toHaveBeenLastCalledWith({ bottom: 150, left: 0, right: 0, top: 0 });
+            expect(reportContentInsetMock).toHaveBeenLastCalledWith({
+                bottom: 150,
+                fixed: 100,
+                left: 0,
+                resting: 0,
+                right: 0,
+                top: 0,
+            });
         } finally {
             (Platform as any).OS = previousOS;
         }

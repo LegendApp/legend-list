@@ -1,5 +1,5 @@
-import type { Insets, LegendListRef, LegendListState } from "@/types.base";
-import type { ContentInsetForScrollOptions } from "@/types.internal";
+import type { LegendListRef, LegendListState } from "@/types.base";
+import type { ContentInsetForScrollOptions, ReportedInset } from "@/types.internal";
 import { type ScrollSamples, velocity } from "@/utils/getScrollVelocity";
 import { cancelFrame, timestamp } from "./clock";
 import { Events } from "./Events";
@@ -11,7 +11,7 @@ import type { Frame, Measurement, Row, Target, Viewport } from "./Viewport";
 import { sameValues } from "./validation";
 import { nativeOffset, recordScroll } from "./window";
 
-type Inset = Partial<Insets> | null | undefined;
+type Inset = ReportedInset | null | undefined;
 type Ref = LegendListRef & {
     reportContentInsetForScrollInternal(inset: Inset, options?: ContentInsetForScrollOptions): void;
     reportViewabilityInsetEndInternal(end: number): void;
