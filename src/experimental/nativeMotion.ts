@@ -118,6 +118,9 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
     // A native animation outlives the command that cancels it.
     const animating = () => !controls.active && delay > 0;
     let extent = Infinity;
+    // The lowest total since native last reported its size.
+    let lowest = Infinity;
+    let sent = 0;
     let unmountedOffset: number | undefined;
     let retry: number | undefined;
     let release: ReturnType<typeof setTimeout> | undefined;
@@ -134,6 +137,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         }
         const projected =
             ReactNative.Platform.OS === "ios" && !controls.active && v.jump && abs(y - v.jump.origin) >= v.height;
+        sent = y;
         expectOffset(controls, y, projected ? send : undefined);
         scrollTo(controls, y);
     }
@@ -182,6 +186,17 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         if (v.jump?.waiting && unmountedOffset === y) return;
         clearWrite();
         if (v.fling) return;
+        lowest = min(lowest, v.frame.total);
+        if (android && fits(y) && y + v.height > lowest + 1) {
+            // Android runs commands before the commits of the same frame, and a shorter commit among them
+            // clamps the offset again. Write it once they have mounted.
+            unmountedOffset = y;
+            retry = requestAnimationFrame(() => {
+                clearWrite();
+                if (abs(v.scroll - y) < 0.01) send(y);
+            });
+            return;
+        }
         if (!fits(y)) {
             unmountedOffset = y;
             v.endWrite = !!(v.inputs.maintainScrollAtEnd && v.intent);
@@ -204,6 +219,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
     }
     function mountedSize(size: number) {
         extent = size;
+        lowest = v.frame.total;
         v.nativeSize = size;
         if (retry === undefined && unmountedOffset !== undefined && fits(unmountedOffset)) {
             retry = requestAnimationFrame(() => {
@@ -534,6 +550,9 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             )
                 return true;
             if (v.jump?.waiting) return true;
+            // A receipt for the write before the waiting one must not replace its destination.
+            if (android && unmountedOffset !== undefined && abs(y - sent) < 1 && !controls.active && !controls.moving)
+                return true;
             if (distance < 1) clearWrite();
             if (delay) wait(landed(y) ? 16 : delay);
             if (!reader || controls.active || controls.moving || landing) {

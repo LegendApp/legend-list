@@ -405,11 +405,22 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const nativeWindow = !!Controller && distance > 0 && (ios || android);
     const [sampled, setSampled] = useState(false);
     const anchored = props.initialScrollAtEnd || props.initialScrollIndex != null;
+    // A custom scroll component can report an inset that moves the end, unless the list knows it up front.
+    const [reserves] = useState(
+        () =>
+            android &&
+            !h &&
+            !!props.initialScrollAtEnd &&
+            (!renderScrollComponent || props.pendingContentInsetEndInternal !== undefined),
+    );
     const [visible, reveal] = useReducer(
         () => true,
-        !!(props.showImmediately || (getFixedItemSize && !ios && !android) || !anchored),
+        !!((props.showImmediately && !reserves) || (getFixedItemSize && !ios && !android) || !anchored),
     );
     const placing = ios && !visible;
+    // Android clamps an offset to the content height it already has, so the content stays tall until the
+    // measured rows, their height and their offset can arrive in one commit.
+    const reserving = reserves && !visible;
     // A measured opening can move away from the seed before iOS confirms its offset.
     const suppress =
         nativeWindow &&
@@ -517,10 +528,13 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const generation = frame.generation;
     // Mount the iOS offset with the measured rows. After reveal UIKit owns the offset.
     const placed = useRef(initial);
-    const mountOffset = placing && !h && generation ? { x: 0, y: viewport.scroll } : placed.current;
+    const reserved = useRef(reserving);
+    const mountOffset =
+        (placing && !h && generation) || (reserved.current && visible) ? { x: 0, y: viewport.scroll } : placed.current;
     const motion = useMemo(() => nativeMotion(controls, !!h), [h]);
     useLayoutEffect(() => {
         if (visible || !ready) return;
+        if (reserving) return reveal();
         // A followed end can still receive the old screen-sized offset after the host shrinks.
         const retargeted = opening?.follow && props.initialScrollAtEnd && initial?.y !== viewport.scroll;
         if (!retargeted && frame.rows.length && frame.rows.every((row) => row.fixed)) return reveal();
@@ -637,6 +651,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const { resolveScrollTagRef } = preparation;
     useLayoutEffect(() => {
         placed.current = mountOffset;
+        reserved.current = reserving;
         receipt.confirm = suppress;
         receipt.reach = windowDistance;
         resolveScrollTagRef.current?.();
@@ -929,7 +944,9 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const layer = (
         <Commit frame={frame} outdated={outdated} run={run} same={same} stream={stream}>
             {(shown, hold) => {
-                const extent = max(0, shown.total - outer());
+                const extent = reserving
+                    ? max(RESERVED_EXTENT, 2 * shown.total)
+                    : max(0, shown.total - outer() + (props.pendingContentInsetEndInternal ?? 0));
                 const markRows = layerID && !h && extent !== viewport.geometry.total;
                 const rows = (
                     <ReactNative.View
@@ -1237,6 +1254,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         ),
     );
 }
+// Small enough to keep Fabric's float positions exact to a fraction of a pixel.
+const RESERVED_EXTENT = 500_000;
 export const LegendList = React.forwardRef(List) as <T>(
     props: Props<T> & React.RefAttributes<Handle>,
 ) => React.ReactElement;
