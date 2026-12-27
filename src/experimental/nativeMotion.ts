@@ -291,7 +291,11 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         // Superseding a jump must preserve the physical window and outstanding writes.
         if (!animated && !interrupted && pending === undefined) {
             // The Android animator outlives an instant scrollTo. Wait for its final receipt.
-            if (android && animating()) return waitFor(animating, () => controls.land(target));
+            // Android also runs a command before it mounts a shift, which would then move the destination.
+            // The first scroll event with the new rows clears beforeShift.
+            let waits = 0;
+            const busy = () => animating() || (v.beforeShift !== undefined && waits++ < 12);
+            if (android && busy()) return waitFor(busy, () => controls.land(target));
             // Mounted rows can still wait for their extent. Then only a tracked jump keeps the queued write.
             if ("offset" in target && (!android || fits(target.offset)) && controls.scrollWithin?.(target.offset))
                 return true;

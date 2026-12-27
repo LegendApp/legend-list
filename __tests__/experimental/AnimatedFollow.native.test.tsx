@@ -50,6 +50,8 @@ function chat(
     let paused = false;
     let marked = 0;
     let mounting = false;
+    let afterCommit: (() => void) | undefined;
+    let late = 0;
     let seen: { key: string; offset: number } | undefined;
     const queue: (() => void)[] = [];
     let ends = 1;
@@ -93,6 +95,7 @@ function chat(
     function App() {
         const [data, set] = React.useState(rows);
         setRows = set;
+        React.useLayoutEffect(() => afterCommit?.(), [data]);
         return (
             <LegendList
                 data={data}
@@ -195,6 +198,9 @@ function chat(
     };
     // Fabric keeps the list's marker in place, so the offset moves whenever the marker does.
     const shift = (anchored = true) => {
+        // Android can mount a commit after the next frame's JavaScript.
+        if (late && late--) return;
+        mounting = false;
         const at = marker();
         const moved = at - marked;
         marked = at;
@@ -218,13 +224,15 @@ function chat(
     reversed = false;
     started.length = 0;
     return {
-        change(edit: (current: Item[]) => Item[], anchored = true) {
+        change(edit: (current: Item[]) => Item[], anchored = true, committed?: () => void, delay = 0) {
             rows = edit(rows);
+            late = delay;
+            afterCommit = committed;
             // New rows are measured in the layout effects of their own commit.
             mounting = true;
             act(() => setRows(rows));
+            afterCommit = undefined;
             measure();
-            mounting = false;
             shift(anchored);
             // Android clamps the offset in the layout that shrinks the content.
             const limit = ref.current!.getState().contentLength - H;
@@ -973,6 +981,28 @@ test.each(platforms)("a drag ends a glide to the top that a loading page moved o
         host.settle();
         expect(host.commands.filter((command) => command.animated).length).toBe(sent);
         expect(Math.abs(host.place("1012") - place)).toBeLessThan(1);
+    } finally {
+        host.restore();
+    }
+});
+
+test.each([
+    ["ios", 0],
+    ["android", 0],
+    ["android", 3],
+] as const)("an instant scroll sent with a prepend lands on its row on %s (mounted %i steps late)", (os, late) => {
+    const host = chat(os, true);
+    try {
+        act(() => void host.ref.current!.scrollToIndex({ animated: false, index: 100 }));
+        host.settle();
+        host.change(
+            (rows) => [{ id: 900 }, { id: 901 }, ...rows],
+            true,
+            () => void host.ref.current!.scrollToIndex({ animated: false, index: 52 }),
+            late,
+        );
+        host.settle();
+        expect(host.place("1050")).toBe(0);
     } finally {
         host.restore();
     }
