@@ -318,14 +318,30 @@ test.each([
     }
 });
 
-test("mounts only the rows that show at the end when rows are taller than the estimate", () => {
+test("settles the estimate for the rows above before the end shows", () => {
+    // Two measured rows leave space for two rows at the estimate, but only one shows.
+    const chat = openChat(() => 270, { getItemType: (_, index) => `type-${index}` });
+    try {
+        // A later estimate would move the end by about the height of the whole list, away from the native offset.
+        expect(chat.commits.at(-1)).toMatchObject({ extent: 200 * 270, opacity: 1 });
+        chat.frame();
+        expect(chat.native.extent - chat.native.offset).toBe(HEIGHT);
+    } finally {
+        chat.unmount();
+    }
+});
+
+test.each([
+    ["another type", (_: unknown, index: number) => (index === 199 ? "short" : "tall")],
+    ["the same type", undefined],
+])("mounts only the rows that show at the end when tall rows precede a short row of %s", (_, getItemType) => {
     const measured = new Set<number>();
     const chat = openChat(
         (index) => {
             measured.add(index);
             return index === 199 ? 50 : 1500;
         },
-        { getItemType: (_, index) => (index === 199 ? "short" : "tall") },
+        { getItemType },
     );
     try {
         expect(chat.commits.at(-1)!.opacity).toBe(1);

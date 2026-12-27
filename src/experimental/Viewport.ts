@@ -616,8 +616,8 @@ export class Viewport<T> {
     }
 
     private measure(measurements: Measurement<T>[], anchor: number) {
-        const { geometry, inputs, frame, start } = this;
-        let { end } = this;
+        const { geometry, inputs, frame } = this;
+        let { end, start } = this;
         // A row touching only the trailing edge can be outside the mounted range at zero overscan.
         if (end > start && !frame.rows.some((row) => row.index === end)) end--;
         // After an absolute Android jump, first measurements can arrive from both windows.
@@ -649,6 +649,12 @@ export class Viewport<T> {
             // Only a row before the anchor moves it.
             if (index < anchor) resized += size - (known ?? size);
             if (geometry.measure(index, size, key)) changed = true;
+        }
+        if (this.fillsFromEnd) {
+            // These sizes moved the end. Learn from the rows that show there, so that a new estimate for the rows
+            // above cannot move the end after the list is visible.
+            end = geometry.length - 1;
+            start = geometry.at(max(0, this.resolveExtent() - this.height - this.leading));
         }
         if (!geometry.learn(start, end, this.height) && !changed) return;
         // Once scrolling, only a real resize moves the row the reader is looking at.
@@ -1139,18 +1145,27 @@ export class Viewport<T> {
                 first--;
             if (this.fillsFromEnd && columns === 1) {
                 // A low estimate would mount many tall rows that never show. While the end is hidden, fill up from
-                // the last row and stop at a kind of row that has no measured size yet.
+                // the last row by the sizes measured so far. Each pass adds at most as many rows as have a size.
                 const { getItemType } = inputs;
                 const sized = store.averages();
-                const canSize = (index: number) => {
-                    if (store.resolve(index) || store.known(index) !== undefined) return true;
-                    const item = getItemType && store.item(index);
-                    return !!sized[(item !== undefined && getItemType?.(item, index)) || "default"];
-                };
-                let next = store.lastAt(bottom, top);
-                while (next > first && canSize(next)) next--;
-                this.filling = next > max(first, store.at(scroll - this.leading));
-                first = next;
+                let count = 0;
+                let sum = 0;
+                for (const type in sized) {
+                    count += sized[type].count;
+                    sum += sized[type].count * sized[type].average;
+                }
+                const typical = sum / count || store.estimate;
+                let filled = 0;
+                first = max(0, store.lastAt(bottom, top));
+                for (; ; first--) {
+                    store.resolve(first);
+                    const known = store.known(first);
+                    const item = getItemType && store.item(first);
+                    const type = (item !== undefined && getItemType?.(item, first)) || "default";
+                    filled += (known ?? sized[type]?.average ?? typical) + store.gap;
+                    this.filling = first > 0 && filled < store.total - (scroll - this.leading);
+                    if (!first || filled >= store.total - top || (known === undefined && --count <= 0)) break;
+                }
             }
             if (start === scroll) {
                 const empty = first >= store.length;
