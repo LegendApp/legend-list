@@ -278,6 +278,16 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
     // The approach that React last committed.
     let mounted: typeof v.approach;
     function drive(target: Target, animated: boolean, interrupted?: typeof v.jump, pending?: number): boolean {
+        // UIKit can add a bar's height to the inset without reporting it, so the list can't know the real top.
+        // A host that can scroll past its content reaches the offset that the caller asked for.
+        const above = "offset" in target ? -target.offset : "index" in target ? (target.viewOffset ?? 0) : 0;
+        const overflows =
+            above > 0 &&
+            v.inputs.ios &&
+            !horizontal &&
+            controls.ref.getScrollResponder()?.props?.scrollToOverflowEnabled;
+        // Keep the current offset valid until the next command leaves it.
+        v.overflow = max(0, min(v.overflow, -v.scroll), overflows ? above : 0);
         // Superseding a jump must preserve the physical window and outstanding writes.
         if (!animated && !interrupted && pending === undefined) {
             // The Android animator outlives an instant scrollTo. Wait for its final receipt.

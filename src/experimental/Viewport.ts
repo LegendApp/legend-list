@@ -338,6 +338,8 @@ export class Viewport<T> {
     content = 0;
     awaitingRows?: boolean;
     nativeInset?: number;
+    // How far above zero the last scroll command asked to go, beyond any inset that native reports.
+    overflow = 0;
     get distance() {
         return this.inputs.drawDistance ?? 250;
     }
@@ -349,7 +351,7 @@ export class Viewport<T> {
         return this.frame.total - this.height;
     }
     get minOffset() {
-        return isNative ? 0 - (this.inputs?.insetTop || this.nativeInset || 0) : 0;
+        return isNative ? 0 - max(this.inputs?.insetTop || this.nativeInset || 0, this.overflow) : 0;
     }
     private resolveExtent() {
         const {

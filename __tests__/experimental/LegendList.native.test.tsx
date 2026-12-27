@@ -4297,6 +4297,91 @@ test("native insets extend the minimum without changing row alignment or excludi
     }
 });
 
+test.each([
+    ["ios", true, -62],
+    ["ios", false, 0],
+    ["android", true, 0],
+] as const)("scrolls above zero only for an iOS host that allows overflow (%s, %s)", (os, allowed, top) => {
+    const previous = Platform.OS;
+    Platform.OS = os;
+    const clock = installFakeClock();
+    const ref = React.createRef<Handle>();
+    let tree: ReactTestRenderer | undefined;
+    let surface!: React.ComponentProps<typeof ScrollView>;
+    const writes: number[] = [];
+    // The wrapper lets UIKit add the safe area. Neither the list's props nor scroll events describe that inset.
+    const Host = React.forwardRef((props: React.ComponentProps<typeof ScrollView>, forwarded) => {
+        surface = props;
+        React.useImperativeHandle(forwarded, () => ({
+            getScrollResponder: () => ({ props: { ...props, scrollToOverflowEnabled: allowed } }),
+            scrollTo: ({ y }: { y: number }) => writes.push(y),
+        }));
+        return null;
+    });
+    const app = (count = 100) => (
+        <LegendList
+            data={Array.from({ length: count }, (_, i) => i)}
+            estimatedItemSize={50}
+            getFixedItemSize={() => 50}
+            initialScrollIndex={40}
+            ref={ref}
+            renderItem={() => null}
+            renderScrollComponent={(props) => <Host {...props} />}
+        />
+    );
+    const report = (y: number) =>
+        act(() =>
+            surface.onScroll!({
+                nativeEvent: {
+                    contentInset: { bottom: 0, left: 0, right: 0, top: 0 },
+                    contentOffset: { x: 0, y },
+                    contentSize: { height: 5000, width: 300 },
+                    layoutMeasurement: { height: 600, width: 300 },
+                },
+            } as never),
+        );
+    const run = (scroll: () => unknown) => {
+        writes.length = 0;
+        act(() => void scroll());
+        act(() => clock.advance(100));
+        const y = writes.at(-1)!;
+        report(y);
+        act(() => clock.advance(700));
+        return y;
+    };
+    const list = () => ref.current!;
+    try {
+        act(() => {
+            tree = TestRenderer.create(app());
+        });
+        act(() => surface.onLayout!({ nativeEvent: { layout: { height: 600, width: 300 } } } as never));
+        report(2000);
+        act(() => clock.advance(2500));
+        expect(run(() => list().scrollToOffset({ animated: false, offset: -62 }))).toBe(top);
+        expect(list().getState().scroll).toBe(top);
+        // A later render must not pull the list back to zero.
+        writes.length = 0;
+        act(() => tree!.update(app(101)));
+        act(() => clock.advance(100));
+        expect(writes).toEqual([]);
+        expect(list().getState().scroll).toBe(top);
+
+        expect(run(() => list().scrollToOffset({ animated: false, offset: 0 }))).toBe(0);
+        expect(run(() => list().scrollToOffset({ animated: true, offset: -62 }))).toBe(top);
+        run(() => list().scrollToIndex({ animated: false, index: 20 }));
+        expect(run(() => list().scrollToIndex({ animated: false, index: 0, viewOffset: 62 }))).toBe(top);
+        // Centering the first row asks for no space above it.
+        run(() => list().scrollToIndex({ animated: false, index: 20 }));
+        expect(run(() => list().scrollToIndex({ animated: false, index: 0, viewPosition: 0.5 }))).toBe(0);
+        run(() => list().scrollToIndex({ animated: false, index: 20 }));
+        expect(run(() => list().scrollToIndex({ animated: false, index: 0 }))).toBe(0);
+    } finally {
+        act(() => tree?.unmount());
+        clock.restore();
+        Platform.OS = previous;
+    }
+});
+
 test.each([false, true])(
     "retries row measurements after a hidden page swaps its data (horizontal %s)",
     (horizontal) => {
