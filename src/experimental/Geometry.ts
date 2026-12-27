@@ -677,6 +677,18 @@ export class Geometry<T> {
         this.dirty = 0;
         return true;
     }
+    // At the end of the list all unknown rows precede the anchor, including any in the opening window.
+    holdTotal(total: number) {
+        const unknown = this.count - this.samples;
+        if (this.columns !== 1 || !unknown) return;
+        const above = (total - this.sum - (this.count - 1) * this.gap) / unknown;
+        const rising = this.estimate > (this.inputs.estimatedItemSize ?? 100);
+        if (above > this.estimate / (rising ? 4 : 3) && above < this.estimate * 3) {
+            this.free = unknown;
+            this.above = above;
+            this.dirty = 0;
+        }
+    }
     // Keep a row in place by sharing the error among the unmeasured rows above it. Avoid an offset write
     // during native deceleration, which can end the fling. Limit the adjustment so the scrollbar stays usable.
     hold(index: number, top: number, first?: number, at = index) {

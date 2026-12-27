@@ -76,6 +76,7 @@ export interface ListInputs<T> {
     ios?: boolean;
     native?: boolean;
     recycleItems?: boolean;
+    showImmediately?: boolean;
     positionComponentInternal?: unknown;
     hasItemLayoutAnimationInternal?: boolean;
     nativeAnchor?: boolean | "gesture" | (() => boolean);
@@ -626,7 +627,7 @@ export class Viewport<T> {
         return this.geometry.at(this.scroll - this.leading + (this.inputs.anchorOffset ?? 0));
     }
 
-    private measure(measurements: Measurement<T>[], anchor: number) {
+    private measure(measurements: Measurement<T>[], anchor: number, follow?: boolean) {
         const { geometry, inputs, frame } = this;
         let { end, start } = this;
         // A row touching only the trailing edge can be outside the mounted range at zero overscan.
@@ -634,6 +635,22 @@ export class Viewport<T> {
         // After an absolute Android jump, first measurements can arrive from both windows.
         // Only resizes of already measured rows should move the destination.
         const absolute = isNative && this.seek !== undefined && !this.pin;
+        // AppKit follows a growing end on the next frame. Keep the first visible end in place
+        // while the opening window fills, but still follow changes to already measured rows.
+        const holdEnd =
+            inputs.synchronous === "macos" &&
+            inputs.showImmediately &&
+            inputs.initialScrollAtEnd &&
+            follow &&
+            this.forward === undefined &&
+            timestamp() < this.opening! &&
+            this.atEnd &&
+            !this.pin &&
+            !this.landing &&
+            !this.held &&
+            this.seek === undefined &&
+            !inputs.anchoredEndSpace;
+        if (holdEnd) anchor = geometry.length;
         const oldTop = geometry.offset(anchor);
         let resized = 0;
         let changed: boolean | undefined;
@@ -673,7 +690,8 @@ export class Viewport<T> {
         const opening = this.forward === undefined;
         // A corrective AppKit scroll can consume the next wheel step. Keep absolute
         // coordinates for jumps, held windows and initial placement.
-        if (
+        if (holdEnd) geometry.holdTotal(oldTop + resized);
+        else if (
             (inputs.synchronous !== "macos" ||
                 (this.forward === false && !this.pin && !this.landing && !this.held && this.seek === undefined)) &&
             keepSize(inputs.maintainVisibleContentPosition) &&
@@ -837,7 +855,7 @@ export class Viewport<T> {
                     ? previous.lastAt(bottom - 0.001)
                     : measurementAnchor(this, this.overlap ?? this.visible));
             const landing = this.aimed && this.needsRows();
-            const moved = this.measure(measured.measurements, anchor);
+            const moved = this.measure(measured.measurements, anchor, follow);
             if (moved === undefined) return this.frame;
             // AppKit defers end following until the next frame. A second, top-row correction
             // would make a late report of the old end look like a reversal.
