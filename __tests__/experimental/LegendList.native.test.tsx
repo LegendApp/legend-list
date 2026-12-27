@@ -252,6 +252,105 @@ test.each([false, true])("includes content gaps between rows only (horizontal: %
     }
 });
 
+test.each([
+    [{}, 400],
+    [{ padding: 16 }, 368],
+    [{ paddingHorizontal: 16 }, 368],
+    [{ padding: 4, paddingLeft: 10, paddingRight: 20 }, 370],
+    [{ paddingEnd: 20, paddingStart: 10 }, 370],
+    [{ paddingHorizontal: 16, paddingStart: 0 }, 384],
+])("columns with a gap fill the width inside the content padding %j", (content, width) => {
+    const header = <Text>header</Text>;
+    const footer = <Text>footer</Text>;
+    const list = (gap: object, rtl?: boolean) => (
+        <LegendList
+            columnWrapperStyle={gap}
+            contentContainerStyle={content}
+            data={[1, 2, 3, 4, 5, 6]}
+            getFixedItemSize={() => 50}
+            keyExtractor={String}
+            ListFooterComponent={footer}
+            ListHeaderComponent={header}
+            numColumns={3}
+            renderItem={({ item }) => <Text>{item}</Text>}
+            rtl={rtl}
+        />
+    );
+    let tree!: ReactTestRenderer;
+    // The style of the absolute view that the list wraps around this text.
+    const place = (child: unknown) => {
+        let node = tree.root.find((view) => view.type === Text && view.props.children === child).parent!;
+        while (StyleSheet.flatten(node.props.style)?.position !== "absolute") node = node.parent!;
+        return StyleSheet.flatten(node.props.style);
+    };
+    const check = (gap: number) => {
+        const column = (width - 2 * gap) / 3;
+        for (const [index, item] of [1, 2, 3].entries()) {
+            expect(place(item).start).toBeCloseTo(index * (column + gap), 5);
+            expect(place(item).width).toBeCloseTo(column, 5);
+        }
+        for (const edge of ["header", "footer"]) expect(place(edge).width).toBe("100%");
+    };
+    try {
+        act(() => {
+            tree = TestRenderer.create(list({ gap: 12 }));
+        });
+        act(() =>
+            tree.root.findByType(ScrollView).props.onLayout({ nativeEvent: { layout: { height: 400, width: 400 } } }),
+        );
+        check(12);
+        act(() => tree.update(list({ columnGap: 6, rowGap: 20 })));
+        check(6);
+        act(() => tree.update(list({ gap: 12 }, true)));
+        check(12);
+        // Without a gap the columns are shares of the padded row layer.
+        act(() => tree.update(list({ rowGap: 20 })));
+        expect(Number.parseFloat(place(3).width as string)).toBeCloseTo(100 / 3, 3);
+    } finally {
+        act(() => tree?.unmount());
+    }
+});
+
+test.each([false, true])("a horizontal list measures its start and end padding (rtl: %s)", (rtl) => {
+    const ref = React.createRef<Handle>();
+    const list = (content: object) => (
+        <LegendList
+            contentContainerStyle={content}
+            data={[1, 2, 3]}
+            estimatedListSize={{ height: 320, width: 100 }}
+            getFixedItemSize={() => 50}
+            horizontal
+            keyExtractor={String}
+            ListHeaderComponent={<Text>header</Text>}
+            ref={ref}
+            renderItem={() => null}
+            rtl={rtl}
+            showImmediately
+        />
+    );
+    let tree!: ReactTestRenderer;
+    const header = () => {
+        let node = tree.root.findByType(Text).parent!;
+        while (!node.props.style) node = node.parent!;
+        return StyleSheet.flatten(node.props.style).start;
+    };
+    try {
+        act(() => {
+            tree = TestRenderer.create(list({ [rtl ? "paddingRight" : "paddingLeft"]: 10, paddingHorizontal: 20 }));
+        });
+        expect(ref.current!.getState().contentLength).toBe(180);
+        expect(header()).toBe(10);
+        act(() => tree.update(list({ paddingEnd: 20, paddingHorizontal: 5, paddingStart: 10 })));
+        expect(ref.current!.getState().contentLength).toBe(180);
+        expect(header()).toBe(10);
+        // The list adds the padding to its own offsets, so the host must not apply it again.
+        const host = StyleSheet.flatten(tree.root.findByType(ScrollView).props.contentContainerStyle);
+        expect(host).toMatchObject({ paddingEnd: 0, paddingStart: 0 });
+    } finally {
+        act(() => tree?.unmount());
+    }
+});
+
 test("an absolute selection toolbar spans the content without contributing to its size", () => {
     const ref = React.createRef<Handle>();
     const toolbar = <View testID="toolbar" />;

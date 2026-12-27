@@ -134,7 +134,8 @@ export function CustomScroll<P>({ render, options }: { render: (props: P) => Rea
     return render(options);
 }
 
-type Padding = Partial<Record<"padding" | "paddingLeft" | "paddingRight" | "paddingTop" | "paddingBottom", unknown>>;
+type PaddingEdge = "Left" | "Right" | "Top" | "Bottom" | "Start" | "End";
+type Padding = Partial<Record<"padding" | `padding${PaddingEdge}`, unknown>>;
 
 // Rows are positioned absolutely. Geometry uses rowGap along the scroll axis on both orientations.
 export function useContentGap<P extends { horizontal?: boolean | null; columnWrapperStyle?: unknown }>(
@@ -163,8 +164,10 @@ export function contentPadding(
 ) {
     const x = horizontalPadding ?? style?.padding;
     const y = verticalPadding ?? style?.padding;
-    const left = Number(style?.paddingLeft ?? x) || 0;
-    const right = Number(style?.paddingRight ?? x) || 0;
+    // As in Yoga, a start or end edge wins over the side it resolves to.
+    const { paddingStart: start, paddingEnd: end } = style ?? {};
+    const left = Number((rtl ? end : start) ?? style?.paddingLeft ?? x) || 0;
+    const right = Number((rtl ? start : end) ?? style?.paddingRight ?? x) || 0;
     const top = Number(style?.paddingTop ?? y) || 0;
     const bottom = Number(style?.paddingBottom ?? y) || 0;
     return horizontal

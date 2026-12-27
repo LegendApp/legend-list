@@ -910,7 +910,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const rowOuter = props.alignItemsAtEnd && !pendingInset ? outer() : 0;
     const multi = columns > 1;
     const gap = columnGap(props.columnWrapperStyle);
-    const available = viewport.inputs?.cross ?? 0;
+    // Columns share the row layer, which is inside the content padding.
+    const available = max(0, (viewport.inputs?.cross ?? 0) - padding);
     const unit = (available + gap) / columns;
     const custom = props.positionComponentInternal;
     const epoch = custom ? adjustment(frame) : 0;
@@ -1241,7 +1242,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             placeholder
                 ? props.alignItemsAtEnd && { flexGrow: 1 }
                 : h
-                  ? { paddingHorizontal: 0, paddingLeft: 0, paddingRight: 0 }
+                  ? { paddingEnd: 0, paddingHorizontal: 0, paddingLeft: 0, paddingRight: 0, paddingStart: 0 }
                   : { paddingBottom: 0, paddingTop: 0, paddingVertical: 0 },
         ],
         contentInsetAdjustmentBehavior: "never",

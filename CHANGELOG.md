@@ -32,6 +32,7 @@
 - Fix: On iOS, scroll methods can reach the start under a translucent bar when the scroll view sets `scrollToOverflowEnabled` and UIKit adds the inset. See [native top insets](README.md#native-scroll-offsets-and-top-insets).
 - Fix: On iOS, a pinned sticky header stays at the top after an instant scroll made in the same commit that changes row heights.
 - Fix: On Android, an instant scroll made in the same commit that shifts the rows on screen lands on its target, for example a jump sent with a prepend.
+- Fix: On native, columns with a gap fit inside the content container's side padding instead of running past the edge. `paddingStart` and `paddingEnd` count as padding too, including in a horizontal list's length.
 - Fix: End-aligned web lists keep rows visible during large scroll steps.
 - Feat: The optional synchronous scroll adapter now includes an Expo config plugin that registers the Android scroll manager during prebuild.
 - Fix: Retain index-keyed measurements across array edits and preserve existing public wrapper and handwritten-ref types.
