@@ -80,3 +80,49 @@ test("the estimated total still learns when the rows above the reader are all me
     }
     expect(v.geometry.estimate).toBeCloseTo(sum / count, 4);
 });
+
+test("synchronous macOS can read older messages without correcting each wheel step", () => {
+    const v = new Viewport<number>();
+    v.update({
+        height: 569,
+        inputs: {
+            data,
+            drawDistance: 400,
+            estimatedItemSize: 100,
+            estimateFromRows: "visible",
+            initialScrollAtEnd: true,
+            keyExtractor: String,
+            maintainScrollAtEnd: true,
+            native: true,
+            recycleItems: true,
+            synchronous: "macos",
+        },
+    });
+    v.drawLimit = Infinity;
+    settle(v);
+    // AppKit follows the new end after the initial measurement commit.
+    v.update({ target: { end: true } });
+    settle(v);
+    const end = v.scroll;
+    const bottom = v.geometry.total;
+    // Use actual heights below the reader to catch an anchor moving inside an unchanged extent.
+    const fromEnd = (index: number) => {
+        let total = 0;
+        for (let i = index; i < data.length; i++) total += size(i);
+        return total;
+    };
+    for (const step of [-40, -200, 200, 40]) {
+        for (let i = 0; i < 12; i++) {
+            const next = v.scroll + step;
+            v.update({ observed: next });
+            settle(v);
+            expect(v.scroll).toBeCloseTo(next, 4);
+            expect(v.geometry.total).toBeCloseTo(bottom, 4);
+            expect(v.geometry.offset(v.start) - v.scroll).toBeCloseTo(bottom - next - fromEnd(v.start), 4);
+        }
+    }
+    expect(v.scroll).toBeCloseTo(end, 4);
+    const row = v.frame.rows.find((r) => r.index === v.start - 1)!;
+    v.update({ frame: v.frame, measurements: [[row, size(row.index) + 40]] });
+    expect(v.scroll).toBeCloseTo(end + 40, 4);
+});

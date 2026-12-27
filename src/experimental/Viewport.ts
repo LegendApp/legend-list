@@ -671,7 +671,11 @@ export class Viewport<T> {
         if (!geometry.learn(start, end, this.height) && !changed) return;
         // Once scrolling, only a real resize moves the row the reader is looking at.
         const opening = this.forward === undefined;
+        // A corrective AppKit scroll can consume the next wheel step. Keep absolute
+        // coordinates for jumps, held windows and initial placement.
         if (
+            (inputs.synchronous !== "macos" ||
+                (this.forward === false && !this.pin && !this.landing && !this.held && this.seek === undefined)) &&
             keepSize(inputs.maintainVisibleContentPosition) &&
             (!opening || (this.landing?.initial && !this.startsAtEnd))
         )
@@ -971,7 +975,7 @@ export class Viewport<T> {
             // Fixed rows discovered above the anchor change its new position during this pass.
             if (target && "index" in target) offset = this.destination(target);
             else if (anchor !== undefined) {
-                if (this.forward !== undefined) store.hold(restored!, anchor);
+                if (this.forward !== undefined && inputs.synchronous !== "macos") store.hold(restored!, anchor);
                 const moved = store.offset(restored!) - anchor;
                 offset += moved;
                 if (isNative && this.sample) this.sample.offset += moved;

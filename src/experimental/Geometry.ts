@@ -680,7 +680,7 @@ export class Geometry<T> {
     // Keep a row in place by sharing the error among the unmeasured rows above it. Avoid an offset write
     // during native deceleration, which can end the fling. Limit the adjustment so the scrollbar stays usable.
     hold(index: number, top: number, first?: number, at = index) {
-        if (this.columns !== 1 || !this.sampled || this.inputs.synchronous === "macos") return;
+        if (this.columns !== 1 || !this.sampled) return;
         const rising = this.estimate > (this.inputs.estimatedItemSize ?? 100);
         if (first !== undefined) {
             // At the initial position, the rows before the target can belong to a different section.
