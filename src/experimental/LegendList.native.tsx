@@ -212,6 +212,7 @@ const NativeRow = memo(function RenderNativeRow<T>(props: NativeProps<T>) {
         return { pin, shift, translation: stickyTranslation(animated.offset, pin) };
     }, [animated, pinStart, travel, release, reverseOrigin]);
     useLayoutEffect(() => {
+        if (previous.current && curve && previous.current !== curve) animated!.refresh();
         previous.current = curve;
         if (signal) signal.pin = curve?.pin;
     }, [signal, curve]);
