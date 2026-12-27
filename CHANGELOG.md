@@ -1,5 +1,6 @@
 ## Unreleased
 
+- Fix: `SectionList` rows can highlight both neighboring separators and update either one's props through `renderItem`'s `separators` helpers.
 - Fix: A web list that scrolls just before Suspense or `Activity` hides it no longer comes back blank. #649
 - Fix: On web, `paddingHorizontal`, `paddingVertical`, `marginHorizontal` and `marginVertical` now work in the list, content, header and footer styles. #629 #632
 - Fix: Web lists place the first row below padding set on the header itself, and keep the right content padding when it changes after mount. #632
