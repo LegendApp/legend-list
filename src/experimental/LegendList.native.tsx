@@ -76,11 +76,12 @@ function position(h: boolean | undefined, offset: number): Mutable<ViewStyle> {
 type BlockView = React.ComponentType<React.ComponentPropsWithRef<typeof ReactNative.View> & { blockOffset: number }>;
 type MacNative = { NativeComponentRegistry: { get(name: string, config: () => object): BlockView } };
 let macRow: BlockView | false | undefined;
-function lineView(
-    props: React.ComponentProps<typeof ReactNative.View> & { style: Mutable<ViewStyle> },
-    ref: React.Ref<NativeView>,
-) {
-    const { style } = props;
+
+// The enclosing View already resets text ancestry. Row wrappers only pass native props.
+const RowView =
+    (ReactNative as { unstable_NativeView?: typeof ReactNative.View }).unstable_NativeView ?? ReactNative.View;
+type LineProps = Omit<React.ComponentProps<typeof ReactNative.View>, "style"> & { style: Mutable<ViewStyle> };
+function lineView(props: LineProps, ref: React.Ref<NativeView>, style = props.style) {
     const top = style.top;
     if (finite(top) && top >= 2 ** 22) {
         const low = top % 2 ** 22;
@@ -103,11 +104,11 @@ function lineView(
             const Block = macRow;
             if (Block) {
                 style.top = low;
-                return <Block {...props} blockOffset={block} ref={ref} />;
+                return <Block {...props} blockOffset={block} ref={ref} style={style} />;
             }
         }
     }
-    return <ReactNative.View {...props} ref={ref} />;
+    return <RowView {...props} ref={ref} style={style} />;
 }
 
 type NativeProps<T> = Pick<ReturnType<typeof useViewport<T>>, "cell" | "controls"> & {
@@ -140,28 +141,30 @@ type NativeProps<T> = Pick<ReturnType<typeof useViewport<T>>, "cell" | "controls
 // Moving an existing row only updates its host view. Keep the children and
 // measurement callback from the last content render.
 function PlacedView<T>({
+    attributes,
     signal,
     origin,
     outer,
     rounding,
     refView,
-    ...props
 }: {
+    attributes: LineProps;
     signal: Signal<T>;
     origin: number;
     outer: number;
     rounding?: number;
     refView: React.Ref<NativeView>;
-    style: ViewStyle;
-} & Omit<React.ComponentProps<typeof ReactNative.View>, "style">) {
+}) {
     const [top = 0, move] = useState(signal.top);
     // Setting an unchanged position on mount can cost a commit.
     useListener(signal, "move", move, () => signal.top !== top && move(signal.top));
     const fromEnd = top < 0;
     const y = origin + top + (fromEnd ? outer : 0);
     const offset = rounding ? Math.round(y * rounding) / rounding : y;
-    props.style = fromEnd ? { ...props.style, marginTop: offset, top: "100%" } : { ...props.style, top: offset };
-    return lineView(props, refView);
+    const style: ViewStyle = fromEnd
+        ? { ...attributes.style, marginTop: offset, top: "100%" }
+        : { ...attributes.style, top: offset };
+    return lineView(attributes, refView, style);
 }
 
 const NativeRow = memo(function RenderNativeRow<T>(props: NativeProps<T>) {
@@ -300,7 +303,7 @@ const NativeRow = memo(function RenderNativeRow<T>(props: NativeProps<T>) {
     if (signal)
         return (
             <PlacedView
-                {...attributes}
+                attributes={attributes}
                 origin={top}
                 outer={outer}
                 refView={refView}
