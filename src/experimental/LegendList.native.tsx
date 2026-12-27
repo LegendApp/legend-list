@@ -1,3 +1,4 @@
+/** @jsxRuntime automatic */
 import * as React from "react";
 import type {
     LayoutChangeEvent,
@@ -933,7 +934,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                             : undefined
                     }
                 >
-                    <Separator leadingItem={item} />
+                    {/* Retain createElement's defaultProps handling for user separators. */}
+                    {React.createElement(Separator, { leadingItem: item })}
                 </ReactNative.View>
             )),
         [Separator, axis],
