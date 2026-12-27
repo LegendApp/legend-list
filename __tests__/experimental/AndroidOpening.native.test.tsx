@@ -52,10 +52,12 @@ function openChat(
     {
         inset,
         anchorIndex,
+        ref = React.createRef<Handle>(),
         ...listProps
     }: {
         inset?: number;
         anchorIndex?: number;
+        ref?: React.RefObject<Handle | null>;
         alignItemsAtEnd?: boolean;
         anchoredEndSpace?: { anchorIndex: number };
         contentContainerStyle?: { rowGap: number };
@@ -63,6 +65,7 @@ function openChat(
         drawDistance?: number;
         getFixedItemSize?: (item: number) => number;
         onItemSizeChanged?: () => void;
+        onReady?: () => void;
         recycleItems?: boolean;
         estimatedListSize?: { height: number; width: number };
         getItemType?: (item: unknown, index: number) => string;
@@ -70,7 +73,6 @@ function openChat(
         onContentSizeChange?: (width: number, height: number) => void;
     } = {},
 ) {
-    const ref = React.createRef<Handle>();
     const commits: Commit[] = [];
     const commands: number[] = [];
     const native = { extent: 0, offset: 0 };
@@ -220,6 +222,48 @@ test("shows the nearest pixel to a fractional end", () => {
         expect(chat.native.offset).toBeCloseTo(200 * 100.0045 - HEIGHT, 1);
     } finally {
         chat.unmount();
+    }
+});
+
+test("a scroll that onReady asks for is not lost in the reveal", async () => {
+    const list = React.createRef<Handle>();
+    let offset = 0;
+    const chat = openChat(() => 150, {
+        maintainScrollAtEnd: true,
+        onReady: () => {
+            offset = list.current!.getState().scroll - 100;
+            void list.current!.scrollToOffset({ animated: false, offset });
+        },
+        ref: list,
+    });
+    try {
+        for (let i = 0; i < 40; i++) {
+            chat.frame();
+            await Promise.resolve();
+        }
+        expect(offset).toBe(200 * 150 - HEIGHT - 100);
+        expect(chat.native.offset).toBe(offset);
+        expect(list.current!.getState().scroll).toBe(offset);
+    } finally {
+        chat.unmount();
+    }
+});
+
+test("rounding the first offset to a pixel does not stop following the end", () => {
+    const ratio = PixelRatio.get;
+    PixelRatio.get = () => 2.625;
+    const chat = openChat(() => 151, {
+        data: Array.from({ length: 199 }, (_, i) => i),
+        estimatedListSize: { height: HEIGHT, width: 360 },
+        getFixedItemSize: () => 151,
+        maintainScrollAtEnd: true,
+    });
+    try {
+        chat.frame();
+        expect(chat.ref.current!.getState().isFollowingEnd).toBe(true);
+    } finally {
+        chat.unmount();
+        PixelRatio.get = ratio;
     }
 });
 
