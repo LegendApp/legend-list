@@ -750,6 +750,7 @@ export class Viewport<T> {
         if (isNative && (!mode || "target" in change)) this.queuedEnd = false;
         const priorLeading = this.leading;
         const priorHeader = this.inputs?.header;
+        const priorStart = this.minOffset;
         let incoming = observed?.observed ?? this.scroll;
         let offset = incoming;
         let restored: number | undefined;
@@ -773,7 +774,7 @@ export class Viewport<T> {
             if (replaced) {
                 if (isNative) this.queuedEnd = this.nativeEnd = this.openedAtEnd = false;
                 this.intent = this.deferred = this.beforeShift = this.animate = this.landing = this.held = undefined;
-                offset = 0;
+                offset = priorStart;
             }
             this.height = input.height;
             const anchor = this.applyData(next, replaced, input.edit);
@@ -862,6 +863,8 @@ export class Viewport<T> {
         }
 
         const { geometry: store, inputs, height, minOffset } = this;
+        // UIKit keeps its offset when the top inset changes, which leaves a list at its start under the inset.
+        if (isNative && input && !this.deferred && abs(offset - priorStart) < 1) offset += minOffset - priorStart;
         if (layout) this.resolveSpace();
         const layoutRevision = store.revision;
         const total = this.resolveExtent();
