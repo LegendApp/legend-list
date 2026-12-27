@@ -650,11 +650,12 @@ export class Viewport<T> {
             if (index < anchor) resized += size - (known ?? size);
             if (geometry.measure(index, size, key)) changed = true;
         }
-        if (this.fillsFromEnd) {
+        if (this.fillsFromEnd && geometry.length) {
             // These sizes moved the end. Learn from the rows that show there, so that a new estimate for the rows
-            // above cannot move the end after the list is visible.
+            // above cannot move the end after the list is visible. One tall row can fill the screen.
+            this.resolveSpace();
             end = geometry.length - 1;
-            start = geometry.at(max(0, this.resolveExtent() - this.height - this.leading));
+            start = max(0, min(geometry.at(max(0, this.resolveExtent() - this.height - this.leading)), end - 1));
         }
         if (!geometry.learn(start, end, this.height) && !changed) return;
         // Once scrolling, only a real resize moves the row the reader is looking at.
@@ -770,7 +771,7 @@ export class Viewport<T> {
             )
                 this.landing = undefined;
             if (replaced) {
-                if (isNative) this.queuedEnd = this.nativeEnd = false;
+                if (isNative) this.queuedEnd = this.nativeEnd = this.openedAtEnd = false;
                 this.intent = this.deferred = this.beforeShift = this.animate = this.landing = this.held = undefined;
                 offset = 0;
             }
@@ -989,6 +990,46 @@ export class Viewport<T> {
     filling = false;
     // An Android opening was revealed at its end and the reader has not moved it yet.
     openedAtEnd = false;
+    // A low estimate would mount many tall rows that never show. While the end is hidden, fill up from the last row
+    // by the sizes measured so far. Each pass adds at most as many rows as have a size, and one row of each new
+    // type for each type that has one.
+    private fillFromEnd(top: number, scroll: number) {
+        const { geometry: store, inputs } = this;
+        const types = new Map<string, { count: number; sum: number }>();
+        const added = new Set<string>();
+        let first = store.length;
+        let count = 0;
+        let pending = 0;
+        let sum = 0;
+        let measured = -store.gap;
+        let filled = measured;
+        while (first > 0 && filled < store.total - top) {
+            const index = first - 1;
+            store.resolve(index);
+            const known = store.known(index);
+            const item = inputs.getItemType && store.item(index);
+            const type = (item !== undefined && inputs.getItemType?.(item, index)) || "default";
+            const kind = types.get(type);
+            let size = known;
+            if (size === undefined) {
+                if (pending && (pending >= count || (!kind && (added.has(type) || added.size >= types.size)))) break;
+                if (!kind) added.add(type);
+                pending++;
+                size = kind ? kind.sum / kind.count : count ? sum / count : store.estimate;
+            } else if (!pending) {
+                types.set(type, { count: (kind?.count ?? 0) + 1, sum: (kind?.sum ?? 0) + size });
+                count++;
+                sum += size;
+                measured += size + store.gap;
+            }
+            filled += size + store.gap;
+            first = index;
+        }
+        // Rows at an estimated size can turn out too short to fill the screen.
+        this.filling = first + pending > 0 && measured < store.total - (scroll - this.leading);
+        return first;
+    }
+
     private pins = 0;
     pinsFit(pin?: AlwaysRenderConfig) {
         if (!pin) return !this.pins;
@@ -1143,29 +1184,10 @@ export class Viewport<T> {
                 appends(edit, edit.previousLength)
             )
                 first--;
-            if (this.fillsFromEnd && columns === 1) {
-                // A low estimate would mount many tall rows that never show. While the end is hidden, fill up from
-                // the last row by the sizes measured so far. Each pass adds at most as many rows as have a size.
-                const { getItemType } = inputs;
-                const sized = store.averages();
-                let count = 0;
-                let sum = 0;
-                for (const type in sized) {
-                    count += sized[type].count;
-                    sum += sized[type].count * sized[type].average;
-                }
-                const typical = sum / count || store.estimate;
-                let filled = 0;
-                first = max(0, store.lastAt(bottom, top));
-                for (; ; first--) {
-                    store.resolve(first);
-                    const known = store.known(first);
-                    const item = getItemType && store.item(first);
-                    const type = (item !== undefined && getItemType?.(item, first)) || "default";
-                    filled += (known ?? sized[type]?.average ?? typical) + store.gap;
-                    this.filling = first > 0 && filled < store.total - (scroll - this.leading);
-                    if (!first || filled >= store.total - top || (known === undefined && --count <= 0)) break;
-                }
+            if (this.fillsFromEnd && start === scroll) {
+                this.filling = false;
+                // A command can move the list away from its end before it shows.
+                if (columns === 1 && store.length && end - scroll <= 1) first = this.fillFromEnd(top, scroll);
             }
             if (start === scroll) {
                 const empty = first >= store.length;

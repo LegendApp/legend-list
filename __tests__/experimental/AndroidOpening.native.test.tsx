@@ -57,6 +57,12 @@ function openChat(
         inset?: number;
         anchorIndex?: number;
         alignItemsAtEnd?: boolean;
+        anchoredEndSpace?: { anchorIndex: number };
+        contentContainerStyle?: { rowGap: number };
+        data?: number[];
+        drawDistance?: number;
+        getFixedItemSize?: (item: number) => number;
+        onItemSizeChanged?: () => void;
         recycleItems?: boolean;
         estimatedListSize?: { height: number; width: number };
         getItemType?: (item: unknown, index: number) => string;
@@ -318,14 +324,54 @@ test.each([
     }
 });
 
-test("settles the estimate for the rows above before the end shows", () => {
+const own = (_: unknown, index: number) => `type-${index}`;
+test.each([
     // Two measured rows leave space for two rows at the estimate, but only one shows.
-    const chat = openChat(() => 270, { getItemType: (_, index) => `type-${index}` });
+    ["rows of their own types", { getItemType: own }, () => 270, 200 * 270],
+    ["an anchored end space", { anchoredEndSpace: { anchorIndex: 198 }, drawDistance: 0 }, () => 250, 200 * 250 + 200],
+    ["a last row taller than the screen", {}, (index: number) => (index === 199 ? 720 : 400), 200 * 560],
+])("settles the estimate for the rows above before the end shows with %s", (_, props, sizeOf, extent) => {
+    const chat = openChat(sizeOf, props);
     try {
         // A later estimate would move the end by about the height of the whole list, away from the native offset.
-        expect(chat.commits.at(-1)).toMatchObject({ extent: 200 * 270, opacity: 1 });
+        expect(chat.commits.at(-1)).toMatchObject({ extent, opacity: 1 });
         chat.frame();
         expect(chat.native.extent - chat.native.offset).toBe(HEIGHT);
+    } finally {
+        chat.unmount();
+    }
+});
+
+test("mounts every visible row before the end shows when rows have a gap", () => {
+    const measured = new Set<number>();
+    const sizeOf = (index: number) => {
+        measured.add(index);
+        return 300;
+    };
+    const chat = openChat(sizeOf, { contentContainerStyle: { rowGap: 50 }, drawDistance: 0 });
+    try {
+        expect(chat.commits.at(-1)!.opacity).toBe(1);
+        // Two rows and their gap leave 50 points of the screen to a third row.
+        expect(measured).toContain(197);
+    } finally {
+        chat.unmount();
+    }
+});
+
+test("opens an empty list without asking for the size of a missing item", () => {
+    const chat = openChat(() => 50, { data: [], getFixedItemSize: (item) => item.valueOf() });
+    try {
+        expect(chat.commits.at(-1)!.opacity).toBe(1);
+    } finally {
+        chat.unmount();
+    }
+});
+
+test("fills past rows without a height in groups", () => {
+    const chat = openChat((index) => (index > 159 ? 0 : 100));
+    try {
+        expect(chat.commits.at(-1)!.opacity).toBe(1);
+        expect(chat.commits.length).toBeLessThan(15);
     } finally {
         chat.unmount();
     }
@@ -345,9 +391,26 @@ test.each([
     );
     try {
         expect(chat.commits.at(-1)!.opacity).toBe(1);
-        expect([...measured].sort()).toEqual([198, 199]);
+        expect([...measured].sort((a, b) => a - b)).toEqual([198, 199]);
         chat.frame();
         expect(chat.native.extent - chat.native.offset).toBe(HEIGHT);
+    } finally {
+        chat.unmount();
+    }
+});
+
+test("mounts one row of a new type at a time when many short rows of another type follow it", () => {
+    const measured = new Set<number>();
+    const chat = openChat(
+        (index) => {
+            measured.add(index);
+            return index > 189 ? 40 : 800;
+        },
+        { getItemType: (_, index) => (index > 189 ? "text" : "image") },
+    );
+    try {
+        expect(chat.commits.at(-1)!.opacity).toBe(1);
+        expect(Math.min(...measured)).toBe(189);
     } finally {
         chat.unmount();
     }

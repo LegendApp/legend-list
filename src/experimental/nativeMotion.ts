@@ -495,7 +495,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                 if (requested) reader = enabled;
             });
             return () => {
-                requested = v.nativeEnd = false;
+                requested = v.nativeEnd = v.openedAtEnd = false;
                 controls.motion = undefined;
                 clearWrite();
                 subscription.remove();

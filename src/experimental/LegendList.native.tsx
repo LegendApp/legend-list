@@ -540,16 +540,15 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const mountOffset =
         (placing && !h && generation) || (reserved.current && visible) ? { x: 0, y: viewport.scroll } : placed.current;
     const motion = useMemo(() => nativeMotion(controls, !!h), [h]);
-    const filled = !fillsFromEnd || !viewport.filling;
     useLayoutEffect(() => {
         if (visible || !ready) return;
         // Rows without a size would move the end again before Android has mounted the anchor that follows it.
-        if (reserving) return filled && !viewport.needsRows(true) ? reveal() : undefined;
+        if (reserving) return viewport.filling || viewport.needsRows(true) ? undefined : reveal();
         // A followed end can still receive the old screen-sized offset after the host shrinks.
         const retargeted = opening?.follow && props.initialScrollAtEnd && initial?.y !== viewport.scroll;
         if (!retargeted && frame.rows.length && frame.rows.every((row) => row.fixed)) return reveal();
         return motion.waitForInitial(reveal, initial?.[coordinate]);
-    }, [motion, visible, ready, filled, reserving && frame]);
+    }, [motion, visible, ready, reserving && frame]);
     useLayoutEffect(motion.mount, [motion]);
 
     useLayoutEffect(() => {
