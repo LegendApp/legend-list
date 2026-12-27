@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Platform, ScrollView, View } from "react-native";
+import { PixelRatio, Platform, ScrollView, View } from "react-native";
 
 import { LegendList } from "@/experimental/react-native";
 import type { Handle } from "@/experimental/useViewport";
@@ -145,12 +145,17 @@ function openChat(
     const frame = () => {
         const { extent, offset } = native;
         let shift = 0;
+        // Fabric retries a command for a view that is not there yet once that view has mounted.
+        const retried = extent ? [] : commands.splice(0);
         for (const y of commands.splice(0)) native.offset = clamp(y);
+        let previous = extent;
         for (const commit of commits.splice(0)) {
+            if (commit.opacity === 0) previous = commit.extent;
             // Android applies props, and with them the offset, before the new layout.
             if (commit.offset !== undefined && commit.offset !== applied) {
                 applied = commit.offset;
-                native.offset = clamp(commit.offset);
+                const ratio = PixelRatio.get();
+                native.offset = clamp(Math.trunc(commit.offset * ratio) / ratio);
             }
             native.extent = commit.extent;
             native.offset = clamp(native.offset);
@@ -159,8 +164,9 @@ function openChat(
         }
         // Android follows the marker once every commit of the frame has mounted.
         native.offset = clamp(native.offset + shift);
+        for (const y of retried) native.offset = clamp(y);
         // The scroll event still carries the size from before these commits.
-        if (native.offset !== offset) scrolled(extent);
+        if (native.offset !== offset) scrolled(previous);
         if (native.extent !== extent) act(() => surface().onContentSizeChange(WIDTH, native.extent));
         act(() => clock.advance(16));
     };
@@ -198,9 +204,20 @@ test("shows the measured end in the first Android frame", () => {
         expect(before.opacity).toBe(0);
         // The offset is clamped to the height that is already mounted.
         expect(before.extent).toBeGreaterThanOrEqual(scroll + HEIGHT);
-        expect(shown).toEqual({ anchor: 0, extent: contentLength, offset: scroll, opacity: 1 });
+        expect(shown).toEqual({ anchor: 0, extent: contentLength, offset: expect.closeTo(scroll, 0), opacity: 1 });
         chat.frame();
         expect(chat.native).toEqual({ extent: contentLength, offset: contentLength - HEIGHT });
+    } finally {
+        chat.unmount();
+    }
+});
+
+test("shows the nearest pixel to a fractional end", () => {
+    const chat = openChat(() => 100.0045);
+    try {
+        chat.frame();
+        // Cutting the offset down would stop one pixel before the end.
+        expect(chat.native.offset).toBeCloseTo(200 * 100.0045 - HEIGHT, 1);
     } finally {
         chat.unmount();
     }
@@ -294,13 +311,17 @@ test("keeps recycled bottom-aligned rows above the composer during inset handoff
 });
 
 test("stays at the Android end when measuring rows above first shrinks and then grows the content", () => {
-    // From a random chat that stopped 80 points short of its end.
-    const tail = [188, 83, 83, 41, 230, 230, 83, 104, 188, 209, 104, 41, 83, 230];
+    // From a random chat that stopped 80 points short of its end. Android reports its fractional end as a
+    // whole pixel, which is not a move away from the end.
+    const tail = [188, 83, 83, 41, 230, 230, 83, 104, 188, 209, 104, 41, 83, 230.1];
     const chat = openChat((index) => tail[index - (200 - tail.length)] ?? 120);
     try {
-        for (let i = 0; i < 20; i++) chat.frame();
+        for (let i = 0; i < 20; i++) {
+            chat.frame();
+            expect(Math.abs(chat.native.extent - chat.native.offset - HEIGHT)).toBeLessThan(1);
+        }
         const { contentLength, isAtEnd } = chat.ref.current!.getState();
-        expect(chat.native).toEqual({ extent: contentLength, offset: contentLength - HEIGHT });
+        expect(chat.native.extent).toBeCloseTo(contentLength);
         expect(isAtEnd).toBe(true);
     } finally {
         chat.unmount();
@@ -360,6 +381,15 @@ test("mounts every visible row before the end shows when rows have a gap", () =>
 
 test("opens an empty list without asking for the size of a missing item", () => {
     const chat = openChat(() => 50, { data: [], getFixedItemSize: (item) => item.valueOf() });
+    try {
+        expect(chat.commits.at(-1)!.opacity).toBe(1);
+    } finally {
+        chat.unmount();
+    }
+});
+
+test("opens a short list at the bottom when its first row has no height", () => {
+    const chat = openChat((index) => (index ? 100 : 0), { alignItemsAtEnd: true, data: [0, 1, 2] });
     try {
         expect(chat.commits.at(-1)!.opacity).toBe(1);
     } finally {

@@ -383,6 +383,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const write = useCallback((offset: number, owner: Controls<T>) => {
         if (ios && !owner.active) owner.view.held?.receipts?.record(hostPosition.offset);
         receipt.awaiting = true;
+        // The reveal mounts the offset. Android can run a command sent before the scroll view exists after that.
+        if (reserved.current) return expectOffset(owner, offset);
         // Measurement can move the anchor again after UIKit has ended deceleration.
         receipt.correction =
             !owner.moving && (owner.active || owner.view.frame.correction === offset) ? offset : undefined;
@@ -538,7 +540,12 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const placed = useRef(reserving ? undefined : initial);
     const reserved = useRef(reserving);
     const mountOffset =
-        (placing && !h && generation) || (reserved.current && visible) ? { x: 0, y: viewport.scroll } : placed.current;
+        reserved.current && visible
+            ? // Android cuts this offset down to a whole pixel, but rounds a scroll command to the nearest one.
+              { x: 0, y: (Math.round(viewport.scroll * ratio) + 0.25) / ratio }
+            : placing && !h && generation
+              ? { x: 0, y: viewport.scroll }
+              : placed.current;
     const motion = useMemo(() => nativeMotion(controls, !!h), [h]);
     useLayoutEffect(() => {
         if (visible || !ready) return;

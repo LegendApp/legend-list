@@ -1025,8 +1025,8 @@ export class Viewport<T> {
             filled += size + store.gap;
             first = index;
         }
-        // Rows at an estimated size can turn out too short to fill the screen.
-        this.filling = first + pending > 0 && measured < store.total - (scroll - this.leading);
+        // Rows at an estimated size can turn out too short to fill the screen. A short list has a negative offset.
+        this.filling = first + pending > 0 && measured < store.total - max(0, scroll - this.leading);
         return first;
     }
 
