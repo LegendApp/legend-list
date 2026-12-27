@@ -536,12 +536,14 @@ export class Viewport<T> {
         // When every visible key disappears, the next row can still hold the trailing edge in place.
         const boundary = top + this.height;
         const reflow = !!layout && (columnsChanged || resized) && keepSizes && top > 0;
+        // Refreshed fixed sizes can move the rows on screen even when the data is the same.
+        const refreshed = !structural && !layoutChanged && keepSizes;
         const keepData = (structural || !layout || keepSizes) && (keep === true || config?.data);
         const { held } = this;
         const candidates: Anchor[] = [];
         if (held && !(held.receipts && structural && keepData))
             candidates.push({ ...held, top: previous.offset(held.index) });
-        else if (!replaced && (reflow || keepData))
+        else if (!replaced && (reflow || keepData || refreshed))
             for (const { index, key, item } of this.frame.rows) {
                 if (index < anchorIndex) continue;
                 const y = previous.offset(index);
@@ -598,7 +600,11 @@ export class Viewport<T> {
             // The surviving candidate already carries the restored key, even after a fallback.
             if (held || receipts) this.held = { index, key: anchor.prior.key, receipts };
 
-            if (config?.autoscrollToTopThreshold !== undefined && this.scroll <= config.autoscrollToTopThreshold)
+            if (
+                structural &&
+                config?.autoscrollToTopThreshold !== undefined &&
+                this.scroll <= config.autoscrollToTopThreshold
+            )
                 this.animate = { offset: 0 };
         } else this.held = undefined;
         this.geometry = store;

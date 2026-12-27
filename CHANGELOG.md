@@ -28,6 +28,7 @@
 - Fix: The synchronous scroll adapter 0.2.3 keeps pending Android jumps when content shrinks and waits for overlapping rows to settle before scrolling on iOS. Rebuild the native app after updating the adapter.
 - Fix: On Android, an end-aligned list with a fractional footer height no longer lays out every frame. #548 #550
 - Fix: Touches beside a sticky header on native reach the rows underneath.
+- Fix: Rows on screen stay in place when `getFixedItemSize` or `extraData` changes the heights above them. Lists with a `dataSource` no longer shift when a parent renders again with an inline `getFixedItemSize`.
 - Fix: On iOS, a pinned sticky header stays at the top after an instant scroll made in the same commit that changes row heights.
 - Fix: End-aligned web lists keep rows visible during large scroll steps.
 - Feat: The optional synchronous scroll adapter now includes an Expo config plugin that registers the Android scroll manager during prebuild.
