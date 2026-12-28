@@ -103,7 +103,7 @@ export function acknowledge<T>(c: Controls<T>, offset: number, epsilon: number, 
     return false;
 }
 
-export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
+export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean, reserved?: { current: boolean }) {
     const v = controls.view;
     const axis = horizontal ? "width" : "height";
     let reader = false;
@@ -287,7 +287,8 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             // Android also runs a command before it mounts a shift, which would then move the destination.
             // The first scroll event with the new rows clears beforeShift.
             let waits = 0;
-            const busy = () => animating() || (v.beforeShift !== undefined && waits++ < 12);
+            // A scroll requested from onReady must follow the opening contentOffset commit.
+            const busy = () => reserved?.current || animating() || (v.beforeShift !== undefined && waits++ < 12);
             if (android && busy()) return waitFor(busy, () => controls.land(target));
             // Mounted rows can still wait for their extent. Then only a tracked jump keeps the queued write.
             if ("offset" in target && (!android || fits(target.offset)) && controls.scrollWithin?.(target.offset))

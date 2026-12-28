@@ -358,11 +358,21 @@ export const KeyboardAwareLegendList = typedForwardRef(function KeyboardAwareLeg
     // Worklets deep-copy captured objects; keep only the primitive in the reaction scope.
     const isHorizontal = !!rest.horizontal;
     // Android applies the inset after the first layout, but the first frame already opens at the end.
-    const [initialInset] = React.useState(() =>
-        Platform.OS === "android" && !isHorizontal && rest.initialScrollAtEnd && contentInsetEndAdjustment
-            ? Math.max(0, contentInsetEndAdjustment.value)
-            : undefined,
-    );
+    const [initialInset] = React.useState(() => {
+        if (Platform.OS !== "android" || isHorizontal) return;
+        if (rest.initialScrollAtEnd && contentInsetEndAdjustment) return Math.max(0, contentInsetEndAdjustment.value);
+        // The list can mount the last row directly when no keyboard padding is pending.
+        if (
+            !initialKeyboardHeight &&
+            !contentInsetEndAdjustment &&
+            !rest.contentInset?.bottom &&
+            rest.synchronous &&
+            !anchoredEndSpace &&
+            typeof rest.initialScrollIndex === "object" &&
+            rest.initialScrollIndex?.viewPosition === 1
+        )
+            return 0;
+    });
     const reportViewabilityInset = useCallback((inset: number) => {
         refLegendList.current?.reportViewabilityInsetEndInternal?.(inset);
     }, []);

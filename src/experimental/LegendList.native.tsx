@@ -433,6 +433,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     // Fabric reports momentum end for instant corrections as well as gestures.
     const [receipt] = useState<Receipt>(() => ({ expires: 0, reach: 0 }));
     const write = useCallback((offset: number, owner: Controls<T>) => {
+        // The reveal supplies this offset. A queued command could run again after the measured rows mount.
+        if (reserved.current) return expectOffset(owner, offset);
         if (ios && !owner.active) owner.view.held?.receipts?.record(hostPosition.offset);
         receipt.awaiting = true;
         const following = !macos && !owner.active && !!owner.props.maintainScrollAtEnd && owner.view.atEnd;
@@ -446,9 +448,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         receipt.goal = offset;
         // A busy Android phone can take seconds to report a write.
         receipt.expires = currentTime() + (android ? 4000 : 500);
-        // The reveal mounts the offset. Android can run a command sent before the scroll view exists after that.
-        // Another offset, such as one that `onReady` asks for, still needs a command.
-        if (reserved.current && (owner.placing || offset === receipt.mounted)) return expectOffset(owner, offset);
         // Measurement can move the anchor again after UIKit has ended deceleration.
         receipt.correction =
             !owner.moving && (owner.active || owner.view.frame.correction === offset) ? offset : undefined;
@@ -472,7 +471,27 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const [sampled, setSampled] = useState(false);
     const anchored = props.initialScrollAtEnd || props.initialScrollIndex != null;
     const knownInset = props.initialContentInsetEndInternal !== undefined;
-    const [reserves] = useState(android && !h && !!props.initialScrollAtEnd && (!renderScrollComponent || knownInset));
+    // Only a last row aligned flush with the bottom can use the end reservation.
+    const [placeLast] = useState(() => {
+        const target = props.initialScrollIndex;
+        return (
+            android &&
+            nativeWindow &&
+            !props.showImmediately &&
+            !props.anchoredEndSpace &&
+            (!renderScrollComponent || knownInset) &&
+            typeof target === "object" &&
+            target != null &&
+            target.viewPosition === 1 &&
+            !target.viewOffset &&
+            !target.viewPositionFallback &&
+            target.index >= 0 &&
+            target.index === listLength(props) - 1
+        );
+    });
+    const [reserves] = useState(
+        placeLast || (android && !h && !!props.initialScrollAtEnd && (!renderScrollComponent || knownInset)),
+    );
     const [revealed, reveal] = useReducer(
         () => true,
         !!((props.showImmediately && !reserves) || (getFixedItemSize && !ios && !android) || !anchored),
@@ -487,7 +506,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     // Android clamps against the previous height. Reserve space until the measured offset mounts.
     const reserving = reserves && !visible;
     // The native controller mounts its own first window on iOS.
-    const fillsFromEnd = reserving || (placing && !h && !nativeWindow && !!props.initialScrollAtEnd);
+    const fillsFromEnd = (reserving && !placeLast) || (placing && !h && !nativeWindow && !!props.initialScrollAtEnd);
     // A measured opening can move away from the seed before iOS confirms its offset.
     // Fixed Android openings also need scroll samples to confirm placement.
     const suppress =
@@ -616,9 +635,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
               : placed.current;
     if (reserved.current && visible) {
         receipt.awaiting = true;
-        receipt.mounted = viewport.scroll;
     }
-    const motion = useMemo(() => nativeMotion(controls, !!h), [h]);
+    const motion = useMemo(() => nativeMotion(controls, !!h, reserved), [h]);
     // Android applies an offset before the layout of the same frame, so a mounted scroll view would clamp it to
     // the empty content. It follows the anchor after layout. The command corrects it once the rows have mounted.
     const open = () => {
@@ -632,7 +650,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     useLayoutEffect(() => {
         if (visible || !ready) return;
         // Rows without a size would move the end again before Android has mounted the anchor that follows it.
-        if (reserving) return viewport.filling || viewport.needsRows(true) ? undefined : open();
+        if (reserving) return viewport.filling || viewport.needsRows(!placeLast) ? undefined : open();
         // A followed end can still receive the old screen-sized offset after the host shrinks.
         const retargeted = opening?.follow && props.initialScrollAtEnd && initial?.y !== viewport.scroll;
         // Android can drop the first write while it mounts the content view, so fixed rows still wait.
@@ -772,7 +790,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     useLayoutEffect(() => {
         placed.current = mountOffset;
         if (reserving) viewport.nativeSize = reservedExtent(frame.total);
-        else if (reserved.current) viewport.openedAtEnd = viewport.atEnd;
+        else if (reserved.current && !placeLast) viewport.openedAtEnd = viewport.atEnd;
         reserved.current = reserving;
         receipt.confirm = suppress;
         receipt.reach = windowDistance;

@@ -55,12 +55,16 @@ function openChat(
         ref = React.createRef<Handle>(),
         missingRow,
         coalesced,
+        lastIndex,
+        viewOffset,
         ...listProps
     }: {
         coalesced?: boolean;
         missingRow?: number;
         inset?: number;
         anchorIndex?: number;
+        lastIndex?: boolean;
+        viewOffset?: number;
         ref?: React.RefObject<Handle | null>;
         alignItemsAtEnd?: boolean;
         anchoredEndSpace?: { anchorIndex: number };
@@ -126,10 +130,12 @@ function openChat(
                 data={Array.from({ length: 200 }, (_, i) => i)}
                 estimatedItemSize={150}
                 {...listProps}
-                initialScrollAtEnd
+                initialScrollAtEnd={!lastIndex}
+                initialScrollIndex={lastIndex ? { index: 199, viewOffset, viewPosition: 1 } : undefined}
                 keyExtractor={String}
                 ref={ref as never}
                 renderItem={() => <View />}
+                synchronous={lastIndex ? { getController: () => () => null } : undefined}
                 {...(custom as object)}
             />
         </React.Profiler>
@@ -215,6 +221,7 @@ function openChat(
     };
     return {
         applyInset,
+        commands,
         commits,
         frame,
         lastRowTop,
@@ -689,6 +696,65 @@ test.each(["android", "ios"])("fills the %s window if the last measurement never
         expect(measured.has(188)).toBe(true);
     } finally {
         now.mockRestore();
+        chat.unmount();
+    }
+});
+
+test.each([undefined, 0])("mounts the measured last index without a scroll command (inset %s)", (inset) => {
+    const chat = openChat((index) => 80 + (index % 5) * 40, { inset, lastIndex: true, maintainScrollAtEnd: true });
+    try {
+        const { scroll, contentLength } = chat.ref.current!.getState();
+        expect(scroll).toBeGreaterThan(0);
+        expect(chat.commits.at(-1)?.opacity).toBe(1);
+        expect(chat.commands).toEqual([]);
+        chat.frame();
+        expect(chat.native.offset).toBeCloseTo(contentLength - HEIGHT, 0);
+        expect(chat.commands).toEqual([]);
+    } finally {
+        chat.unmount();
+    }
+});
+
+test("onReady can override a mounted last-index offset", async () => {
+    const listRef = React.createRef<Handle>();
+    const chat = openChat(() => 150, {
+        inset: 0,
+        lastIndex: true,
+        ref: listRef,
+        maintainScrollAtEnd: true,
+        onReady: () => {
+            void listRef.current!.scrollToOffset({ animated: false, offset: 29200 });
+        },
+    });
+    try {
+        for (let i = 0; i < 40; i++) {
+            chat.frame();
+            await Promise.resolve();
+        }
+        expect(chat.native.offset).toBe(29200);
+        expect(listRef.current!.getState().scroll).toBe(29200);
+    } finally {
+        chat.unmount();
+    }
+});
+
+test("a last-index target with an explicit gap keeps normal placement", () => {
+    const chat = openChat(() => 150, { lastIndex: true, viewOffset: 20 });
+    try {
+        expect(chat.commits.every((commit) => commit.extent < 500000)).toBe(true);
+        expect(chat.commands.length).toBeGreaterThan(0);
+    } finally {
+        chat.unmount();
+    }
+});
+
+test("a missing row measurement cannot leave a last-index chat hidden", () => {
+    const chat = openChat(() => 150, { missingRow: 199, lastIndex: true });
+    try {
+        expect(chat.commits.at(-1)?.opacity).toBe(0);
+        act(() => clock.advance(500));
+        expect(chat.commits.at(-1)?.opacity).toBe(1);
+    } finally {
         chat.unmount();
     }
 });
