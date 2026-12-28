@@ -36,8 +36,10 @@ export function expectOffset<T>(c: Controls<T>, offset: number, retry?: (value: 
     if (!c.moving || c.animation !== undefined || v.approach) return;
     const sent = v.jump?.sent;
     if (sent && sent.push(offset) > 32) sent.shift();
-    // Native already shows this offset, unless it has yet to run an earlier write.
-    if (offset === c.observed && abs((sent?.at(-2) ?? offset) - offset) < 1) return arrived(c, offset);
+    // Native rounds to physical pixels and reports nothing when this pixel already shows, unless it has yet to
+    // run an earlier write.
+    const pixel = (y: number) => Math.round(y * ReactNative.PixelRatio.get());
+    if (pixel(offset) === pixel(c.observed!) && abs((sent?.at(-2) ?? offset) - offset) < 1) return arrived(c, offset);
     c.awaitingOffset = offset;
     // A lost native event must not block the caller or authorize a page load.
     if (seekingStart(c)) return c.expire(100, c.resolve);

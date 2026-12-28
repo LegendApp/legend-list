@@ -329,4 +329,40 @@ describe.each(["ios", "android", "macos"])("jump receipts on %s", (os) => {
         list.frames();
         expect(list.state().scroll).toBe(0);
     });
+
+    // Native snaps a command to a physical pixel and reports nothing when that pixel is already showing.
+    test("a jump to the pixel already showing settles without a receipt", async () => {
+        const list = open(os, { ratio: 3 });
+        list.scroll(2500);
+        let settled = false;
+        act(() => {
+            void list.ref.current!.scrollToOffset({ animated: false, offset: 2500.000086 }).then(() => {
+                settled = true;
+            });
+        });
+        list.frames();
+        await Promise.resolve();
+        expect(settled).toBe(true);
+    });
+
+    test("a jump to the next pixel waits for its receipt", async () => {
+        const list = open(os, { ratio: 3 });
+        list.scroll(2500);
+        const offset = 2500 + 1 / 3;
+        let settled = false;
+        act(() => {
+            void list.ref.current!.scrollToOffset({ animated: false, offset }).then(() => {
+                settled = true;
+            });
+        });
+        list.frames();
+        await Promise.resolve();
+        expect(list.writes.at(-1)).toBe(offset);
+        expect(settled).toBe(false);
+        list.scroll(offset);
+        list.frames();
+        await Promise.resolve();
+        expect(settled).toBe(true);
+        expect(list.state().scroll).toBe(offset);
+    });
 });
