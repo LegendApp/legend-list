@@ -4134,6 +4134,61 @@ test.each([false, true])(
     },
 );
 
+test("keeps row sizes with their items after an insert when the row view keeps its first ref", () => {
+    const sizes: Record<string, number> = { a: 40, b: 40, c: 40, first: 40, tall: 90 };
+    type Measure = (x: number, y: number, width: number, height: number) => void;
+    const Mounted = React.createContext({ item: "" });
+    const Item = ({ item }: { item: string }) => {
+        React.useContext(Mounted).item = item;
+        return null;
+    };
+    // Reanimated.View attaches the callback it mounted with and ignores a new one.
+    const Row = ({ children, refView }: React.PropsWithChildren<{ refView: React.Ref<View> }>) => {
+        const [mounted] = React.useState({ item: "", ref: refView });
+        React.useImperativeHandle(
+            mounted.ref,
+            () => ({ measure: (write: Measure) => write(0, 0, 300, sizes[mounted.item]) }) as View,
+            [],
+        );
+        return <Mounted.Provider value={mounted}>{children}</Mounted.Provider>;
+    };
+    const Surface = React.forwardRef((props: React.PropsWithChildren, ref) => {
+        React.useImperativeHandle(ref, () => ({
+            measure: (write: Measure) => write(0, 0, 300, 600),
+            scrollTo: () => {},
+        }));
+        return <>{props.children}</>;
+    });
+    const list = React.createRef<Handle>();
+    let tree: ReactTestRenderer | undefined;
+    const show = (data: string[]) => {
+        const app = (
+            <LegendList
+                data={data}
+                estimatedItemSize={50}
+                extraData={data}
+                keyExtractor={String}
+                positionComponentInternal={Row}
+                recycleItems
+                ref={list}
+                renderItem={({ item }: { item: string }) => <Item item={item} />}
+                renderScrollComponent={(props) => <Surface {...props} />}
+            />
+        );
+        act(() => {
+            if (tree) tree.update(app);
+            else tree = TestRenderer.create(app);
+        });
+        return data.map((_, index) => list.current!.getState().sizeAtIndex(index));
+    };
+    try {
+        expect(show(["a", "b", "tall", "c"])).toEqual([40, 40, 90, 40]);
+        expect(show(["first", "a", "b", "tall", "c"])).toEqual([40, 40, 40, 90, 40]);
+    } finally {
+        act(() => tree?.unmount());
+    }
+});
+
 test.each(["cancel", "land", "reverse", "queued", "clamp", "ios", "animated", "interrupted"])(
     "coordinates tail growth with synchronous preparation (%s)",
     (scenario) => {
