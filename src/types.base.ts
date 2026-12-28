@@ -271,9 +271,9 @@ interface LegendListSpecificProps<ItemT, TItemType extends string | undefined> {
 
     /**
      * Clip ordinary native item containers, including their separators, to their layout bounds.
-     * Use true for bounded rows or return false for items with overhanging badges, shadows or animations.
+     * Set false for the whole list or return false for items with overhanging badges, shadows or animations.
      * Sticky headers and custom position wrappers keep control of their own overflow.
-     * @default false
+     * @default true
      */
     clipItemOverflow?: boolean | ((item: ItemT, index: number) => boolean);
 

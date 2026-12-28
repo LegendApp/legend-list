@@ -226,7 +226,7 @@ const NativeRow = memo(function RenderNativeRow<T>(props: NativeProps<T>) {
     if (inferCross) style[cross] = undefined;
     if (!ready) style.opacity = 0;
     if (sticky) style.zIndex = index + 1000;
-    const clip = props.clipItemOverflow;
+    const clip = props.clipItemOverflow ?? true;
     if (clip && !sticky && !custom && row.item !== undefined && (clip === true || clip(row.item, index))) {
         style.overflow = "hidden";
     }

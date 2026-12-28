@@ -130,9 +130,9 @@ const sync = (adapter: Partial<SynchronousScrollAdapter> = {}): SynchronousScrol
     ...adapter,
 });
 
-test("keeps sticky header overflow visible with item clipping enabled", () => {
+test("keeps sticky header overflow visible with default item clipping", () => {
     const Header = () => null;
-    const list = mountList({ clipItemOverflow: true, synchronous: sync({ getStickyHeader: () => Header }) });
+    const list = mountList({ synchronous: sync({ getStickyHeader: () => Header }) });
     try {
         const headers = list.tree.root.findAllByType(Header);
         expect(headers.length).toBeGreaterThan(0);
