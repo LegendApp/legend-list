@@ -13,6 +13,7 @@
 - Fix: On iOS with the synchronous scroll adapter, far jumps no longer flash an empty frame before they land, and landing near the start calls `onStartReached`.
 - Fix: On iOS, an instant jump that interrupts an animated scroll keeps its rows mounted and reports a steady position while the animation's last events arrive.
 - Fix: On Android, animated scrolls across a long list no longer show blank areas. On iOS and Android they land on the same item if older items load on the way, and reaching the start calls `onStartReached`.
+- Fix: On iOS and Android, a fling in a list with an end inset, such as a chat with a composer, keeps its position tracked when rows above it resize or older items load.
 - Fix: Native lists stop reporting that they follow the end once an animated scroll leaves it.
 - Fix: On iOS, a short jump or a drag between jumps no longer makes the next jump finish early.
 - Fix: The synchronous scroll adapter 0.2.3 keeps pending Android jumps when content shrinks and waits for overlapping rows to settle before scrolling on iOS. Rebuild the native app after updating the adapter.

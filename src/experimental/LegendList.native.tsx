@@ -1043,11 +1043,13 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const staleOffset = (size: number | undefined, offset: number) => {
         const { beforeShift: prior, shiftFrom: from, scroll } = viewport;
         if (viewport.deferred && viewport.shift !== hostPosition.shift) return true;
+        // Native keeps end insets outside contentSize, but the total includes them.
+        const total = viewport.frame.total - outer();
         // A separate resize may already have changed the reported height. Compare it with both extents.
         if (
             prior &&
             size &&
-            abs(viewport.frame.total - size) > max(epsilon, abs(size - prior)) &&
+            abs(total - size) > max(epsilon, abs(size - prior)) &&
             (from === undefined || abs(offset - from) < abs(scroll - from) / 2)
         )
             return true;
