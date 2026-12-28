@@ -3,7 +3,7 @@ import { PixelRatio, Platform, ScrollView, View } from "react-native";
 
 import { LegendList } from "@/experimental/react-native";
 import type { Handle } from "@/experimental/useViewport";
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { act } from "../helpers/testingLibrary";
 import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
 import { installFakeClock } from "../helpers/webScrollHarness";
@@ -53,8 +53,10 @@ function openChat(
         inset,
         anchorIndex,
         ref = React.createRef<Handle>(),
+        missingRow,
         ...listProps
     }: {
+        missingRow?: number;
         inset?: number;
         anchorIndex?: number;
         ref?: React.RefObject<Handle | null>;
@@ -177,6 +179,7 @@ function openChat(
             createNodeMock: (element) => {
                 if (element.type === "ScrollView") return host;
                 const index = rowIn(element);
+                if (index !== undefined && index === missingRow) return { measure: () => {} };
                 return { measure: (read: Measure) => read(0, 0, WIDTH, index === undefined ? 0 : sizeOf(index)) };
             },
         });
@@ -486,6 +489,28 @@ test("mounts one row of a new type at a time when many short rows of another typ
         expect(chat.commits.at(-1)!.opacity).toBe(1);
         expect(Math.min(...measured)).toBe(189);
     } finally {
+        chat.unmount();
+    }
+});
+
+test.each(["android", "ios"])("fills the %s window if the last measurement never arrives", (os) => {
+    Object.assign(Platform, { OS: os });
+    const now = spyOn(performance, "now").mockImplementation(() => clock.now);
+    const measured = new Set<number>();
+    const chat = openChat(
+        (index) => {
+            measured.add(index);
+            return 50;
+        },
+        { missingRow: 199 },
+    );
+    try {
+        for (let i = 0; i < 32; i++) chat.frame();
+        expect(chat.native.extent).toBeLessThan(500_000);
+        expect(measured.has(198)).toBe(true);
+        expect(measured.has(188)).toBe(true);
+    } finally {
+        now.mockRestore();
         chat.unmount();
     }
 });

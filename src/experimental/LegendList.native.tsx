@@ -562,6 +562,19 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         if (!retargeted && frame.rows.length && frame.rows.every((row) => row.fixed)) return reveal();
         return motion.waitForInitial(reveal, initial?.[coordinate]);
     }, [motion, visible, ready, reserving && frame]);
+    useLayoutEffect(() => {
+        if (!reserving || !ready) return;
+        // A detached row can miss its measurement. Release the reservation even if no more frames arrive.
+        const timeout = setTimeout(reveal, 450);
+        return () => clearTimeout(timeout);
+    }, [reserving, ready]);
+    useLayoutEffect(() => {
+        // A timed-out end fill still needs a normal window around the unmeasured row.
+        if (!fillsFromEnd && viewport.filling) {
+            viewport.filling = false;
+            publish(viewport.relayout());
+        }
+    }, [fillsFromEnd]);
     useLayoutEffect(motion.mount, [motion]);
 
     useLayoutEffect(() => {
