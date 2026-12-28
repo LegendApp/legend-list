@@ -78,9 +78,6 @@ type BlockView = React.ComponentType<React.ComponentPropsWithRef<typeof ReactNat
 type MacNative = { NativeComponentRegistry: { get(name: string, config: () => object): BlockView } };
 let macRow: BlockView | false | undefined;
 
-// The enclosing View already resets text ancestry. Row wrappers only pass native props.
-const RowView =
-    (ReactNative as { unstable_NativeView?: typeof ReactNative.View }).unstable_NativeView ?? ReactNative.View;
 type LineProps = Omit<React.ComponentProps<typeof ReactNative.View>, "style"> & { style: Mutable<ViewStyle> };
 function lineView(props: LineProps, ref: React.Ref<NativeView>, style = props.style) {
     const top = style.top;
@@ -109,7 +106,7 @@ function lineView(props: LineProps, ref: React.Ref<NativeView>, style = props.st
             }
         }
     }
-    return <RowView {...props} ref={ref} style={style} />;
+    return <ReactNative.View {...props} ref={ref} style={style} />;
 }
 
 type NativeProps<T> = Pick<ReturnType<typeof useViewport<T>>, "cell" | "controls"> & {
