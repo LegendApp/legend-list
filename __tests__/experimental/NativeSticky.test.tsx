@@ -130,6 +130,22 @@ const sync = (adapter: Partial<SynchronousScrollAdapter> = {}): SynchronousScrol
     ...adapter,
 });
 
+test("keeps sticky header overflow visible with item clipping enabled", () => {
+    const Header = () => null;
+    const list = mountList({ clipItemOverflow: true, synchronous: sync({ getStickyHeader: () => Header }) });
+    try {
+        const headers = list.tree.root.findAllByType(Header);
+        expect(headers.length).toBeGreaterThan(0);
+        for (const header of headers) expect(header.props.style.overflow).toBeUndefined();
+        const row = list.tree.root.find(
+            (node) => node.type === View && node.props.nativeID === "legend-list-sync-row:1",
+        );
+        expect(row.props.style.overflow).toBe("hidden");
+    } finally {
+        list.unmount();
+    }
+});
+
 test("only resolves the adapter's native header for an active controller with sticky rows", () => {
     const getStickyHeader = mock(() => undefined);
     const list = mountList({

@@ -75,6 +75,7 @@ type ScrollViewPropsWeb = Omit<
 type LegendListPropsOverrides<Props> = Omit<
     Props,
     | "synchronous"
+    | "clipItemOverflow"
     | "anchoredEndSpace"
     | "refScrollView"
     | "renderScrollComponent"

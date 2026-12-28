@@ -183,7 +183,7 @@ const layoutKeys = layoutNames.split(" ") as Names<typeof layoutNames>[];
 const listKeys = new Set<string>(
     (
         layoutNames +
-        " onReady onViewableItemsChanged refreshing onRefresh showImmediately onLayout progressViewOffset renderItem refScrollView renderScrollComponent drawDistance dataKey experimental_adaptiveRender alwaysRender onFirstVisibleItemChanged onUserScroll contentContainerClassName data onMetricsChange onLoad extraData onScroll children useWindowScroll contentContainerStyle scrollElement synchronous onStickyHeaderChange snapToIndices contentInsetEndAdjustment dataSource"
+        " onReady onViewableItemsChanged refreshing onRefresh showImmediately onLayout progressViewOffset renderItem refScrollView renderScrollComponent drawDistance dataKey experimental_adaptiveRender alwaysRender onFirstVisibleItemChanged onUserScroll contentContainerClassName data onMetricsChange onLoad extraData onScroll children useWindowScroll contentContainerStyle scrollElement synchronous clipItemOverflow onStickyHeaderChange snapToIndices contentInsetEndAdjustment dataSource"
     ).split(" "),
 );
 export function hostProps<P extends object>(props: P) {

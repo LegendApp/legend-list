@@ -6065,3 +6065,47 @@ test.each([3, 20])("opens Android RTL at index zero with %i rows", (count) => {
         Object.assign(Platform, { OS: system });
     }
 });
+
+test("clips only opted-in item containers and clears overflow on reassignment", () => {
+    const data = [0, 1, 2];
+    const renderItem = ({ item }: { item: number }) => <Text>{String(item)}</Text>;
+    const keyExtractor = (_item: number, index: number) => String(index);
+    const getFixedItemSize = () => 50;
+    const list = (clipItemOverflow?: boolean | ((item: number, index: number) => boolean), items = data) => (
+        <LegendList
+            clipItemOverflow={clipItemOverflow}
+            data={items}
+            getFixedItemSize={getFixedItemSize}
+            keyExtractor={keyExtractor}
+            recycleItems
+            renderItem={renderItem}
+        />
+    );
+    let tree!: ReactTestRenderer;
+    const overflow = (item: number) => {
+        let node = tree.root.find((label) => label.type === Text && label.props.children === String(item)).parent!;
+        while (!node.props.style) node = node.parent!;
+        return StyleSheet.flatten(node.props.style).overflow;
+    };
+    try {
+        act(() => {
+            tree = TestRenderer.create(list());
+        });
+        act(() =>
+            tree.root.findByType(ScrollView).props.onLayout({ nativeEvent: { layout: { height: 200, width: 320 } } }),
+        );
+        expect(overflow(0)).toBeUndefined();
+        act(() => tree.update(list(true)));
+        expect(overflow(0)).toBe("hidden");
+        expect(tree.root.findByType(ScrollView).props).not.toHaveProperty("clipItemOverflow");
+        const shouldClip = (item: number, index: number) => item !== 1 && index !== 2;
+        act(() => tree.update(list(shouldClip)));
+        expect(data.map(overflow)).toEqual(["hidden", undefined, undefined]);
+        act(() => tree.update(list(shouldClip, [1, 0, 2])));
+        expect(data.map(overflow)).toEqual(["hidden", undefined, undefined]);
+        act(() => tree.update(list(false)));
+        expect(overflow(0)).toBeUndefined();
+    } finally {
+        act(() => tree?.unmount());
+    }
+});

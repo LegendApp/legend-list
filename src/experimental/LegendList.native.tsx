@@ -114,6 +114,7 @@ type NativeProps<T> = Pick<ReturnType<typeof useViewport<T>>, "cell" | "controls
     outer: number;
     rounding?: number;
     row: Row<T>;
+    clipItemOverflow?: Props<T>["clipItemOverflow"];
     top: number;
     attached: Set<number>;
     inferCross?: boolean;
@@ -225,6 +226,10 @@ const NativeRow = memo(function RenderNativeRow<T>(props: NativeProps<T>) {
     if (inferCross) style[cross] = undefined;
     if (!ready) style.opacity = 0;
     if (sticky) style.zIndex = index + 1000;
+    const clip = props.clipItemOverflow;
+    if (clip && !sticky && !custom && row.item !== undefined && (clip === true || clip(row.item, index))) {
+        style.overflow = "hidden";
+    }
     const cell = props.cell(row, identity, props.separator);
     const children = backdrop ? (
         <>
@@ -959,6 +964,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     attached={attached}
                     backdrop={following === undefined ? undefined : props.stickyHeaderConfig?.backdropComponent}
                     cell={cell}
+                    clipItemOverflow={props.clipItemOverflow}
                     controls={controls}
                     custom={custom}
                     driver={driver}
@@ -1000,6 +1006,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             epoch,
             custom && controls.moving,
             cell,
+            props.clipItemOverflow,
             props.stickyHeaderConfig?.backdropComponent,
             props.stickyHeaderConfig?.offset,
             hideUntilMeasured,
