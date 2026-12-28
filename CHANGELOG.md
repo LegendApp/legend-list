@@ -9,6 +9,7 @@
 - Fix: On Android, a list that opens at the end stays there when a row above changes height or new items arrive just after it shows.
 - Fix: On these lists, `showImmediately` with `initialScrollAtEnd` no longer shows rows at estimated positions before the list reaches its end.
 - Fix: On Android, a list that opens at the end no longer stops short of it when measuring the rows above first shrinks and then grows the content.
+- Fix: On Android, a list with `initialScrollAtEnd` that mounts before its data opens at the end without a blank screen.
 - Fix: The synchronous scroll adapter 0.2.2 keeps Android flings more consistent as rows mount. Update the adapter and rebuild the native app if you use synchronous scrolling.
 - Fix: On iOS, a list with a top `contentInset` opens below the inset, as in v3, instead of under it. It stays there when the inset changes, for example when a header reports its height after the first render.
 - Fix: Jumping to an offset lands there even if the rows it shows turn out taller or shorter than estimated.

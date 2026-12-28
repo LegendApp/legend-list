@@ -269,7 +269,9 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         if (!animated && !interrupted && pending === undefined) {
             // The Android animator outlives an instant scrollTo. Wait for its final receipt.
             if (android && animating()) return waitFor(animating, () => controls.land(target));
-            if ("offset" in target && controls.scrollWithin?.(target.offset)) return true;
+            // Mounted rows can still wait for their extent. Then only a tracked jump keeps the queued write.
+            if ("offset" in target && (!android || fits(target.offset)) && controls.scrollWithin?.(target.offset))
+                return true;
         }
         if (!controls.host?.current?.scrollTo) return false;
         if (!animated) {
