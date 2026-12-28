@@ -471,14 +471,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const nativeWindow = !!Controller && distance > 0 && (ios || android);
     const [sampled, setSampled] = useState(false);
     const anchored = props.initialScrollAtEnd || props.initialScrollIndex != null;
-    // A custom scroll component can report an inset that moves the end, unless the list knows it up front.
-    const [reserves] = useState(
-        () =>
-            android &&
-            !h &&
-            !!props.initialScrollAtEnd &&
-            (!renderScrollComponent || props.pendingContentInsetEndInternal !== undefined),
-    );
+    const knownInset = props.initialContentInsetEndInternal !== undefined;
+    const [reserves] = useState(android && !h && !!props.initialScrollAtEnd && (!renderScrollComponent || knownInset));
     const [revealed, reveal] = useReducer(
         () => true,
         !!((props.showImmediately && !reserves) || (getFixedItemSize && !ios && !android) || !anchored),
@@ -490,8 +484,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const late = lateRef.current;
     const visible = revealed || unfilled;
     const placing = ios && !visible;
-    // Android clamps an offset to the content height it already has, so the content stays tall until the
-    // measured rows, their height and their offset can arrive in one commit.
+    // Android clamps against the previous height. Reserve space until the measured offset mounts.
     const reserving = reserves && !visible;
     // The native controller mounts its own first window on iOS.
     const fillsFromEnd = reserving || (placing && !h && !nativeWindow && !!props.initialScrollAtEnd);
@@ -907,7 +900,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const sticky = useNativeSticky(controls, host, coordinate, refreshCoordinates, Header);
     const Extent = !h && props.contentExtentComponentInternal;
     // Until the scroll view applies its inset, the layer owns the entire gap, including anchored blank space.
-    const pendingInset = props.pendingContentInsetEndInternal !== undefined;
+    const pendingInset = knownInset && controls.inset === undefined;
     const outer = () =>
         (viewport.inputs?.outside ?? 0) + (props.anchoredEndSpaceOwnerInternal === "scroll" ? viewport.trailing : 0);
     // The percentage resolves against the row layer. Insets outside it belong in the offset.

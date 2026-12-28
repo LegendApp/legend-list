@@ -35,8 +35,8 @@ type Common<T> = Omit<
     positionComponentInternal?: unknown;
     hasItemLayoutAnimationInternal?: boolean;
     anchoredEndSpaceOwnerInternal?: "list" | "scroll";
-    /** The end inset a custom scroll component has yet to apply. The content holds its space until then. */
-    pendingContentInsetEndInternal?: number;
+    /** End inset until the scroll component reports its own. */
+    initialContentInsetEndInternal?: number;
     contentInset?: Partial<import("@/types.base").Insets>;
 };
 type Info<T> = { index: number; extraData: unknown; type: string | undefined; item: T };
@@ -303,9 +303,8 @@ export function useViewport<T>(
     function offsets(report?: Partial<import("@/types.base").Insets> | null) {
         const end = horizontal ? (inverted ? "left" : "right") : "bottom";
         const native = isNative && ios ? props.contentInset : undefined;
-        const inset =
-            (report?.[end] ?? props.pendingContentInsetEndInternal ?? native?.[end] ?? 0) +
-            max(0, props.contentInsetEndAdjustment ?? 0);
+        const external = report === undefined ? props.initialContentInsetEndInternal : report?.[end];
+        const inset = (external ?? native?.[end] ?? 0) + max(0, props.contentInsetEndAdjustment ?? 0);
         const outside = isNative && props.anchoredEndSpaceOwnerInternal !== "scroll" && !inverted;
         return {
             insetEnd: paddingEnd,
@@ -369,26 +368,6 @@ export function useViewport<T>(
         return { frame: height || seeded ? viewport.frame : { generation: 0, rows: [], total: 0 } };
     });
     const [, renderList] = useState<Frame<T>>();
-    // A suspended fill must leave the committed empty viewport and its subscriptions intact.
-    const filling = !!(showImmediately && height && listLength({ data, dataSource }) && !viewport.geometry.length);
-    let { frame } = stream;
-    if (filling) {
-        const draft = new Viewport<T>();
-        draft.fillsFromEnd = !!fillsFromEnd;
-        draft.drawLimit = viewport.drawLimit;
-        frame = draft.update(layout());
-    }
-    const slots = useMemo(() => {
-        if (!props.recycleItems) return;
-        const pool = new Slots<T>(viewport);
-        pool.assign(frame);
-        return pool;
-    }, [!!props.recycleItems, !!(showImmediately && listLength({ data, dataSource }))]);
-    const activeSlots = useRef(slots);
-    useLayoutEffect(() => {
-        activeSlots.current = slots;
-        if (!filling) slots?.assign(viewport.frame, isNative ? undefined : stream.place?.(viewport, stream.frame));
-    }, [slots]);
     const publish = useCallback((next: Frame<T>) => {
         // Placing the group matters even when rows are not recycled.
         const origin = isNative ? undefined : stream.place?.(viewport, next);
@@ -406,6 +385,27 @@ export function useViewport<T>(
             owner.mode = props.experimental_adaptiveRender?.initialMode ?? "normal";
         return owner;
     });
+    const edges = offsets(controls.inset);
+    // A suspended fill must leave the committed empty viewport and its subscriptions intact.
+    const filling = !!(showImmediately && height && listLength({ data, dataSource }) && !viewport.geometry.length);
+    let { frame } = stream;
+    if (filling) {
+        const draft = new Viewport<T>();
+        draft.fillsFromEnd = !!fillsFromEnd;
+        draft.drawLimit = viewport.drawLimit;
+        frame = draft.update(layout(edges));
+    }
+    const slots = useMemo(() => {
+        if (!props.recycleItems) return;
+        const pool = new Slots<T>(viewport);
+        pool.assign(frame);
+        return pool;
+    }, [!!props.recycleItems, !!(showImmediately && listLength({ data, dataSource }))]);
+    const activeSlots = useRef(slots);
+    useLayoutEffect(() => {
+        activeSlots.current = slots;
+        if (!filling) slots?.assign(viewport.frame, isNative ? undefined : stream.place?.(viewport, stream.frame));
+    }, [slots]);
     useEffect(() => {
         const widen = () => {
             // An empty list keeps the small buffer, so rows that arrive later also paint first.
@@ -420,7 +420,6 @@ export function useViewport<T>(
         let timer = setTimeout(widen, initialDelay(props, ios));
         return () => clearTimeout(timer);
     }, [height > 0, !viewport.geometry.length, sourceKey]);
-    const edges = offsets(controls.inset);
     const sync = () => {
         access.current = data;
         if (isDev) diagnostics!.props(props, controls.props);

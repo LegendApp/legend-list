@@ -443,7 +443,8 @@ export class Controls<T> {
     private report = (inset: Inset, driven = false, suppressFollow = driven) => {
         this.driven = this.view.driven = driven;
         this.suppressFollow = suppressFollow;
-        this.inset = inset;
+        // Undefined means the scroll view has not reported yet.
+        this.inset = inset ?? null;
         this.refresh();
     };
     ref: Ref = {

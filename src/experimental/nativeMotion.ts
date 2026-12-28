@@ -197,22 +197,23 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         const owned = owner === "scroll" && pending === undefined ? v.trailing : 0;
         return y + v.height <= extent + (android ? 0 : (v.inputs.outside ?? 0)) + owned + 1;
     }
+    function retryWrite(y: number, recheckSize: boolean) {
+        unmountedOffset = y;
+        retry = requestAnimationFrame(() => {
+            retry = undefined;
+            if (recheckSize && v.endWrite && v.atEnd) y = v.scroll;
+            if (recheckSize && !fits(y)) return;
+            unmountedOffset = undefined;
+            // Totals with the same rows can differ by rounding.
+            if (abs(v.scroll - y) < 0.01) send(y);
+        });
+    }
     function write(y: number) {
         moved = true;
         if (v.jump?.waiting && unmountedOffset === y) return;
         clearWrite();
         if (v.fling) return;
-        lowest = min(lowest, v.frame.total);
-        if (android && fits(y) && y + v.height > lowest + 1) {
-            // Android runs commands before the commits of the same frame, and a shorter commit among them
-            // clamps the offset again. Write it once they have mounted.
-            unmountedOffset = y;
-            retry = requestAnimationFrame(() => {
-                clearWrite();
-                if (abs(v.scroll - y) < 0.01) send(y);
-            });
-            return;
-        }
+        if (android) lowest = min(lowest, v.frame.total);
         if (!fits(y)) {
             unmountedOffset = y;
             v.endWrite = !!(v.inputs.maintainScrollAtEnd && v.intent);
@@ -230,25 +231,17 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                 retry = requestAnimationFrame(() => {
                     retry = undefined;
                 });
+        } else if (android && y + v.height > lowest + 1) {
+            // Android runs commands before commits. An intervening shrink would clamp this write.
+            return retryWrite(y, false);
         }
         send(y);
     }
     function mountedSize(size: number) {
-        extent = size;
+        extent = v.nativeSize = size;
         lowest = v.frame.total;
-        v.nativeSize = size;
-        if (retry === undefined && unmountedOffset !== undefined && fits(unmountedOffset)) {
-            retry = requestAnimationFrame(() => {
-                // Clearing the write also cancels this frame. The anchor can have moved a followed end since.
-                const y = v.endWrite && v.atEnd ? v.scroll : unmountedOffset!;
-                retry = undefined;
-                if (fits(y)) {
-                    unmountedOffset = undefined;
-                    // Totals with the same rows can differ by rounding.
-                    if (abs(v.scroll - y) < 0.01) send(y);
-                }
-            });
-        }
+        if (retry === undefined && unmountedOffset !== undefined && fits(unmountedOffset))
+            retryWrite(unmountedOffset, true);
     }
     function waitFor(pending: () => boolean, resume: () => void) {
         controls.nextFrame(() => {

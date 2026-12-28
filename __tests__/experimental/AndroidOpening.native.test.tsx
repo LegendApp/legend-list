@@ -82,7 +82,6 @@ function openChat(
     const commands: number[] = [];
     const native = { extent: 0, offset: 0 };
     let padding = 0;
-    let handedOff = false;
     let applied: number | undefined;
     let anchored = 0;
     let mounted = false;
@@ -114,15 +113,14 @@ function openChat(
         });
     };
     // A scroll component that owns the end inset, such as the one that follows the keyboard.
-    const custom = (pending?: number) =>
-        inset !== undefined && {
-            anchoredEndSpace: anchorIndex === undefined ? undefined : { anchorIndex },
-            anchoredEndSpaceOwnerInternal: "scroll" as const,
-            contentExtentComponentInternal: anchorIndex === undefined ? undefined : Extent,
-            pendingContentInsetEndInternal: pending,
-            renderScrollComponent: (props: object) => <ScrollView {...props} />,
-        };
-    const list = (pending?: number) => (
+    const custom = inset !== undefined && {
+        anchoredEndSpace: anchorIndex === undefined ? undefined : { anchorIndex },
+        anchoredEndSpaceOwnerInternal: "scroll" as const,
+        contentExtentComponentInternal: anchorIndex === undefined ? undefined : Extent,
+        initialContentInsetEndInternal: inset,
+        renderScrollComponent: (props: object) => <ScrollView {...props} />,
+    };
+    const list = () => (
         <React.Profiler id="list" onRender={record}>
             <LegendList
                 data={Array.from({ length: 200 }, (_, i) => i)}
@@ -132,7 +130,7 @@ function openChat(
                 keyExtractor={String}
                 ref={ref as never}
                 renderItem={() => <View />}
-                {...(custom(pending) as object)}
+                {...(custom as object)}
             />
         </React.Profiler>
     );
@@ -194,18 +192,14 @@ function openChat(
             },
         });
     });
-    act(() => tree!.update(list(inset)));
+    act(() => tree!.update(list()));
     const applyInset = (bottom = inset!) => {
         padding = bottom;
-        handedOff = true;
-        act(() => {
-            ref.current!.reportContentInset({ bottom });
-            tree!.update(list());
-        });
+        act(() => ref.current!.reportContentInset({ bottom }));
     };
     const load = (data: number[]) => {
         listProps.data = data;
-        act(() => tree!.update(list(handedOff ? undefined : inset)));
+        act(() => tree!.update(list()));
     };
     // The keyboard controller changes the padding and moves the content before the list hears about the inset.
     const moveKeyboard = (offset: number, bottom: number) => {
@@ -442,6 +436,20 @@ test("stays at the end when rows fold and grow while the keyboard closes", () =>
         frames(4);
         expect(chat.native.offset).toBe(end());
         expect(chat.ref.current!.getState().isAtEnd).toBe(true);
+    } finally {
+        chat.unmount();
+    }
+});
+
+test("clearing a reported inset does not restore the opening estimate", () => {
+    const chat = openChat(() => 150, { inset: 90 });
+    try {
+        chat.frame();
+        chat.applyInset();
+        chat.frame();
+        act(() => chat.ref.current!.reportContentInset());
+        chat.frame();
+        expect(chat.ref.current!.getState().contentLength).toBe(200 * 150);
     } finally {
         chat.unmount();
     }
