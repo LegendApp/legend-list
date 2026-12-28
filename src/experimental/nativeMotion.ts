@@ -145,15 +145,12 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean, rese
     let reveal: (() => void) | undefined;
     let nudged = false;
     function waitForInitial(show: () => void, seed?: number) {
-        const start = timestamp();
-        let ticks = 0;
+        const deadline = timestamp() + 450;
         let goal = v.scroll;
+        let ticks = 0;
         function check() {
-            if (v.scroll !== goal) {
-                ticks = 0;
-                goal = v.scroll;
-            }
-            ticks++;
+            ticks = goal === v.scroll ? ticks + 1 : 1;
+            goal = v.scroll;
             const end = v.inputs.initialScrollAtEnd && v.intent;
             // Fabric can drop the first end write while mounting the chat's content view.
             if (android && end && goal > 0 && controls.observed === undefined && fits(goal)) send(goal);
@@ -172,7 +169,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean, rese
             if (nudged) {
                 nudged = false;
                 send(goal);
-            } else if (done || timestamp() - start >= 450) return reveal?.();
+            } else if (done || timestamp() >= deadline) return reveal?.();
             else if (android && ticks === 3) {
                 nudged = true;
                 // Keep the nudge outside the one-point reveal tolerance after rounding.
@@ -180,16 +177,14 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean, rese
             } else if (ticks === 4) send(goal);
             startup = requestAnimationFrame(check);
         }
-        function clear() {
+        let startup = requestAnimationFrame(check);
+        function finish(cancelled = false) {
             cancelFrame(startup);
             reveal = undefined;
+            if (!cancelled) show();
         }
-        reveal = () => {
-            clear();
-            show();
-        };
-        let startup = requestAnimationFrame(check);
-        return clear;
+        reveal = finish;
+        return () => finish(true);
     }
     function fits(y: number) {
         // Android includes mounted keyboard padding in its measured extent, unless the scroll view owns it.
@@ -542,55 +537,37 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean, rese
         scroll(y: number, event: ScrollEvent) {
             const distance = abs(y - v.scroll);
             const e = event.nativeEvent;
-            if (android && v.inputs?.nativeAnchor && v.intent && !v.glide && !controls.active && !controls.moving) {
-                // Only shift an end position that actually reached the host. A receipt for an
-                // earlier extent can arrive after the next streaming update has committed.
-                if (distance < 1) v.nativeEnd = true;
-                else if (v.nativeEnd && abs(y - v.endOffset) >= 1 && abs(y + v.height - e.contentSize?.[axis]) < 1)
-                    return true;
-            }
+            const idle = !controls.active && !controls.moving;
+            const following = android && idle && v.inputs?.nativeAnchor && v.intent && !v.glide;
             const landing = v.landing && timestamp() < v.landing.expires;
-            const atNativeEnd = distance >= 1 && abs(y + e.layoutMeasurement?.[axis] - e.contentSize?.[axis]) < 1;
-            if (reveal) {
-                // Undo the nudge first. A late event for the goal can arrive before that.
-                if (nudged) return true;
-                if (distance >= 1) {
-                    // Fabric rounds to two-point steps above 2^24. Confirm the physical end
-                    // before revealing, and keep the logical end for subsequent appends.
-                    if (
-                        v.inputs.ios &&
-                        v.inputs.initialScrollAtEnd &&
-                        v.scroll >= 2 ** 24 &&
-                        distance < 2 &&
-                        atNativeEnd
-                    ) {
+            if (nudged) return true;
+            if (distance < 1) {
+                if (following) v.nativeEnd = true;
+                if (!v.filling) reveal?.();
+            } else {
+                const content = e.contentSize?.[axis];
+                // Ignore end receipts for an earlier content size while following.
+                if (following && v.nativeEnd && abs(y - v.endOffset) >= 1 && abs(y + v.height - content) < 1)
+                    return true;
+                const atEnd = abs(y + e.layoutMeasurement?.[axis] - content) < 1;
+                if (reveal) {
+                    // Above 2^24 Fabric rounds to two-point steps. Keep the logical offset.
+                    if (atEnd && v.inputs.ios && v.inputs.initialScrollAtEnd && v.scroll >= 2 ** 24 && distance < 2) {
                         clearWrite();
                         reveal();
                     }
                     return true;
                 }
-                if (!v.filling) reveal();
+                const aligning = idle && landing && v.landing?.initial && v.atEnd;
+                if (aligning && atEnd && v.inputs?.ios && !horizontal && abs(content - v.frame.total) >= 1) return true;
             }
-            // A late end event from the previous content size must not cancel initial alignment.
-            if (
-                v.inputs?.ios &&
-                !v.inputs.horizontal &&
-                landing &&
-                v.landing?.initial &&
-                !controls.active &&
-                !controls.moving &&
-                atNativeEnd &&
-                abs(e.contentSize?.height - v.frame.total) >= 1 &&
-                v.atEnd
-            )
-                return true;
             if (v.jump?.waiting) return true;
             // A report from before the waiting write must not replace its destination.
             const waiting = android && unmountedOffset !== undefined && !controls.active && !controls.moving;
             if (waiting && (abs(y - sent) < 1 || (v.endWrite && distance >= 1))) return true;
             if (distance < 1) clearWrite();
             if (delay) wait(landed(y) ? 16 : delay);
-            if (!reader || controls.active || controls.moving || landing) {
+            if (!reader || !idle || landing) {
                 sample = undefined;
                 return;
             }
