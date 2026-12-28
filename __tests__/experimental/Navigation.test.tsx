@@ -416,12 +416,12 @@ test.each(["unchanged", "corrected", "interrupted"])(
                 expect(opacity()).toBe(0);
                 if (scenario === "interrupted") {
                     for (let i = 0; i < 6 && writes.length < 2; i++) act(() => clock.tick());
-                    expect(writes).toEqual([157, 156]);
-                    act(() => surface.onScrollBeginDrag!(event(156)));
+                    expect(writes).toEqual([157, 155]);
+                    act(() => surface.onScrollBeginDrag!(event(155)));
                     act(() => surface.onScroll!(event(425)));
                     act(() => surface.onScrollEndDrag!(event(475)));
                     act(() => clock.advance(600));
-                    expect(writes).toEqual([157, 156]);
+                    expect(writes).toEqual([157, 155]);
                     expect(ref.current!.getState().scroll).toBe(475);
                 } else {
                     act(() => surface.onScroll!(event(137)));

@@ -156,18 +156,19 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             const end = v.inputs.initialScrollAtEnd && v.intent;
             // Fabric can drop the first end write while mounting the chat's content view.
             if (android && end && goal > 0 && controls.observed === undefined && fits(goal)) send(goal);
-            // Android doesn't reliably apply a horizontal mount offset, so only a reported offset counts there.
+            // Android can drop the mount offset on either axis, so wait for a scroll event.
             const seeded = !android && seed === goal && ticks >= 2 && controls.observed === undefined;
             // iOS can drop a followed end write and report the top inset before a retry lands.
             const landing = v.landing?.initial || (end && !android);
             // Logical 0 is the native origin unless the list is inverted (horizontal RTL) and can scroll.
-            const origin = !v.scroll && (!v.inputs.inverted || v.frame.total <= v.height + 1);
+            const origin = !goal && (!android || !v.inputs.inverted || v.frame.total <= v.height + 1);
             // The offset can land while rows still fill the viewport from its end.
             const landed = controls.observed !== undefined && abs(controls.observed - goal) < 1;
             const done = !v.filling && (!landing || origin || seeded || landed);
             if (done || timestamp() - start >= 450) reveal?.();
             else {
-                if (android && ticks === 3) send(max(0, goal - 1));
+                // Keep the nudge outside the one-point reveal tolerance after rounding.
+                if (android && ticks === 3) send(goal >= 2 ? goal - 2 : goal + 2);
                 if (ticks === 4) send(goal);
                 startup = requestAnimationFrame(check);
             }
