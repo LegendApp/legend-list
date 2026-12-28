@@ -11,6 +11,7 @@
 - Fix: On Android, a list that opens at the end no longer stops short of it when measuring the rows above first shrinks and then grows the content.
 - Fix: The synchronous scroll adapter 0.2.2 keeps Android flings more consistent as rows mount. Update the adapter and rebuild the native app if you use synchronous scrolling.
 - Fix: On iOS, a list with a top `contentInset` opens below the inset, as in v3, instead of under it. It stays there when the inset changes, for example when a header reports its height after the first render.
+- Fix: On iOS, a chat that starts empty below a top inset follows its first messages.
 - Fix: Jumping to an offset lands there even if the rows it shows turn out taller or shorter than estimated.
 - Fix: On iOS, far jumps in regular and masonry lists stay at the requested offset or item when the rows above them measure.
 - Fix: On iOS with the synchronous scroll adapter, far jumps no longer flash an empty frame before they land, and landing near the start calls `onStartReached`.

@@ -360,7 +360,8 @@ export class Viewport<T> {
             outside = 0,
         } = this.inputs;
         const total = this.geometry.total + header + footer + insetStart + insetEnd + this.trailing;
-        const pad = alignItemsAtEnd ? max(0, this.height - total - outside) : 0;
+        // Padding under a top inset would put the end below the place where UIKit rests short content.
+        const pad = alignItemsAtEnd ? max(0, this.height + this.minOffset - total - outside) : 0;
         this.leading = header + insetStart + pad;
         this.content = total + pad;
         return max(minimum, this.content) + outside;
