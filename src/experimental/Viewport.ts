@@ -635,21 +635,28 @@ export class Viewport<T> {
         // After an absolute Android jump, first measurements can arrive from both windows.
         // Only resizes of already measured rows should move the destination.
         const absolute = isNative && this.seek !== undefined && !this.pin;
-        // AppKit follows a growing end on the next frame. Keep the first visible end in place
-        // while the opening window fills, but still follow changes to already measured rows.
+        const opening = this.forward === undefined;
+        const mac = inputs.synchronous === "macos";
+        const initial = getOptions(inputs.initialScrollIndex);
+        const canHold = !this.pin && !this.held && this.seek === undefined;
+        // On mobile, learn the first screen before absorbing measurements from the buffer.
         const holdEnd =
-            inputs.synchronous === "macos" &&
-            inputs.showImmediately &&
-            inputs.initialScrollAtEnd &&
+            opening &&
             follow &&
-            this.forward === undefined &&
-            timestamp() < this.opening! &&
+            canHold &&
             this.atEnd &&
-            !this.pin &&
-            !this.landing &&
-            !this.held &&
-            this.seek === undefined &&
-            !inputs.anchoredEndSpace;
+            !inputs.anchoredEndSpace &&
+            timestamp() < this.opening! &&
+            (mac
+                ? !this.landing && inputs.showImmediately && inputs.initialScrollAtEnd
+                : inputs.synchronous === true &&
+                  geometry.sampled &&
+                  (inputs.initialScrollAtEnd ||
+                      (initial?.index === geometry.length - 1 &&
+                          initial.viewPosition === 1 &&
+                          !initial.viewOffset &&
+                          !initial.viewPositionFallback)) &&
+                  !this.needsRows());
         if (holdEnd) anchor = geometry.length;
         const oldTop = geometry.offset(anchor);
         let resized = 0;
@@ -686,14 +693,9 @@ export class Viewport<T> {
             start = max(0, min(geometry.at(max(0, this.resolveExtent() - this.height - this.leading)), end - 1));
         }
         if (!geometry.learn(start, end, this.height) && !changed) return;
-        // Once scrolling, only a real resize moves the row the reader is looking at.
-        const opening = this.forward === undefined;
-        // A corrective AppKit scroll can consume the next wheel step. Keep absolute
-        // coordinates for jumps, held windows and initial placement.
         if (holdEnd) geometry.holdTotal(oldTop + resized);
         else if (
-            (inputs.synchronous !== "macos" ||
-                (this.forward === false && !this.pin && !this.landing && !this.held && this.seek === undefined)) &&
+            (!mac || (canHold && !this.landing && this.forward === false)) &&
             keepSize(inputs.maintainVisibleContentPosition) &&
             (!opening || (this.landing?.initial && !this.startsAtEnd))
         )

@@ -189,9 +189,15 @@ test("a fully measured chat and a very inaccurate hint use the measured extent",
     expect(short.geometry.total).toBe(240);
     expect(short.scroll).toBe(0);
     for (const estimate of [6, 240]) {
-        const v = macChat({ estimatedItemSize: estimate });
-        v.update({ frame: v.frame, measurements: v.frame.rows.map((r) => [r, 40]) });
-        expect(v.geometry.total).toBe(400000);
+        for (const split of [false, true]) {
+            const v = macChat({ estimatedItemSize: estimate });
+            if (split) {
+                const last = v.frame.rows.find((r) => r.last)!;
+                v.update({ frame: v.frame, measurements: [[last, 40]] });
+            }
+            v.update({ frame: v.frame, measurements: v.frame.rows.map((r) => [r, 40]) });
+            expect(v.geometry.total).toBe(400000);
+        }
     }
 });
 
@@ -203,6 +209,37 @@ test("a tall last row can keep its opening offset without a sample of multiple i
     expect(v.endOffset).toBeCloseTo(end, 5);
     expect(v.geometry.offset(last.index)).toBeCloseTo(end + v.height - 800, 5);
 });
+
+test.each(["opening", "expired", "appended", "newest measured"])(
+    "the opening estimate belongs only to the original rows (%s)",
+    (phase) => {
+        const items = data.slice(0, 8);
+        const v = macChat({ data: items }, 320);
+        const measure = (index: number, height: number) => {
+            const row = v.frame.rows.find((r) => r.index === index)!;
+            v.update({ frame: v.frame, measurements: [[row, height]] });
+        };
+        const append = () => v.update({ height: v.height, inputs: { ...v.inputs, data: [...items, 8] } });
+        v.update({ frame: v.frame, measurements: v.frame.rows.filter((r) => !r.last).map((r) => [r, 30]) });
+        expect(v.geometry.size(7)).toBe(110);
+        if (phase === "opening" || phase === "expired") {
+            if (phase === "expired") v.opening = 0;
+            measure(7, 110);
+            expect(v.geometry.total).toBe(320);
+            append();
+        } else {
+            append();
+            expect(v.geometry.total).toBe(360);
+            if (phase === "newest measured") {
+                measure(8, 40);
+                expect(v.geometry.size(7)).toBe(110);
+            }
+            measure(7, 110);
+        }
+        expect(v.geometry.total).toBe(360);
+        expect(v.geometry.size(8)).toBe(40);
+    },
+);
 
 test("later appends use real size corrections even before the first gesture", () => {
     const v = macChat();
@@ -225,4 +262,74 @@ test("other opening and following policies still correct the scroll extent", () 
         v.update({ frame: v.frame, measurements: v.frame.rows.map((r) => [r, 35]) });
         expect(v.geometry.total).toBeCloseTo(350000, 5);
     }
+});
+
+function mobileChat(options: Partial<ListInputs<number>>) {
+    const v = new Viewport<number>();
+    const inputs: ListInputs<number> = {
+        data,
+        drawDistance: 500,
+        estimatedItemSize: 100,
+        estimateFromRows: "visible",
+        initialScrollAtEnd: true,
+        ios: true,
+        keyExtractor: String,
+        maintainScrollAtEnd: true,
+        native: true,
+        synchronous: true,
+        ...options,
+    };
+    v.drawLimit = 0;
+    v.update({ height: 600, inputs });
+    const fill = (rowHeight: number) => {
+        const { frame } = v;
+        const rows = frame.rows.filter((r) => v.geometry.needsSize(r));
+        expect(rows.length).toBeGreaterThan(0);
+        v.update({ frame, measurements: rows.map((r) => [r, rowHeight]) });
+    };
+    fill(120);
+    const widen = () => {
+        v.drawLimit = Infinity;
+        v.relayout({ suppressFollow: true });
+        fill(200);
+    };
+    return { inputs, v, widen };
+}
+
+test.each([
+    [true, true],
+    [true, false],
+    [false, true],
+    [false, false],
+])("preserve the measured end as the buffer fills (iOS %s, index target %s)", (ios, indexTarget) => {
+    const { v, widen } = mobileChat({
+        initialScrollAtEnd: !indexTarget,
+        initialScrollIndex: indexTarget ? { index: data.length - 1, viewPosition: 1 } : undefined,
+        ios,
+    });
+    const first = v.scroll;
+    expect(first).toBe(120 * data.length - 600);
+    widen();
+    expect(v.endOffset).toBeCloseTo(first, 5);
+    expect(v.scroll).toBeCloseTo(first, 5);
+    const last = v.frame.rows.find((r) => r.last)!;
+    v.update({ frame: v.frame, measurements: [[last, 160]] });
+    expect(v.endOffset).toBeCloseTo(first + 40, 5);
+});
+
+test.each(["expired", "opted out", "async", "scrolled", "seek", "append"])("keep absolute offsets for %s", (state) => {
+    const { v, inputs, widen } = mobileChat({
+        maintainScrollAtEnd: state === "opted out" ? { on: { itemLayout: false } } : true,
+        synchronous: state !== "async",
+    });
+    const start = v.scroll;
+    if (state === "expired") v.opening = 0;
+    if (state === "scrolled") v.update({ observed: start - 200 });
+    if (state === "seek") v.update({ target: { index: 5000, viewPosition: 0 } });
+    if (state === "append") v.update({ height: 600, inputs: { ...inputs, data: [...data, 10000] } });
+    const prior = v.scroll;
+    widen();
+    if (state === "seek") expect(v.geometry.offset(5000) - v.scroll).toBeCloseTo(0, 4);
+    else if (state === "scrolled") expect(v.scroll).toBeCloseTo(prior, 4);
+    else expect(v.endOffset).toBeGreaterThan(start + 100);
 });

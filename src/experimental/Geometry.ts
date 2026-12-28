@@ -591,11 +591,22 @@ export class Geometry<T> {
         this.fixedRows[bucket] = cell;
         return cell;
     }
-    measure(index: number, size: number, key?: string, time = this.stale + 1, filling?: boolean) {
+    measure(index: number, size: number, key?: string, time?: number, filling?: boolean) {
         if (index < 0 || index >= this.length || !(size >= 0 && size < Infinity)) return false;
         this.byKey?.set(key ?? this.key(index), size);
-        const cell = this.shared(size, time, key);
-        return this.write(index, cell, this.cells) || (!filling && this.columns > 1 && this.fitRow(this.row(index)));
+        const samples = this.samples;
+        const changed = this.write(index, this.shared(size, time, key), this.cells);
+        // Consume the adjusted estimate when its row measures, before it can move to an appended row.
+        // Restoring a cached measurement already accounted for in the prefix does not consume it again.
+        if (
+            this.free &&
+            this.inputs.synchronous &&
+            time === undefined &&
+            this.samples !== samples &&
+            (this.free === this.count - samples || this.unmeasured(index) < this.free)
+        )
+            this.free--;
+        return changed || (!filling && this.columns > 1 && this.fitRow(this.row(index)));
     }
     private write(row: number, cell: Cell, blocks = this.blocks) {
         let j = this.find(row, blocks),
@@ -683,11 +694,10 @@ export class Geometry<T> {
         if (this.columns !== 1 || !unknown) return;
         const above = (total - this.sum - (this.count - 1) * this.gap) / unknown;
         const rising = this.estimate > (this.inputs.estimatedItemSize ?? 100);
-        if (above > this.estimate / (rising ? 4 : 3) && above < this.estimate * 3) {
-            this.free = unknown;
-            this.above = above;
-            this.dirty = 0;
-        }
+        // A later batch can invalidate the adjustment made before the visible rows were sampled.
+        this.free = above > this.estimate / (rising ? 4 : 3) && above < this.estimate * 3 ? unknown : 0;
+        this.above = this.free ? above : this.estimate;
+        this.dirty = 0;
     }
     // Keep a row in place by sharing the error among the unmeasured rows above it. Avoid an offset write
     // during native deceleration, which can end the fling. Limit the adjustment so the scrollbar stays usable.
@@ -723,8 +733,8 @@ export class Geometry<T> {
     private place(rows: number, known: number, sum: number) {
         const unknown = rows - known;
         const { above, estimate, free } = this;
-        const end = sum + rows * this.gap + unknown * estimate;
-        return free ? end + min(unknown, free) * (above - estimate) : end;
+        const adjusted = min(unknown, free);
+        return sum + rows * this.gap + (unknown - adjusted) * estimate + adjusted * above;
     }
     // The offset of a row, or the row at an offset.
     private position(target: number, byHeight?: boolean) {
@@ -759,29 +769,37 @@ export class Geometry<T> {
                 sum += a[i - 1].top;
             }
         }
+        const block = a[n];
+        if (!byHeight) {
+            // Sum known heights first so a fractional estimate is multiplied once, as in total.
+            if (block) {
+                const length = min(block.rows.length, target - block.start);
+                for (let i = 0; i < length; i++) {
+                    const cell = block.rows[i];
+                    if (cell) {
+                        known++;
+                        sum += cell.size;
+                    }
+                }
+            }
+            this.unknown = target - known;
+            return this.place(target, known, sum);
+        }
         let row = 0;
         let unknown = 0;
         let y = 0;
-        // Only unmeasured rows can precede the first block.
-        const b = byHeight && !n && a.length && this.place(a[0].start, 0, 0) > target ? undefined : a[n];
-        if (b) {
-            const { rows, start } = b;
+        if (block && (n || this.place(block.start, 0, 0) <= target)) {
+            const { rows, start } = block;
             unknown = start - known;
             y = this.place(start, known, sum);
-            const length = byHeight ? rows.length : min(rows.length, target - start);
-            for (; row < length; row++) {
+            for (; row < rows.length; row++) {
                 const cell = rows[row];
                 const next = y + gap + (cell ? cell.size : unknown < free ? above : estimate);
-                if (byHeight && next > target) return start + row;
+                if (next > target) return start + row;
                 if (!cell) unknown++;
                 y = next;
             }
             row += start;
-        }
-        // Only unmeasured rows remain before the next block. The first of them can use the size above the reader.
-        if (!byHeight) {
-            this.unknown = unknown + target - row;
-            return y - this.place(row, row - unknown, 0) + this.place(target, row - unknown, 0);
         }
         const first = max(0, free - unknown);
         const rest = target - y - first * (above + gap);
