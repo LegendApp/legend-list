@@ -427,10 +427,11 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const reserving = reserves && !visible;
     // The native controller mounts its own first window on iOS.
     const fillsFromEnd = reserving || (placing && !h && !nativeWindow && !!props.initialScrollAtEnd);
-    // A measured opening can move away from the seed before iOS confirms its offset.
+    // Fixed Android openings also need scroll samples to confirm placement.
     const suppress =
         nativeWindow &&
         !placing &&
+        (visible || !getFixedItemSize) &&
         !sampled &&
         !renderScrollComponent &&
         !props.snapToIndices &&
@@ -563,7 +564,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         // A followed end can still receive the old screen-sized offset after the host shrinks.
         const retargeted = opening?.follow && props.initialScrollAtEnd && initial?.y !== viewport.scroll;
         // Android can drop the first write while it mounts the content view, so fixed rows still wait.
-        if (!retargeted && !android && frame.rows.length && frame.rows.every((row) => row.fixed)) return reveal();
+        const needsOffset = android && (viewport.scroll !== 0 || nativeOffset(controls, 0) !== 0);
+        if (!retargeted && !needsOffset && frame.rows.length && frame.rows.every((row) => row.fixed)) return reveal();
         return motion.waitForInitial(reveal, initial?.[coordinate]);
     }, [motion, visible, ready, reserving && frame]);
     useLayoutEffect(() => {

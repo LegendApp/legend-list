@@ -1255,6 +1255,46 @@ test("ignores the estimated iOS end until fixed rows reach the measured host end
     }
 });
 
+test("Android samples a synchronous fixed opening until the host confirms it", () => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: "android" });
+    const clock = installFakeClock();
+    let tree: ReactTestRenderer | undefined;
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    data={Array.from({ length: 40 }, (_, i) => i)}
+                    getFixedItemSize={() => 50}
+                    initialScrollIndex={10}
+                    keyExtractor={String}
+                    renderItem={() => null}
+                    synchronous={{ getController: () => () => null }}
+                />,
+            );
+        });
+        const host = () => tree!.root.findByType(ScrollView).props;
+        const layout = { height: 300, width: 320 };
+        act(() => host().onLayout({ nativeEvent: { layout } }));
+        expect(host().onScroll).toBeFunction();
+        act(() =>
+            host().onScroll({
+                nativeEvent: {
+                    contentOffset: { x: 0, y: 500 },
+                    contentSize: { height: 2000, width: 320 },
+                    layoutMeasurement: layout,
+                },
+            }),
+        );
+        act(() => clock.advance(32));
+        expect(host().onScroll).toBeUndefined();
+    } finally {
+        act(() => tree?.unmount());
+        clock.restore();
+        Object.assign(Platform, { OS: system });
+    }
+});
+
 test("updates the synchronous opening target when the host resizes", () => {
     const system = Platform.OS;
     Object.assign(Platform, { OS: "ios" });
@@ -1718,22 +1758,35 @@ test.each(["missing", "received", "drag"])("recovers an unacknowledged Android c
     }
 });
 
-test("retries an unacknowledged Android opening at an index even when every row has a fixed size", () => {
-    const system = Platform.OS;
-    Object.assign(Platform, { OS: "android" });
-    const clock = installFakeClock();
-    const list = motionList({ initialScrollIndex: 10, maintainScrollAtEnd: false }, false);
-    try {
-        list.extent(1000);
-        // Android can drop the first write while it mounts, so the opening is sent again until a scroll reports it.
-        act(() => clock.advance(100));
-        expect(list.writes).toEqual([499, 500]);
-    } finally {
-        list.unmount();
-        clock.restore();
-        Object.assign(Platform, { OS: system });
-    }
-});
+test.each([false, true])(
+    "retries a fixed Android index until the vertical offset is reported (seeded %p)",
+    (seeded) => {
+        const system = Platform.OS;
+        Object.assign(Platform, { OS: "android" });
+        const clock = installFakeClock();
+        const list = motionList(
+            {
+                estimatedListSize: seeded ? { height: 300, width: 300 } : undefined,
+                initialScrollIndex: 10,
+                maintainScrollAtEnd: false,
+            },
+            false,
+        );
+        try {
+            list.extent(1000);
+            act(() => clock.advance(48));
+            // A rounded intermediate event must not cancel the final write.
+            list.scroll(Math.round(list.writes[0] * 2.5) / 2.5);
+            act(() => clock.advance(16));
+            expect(list.writes[1]).toBe(500);
+            list.scroll(500);
+        } finally {
+            list.unmount();
+            clock.restore();
+            Object.assign(Platform, { OS: system });
+        }
+    },
+);
 
 test("waits for Android to mount keyboard padding before following the end", () => {
     const system = Platform.OS;
@@ -5604,15 +5657,18 @@ test("iOS ignores superseded masonry scroll corrections until a drag takes over"
     }
 });
 
-test("reveals an Android RTL list at its first item at once when every row fits", () => {
+test.each([3, 20])("opens Android RTL at index zero with %i rows", (count) => {
     const system = Platform.OS;
     Object.assign(Platform, { OS: "android" });
     const clock = installFakeClock();
     let tree!: ReactTestRenderer;
+    const writes: number[] = [];
+    let surface!: ScrollViewProps;
     const Host = React.forwardRef((props: ScrollViewProps, ref) => {
+        surface = props;
         React.useImperativeHandle(ref, () => ({
             measure: (read: (x: number, y: number, width: number, height: number) => void) => read(0, 0, 300, 300),
-            scrollTo: () => {},
+            scrollTo: ({ x }: { x: number }) => writes.push(x),
         }));
         return <View>{props.children}</View>;
     });
@@ -5624,7 +5680,7 @@ test("reveals an Android RTL list at its first item at once when every row fits"
         act(() => {
             tree = TestRenderer.create(
                 <LegendList
-                    data={[0, 1, 2]}
+                    data={Array.from({ length: count }, (_, i) => i)}
                     estimatedItemSize={50}
                     getFixedItemSize={() => 50}
                     horizontal
@@ -5636,8 +5692,26 @@ test("reveals an Android RTL list at its first item at once when every row fits"
                 />,
             );
         });
-        // Three rows of 50 fit in 300, so native 0 is logical 0 and no scroll event will come.
-        act(() => clock.advance(100));
+        const scroll = (x: number) =>
+            act(() =>
+                surface.onScroll!({
+                    nativeEvent: {
+                        contentOffset: { x, y: 0 },
+                        contentSize: { height: 300, width: count * 50 },
+                        layoutMeasurement: { height: 300, width: 300 },
+                    },
+                } as any),
+            );
+        act(() => clock.advance(48));
+        if (count === 20) {
+            expect(opacities()).toContain(0);
+            // At density 2.5 a one-point nudge can round to less than the reveal tolerance.
+            scroll(Math.round(writes.at(-1)! * 2.5) / 2.5);
+            expect(opacities()).toContain(0);
+            act(() => clock.advance(16));
+            expect(writes.at(-1)).toBe(700);
+            scroll(700);
+        }
         expect(opacities()).not.toContain(0);
     } finally {
         act(() => tree?.unmount());
