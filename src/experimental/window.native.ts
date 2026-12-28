@@ -462,8 +462,10 @@ export function applyShift<T>(
     // Android would show new rows or sizes in a chat at its end before a separate write could correct them.
     const following = view.fling || view.deferred || view.nativeEnd;
     if (
-        (inputs.nativeAnchor === true || following) &&
-        (anchorEnd || ((view.overlap !== undefined || inputs.dataSource || following) && restored))
+        anchorEnd ||
+        ((inputs.nativeAnchor === true || following) &&
+            (view.overlap !== undefined || inputs.dataSource || following) &&
+            restored)
     ) {
         // The host can stop forwarding position changes during the gesture.
         if (typeof inputs.nativeAnchor === "function" && !inputs.nativeAnchor()) return;
