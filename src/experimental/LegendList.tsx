@@ -57,6 +57,14 @@ function flat(style: unknown): React.CSSProperties | undefined {
     return Array.isArray(style) ? Object.assign({}, ...style.map(flat)) : (style as React.CSSProperties | undefined);
 }
 
+// Pinned rows follow the window in a frame. In item order, screen readers read them in place
+// and React never moves a mounted row, which would drop a text selection inside it.
+function inOrder<T>(rows: Row<T>[]) {
+    return rows.some((row, i) => i && row.index < rows[i - 1].index)
+        ? [...rows].sort((a, b) => a.index - b.index)
+        : rows;
+}
+
 function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const content = flat(inputProps.contentContainerStyle);
     const { props } = useContentGap(normalizeProps(inputProps), content);
@@ -404,6 +412,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const revision = () => v.inputs?.dataSource?.getRevision();
     const [sizes] = useState(() => ({
         cells: new Map<Element, Row<T> | null>(),
+        flushing: false,
         frame: undefined as Frame<T> | undefined,
         layout: undefined as typeof v.inputs | undefined,
         measure(node: Element, size: number) {
@@ -426,7 +435,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             props.onLayout?.({ nativeEvent: { layout: node.getBoundingClientRect() } });
         };
         measure();
-        const observer = new ResizeObserver((entries) => {
+        const receive = (entries: ResizeObserverEntry[]) => {
             // Scrolling or an animation can advance before every observer delivery. The mounted
             // rows still describe the same content while the inputs and revision are unchanged.
             const current = v.frame;
@@ -448,6 +457,52 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 else sizes.measure(entry.target, size);
             }
             controls.measureRows(current, measurements);
+        };
+        // React commits an update from this callback after the paint. Until then, a row or header that
+        // changed size would overlap its neighbors and leave the end. So would a new row that starts
+        // above the screen and is taller than its estimate.
+        const resized = (entries: ResizeObserverEntry[]) => {
+            let changed = false;
+            let change = 0;
+            for (const entry of entries) {
+                const row = sizes.cells.get(entry.target);
+                const next = entry.contentRect[axis];
+                const top = entry.target === header.current;
+                const bottom = entry.target === footer.current && (props.maintainScrollAtEnd || props.alignItemsAtEnd);
+                if (top || bottom ? !next : !row || row.fixed) continue;
+                const size = top ? v.inputs?.header : bottom ? v.inputs?.footer : v.geometry.known(row!.index);
+                if (size !== undefined) {
+                    change += next - size;
+                    changed ||= abs(size - next) > 0.5;
+                } else if (row && row.index <= v.start)
+                    changed ||= v.geometry.offset(row.index) + next > v.scroll - v.leading + 0.5;
+            }
+            // A host sized by its content would resize here too. The browser reports that as a loop error.
+            const { height } = v;
+            const { total } = v.frame;
+            const elastic =
+                owner || (!props.alignItemsAtEnd && total > height - 1 && min(total, total + change) < height + 1);
+            return changed && !elastic;
+        };
+        const observer = new ResizeObserver((entries) => {
+            if (!resized(entries)) return receive(entries);
+            // React also commits other pending updates here. Read every row in that commit, and observe
+            // again in the next frame, because the browser reports a second resize here as a loop error.
+            const { clientHeight, clientWidth } = node;
+            sizes.flushing = true;
+            try {
+                flushSync(() => receive(entries));
+            } finally {
+                sizes.flushing = false;
+                const live = sizes.observer;
+                const held = [...sizes.cells.keys()];
+                if (live !== observer || node.clientHeight !== clientHeight || node.clientWidth !== clientWidth)
+                    held.push(node);
+                for (const el of held) live?.unobserve(el);
+                requestAnimationFrame(() => {
+                    for (const el of held) if (el === host.current || sizes.cells.has(el)) sizes.observer?.observe(el);
+                });
+            }
         });
         sizes.observer = observer;
         observer.observe(node);
@@ -484,11 +539,29 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     }, [scroll]);
 
     // Custom hosts may consume onScroll themselves, so read the DOM event directly.
+    // An earlier listener can render a new onScroll during the event. Replacing this listener
+    // then would drop the event, so keep it and read the latest callback.
+    const listening = useRef<{ call: () => void; stop: () => void; target: EventTarget }>(undefined);
     useLayoutEffect(() => {
         const target = useWindowScroll ? window : (owner ?? host.current!);
-        target.addEventListener("scroll", scroll);
-        return () => target.removeEventListener("scroll", scroll);
-    }, [!custom, scroll]);
+        const last = listening.current;
+        if (last?.target === target) {
+            last.call = scroll;
+            return;
+        }
+        last?.stop();
+        const listener = () => next.call();
+        const next = { call: scroll, stop: () => target.removeEventListener("scroll", listener), target };
+        target.addEventListener("scroll", listener);
+        listening.current = next;
+    });
+    useLayoutEffect(
+        () => () => {
+            listening.current?.stop();
+            listening.current = undefined;
+        },
+        [],
+    );
 
     // Read layout pixels even under transformed ancestors. Hidden nodes have no layout box.
     function readRow(batch: [Row<T>, number][], row: Row<T>) {
@@ -511,7 +584,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         const children = layer.current!.firstElementChild!.firstElementChild!.firstElementChild!.children;
         v.elements.clear();
         // Bind measurements in committed DOM order, even if a newer frame has been requested.
-        const ordered = slots ? [...shown.rows].sort((a, b) => a.slot - b.slot) : shown.rows;
+        const ordered = slots ? [...shown.rows].sort((a, b) => a.slot - b.slot) : inOrder(shown.rows);
         ordered.forEach((row, i) => {
             const child = children[i];
             if (!child) return;
@@ -536,7 +609,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             }
         }
         // A live resize can invalidate the next observer delivery before the cards measure.
-        const reflow = v.inputs?.layoutInternal && differs(sizes.layout, v.inputs, ["cross", "numColumns"]);
+        const reflow =
+            sizes.flushing || (v.inputs?.layoutInternal && differs(sizes.layout, v.inputs, ["cross", "numColumns"]));
         const fresh: Row<T>[] = [];
         for (const [node, row] of cells) {
             if (!previous.has(node)) observer.observe(node);
@@ -709,7 +783,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         ...content,
         boxSizing: "border-box",
         [axis]:
-            owner && !v.height
+            // A host sized by its content needs an extent before it can report a viewport.
+            !v.height
                 ? before +
                   after +
                   (props.estimatedHeaderSize ?? 0) +
@@ -796,7 +871,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                                     slots ? (
                                         <Pool render={renderRow} slots={slots} />
                                     ) : (
-                                        shown.rows.map((row) => (
+                                        inOrder(shown.rows).map((row) => (
                                             <Line
                                                 key={row.key}
                                                 render={renderRow}

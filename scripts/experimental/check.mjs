@@ -34,3 +34,4 @@ check("List package", "bun", "run", "build");
 check("Package types", "bun", "run", "tsc:package-types");
 check("Browser parity (package)", "node", "example-web/tests/experimental-list.mjs", "--package");
 check("Browser fixtures (source)", "node", "example-web/tests/experimental-fixtures.mjs");
+check("Browser paints (source)", "node", "example-web/tests/experimental-paint.mjs");
