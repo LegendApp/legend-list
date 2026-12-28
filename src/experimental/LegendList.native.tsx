@@ -532,7 +532,9 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         const value =
             (anchored ? undefined : props.initialScrollOffset) ??
             (viewport.height && viewport.scroll ? nativeOffset(controls, viewport.scroll) : undefined) ??
-            (ios && !h && !anchored && props.contentInset?.top ? -props.contentInset.top : undefined);
+            (ios && !h && !anchored && props.contentInset?.top && props.contentInset.top > 0
+                ? -props.contentInset.top
+                : undefined);
         if (value !== undefined) return { x: 0, y: 0, [coordinate]: value };
     });
     const onScroll = useScrollCallback(props.onScroll, props.scrollEventThrottle);

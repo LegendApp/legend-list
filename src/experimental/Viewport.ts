@@ -751,6 +751,7 @@ export class Viewport<T> {
         const priorLeading = this.leading;
         const priorHeader = this.inputs?.header;
         const priorStart = this.minOffset;
+        const replaced = !!input && !!this.inputs && input.inputs.dataKey !== this.inputs.dataKey;
         let incoming = observed?.observed ?? this.scroll;
         let offset = incoming;
         let restored: number | undefined;
@@ -764,7 +765,6 @@ export class Viewport<T> {
         if (input) {
             const next = input.inputs;
             const before = this.inputs;
-            const replaced = !!before && next.dataKey !== before.dataKey;
             if (
                 this.landing?.initial &&
                 !next.initialScrollAtEnd &&
@@ -868,7 +868,7 @@ export class Viewport<T> {
         if (layout) this.resolveSpace();
         const layoutRevision = store.revision;
         const total = this.resolveExtent();
-        if (input && this.scroll > 0 && previous.length && this.scroll >= priorLeading && !target) {
+        if (input && !replaced && this.scroll > 0 && previous.length && this.scroll >= priorLeading && !target) {
             if (priorHeader === inputs.header || keepSize(inputs.maintainVisibleContentPosition))
                 offset += this.leading - priorLeading;
         }

@@ -80,6 +80,7 @@ test("an iOS list at its start stays below its top inset", () => {
     const data = Array.from({ length: 200 }, (_, i) => i);
     const render = (top: number, dataKey = "a") => (
         <LegendList
+            contentContainerStyle={{ paddingTop: dataKey === "b" ? 40 : 0 }}
             contentInset={{ bottom: 0, left: 0, right: 0, top }}
             data={data}
             dataKey={dataKey}
@@ -104,6 +105,11 @@ test("an iOS list at its start stays below its top inset", () => {
         );
     let tree!: ReactTestRenderer;
     try {
+        act(() => {
+            tree = TestRenderer.create(render(-10));
+        });
+        expect(host.contentOffset).toBeUndefined();
+        act(() => tree.unmount());
         act(() => {
             tree = TestRenderer.create(render(59));
         });
