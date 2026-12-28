@@ -134,6 +134,13 @@ export interface IndexTarget {
     viewOffset?: number;
 }
 
+// Only a flush bottom alignment can share the end anchor.
+export function bottomAlignedIndex(target?: number | IndexTarget) {
+    const options = getOptions(target);
+    if (options?.viewPosition === 1 && !options.viewOffset && !options.viewPositionFallback && options.index >= 0)
+        return options.index;
+}
+
 export type Target = IndexTarget | { offset: number } | { end: true; viewOffset?: number };
 
 export interface Frame<T> {
@@ -637,7 +644,6 @@ export class Viewport<T> {
         const absolute = isNative && this.seek !== undefined && !this.pin;
         const opening = this.forward === undefined;
         const mac = inputs.synchronous === "macos";
-        const initial = getOptions(inputs.initialScrollIndex);
         const canHold = !this.pin && !this.held && this.seek === undefined;
         // On mobile, learn the first screen before absorbing measurements from the buffer.
         const holdEnd =
@@ -652,10 +658,7 @@ export class Viewport<T> {
                 : inputs.synchronous === true &&
                   geometry.sampled &&
                   (inputs.initialScrollAtEnd ||
-                      (initial?.index === geometry.length - 1 &&
-                          initial.viewPosition === 1 &&
-                          !initial.viewOffset &&
-                          !initial.viewPositionFallback)) &&
+                      bottomAlignedIndex(inputs.initialScrollIndex) === geometry.length - 1) &&
                   !this.needsRows());
         if (holdEnd) anchor = geometry.length;
         const oldTop = geometry.offset(anchor);

@@ -752,8 +752,11 @@ test("a missing row measurement cannot leave a last-index chat hidden", () => {
     const chat = openChat(() => 150, { missingRow: 199, lastIndex: true });
     try {
         expect(chat.commits.at(-1)?.opacity).toBe(0);
-        act(() => clock.advance(500));
+        act(() => clock.advance(449));
+        expect(chat.commits.at(-1)?.opacity).toBe(0);
+        act(() => clock.advance(1));
         expect(chat.commits.at(-1)?.opacity).toBe(1);
+        expect(chat.commands).toEqual([]);
     } finally {
         chat.unmount();
     }
