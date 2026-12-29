@@ -1210,26 +1210,29 @@ function rtlChat() {
     };
 }
 
-test.each(["onScrollEndDrag", "onMomentumScrollEnd"])(
-    "%s keeps a right-to-left reader in place while rows mount",
-    (name) => {
-        const host = rtlChat();
-        try {
-            host.send("onScrollBeginDrag", host.event(4500, 5000));
-            host.send("onScroll", host.event(4000, 5000));
-            if (name === "onMomentumScrollEnd") {
-                host.send("onScrollEndDrag", host.event(4000, 5000));
-                host.send("onMomentumScrollBegin", host.event(4000, 5000));
-            }
-            // Two rows commit before the ending reported with the old width arrives.
-            host.append(102);
-            host.send(name, host.event(3990, 5000));
-            expect(host.ref.current!.getState().scroll).toBe(3990);
-        } finally {
-            host.restore();
+test.each([
+    ["onScrollEndDrag", "old"],
+    ["onScrollEndDrag", "new"],
+    ["onMomentumScrollEnd", "old"],
+    ["onMomentumScrollEnd", "new"],
+])("%s keeps a right-to-left reader in place while rows mount (%s offset)", (name, offset) => {
+    const host = rtlChat();
+    try {
+        host.send("onScrollBeginDrag", host.event(4500, 5000));
+        host.send("onScroll", host.event(4000, 5000));
+        if (name === "onMomentumScrollEnd") {
+            host.send("onScrollEndDrag", host.event(4000, 5000));
+            host.send("onMomentumScrollBegin", host.event(4000, 5000));
         }
-    },
-);
+        // Two rows commit before the ending reported with the old width arrives.
+        host.append(102);
+        // The host can already have moved for the two rows, which added 100 points at the native start.
+        host.send(name, host.event(offset === "new" ? 3890 : 3990, 5000));
+        expect(host.ref.current!.getState().scroll).toBe(3990);
+    } finally {
+        host.restore();
+    }
+});
 
 test("an ending without coordinates finishes a right-to-left scroll once", () => {
     const host = rtlChat();
