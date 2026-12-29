@@ -35,6 +35,8 @@ type Common<T> = Omit<
     positionComponentInternal?: unknown;
     hasItemLayoutAnimationInternal?: boolean;
     anchoredEndSpaceOwnerInternal?: "list" | "scroll";
+    /** The end inset a custom scroll component has yet to apply. The content holds its space until then. */
+    pendingContentInsetEndInternal?: number;
     contentInset?: Partial<import("@/types.base").Insets>;
 };
 type Info<T> = { index: number; extraData: unknown; type: string | undefined; item: T };
@@ -134,6 +136,24 @@ export function CustomScroll<P>({ render, options }: { render: (props: P) => Rea
 
 type Padding = Partial<Record<"padding" | "paddingLeft" | "paddingRight" | "paddingTop" | "paddingBottom", unknown>>;
 
+// Rows are positioned absolutely. Geometry uses rowGap along the scroll axis on both orientations.
+export function useContentGap<P extends { horizontal?: boolean | null; columnWrapperStyle?: unknown }>(
+    normalized: P,
+    content: Partial<Record<"gap" | "rowGap" | "columnGap", unknown>> | null | undefined,
+) {
+    const { horizontal: h } = normalized;
+    const row = content?.rowGap ?? content?.gap;
+    const column = content?.columnGap ?? content?.gap;
+    const spacing = useMemo(() => {
+        const x = finite(column) ? column : 0;
+        const y = finite(row) ? row : 0;
+        if (x || y) return { columnGap: h ? y : x, rowGap: h ? x : y };
+    }, [h, row, column]);
+    const props: P =
+        spacing && !normalized.columnWrapperStyle ? { ...normalized, columnWrapperStyle: spacing } : normalized;
+    return { props, spacing };
+}
+
 export function contentPadding(
     style: Padding | null | undefined,
     horizontal?: boolean,
@@ -188,6 +208,7 @@ export function useViewport<T>(
         minSize,
         seedRows,
         placing,
+        fillsFromEnd,
         ios,
         inverted,
         nativeAnchor,
@@ -199,6 +220,7 @@ export function useViewport<T>(
         minSize?: unknown;
         seedRows?: boolean;
         placing?: boolean;
+        fillsFromEnd?: boolean;
         ios?: boolean;
         inverted?: boolean;
         nativeAnchor?: ListInputs<T>["nativeAnchor"];
@@ -278,7 +300,9 @@ export function useViewport<T>(
     function offsets(report?: Partial<import("@/types.base").Insets> | null) {
         const end = horizontal ? (inverted ? "left" : "right") : "bottom";
         const native = isNative && ios ? props.contentInset : undefined;
-        const inset = (report?.[end] ?? native?.[end] ?? 0) + max(0, props.contentInsetEndAdjustment ?? 0);
+        const inset =
+            (report?.[end] ?? props.pendingContentInsetEndInternal ?? native?.[end] ?? 0) +
+            max(0, props.contentInsetEndAdjustment ?? 0);
         const outside = isNative && props.anchoredEndSpaceOwnerInternal !== "scroll" && !inverted;
         return {
             insetEnd: paddingEnd,
@@ -312,6 +336,7 @@ export function useViewport<T>(
     }
     const [viewport] = useState(() => {
         const view = new Viewport<T>();
+        view.fillsFromEnd = !!fillsFromEnd;
         const initial = props.initialScrollIndex;
         // Android can still be settling an interior target when the first scroll starts.
         const keepBuffer =
@@ -330,6 +355,7 @@ export function useViewport<T>(
         if (seed > 0) view.update({ ...layout(), height: seed });
         return view;
     });
+    viewport.fillsFromEnd = !!fillsFromEnd;
     const [stream] = useState((): Stream<T> => {
         // Avoid mounting a screenful of variable rows before the host can report its height.
         // The native end offset still applies when the measured window mounts.
@@ -345,6 +371,7 @@ export function useViewport<T>(
     let { frame } = stream;
     if (filling) {
         const draft = new Viewport<T>();
+        draft.fillsFromEnd = !!fillsFromEnd;
         draft.drawLimit = viewport.drawLimit;
         frame = draft.update(layout());
     }

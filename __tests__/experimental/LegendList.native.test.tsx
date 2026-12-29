@@ -31,6 +31,23 @@ import { act } from "../helpers/testingLibrary";
 import TestRenderer, { type ReactTestRenderer } from "../helpers/testRenderer";
 import { installFakeClock } from "../helpers/webScrollHarness";
 
+// The shared View mock drops refs. Rows measure through them as soon as they mount, as on Fabric.
+function measureViews(size: () => number | undefined) {
+    const mock = View as unknown as { render: (props: object, ref: React.Ref<unknown>) => React.ReactNode };
+    const { render } = mock;
+    mock.render = (props, ref) => React.createElement("View", { ...props, ref } as object);
+    const createNodeMock = () => ({
+        measure: (read: (...values: number[]) => void) => {
+            const height = size();
+            if (height !== undefined) read(0, 0, 300, height);
+        },
+    });
+    const restore = () => {
+        mock.render = render;
+    };
+    return { createNodeMock, restore };
+}
+
 test.each([false, true])("flows the empty component between the header and footer (horizontal: %s)", async (h) => {
     const start = h ? "paddingLeft" : "paddingTop";
     const items: string[] = [];
@@ -1330,6 +1347,7 @@ test.each([
     let tree!: ReactTestRenderer;
     const height = 661 + 1 / 3;
     const count = 100;
+    const rows = measureViews(() => total / count);
     try {
         act(() => {
             tree = TestRenderer.create(
@@ -1341,6 +1359,7 @@ test.each([
                     ref={ref}
                     renderItem={() => null}
                 />,
+                rows,
             );
         });
         const host = tree.root.findByType(ScrollView);
@@ -1366,6 +1385,51 @@ test.each([
         expect(layer().opacity).toBe(1);
     } finally {
         act(() => tree?.unmount());
+        rows.restore();
+        clock.restore();
+        Object.assign(Platform, { OS: system });
+    }
+});
+
+test("keeps an iOS opening hidden until measured rows fill the screen", () => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: "ios" });
+    const clock = installFakeClock();
+    const ref = React.createRef<Handle>();
+    let size: number | undefined;
+    const rows = measureViews(() => size);
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    data={Array.from({ length: 100 }, (_, i) => i)}
+                    estimatedItemSize={800}
+                    initialScrollAtEnd
+                    ref={ref}
+                    renderItem={() => null}
+                />,
+                rows,
+            );
+        });
+        const host = tree.root.findByType(ScrollView);
+        act(() => host.props.onLayout({ nativeEvent: { layout: { height: 700, width: 300 } } }));
+        const layer = () => tree.root.find((v) => v.type === View && v.props.style?.direction === "ltr").props.style;
+        // The estimated last row covers the screen, and iOS reports the offset before the row has a size.
+        const { contentLength, scroll } = ref.current!.getState();
+        act(() =>
+            host.props.onScroll({
+                nativeEvent: {
+                    contentOffset: { x: 0, y: scroll },
+                    contentSize: { height: contentLength, width: 300 },
+                    layoutMeasurement: { height: 700, width: 300 },
+                },
+            }),
+        );
+        expect(layer().opacity).toBe(0);
+    } finally {
+        act(() => tree?.unmount());
+        rows.restore();
         clock.restore();
         Object.assign(Platform, { OS: system });
     }
@@ -1375,6 +1439,7 @@ test("keeps a followed initial end hidden on its window while iOS drops the writ
     const system = Platform.OS;
     Object.assign(Platform, { OS: "ios" });
     const clock = installFakeClock();
+    const rows = measureViews(() => 180);
     const ref = React.createRef<Handle>();
     const rendered = new Set<number>();
     const writes: number[] = [];
@@ -1418,6 +1483,7 @@ test("keeps a followed initial end hidden on its window while iOS drops the writ
                     }}
                     renderScrollComponent={(props) => <Host {...props} />}
                 />,
+                rows,
             );
         });
         act(() => surface.onLayout!({ nativeEvent: { layout: { height: 700, width: 300 } } } as never));
@@ -1437,6 +1503,7 @@ test("keeps a followed initial end hidden on its window while iOS drops the writ
         expect(Math.min(...rendered)).toBeGreaterThan(180);
     } finally {
         act(() => tree?.unmount());
+        rows.restore();
         clock.restore();
         Object.assign(Platform, { OS: system });
     }
@@ -2078,6 +2145,77 @@ test("keeps keyboard-owned space out of the native layer and leaves opening moti
         expect(sizes).toEqual([200]);
     } finally {
         act(() => tree?.unmount());
+    }
+});
+
+test.each([
+    ["opening", 0, 750, undefined],
+    ["opened", 2100, 700, undefined],
+    ["scrolled away", 0, 300, 300],
+    ["dragged a little and released", 0, 680, 680],
+    ["sent to an offset near the end", 0, 680, "offset"],
+    ["sent short of the end", 0, 680, "end"],
+])("moves the initial end with a keyboard inset only while the list opens (%s)", (_, elapsed, position, left) => {
+    let now = 0;
+    const timers = installFakeClock();
+    const clock = spyOn(performance, "now").mockImplementation(() => now);
+    const ref = React.createRef<Handle>();
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    anchoredEndSpaceOwnerInternal="scroll"
+                    data={Array(20).fill(0)}
+                    estimatedItemSize={50}
+                    getFixedItemSize={() => 50}
+                    initialScrollAtEnd
+                    keyExtractor={(_item, index) => String(index)}
+                    maintainScrollAtEnd
+                    ref={ref}
+                    renderItem={() => null}
+                />,
+            );
+        });
+        const host = tree.root.findByType(ScrollView);
+        act(() => host.props.onLayout({ nativeEvent: { layout: { height: 300, width: 300 } } }));
+        const scroll = (y: number) => act(() => host.props.onScroll({ nativeEvent: { contentOffset: { y } } }));
+        scroll(700);
+        now += elapsed;
+        if (left === "offset") {
+            act(() => void ref.current!.scrollToOffset({ animated: false, offset: 680 }));
+            scroll(680);
+        } else if (left === "end") {
+            act(() => void ref.current!.scrollToEnd({ animated: false, viewOffset: 20 }));
+            scroll(680);
+            now += 200;
+            act(() => timers.advance(200));
+        } else if (left) {
+            const at = (y: number) => ({ nativeEvent: { contentOffset: { y }, velocity: { y: 0 } } });
+            act(() => host.props.onScrollBeginDrag(at(700)));
+            scroll(left);
+            act(() => host.props.onScrollEndDrag(at(left)));
+            // Let the release settle.
+            now += 200;
+            act(() => timers.advance(200));
+        }
+        const internal = ref.current as Handle & {
+            reportContentInsetForScrollInternal: (
+                value: { bottom: number },
+                options: { keepInitialScrollAtEnd: boolean },
+            ) => void;
+        };
+        act(() => internal.reportContentInsetForScrollInternal({ bottom: 50 }, { keepInitialScrollAtEnd: true }));
+        expect(ref.current!.getState().scroll).toBe(position);
+        if (elapsed || left) return;
+        // The controller can move past the reported inset when the keyboard exceeds the viewport.
+        act(() => internal.reportContentInsetForScrollInternal({ bottom: 350 }, { keepInitialScrollAtEnd: true }));
+        scroll(1059);
+        expect(ref.current!.getState().scroll).toBe(1059);
+    } finally {
+        act(() => tree?.unmount());
+        clock.mockRestore();
+        timers.restore();
     }
 });
 

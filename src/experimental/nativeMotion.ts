@@ -36,7 +36,8 @@ export function expectOffset<T>(c: Controls<T>, offset: number, retry?: (value: 
     if (!c.moving || c.animation !== undefined || v.approach) return;
     const sent = v.jump?.sent;
     if (sent && sent.push(offset) > 32) sent.shift();
-    if (offset === c.observed) return arrived(c, offset);
+    // Native already shows this offset, unless it has yet to run an earlier write.
+    if (offset === c.observed && abs((sent?.at(-2) ?? offset) - offset) < 1) return arrived(c, offset);
     c.awaitingOffset = offset;
     // A lost native event must not block the caller or authorize a page load.
     if (seekingStart(c)) return c.expire(100, c.resolve);
@@ -47,15 +48,26 @@ export function expectOffset<T>(c: Controls<T>, offset: number, retry?: (value: 
 
 export function acknowledge<T>(c: Controls<T>, offset: number, epsilon: number, extent = Infinity) {
     const { awaitingOffset, view } = c;
-    const { jump, request } = view;
+    const { jump, late, request } = view;
+    if (late) {
+        late.held = false;
+        // The stopped jump has landed under the reader's finger.
+        if (abs(offset - late.sent.at(-1)!) < view.height) view.late = undefined;
+    }
     const waiting = awaitingOffset !== undefined;
     if (!jump && !waiting) return false;
     const near = (y: number) => abs(offset - y) <= epsilon;
-    // Until native applies a write it can still report where the jump began, or the fling that the jump interrupts.
-    const before =
-        jump && waiting && (near(jump.start) || (c.active && abs(offset - jump.start) < abs(offset - awaitingOffset)));
+    // The glide that a pending jump interrupts can report any position on its way.
+    const gliding = c.moving && waiting && jump?.glide;
+    // A finger may have moved the screen since UIKit applied an earlier write.
+    const from = (y: number) =>
+        near(y) || (waiting && c.moving && c.active && abs(offset - y) < abs(offset - awaitingOffset));
+    // No clamp is past the target, so a glide's position there predates the write.
+    const before = jump && waiting && (from(jump.start) || (gliding && offset > awaitingOffset));
     // Native can report earlier writes even after acknowledging the last one in a batch.
-    const earlier = before || jump?.sent.some((y, i, all) => (request || i < all.length - 1) && near(y));
+    const earlier =
+        before ||
+        jump?.sent.some((y, i, all) => (request || i < all.length - 1) && (view.inputs.ios ? from(y) : near(y)));
     // A row can measure before the first receipt. That receipt has the previous size and isn't a clamp.
     const clamped =
         jump &&
@@ -67,10 +79,12 @@ export function acknowledge<T>(c: Controls<T>, offset: number, epsilon: number, 
             arrived(c, offset);
             return true;
         }
-        if (jump && earlier) {
+        if (jump && (earlier || gliding)) {
             if (before) jump.start = offset;
-            // A late report after the landing changes nothing.
-            if (request || waiting) {
+            if (!request && !waiting) {
+                // A late report must not replace the landed screen as the next jump's origin.
+                c.observed = jump.origin;
+            } else {
                 jump.reported = offset;
                 // A superseded write can move the screen until the winning jump lands.
                 if (jump.origin !== offset) {
@@ -102,8 +116,11 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
 
     const android = ReactNative.Platform.OS === "android";
     // A native animation outlives the command that cancels it.
-    const animating = () => !!delay && !controls.active;
+    const animating = () => !controls.active && delay > 0;
     let extent = Infinity;
+    // The lowest total since native last reported its size.
+    let lowest = Infinity;
+    let sent = 0;
     let unmountedOffset: number | undefined;
     let retry: number | undefined;
     let release: ReturnType<typeof setTimeout> | undefined;
@@ -120,6 +137,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         }
         const projected =
             ReactNative.Platform.OS === "ios" && !controls.active && v.jump && abs(y - v.jump.origin) >= v.height;
+        sent = y;
         expectOffset(controls, y, projected ? send : undefined);
         scrollTo(controls, y);
     }
@@ -141,7 +159,10 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             const seeded = seed === goal && ticks >= 2 && controls.observed === undefined;
             // iOS can drop a followed end write and report the top inset before a retry lands.
             const landing = v.landing?.initial || (end && !android);
-            if (!landing || !v.scroll || seeded || timestamp() - start >= 450) reveal?.();
+            // The offset can land while rows still fill the viewport from its end.
+            const landed = controls.observed !== undefined && abs(controls.observed - goal) < 1;
+            const done = !v.filling && (!landing || !v.scroll || seeded || landed);
+            if (done || timestamp() - start >= 450) reveal?.();
             else {
                 if (android && ticks === 3) send(max(0, goal - 1));
                 if (ticks === 4) send(goal);
@@ -168,6 +189,17 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         if (v.jump?.waiting && unmountedOffset === y) return;
         clearWrite();
         if (v.fling) return;
+        lowest = min(lowest, v.frame.total);
+        if (android && fits(y) && y + v.height > lowest + 1) {
+            // Android runs commands before the commits of the same frame, and a shorter commit among them
+            // clamps the offset again. Write it once they have mounted.
+            unmountedOffset = y;
+            retry = requestAnimationFrame(() => {
+                clearWrite();
+                if (abs(v.scroll - y) < 0.01) send(y);
+            });
+            return;
+        }
         if (!fits(y)) {
             unmountedOffset = y;
             v.endWrite = !!(v.inputs.maintainScrollAtEnd && v.intent);
@@ -190,6 +222,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
     }
     function mountedSize(size: number) {
         extent = size;
+        lowest = v.frame.total;
         v.nativeSize = size;
         if (retry === undefined && unmountedOffset !== undefined && fits(unmountedOffset)) {
             retry = requestAnimationFrame(() => {
@@ -231,20 +264,25 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
     }
     // The approach that React last committed.
     let mounted: typeof v.approach;
-    function drive(target: Target, animated: boolean, interrupted?: typeof v.jump): boolean {
+    function drive(target: Target, animated: boolean, interrupted?: typeof v.jump, pending?: number): boolean {
         // Superseding a jump must preserve the physical window and outstanding writes.
-        if (!animated && !interrupted) {
+        if (!animated && !interrupted && pending === undefined) {
             // The Android animator outlives an instant scrollTo. Wait for its final receipt.
             if (android && animating()) return waitFor(animating, () => controls.land(target));
             if ("offset" in target && controls.scrollWithin?.(target.offset)) return true;
         }
         if (!controls.host?.current?.scrollTo) return false;
         if (!animated) {
-            // Fabric can draw Android's destination before the controller receives the command.
-            const { synchronous, ios } = v.inputs;
-            if (!synchronous || (synchronous === true && !ios)) {
+            // Fabric can draw the destination rows before native applies the command. Keep the rows on screen until then.
+            if (v.inputs.synchronous !== "macos") {
                 const origin = controls.observed ?? v.scroll;
-                v.jump = interrupted ?? { origin, sent: [], start: origin, step: v.lastStep };
+                v.jump = interrupted ?? {
+                    origin,
+                    sent: pending === undefined ? [] : [pending],
+                    start: origin,
+                    step: v.lastStep,
+                };
+                v.jump.glide = animating();
             }
             return false;
         }
@@ -426,7 +464,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             controls.gesture(false);
             controls.events.prepare();
             v.intent = undefined;
-            v.nativeEnd = false;
+            v.nativeEnd = v.openedAtEnd = false;
             controls.active = true;
             v.deferred = { growth: 0, late };
             // Android stops the last glide before it reports a drag. A glide that arrives later runs against
@@ -457,7 +495,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                 if (requested) reader = enabled;
             });
             return () => {
-                requested = v.nativeEnd = false;
+                requested = v.nativeEnd = v.openedAtEnd = false;
                 controls.motion = undefined;
                 clearWrite();
                 subscription.remove();
@@ -499,7 +537,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
                     }
                     return true;
                 }
-                reveal();
+                if (!v.filling) reveal();
             }
             // A late end event from the previous content size must not cancel initial alignment.
             if (
@@ -515,6 +553,9 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             )
                 return true;
             if (v.jump?.waiting) return true;
+            // A receipt for the write before the waiting one must not replace its destination.
+            if (android && unmountedOffset !== undefined && abs(y - sent) < 1 && !controls.active && !controls.moving)
+                return true;
             if (distance < 1) clearWrite();
             if (delay) wait(landed(y) ? 16 : delay);
             if (!reader || controls.active || controls.moving || landing) {
