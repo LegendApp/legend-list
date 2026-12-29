@@ -82,6 +82,7 @@ function openChat(
     const commands: number[] = [];
     const native = { extent: 0, offset: 0 };
     let padding = 0;
+    let handedOff = false;
     let applied: number | undefined;
     let anchored = 0;
     let mounted = false;
@@ -192,16 +193,23 @@ function openChat(
         });
     });
     act(() => tree!.update(list(inset)));
-    const load = (data: number[]) => {
-        listProps.data = data;
-        act(() => tree!.update(list(inset)));
-    };
     const applyInset = (bottom = inset!) => {
         padding = bottom;
+        handedOff = true;
         act(() => {
             ref.current!.reportContentInset({ bottom });
             tree!.update(list());
         });
+    };
+    const load = (data: number[]) => {
+        listProps.data = data;
+        act(() => tree!.update(list(handedOff ? undefined : inset)));
+    };
+    // The keyboard controller changes the padding and moves the content before the list hears about the inset.
+    const moveKeyboard = (offset: number, bottom: number) => {
+        padding = bottom;
+        native.offset = clamp(offset);
+        scrolled();
     };
     const lastRowTop = () => {
         const row = tree!.root.findAll(
@@ -209,7 +217,17 @@ function openChat(
         )[0];
         return native.extent + row.props.style.marginTop - native.offset;
     };
-    return { applyInset, commits, frame, lastRowTop, load, native, ref, unmount: () => act(() => tree!.unmount()) };
+    return {
+        applyInset,
+        commits,
+        frame,
+        lastRowTop,
+        load,
+        moveKeyboard,
+        native,
+        ref,
+        unmount: () => act(() => tree!.unmount()),
+    };
 }
 
 test("shows the measured end in the first Android frame", () => {
@@ -349,6 +367,55 @@ test("holds the space of an end inset until the Android scroll view has applied 
             chat.frame();
             expect(chat.native).toEqual({ extent: contentLength - inset, offset });
         }
+    } finally {
+        chat.unmount();
+    }
+});
+
+test("stays at the end when rows fold and grow while the keyboard closes", () => {
+    const sizes = new Map<number, number>();
+    const all = Array.from({ length: 60 }, (_, i) => i);
+    const chat = openChat((index) => sizes.get(index) ?? 150, {
+        alignItemsAtEnd: true,
+        data: all,
+        inset: 120,
+        maintainScrollAtEnd: true,
+        maintainVisibleContentPosition: true,
+    });
+    const end = () => chat.native.extent + 120 - HEIGHT;
+    const frames = (count: number) => {
+        for (let i = 0; i < count; i++) chat.frame();
+    };
+    const list = () => chat.ref.current as unknown as Record<string, (inset: { bottom: number }) => void>;
+    try {
+        chat.applyInset();
+        frames(40);
+        expect(chat.native.offset).toBe(end());
+        act(() => list().reportContentInsetForScrollInternal({ bottom: 380 }));
+        chat.moveKeyboard(chat.native.offset + 260, 380);
+        frames(5);
+        // The controller moves the content back. Its smaller inset has yet to reach the list.
+        chat.moveKeyboard(chat.native.offset - 100, 380);
+        chat.load(all.slice(10));
+        chat.frame();
+        chat.moveKeyboard(end(), 120);
+        frames(3);
+        // The list still counts the keyboard, so it follows an end that native cannot reach.
+        sizes.set(57, 160);
+        act(() => chat.ref.current!.setItemSize("57", { height: 160, width: WIDTH }));
+        frames(1);
+        sizes.set(59, 360);
+        act(() => {
+            list().reportContentInset({ bottom: 120 });
+            chat.ref.current!.setItemSize("59", { height: 360, width: WIDTH });
+        });
+        // Another row grows before the new height has mounted.
+        sizes.set(58, 180);
+        act(() => chat.ref.current!.setItemSize("58", { height: 180, width: WIDTH }));
+        // A reply that streams would move the end again before a delayed write.
+        frames(4);
+        expect(chat.native.offset).toBe(end());
+        expect(chat.ref.current!.getState().isAtEnd).toBe(true);
     } finally {
         chat.unmount();
     }

@@ -252,6 +252,8 @@ export class Viewport<T> {
     animate?: Target;
     // A native animated scroll. The host reports when it lands or stops.
     glide?: { done(y?: number): void; to: number };
+    // A keyboard controller owns the inset and moves the content with it.
+    driven?: boolean;
     // Until when a new list is still settling at its first position.
     opening?: number;
     landing?: { target: Target; expires: number; initial?: boolean };
@@ -674,6 +676,11 @@ export class Viewport<T> {
         return absolute ? resized : geometry.offset(anchor) - oldTop;
     }
 
+    // An Android keyboard controller moves the content back before the list hears about the smaller inset.
+    private closesKeyboard(distance: number) {
+        return this.driven && !this.inputs.ios && distance <= this.trailing + this.height;
+    }
+
     // Record host motion, returning true when the existing window still covers it.
     private observe(offset: number, end: number, event?: { nativeSize?: number; speed?: number }) {
         const { inputs, scroll, headers, pin, deferred, leading, height, geometry } = this;
@@ -684,7 +691,8 @@ export class Viewport<T> {
             if (isNative && this.glide && offset - this.glide.to > 1) this.intent = undefined;
             else if (delta > 0 && end - offset <= 1) this.intent = inputs.maintainScrollAtEnd ? true : undefined;
             // A report from before a prepend can move backward while a glide follows the end.
-            else if (delta < 0 && this.intent && !(isNative && this.glide)) this.intent = undefined;
+            else if (delta < 0 && this.intent && !(isNative && (this.glide || this.closesKeyboard(end - offset))))
+                this.intent = undefined;
         }
 
         const local = offset - leading;
