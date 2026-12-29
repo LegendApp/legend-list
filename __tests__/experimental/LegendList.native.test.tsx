@@ -1789,6 +1789,45 @@ test.each([false, true])(
     },
 );
 
+test("retries a dropped Android opening when the same rows refresh before the first layout", () => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: "android" });
+    const clock = installFakeClock();
+    let surface!: ScrollViewProps;
+    let tree!: ReactTestRenderer;
+    const writes: number[] = [];
+    const Host = React.forwardRef((props: ScrollViewProps, ref) => {
+        surface = props;
+        React.useImperativeHandle(ref, () => ({ scrollTo: ({ y }: { y: number }) => writes.push(y) }));
+        return null;
+    });
+    const app = () => (
+        <LegendList
+            data={Array.from({ length: 20 }, (_, i) => i)}
+            estimatedListSize={{ height: 300, width: 300 }}
+            getFixedItemSize={() => 50}
+            initialScrollIndex={10}
+            keyExtractor={String}
+            renderItem={() => null}
+            renderScrollComponent={(props) => <Host {...props} />}
+        />
+    );
+    try {
+        act(() => {
+            tree = TestRenderer.create(app());
+        });
+        act(() => tree.update(app()));
+        act(() => surface.onLayout!({ nativeEvent: { layout: { height: 300, width: 300 } } } as never));
+        act(() => surface.onContentSizeChange!(300, 1000));
+        act(() => clock.advance(64));
+        expect(writes).toEqual([498, 500]);
+    } finally {
+        act(() => tree?.unmount());
+        clock.restore();
+        Object.assign(Platform, { OS: system });
+    }
+});
+
 test("retries a dropped Android opening when the same rows refresh first", () => {
     const system = Platform.OS;
     Object.assign(Platform, { OS: "android" });
