@@ -132,7 +132,7 @@ export class Controls<T> {
         this.pending?.();
         this.setPending();
     };
-    webAnimating?: boolean;
+    webAnimating?: boolean | "follow";
     private watchers = new Set<() => void>();
     notify() {
         this.watchers.forEach((watch) => watch());
@@ -190,7 +190,10 @@ export class Controls<T> {
         if ((isNative || !this.webAnimating) && auto) {
             if (this.moving) this.cancel();
             if (isNative && "end" in auto) this.motion?.follow?.();
-            else void this.move(auto);
+            else {
+                void this.move(auto);
+                if (this.webAnimating && "end" in auto) this.webAnimating = "follow";
+            }
         }
         this.events.commit();
         this.notify();
@@ -251,6 +254,7 @@ export class Controls<T> {
             view.landing = { expires: timestamp() + 1000, target: this.follow(target) };
         }
         this.animation = undefined;
+        if (this.webAnimating) this.webAnimating = true;
         view.request = target;
         this.publish(view.update({ target }));
     }
@@ -362,7 +366,7 @@ export class Controls<T> {
                 isNative && v.jump ? (this.events.last?.sticky ?? v.activeStickyIndex) : v.activeStickyIndex,
             isAtEnd: remaining <= 1,
             isAtStart: v.scroll <= 1,
-            isFollowingEnd: !!v.intent,
+            isFollowingEnd: !!v.intent || this.webAnimating === "follow",
             isNearEnd: remaining <= v.height * (p.onEndReachedThreshold ?? 0.5),
             isNearStart: v.scroll <= v.height * (p.onStartReachedThreshold ?? 0.5),
             isWithinMaintainScrollAtEndThreshold: !!v.intent || v.nearEnd(),
