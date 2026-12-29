@@ -151,12 +151,14 @@ function openChat(
                 },
             }),
         );
-    const frame = () => {
+    // A busy main thread runs a command only after the commits that JS sent after it.
+    const frame = (busy = false) => {
         const { extent, offset } = native;
         let shift = 0;
         // Fabric retries a command for a view that is not there yet once that view has mounted.
         const retried = mounted ? [] : commands.splice(0);
-        for (const y of commands.splice(0)) native.offset = clamp(y);
+        const sent = commands.splice(0);
+        if (!busy) for (const y of sent) native.offset = clamp(y);
         let previous = extent;
         // Commits that arrive together can mount as one. A new scroll view keeps its offset until it has content.
         const mounting = commits.splice(0).slice(coalesced && mounted ? -1 : 0);
@@ -176,7 +178,7 @@ function openChat(
         }
         // Android follows the marker once every commit of the frame has mounted.
         native.offset = clamp(native.offset + shift);
-        for (const y of retried) native.offset = clamp(y);
+        for (const y of busy ? sent : retried) native.offset = clamp(y);
         // The scroll event still carries the size from before these commits.
         if (native.offset !== offset) scrolled(previous);
         if (native.extent !== extent) act(() => surface().onContentSizeChange(WIDTH, native.extent));
@@ -276,6 +278,30 @@ test("a scroll that onReady asks for is not lost in the reveal", async () => {
         expect(offset).toBe(200 * 150 - HEIGHT - 100);
         expect(chat.native.offset).toBe(offset);
         expect(list.current!.getState().scroll).toBe(offset);
+    } finally {
+        chat.unmount();
+    }
+});
+
+test("returns to the end when Android applies an end write after the rows have grown again", () => {
+    const sizes = new Map<number, number>();
+    const chat = openChat((index) => sizes.get(index) ?? 150, {
+        maintainScrollAtEnd: true,
+        maintainVisibleContentPosition: true,
+    });
+    const resize = (index: number, height: number) => {
+        sizes.set(index, height);
+        act(() => chat.ref.current!.setItemSize(String(index), { height, width: WIDTH }));
+    };
+    try {
+        for (let i = 0; i < 40; i++) chat.frame();
+        // The shrink sends a command. The growth after it moves the anchor.
+        resize(198, 100);
+        resize(199, 300);
+        chat.frame(true);
+        for (let i = 0; i < 20; i++) chat.frame();
+        const { contentLength } = chat.ref.current!.getState();
+        expect(chat.native).toEqual({ extent: contentLength, offset: contentLength - HEIGHT });
     } finally {
         chat.unmount();
     }

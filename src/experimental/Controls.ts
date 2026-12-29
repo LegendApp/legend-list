@@ -90,6 +90,7 @@ export class Controls<T> {
         this.animation = requestAnimationFrame(callback);
     }
     motion?: {
+        toEnd?(confirm?: (offset: number, owner: Controls<T>) => void): void;
         waitForEndLayout?(): boolean;
         drive(target: Target, animated: boolean, interrupted?: Viewport<T>["jump"], pending?: number): boolean;
         write?(offset: number): void;
