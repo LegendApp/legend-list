@@ -500,6 +500,25 @@ test("Markdown-style edits keep measurements, the anchor and pinned blocks", () 
     detach();
 });
 
+test("refreshing fixed sizes does not count as new data near the start", () => {
+    const viewport = new Viewport<number>();
+    const data = Array.from({ length: 100 }, (_, i) => i);
+    const render = (size: number) =>
+        viewport.update({
+            height: 200,
+            inputs: {
+                data,
+                getFixedItemSize: () => size,
+                keyExtractor: String,
+                maintainVisibleContentPosition: { autoscrollToTopThreshold: 100, data: true },
+            },
+        });
+    render(20);
+    viewport.update({ observed: 50 });
+    render(30);
+    expect(viewport.animate).toBeUndefined();
+});
+
 test.each([
     ["the start", {}, 0],
     ["the middle", { initialScrollIndex: 5_000 }, 5_000],

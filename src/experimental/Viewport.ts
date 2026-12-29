@@ -597,7 +597,11 @@ export class Viewport<T> {
             // The surviving candidate already carries the restored key, even after a fallback.
             if (held || receipts) this.held = { index, key: anchor.prior.key, receipts };
 
-            if (config?.autoscrollToTopThreshold !== undefined && this.scroll <= config.autoscrollToTopThreshold)
+            if (
+                structural &&
+                config?.autoscrollToTopThreshold !== undefined &&
+                this.scroll <= config.autoscrollToTopThreshold
+            )
                 this.animate = { offset: 0 };
         } else this.held = undefined;
         this.geometry = store;

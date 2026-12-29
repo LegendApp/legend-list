@@ -5699,3 +5699,73 @@ test("iOS ignores superseded masonry scroll corrections until a drag takes over"
         Platform.OS = previous;
     }
 });
+
+test.each(["before", "after"])(
+    "a resized iOS RTL list ignores its write for the old width (%s its commit)",
+    (order) => {
+        const previous = Platform.OS;
+        Platform.OS = "ios";
+        const ref = React.createRef<Handle>();
+        let tree: ReactTestRenderer | undefined;
+        let surface!: React.ComponentProps<typeof ScrollView>;
+        const writes: number[] = [];
+        const Host = React.forwardRef((props: React.ComponentProps<typeof ScrollView>, forwarded) => {
+            surface = props;
+            React.useImperativeHandle(forwarded, () => ({ scrollTo: ({ x }: { x: number }) => writes.push(x) }));
+            return null;
+        });
+        const data = Array.from({ length: 40 }, (_, i) => i);
+        const app = (width: number) => (
+            <LegendList
+                data={data}
+                getFixedItemSize={() => width}
+                horizontal
+                keyExtractor={String}
+                ref={ref}
+                renderItem={() => null}
+                renderScrollComponent={(props) => <Host {...props} />}
+                rtl
+            />
+        );
+        const layout = (width: number) =>
+            surface.onLayout!({ nativeEvent: { layout: { height: 600, width } } } as never);
+        const scroll = (x: number, page: number) =>
+            surface.onScroll!({
+                nativeEvent: {
+                    contentOffset: { x },
+                    contentSize: { width: 40 * page },
+                    layoutMeasurement: { width: page },
+                },
+            } as never);
+        try {
+            act(() => {
+                tree = TestRenderer.create(app(300));
+            });
+            act(() => layout(300));
+            act(() => scroll(12000 - 300 - 3000, 300));
+            expect(ref.current!.getState().scroll).toBe(3000);
+            // The new pages commit before the host reports its new width, so this write still uses the old one.
+            act(() => tree!.update(app(180)));
+            const stale = 7200 - 300 - 1800;
+            expect(writes.at(-1)).toBe(stale);
+            if (order === "before")
+                act(() => {
+                    layout(180);
+                    scroll(stale, 180);
+                });
+            else {
+                act(() => layout(180));
+                act(() => scroll(stale, 180));
+            }
+            // UIKit can deliver no event for the corrected write.
+            expect(writes.at(-1)).toBe(7200 - 180 - 1800);
+            expect(ref.current!.getState().scroll).toBe(1800);
+            // The reader can still scroll from there.
+            act(() => scroll(7200 - 180 - 1980, 180));
+            expect(ref.current!.getState().scroll).toBe(1980);
+        } finally {
+            act(() => tree?.unmount());
+            Platform.OS = previous;
+        }
+    },
+);

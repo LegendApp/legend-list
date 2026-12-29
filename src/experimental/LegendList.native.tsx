@@ -376,6 +376,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         awaiting?: boolean;
         correction?: number;
         momentum?: boolean;
+        resized?: number;
         timestamp?: number;
         confirm?: boolean;
         mounted?: number;
@@ -793,6 +794,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         (width: number, height: number) => {
             const cross = h ? height : width;
             controls.fitCross(cross - padding);
+            if (viewport.inputs?.inverted && (h ? width : height) !== viewport.height)
+                receipt.resized = nativeOffset(controls, viewport.scroll);
             // The two edges of a recycled row can round in opposite directions.
             resize(
                 h ? width : height,
@@ -1207,12 +1210,21 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                       !controls.reversed &&
                       !!contentSize?.width &&
                       abs(contentSize.width - viewport.frame.total) > epsilon;
+                  // The offset of an inverted host depends on its size. After a resize it can still report a write
+                  // made for the old size, which is not a scroll.
+                  const oldWrite =
+                      !controls.active &&
+                      !controls.moving &&
+                      abs(raw - receipt.resized!) <= epsilon &&
+                      abs(nativeOffset(controls, raw) - viewport.scroll) > epsilon;
                   if (
                       (timestamp && timestamp < (receipt.timestamp ?? 0)) ||
                       (!pendingOffset && staleOffset(contentSize?.height, raw)) ||
-                      staleWidth
+                      staleWidth ||
+                      oldWrite
                   )
                       return onScroll?.(event);
+                  receipt.resized = undefined;
                   if (finite(timestamp)) receipt.timestamp = timestamp;
                   if (!h && !props.contentInset && !controls.inset) viewport.nativeInset = contentInset?.top;
                   if (h && rtl && raw < 0 && !ios && !controls.reversed) {
