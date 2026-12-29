@@ -5708,6 +5708,8 @@ test.each(["before", "after"])(
     (order) => {
         const previous = Platform.OS;
         Platform.OS = "ios";
+        let time = 0;
+        const now = spyOn(performance, "now").mockImplementation(() => time);
         const ref = React.createRef<Handle>();
         let tree: ReactTestRenderer | undefined;
         let surface!: React.ComponentProps<typeof ScrollView>;
@@ -5763,11 +5765,23 @@ test.each(["before", "after"])(
             // UIKit can deliver no event for the corrected write.
             expect(writes.at(-1)).toBe(7200 - 180 - 1800);
             expect(ref.current!.getState().scroll).toBe(1800);
-            // The reader can still scroll from there.
+            // UIKit also reports an ending for each write.
+            act(() =>
+                surface.onMomentumScrollEnd!({
+                    nativeEvent: { contentOffset: { x: stale }, contentSize: { width: 7200 } },
+                } as never),
+            );
+            expect(ref.current!.getState().scroll).toBe(1800);
+            expect(ref.current!.getState().distanceFromEnd).toBe(7200 - 180 - 1800);
+            // A later scroll to the same offset is the reader's.
+            time = 600;
+            act(() => scroll(stale, 180));
+            expect(ref.current!.getState().scroll).toBe(1920);
             act(() => scroll(7200 - 180 - 1980, 180));
             expect(ref.current!.getState().scroll).toBe(1980);
         } finally {
             act(() => tree?.unmount());
+            now.mockRestore();
             Platform.OS = previous;
         }
     },

@@ -300,6 +300,9 @@ export class Viewport<T> {
     startBuffered = 0;
     endBuffered = -1;
     held?: HeldAnchor;
+    // Smaller rows can commit before the host shrinks, when its old size still ends the list too early to keep the
+    // visible row in place. Finish once the host reports its new size.
+    cut?: { generation: number; index: number; scroll: number; within: number };
     leading = 0;
     space = 0;
     spaceReady?: boolean;
@@ -784,7 +787,12 @@ export class Viewport<T> {
             }
             this.height = input.height;
             const anchor = this.applyData(next, replaced, input.edit);
-            if (anchor) {
+            const { cut } = this;
+            this.cut = undefined;
+            if (cut?.scroll === incoming && cut.generation === this.generation) {
+                restored = cut.index;
+                offset = this.geometry.offset(restored) + cut.within;
+            } else if (anchor) {
                 restored = anchor.index;
                 offset += this.geometry.offset(anchor.index) - anchor.prior.top;
                 if (offset !== incoming) this.aimed = false;
@@ -936,6 +944,13 @@ export class Viewport<T> {
             this.scroll = max(minOffset, min(offset, limit));
             const revision = store.revision;
             const anchor = restored !== undefined && !target ? store.offset(restored) : undefined;
+            if (input && anchor !== undefined && offset > this.scroll)
+                this.cut = {
+                    generation: this.generation,
+                    index: restored!,
+                    scroll: this.scroll,
+                    within: offset - anchor,
+                };
             const frame = this.publish(
                 extent,
                 end,

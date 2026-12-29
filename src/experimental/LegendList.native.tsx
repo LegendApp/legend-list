@@ -9,7 +9,7 @@ import type {
 
 import type { SynchronousScrollAdapter, SynchronousScrollControllerProps } from "@/types.base";
 import type { Controls } from "./Controls";
-import { cancelFrame } from "./clock";
+import { cancelFrame, timestamp as now } from "./clock";
 import { abs, finite, max, min } from "./math";
 import { ReactNative } from "./nativeHost";
 import { acknowledge, expectOffset, nativeMotion } from "./nativeMotion";
@@ -376,7 +376,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         awaiting?: boolean;
         correction?: number;
         momentum?: boolean;
-        resized?: number;
+        resized?: { expires: number; offset: number };
         timestamp?: number;
         confirm?: boolean;
         mounted?: number;
@@ -794,8 +794,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         (width: number, height: number) => {
             const cross = h ? height : width;
             controls.fitCross(cross - padding);
-            if (viewport.inputs?.inverted && (h ? width : height) !== viewport.height)
-                receipt.resized = nativeOffset(controls, viewport.scroll);
+            if (viewport.inputs?.inverted && viewport.height && (h ? width : height) !== viewport.height)
+                receipt.resized = { expires: now() + 500, offset: nativeOffset(controls, viewport.scroll) };
             // The two edges of a recycled row can round in opposite directions.
             resize(
                 h ? width : height,
@@ -1095,11 +1095,20 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         // Masonry is vertical, so its correction receipts are already in host coordinates.
         return !controls.active && !controls.moving && viewport.held?.receipts?.stale(offset, scroll, epsilon);
     };
+    // The offset of an inverted host depends on its size. After a resize it can still report a write
+    // made for the old size, which is not a scroll.
+    const oldWrite = (raw: number) =>
+        !!receipt.resized &&
+        now() < receipt.resized.expires &&
+        !controls.active &&
+        !controls.moving &&
+        abs(raw - receipt.resized.offset) <= epsilon &&
+        abs(nativeOffset(controls, raw) - viewport.scroll) > epsilon;
     // Take the offset where motion ended, unless Fabric has yet to mount shifted rows.
     const finish = (event: NativeSyntheticEvent<NativeScrollEvent> | undefined, moving: unknown) => {
         const native = event?.nativeEvent;
         const raw = native?.contentOffset?.[coordinate] as number;
-        if (staleOffset(native?.contentSize?.height, raw)) return viewport.scroll;
+        if (staleOffset(native?.contentSize?.height, raw) || oldWrite(raw)) return viewport.scroll;
         let value = nativeOffset(controls, raw, native?.contentSize?.width);
         if (!finite(value)) return;
         // An ending can pair the new offset of an inverted host with its old width. Motion ends near the last sample.
@@ -1214,18 +1223,11 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                       !controls.reversed &&
                       !!contentSize?.width &&
                       abs(contentSize.width - viewport.frame.total) > 1;
-                  // The offset of an inverted host depends on its size. After a resize it can still report a write
-                  // made for the old size, which is not a scroll.
-                  const oldWrite =
-                      !controls.active &&
-                      !controls.moving &&
-                      abs(raw - receipt.resized!) <= epsilon &&
-                      abs(nativeOffset(controls, raw) - viewport.scroll) > epsilon;
                   if (
                       (timestamp && timestamp < (receipt.timestamp ?? 0)) ||
                       (!pendingOffset && staleOffset(contentSize?.height, raw)) ||
                       staleWidth ||
-                      oldWrite
+                      oldWrite(raw)
                   )
                       return onScroll?.(event);
                   receipt.resized = undefined;
