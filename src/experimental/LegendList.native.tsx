@@ -1104,6 +1104,11 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         !controls.moving &&
         abs(raw - receipt.resized.offset) <= epsilon &&
         abs(nativeOffset(controls, raw) - viewport.scroll) > epsilon;
+    // Native stores long widths and offsets as 32-bit floats.
+    const rounding = () => 1 + viewport.frame.total / 2 ** 23;
+    // An inverted host measures from the far end, so an offset read against an old width is a wrong item.
+    const staleWidth = (width?: number) =>
+        h && rtl && !controls.reversed && !!width && abs(width - viewport.frame.total + outer()) > rounding();
     // Take the offset where motion ended, unless Fabric has yet to mount shifted rows.
     const finish = (event: NativeSyntheticEvent<NativeScrollEvent> | undefined, moving: unknown) => {
         const native = event?.nativeEvent;
@@ -1112,7 +1117,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         let value = nativeOffset(controls, raw, native?.contentSize?.width);
         if (!finite(value)) return;
         // An ending can pair the offset just written to an inverted host with its old width.
-        if (abs(nativeOffset(controls, raw) - viewport.scroll) <= epsilon) value = viewport.scroll;
+        if (staleWidth(native?.contentSize?.width) && abs(nativeOffset(controls, raw) - viewport.scroll) <= rounding())
+            value = viewport.scroll;
         if (moving && value !== controls.observed) {
             controls.observed = value;
             observe(value);
@@ -1214,19 +1220,10 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                   const raw = contentOffset[coordinate] + pendingOffset;
                   // A custom scroll host can deliver an old event after the destination has mounted.
                   // Keep forwarding it, but don't replace the visible rows with the old window.
-                  // An inverted host measures from the far end, so an offset read against an old width is a wrong item.
-                  // Native stores widths as 32-bit floats, which round more as a list gets longer.
-                  const total = viewport.frame.total - outer();
-                  const staleWidth =
-                      h &&
-                      rtl &&
-                      !controls.reversed &&
-                      !!contentSize?.width &&
-                      abs(contentSize.width - total) > 1 + total / 2 ** 23;
                   if (
                       (timestamp && timestamp < (receipt.timestamp ?? 0)) ||
                       (!pendingOffset && staleOffset(contentSize?.height, raw)) ||
-                      staleWidth ||
+                      staleWidth(contentSize?.width) ||
                       oldWrite(raw)
                   )
                       return onScroll?.(event);
