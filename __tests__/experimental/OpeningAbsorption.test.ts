@@ -2,12 +2,12 @@ import { isNative } from "@/experimental/host";
 import { type ListInputs, Viewport } from "@/experimental/Viewport";
 import { expect, test } from "bun:test";
 
-function open(packed: boolean, n = 1200, numColumns = 3) {
+function open(packed: boolean, n = 1200, numColumns = 3, drawDistance = 1000) {
     const v = new Viewport<number>();
     const inputs: ListInputs<number> = {
         columnWrapperStyle: { rowGap: 7 },
         data: Array.from({ length: n }, (_, i) => i),
-        drawDistance: 1000,
+        drawDistance,
         estimatedItemSize: 100,
         estimateFromRows: "visible",
         initialScrollAtEnd: true,
@@ -112,7 +112,7 @@ for (const packed of [true, false]) {
         }
     });
     test(`no remaining unknown rows ${packed}`, () => {
-        const { v, fill, sizes } = open(packed, 31);
+        const { v, fill, sizes } = open(packed, 31, 3, 4000);
         v.drawLimit = Infinity;
         v.relayout({ suppressFollow: true });
         fill(1);
@@ -180,4 +180,33 @@ test("recreating a span callback preserves adjusted rows", () => {
     });
     fill(1);
     expect(v.endOffset).toBeCloseTo(end, 5);
+});
+
+function estimateGrid(size: (i: number) => number) {
+    const v = new Viewport<number>();
+    v.drawLimit = 50;
+    v.update({
+        height: 600,
+        inputs: {
+            data: Array.from({ length: 120 }, (_, i) => i),
+            drawDistance: 1000,
+            estimatedItemSize: 100,
+            estimateFromRows: "visible",
+            initialScrollAtEnd: true,
+            maintainScrollAtEnd: true,
+            numColumns: 2,
+        },
+    });
+    const frame = v.frame;
+    v.update({
+        frame,
+        measurements: frame.rows.map((row) => [row, size(row.index)]),
+    });
+    return v.geometry.total;
+}
+test("estimate the opening grid from row maxima, not individual cells", () => {
+    expect(estimateGrid((i) => (i % 2 ? 150 : 50))).toBe(60 * 150);
+});
+test("a lone tall cell cannot inflate the estimates above the screen", () => {
+    expect(estimateGrid((i) => (i === 119 ? 650 : 100))).toBe(60 * 100 + 550);
 });

@@ -668,6 +668,29 @@ export class Geometry<T> {
         return this.place(this.count, this.samples, this.sum) - (this.count ? this.gap : 0);
     }
 
+    // Before holding the opening offset, estimate unknown rows from their measured siblings.
+    learnGridEnd(start: number, height: number) {
+        if (this.free || !this.inputs.estimateFromRows || start < 0 || this.samples === this.count) return false;
+        const first = this.row(start);
+        const count = this.count - first;
+        if (count < 3 || !first) return false;
+        let sum = 0;
+        let largest = 0;
+        for (let row = first; row < this.count; row++) {
+            const size = this.raw(row, this.blocks)?.size;
+            if (!size) return false;
+            sum += size;
+            largest = max(largest, size);
+        }
+        // Require evidence beyond one tall row and enough rows to represent a screen.
+        if (sum - largest <= (count - 1) * this.estimate || sum / count > height / 3) return false;
+        this.free = this.count - this.samples;
+        this.above = min(sum / count, this.estimate * 2);
+        this.revision++;
+        this.dirty = 0;
+        return true;
+    }
+
     learn(start = -1, end = start, height = Infinity) {
         let next: number;
         const mode = this.inputs.estimateFromRows;

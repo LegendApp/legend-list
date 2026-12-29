@@ -500,6 +500,11 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const visible = revealed || unfilled;
     const placing = ios && !visible;
     const reserving = !!reservation && !visible;
+    // Android can clamp the reveal offset to the very first layout, before any rows exist.
+    const gridEstimate =
+        reserving && columns > 1
+            ? Math.ceil(listLength(props) / (props.overrideItemLayout ? 1 : columns)) * (props.estimatedItemSize ?? 100)
+            : 0;
     const fillsFromEnd =
         (reserving && reservation.end) || (placing && !h && !nativeWindow && !!props.initialScrollAtEnd);
     // A measured opening can move away from the seed before iOS confirms its offset.
@@ -792,7 +797,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
 
     const { resolveScrollTagRef } = preparation;
     useLayoutEffect(() => {
-        if (reserving) viewport.nativeSize = reservedExtent(frame.total);
+        if (reserving) viewport.nativeSize = reservedExtent(frame.total || gridEstimate);
         placement.offset = mountOffset;
         if (visible && reservation?.pending) {
             if (reservation.end) viewport.openedAtEnd = viewport.atEnd;
@@ -1098,7 +1103,11 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         <Commit frame={frame} outdated={outdated} run={run} same={same} stream={stream}>
             {(shown, hold) => {
                 const contentSize = max(0, shown.total - outer());
-                const extent = reserving ? reservedExtent(shown.total) : pendingInset ? shown.total : contentSize;
+                const extent = reserving
+                    ? reservedExtent(shown.total || gridEstimate)
+                    : pendingInset
+                      ? shown.total
+                      : contentSize;
                 const markRows = layerID && !h && extent !== viewport.geometry.total;
                 const rows = (
                     <ReactNative.View

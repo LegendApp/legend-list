@@ -650,13 +650,10 @@ export class Viewport<T> {
         const grid = geometry.columns > 1;
         const gridAnchor = grid && !inputs.getFixedItemSize && !inputs.layoutInternal && canHold && !this.landing;
         // Outside macOS, learn the first screen before absorbing measurements from the buffer.
+        const openingEnd =
+            opening && follow && canHold && this.atEnd && !inputs.anchoredEndSpace && timestamp() < this.opening!;
         const holdEnd =
-            opening &&
-            follow &&
-            canHold &&
-            this.atEnd &&
-            !inputs.anchoredEndSpace &&
-            timestamp() < this.opening! &&
+            openingEnd &&
             (mac
                 ? !this.landing && inputs.showImmediately && inputs.initialScrollAtEnd
                 : (gridAnchor || ((!isNative || inputs.synchronous === true) && geometry.sampled)) &&
@@ -701,7 +698,16 @@ export class Viewport<T> {
             end = geometry.length - 1;
             start = max(0, min(geometry.at(max(0, this.resolveExtent() - this.height - this.leading)), end - 1));
         }
-        if (!geometry.learn(start, end, this.height) && !changed) return;
+        const learned = grid
+            ? gridAnchor &&
+              openingEnd &&
+              !holdEnd &&
+              !resizedGrid &&
+              inputs.initialScrollAtEnd &&
+              !this.needsRows() &&
+              geometry.learnGridEnd(start, this.height)
+            : geometry.learn(start, end, this.height);
+        if (!learned && !changed) return;
         if (grid && (!gridAnchor || resizedGrid)) return absolute ? resized : geometry.offset(anchor) - oldTop;
         if (holdEnd) geometry.holdTotal(oldTop + resized);
         else if (
