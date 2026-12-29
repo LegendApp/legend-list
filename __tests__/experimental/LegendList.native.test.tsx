@@ -1775,7 +1775,8 @@ test.each([false, true])(
         try {
             list.extent(1000);
             act(() => clock.advance(48));
-            // A rounded intermediate event must not cancel the final write.
+            // Neither a late event from before the nudge nor a rounded one from it cancels the final write.
+            list.scroll(500);
             list.scroll(Math.round(list.writes[0] * 2.5) / 2.5);
             act(() => clock.advance(16));
             expect(list.writes[1]).toBe(500);
