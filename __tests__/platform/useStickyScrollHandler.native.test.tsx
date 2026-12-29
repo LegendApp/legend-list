@@ -216,4 +216,32 @@ describe("useStickyScrollHandler.native", () => {
         expect(probe.detachments.every((detach) => detach.mock.calls.length === 1)).toBe(true);
         expect(probe.forwardedRef).toHaveBeenLastCalledWith(null);
     });
+
+    it("seeds animatedScrollY from the last native scroll when the handler attaches after mount", () => {
+        const probe = mountProbe();
+        probe.update({ indices: [] });
+        const setValueSpy = spyOn(probe.ctx.animatedScrollY, "setValue");
+
+        // Nothing drives the value yet, so the mount-time inset adjustment iOS reports
+        // for contentInsetAdjustmentBehavior="automatic" only reaches the plain JS scroll handler.
+        probe.ctx.state.lastNativeScroll = -96;
+        probe.update({ indices: [0] });
+
+        expect(setValueSpy).toHaveBeenCalledTimes(1);
+        expect(setValueSpy).toHaveBeenCalledWith(-96);
+        probe.unmount();
+    });
+
+    it("does not re-seed animatedScrollY while the handler stays attached", () => {
+        const probe = mountProbe();
+        const setValueSpy = spyOn(probe.ctx.animatedScrollY, "setValue");
+
+        // The native event owns the value once attached, so a later indices change must not overwrite
+        // it with the JS-tracked offset, which can lag behind during a scroll.
+        probe.ctx.state.lastNativeScroll = -40;
+        probe.update({ indices: [0, 2] });
+
+        expect(setValueSpy).not.toHaveBeenCalled();
+        probe.unmount();
+    });
 });

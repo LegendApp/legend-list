@@ -1,4 +1,4 @@
-import { type Ref, useCallback, useEffect, useRef } from "react";
+import { type Ref, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { Animated, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 
 import { USER_MOMENTUM_WAIT_TIMEOUT_MS } from "@/constants";
@@ -6,6 +6,7 @@ import { useCombinedRef } from "@/hooks/useCombinedRef";
 import { useLatestRef } from "@/hooks/useLatestRef";
 import type { LooseScrollView } from "@/platform/scrollview-types";
 import { listen$, peek$, type StateContext, set$ } from "@/state/state";
+import { isHorizontalRTL } from "@/utils/rtl";
 
 // RN exports and uses this for ScrollView's own sticky headers, but does not
 // include it in the handwritten Animated types.
@@ -100,6 +101,29 @@ export function useStickyScrollHandler(
         (event: NativeSyntheticEvent<NativeScrollEvent>) => scrollRef.current(event),
         [scrollRef],
     );
+
+    const wasNativeStickyRef = useRef(false);
+    useLayoutEffect(() => {
+        const wasNativeSticky = wasNativeStickyRef.current;
+        wasNativeStickyRef.current = !!isNativeSticky;
+        // The native event mapping is the only writer of animatedScrollY, so any scroll that happened
+        // before it attached was never recorded - most notably the rest offset iOS reports at
+        // mount for contentInsetAdjustmentBehavior="automatic". Seed the value from the
+        // JS-tracked native offset so sticky headers paint in the right place immediately
+        // instead of staying stuck at 0 until the next scroll event. lastNativeScroll matches
+        // the raw contentOffset that the mapping writes, except on RTL horizontal lists
+        // where it has been converted to a logical offset.
+        const { lastNativeScroll } = ctx.state;
+        if (
+            isNativeSticky &&
+            !wasNativeSticky &&
+            typeof lastNativeScroll === "number" &&
+            Number.isFinite(lastNativeScroll) &&
+            !isHorizontalRTL(ctx.state)
+        ) {
+            (ctx.animatedScrollY as unknown as Animated.Value).setValue(lastNativeScroll);
+        }
+    }, [ctx, isNativeSticky]);
 
     // Animated.event on Animated.ScrollView adds a JS value listener whose
     // removal races native observer cleanup on iOS. Sticky transforms only need
