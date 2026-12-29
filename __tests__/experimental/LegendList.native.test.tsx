@@ -5709,6 +5709,66 @@ test("iOS ignores superseded masonry scroll corrections until a drag takes over"
     }
 });
 
+test("Android widens the last page without treating the clamp to its old end as a scroll", () => {
+    const previous = Platform.OS;
+    Platform.OS = "android";
+    const clock = installFakeClock();
+    const ref = React.createRef<Handle>();
+    let tree: ReactTestRenderer | undefined;
+    let surface!: React.ComponentProps<typeof ScrollView>;
+    const writes: number[] = [];
+    const Host = React.forwardRef((props: React.ComponentProps<typeof ScrollView>, forwarded) => {
+        surface = props;
+        React.useImperativeHandle(forwarded, () => ({ scrollTo: ({ x }: { x: number }) => writes.push(x) }));
+        return null;
+    });
+    const data = Array.from({ length: 40 }, (_, i) => i);
+    const app = (width: number) => (
+        <LegendList
+            data={data}
+            getFixedItemSize={() => width}
+            horizontal
+            keyExtractor={String}
+            ref={ref}
+            renderItem={() => null}
+            renderScrollComponent={(props) => <Host {...props} />}
+        />
+    );
+    const extent = (width: number) => act(() => surface.onContentSizeChange!(width, 600));
+    const layout = (width: number) =>
+        act(() => surface.onLayout!({ nativeEvent: { layout: { height: 600, width } } } as never));
+    const scroll = (x: number, content: number, width: number) =>
+        act(() =>
+            surface.onScroll!({
+                nativeEvent: {
+                    contentOffset: { x },
+                    contentSize: { width: content },
+                    layoutMeasurement: { width },
+                },
+            } as never),
+        );
+    try {
+        act(() => {
+            tree = TestRenderer.create(app(180));
+        });
+        layout(180);
+        extent(7200);
+        scroll(39 * 180, 7200, 180);
+        act(() => tree!.update(app(300)));
+        layout(300);
+        // The wider host mounts before its content, so Android moves back to the old end.
+        scroll(7200 - 300, 7200, 300);
+        expect(ref.current!.getState().scroll).toBe(39 * 300);
+        extent(12000);
+        act(() => clock.advance(32));
+        expect(writes.at(-1)).toBe(39 * 300);
+    } finally {
+        act(() => tree?.unmount());
+        clock.restore();
+        Platform.OS = previous;
+    }
+});
+
 test.each(["before", "after"])(
     "a resized iOS RTL list ignores its write for the old width (%s its commit)",
     (order) => {

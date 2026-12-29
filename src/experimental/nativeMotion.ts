@@ -553,8 +553,15 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             )
                 return true;
             if (v.jump?.waiting) return true;
-            // A receipt for the write before the waiting one must not replace its destination.
-            if (android && unmountedOffset !== undefined && abs(y - sent) < 1 && !controls.active && !controls.moving)
+            // A receipt for the write before the waiting one must not replace its destination. Neither must Android
+            // clamping to the end of the content that is still mounted.
+            if (
+                android &&
+                unmountedOffset !== undefined &&
+                (abs(y - sent) < 1 || atNativeEnd) &&
+                !controls.active &&
+                !controls.moving
+            )
                 return true;
             if (distance < 1) clearWrite();
             if (delay) wait(landed(y) ? 16 : delay);
