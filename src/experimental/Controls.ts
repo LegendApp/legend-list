@@ -440,7 +440,7 @@ export class Controls<T> {
     };
     private refresh = () => this.publish(this.view.refresh());
     private report = (inset: Inset, driven = false, suppressFollow = driven) => {
-        this.driven = driven;
+        this.driven = this.view.driven = driven;
         this.suppressFollow = suppressFollow;
         this.inset = inset;
         this.refresh();

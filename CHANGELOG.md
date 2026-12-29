@@ -19,6 +19,7 @@
 - Fix: On iOS, an instant jump that interrupts an animated scroll keeps its rows mounted and reports a steady position while the animation's last events arrive.
 - Fix: On Android, animated scrolls across a long list no longer show blank areas. On iOS and Android they land on the same item if older items load on the way, and reaching the start calls `onStartReached`.
 - Fix: On iOS and Android, a fling in a list with an end inset, such as a chat with a composer, keeps its position tracked when rows above it resize or older items load.
+- Fix: On Android, `KeyboardAwareLegendList` stays at its end when rows change while the keyboard closes, for example after a message is sent.
 - Fix: Native lists stop reporting that they follow the end once an animated scroll leaves it.
 - Fix: On native, an animated scroll to the end no longer stops short when `maintainScrollAtEnd` is set and the content grows during each step.
 - Fix: On iOS, a short jump or a drag between jumps no longer makes the next jump finish early.

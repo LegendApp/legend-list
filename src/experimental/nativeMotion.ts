@@ -181,8 +181,10 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         return clear;
     }
     function fits(y: number) {
-        // Android includes mounted keyboard padding in its measured extent.
-        return y + v.height <= extent + (android ? 0 : (v.inputs.outside ?? 0)) + 1;
+        // Android includes mounted keyboard padding in its measured extent, unless the scroll view owns it.
+        const { anchoredEndSpaceOwnerInternal: owner, pendingContentInsetEndInternal: pending } = controls.props;
+        const owned = owner === "scroll" && pending === undefined ? v.trailing : 0;
+        return y + v.height <= extent + (android ? 0 : (v.inputs.outside ?? 0)) + owned + 1;
     }
     function write(y: number) {
         moved = true;
@@ -226,8 +228,8 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
         v.nativeSize = size;
         if (retry === undefined && unmountedOffset !== undefined && fits(unmountedOffset)) {
             retry = requestAnimationFrame(() => {
-                // Clearing the write also cancels this frame.
-                const y = unmountedOffset!;
+                // Clearing the write also cancels this frame. The anchor can have moved a followed end since.
+                const y = v.endWrite && v.atEnd ? v.scroll : unmountedOffset!;
                 retry = undefined;
                 if (fits(y)) {
                     unmountedOffset = undefined;
@@ -562,9 +564,9 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             )
                 return true;
             if (v.jump?.waiting) return true;
-            // A receipt for the write before the waiting one must not replace its destination.
-            if (android && unmountedOffset !== undefined && abs(y - sent) < 1 && !controls.active && !controls.moving)
-                return true;
+            // A report from before the waiting write must not replace its destination.
+            const waiting = android && unmountedOffset !== undefined && !controls.active && !controls.moving;
+            if (waiting && (abs(y - sent) < 1 || (v.endWrite && distance >= 1))) return true;
             if (distance < 1) clearWrite();
             if (delay) wait(landed(y) ? 16 : delay);
             if (!reader || controls.active || controls.moving || landing) {
