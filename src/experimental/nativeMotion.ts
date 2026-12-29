@@ -190,8 +190,8 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean, rese
     }
     function fits(y: number) {
         // Android includes mounted keyboard padding in its measured extent, unless the scroll view owns it.
-        const { anchoredEndSpaceOwnerInternal: owner, pendingContentInsetEndInternal: pending } = controls.props;
-        const owned = owner === "scroll" && pending === undefined ? v.trailing : 0;
+        const { anchoredEndSpaceOwnerInternal: owner } = controls.props;
+        const owned = owner === "scroll" && controls.inset !== undefined ? v.trailing : 0;
         return y + v.height <= extent + (android ? 0 : (v.inputs.outside ?? 0)) + owned + 1;
     }
     function retryWrite(y: number, recheckSize: boolean) {

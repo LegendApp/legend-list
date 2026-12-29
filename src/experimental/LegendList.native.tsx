@@ -437,7 +437,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const [receipt] = useState<Receipt>(() => ({ expires: 0, reach: 0 }));
     const write = useCallback((offset: number, owner: Controls<T>) => {
         // The reveal supplies this offset. A queued command could run again after the measured rows mount.
-        if (reservation?.pending) return expectOffset(owner, offset);
+        if (reservation?.pending && !late) return expectOffset(owner, offset);
         if (ios && !owner.active) owner.view.held?.receipts?.record(hostPosition.offset);
         receipt.awaiting = true;
         const following = !macos && !owner.active && !!owner.props.maintainScrollAtEnd && owner.view.atEnd;
@@ -493,7 +493,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         !!((props.showImmediately && !reservation) || (getFixedItemSize && !ios && !android) || !anchored),
     );
     // An empty Android list shows its header and placeholder. It opens when its first rows arrive.
-    const unfilled = reservation?.end && !revealed && !props.children && !listLength(props);
+    const unfilled = !!reservation?.end && !revealed && !props.children && !listLength(props);
     const lateRef = useRef(unfilled);
     if (unfilled) lateRef.current = true;
     const late = lateRef.current;
@@ -639,7 +639,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const open = () => {
         reveal();
         if (!late) return;
-        hostPosition.offset = controls.observed = min(controls.observed ?? 0, max(0, viewport.endOffset));
+        hostPosition.offset = min(controls.observed ?? 0, max(0, viewport.endOffset));
         viewport.shift += viewport.scroll - hostPosition.offset;
         motion.mountedSize(0);
         motion.write(viewport.scroll);
@@ -799,7 +799,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     useLayoutEffect(() => {
         if (reserving) viewport.nativeSize = reservedExtent(frame.total || gridEstimate);
         placement.offset = mountOffset;
-        if (visible && reservation?.pending) {
+        if (revealed && reservation?.pending) {
             if (reservation.end) viewport.openedAtEnd = viewport.atEnd;
             receipt.awaiting = true;
             reservation.pending = false;
