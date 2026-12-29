@@ -595,10 +595,12 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         const first = shown.rows[0];
         const leading = Separator && first && !first.lastRow && (v.elements.get(first.index) as Element);
         sizes.separator = leading ? leading.lastElementChild : null;
+        // The observer would report a new header or footer size after this commit scrolls to the end.
+        const remeasure = sizes.flushing || (v.followingEnd && sizes.layout !== v.inputs);
         for (const node of [header.current, footer.current, sizes.separator]) {
             if (!node) continue;
             cells.set(node, null);
-            if (!previous.has(node)) sizes.measure(node, node.getBoundingClientRect()[axis]);
+            if (remeasure || !previous.has(node)) sizes.measure(node, node.getBoundingClientRect()[axis]);
         }
         // A recycled element can keep the same dimensions while representing a new, unmeasured item.
         for (const [node, row] of previous) {

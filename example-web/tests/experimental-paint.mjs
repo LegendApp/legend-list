@@ -65,12 +65,27 @@ const { outputFiles } = await esbuild.build({
                 window.grow = undefined;
                 const Chat = () => {
                     const [size, grow] = React.useState(60);
+                    const [end, growFooter] = React.useState(20);
                     window.grow = grow;
+                    // The footer's update is still pending when the list commits the resized row.
+                    window.growBoth = (row, footer) => { flushSync(() => grow(row)); growFooter(footer); };
                     const data = React.useMemo(() => rows(40, () => 60), []);
                     return <LegendList key={name} ref={ref} data={data} estimatedItemSize={60} initialScrollAtEnd maintainScrollAtEnd extraData={size} keyExtractor={shared.keyExtractor}
+                        ListFooterComponent={<div style={{ height: end }}>footer</div>}
                         renderItem={({ item }) => <Row item={item.id === 38 ? { ...item, size } : item} />} style={style} />;
                 };
                 root.render(<Chat key="chat" />);
+            }
+            if (name === "thread") {
+                const Thread = () => {
+                    const [open, setOpen] = React.useState(false);
+                    window.open = () => flushSync(() => setOpen(true));
+                    return <LegendList {...shared} ref={ref} data={open ? long : first} estimatedItemSize={60} initialScrollAtEnd maintainScrollAtEnd
+                        ListFooterComponent={<div style={{ height: open ? 300 : 20 }}>footer</div>} style={style} />;
+                };
+                const first = rows(2, () => 60);
+                const long = rows(40, (id) => 40 + (id % 3) * 30).map((row) => ({ ...row, id: row.id + 100 }));
+                root.render(<Thread key={name} />);
             }
             if (name === "callback") {
                 const Screen = () => {
@@ -172,6 +187,29 @@ await check("a row that grows moves its neighbors and keeps the end in the same 
         }),
     );
     assert.deepEqual(result, { header: 0, off: 0, overlap: 0 });
+});
+await check("a footer that grows in the commit of a resized row keeps the end in the same frame", async (page) => {
+    await page.evaluate(() => render("chat"));
+    await settle(page);
+    const result = await page.evaluate(() =>
+        watch(30, (frame) => {
+            if (frame % 5 === 0) growBoth(60 + frame, 20 + frame * 10);
+        }),
+    );
+    assert.deepEqual(result, { header: 0, off: 0, overlap: 0 });
+});
+await check("new rows with a taller footer scroll to the end once", async (page) => {
+    await page.evaluate(() => render("thread"));
+    await settle(page);
+    const short = await page.evaluate(async () => {
+        const node = ref.current.getScrollableNode();
+        const distances = [];
+        node.addEventListener("scroll", () => distances.push(Math.round(node.scrollHeight - node.clientHeight - node.scrollTop)));
+        open();
+        await new Promise((done) => setTimeout(done, 200));
+        return distances;
+    });
+    assert.deepEqual(short, [0]);
 });
 await check("a new row that starts on the first screen row never covers the next one", async (page) => {
     await page.evaluate(() => render("mixed"));
