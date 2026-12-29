@@ -720,11 +720,11 @@ test("onReady can override a mounted last-index offset", async () => {
     const chat = openChat(() => 150, {
         inset: 0,
         lastIndex: true,
-        ref: listRef,
         maintainScrollAtEnd: true,
         onReady: () => {
             void listRef.current!.scrollToOffset({ animated: false, offset: 29200 });
         },
+        ref: listRef,
     });
     try {
         for (let i = 0; i < 40; i++) {
@@ -749,7 +749,7 @@ test("a last-index target with an explicit gap keeps normal placement", () => {
 });
 
 test("a missing row measurement cannot leave a last-index chat hidden", () => {
-    const chat = openChat(() => 150, { missingRow: 199, lastIndex: true });
+    const chat = openChat(() => 150, { lastIndex: true, missingRow: 199 });
     try {
         expect(chat.commits.at(-1)?.opacity).toBe(0);
         act(() => clock.advance(449));

@@ -497,7 +497,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const visible = revealed || unfilled;
     const placing = ios && !visible;
     const reserving = !!reservation && !visible;
-    const fillsFromEnd = (reserving && reservation.end) || (placing && !h && !nativeWindow && !!props.initialScrollAtEnd);
+    const fillsFromEnd =
+        (reserving && reservation.end) || (placing && !h && !nativeWindow && !!props.initialScrollAtEnd);
     // A measured opening can move away from the seed before iOS confirms its offset.
     // Fixed Android openings also need scroll samples to confirm placement.
     const suppress =
@@ -535,7 +536,9 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         [],
     );
     // The anchor has to mount before an Android opening is revealed, which can come before the first onLayout.
-    const [forwarded, setForwarded] = useState<(() => boolean) | undefined>(() => (reservation ? readAnchor : undefined));
+    const [forwarded, setForwarded] = useState<(() => boolean) | undefined>(() =>
+        reservation ? readAnchor : undefined,
+    );
     const nativeAnchor = wrapped ? forwarded : anchor;
     const opening = nativeWindow && ios ? adapter?.getOpening?.(props, placing, content?.minHeight) : undefined;
     const {
