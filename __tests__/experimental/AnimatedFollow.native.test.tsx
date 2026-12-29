@@ -1226,9 +1226,9 @@ test.each([
         }
         // Two rows commit before the ending reported with the old width arrives.
         host.append(102);
-        // The host can already have moved for the two rows, which added 100 points at the native start.
-        host.send(name, host.event(offset === "new" ? 3890 : 3990, 5000));
-        expect(host.ref.current!.getState().scroll).toBe(3990);
+        // The host can already be at the offset written for the two rows, which added 100 points at the native start.
+        host.send(name, host.event(offset === "new" ? 3900 : 3940, 5000));
+        expect(host.ref.current!.getState().scroll).toBe(offset === "new" ? 4000 : 3940);
     } finally {
         host.restore();
     }

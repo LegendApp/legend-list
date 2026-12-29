@@ -4112,6 +4112,12 @@ test("an RTL list ignores a scroll event that still reports the width from befor
         // A rounded width is still current.
         scroll(400, 1300.5);
         expect(ref.current!.getState().scroll).toBe(600.5);
+        // Native stores a long width as a 32-bit float.
+        const total = 700_001 * 50;
+        act(() => tree!.update(app(700_001)));
+        expect(Math.abs(Math.fround(total) - total)).toBeGreaterThan(1);
+        scroll(total - 300 - 1000, Math.fround(total));
+        expect(Math.abs(ref.current!.getState().scroll - 1000)).toBeLessThan(5);
     } finally {
         act(() => tree?.unmount());
         Platform.OS = previous;

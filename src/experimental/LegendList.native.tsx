@@ -1111,9 +1111,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         if (staleOffset(native?.contentSize?.height, raw) || oldWrite(raw)) return viewport.scroll;
         let value = nativeOffset(controls, raw, native?.contentSize?.width);
         if (!finite(value)) return;
-        // An ending can pair the new offset of an inverted host with its old width. Motion ends near the last sample.
-        const current = nativeOffset(controls, raw);
-        if (abs(current - viewport.scroll) < abs(value - viewport.scroll)) value = current;
+        // An ending can pair the offset just written to an inverted host with its old width.
+        if (abs(nativeOffset(controls, raw) - viewport.scroll) <= epsilon) value = viewport.scroll;
         if (moving && value !== controls.observed) {
             controls.observed = value;
             observe(value);
@@ -1216,13 +1215,14 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                   // A custom scroll host can deliver an old event after the destination has mounted.
                   // Keep forwarding it, but don't replace the visible rows with the old window.
                   // An inverted host measures from the far end, so an offset read against an old width is a wrong item.
-                  // Native rounds the widths of very long lists by up to a point.
+                  // Native stores widths as 32-bit floats, which round more as a list gets longer.
+                  const total = viewport.frame.total - outer();
                   const staleWidth =
                       h &&
                       rtl &&
                       !controls.reversed &&
                       !!contentSize?.width &&
-                      abs(contentSize.width - viewport.frame.total) > 1;
+                      abs(contentSize.width - total) > 1 + total / 2 ** 23;
                   if (
                       (timestamp && timestamp < (receipt.timestamp ?? 0)) ||
                       (!pendingOffset && staleOffset(contentSize?.height, raw)) ||
