@@ -26,7 +26,7 @@ interface BrowserDriver {
 
 // Drive the real host listeners. Browser scroll events and list animation frames
 // are separate inputs, just as they are during a keyboard interruption.
-function withList(run: (driver: BrowserDriver) => void, columns = 1) {
+function withList(run: (driver: BrowserDriver) => void, columns = 1, follow = true) {
     const clock = installFakeClock();
     const now = spyOn(performance, "now").mockImplementation(() => clock.now + 1000);
     const saved = new Map<string, PropertyDescriptor | undefined>();
@@ -82,7 +82,7 @@ function withList(run: (driver: BrowserDriver) => void, columns = 1) {
                 data={Array.from({ length: count }, (_, i) => i)}
                 estimatedItemSize={50}
                 keyExtractor={String}
-                maintainScrollAtEnd
+                maintainScrollAtEnd={follow}
                 maintainScrollAtEndThreshold={0.1}
                 numColumns={columns}
                 onEndReached={() => {
@@ -300,6 +300,30 @@ test("a media grid scrollbar jump stays at the measured end after the last rows 
         d.advance(500);
         expect(d.offset()).toBe(1500);
     }, 2);
+});
+
+test("a list that follows its end still follows a row added just after a scrollbar jump", () => {
+    withList((d) => {
+        d.scroll(4500);
+        d.append();
+        d.advance(1200);
+        expect(d.offset()).toBe(4550);
+    });
+});
+
+test("a scrollbar jump to the end does not follow rows that a page adds", () => {
+    withList(
+        (d) => {
+            d.scroll(4500);
+            d.resize(99, 150);
+            expect(d.offset()).toBe(4600);
+            d.append();
+            d.advance(1200);
+            expect(d.offset()).toBe(4600);
+        },
+        1,
+        false,
+    );
 });
 
 test("End requests the next page exactly once after the list finishes its own animation", () => {

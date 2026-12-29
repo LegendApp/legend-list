@@ -23,6 +23,7 @@
 - Fix: On Android, an end-aligned list with a fractional footer height no longer lays out every frame. #548 #550
 - Fix: Touches beside a sticky header on native reach the rows underneath.
 - Fix: End-aligned web lists keep rows visible during large scroll steps.
+- Fix: On web, a scrollbar jump to the end of a list that loads pages with `onEndReached` loads one page and keeps its position, instead of loading every page.
 - Feat: The optional synchronous scroll adapter now includes an Expo config plugin that registers the Android scroll manager during prebuild.
 - Fix: Retain index-keyed measurements across array edits and preserve existing public wrapper and handwritten-ref types.
 - Fix: Clamp invalid fixed sizes and measurements to zero and fall back to 100 for invalid estimates, with a development warning instead of propagating NaN or negative geometry.

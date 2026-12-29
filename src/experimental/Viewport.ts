@@ -254,7 +254,8 @@ export class Viewport<T> {
     glide?: { done(y?: number): void; to: number };
     // Until when a new list is still settling at its first position.
     opening?: number;
-    landing?: { target: Target; expires: number; initial?: boolean };
+    // `jump` marks an end that the reader reached, not one that a caller asked for.
+    landing?: { target: Target; expires: number; initial?: boolean; jump?: boolean };
     // An offset jump holds its offset until the rows it shows have measured. No row is in place before that.
     private aimed?: boolean;
     geometry = new Geometry<T>();
@@ -427,8 +428,10 @@ export class Viewport<T> {
 
     // Decide against the old layout. Only the position changes once new sizes are known.
     private shouldFollow(change: LayoutChange<T>, mode: ListInputs<T>["maintainScrollAtEnd"]) {
-        if (this.fling || this.approach !== undefined || this.request || !this.inputs) return false;
         const measured = "measurements" in change;
+        // Data can arrive before a jump to the end has settled.
+        if ((this.fling && (measured || !this.landing?.jump)) || this.approach !== undefined) return false;
+        if (this.request || !this.inputs) return false;
         if (measured && this.endWrite) return true;
         if (!mode || !this.followingEnd) return false;
         const on = getOptions(mode)?.on;
@@ -771,6 +774,8 @@ export class Viewport<T> {
                 (input.edit || differs(before, next, ["data", "dataVersion"]))
             )
                 this.landing = undefined;
+            // New rows must not carry a reader who jumped to the end on to the new end.
+            if (!follow && this.landing?.jump && listLength(next) > this.geometry.length) this.landing = undefined;
             if (replaced) {
                 if (isNative) this.queuedEnd = this.nativeEnd = this.openedAtEnd = false;
                 this.intent = this.deferred = this.beforeShift = this.animate = this.landing = this.held = undefined;
