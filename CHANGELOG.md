@@ -1,5 +1,6 @@
 ## Unreleased
 
+- Fix: Android lists retry the opening scroll when the first write is dropped, including horizontal RTL lists starting at index zero.
 - Feat: Use `MasonryList` from `@legendapp/list/masonry` on React Native or `@legendapp/list/masonry-react` on web for variable-height cards and responsive columns.
 - Perf: Native lists can update visible rows without rendering the entire scroll container.
 - Perf: Lists that start empty render the first screen before preparing extra rows when data arrives.
