@@ -1828,6 +1828,48 @@ test("retries a dropped Android opening when the same rows refresh before the fi
     }
 });
 
+test("an animated scroll from the first layout replaces an Android opening", () => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: "android" });
+    const clock = installFakeClock();
+    const ref = React.createRef<Handle>();
+    let surface!: ScrollViewProps;
+    let tree!: ReactTestRenderer;
+    const writes: { animated?: boolean; y: number }[] = [];
+    const Host = React.forwardRef((props: ScrollViewProps, forwarded) => {
+        surface = props;
+        React.useImperativeHandle(forwarded, () => ({
+            scrollTo: ({ animated, y }: { animated?: boolean; y: number }) => writes.push({ animated, y }),
+        }));
+        return null;
+    });
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    data={Array.from({ length: 20 }, (_, i) => i)}
+                    estimatedListSize={{ height: 300, width: 300 }}
+                    getFixedItemSize={() => 50}
+                    initialScrollIndex={10}
+                    keyExtractor={String}
+                    onLayout={() => void ref.current!.scrollToOffset({ animated: true, offset: 600 })}
+                    ref={ref}
+                    renderItem={() => null}
+                    renderScrollComponent={(props) => <Host {...props} />}
+                />,
+            );
+        });
+        act(() => surface.onLayout!({ nativeEvent: { layout: { height: 300, width: 300 } } } as never));
+        act(() => surface.onContentSizeChange!(300, 1000));
+        act(() => clock.advance(80));
+        expect(writes).toEqual([{ animated: true, y: 600 }]);
+    } finally {
+        act(() => tree?.unmount());
+        clock.restore();
+        Object.assign(Platform, { OS: system });
+    }
+});
+
 test("retries a dropped Android opening when the same rows refresh first", () => {
     const system = Platform.OS;
     Object.assign(Platform, { OS: "android" });
