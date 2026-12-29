@@ -702,7 +702,15 @@ export class Geometry<T> {
             next = this.sum / this.positive;
         } else {
             if (this.sampled || mode !== "visible" || start < 0 || end <= start) return false;
+            const openingEnd = end === this.length - 1 && this.inputs.initialScrollAtEnd && !this.fixed;
+            // Include up to one adjacent screen already measured by the browser. Stop at gaps
+            // so distant cached rows cannot influence the opening estimate.
+            if (openingEnd && !isNative) {
+                const earliest = max(0, start - (end - start + 1));
+                while (start > earliest && this.known(start - 1) !== undefined) start--;
+            }
             let count = 0,
+                matches = 0,
                 largest = 0,
                 sum = 0;
             for (; start <= end; start++) {
@@ -710,12 +718,15 @@ export class Geometry<T> {
                 if (size === undefined) return false;
                 if (size > 0 && (!this.variable || this.variable.has(start))) {
                     count++;
+                    if (openingEnd && abs(size - this.estimate) <= 1) matches++;
                     sum += size;
                     largest = max(largest, size);
                 }
             }
             if (count < 2) return false;
             this.sampled = true;
+            // Do not extrapolate a few unusual messages when most visible rows confirm the hint.
+            if (matches && (matches * 2 > count || largest >= height)) return false;
             next = sum / count;
             // A few short rows beside a tall one can underestimate the whole list
             // and reduce how far ahead we render. Keep the hint when the sample straddles it.

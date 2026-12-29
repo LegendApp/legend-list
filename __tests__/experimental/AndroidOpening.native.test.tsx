@@ -770,19 +770,20 @@ test("a missing row measurement cannot leave a last-index chat hidden", () => {
     }
 });
 
-test("the first Android grid extent can hold the learned end before reveal", () => {
-    const chat = openChat(() => 180, {
-        data: Array.from({ length: 10000 }, (_, i) => i),
-        maintainScrollAtEnd: true,
-        numColumns: 2,
+for (const numColumns of [1, 2])
+    test(`the first Android extent can hold the learned end with ${numColumns} columns`, () => {
+        const chat = openChat(() => 180, {
+            data: Array.from({ length: 10000 }, (_, i) => i),
+            maintainScrollAtEnd: true,
+            numColumns,
+        });
+        try {
+            const shown = chat.commits.at(-1)!;
+            expect(shown.opacity).toBe(1);
+            expect(shown.extent).toBeGreaterThan(500000);
+            expect(chat.commits[0].extent).toBeGreaterThanOrEqual(shown.extent);
+            expect(chat.commands).toHaveLength(0);
+        } finally {
+            chat.unmount();
+        }
     });
-    try {
-        const shown = chat.commits.at(-1)!;
-        expect(shown.opacity).toBe(1);
-        expect(shown.extent).toBeGreaterThan(500000);
-        expect(chat.commits[0].extent).toBeGreaterThanOrEqual(shown.extent);
-        expect(chat.commands).toHaveLength(0);
-    } finally {
-        chat.unmount();
-    }
-});
