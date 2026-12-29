@@ -146,8 +146,6 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
     let nudged = false;
     function waitForInitial(show: () => void, seed?: number) {
         const start = timestamp();
-        // Refreshed data ends the landing, but Android can still have dropped its write.
-        const unconfirmed = android && v.landing?.initial;
         let ticks = 0;
         let goal = v.scroll;
         function check() {
@@ -162,7 +160,8 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             // Android can drop the mount offset on either axis, so wait for a scroll event.
             const seeded = !android && seed === goal && ticks >= 2 && controls.observed === undefined;
             // iOS can drop a followed end write and report the top inset before a retry lands.
-            const landing = unconfirmed || v.landing?.initial || (end && !android);
+            // Refreshed data ends the landing, but Android can still have dropped its write.
+            const landing = v.landing?.initial || (android ? !v.inputs.initialScrollAtEnd : end);
             // Logical 0 is the native origin unless the list is inverted (horizontal RTL) and can scroll.
             const origin = !goal && (!android || !v.inputs.inverted || v.frame.total <= v.height + 1);
             // The offset can land while rows still fill the viewport from its end.
