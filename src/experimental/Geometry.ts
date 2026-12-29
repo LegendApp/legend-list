@@ -1,5 +1,6 @@
 import { PackedRows } from "@/core/packRows";
 import type { DataSourceOperation } from "@/types.base";
+import { isNative } from "./host";
 import { abs, max, min } from "./math";
 import type { ListInputs } from "./Viewport";
 import { differs, layoutSize, sameValues } from "./validation";
@@ -386,6 +387,17 @@ export class Geometry<T> {
                 if (match.cell) retain(i, match.cell);
             }
         }
+        // Carry adjusted whole rows only after rebuilding the packed geometry.
+        if (
+            carry &&
+            this.columns > 1 &&
+            previous.free &&
+            this.columns === previous.columns &&
+            this.estimate === previous.estimate
+        ) {
+            this.free = min(previous.free, this.count - this.samples);
+            this.above = previous.above;
+        }
         for (const prior of anchors) {
             const index = pending.get(prior.key)?.index ?? this.follow(prior.key, prior.index, shift, true);
             if (index !== undefined) return { index, prior };
@@ -534,13 +546,17 @@ export class Geometry<T> {
         if (group + 1 < j && blocks[group].start <= row && blocks[group + 1].start > row) return group;
         return lastWhere(j, (m) => blocks[m].start <= row);
     }
-    private raw(i: number): Cell | undefined {
-        const b = this.cells[this.find(i, this.cells)];
+    private raw(i: number, blocks = this.cells): Cell | undefined {
+        const b = blocks[this.find(i, blocks)];
         // Safari is slow to read past the end of an array.
         if (b && i < b.start + b.rows.length) return b.rows[i - b.start];
     }
     size(i: number) {
-        return this.raw(i)?.size ?? (this.free && this.unmeasured(i) < this.free ? this.above : this.estimate);
+        const cell = this.raw(i);
+        if (cell) return cell.size;
+        // A partially measured row uses the same fallback as fitRow for remaining cells.
+        if (!this.free || (this.columns > 1 && this.raw(this.row(i), this.blocks))) return this.estimate;
+        return this.unmeasured(i) < this.free ? this.above : this.estimate;
     }
 
     // Set a grid row to its tallest cell.
@@ -549,7 +565,7 @@ export class Geometry<T> {
         const end = this.first(row + 1);
         for (let i = this.first(row); i < end; i++) {
             if (i === this.prefix && i <= until) this.resolve(this.prefix++, undefined, undefined, true);
-            height = max(height, this.size(i));
+            height = max(height, this.raw(i)?.size ?? this.estimate);
         }
         return this.write(row, this.shared(height));
     }
@@ -595,18 +611,19 @@ export class Geometry<T> {
         if (index < 0 || index >= this.length || !(size >= 0 && size < Infinity)) return false;
         this.byKey?.set(key ?? this.key(index), size);
         const samples = this.samples;
-        const changed = this.write(index, this.shared(size, time, key), this.cells);
+        let changed = this.write(index, this.shared(size, time, key), this.cells);
+        if (this.columns > 1 && !filling) changed = this.fitRow(this.row(index));
         // Consume the adjusted estimate when its row measures, before it can move to an appended row.
         // Restoring a cached measurement already accounted for in the prefix does not consume it again.
         if (
             this.free &&
-            this.inputs.synchronous &&
+            (!isNative || this.inputs.synchronous || this.columns > 1) &&
             time === undefined &&
             this.samples !== samples &&
             (this.free === this.count - samples || this.unmeasured(index) < this.free)
         )
             this.free--;
-        return changed || (!filling && this.columns > 1 && this.fitRow(this.row(index)));
+        return changed;
     }
     private write(row: number, cell: Cell, blocks = this.blocks) {
         let j = this.find(row, blocks),
@@ -691,7 +708,7 @@ export class Geometry<T> {
     // At the end of the list all unknown rows precede the anchor, including any in the opening window.
     holdTotal(total: number) {
         const unknown = this.count - this.samples;
-        if (this.columns !== 1 || !unknown) return;
+        if (!unknown) return;
         const above = (total - this.sum - (this.count - 1) * this.gap) / unknown;
         const rising = this.estimate > (this.inputs.estimatedItemSize ?? 100);
         // A later batch can invalidate the adjustment made before the visible rows were sampled.
@@ -702,7 +719,10 @@ export class Geometry<T> {
     // Keep a row in place by sharing the error among the unmeasured rows above it. Avoid an offset write
     // during native deceleration, which can end the fling. Limit the adjustment so the scrollbar stays usable.
     hold(index: number, top: number, first?: number, at = index) {
-        if (this.columns !== 1 || !this.sampled) return;
+        if (this.columns > 1) {
+            if (first !== undefined || index >= this.length) return;
+            if (!this.free) this.above = this.estimate;
+        } else if (!this.sampled) return;
         const rising = this.estimate > (this.inputs.estimatedItemSize ?? 100);
         if (first !== undefined) {
             // At the initial position, the rows before the target can belong to a different section.
@@ -826,6 +846,14 @@ export class Geometry<T> {
     }
     left(index: number) {
         return this.columns > 1 ? (`${(this.column(index) * 100) / this.columns}%` as const) : "0%";
+    }
+    sameSpans(previous: Geometry<T>) {
+        if (!previous.free || !previous.packing || !this.packing) return false;
+        const length = min(previous.length, this.length);
+        for (let i = 0; i < length; i++) {
+            if (previous.packing.span[i] !== this.packing.span[i]) return false;
+        }
+        return true;
     }
     span(index: number) {
         return this.packing?.span[index] ?? 1;

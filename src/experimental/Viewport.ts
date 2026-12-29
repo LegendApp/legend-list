@@ -481,12 +481,13 @@ export class Viewport<T> {
         const resized = !!before?.cross && before.cross !== next.cross;
         const gap = next.columnWrapperStyle;
         const columnsChanged = next.numColumns !== before?.numColumns;
-        const layoutChanged =
+        const dimensionsChanged =
             (replaced && !(refilling && next.keyExtractor)) ||
             columnsChanged ||
             (gap?.rowGap ?? gap?.gap ?? 0) !== previous.gap ||
             columnGap(gap) !== columnGap(before?.columnWrapperStyle) ||
-            differs(before, next, ["horizontal", "overrideItemLayout"]);
+            differs(before, next, ["horizontal"]);
+        const layoutChanged = dimensionsChanged || before?.overrideItemLayout !== next.overrideItemLayout;
         const source = next.dataSource;
         const revision = source?.getRevision();
         // After a reset, keys can still locate the anchor.
@@ -519,11 +520,10 @@ export class Viewport<T> {
         // New callback identities may refresh sizes without invalidating native preparation.
         if (structural) {
             this.generation++;
+            this.opening = !previous.length || replaced ? timestamp() + 2000 : 0;
             if (isNative) {
                 this.lastFastFlingAt = -Infinity;
                 this.pin = this.seek = undefined;
-                // The first sizes correct where a chat opens. Only later growth animates.
-                this.opening = !previous.length || replaced ? timestamp() + 2000 : 0;
             }
             if (replaced) this.forward = undefined;
         }
@@ -580,7 +580,9 @@ export class Viewport<T> {
         const shift = edited ? 0 : store.length - length;
         if (!replaced) store.inherit(previous, shift, edited);
         const receipts = layout?.restore(store, candidates, held, structural && !keepData, reflow && !this.deferred);
-        let anchor = store.reconcile(previous, candidates, shift, !repacked && !(source && reset));
+        // Inline span callbacks can change identity without changing the grid.
+        const preserve = !repacked || (!resized && !dimensionsChanged && store.sameSpans(previous));
+        let anchor = store.reconcile(previous, candidates, shift, preserve && !(source && reset));
         // A batch can remove a held key and insert it elsewhere.
         if (!anchor && held && edited) {
             const index = store.index(held.key);
@@ -645,7 +647,9 @@ export class Viewport<T> {
         const opening = this.forward === undefined;
         const mac = inputs.synchronous === "macos";
         const canHold = !this.pin && !this.held && this.seek === undefined;
-        // On mobile, learn the first screen before absorbing measurements from the buffer.
+        const grid = geometry.columns > 1;
+        const gridAnchor = grid && !inputs.getFixedItemSize && !inputs.layoutInternal && canHold && !this.landing;
+        // Outside macOS, learn the first screen before absorbing measurements from the buffer.
         const holdEnd =
             opening &&
             follow &&
@@ -655,14 +659,14 @@ export class Viewport<T> {
             timestamp() < this.opening! &&
             (mac
                 ? !this.landing && inputs.showImmediately && inputs.initialScrollAtEnd
-                : inputs.synchronous === true &&
-                  geometry.sampled &&
+                : (gridAnchor || ((!isNative || inputs.synchronous === true) && geometry.sampled)) &&
                   (inputs.initialScrollAtEnd ||
                       bottomAlignedIndex(inputs.initialScrollIndex) === geometry.length - 1) &&
                   !this.needsRows());
         if (holdEnd) anchor = geometry.length;
         const oldTop = geometry.offset(anchor);
         let resized = 0;
+        let resizedGrid = false;
         let changed: boolean | undefined;
         for (const [{ fixed, index, key }, size] of measurements) {
             if (fixed || !finite(size) || size < 0) continue;
@@ -684,6 +688,8 @@ export class Viewport<T> {
                     previous: known ?? geometry.estimate,
                     size,
                 });
+            // A resize can change the maximum by less than the change to the cell.
+            if (grid && known !== undefined && known !== size) resizedGrid = true;
             // Only a row before the anchor moves it.
             if (index < anchor) resized += size - (known ?? size);
             if (geometry.measure(index, size, key)) changed = true;
@@ -696,6 +702,7 @@ export class Viewport<T> {
             start = max(0, min(geometry.at(max(0, this.resolveExtent() - this.height - this.leading)), end - 1));
         }
         if (!geometry.learn(start, end, this.height) && !changed) return;
+        if (grid && (!gridAnchor || resizedGrid)) return absolute ? resized : geometry.offset(anchor) - oldTop;
         if (holdEnd) geometry.holdTotal(oldTop + resized);
         else if (
             (!mac || (canHold && !this.landing && this.forward === false)) &&
