@@ -294,7 +294,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean, rese
         if (!controls.host?.current?.scrollTo) return false;
         if (!animated) {
             // Fabric can draw the destination rows before native applies the command. Keep the rows on screen until then.
-            if (v.inputs.synchronous !== "macos") {
+            if (ReactNative.Platform.OS !== "macos" || !v.inputs.synchronous) {
                 const origin = controls.observed ?? v.scroll;
                 v.jump = interrupted ?? {
                     origin,

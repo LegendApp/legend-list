@@ -39,6 +39,9 @@ import {
 import { bottomAlignedIndex, columnGap, type Frame, type Row, stickyTravel } from "./Viewport";
 import { normalizeProps, sameValues } from "./validation";
 
+// Keep Platform.OS visible to Metro in both CommonJS and ES modules.
+const Platform = ReactNative.Platform;
+
 type NativeWindow = Parameters<NonNullable<SynchronousScrollControllerProps["onWindow"]>>[0];
 
 type Props<T> = ListProps<T> &
@@ -88,7 +91,7 @@ function lineView(props: LineProps, ref: React.Ref<NativeView>, style = props.st
             style.top = low;
             style.transform = [{ translateY: block }];
         }
-        if (ReactNative.Platform.OS === "macos") {
+        if (Platform.OS === "macos") {
             if (macRow === undefined) {
                 const name = "LegendListRowBlock";
                 // A Fabric-only view has no legacy view manager to supply its prop config.
@@ -410,7 +413,7 @@ function confirmEnd<T>(
 function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const ios = ReactNative.Platform.OS === "ios";
     const android = ReactNative.Platform.OS === "android";
-    const macos = ReactNative.Platform.OS === "macos";
+    const macos = Platform.OS === "macos";
     const normalized = normalizeProps(inputProps);
     const host = useRef<NativeScroller>(null);
     const { horizontal: h, ItemSeparatorComponent: Separator } = normalized;
@@ -739,7 +742,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     if (active) publish(viewport.update({ dragging, generation }));
                 },
                 onWindow(request: NativeWindow & { epoch?: number }) {
-                    if (macos) {
+                    if (Platform.OS === "macos") {
                         // Refill at the last observed position before coasting, without confirming a new offset.
                         if (
                             !active ||
