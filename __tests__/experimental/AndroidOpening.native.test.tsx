@@ -54,8 +54,10 @@ function openChat(
         anchorIndex,
         ref = React.createRef<Handle>(),
         missingRow,
+        coalesced,
         ...listProps
     }: {
+        coalesced?: boolean;
         missingRow?: number;
         inset?: number;
         anchorIndex?: number;
@@ -72,6 +74,7 @@ function openChat(
         estimatedListSize?: { height: number; width: number };
         getItemType?: (item: unknown, index: number) => string;
         maintainScrollAtEnd?: boolean;
+        maintainVisibleContentPosition?: boolean;
         onContentSizeChange?: (width: number, height: number) => void;
     } = {},
 ) {
@@ -81,6 +84,7 @@ function openChat(
     let padding = 0;
     let applied: number | undefined;
     let anchored = 0;
+    let mounted = false;
     let tree: ReactTestRenderer | undefined;
     const surface = () => tree!.root.findByType(ScrollView as never).props as any;
     const layerStyle = () =>
@@ -150,10 +154,13 @@ function openChat(
         const { extent, offset } = native;
         let shift = 0;
         // Fabric retries a command for a view that is not there yet once that view has mounted.
-        const retried = extent ? [] : commands.splice(0);
+        const retried = mounted ? [] : commands.splice(0);
         for (const y of commands.splice(0)) native.offset = clamp(y);
         let previous = extent;
-        for (const commit of commits.splice(0)) {
+        // Commits that arrive together can mount as one. A new scroll view keeps its offset until it has content.
+        const mounting = commits.splice(0).slice(coalesced && mounted ? -1 : 0);
+        mounted = true;
+        for (const commit of mounting) {
             if (commit.opacity === 0) previous = commit.extent;
             // Android applies props, and with them the offset, before the new layout.
             if (commit.offset !== undefined && commit.offset !== applied) {
@@ -185,6 +192,10 @@ function openChat(
         });
     });
     act(() => tree!.update(list(inset)));
+    const load = (data: number[]) => {
+        listProps.data = data;
+        act(() => tree!.update(list(inset)));
+    };
     const applyInset = (bottom = inset!) => {
         padding = bottom;
         act(() => {
@@ -198,7 +209,7 @@ function openChat(
         )[0];
         return native.extent + row.props.style.marginTop - native.offset;
     };
-    return { applyInset, commits, frame, lastRowTop, native, ref, unmount: () => act(() => tree!.unmount()) };
+    return { applyInset, commits, frame, lastRowTop, load, native, ref, unmount: () => act(() => tree!.unmount()) };
 }
 
 test("shows the measured end in the first Android frame", () => {
@@ -434,6 +445,72 @@ test("opens an empty list without asking for the size of a missing item", () => 
         chat.unmount();
     }
 });
+
+for (const coalesced of [false, true])
+    for (const keep of [true, false])
+        test(`opens at the end when rows arrive after an empty Android list has shown (${coalesced ? "one mount" : "two mounts"}, anchor ${keep})`, () => {
+            const chat = openChat((index) => 80 + (index % 5) * 40, {
+                coalesced,
+                data: [],
+                maintainScrollAtEnd: true,
+                maintainVisibleContentPosition: keep,
+            });
+            try {
+                for (let i = 0; i < 40; i++) chat.frame();
+                expect(chat.commits).toEqual([]);
+                chat.load(Array.from({ length: 200 }, (_, i) => i));
+                // The rows stay hidden until they are measured.
+                expect(chat.commits[0].opacity).toBe(0);
+                expect(chat.commits.at(-1)!.opacity).toBe(1);
+                chat.frame();
+                const { contentLength } = chat.ref.current!.getState();
+                // The anchor shows the end in the first frame. Without it a command follows the rows.
+                if (keep) expect(chat.native).toEqual({ extent: contentLength, offset: contentLength - HEIGHT });
+                for (let i = 0; i < 40; i++) chat.frame();
+                const settled = chat.ref.current!.getState().contentLength;
+                expect(chat.native).toEqual({ extent: settled, offset: settled - HEIGHT });
+                expect(chat.ref.current!.getState().isFollowingEnd).toBe(true);
+            } finally {
+                chat.unmount();
+            }
+        });
+
+// A jump out of the mounted rows and a short one inside them.
+for (const coalesced of [false, true])
+    for (const keep of [true, false])
+        for (const target of [5000, 200 * 150 - HEIGHT - 100])
+            test(`a scroll to ${target} that onReady asks for is not lost when rows arrive late (${coalesced ? "one mount" : "two mounts"}, anchor ${keep})`, () => {
+                const ref = React.createRef<Handle>();
+                const chat = openChat(() => 150, {
+                    coalesced,
+                    data: [],
+                    maintainScrollAtEnd: true,
+                    maintainVisibleContentPosition: keep,
+                    onReady: () => void ref.current!.scrollToOffset({ animated: false, offset: target }),
+                    ref,
+                });
+                try {
+                    for (let i = 0; i < 40; i++) chat.frame();
+                    chat.load(Array.from({ length: 200 }, (_, i) => i));
+                    for (let i = 0; i < 60; i++) chat.frame();
+                    expect([chat.native.offset, ref.current!.getState().scroll]).toEqual([target, target]);
+                } finally {
+                    chat.unmount();
+                }
+            });
+
+for (const coalesced of [false, true])
+    test(`opens at the end when the first rows are replaced before they show (${coalesced ? "one mount" : "two mounts"})`, () => {
+        const chat = openChat(() => 150, { coalesced, maintainScrollAtEnd: true, missingRow: 199 });
+        try {
+            chat.load([]);
+            chat.load(Array.from({ length: 150 }, (_, i) => i));
+            for (let i = 0; i < 60; i++) chat.frame();
+            expect(chat.native).toEqual({ extent: 150 * 150, offset: 150 * 150 - HEIGHT });
+        } finally {
+            chat.unmount();
+        }
+    });
 
 test("opens a short list at the bottom when its first row has no height", () => {
     const chat = openChat((index) => (index ? 100 : 0), { alignItemsAtEnd: true, data: [0, 1, 2] });

@@ -10,6 +10,7 @@ import type {
 import type { SynchronousScrollAdapter, SynchronousScrollControllerProps } from "@/types.base";
 import type { Controls } from "./Controls";
 import { cancelFrame } from "./clock";
+import { listLength } from "./Geometry";
 import { abs, finite, max, min } from "./math";
 import { ReactNative } from "./nativeHost";
 import { acknowledge, expectOffset, nativeMotion } from "./nativeMotion";
@@ -417,10 +418,16 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             !!props.initialScrollAtEnd &&
             (!renderScrollComponent || props.pendingContentInsetEndInternal !== undefined),
     );
-    const [visible, reveal] = useReducer(
+    const [revealed, reveal] = useReducer(
         () => true,
         !!((props.showImmediately && !reserves) || (getFixedItemSize && !ios && !android) || !anchored),
     );
+    // An empty Android list shows its header and placeholder. It opens when its first rows arrive.
+    const unfilled = reserves && !props.children && !listLength(props);
+    const lateRef = useRef(unfilled);
+    if (unfilled) lateRef.current = true;
+    const late = lateRef.current;
+    const visible = revealed || unfilled;
     const placing = ios && !visible;
     // Android clamps an offset to the content height it already has, so the content stays tall until the
     // measured rows, their height and their offset can arrive in one commit.
@@ -542,10 +549,10 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const generation = frame.generation;
     // Mount the iOS offset with the measured rows. After reveal UIKit owns the offset.
     // Android must receive a new offset on reveal even when the estimate was exact.
-    const placed = useRef(reserving ? undefined : initial);
+    const placed = useRef(reserves ? undefined : initial);
     const reserved = useRef(reserving);
     const mountOffset =
-        reserved.current && visible
+        reserved.current && visible && !late
             ? // Android cuts this offset down to a whole pixel, but rounds a scroll command to the nearest one.
               { x: 0, y: (Math.round(viewport.scroll * ratio) + 0.25) / ratio }
             : placing && !h && generation
@@ -556,10 +563,20 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         receipt.mounted = viewport.scroll;
     }
     const motion = useMemo(() => nativeMotion(controls, !!h), [h]);
+    // Android applies an offset before the layout of the same frame, so a mounted scroll view would clamp it to
+    // the empty content. It follows the anchor after layout. The command corrects it once the rows have mounted.
+    const open = () => {
+        reveal();
+        if (!late) return;
+        hostPosition.offset = controls.observed = min(controls.observed ?? 0, max(0, viewport.endOffset));
+        viewport.shift += viewport.scroll - hostPosition.offset;
+        motion.mountedSize(0);
+        motion.write(viewport.scroll);
+    };
     useLayoutEffect(() => {
         if (visible || !ready) return;
         // Rows without a size would move the end again before Android has mounted the anchor that follows it.
-        if (reserving) return viewport.filling || viewport.needsRows(true) ? undefined : reveal();
+        if (reserving) return viewport.filling || viewport.needsRows(true) ? undefined : open();
         // A followed end can still receive the old screen-sized offset after the host shrinks.
         const retargeted = opening?.follow && props.initialScrollAtEnd && initial?.y !== viewport.scroll;
         if (!retargeted && frame.rows.length && frame.rows.every((row) => row.fixed)) return reveal();
@@ -568,7 +585,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     useLayoutEffect(() => {
         if (!reserving || !ready) return;
         // A detached row can miss its measurement. Release the reservation even if no more frames arrive.
-        const timeout = setTimeout(reveal, 450);
+        const timeout = setTimeout(open, 450);
         return () => clearTimeout(timeout);
     }, [reserving, ready]);
     useLayoutEffect(() => {
