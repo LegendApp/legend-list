@@ -1,5 +1,6 @@
 ## Unreleased
 
+- Feat: On React Native, set `clipItemOverflow` to `true` or pass a per-item function to clip content to row bounds. Clipping is off by default.
 - Fix: Android lists retry the opening scroll when the first write is dropped, including horizontal RTL lists starting at index zero.
 - Feat: Use `MasonryList` from `@legendapp/list/masonry` on React Native or `@legendapp/list/masonry-react` on web for variable-height cards and responsive columns.
 - Perf: Native lists can update visible rows without rendering the entire scroll container.

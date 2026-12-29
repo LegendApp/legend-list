@@ -6066,7 +6066,7 @@ test.each([3, 20])("opens Android RTL at index zero with %i rows", (count) => {
     }
 });
 
-test("clips items by default and respects list and per-item opt-outs on reassignment", () => {
+test("leaves overflow visible by default and updates item clipping on reassignment", () => {
     const data = [0, 1, 2];
     const renderItem = ({ item }: { item: number }) => <Text>{String(item)}</Text>;
     const keyExtractor = (_item: number, index: number) => String(index);
@@ -6094,11 +6094,9 @@ test("clips items by default and respects list and per-item opt-outs on reassign
         act(() =>
             tree.root.findByType(ScrollView).props.onLayout({ nativeEvent: { layout: { height: 200, width: 320 } } }),
         );
-        expect(data.map(overflow)).toEqual(["hidden", "hidden", "hidden"]);
-        act(() => tree.update(list(false)));
         expect(data.map(overflow)).toEqual([undefined, undefined, undefined]);
         act(() => tree.update(list(true)));
-        expect(overflow(0)).toBe("hidden");
+        expect(data.map(overflow)).toEqual(["hidden", "hidden", "hidden"]);
         expect(tree.root.findByType(ScrollView).props).not.toHaveProperty("clipItemOverflow");
         const shouldClip = (item: number, index: number) => item !== 1 && index !== 2;
         act(() => tree.update(list(shouldClip)));
@@ -6106,7 +6104,7 @@ test("clips items by default and respects list and per-item opt-outs on reassign
         act(() => tree.update(list(shouldClip, [1, 0, 2])));
         expect(data.map(overflow)).toEqual(["hidden", undefined, undefined]);
         act(() => tree.update(list(false)));
-        expect(overflow(0)).toBeUndefined();
+        expect(data.map(overflow)).toEqual([undefined, undefined, undefined]);
     } finally {
         act(() => tree?.unmount());
     }
