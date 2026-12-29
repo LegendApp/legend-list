@@ -675,6 +675,20 @@ describe.each(listImplementations)("$name list", ({ LegendList, name }) => {
         });
     });
 
+    test("macOS coast refill keeps the observed rows when the release offset is stale", async () => {
+        const list = await mount("macos");
+        try {
+            await list.scroll(3000);
+            const controller = list.controller!;
+            const release = { ...window(1000), epoch: controller.generation };
+            await act(async () => controller.onWindow!(release));
+            expect(list.mounted()).toContain(60);
+            expect(list.mounted()).not.toContain(20);
+        } finally {
+            await list.unmount();
+        }
+    });
+
     test("keeps macOS on JS scroll delivery without native windows", async () => {
         const list = await mount("macos");
         try {

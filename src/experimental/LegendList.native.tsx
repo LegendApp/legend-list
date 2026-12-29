@@ -738,7 +738,21 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 onScrollbarDrag(dragging: boolean) {
                     if (active) publish(viewport.update({ dragging, generation }));
                 },
-                onWindow(request: NativeWindow) {
+                onWindow(request: NativeWindow & { epoch?: number }) {
+                    if (macos) {
+                        // Refill at the last observed position before coasting, without confirming a new offset.
+                        if (
+                            !active ||
+                            controls.moving ||
+                            request.epoch !== generation ||
+                            abs(request.viewport - viewport.height) >= 1
+                        )
+                            return;
+                        const shown = viewport.frame;
+                        const next = viewport.update({ generation, window: undefined });
+                        if (next !== shown) publish(next);
+                        return;
+                    }
                     const { currentOffset } = request;
                     if (
                         !active ||
