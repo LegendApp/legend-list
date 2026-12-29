@@ -1789,6 +1789,23 @@ test.each([false, true])(
     },
 );
 
+test("retries a dropped Android opening when the same rows refresh first", () => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: "android" });
+    const clock = installFakeClock();
+    const list = motionList({ initialScrollIndex: 10, maintainScrollAtEnd: false }, false);
+    try {
+        list.extent(1000);
+        list.grow(0);
+        act(() => clock.advance(64));
+        expect(list.writes).toEqual([498, 500]);
+    } finally {
+        list.unmount();
+        clock.restore();
+        Object.assign(Platform, { OS: system });
+    }
+});
+
 test("waits for Android to mount keyboard padding before following the end", () => {
     const system = Platform.OS;
     Object.assign(Platform, { OS: "android" });
