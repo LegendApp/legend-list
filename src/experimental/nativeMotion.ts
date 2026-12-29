@@ -161,7 +161,9 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             const seeded = !android && seed === goal && ticks >= 2 && controls.observed === undefined;
             // iOS can drop a followed end write and report the top inset before a retry lands.
             // Refreshed data ends the landing, but Android can still have dropped its write.
-            const landing = v.landing?.initial || (android ? !v.inputs.initialScrollAtEnd : end);
+            // An animated scroll replaces the opening.
+            const landing =
+                v.landing?.initial || (android ? !v.inputs.initialScrollAtEnd && !v.glide && !v.approach : end);
             // Logical 0 is the native origin unless the list is inverted (horizontal RTL) and can scroll.
             const origin = !goal && (!android || !v.inputs.inverted || v.frame.total <= v.height + 1);
             // The offset can land while rows still fill the viewport from its end.
