@@ -1812,6 +1812,69 @@ test.each(["ios", "android"])("follows the end when native content length arrive
     }
 });
 
+test.each(["ios", "android"])("%s confirms a new end write, not the one before it", (os) => {
+    const saved = Platform.OS;
+    Object.assign(Platform, { OS: os });
+    const clock = installFakeClock();
+    const list = motionList({ getFixedItemSize: undefined });
+    const wait = (ms: number) => act(() => clock.advance(ms));
+    try {
+        list.extent(1000);
+        list.grow(4);
+        list.extent(1200);
+        wait(32);
+        // The report is 100 short of the end. Its check is due after the next write.
+        list.scroll(800, 1200);
+        wait(80);
+        act(() => list.ref.current!.setItemSize("23", { height: 65, width: 300 }));
+        list.extent(1215);
+        wait(48);
+        list.scroll(900, 1215);
+        wait(300);
+        expect(list.ref.current!.getState().scroll).toBe(915);
+        expect(list.writes.at(-1)).toBe(915);
+    } finally {
+        list.unmount();
+        clock.restore();
+        Object.assign(Platform, { OS: saved });
+    }
+});
+
+test("iOS keeps following the end when it reports an older offset before an end write lands", () => {
+    const saved = Platform.OS;
+    Object.assign(Platform, { OS: "ios" });
+    const clock = installFakeClock();
+    const list = motionList({ getFixedItemSize: undefined });
+    const resize = (index: number, height: number) =>
+        act(() => list.ref.current!.setItemSize(String(index), { height, width: 300 }));
+    try {
+        list.grow(4);
+        list.extent(1200);
+        expect(list.writes.at(-1)).toBe(900);
+        list.scroll(700, 1200);
+        resize(23, 150);
+        list.scroll(900, 1300);
+        act(() => clock.advance(200));
+        expect(list.writes.at(-1)).toBe(1000);
+        list.scroll(1000, 1300);
+        const writes = list.writes.length;
+        act(() => clock.advance(500));
+        expect(list.writes).toHaveLength(writes);
+        // The reader can still leave the end.
+        list.run("onScrollBeginDrag");
+        list.scroll(700, 1300);
+        list.run("onScrollEndDrag", 700);
+        act(() => clock.advance(500));
+        resize(23, 200);
+        act(() => clock.advance(500));
+        expect(list.writes).toHaveLength(writes);
+    } finally {
+        list.unmount();
+        clock.restore();
+        Object.assign(Platform, { OS: saved });
+    }
+});
+
 test("Android still sends a waiting end write after the total changes by a rounding error", () => {
     const saved = Platform.OS;
     Object.assign(Platform, { OS: "android" });

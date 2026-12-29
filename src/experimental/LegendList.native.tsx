@@ -9,7 +9,7 @@ import type {
 
 import type { SynchronousScrollAdapter, SynchronousScrollControllerProps } from "@/types.base";
 import type { Controls } from "./Controls";
-import { cancelFrame } from "./clock";
+import { cancelFrame, timestamp as currentTime } from "./clock";
 import { listLength } from "./Geometry";
 import { abs, finite, max, min } from "./math";
 import { ReactNative } from "./nativeHost";
@@ -349,6 +349,57 @@ function MeasureRequests<T>({
     return null;
 }
 
+type Receipt = {
+    awaiting?: boolean;
+    // Runs when native stops reporting after an end write.
+    check?: ReturnType<typeof setTimeout>;
+    confirm?: boolean;
+    correction?: number;
+    // An end write that native has yet to report.
+    end?: number;
+    expires: number;
+    // The end that the list held last.
+    goal?: number;
+    momentum?: boolean;
+    mounted?: number;
+    reach: number;
+    // The end that a check has written again.
+    retried?: number;
+    timestamp?: number;
+};
+
+// Native can report older offsets before it applies an end write. Android can also apply the write after a later
+// commit that moves the anchor, and lose that move. The reader has not left the end in either case.
+function confirmEnd<T>(
+    receipt: Receipt,
+    owner: Controls<T>,
+    value: number,
+    write: (offset: number, controls: Controls<T>) => void,
+) {
+    if (receipt.end === undefined && receipt.check === undefined) return;
+    const { view } = owner;
+    clearTimeout(receipt.check);
+    receipt.check = undefined;
+    // An inset or an `on` option can move the end without the list following it.
+    const wanted = () =>
+        !owner.active &&
+        !owner.moving &&
+        !!owner.props.maintainScrollAtEnd &&
+        view.intent !== false &&
+        !endHeld(view) &&
+        (view.atEnd || abs(view.endOffset - receipt.goal!) <= 1);
+    if (!wanted() || (receipt.end !== undefined && currentTime() > receipt.expires)) {
+        receipt.end = undefined;
+        return;
+    }
+    receipt.check = setTimeout(() => {
+        receipt.check = receipt.end = undefined;
+        if (!wanted() || !view.followingEnd || abs(view.endOffset - value) <= 1) return;
+        receipt.retried = view.endOffset;
+        owner.motion?.toEnd?.(write);
+    }, 100);
+}
+
 function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const ios = ReactNative.Platform.OS === "ios";
     const android = ReactNative.Platform.OS === "android";
@@ -373,18 +424,21 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const headerOverlay = isOverlay(props.ListHeaderComponentStyle);
     const footerOverlay = isOverlay(props.ListFooterComponentStyle);
     // Fabric reports momentum end for instant corrections as well as gestures.
-    const [receipt] = useState<{
-        awaiting?: boolean;
-        correction?: number;
-        momentum?: boolean;
-        timestamp?: number;
-        confirm?: boolean;
-        mounted?: number;
-        reach: number;
-    }>(() => ({ reach: 0 }));
+    const [receipt] = useState<Receipt>(() => ({ expires: 0, reach: 0 }));
     const write = useCallback((offset: number, owner: Controls<T>) => {
         if (ios && !owner.active) owner.view.held?.receipts?.record(hostPosition.offset);
         receipt.awaiting = true;
+        const following = !macos && !owner.active && !!owner.props.maintainScrollAtEnd && owner.view.atEnd;
+        // A check for an earlier report cannot tell where this write lands.
+        if (!owner.moving) {
+            clearTimeout(receipt.check);
+            receipt.check = undefined;
+        }
+        if (offset !== receipt.retried) receipt.retried = undefined;
+        receipt.end = following && receipt.retried === undefined ? offset : undefined;
+        receipt.goal = offset;
+        // A busy Android phone can take seconds to report a write.
+        receipt.expires = currentTime() + (android ? 4000 : 500);
         // The reveal mounts the offset. Android can run a command sent before the scroll view exists after that.
         // Another offset, such as one that `onReady` asks for, still needs a command.
         if (reserved.current && (owner.placing || offset === receipt.mounted)) return expectOffset(owner, offset);
@@ -596,6 +650,13 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         }
     }, [fillsFromEnd]);
     useLayoutEffect(motion.mount, [motion]);
+    useLayoutEffect(
+        () => () => {
+            clearTimeout(receipt.check);
+            receipt.check = receipt.end = undefined;
+        },
+        [],
+    );
 
     useLayoutEffect(() => {
         if (!nativeWindow) return;
@@ -1220,8 +1281,10 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                   if (
                       (timestamp && timestamp < (receipt.timestamp ?? 0)) ||
                       (!pendingOffset && staleOffset(contentSize?.height, raw))
-                  )
+                  ) {
+                      confirmEnd(receipt, controls, nativeOffset(controls, raw, contentSize?.width), write);
                       return onScroll?.(event);
+                  }
                   if (finite(timestamp)) receipt.timestamp = timestamp;
                   if (!h && !props.contentInset && !controls.inset) viewport.nativeInset = contentInset?.top;
                   if (h && rtl && raw < 0 && !ios && !controls.reversed) {
@@ -1247,6 +1310,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                       abs(contentSize?.height - viewport.frame.total) < 1
                   )
                       hostPosition.offset = viewport.scroll;
+                  if (viewport.atEnd) receipt.goal = viewport.endOffset;
                   const settling = motion.scroll(value, event);
                   // Only wait for a resize correction if placement will actually write it.
                   const pendingInitial =
@@ -1269,10 +1333,20 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                       hostPosition.offset -= pendingOffset;
                       if (onScroll && viewport.frame !== scrollFrame && observesRange) controls.events.commit();
                   }
+                  confirmEnd(receipt, controls, value, write);
+                  if (receipt.end !== undefined) {
+                      viewport.intent = true;
+                      if (abs(value - receipt.end) <= epsilon) {
+                          const moved = viewport.endOffset - value > 1;
+                          // Android reports the write before the anchor moves with the rows of a later commit.
+                          receipt.end = moved && android ? viewport.endOffset : undefined;
+                      }
+                  }
                   onScroll?.(event);
               },
         onScrollBeginDrag: (event) => {
-            receipt.correction = undefined;
+            clearTimeout(receipt.check);
+            receipt.check = receipt.correction = receipt.end = undefined;
             checkAnchor();
             viewport.nativeSize = event?.nativeEvent?.contentSize?.[axis] ?? viewport.nativeSize;
             motion.drag();

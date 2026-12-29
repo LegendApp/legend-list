@@ -21,6 +21,7 @@
 - Fix: On iOS and Android, a fling in a list with an end inset, such as a chat with a composer, keeps its position tracked when rows above it resize or older items load.
 - Fix: Native lists stop reporting that they follow the end once an animated scroll leaves it.
 - Fix: On native, an animated scroll to the end no longer stops short when `maintainScrollAtEnd` is set and the content grows during each step.
+- Fix: On iOS and Android, a list with `maintainScrollAtEnd` no longer rests short of its end when rows change before native applies a scroll.
 - Fix: On iOS, a short jump or a drag between jumps no longer makes the next jump finish early.
 - Fix: The synchronous scroll adapter 0.2.3 keeps pending Android jumps when content shrinks and waits for overlapping rows to settle before scrolling on iOS. Rebuild the native app after updating the adapter.
 - Fix: On Android, an end-aligned list with a fractional footer height no longer lays out every frame. #548 #550
