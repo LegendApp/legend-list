@@ -143,6 +143,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
     }
     // Keep a measured start hidden until the native scroll view reaches the corrected offset.
     let reveal: (() => void) | undefined;
+    let nudged = false;
     function waitForInitial(show: () => void, seed?: number) {
         const start = timestamp();
         let ticks = 0;
@@ -165,13 +166,16 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             // The offset can land while rows still fill the viewport from its end.
             const landed = controls.observed !== undefined && abs(controls.observed - goal) < 1;
             const done = !v.filling && (!landing || origin || seeded || landed);
-            if (done || timestamp() - start >= 450) reveal?.();
-            else {
+            if (nudged) {
+                nudged = false;
+                send(goal);
+            } else if (done || timestamp() - start >= 450) return reveal?.();
+            else if (android && ticks === 3) {
+                nudged = true;
                 // Keep the nudge outside the one-point reveal tolerance after rounding.
-                if (android && ticks === 3) send(goal >= 2 ? goal - 2 : goal + 2);
-                if (ticks === 4) send(goal);
-                startup = requestAnimationFrame(check);
-            }
+                send(goal >= 2 ? goal - 2 : goal + 2);
+            } else if (ticks === 4) send(goal);
+            startup = requestAnimationFrame(check);
         }
         function clear() {
             cancelFrame(startup);
@@ -535,6 +539,8 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             const landing = v.landing && timestamp() < v.landing.expires;
             const atNativeEnd = distance >= 1 && abs(y + e.layoutMeasurement?.[axis] - e.contentSize?.[axis]) < 1;
             if (reveal) {
+                // Undo the nudge first. A late event for the goal can arrive before that.
+                if (nudged) return true;
                 if (distance >= 1) {
                     // Fabric rounds to two-point steps above 2^24. Confirm the physical end
                     // before revealing, and keep the logical end for subsequent appends.
