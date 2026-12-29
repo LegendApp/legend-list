@@ -57,7 +57,8 @@ export class Events<T> {
     }
     edges() {
         const { props: p, view: v, moving } = this.controls;
-        if (isNative && v.jump) this.prepared = false;
+        const jumping = isNative && (v.jump || v.late?.held);
+        if (jumping) this.prepared = false;
         const data = p.dataSource ?? p.data;
         const revision = p.dataSource?.getRevision();
         const { total } = v.frame;
@@ -72,7 +73,7 @@ export class Events<T> {
             // A final empty page may retain real padding, a header or a footer.
             const i = v.inputs;
             const emptyPage = !start && previous?.length && (i.insetStart || i.insetEnd || i.header || i.footer);
-            if (isNative && v.jump) {
+            if (jumping) {
                 if (previous) previous.reached = inside;
                 continue;
             }

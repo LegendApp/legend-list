@@ -4,12 +4,23 @@
 - Perf: Native lists can update visible rows without rendering the entire scroll container.
 - Perf: Lists that start empty render the first screen before preparing extra rows when data arrives.
 - Fix: Chats keep their position more reliably when rows resize or the list opens at the end. On Android, jumping near the start while older messages load no longer leaves a gap or shifts the messages.
+- Perf: Vertical Android lists with `initialScrollAtEnd` show their last rows as soon as they are measured when using the default scroll view or `KeyboardAwareLegendList` with `contentInsetEndAdjustment`.
+- Perf: Vertical native lists with `initialScrollAtEnd` mount rows upward from the last one before they show, so rows taller than `estimatedItemSize` open without laying out rows far above the screen.
+- Fix: On Android, a list that opens at the end stays there when a row above changes height or new items arrive just after it shows.
+- Fix: On these lists, `showImmediately` with `initialScrollAtEnd` no longer shows rows at estimated positions before the list reaches its end.
+- Fix: On Android, a list that opens at the end no longer stops short of it when measuring the rows above first shrinks and then grows the content.
 - Fix: The synchronous scroll adapter 0.2.2 keeps Android flings more consistent as rows mount. Update the adapter and rebuild the native app if you use synchronous scrolling.
+- Fix: On iOS, a list with a top `contentInset` opens below the inset, as in v3, instead of under it. It stays there when the inset changes, for example when a header reports its height after the first render.
 - Fix: Jumping to an offset lands there even if the rows it shows turn out taller or shorter than estimated.
 - Fix: On iOS, far jumps in regular and masonry lists stay at the requested offset or item when the rows above them measure.
+- Fix: On iOS with the synchronous scroll adapter, far jumps no longer flash an empty frame before they land, and landing near the start calls `onStartReached`.
+- Fix: On iOS, an instant jump that interrupts an animated scroll keeps its rows mounted and reports a steady position while the animation's last events arrive.
 - Fix: On Android, animated scrolls across a long list no longer show blank areas. On iOS and Android they land on the same item if older items load on the way, and reaching the start calls `onStartReached`.
+- Fix: On iOS and Android, a fling in a list with an end inset, such as a chat with a composer, keeps its position tracked when rows above it resize or older items load.
 - Fix: Native lists stop reporting that they follow the end once an animated scroll leaves it.
-- Fix: The synchronous scroll adapter keeps a distant Android jump when the content gets shorter before it lands. Requires an adapter newer than 0.2.2.
+- Fix: On iOS, a short jump or a drag between jumps no longer makes the next jump finish early.
+- Fix: The synchronous scroll adapter 0.2.3 keeps pending Android jumps when content shrinks and waits for overlapping rows to settle before scrolling on iOS. Rebuild the native app after updating the adapter.
+- Fix: On Android, an end-aligned list with a fractional footer height no longer lays out every frame. #548 #550
 - Fix: Touches beside a sticky header on native reach the rows underneath.
 - Fix: End-aligned web lists keep rows visible during large scroll steps.
 - Feat: The optional synchronous scroll adapter now includes an Expo config plugin that registers the Android scroll manager during prebuild.

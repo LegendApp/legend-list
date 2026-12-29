@@ -217,7 +217,18 @@ export class Viewport<T> {
     // Imperative navigation can be batched with a parent data or layout update.
     request?: Target;
     split?: boolean;
-    jump?: { origin: number; reported?: number; sent: number[]; start: number; step: number; waiting?: boolean };
+    jump?: {
+        // It replaced an animated scroll that native was still running.
+        glide?: boolean;
+        origin: number;
+        reported?: number;
+        sent: number[];
+        start: number;
+        step: number;
+        waiting?: boolean;
+    };
+    // Writes that native can still apply after their jump was stopped. No page loads until native reports.
+    late?: { held: boolean; sent: number[] };
     approach?: Approach;
     // The last direct native step between consecutive observed samples.
     private stride = 0;
@@ -607,8 +618,8 @@ export class Viewport<T> {
     }
 
     private measure(measurements: Measurement<T>[], anchor: number) {
-        const { geometry, inputs, frame, start } = this;
-        let { end } = this;
+        const { geometry, inputs, frame } = this;
+        let { end, start } = this;
         // A row touching only the trailing edge can be outside the mounted range at zero overscan.
         if (end > start && !frame.rows.some((row) => row.index === end)) end--;
         // After an absolute Android jump, first measurements can arrive from both windows.
@@ -623,7 +634,8 @@ export class Viewport<T> {
             // Revealing a row can require a commit even if it matched the estimate.
             if (
                 known === undefined &&
-                (this.awaitingRows ||
+                (this.fillsFromEnd ||
+                    this.awaitingRows ||
                     inputs.experimental_hideItemsUntilMeasured ||
                     (inputs.anchoredEndSpace && index >= inputs.anchoredEndSpace.anchorIndex))
             )
@@ -639,6 +651,13 @@ export class Viewport<T> {
             // Only a row before the anchor moves it.
             if (index < anchor) resized += size - (known ?? size);
             if (geometry.measure(index, size, key)) changed = true;
+        }
+        if (this.fillsFromEnd && geometry.length) {
+            // These sizes moved the end. Learn from the rows that show there, so that a new estimate for the rows
+            // above cannot move the end after the list is visible. One tall row can fill the screen.
+            this.resolveSpace();
+            end = geometry.length - 1;
+            start = max(0, min(geometry.at(max(0, this.resolveExtent() - this.height - this.leading)), end - 1));
         }
         if (!geometry.learn(start, end, this.height) && !changed) return;
         // Once scrolling, only a real resize moves the row the reader is looking at.
@@ -733,6 +752,8 @@ export class Viewport<T> {
         if (isNative && (!mode || "target" in change)) this.queuedEnd = false;
         const priorLeading = this.leading;
         const priorHeader = this.inputs?.header;
+        const priorStart = this.minOffset;
+        const replaced = !!input && !!this.inputs && input.inputs.dataKey !== this.inputs.dataKey;
         let incoming = observed?.observed ?? this.scroll;
         let offset = incoming;
         let restored: number | undefined;
@@ -746,7 +767,6 @@ export class Viewport<T> {
         if (input) {
             const next = input.inputs;
             const before = this.inputs;
-            const replaced = !!before && next.dataKey !== before.dataKey;
             if (
                 this.landing?.initial &&
                 !next.initialScrollAtEnd &&
@@ -754,9 +774,9 @@ export class Viewport<T> {
             )
                 this.landing = undefined;
             if (replaced) {
-                if (isNative) this.queuedEnd = this.nativeEnd = false;
+                if (isNative) this.queuedEnd = this.nativeEnd = this.openedAtEnd = false;
                 this.intent = this.deferred = this.beforeShift = this.animate = this.landing = this.held = undefined;
-                offset = 0;
+                offset = priorStart;
             }
             this.height = input.height;
             const anchor = this.applyData(next, replaced, input.edit);
@@ -845,10 +865,12 @@ export class Viewport<T> {
         }
 
         const { geometry: store, inputs, height, minOffset } = this;
+        // UIKit keeps its offset when the top inset changes, which leaves a list at its start under the inset.
+        if (isNative && input && !this.deferred && abs(offset - priorStart) < 1) offset += minOffset - priorStart;
         if (layout) this.resolveSpace();
         const layoutRevision = store.revision;
         const total = this.resolveExtent();
-        if (input && this.scroll > 0 && previous.length && this.scroll >= priorLeading && !target) {
+        if (input && !replaced && this.scroll > 0 && previous.length && this.scroll >= priorLeading && !target) {
             if (priorHeader === inputs.header || keepSize(inputs.maintainVisibleContentPosition))
                 offset += this.leading - priorLeading;
         }
@@ -887,11 +909,17 @@ export class Viewport<T> {
                 target = endTarget;
                 // Android clamps a shrinking extent itself. Grow the anchor in the same
                 // Fabric commit as the rows instead of waiting for onContentSizeChange.
-                anchorEnd = isNative && !!this.nativeEnd && end > incoming && (!!measured || !!input);
+                anchorEnd =
+                    isNative && !!(this.nativeEnd || this.openedAtEnd) && end > incoming && (!!measured || !!input);
             }
         }
         // A delayed measurement or buffer expansion can run after UIKit has moved again.
         if (isNative && (measured || refill) && !target && !this.pin && offset === incoming) this.resample?.();
+        // Rows above can still measure after an Android opening is revealed at its end.
+        if (this.openedAtEnd && measured && !this.deferred && oldEnd - incoming <= 1) {
+            const end = total - height;
+            anchorEnd ||= end > incoming && (target ? "end" in target : end - offset <= 1);
+        }
         let changeToPublish = input;
         // A fixed-size callback can move the end while discovering rows in this window.
         for (;;) {
@@ -917,7 +945,10 @@ export class Viewport<T> {
             if (revision === store.revision) {
                 if (isNative && this.scroll !== incoming) {
                     if (inputs.ios && measured && !target) frame.correction = this.scroll;
+                    const { shift } = this;
                     if (inputs.nativeAnchor) applyShift(this, incoming, anchorEnd, anchor !== undefined, !!input);
+                    // A separate write has to land before the anchor can move from the end again.
+                    if (this.scroll > incoming && this.shift === shift) this.openedAtEnd = false;
                 }
                 if (target) this.intent = mode && end - this.scroll <= 1 ? true : undefined;
                 return frame;
@@ -959,6 +990,51 @@ export class Viewport<T> {
 
     // Pin-only rows follow the regular window and sticky headers. Keep the frame if
     // every requested row is mounted and every extra row still has a reason to stay.
+    fillsFromEnd = false;
+    // The fill has not reached the top of the viewport yet.
+    filling = false;
+    // An Android opening was revealed at its end and the reader has not moved it yet.
+    openedAtEnd = false;
+    // A low estimate would mount many tall rows that never show. While the end is hidden, fill up from the last row
+    // by the sizes measured so far. Each pass adds at most as many rows as have a size, and one row of each new
+    // type for each type that has one.
+    private fillFromEnd(top: number, scroll: number) {
+        const { geometry: store, inputs } = this;
+        const types = new Map<string, { count: number; sum: number }>();
+        const added = new Set<string>();
+        let first = store.length;
+        let count = 0;
+        let pending = 0;
+        let sum = 0;
+        let measured = -store.gap;
+        let filled = measured;
+        while (first > 0 && filled < store.total - top) {
+            const index = first - 1;
+            store.resolve(index);
+            const known = store.known(index);
+            const item = inputs.getItemType && store.item(index);
+            const type = (item !== undefined && inputs.getItemType?.(item, index)) || "default";
+            const kind = types.get(type);
+            let size = known;
+            if (size === undefined) {
+                if (pending && (pending >= count || (!kind && (added.has(type) || added.size >= types.size)))) break;
+                if (!kind) added.add(type);
+                pending++;
+                size = kind ? kind.sum / kind.count : count ? sum / count : store.estimate;
+            } else if (!pending) {
+                types.set(type, { count: (kind?.count ?? 0) + 1, sum: (kind?.sum ?? 0) + size });
+                count++;
+                sum += size;
+                measured += size + store.gap;
+            }
+            filled += size + store.gap;
+            first = index;
+        }
+        // Rows at an estimated size can turn out too short to fill the screen. A short list has a negative offset.
+        this.filling = first + pending > 0 && measured < store.total - max(0, scroll - this.leading);
+        return first;
+    }
+
     private pins = 0;
     pinsFit(pin?: AlwaysRenderConfig) {
         if (!pin) return !this.pins;
@@ -1113,6 +1189,11 @@ export class Viewport<T> {
                 appends(edit, edit.previousLength)
             )
                 first--;
+            if (this.fillsFromEnd && start === scroll) {
+                this.filling = false;
+                // A command can move the list away from its end before it shows.
+                if (columns === 1 && store.length && end - scroll <= 1) first = this.fillFromEnd(top, scroll);
+            }
             if (start === scroll) {
                 const empty = first >= store.length;
                 this.startBuffered = empty ? -1 : first;
@@ -1138,7 +1219,7 @@ export class Viewport<T> {
                 // The preceding header may have a different height from its estimate.
                 // Resolve the pair even when a fling skipped the entire section.
                 for (const y of windows) {
-                    if (isNative && !jump && y !== scroll && y !== approach) continue;
+                    if (isNative && !jump && !this.late && y !== scroll && y !== approach) continue;
                     const pos = headers.at(store, y - leading);
                     if (pos < 0) continue;
                     const current = headers.indices[pos];

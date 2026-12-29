@@ -1,6 +1,6 @@
 # Measuring the independent viewport
 
-Run from the package root with its dependencies, the example dependencies and the Git object for `7b6d92f449bf10933035fd1db3ef540d045b3954`. The scripts extract the reference into a temporary directory and check each production module graph before running it. Both arms use the same fixture and optional collection implementation. The collection is constructed outside the timed list operations.
+Run from the package root with its dependencies, the example dependencies and the Git object for `41babde852d3f0b4042819ae021791aeaf0f3210`. The scripts extract the reference into a temporary directory and check each production module graph before running it. Both arms use the same fixture and optional collection implementation. The collection is constructed outside the timed list operations.
 
 Use an idle host, the same display refresh rate and an exclusive benchmark slot for each timed run. Preserve the raw files and bundle hashes. For timing runs, round zero warms both implementations. Each subsequent round runs both arms in alternating order. The reporter pairs samples by round, mode and stage and rejects incomplete runs.
 
@@ -92,7 +92,7 @@ JSON_OUTPUT=1 node benchmarks/independent/compare.mjs /tmp/mac.log /tmp/android.
 
 ### Measured chat jumps
 
-Use a separate Fabric Release build for the [uneven-height check](./nativeUneven.tsx). Generate the modules with `node benchmarks/independent/native.mjs /path/to/fixture --uneven`. All modes use the synchronous reference sources at `7b6d92f44` by default. Set `LIST_UNEVEN_REFERENCE` to compare against another compatible revision in this mode.
+Use a separate Fabric Release build for the [uneven-height check](./nativeUneven.tsx). Generate the modules with `node benchmarks/independent/native.mjs /path/to/fixture --uneven`. All modes use the synchronous reference sources at `41babde85` by default. Set `LIST_UNEVEN_REFERENCE` to compare against another compatible revision in this mode.
 
 Keep the same list and adapter imports as above. Register the component returned by the fixture.
 

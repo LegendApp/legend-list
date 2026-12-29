@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { checkGraph } from "../../example-web/tests/experimental-bundle.mjs";
 
-export const base = "7b6d92f449bf10933035fd1db3ef540d045b3954";
+export const base = "41babde852d3f0b4042819ae021791aeaf0f3210";
 export const esbuild = createRequire(createRequire(import.meta.url).resolve("tsup"))("esbuild");
 export const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 export const production = {
