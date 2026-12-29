@@ -4109,6 +4109,9 @@ test("an RTL list ignores a scroll event that still reports the width from befor
         expect(ref.current!.getState().scroll).toBe(500);
         scroll(500, 1300);
         expect(ref.current!.getState().scroll).toBe(500);
+        // A rounded width is still current.
+        scroll(400, 1300.5);
+        expect(ref.current!.getState().scroll).toBe(600.5);
     } finally {
         act(() => tree?.unmount());
         Platform.OS = previous;

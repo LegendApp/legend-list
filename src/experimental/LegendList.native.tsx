@@ -1100,8 +1100,11 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         const native = event?.nativeEvent;
         const raw = native?.contentOffset?.[coordinate] as number;
         if (staleOffset(native?.contentSize?.height, raw)) return viewport.scroll;
-        const value = nativeOffset(controls, raw, native?.contentSize?.width);
+        let value = nativeOffset(controls, raw, native?.contentSize?.width);
         if (!finite(value)) return;
+        // An ending can pair the new offset of an inverted host with its old width. Motion ends near the last sample.
+        const current = nativeOffset(controls, raw);
+        if (abs(current - viewport.scroll) < abs(value - viewport.scroll)) value = current;
         if (moving && value !== controls.observed) {
             controls.observed = value;
             observe(value);
@@ -1204,12 +1207,13 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                   // A custom scroll host can deliver an old event after the destination has mounted.
                   // Keep forwarding it, but don't replace the visible rows with the old window.
                   // An inverted host measures from the far end, so an offset read against an old width is a wrong item.
+                  // Native rounds the widths of very long lists by up to a point.
                   const staleWidth =
                       h &&
                       rtl &&
                       !controls.reversed &&
                       !!contentSize?.width &&
-                      abs(contentSize.width - viewport.frame.total) > epsilon;
+                      abs(contentSize.width - viewport.frame.total) > 1;
                   // The offset of an inverted host depends on its size. After a resize it can still report a write
                   // made for the old size, which is not a scroll.
                   const oldWrite =
