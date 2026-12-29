@@ -301,7 +301,7 @@ export class Viewport<T> {
     endBuffered = -1;
     held?: HeldAnchor;
     // Smaller rows can commit before the host shrinks, when its old size still ends the list too early to keep the
-    // visible row in place. Finish once the host reports its new size.
+    // visible row in place. Finish once the host reports its new size, unless the list scrolls first.
     cut?: { expires: number; index: number; scroll: number; within: number };
     leading = 0;
     space = 0;
@@ -749,6 +749,7 @@ export class Viewport<T> {
         }
         const measured = "measurements" in change ? change : undefined;
         const observed = "observed" in change ? change : undefined;
+        if ("target" in change || (observed && abs(observed.observed - this.scroll) >= 1)) this.cut = undefined;
         const layout = input ?? measured;
         const refill = input && !input.edit && input.inputs === this.inputs;
         if (isNative && !observed && !measured) this.lastStep = this.stride = 0;
@@ -792,11 +793,12 @@ export class Viewport<T> {
             const anchor = this.applyData(next, replaced, input.edit);
             sameData = generation === this.generation;
             if (hostResized || !sameData) this.cut = undefined;
-            const resume = hostResized && sameData && cut?.scroll === incoming && timestamp() < cut.expires;
+            const resume =
+                hostResized && sameData && !!cut && abs(cut.scroll - incoming) < 1 && timestamp() < cut.expires;
             if (resume || anchor) {
-                restored = resume ? cut!.index : anchor!.index;
+                restored = resume ? cut.index : anchor!.index;
                 const y = this.geometry.offset(restored);
-                if (resume) offset = y + cut!.within;
+                if (resume) offset = y + cut.within;
                 // Subtract first, so a row that did not move leaves the offset exactly as it was.
                 else offset += y - anchor!.prior.top;
                 if (offset !== incoming) this.aimed = false;
@@ -1107,6 +1109,7 @@ export class Viewport<T> {
             return false;
         // A delayed measurement above the reused window still needs native compensation.
         this.overlap = -1;
+        this.cut = undefined;
         this.scroll = offset;
         if (!observed) this.intent = inputs.maintainScrollAtEnd && total - offset - height <= 1 ? true : undefined;
         return true;

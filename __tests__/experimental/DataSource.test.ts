@@ -520,6 +520,8 @@ test("the last fixed row stays in place when its size changes before the viewpor
     render(180, 300);
     // The old viewport cannot reach the row yet.
     expect(viewport.scroll).toBe(6900);
+    // Android reports the clamp rounded to a pixel.
+    viewport.update({ observed: 6900.19 });
     render(180, 180);
     expect(viewport.scroll).toBe(39 * 180);
     // Only the host's new size continues the resize, not a footer that makes more room.
@@ -527,6 +529,11 @@ test("the last fixed row stays in place when its size changes before the viewpor
     viewport.update({ observed: 39 * 300 });
     render(180, 300);
     render(180, 300, 200);
+    expect(viewport.scroll).toBe(6900);
+    // Neither does it after the reader has moved, even back to the same offset.
+    viewport.update({ observed: 6500 });
+    viewport.update({ observed: 6900 });
+    render(180, 170, 200);
     expect(viewport.scroll).toBe(6900);
     // Once placed, the end follows the viewport as usual.
     viewport.update({ observed: 6000 });
