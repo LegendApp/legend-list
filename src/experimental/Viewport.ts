@@ -666,7 +666,7 @@ export class Viewport<T> {
               inputs.initialScrollAtEnd &&
               !this.needsRows() &&
               geometry.learnGridEnd(start, this.height)
-            : geometry.learn(start, end, this.height);
+            : geometry.learn(start, end, this.height, this.fillsFromEnd);
         if (!learned && !changed) return;
         if (grid && (!gridAnchor || resizedGrid)) return absolute ? resized : geometry.offset(anchor) - oldTop;
         if (holdEnd) geometry.holdTotal(oldTop + resized);

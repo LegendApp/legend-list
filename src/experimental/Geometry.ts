@@ -691,7 +691,7 @@ export class Geometry<T> {
         return true;
     }
 
-    learn(start = -1, end = start, height = Infinity) {
+    learn(start = -1, end = start, height = Infinity, fillsFromEnd = false) {
         let next: number;
         const mode = this.inputs.estimateFromRows;
         if (this.columns !== 1) return false;
@@ -709,6 +709,7 @@ export class Geometry<T> {
                 const earliest = max(0, start - (end - start + 1));
                 while (start > earliest && this.known(start - 1) !== undefined) start--;
             }
+            const first = start;
             let count = 0,
                 matches = 0,
                 largest = 0,
@@ -727,10 +728,27 @@ export class Geometry<T> {
             this.sampled = true;
             // Do not extrapolate a few unusual messages when most visible rows confirm the hint.
             if (matches && (matches * 2 > count || largest >= height)) return false;
+            const mixed = openingEnd && fillsFromEnd && count >= 3 && largest > sum / count;
+            if (mixed) {
+                // Use the contiguous part of this opening batch, never a distant cached window.
+                const earliest = max(0, first - (end - first + 1));
+                for (let i = first - 1; i >= earliest; i--) {
+                    const size = this.known(i);
+                    if (size === undefined) break;
+                    if (size > 0) {
+                        count++;
+                        sum += size;
+                        largest = max(largest, size);
+                    }
+                }
+            }
             next = sum / count;
-            // A few short rows beside a tall one can underestimate the whole list
-            // and reduce how far ahead we render. Keep the hint when the sample straddles it.
-            if (next < this.estimate && largest > this.estimate) return false;
+            // When sizes span the hint, require a total shortfall larger than the tallest row.
+            if (next < this.estimate && largest > this.estimate) {
+                if (!mixed || this.estimate * count - sum <= largest) return false;
+            }
+            // Count the hint as one more row when a tall row dominates the sample.
+            if (mixed && largest > this.estimate && largest > 2 * next) next = (sum + this.estimate) / (count + 1);
             if (abs(next - this.estimate) <= 1) return false;
         }
         if (next > height * 2 || abs(next - this.estimate) < (this.free ? next / 50 : 0.01)) return false;
