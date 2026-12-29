@@ -302,7 +302,7 @@ export class Viewport<T> {
     held?: HeldAnchor;
     // Smaller rows can commit before the host shrinks, when its old size still ends the list too early to keep the
     // visible row in place. Finish once the host reports its new size.
-    cut?: { generation: number; index: number; scroll: number; within: number };
+    cut?: { expires: number; index: number; scroll: number; within: number };
     leading = 0;
     space = 0;
     spaceReady?: boolean;
@@ -765,6 +765,7 @@ export class Viewport<T> {
         let offset = incoming;
         let restored: number | undefined;
         let target = this.request;
+        let sameData = false;
         // A window can arrive between a data change or scroll event and measurement of its new rows.
         const hostUpdate = isNative && "generation" in change;
         const windowUpdate = hostUpdate && "window" in change && !("prepare" in change);
@@ -786,10 +787,11 @@ export class Viewport<T> {
                 offset = priorStart;
             }
             this.height = input.height;
+            const { cut, generation } = this;
             const anchor = this.applyData(next, replaced, input.edit);
-            const { cut } = this;
+            sameData = generation === this.generation;
             this.cut = undefined;
-            if (cut?.scroll === incoming && cut.generation === this.generation) {
+            if (sameData && cut?.scroll === incoming && timestamp() < cut.expires) {
                 restored = cut.index;
                 offset = this.geometry.offset(restored) + cut.within;
             } else if (anchor) {
@@ -944,9 +946,9 @@ export class Viewport<T> {
             this.scroll = max(minOffset, min(offset, limit));
             const revision = store.revision;
             const anchor = restored !== undefined && !target ? store.offset(restored) : undefined;
-            if (input && anchor !== undefined && offset > this.scroll)
+            if (sameData && anchor !== undefined && offset > this.scroll)
                 this.cut = {
-                    generation: this.generation,
+                    expires: timestamp() + 500,
                     index: restored!,
                     scroll: this.scroll,
                     within: offset - anchor,

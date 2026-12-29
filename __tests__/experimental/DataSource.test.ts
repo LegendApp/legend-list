@@ -527,6 +527,30 @@ test("the last fixed row stays in place when its size changes before the viewpor
     expect(viewport.scroll).toBe(6000);
 });
 
+test("rows deleted at the end do not move the list when the viewport shrinks later", () => {
+    const viewport = new Viewport<number>();
+    const all = Array.from({ length: 100 }, (_, i) => i);
+    const fewer = all.slice(0, 98);
+    const getFixedItemSize = () => 50;
+    const render = (data: number[], height: number) =>
+        viewport.update({
+            height,
+            inputs: {
+                data,
+                estimatedItemSize: 50,
+                getFixedItemSize,
+                keyExtractor: String,
+                maintainVisibleContentPosition: { data: true },
+            },
+        });
+    render(all, 300);
+    viewport.update({ observed: 4700 });
+    render(fewer, 300);
+    expect(viewport.scroll).toBe(4600);
+    render(fewer, 200);
+    expect(viewport.scroll).toBe(4600);
+});
+
 test("refreshing fixed sizes does not count as new data near the start", () => {
     const viewport = new Viewport<number>();
     const data = Array.from({ length: 100 }, (_, i) => i);

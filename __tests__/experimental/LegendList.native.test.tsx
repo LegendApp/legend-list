@@ -5762,6 +5762,17 @@ test("Android widens the last page without treating the clamp to its old end as 
         extent(12000);
         act(() => clock.advance(32));
         expect(writes.at(-1)).toBe(39 * 300);
+        scroll(39 * 300, 12000, 300);
+        // A reader without a drag can reach the new end before the next write goes out.
+        act(() => tree!.update(app(180)));
+        layout(180);
+        scroll(38 * 180, 7200, 180);
+        extent(7200);
+        act(() => tree!.update(app(300)));
+        layout(300);
+        extent(12000);
+        scroll(39 * 300, 12000, 300);
+        expect(ref.current!.getState().scroll).toBe(39 * 300);
     } finally {
         act(() => tree?.unmount());
         clock.restore();

@@ -558,7 +558,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             if (
                 android &&
                 unmountedOffset !== undefined &&
-                (abs(y - sent) < 1 || atNativeEnd) &&
+                (abs(y - sent) < 1 || (atNativeEnd && e.contentSize[axis] < unmountedOffset + v.height - 1)) &&
                 !controls.active &&
                 !controls.moving
             )
