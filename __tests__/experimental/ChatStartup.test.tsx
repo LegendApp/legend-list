@@ -107,6 +107,7 @@ test("seeds only supported vertical end openings", () => {
     expect(canSeed({ ...props, anchoredEndSpace: {} })).toBe(false);
     expect(canSeed({ ...props, ListHeaderComponentStyle: { top: 2 } })).toBe(false);
     expect(canSeed({ data: rows, initialScrollIndex: { index: last - 1, viewPosition: 1 } })).toBe(false);
+    expect(canSeed({ data: rows, initialScrollIndex: { index: last, viewOffset: 0, viewPosition: 1 } })).toBe(true);
     expect(canSeed({ data: rows, initialScrollIndex: { index: last, viewOffset: 1, viewPosition: 1 } })).toBe(false);
     expect(canSeed({ data: rows, initialScrollIndex: { index: last, viewPosition: 1 } })).toBe(true);
 });

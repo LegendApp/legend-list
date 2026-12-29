@@ -7,8 +7,9 @@ import { abs, max, min } from "./math";
 import { ReactNative } from "./nativeHost";
 import { endTarget, type IndexTarget, type Target } from "./Viewport";
 import { sameValues } from "./validation";
-import { previousJump, scrollTo } from "./window.native";
+import { endHeld, previousJump, scrollTo } from "./window.native";
 
+type Write<T> = (offset: number, owner: Controls<T>) => void;
 type ScrollEvent = NativeSyntheticEvent<NativeScrollEvent>;
 
 function seekingStart<T>(c: Controls<T>) {
@@ -105,7 +106,12 @@ export function acknowledge<T>(c: Controls<T>, offset: number, epsilon: number, 
     return false;
 }
 
-export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean, reservation?: { pending: boolean }) {
+export function nativeMotion<T>(
+    controls: Controls<T>,
+    horizontal: boolean,
+    reservation?: { pending: boolean },
+    correct?: Write<T>,
+) {
     const v = controls.view;
     const axis = horizontal ? "width" : "height";
     let reader = false;
@@ -125,11 +131,37 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean, rese
     let sent = 0;
     let unmountedOffset: number | undefined;
     let retry: number | undefined;
-    let release: ReturnType<typeof setTimeout> | undefined;
-    function clearWrite() {
-        clearTimeout(release);
+    // A write waits for layout first, then for the native offset. Only one timeout owns it.
+    let writeTimer: ReturnType<typeof setTimeout> | undefined;
+    let retriedEnd: number | undefined;
+    let confirmUntil = 0;
+    const followsEnd = () =>
+        !controls.active && !controls.moving && v.intent && !endHeld(v) && controls.props.maintainScrollAtEnd;
+    // Accept native motion, but keep following the requested end until its receipt.
+    // If a delayed write undid an anchor shift, correct once after events stop.
+    function confirmEnd(y: number) {
+        if (v.confirmingEnd === undefined) return;
+        if (unmountedOffset !== undefined && (android || !fits(unmountedOffset))) return;
+        if (v.atEnd) v.confirmingEnd = v.endOffset;
+        const goal = v.confirmingEnd;
+        clearWrite(true);
+        if (!followsEnd() || timestamp() > confirmUntil || abs(y - goal) < 1) {
+            v.confirmingEnd = undefined;
+            return;
+        }
+        writeTimer = setTimeout(() => {
+            v.confirmingEnd = undefined;
+            if (followsEnd() && goal === v.endOffset) {
+                retriedEnd = goal;
+                toEnd(send);
+            }
+        }, 100);
+    }
+    function clearWrite(keepConfirmation = false) {
+        clearTimeout(writeTimer);
+        if (!keepConfirmation) v.confirmingEnd = undefined;
         cancelFrame(retry);
-        release = retry = unmountedOffset = undefined;
+        retry = unmountedOffset = undefined;
         v.endWrite = false;
     }
     function send(y: number) {
@@ -154,27 +186,24 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean, rese
             ticks = goal === v.scroll ? ticks + 1 : 1;
             goal = v.scroll;
             const end = v.inputs.initialScrollAtEnd && v.intent;
-            // Fabric can drop the first end write while mounting the chat's content view.
-            if (android && end && goal > 0 && controls.observed === undefined && fits(goal)) send(goal);
-            // Android can drop the mount offset on either axis, so wait for a scroll event.
-            const seeded = !android && seed === goal && ticks >= 2 && controls.observed === undefined;
-            // iOS can drop a followed end write and report the top inset before a retry lands.
-            // Refreshed data ends the landing, but Android can still have dropped its write.
-            // An animated scroll replaces the opening.
+            const missing = controls.observed === undefined;
+            // Android can drop the end write while mounting the content view.
+            if (android && end && goal > 0 && missing && fits(goal)) send(goal);
+            // Refreshing data can clear the landing before Android confirms the opening.
             const landing =
                 v.landing?.initial || (android ? !v.inputs.initialScrollAtEnd && !v.glide && !v.approach : end);
-            // Logical 0 is the native origin unless the list is inverted (horizontal RTL) and can scroll.
-            const origin = !goal && (!android || !v.inputs.inverted || v.frame.total <= v.height + 1);
+            const seeded = !android && missing && seed === goal && ticks >= 2;
             // The offset can land while rows still fill the viewport from its end.
             const landed = controls.observed !== undefined && abs(controls.observed - goal) < 1;
-            const done = !v.filling && (!landing || origin || seeded || landed);
+            const origin = !goal && (!android || !v.inputs.inverted || v.frame.total <= v.height + 1);
+            const done = !(v.fillsFromEnd && v.needsRows()) && (!landing || origin || seeded || landed);
             if (nudged) {
                 nudged = false;
                 send(goal);
             } else if (done || timestamp() >= deadline) return reveal?.();
             else if (android && ticks === 3) {
+                // Move away first so Android reports a retry at the current offset.
                 nudged = true;
-                // Keep the nudge outside the one-point reveal tolerance after rounding.
                 send(goal >= 2 ? goal - 2 : goal + 2);
             } else if (ticks === 4) send(goal);
             startup = requestAnimationFrame(check);
@@ -182,6 +211,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean, rese
         let startup = requestAnimationFrame(check);
         function finish(cancelled = false) {
             cancelFrame(startup);
+            nudged = false;
             reveal = undefined;
             if (!cancelled) show();
         }
@@ -189,20 +219,19 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean, rese
         return () => finish(true);
     }
     function fits(y: number) {
-        // Android includes mounted keyboard padding in its measured extent, unless the scroll view owns it.
-        const { anchoredEndSpaceOwnerInternal: owner } = controls.props;
-        const owned = owner === "scroll" && controls.inset !== undefined ? v.trailing : 0;
-        return y + v.height <= extent + (android ? 0 : (v.inputs.outside ?? 0)) + owned + 1;
+        // Android includes mounted keyboard padding in its measured extent.
+        const owned = controls.props.anchoredEndSpaceOwnerInternal === "scroll" && controls.inset !== undefined;
+        return y + v.height <= extent + (android ? (owned ? v.trailing : 0) : (v.inputs.outside ?? 0)) + 1;
     }
-    function retryWrite(y: number, recheckSize: boolean) {
+    function afterLayout(y: number, mode?: "sent" | "shrink") {
         unmountedOffset = y;
         retry = requestAnimationFrame(() => {
             retry = undefined;
-            if (recheckSize && v.endWrite && v.atEnd) y = v.scroll;
-            if (recheckSize && !fits(y)) return;
-            unmountedOffset = undefined;
+            if (v.endWrite && v.atEnd) y = v.scroll;
+            if (mode !== "shrink" && !fits(y)) return;
+            clearWrite(true);
             // Totals with the same rows can differ by rounding.
-            if (abs(v.scroll - y) < 0.01) send(y);
+            if (mode !== "sent" && abs(v.scroll - y) < 0.01) send(y);
         });
     }
     function write(y: number) {
@@ -210,35 +239,35 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean, rese
         if (v.jump?.waiting && unmountedOffset === y) return;
         clearWrite();
         if (v.fling) return;
+        if (retriedEnd !== y) retriedEnd = undefined;
+        if (retriedEnd === undefined && !controls.placing && (android || v.inputs.ios) && v.atEnd && followsEnd()) {
+            v.confirmingEnd = v.endOffset;
+            confirmUntil = timestamp() + (android ? 4000 : 500);
+        }
         if (android) lowest = min(lowest, v.frame.total);
         if (!fits(y)) {
             unmountedOffset = y;
             v.endWrite = !!(v.inputs.maintainScrollAtEnd && v.intent);
-            release = setTimeout(() => {
-                const missed = unmountedOffset;
+            writeTimer = setTimeout(() => {
                 clearWrite();
-                if (android && missed === v.scroll) send(missed);
+                if (android && y === v.scroll) send(y);
             }, 450);
             if (android) {
                 if (v.jump) v.jump.waiting = true;
                 return;
             }
             // iOS applies the first write when the extent arrives in this same frame.
-            if (v.endWrite)
-                retry = requestAnimationFrame(() => {
-                    retry = undefined;
-                });
+            if (v.endWrite) afterLayout(y, "sent");
         } else if (android && y + v.height > lowest + 1) {
             // Android runs commands before commits. An intervening shrink would clamp this write.
-            return retryWrite(y, false);
+            return afterLayout(y, "shrink");
         }
         send(y);
     }
     function mountedSize(size: number) {
         extent = v.nativeSize = size;
         lowest = v.frame.total;
-        if (retry === undefined && unmountedOffset !== undefined && fits(unmountedOffset))
-            retryWrite(unmountedOffset, true);
+        if (retry === undefined && unmountedOffset !== undefined && fits(unmountedOffset)) afterLayout(unmountedOffset);
     }
     function waitFor(pending: () => boolean, resume: () => void) {
         controls.nextFrame(() => {
@@ -287,7 +316,6 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean, rese
             // A scroll requested from onReady must follow the opening contentOffset commit.
             const busy = () => reservation?.pending || animating() || (v.beforeShift !== undefined && waits++ < 12);
             if (android && busy()) return waitFor(busy, () => controls.land(target));
-            // Mounted rows can still wait for their extent. Then only a tracked jump keeps the queued write.
             if ("offset" in target && (!android || fits(target.offset)) && controls.scrollWithin?.(target.offset))
                 return true;
         }
@@ -328,12 +356,10 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean, rese
             v.fling = true;
             glide(to, (y = controls.observed ?? v.scroll) => {
                 const next = destination();
-                if (abs(y - next) < 1) return controls.finish();
                 // A shift that stopped the glide doesn't count as a failed attempt.
+                if (abs(y - next) < 1) return controls.finish();
                 if (!moved && retries++ > 1) {
                     controls.finish();
-                    // The end of a growing chat moves during every glide. Following it takes over from here,
-                    // unless a callback of this scroll cancelled it.
                     if ("end" in target && !target.viewOffset && abs(next - to) >= 1 && v.intent !== false) toEnd();
                     return;
                 }
@@ -428,17 +454,31 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean, rese
         glide(goal, done, android ? 500 : 100);
     }
     // Catch up with growth that a gesture or a host animation held back.
-    function toEnd(confirm?: (offset: number, owner: Controls<T>) => void) {
+    function toEnd(confirm?: Write<T>) {
         const mode = v.inputs.maintainScrollAtEnd;
         if (!mode || controls.moving) return;
         if (v.scroll === v.destination(endTarget)) confirm?.(v.scroll, controls);
         else if (getOptions(mode)?.animated) follow();
         else controls.publish(v.update({ target: endTarget }));
     }
+    // A gesture and a native window can both defer growth. Resolve the destination
+    // after the latest layout and let a reversal cancel the queued follow.
+    function queueEnd(afterGesture = false) {
+        if (followFrame !== undefined || endHeld(v)) return;
+        followFrame = requestAnimationFrame(() => {
+            followFrame = undefined;
+            if (endHeld(v) || controls.active) return;
+            if (v.queuedEnd) {
+                v.queuedEnd = false;
+                toEnd(correct);
+            } else if (afterGesture && v.intent) toEnd();
+        });
+    }
     function clearTimers() {
         v.glide = undefined;
         clearTimeout(timer);
         cancelFrame(followFrame);
+        followFrame = undefined;
     }
     function reset() {
         clearTimers();
@@ -455,11 +495,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean, rese
         if (current) return current.done(y);
         if (!pending || !controls.props.maintainScrollAtEnd) return;
         v.intent = v.nearEnd(pending.growth) || undefined;
-        if (pending.growth && v.intent) {
-            followFrame = requestAnimationFrame(() => {
-                if (v.intent && !controls.active) toEnd();
-            });
-        }
+        if (pending.growth && v.intent) queueEnd(true);
     }
     function wait(ms: number) {
         clearTimeout(timer);
@@ -469,11 +505,13 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean, rese
     const landed = (y?: number) => !!v.glide && abs(y! - v.glide.to) < 0.5;
     const motion = {
         cancel() {
+            retriedEnd = undefined;
             v.glide = undefined;
             clearWrite();
             reveal?.();
         },
         commit() {
+            if (v.queuedEnd) queueEnd();
             mounted = v.approach;
             // A glide sent with this commit starts after its write, but before Fabric mounts its shift.
             moved &&= !!v.glide;
@@ -484,6 +522,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean, rese
                 if (v.glide && !android) wait(100);
             }
         },
+        confirmEnd,
         drag() {
             // This drag began before the host started the last automatic glide.
             const late = android && !!v.inputs.nativeAnchor && !!v.glide && !begun && !controls.moving;
@@ -511,6 +550,7 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean, rese
             // Suspense disconnects layout effects without discarding the reader's gesture.
             if (delay) wait(100);
             controls.motion = motion;
+            if (v.queuedEnd) queueEnd();
             let requested = true;
             const subscription = ReactNative.AccessibilityInfo.addEventListener("screenReaderChanged", (enabled) => {
                 requested = false;
@@ -537,15 +577,17 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean, rese
             }
         },
         scroll(y: number, event: ScrollEvent) {
+            // A late receipt must not cancel the return from the opening nudge.
+            if (nudged) return true;
+            if (!reveal) confirmEnd(y);
             const distance = abs(y - v.scroll);
             const e = event.nativeEvent;
             const idle = !controls.active && !controls.moving;
             const following = android && idle && v.inputs?.nativeAnchor && v.intent && !v.glide;
             const landing = v.landing && timestamp() < v.landing.expires;
-            if (nudged) return true;
             if (distance < 1) {
                 if (following) v.nativeEnd = true;
-                if (!v.filling) reveal?.();
+                if (!(v.fillsFromEnd && v.needsRows())) reveal?.();
             } else {
                 const content = e.contentSize?.[axis];
                 // Ignore end receipts for an earlier content size while following.
@@ -564,9 +606,14 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean, rese
                 if (aligning && atEnd && v.inputs?.ios && !horizontal && abs(content - v.frame.total) >= 1) return true;
             }
             if (v.jump?.waiting) return true;
-            // A report from before the waiting write must not replace its destination.
-            const waiting = android && unmountedOffset !== undefined && !controls.active && !controls.moving;
-            if (waiting && (abs(y - sent) < 1 || (v.endWrite && distance >= 1))) return true;
+            // A receipt for the write before the waiting one must not replace its destination.
+            if (
+                android &&
+                unmountedOffset !== undefined &&
+                (abs(y - sent) < 1 || (v.endWrite && distance >= 1)) &&
+                idle
+            )
+                return true;
             if (distance < 1) clearWrite();
             if (delay) wait(landed(y) ? 16 : delay);
             if (!reader || !idle || landing) {
@@ -593,7 +640,6 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean, rese
             controls.observed = y ?? controls.observed;
             settle(y);
         },
-        toEnd,
         toTop() {
             const reportedByReader = direction < 0 && !!sample && sample.y <= v.minOffset;
             reset();

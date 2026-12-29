@@ -6111,3 +6111,54 @@ test("clips items by default and respects list and per-item opt-outs on reassign
         act(() => tree?.unmount());
     }
 });
+
+test.each([false, true])(
+    "macOS batches end growth until the next frame unless the reader scrolls away (%p)",
+    (leave) => {
+        const system = Platform.OS;
+        Object.assign(Platform, { OS: "macos" });
+        const clock = installFakeClock();
+        const list = motionList({ synchronous: { getController: () => () => null } });
+        try {
+            list.grow(1);
+            list.grow(3);
+            expect(list.writes).toEqual([]);
+            if (leave) list.scroll(450, 1150);
+            act(() => clock.advance(64));
+            expect(list.writes).toEqual(leave ? [] : [850]);
+            expect(list.ref.current!.getState().scroll).toBe(leave ? 450 : 850);
+        } finally {
+            list.unmount();
+            clock.restore();
+            Object.assign(Platform, { OS: system });
+        }
+    },
+);
+
+test.each(["ios", "android"])("%s stops correcting a missed end after one retry", (os) => {
+    const saved = Platform.OS;
+    Object.assign(Platform, { OS: os });
+    const clock = installFakeClock();
+    const now = spyOn(performance, "now").mockImplementation(() => clock.now);
+    const list = motionList({ getFixedItemSize: undefined });
+    try {
+        list.extent(1000);
+        list.grow(4);
+        list.extent(1200);
+        // A mounted write may still be unconfirmed after the mount fallback expires.
+        if (os === "android") act(() => clock.advance(520));
+        expect(list.writes).toEqual([900]);
+        list.scroll(750, 1200);
+        act(() => clock.advance(160));
+        expect(list.writes).toEqual([900, 900]);
+        const count = list.writes.length;
+        list.scroll(750, 1200);
+        act(() => clock.advance(500));
+        expect(list.writes).toHaveLength(count);
+    } finally {
+        list.unmount();
+        now.mockRestore();
+        clock.restore();
+        Object.assign(Platform, { OS: saved });
+    }
+});

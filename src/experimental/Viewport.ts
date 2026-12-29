@@ -1,18 +1,11 @@
 import type { DataSource } from "@/data-source";
-import type {
-    AlwaysRenderConfig,
-    AnchoredEndSpaceConfig,
-    ColumnWrapperStyle,
-    DataSourceMutationBatch,
-    MaintainScrollAtEndOptions,
-    MaintainVisibleContentPositionConfig,
-    StickyHeaderConfig,
-} from "@/types.base";
+import type { AlwaysRenderConfig, ColumnWrapperStyle, DataSourceMutationBatch } from "@/types.base";
 import { timestamp } from "./clock";
 import { type Anchor, Geometry, inclusive, lastWhere, listLength, sameSizing } from "./Geometry";
 import { getOptions } from "./getOptions";
 import { isNative, isWeb } from "./host";
 import { abs, finite, max, min } from "./math";
+import type { LayoutProps } from "./useViewport";
 import { differs } from "./validation";
 import {
     applyShift,
@@ -46,7 +39,7 @@ type ResizeReceipts = {
 };
 export type HeldAnchor = { key: string; index: number; receipts?: ResizeReceipts };
 
-export interface ListInputs<T> {
+export interface ListInputs<T> extends LayoutProps<T> {
     layoutInternal?: {
         (Base: typeof Geometry<T>, inputs: ListInputs<T>): Geometry<T>;
         restore(
@@ -59,37 +52,15 @@ export interface ListInputs<T> {
     };
     data?: readonly T[];
     dataSource?: DataSource<T>;
-    dataVersion?: React.Key;
-    drawDistance?: number;
     synchronous?: boolean | "macos";
-    estimatedItemSize?: number;
     estimateFromRows?: boolean | "visible";
-    experimental_hideItemsUntilMeasured?: boolean;
-    horizontal?: boolean;
-    extraData?: unknown;
     renderItem?: unknown;
     ItemSeparatorComponent?: unknown;
-    onItemSizeChanged?: (info: { size: number; previous: number; index: number; itemKey: string; itemData: T }) => void;
-    itemsAreEqual?: (previous: T, next: T, index: number, data: readonly T[]) => boolean;
     cross?: number;
-    estimatedListSize?: { height: number; width: number };
     ios?: boolean;
     native?: boolean;
-    recycleItems?: boolean;
-    showImmediately?: boolean;
-    positionComponentInternal?: unknown;
-    hasItemLayoutAnimationInternal?: boolean;
     nativeAnchor?: boolean | "gesture" | (() => boolean);
     anchorOffset?: number;
-    rtl?: boolean;
-    columnWrapperStyle?: ColumnWrapperStyle;
-    dataKey?: React.Key;
-    alignItemsAtEnd?: boolean;
-    alwaysRender?: AlwaysRenderConfig;
-    stickyHeaderIndices?: number[];
-    stickyHeaderConfig?: StickyHeaderConfig;
-    anchoredEndSpace?: AnchoredEndSpaceConfig;
-    maintainScrollAtEndThreshold?: number;
     header?: number;
     footer?: number;
     insetStart?: number;
@@ -99,16 +70,6 @@ export interface ListInputs<T> {
     outside?: number;
     insetTop?: number;
     inverted?: boolean;
-    getFixedItemSize?: (item: T, index: number, type: string) => number | undefined;
-    getItemType?: (item: T, index: number) => string | undefined;
-    initialScrollAtEnd?: boolean;
-    initialScrollIndex?: number | IndexTarget;
-    initialScrollOffset?: number;
-    keyExtractor?: (item: T, index: number) => string;
-    maintainScrollAtEnd?: boolean | MaintainScrollAtEndOptions;
-    maintainVisibleContentPosition?: boolean | MaintainVisibleContentPositionConfig<T>;
-    numColumns?: number;
-    overrideItemLayout?: (layout: { span?: number }, item: T, index: number, maxColumns: number) => void;
 }
 
 export interface Row<T> {
@@ -246,6 +207,8 @@ export class Viewport<T> {
     // A browser smooth scroll is in progress on web. A scroll write would cancel it.
     browserMotion?: boolean;
     endWrite?: boolean;
+    confirmingEnd?: number;
+    driven?: boolean;
     nativeEnd?: boolean;
     initialOffset?: number;
     deferred?: { growth: number; late?: boolean; observed?: number };
@@ -260,8 +223,6 @@ export class Viewport<T> {
     animate?: Target;
     // A native animated scroll. The host reports when it lands or stops.
     glide?: { done(y?: number): void; to: number };
-    // A keyboard controller owns the inset and moves the content with it.
-    driven?: boolean;
     // Until when a new list is still settling at its first position.
     opening?: number;
     landing?: { target: Target; expires: number; initial?: boolean };
@@ -372,7 +333,6 @@ export class Viewport<T> {
             outside = 0,
         } = this.inputs;
         const total = this.geometry.total + header + footer + insetStart + insetEnd + this.trailing;
-        // Padding under a top inset would put the end below the place where UIKit rests short content.
         const pad = alignItemsAtEnd ? max(0, this.height + this.minOffset - total - outside) : 0;
         this.leading = header + insetStart + pad;
         this.content = total + pad;
@@ -442,7 +402,7 @@ export class Viewport<T> {
     private shouldFollow(change: LayoutChange<T>, mode: ListInputs<T>["maintainScrollAtEnd"]) {
         if (this.fling || this.approach !== undefined || this.request || !this.inputs) return false;
         const measured = "measurements" in change;
-        if (measured && this.endWrite) return true;
+        if (isNative && measured && this.endWrite) return true;
         if (!mode || !this.followingEnd) return false;
         const on = getOptions(mode)?.on;
         if (measured) return !on || on.itemLayout;
@@ -671,7 +631,7 @@ export class Viewport<T> {
             // Revealing a row can require a commit even if it matched the estimate.
             if (
                 known === undefined &&
-                (this.fillsFromEnd ||
+                ((isNative && this.fillsFromEnd) ||
                     this.awaitingRows ||
                     inputs.experimental_hideItemsUntilMeasured ||
                     (inputs.anchoredEndSpace && index >= inputs.anchoredEndSpace.anchorIndex))
@@ -691,7 +651,7 @@ export class Viewport<T> {
             if (index < anchor) resized += size - (known ?? size);
             if (geometry.measure(index, size, key)) changed = true;
         }
-        if (this.fillsFromEnd && geometry.length) {
+        if (isNative && this.fillsFromEnd && geometry.length) {
             // These sizes moved the end. Learn from the rows that show there, so that a new estimate for the rows
             // above cannot move the end after the list is visible. One tall row can fill the screen.
             this.resolveSpace();
@@ -724,11 +684,6 @@ export class Viewport<T> {
         return absolute ? resized : geometry.offset(anchor) - oldTop;
     }
 
-    // An Android keyboard controller moves the content back before the list hears about the smaller inset.
-    private closesKeyboard(distance: number) {
-        return this.driven && !this.inputs.ios && distance <= this.trailing + this.height;
-    }
-
     // Record host motion, returning true when the existing window still covers it.
     private observe(offset: number, end: number, event?: { nativeSize?: number; speed?: number }) {
         const { inputs, scroll, headers, pin, deferred, leading, height, geometry } = this;
@@ -739,8 +694,11 @@ export class Viewport<T> {
             if (isNative && this.glide && offset - this.glide.to > 1) this.intent = undefined;
             else if (delta > 0 && end - offset <= 1) this.intent = inputs.maintainScrollAtEnd ? true : undefined;
             // A report from before a prepend can move backward while a glide follows the end.
-            else if (delta < 0 && this.intent && !(isNative && (this.glide || this.closesKeyboard(end - offset))))
-                this.intent = undefined;
+            else if (delta < 0 && this.intent && !(isNative && (this.glide || this.confirmingEnd === end))) {
+                // Android can report keyboard motion before the smaller inset.
+                if (!isNative || !this.driven || inputs.ios || end - offset > this.trailing + height)
+                    this.intent = undefined;
+            }
         }
 
         const local = offset - leading;
@@ -971,7 +929,7 @@ export class Viewport<T> {
         // A delayed measurement or buffer expansion can run after UIKit has moved again.
         if (isNative && (measured || refill) && !target && !this.pin && offset === incoming) this.resample?.();
         // Rows above can still measure after an Android opening is revealed at its end.
-        if (this.openedAtEnd && measured && !this.deferred && oldEnd - incoming <= 1) {
+        if (isNative && this.openedAtEnd && measured && !this.deferred && oldEnd - incoming <= 1) {
             const end = total - height;
             anchorEnd ||= end > incoming && (target ? "end" in target : end - offset <= 1);
         }
@@ -1043,53 +1001,11 @@ export class Viewport<T> {
         return this.frame;
     }
 
+    fillsFromEnd?: boolean;
+    // An Android opening was revealed at its end and the reader has not moved it yet.
+    openedAtEnd?: boolean;
     // Pin-only rows follow the regular window and sticky headers. Keep the frame if
     // every requested row is mounted and every extra row still has a reason to stay.
-    fillsFromEnd = false;
-    // The fill has not reached the top of the viewport yet.
-    filling = false;
-    // An Android opening was revealed at its end and the reader has not moved it yet.
-    openedAtEnd = false;
-    // A low estimate would mount many tall rows that never show. While the end is hidden, fill up from the last row
-    // by the sizes measured so far. Each pass adds at most as many rows as have a size, and one row of each new
-    // type for each type that has one.
-    private fillFromEnd(top: number, scroll: number) {
-        const { geometry: store, inputs } = this;
-        const types = new Map<string, { count: number; sum: number }>();
-        const added = new Set<string>();
-        let first = store.length;
-        let count = 0;
-        let pending = 0;
-        let sum = 0;
-        let measured = -store.gap;
-        let filled = measured;
-        while (first > 0 && filled < store.total - top) {
-            const index = first - 1;
-            store.resolve(index);
-            const known = store.known(index);
-            const item = inputs.getItemType && store.item(index);
-            const type = (item !== undefined && inputs.getItemType?.(item, index)) || "default";
-            const kind = types.get(type);
-            let size = known;
-            if (size === undefined) {
-                if (pending && (pending >= count || (!kind && (added.has(type) || added.size >= types.size)))) break;
-                if (!kind) added.add(type);
-                pending++;
-                size = kind ? kind.sum / kind.count : count ? sum / count : store.estimate;
-            } else if (!pending) {
-                types.set(type, { count: (kind?.count ?? 0) + 1, sum: (kind?.sum ?? 0) + size });
-                count++;
-                sum += size;
-                measured += size + store.gap;
-            }
-            filled += size + store.gap;
-            first = index;
-        }
-        // Rows at an estimated size can turn out too short to fill the screen. A short list has a negative offset.
-        this.filling = first + pending > 0 && measured < store.total - max(0, scroll - this.leading);
-        return first;
-    }
-
     private pins = 0;
     pinsFit(pin?: AlwaysRenderConfig) {
         if (!pin) return !this.pins;
@@ -1244,12 +1160,9 @@ export class Viewport<T> {
                 appends(edit, edit.previousLength)
             )
                 first--;
-            if (this.fillsFromEnd && start === scroll) {
-                this.filling = false;
-                // A command can move the list away from its end before it shows.
-                if (columns === 1 && store.length && end - scroll <= 1) first = this.fillFromEnd(top, scroll);
-            }
             if (start === scroll) {
+                // A command can move the list away from its end before it shows.
+                if (isNative && this.fillsFromEnd && columns === 1 && end - scroll <= 1) first = fillFromEnd(this, top);
                 const empty = first >= store.length;
                 this.startBuffered = empty ? -1 : first;
                 this.endBuffered = empty ? -1 : store.lastAt(bottom, top);
@@ -1403,4 +1316,41 @@ export class Viewport<T> {
         if (!slots?.length) spare.delete(type);
         return slot;
     }
+}
+
+// A low estimate would mount many tall rows that never show. While the end is hidden, fill up from the last row
+// by the sizes measured so far. Each pass adds at most as many rows as have a size, and one row of each new
+// type for each type that has one.
+function fillFromEnd<T>({ geometry: store, inputs }: Viewport<T>, top: number) {
+    const types = new Map<string, { count: number; sum: number }>();
+    const added = new Set<string>();
+    let first = store.length;
+    let count = 0;
+    let pending = 0;
+    let sum = 0;
+    let filled = -store.gap;
+    while (first > 0 && filled < store.total - top) {
+        const index = first - 1;
+        store.resolve(index);
+        let size = store.known(index);
+        const item = inputs.getItemType && store.item(index);
+        const type = (item !== undefined && inputs.getItemType?.(item, index)) || "default";
+        const kind = types.get(type);
+        if (size === undefined) {
+            if (pending && (pending >= count || (!kind && (added.has(type) || added.size >= types.size)))) break;
+            if (!kind) added.add(type);
+            pending++;
+            size = kind ? kind.sum / kind.count : count ? sum / count : store.estimate;
+        } else if (!pending) {
+            if (kind) {
+                kind.count++;
+                kind.sum += size;
+            } else types.set(type, { count: 1, sum: size });
+            count++;
+            sum += size;
+        }
+        filled += size + store.gap;
+        first = index;
+    }
+    return first;
 }

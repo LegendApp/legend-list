@@ -57,8 +57,6 @@ export class Controls<T> {
     }
     inset: Inset;
     suppressFollow?: boolean;
-    // The keyboard controller moves the content for this inset.
-    private driven?: boolean;
     // The opening that a gesture or a scroll to another place ended.
     private left?: number;
     occluded = 0;
@@ -90,7 +88,6 @@ export class Controls<T> {
         this.animation = requestAnimationFrame(callback);
     }
     motion?: {
-        toEnd?(confirm?: (offset: number, owner: Controls<T>) => void): void;
         waitForEndLayout?(): boolean;
         drive(target: Target, animated: boolean, interrupted?: Viewport<T>["jump"], pending?: number): boolean;
         write?(offset: number): void;
@@ -428,7 +425,7 @@ export class Controls<T> {
             positionAtIndex: v.positionAtIndex,
             positionByKey: this.position,
             // A keyboard taller than the list can move the native view beyond the capped inset.
-            scroll: relative ?? (this.driven && scroll >= frame.total - height ? max(scroll, observed) : scroll),
+            scroll: relative ?? (this.view.driven && scroll >= frame.total - height ? max(scroll, observed) : scroll),
             scrollLength: height,
             scrollVelocity: velocity(this.history, timestamp()),
             sizeAtIndex: (index) => g.known(index),
@@ -441,7 +438,7 @@ export class Controls<T> {
     };
     private refresh = () => this.publish(this.view.refresh());
     private report = (inset: Inset, driven = false, suppressFollow = driven) => {
-        this.driven = this.view.driven = driven;
+        this.view.driven = driven;
         this.suppressFollow = suppressFollow;
         // Undefined means the scroll view has not reported yet.
         this.inset = inset ?? null;

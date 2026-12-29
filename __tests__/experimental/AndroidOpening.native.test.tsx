@@ -83,6 +83,7 @@ function openChat(
         onContentSizeChange?: (width: number, height: number) => void;
     } = {},
 ) {
+    const rendered: number[] = [];
     const commits: Commit[] = [];
     const commands: number[] = [];
     const native = { extent: 0, offset: 0 };
@@ -135,7 +136,10 @@ function openChat(
                 initialScrollIndex={lastIndex ? { index: 199, viewOffset, viewPosition: 1 } : undefined}
                 keyExtractor={String}
                 ref={ref as never}
-                renderItem={() => <View />}
+                renderItem={({ item }) => {
+                    rendered.push(item);
+                    return <View />;
+                }}
                 synchronous={lastIndex ? { getController: () => () => null } : undefined}
                 {...(custom as object)}
             />
@@ -230,6 +234,7 @@ function openChat(
         moveKeyboard,
         native,
         ref,
+        rendered,
         unmount: () => act(() => tree!.unmount()),
     };
 }
@@ -603,6 +608,8 @@ for (const coalesced of [false, true])
                     chat.load(Array.from({ length: 200 }, (_, i) => i));
                     for (let i = 0; i < 60; i++) chat.frame();
                     expect([chat.native.offset, ref.current!.getState().scroll]).toEqual([target, target]);
+                    // The empty host never displayed rows at its old offset.
+                    expect(chat.rendered).not.toContain(0);
                 } finally {
                     chat.unmount();
                 }

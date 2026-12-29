@@ -179,7 +179,21 @@ export function contentPadding(
 const layoutNames =
     "keyExtractor viewabilityConfigCallbackPairs viewabilityConfig getFixedItemSize stickyHeaderIndices onItemSizeChanged columnWrapperStyle stickyHeaderConfig getItemType itemsAreEqual maintainVisibleContentPosition experimental_hideItemsUntilMeasured recycleItems hasItemLayoutAnimationInternal initialScrollAtEnd overrideItemLayout positionComponentInternal initialScrollOffset initialScrollIndex rtl maintainScrollAtEndThreshold anchoredEndSpace alignItemsAtEnd numColumns maintainScrollAtEnd estimatedItemSize dataVersion";
 type Names<S extends string> = S extends `${infer Name} ${infer Rest}` ? Name | Names<Rest> : S;
-const layoutKeys = layoutNames.split(" ") as Names<typeof layoutNames>[];
+type LayoutKey = Names<typeof layoutNames>;
+const layoutKeys = layoutNames.split(" ") as LayoutKey[];
+
+// The viewport reads the same props that invalidate its layout.
+export type LayoutProps<T> = Pick<
+    ListProps<T>,
+    | LayoutKey
+    | "alwaysRender"
+    | "dataKey"
+    | "drawDistance"
+    | "estimatedListSize"
+    | "extraData"
+    | "horizontal"
+    | "showImmediately"
+>;
 const listKeys = new Set<string>(
     (
         layoutNames +
@@ -338,7 +352,7 @@ export function useViewport<T>(
     }
     const [viewport] = useState(() => {
         const view = new Viewport<T>();
-        view.fillsFromEnd = !!fillsFromEnd;
+        if (isNative) view.fillsFromEnd = fillsFromEnd;
         const initial = props.initialScrollIndex;
         // Android can still be settling an interior target when the first scroll starts.
         const keepBuffer =
@@ -357,7 +371,7 @@ export function useViewport<T>(
         if (seed > 0) view.update({ ...layout(), height: seed });
         return view;
     });
-    viewport.fillsFromEnd = !!fillsFromEnd;
+    if (isNative) viewport.fillsFromEnd = fillsFromEnd;
     const [stream] = useState((): Stream<T> => {
         // Avoid mounting a screenful of variable rows before the host can report its height.
         // The native end offset still applies when the measured window mounts.
@@ -391,7 +405,7 @@ export function useViewport<T>(
     let { frame } = stream;
     if (filling) {
         const draft = new Viewport<T>();
-        draft.fillsFromEnd = !!fillsFromEnd;
+        if (isNative) draft.fillsFromEnd = fillsFromEnd;
         draft.drawLimit = viewport.drawLimit;
         frame = draft.update(layout(edges));
     }
