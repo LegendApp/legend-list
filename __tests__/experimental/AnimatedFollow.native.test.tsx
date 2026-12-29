@@ -1144,7 +1144,7 @@ test.each(
 });
 
 // Right-to-left hosts measure from the far edge, so an offset only makes sense with the width it was sent with.
-function rtlChat() {
+function rtlChat(page = 50) {
     const saved = Platform.OS;
     Object.assign(Platform, { OS: "android" });
     const clock = installFakeClock();
@@ -1165,7 +1165,7 @@ function rtlChat() {
         return (
             <LegendList
                 data={data}
-                getFixedItemSize={() => 50}
+                getFixedItemSize={() => page}
                 horizontal
                 initialScrollAtEnd
                 keyExtractor={String}
@@ -1191,8 +1191,8 @@ function rtlChat() {
     });
     act(() => surface.onLayout({ nativeEvent: { layout } }));
     const send = (name: string, value: unknown) => act(() => surface[name](value));
-    send("onContentSizeChange", 5000);
-    send("onScroll", event(4500, 5000));
+    send("onContentSizeChange", 100 * page);
+    send("onScroll", event(100 * page - H, 100 * page));
     act(() => clock.tick(1000));
     commands.length = 0;
     return {
@@ -1229,6 +1229,24 @@ test.each([
         // The host can already be at the offset written for the two rows, which added 100 points at the native start.
         host.send(name, host.event(offset === "new" ? 3900 : 3940, 5000));
         expect(host.ref.current!.getState().scroll).toBe(offset === "new" ? 4000 : 3940);
+    } finally {
+        host.restore();
+    }
+});
+
+test("an ending on a very long right-to-left list allows for the rounding of its offset", () => {
+    const host = rtlChat(350_000);
+    try {
+        host.send("onScrollBeginDrag", host.event(9002, 35_000_000));
+        host.send("onScroll", host.event(9002, 35_000_000));
+        const { scroll } = host.ref.current!.getState();
+        host.append(101);
+        const ending = host.event(scroll - 350_000, 35_000_000);
+        const { contentOffset } = ending.nativeEvent;
+        contentOffset.x = Math.fround(contentOffset.x);
+        expect(contentOffset.x).not.toBe(35_350_000 - H - scroll);
+        host.send("onScrollEndDrag", ending);
+        expect(host.ref.current!.getState().scroll).toBe(scroll);
     } finally {
         host.restore();
     }
