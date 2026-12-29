@@ -83,6 +83,18 @@ describe("footer commit during the final initial end scroll", () => {
         expect(ctx.state.didFinishInitialScroll).toBe(false);
     });
 
+    it("follows footer growth when a data refresh restarts a finished initial scroll", () => {
+        observed = 450;
+        ctx.state.didFinishInitialScroll = true;
+        handleBootstrapInitialScrollFooterLayout(ctx, {
+            dataLength: 7,
+            footerSize: 80,
+            initialScrollAtEnd: true,
+            stylePaddingEnd: 0,
+        });
+        expect(scroll).toHaveBeenCalledWith({ animated: false, x: 0, y: 480 });
+    });
+
     it("does not mistake the optimistic cache for the actual web scroll offset", () => {
         expect(advanceCurrentInitialScrollSession(ctx, { forceScroll: true })).toBe(true);
         expect(observed).toBe(450);

@@ -100,7 +100,8 @@ function getAdvanceableInitialScrollState(
         !initialScroll ||
         state.hasEstimatedInitialLayout ||
         shouldWaitForInitialLayout ||
-        didFinishInitialScroll ||
+        // A data refresh can start another initial scroll after the first one finished.
+        (didFinishInitialScroll && !isInitialScrollInProgress) ||
         (scrollingTo && !isInitialScrollInProgress)
     ) {
         return undefined;
