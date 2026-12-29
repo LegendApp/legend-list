@@ -310,8 +310,15 @@ export function nativeMotion<T>(controls: Controls<T>, horizontal: boolean) {
             v.fling = true;
             glide(to, (y = controls.observed ?? v.scroll) => {
                 const next = destination();
+                if (abs(y - next) < 1) return controls.finish();
                 // A shift that stopped the glide doesn't count as a failed attempt.
-                if (abs(y - next) < 1 || (!moved && retries++ > 1)) return controls.finish();
+                if (!moved && retries++ > 1) {
+                    controls.finish();
+                    // The end of a growing chat moves during every glide. Following it takes over from here,
+                    // unless a callback of this scroll cancelled it.
+                    if ("end" in target && !target.viewOffset && abs(next - to) >= 1 && v.intent !== false) toEnd();
+                    return;
+                }
                 if (moved) begin();
                 else issue(next);
             });

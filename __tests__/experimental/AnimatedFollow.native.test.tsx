@@ -19,7 +19,15 @@ const ease = (t: number) => (1 - Math.cos(Math.PI * t)) / 2;
 // from rest and stop at the content's current end, and rows measure a frame after they render.
 // React Native reports the end of a momentum scroll whenever a glide lands or Android cancels it.
 // iOS also reports one after every instant write, and nothing at all for a command to the current offset.
-function chat(os: "android" | "ios", fixed: boolean, animated = true, step = 16, keep = true, estimate = 60) {
+function chat(
+    os: "android" | "ios",
+    fixed: boolean,
+    animated = true,
+    step = 16,
+    keep = true,
+    estimate = 60,
+    near = 0.1,
+) {
     const saved = Platform.OS;
     Object.assign(Platform, { OS: os });
     const clock = installFakeClock();
@@ -98,7 +106,7 @@ function chat(os: "android" | "ios", fixed: boolean, animated = true, step = 16,
                 onEndReached={() => {
                     reached.push(rows.length);
                 }}
-                onEndReachedThreshold={0.1}
+                onEndReachedThreshold={near}
                 onStartReached={() => {
                     started.push(rows.length);
                 }}
@@ -1571,3 +1579,66 @@ test.each(platforms)("the first rows a data source adds right after opening anim
         host.restore();
     }
 });
+
+test.each(["android", "ios"] as const)(
+    "an animated scroll to the end follows a chat that grows during each glide on %s",
+    async (os) => {
+        const host = chat(os, false, false);
+        try {
+            host.drag(-600);
+            host.settle();
+            host.commands.length = 0;
+            let resolved = -1;
+            act(
+                () =>
+                    void host.ref.current!.scrollToEnd({ animated: true }).then(() => {
+                        resolved = host.commands.length;
+                    }),
+            );
+            for (let i = 0; i < 240; i++) {
+                if (i % 8 === 0) host.change((rows) => [...rows, { id: 5000 + i }]);
+                host.frame();
+                await act(async () => {});
+            }
+            host.settle();
+            expect(host.gap()).toBe(0);
+            expect(host.ref.current!.getState().isFollowingEnd).toBe(true);
+            // The glides stay bounded. Then the list follows its end as usual.
+            expect(resolved).toBeGreaterThan(0);
+            expect(host.commands.filter((command) => command.animated).length).toBeLessThanOrEqual(4);
+        } finally {
+            host.restore();
+        }
+    },
+);
+
+test.each(["android", "ios"] as const)(
+    "a cancel at the end of an animated scroll stops a growing chat from following on %s",
+    (os) => {
+        const host = chat(os, false, false, 16, true, 60, 5);
+        const { ref } = host;
+        try {
+            host.drag(-600);
+            host.settle();
+            host.commands.length = 0;
+            // The list calls onEndReached as it finishes its last glide.
+            let armed = false;
+            const { push } = host.reached;
+            host.reached.push = (length) => {
+                if (armed) ref.current!.cancelScroll();
+                return push.call(host.reached, length);
+            };
+            act(() => void ref.current!.scrollToEnd({ animated: true }));
+            for (let i = 0; i < 240; i++) {
+                armed = host.commands.length === 3;
+                if (i % 8 === 0) host.change((rows) => [...rows, { id: 5000 + i }]);
+                host.frame();
+            }
+            host.settle();
+            expect(host.commands.length).toBe(3);
+            expect(ref.current!.getState().isFollowingEnd).toBe(false);
+        } finally {
+            host.restore();
+        }
+    },
+);
