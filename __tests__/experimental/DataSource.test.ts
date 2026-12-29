@@ -503,12 +503,13 @@ test("Markdown-style edits keep measurements, the anchor and pinned blocks", () 
 test("the last fixed row stays in place when its size changes before the viewport", () => {
     const viewport = new Viewport<number>();
     const data = Array.from({ length: 40 }, (_, i) => i);
-    const render = (size: number, height: number) =>
+    const render = (size: number, height: number, footer = 0) =>
         viewport.update({
             height,
             inputs: {
                 data,
                 estimatedItemSize: size,
+                footer,
                 getFixedItemSize: () => size,
                 keyExtractor: String,
                 maintainVisibleContentPosition: true,
@@ -521,6 +522,12 @@ test("the last fixed row stays in place when its size changes before the viewpor
     expect(viewport.scroll).toBe(6900);
     render(180, 180);
     expect(viewport.scroll).toBe(39 * 180);
+    // Only the host's new size continues the resize, not a footer that makes more room.
+    render(300, 300);
+    viewport.update({ observed: 39 * 300 });
+    render(180, 300);
+    render(180, 300, 200);
+    expect(viewport.scroll).toBe(6900);
     // Once placed, the end follows the viewport as usual.
     viewport.update({ observed: 6000 });
     render(180, 170);

@@ -786,17 +786,19 @@ export class Viewport<T> {
                 this.intent = this.deferred = this.beforeShift = this.animate = this.landing = this.held = undefined;
                 offset = priorStart;
             }
-            this.height = input.height;
             const { cut, generation } = this;
+            const hostResized = input.height !== this.height;
+            this.height = input.height;
             const anchor = this.applyData(next, replaced, input.edit);
             sameData = generation === this.generation;
-            this.cut = undefined;
-            if (sameData && cut?.scroll === incoming && timestamp() < cut.expires) {
-                restored = cut.index;
-                offset = this.geometry.offset(restored) + cut.within;
-            } else if (anchor) {
-                restored = anchor.index;
-                offset += this.geometry.offset(anchor.index) - anchor.prior.top;
+            if (hostResized || !sameData) this.cut = undefined;
+            const resume = hostResized && sameData && cut?.scroll === incoming && timestamp() < cut.expires;
+            if (resume || anchor) {
+                restored = resume ? cut!.index : anchor!.index;
+                const y = this.geometry.offset(restored);
+                if (resume) offset = y + cut!.within;
+                // Subtract first, so a row that did not move leaves the offset exactly as it was.
+                else offset += y - anchor!.prior.top;
                 if (offset !== incoming) this.aimed = false;
                 // A prepend moves the requested window with the rows while the gesture is active.
                 if (isNative && this.sample && this.deferred) {
