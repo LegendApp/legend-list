@@ -434,6 +434,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const reserving = reserves && !visible;
     // The native controller mounts its own first window on iOS.
     const fillsFromEnd = reserving || (placing && !h && !nativeWindow && !!props.initialScrollAtEnd);
+    // A measured opening can move away from the seed before iOS confirms its offset.
     // Fixed Android openings also need scroll samples to confirm placement.
     const suppress =
         nativeWindow &&
