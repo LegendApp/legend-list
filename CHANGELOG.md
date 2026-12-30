@@ -6,7 +6,7 @@
 - Fix: `onContentSizeChange` now runs on web, with the first content size and then each change. #662 #667
 - Fix: On web, React Native-only props such as `keyboardShouldPersistTaps` and `bounces` no longer reach the DOM, so React stops warning about them. #521 #576 #627 #628
 - Fix: On web, a horizontal list with `rtl` starts at the right edge in a left-to-right page instead of opening blank. Without `rtl`, or with `scrollElement` or `useWindowScroll`, it follows the direction of its scroller.
-- Fix: Server-rendered horizontal lists with `useWindowScroll` scroll with the window after they hydrate.
+- Fix: Server-rendered lists with `useWindowScroll` hydrate without a style mismatch, and horizontal ones scroll with the window.
 - Perf: Chats use nearby measured rows to estimate the opening layout, reducing the effect of a single unusually tall message.
 - Perf: The synchronous scroll adapter 0.2.4 paces precise macOS wheel input and recognizes a zero offset when opening at the last item. Rebuild the native app after updating the adapter.
 - Feat: On React Native, set `clipItemOverflow` to `true` or pass a per-item function to clip content to row bounds. Clipping is off by default.

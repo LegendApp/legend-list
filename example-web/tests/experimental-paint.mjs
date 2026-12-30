@@ -40,7 +40,9 @@ const { outputFiles } = await esbuild.build({
             }
             if (name.startsWith("direction")) {
                 const [, page, prop, owner] = name.split(" ");
-                document.documentElement.dir = page;
+                // The window follows the body. The other direction on the root element must not matter.
+                document.body.dir = page;
+                document.documentElement.dir = page === "rtl" ? "ltr" : "rtl";
                 window.scrollTo(0, 0);
                 const App = () => {
                     const [outer, setOuter] = React.useState(null);
