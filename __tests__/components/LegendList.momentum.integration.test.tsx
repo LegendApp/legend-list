@@ -208,6 +208,31 @@ describe.each([false, true])("native end following during momentum (screen reade
             }
         });
 
+        it("preserves reader movement after an explicit request and dropped momentum end", async () => {
+            const list = await mountFollowingList();
+            try {
+                list.beginDrag();
+                list.scroll(690);
+                list.endDrag();
+                list.beginMomentum();
+                act(() => {
+                    void list.ref.current!.scrollToEnd({ animated: false });
+                });
+                await flushFrames();
+                list.scroll(700);
+                await flushFrames();
+                expect(list.writes.map(({ y }) => y)).toEqual([700]);
+                list.writes.length = 0;
+                await advanceTime(1200);
+                list.scroll(400);
+                await list.append();
+                expect(list.writes).toEqual([]);
+                expect(list.ref.current!.getState().scroll).toBe(400);
+            } finally {
+                list.unmount();
+            }
+        });
+
         it.each([690, 500])(
             "settles released-drag growth across Suspense before momentum at offset %s",
             async (offset) => {
@@ -1099,33 +1124,6 @@ describe.each([false, true])("native end following during momentum (screen reade
             }
         },
     );
-
-    it("preserves reader movement after an explicit request and dropped momentum end", async () => {
-        const list = await mountFollowingList();
-        try {
-            list.beginDrag();
-            list.scroll(690);
-            list.endDrag();
-            list.beginMomentum();
-            act(() => {
-                void list.ref.current!.scrollToEnd({ animated: false });
-            });
-            await flushFrames();
-            list.scroll(700);
-            await flushFrames();
-            expect(list.writes.map(({ y }) => y)).toEqual([700]);
-            list.writes.length = 0;
-            await act(async () => {
-                await new Promise((resolve) => setTimeout(resolve, 1200));
-            });
-            list.scroll(400);
-            await list.append();
-            expect(list.writes).toEqual([]);
-            expect(list.ref.current!.getState().scroll).toBe(400);
-        } finally {
-            list.unmount();
-        }
-    });
 
     for (const offset of [690, 500]) {
         for (const growth of [0, 3]) {
