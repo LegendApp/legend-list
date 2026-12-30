@@ -22,7 +22,7 @@ import {
 } from "./reactHooks";
 import { Slots, type Stream } from "./slots";
 import { type Frame, type ListInputs, type Row, Viewport } from "./Viewport";
-import { diagnostics, differs, isDev } from "./validation";
+import { diagnostics, differs } from "./validation";
 import { endHeld, initialDelay, scrollLookahead } from "./window";
 
 export const placementTolerance = 0.001;
@@ -268,7 +268,7 @@ export function useViewport<T>(
     const resize = useCallback(
         (value: number, span = box.cross) => {
             // Keep tracking content while the keyboard temporarily collapses the host.
-            if (isDev && value === 0) diagnostics!.empty(!!horizontal);
+            if (diagnostics && value === 0) diagnostics.empty(!!horizontal);
             box.collapsed = value <= 0;
             const extent = box.collapsed ? box.height : value;
             if (extent === box.height && span === box.cross) return;
@@ -436,7 +436,7 @@ export function useViewport<T>(
     }, [height > 0, !viewport.geometry.length, sourceKey]);
     const sync = () => {
         access.current = data;
-        if (isDev) diagnostics!.props(props, controls.props);
+        diagnostics?.props(props, controls.props);
         controls.placing = placing;
         controls.props = props;
         controls.host = host;
@@ -563,7 +563,7 @@ export function useViewport<T>(
         else viewport.beforeShift = undefined;
         hostPosition.restore = false;
         hostPosition.extent = shown.total - height;
-        if (isDev && !isNative) diagnostics!.web(controls.props, viewport);
+        if (diagnostics && !isNative) diagnostics.web(controls.props, viewport);
         controls.commit();
     };
     useLayoutEffect(() => {

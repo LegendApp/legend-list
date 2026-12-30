@@ -48,6 +48,10 @@
         "./react-native": {
             "types": "./react-native.d.ts",
             "browser": {
+                "development": {
+                    "import": "./react.development.mjs",
+                    "default": "./react.development.js"
+                },
                 "import": "./react.mjs",
                 "require": "./react.js",
                 "default": "./react.js"
@@ -56,6 +60,10 @@
                 "import": "./react-native.mjs",
                 "require": "./react-native.js",
                 "default": "./react-native.js"
+            },
+            "development": {
+                "import": "./react.development.mjs",
+                "default": "./react.development.js"
             },
             "import": "./react.mjs",
             "require": "./react.js",
@@ -69,6 +77,10 @@
         },
         "./react": {
             "types": "./react.d.ts",
+            "development": {
+                "import": "./react.development.mjs",
+                "default": "./react.development.js"
+            },
             "import": "./react.mjs",
             "require": "./react.js",
             "default": "./react.js"

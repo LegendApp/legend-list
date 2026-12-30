@@ -11,6 +11,15 @@ This document outlines the comprehensive testing strategy for Legend List, a hig
 - **Dependencies**: `@testing-library/react-native`, `@testing-library/jest-native`
 - **Commands**: `bun test`, `bun test:watch`, `bun test:coverage`
 
+## iOS synchronous scrolling after a viewport resize
+
+On iOS 17.4 or later, use a fresh vertical list with recycling, 72-point rows, a 72-point list header and a 600-point viewport. Collapse a 64-point toolbar on the UI thread when scrolling leaves the top, expanding the viewport to 664 points.
+
+1. From offset zero, call `scrollToOffset({ offset: 3024, animated: true })`. The long scroll first jumps to 1224, three viewports before the target.
+2. Delay the first recycled render at index 25 or later by 220 ms. Use a one-shot delay inside row render. A timer can fire after the next rows have already mounted.
+3. Inspect the recording frame by frame. With rows through index 24 mounted, the jump is covered before the resize. Check both edges during the hold. If the final mounted row ends at 1873, the 664-point viewport should start at 1209 before the first visible frame. If the next row is ready, the original start should remain unchanged. Verify that scrolling resumes and reaches 3024 once the destination is covered.
+4. Remount before repeating without the delay. Later scrolls can reuse extra rows and miss this regression.
+
 ## Phase 1: Core Utilities Testing (High Priority)
 
 ### 1.1 Container Management ✅ COMPLETED

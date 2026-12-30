@@ -75,5 +75,21 @@ inline bool coversRows(const std::vector<Row> &rows, double position, double end
     }
     return covered;
 }
+
+// Keep the newly exposed bottom edge on the last prepared row. Only move back
+// within the added height, and verify that the new top is mounted as well.
+inline double resizedJumpStart(const std::vector<Row> &rows, double start, double oldHeight, double height, double scale) {
+    if (height <= oldHeight || oldHeight <= 0 || scale <= 0) return start;
+    for (auto it = rows.rbegin(); it != rows.rend(); ++it) {
+        const Row &row = *it;
+        if (row.y >= start + height || row.y == row.end) continue;
+        if (row.end < start + oldHeight || row.end >= start + height) return start;
+        const double candidate = std::floor((row.end - height) * scale) / scale;
+        if (candidate >= start - (height - oldHeight) &&
+            coversRows(rows, candidate, candidate + height, 0, true)) return candidate;
+        return start;
+    }
+    return start;
+}
 }
 #endif
