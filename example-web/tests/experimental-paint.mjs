@@ -27,6 +27,7 @@ const { outputFiles } = await esbuild.build({
         const shared = { keyExtractor: (item) => String(item.id), renderItem: ({ item }) => <Row item={item} /> };
         const style = { height: 400, width: 300 };
         window.ref = React.createRef();
+        window.scroller = React.createRef();
         window.scrolls = 0;
         window.render = (name) => {
             if (name === "content") root.render(<LegendList {...shared} key={name} data={rows(4, () => 40)} estimatedItemSize={40} style={{ maxHeight: 400, width: 300 }} />);
@@ -43,7 +44,7 @@ const { outputFiles } = await esbuild.build({
                 window.scrollTo(0, 0);
                 const App = () => {
                     const [outer, setOuter] = React.useState(null);
-                    const list = <LegendList {...shared} ref={ref} data={rows(20, () => 200)} estimatedItemSize={200} horizontal
+                    const list = <LegendList {...shared} ref={ref} refScrollView={scroller} data={rows(20, () => 200)} estimatedItemSize={200} horizontal
                         rtl={{ none: undefined, off: false, on: true }[prop]} renderItem={({ item }) => <div data-row={item.id} style={{ height: 200, width: 200 }} />}
                         scrollElement={owner === "element" ? outer : undefined} style={{ height: 200 }} useWindowScroll={owner === "window"} />;
                     return owner === "element" ? <div ref={setOuter} style={{ overflow: "auto" }}>{outer && list}</div> : list;
@@ -329,6 +330,9 @@ for (const owner of ["own", "element", "window"])
                 await page.evaluate(() => ref.current.scrollToIndex({ animated: false, index: 8 }));
                 await settle(page);
                 assert.deepEqual(await read(8), [0, 1600], `${dir} ${prop}`);
+                await page.evaluate(() => scroller.current.scrollToEnd({ animated: false }));
+                await settle(page);
+                assert.deepEqual((await read(19))[1], 4000 - page.viewportSize().width, `${dir} ${prop}`);
             }
     });
 await check("a row's shadow shows past the edges of its box", async (page) => {

@@ -125,6 +125,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         : useWindowScroll && typeof document !== "undefined"
           ? document.scrollingElement
           : props.scrollElement;
+    // A server render has no window to find, but its styles must match.
+    const outside = useWindowScroll || !!owner;
     useLayoutEffect(() => {
         if (h) setReversed(getComputedStyle(owner ?? host.current!).direction === "rtl");
     }, [owner, h, props.rtl, props.dir, outer?.direction]);
@@ -139,6 +141,14 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             (sign < 0 ? owner.clientWidth : 0);
         return (edge - rect[start]) * sign;
     }, [owner, field, start, sign, h, useWindowScroll]);
+    // Before the effects of useViewport, whose callbacks can read the state.
+    useLayoutEffect(() => {
+        if (!owner) return;
+        controls.events.relativeOffset = local;
+        return () => {
+            controls.events.relativeOffset = undefined;
+        };
+    }, [local]);
     const write = useCallback(
         (offset: number, controller: Controls<T>) => {
             if (owner) {
@@ -194,7 +204,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             isWindowScroll: () => !!useWindowScroll,
             scrollBy: (x, y) => target()?.scrollBy(x, y),
             scrollTo: ({ x = 0, y = 0, animated }) => move(h ? x : y, animated),
-            scrollToEnd: (options) => move(limit(), options?.animated),
+            scrollToEnd: (options) => move(sign * limit(), options?.animated),
             scrollToOffset: ({ offset, animated }) => move(offset, animated),
         };
         return { current };
@@ -595,7 +605,6 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     }, [local, padding, props.onLayout, props.scrollElement, !custom]);
     useLayoutEffect(() => {
         if (!owner) return;
-        controls.events.relativeOffset = local;
         const update = () => {
             if (node.getClientRects().length) scroll();
         };
@@ -607,10 +616,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             for (let sibling = el.previousElementSibling; sibling; sibling = sibling.previousElementSibling)
                 observer.observe(sibling);
         }
-        return () => {
-            observer.disconnect();
-            controls.events.relativeOffset = undefined;
-        };
+        return () => observer.disconnect();
     }, [scroll]);
 
     // The DOM has no content size event. A custom host receives the callback and reports for itself.
@@ -751,7 +757,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         }
     };
     useLayoutEffect(() => bind(frame));
-    const hidden = !owner && !custom && !(h ? showX : showY);
+    const hidden = !outside && !custom && !(h ? showX : showY);
     const indicator = hidden ? `legend-list-scrollbar-${h ? "x" : "y"}-hidden` : "";
     useInsertionEffect(() => {
         if (!indicator || document.getElementById(indicator)) return;
@@ -1009,8 +1015,10 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         </div>
     );
     const scrollStyle: React.CSSProperties = {
-        direction: h && !owner && props.rtl !== undefined ? (props.rtl ? "rtl" : "ltr") : undefined,
+        direction: h && props.rtl !== undefined ? (props.rtl ? "rtl" : "ltr") : undefined,
         ...outer,
+        // Another scroller decides where the content starts.
+        ...(h && outside && { direction: rtl ? "rtl" : "ltr" }),
         overflowAnchor: "none",
         scrollSnapType: props.snapToIndices ? (h ? "x mandatory" : "y mandatory") : undefined,
     };
@@ -1043,15 +1051,15 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             />
         ) : (
             <div
-                tabIndex={owner || props.scrollEnabled === false ? undefined : 0}
+                tabIndex={outside || props.scrollEnabled === false ? undefined : 0}
                 {...attributes}
                 className={indicator ? [props.className, indicator].filter(Boolean).join(" ") : props.className}
                 data-testid={props["data-testid"] ?? props.testID}
                 ref={host as React.RefObject<HTMLDivElement>}
                 style={{
-                    ...(!owner && { [h ? "overflowY" : "overflowX"]: (h ? showY : showX) ? "auto" : "hidden" }),
+                    ...(!outside && { [h ? "overflowY" : "overflowX"]: (h ? showY : showX) ? "auto" : "hidden" }),
                     ...scrollStyle,
-                    [h ? "overflowX" : "overflowY"]: owner
+                    [h ? "overflowX" : "overflowY"]: outside
                         ? "visible"
                         : props.scrollEnabled === false
                           ? "hidden"
