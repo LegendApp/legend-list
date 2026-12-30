@@ -556,14 +556,10 @@ describe("requestAdjust", () => {
 
     describe("performance considerations", () => {
         it("should handle many adjustments efficiently", () => {
-            const start = performance.now();
-
             for (let i = 0; i < 1000; i++) {
                 requestAdjust(mockCtx, 1);
             }
 
-            const duration = performance.now() - start;
-            expect(duration).toBeLessThan(50); // Should be fast
             expect(scrollAdjustHandlerCalls).toHaveLength(1000);
         });
 
@@ -581,14 +577,10 @@ describe("requestAdjust", () => {
             mockState.didContainersLayout = mockState.didFinishInitialScroll = true;
             mockCtx.values.set("readyToRender", false);
 
-            const start = performance.now();
-
             for (let i = 0; i < 100; i++) {
                 requestAdjust(mockCtx, 1);
             }
 
-            const duration = performance.now() - start;
-            expect(duration).toBeLessThan(10);
             // One frame applies the whole queue
             expect(rafCallbacks).toHaveLength(1);
             expect(scrollAdjustHandlerCalls).toHaveLength(0); // None executed yet

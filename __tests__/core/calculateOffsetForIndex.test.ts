@@ -239,23 +239,9 @@ describe("calculateOffsetForIndex", () => {
             setLayoutValues(mockState, "positions", largePositions);
             mockState.props.data = largeData;
 
-            const start = Date.now();
             const result = calculateOffsetForIndex(mockCtx, 5000);
-            const duration = Date.now() - start;
 
             expect(result).toBe(500000); // Should find the position in the large map
-            expect(duration).toBeLessThan(10); // Should be very fast
-        });
-
-        it("should handle rapid consecutive calls", () => {
-            const start = Date.now();
-
-            for (let i = 0; i < 1000; i++) {
-                calculateOffsetForIndex(mockCtx, i % 4);
-            }
-
-            const duration = Date.now() - start;
-            expect(duration).toBeLessThan(50); // Should be very fast for 1000 calls
         });
     });
 

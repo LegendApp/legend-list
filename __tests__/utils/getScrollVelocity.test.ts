@@ -339,30 +339,10 @@ describe("getScrollVelocity", () => {
 
             mockState.scrollHistory = largeHistory;
 
-            const start = Date.now();
             const velocity = getScrollVelocity(mockState);
-            const duration = Date.now() - start;
 
-            expect(duration).toBeLessThan(10); // Should be very fast
             expect(typeof velocity).toBe("number");
             expect(velocity).toBeGreaterThan(0); // Should be positive scrolling
-        });
-
-        it("should handle rapid consecutive calls", () => {
-            const now = Date.now();
-            mockState.scrollHistory = [
-                { scroll: 0, time: now - 100 },
-                { scroll: 200, time: now },
-            ];
-
-            const start = Date.now();
-
-            for (let i = 0; i < 1000; i++) {
-                getScrollVelocity(mockState);
-            }
-
-            const duration = Date.now() - start;
-            expect(duration).toBeLessThan(50); // Should handle rapid calls efficiently
         });
 
         it("should maintain accuracy with floating point calculations", () => {

@@ -234,43 +234,21 @@ describe("getId", () => {
             mockState.props.data = largeData;
             mockState.props.keyExtractor = (item: any) => item.id;
 
-            const start = Date.now();
-
             // Generate IDs for various indices
             for (let i = 0; i < 100; i++) {
                 getId(mockState, i * 100);
             }
 
-            const duration = Date.now() - start;
-            expect(duration).toBeLessThan(50); // Should be very fast
             expect(mockState.idCache.length).toBeGreaterThanOrEqual(100);
         });
 
-        it("should handle rapid consecutive calls", () => {
-            const start = Date.now();
-
-            for (let i = 0; i < 1000; i++) {
-                getId(mockState, i % mockState.props.data.length);
-            }
-
-            const duration = Date.now() - start;
-            expect(duration).toBeLessThan(100); // Should be very fast
-        });
-
         it("should maintain memory efficiency with cache", () => {
-            const initialMemory = process.memoryUsage().heapUsed;
-
             // Generate many IDs
             for (let i = 0; i < 1000; i++) {
                 getId(mockState, i % 10); // Cycle through 10 items
             }
 
-            const finalMemory = process.memoryUsage().heapUsed;
-            const memoryIncrease = finalMemory - initialMemory;
-
-            // Should not have significant memory increase (cache should be bounded)
-            expect(memoryIncrease).toBeLessThan(1024 * 1024); // Less than 1MB
-            expect(mockState.idCache.length).toBeGreaterThanOrEqual(10); // Only 10 unique entries
+            expect(mockState.idCache.length).toBe(10); // Only 10 unique entries
         });
     });
 

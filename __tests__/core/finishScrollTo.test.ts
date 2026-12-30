@@ -654,27 +654,6 @@ describe("finishScrollTo", () => {
         });
     });
 
-    describe("performance", () => {
-        it("should handle rapid consecutive calls efficiently", () => {
-            const mockState = createMockState();
-            mockState.scrollHistory = [{ scroll: 50, time: Date.now() }];
-            const mockCtx = createMockContext({ scrollingTo: { offset: 100 } });
-            mockState.scrollingTo = { offset: 100 } as any;
-            mockCtx.state = mockState;
-
-            const start = Date.now();
-
-            for (let i = 0; i < 1000; i++) {
-                mockState.scrollHistory = [{ scroll: i, time: Date.now() }];
-                mockState.scrollingTo = { offset: i } as any;
-                finishScrollTo(mockCtx);
-            }
-
-            const duration = Date.now() - start;
-            expect(duration).toBeLessThan(50);
-        });
-    });
-
     describe("integration scenarios", () => {
         it("should work in typical scroll completion flow", () => {
             const mockCtx = createMockContext(

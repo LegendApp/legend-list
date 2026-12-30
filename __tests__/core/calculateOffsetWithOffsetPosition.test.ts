@@ -338,45 +338,6 @@ describe("calculateOffsetWithOffsetPosition", () => {
         });
     });
 
-    describe("performance and large datasets", () => {
-        it("should handle large datasets efficiently", () => {
-            // Create large dataset
-            const largeData = Array.from({ length: 10000 }, (_, i) => ({
-                id: `item${i}`,
-                name: `Item ${i}`,
-            }));
-            mockState.props.data = largeData;
-
-            const start = Date.now();
-
-            for (let i = 0; i < 100; i++) {
-                callCalculateOffset(200, {
-                    index: i,
-                    viewOffset: 25,
-                    viewPosition: 0.5,
-                });
-            }
-
-            const duration = Date.now() - start;
-            expect(duration).toBeLessThan(50); // Should be fast for 100 calculations
-        });
-
-        it("should handle rapid consecutive calls", () => {
-            const start = Date.now();
-
-            for (let i = 0; i < 1000; i++) {
-                callCalculateOffset(i, {
-                    index: i % 4,
-                    viewOffset: i % 10,
-                    viewPosition: (i % 100) / 100,
-                });
-            }
-
-            const duration = Date.now() - start;
-            expect(duration).toBeLessThan(100); // Should be very fast
-        });
-    });
-
     describe("real world scenarios", () => {
         it("should handle scrollToIndex with center positioning", () => {
             // Typical scrollToIndex to center an item

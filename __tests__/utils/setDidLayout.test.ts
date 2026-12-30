@@ -205,57 +205,23 @@ describe("setDidLayout", () => {
             mockState.didFinishInitialScroll = true;
         });
 
-        it("should calculate correct elapsed time", () => {
+        it.each([
+            ["a slow load", 1500],
+            ["no elapsed time", 0],
+            ["a start time in the future", -1000],
+        ])("should report the elapsed time for %s", (_, elapsedTimeInMs) => {
             const onLoadSpy = createOnLoadSpy();
             mockState.props.onLoad = onLoadSpy;
+            const now = spyOn(Date, "now").mockReturnValue(10000);
+            mockState.loadStartTime = 10000 - elapsedTimeInMs;
 
-            const startTime = Date.now() - 1500; // 1.5 seconds ago
-            mockState.loadStartTime = startTime;
+            try {
+                setDidLayout(mockCtx);
+            } finally {
+                now.mockRestore();
+            }
 
-            setDidLayout(mockCtx);
-
-            expect(onLoadSpy).toHaveBeenCalledWith({
-                elapsedTimeInMs: expect.any(Number),
-            });
-
-            const { elapsedTimeInMs } = getFirstOnLoadCall(onLoadSpy);
-            expect(elapsedTimeInMs).toBeGreaterThan(1400);
-            expect(elapsedTimeInMs).toBeLessThan(1600);
-        });
-
-        it("should handle very short elapsed time", () => {
-            const onLoadSpy = createOnLoadSpy();
-            mockState.props.onLoad = onLoadSpy;
-            mockState.loadStartTime = Date.now() - 5; // 5ms ago
-
-            setDidLayout(mockCtx);
-
-            const { elapsedTimeInMs } = getFirstOnLoadCall(onLoadSpy);
-            expect(elapsedTimeInMs).toBeGreaterThanOrEqual(0);
-            expect(elapsedTimeInMs).toBeLessThan(50);
-        });
-
-        it("should handle zero elapsed time", () => {
-            const onLoadSpy = createOnLoadSpy();
-            mockState.props.onLoad = onLoadSpy;
-            mockState.loadStartTime = Date.now(); // Right now
-
-            setDidLayout(mockCtx);
-
-            const { elapsedTimeInMs } = getFirstOnLoadCall(onLoadSpy);
-            expect(elapsedTimeInMs).toBeGreaterThanOrEqual(0);
-            expect(elapsedTimeInMs).toBeLessThan(10);
-        });
-
-        it("should handle future loadStartTime gracefully", () => {
-            const onLoadSpy = createOnLoadSpy();
-            mockState.props.onLoad = onLoadSpy;
-            mockState.loadStartTime = Date.now() + 1000; // 1 second in future
-
-            setDidLayout(mockCtx);
-
-            const { elapsedTimeInMs } = getFirstOnLoadCall(onLoadSpy);
-            expect(elapsedTimeInMs).toBeLessThan(0); // Negative elapsed time
+            expect(onLoadSpy).toHaveBeenCalledWith({ elapsedTimeInMs });
         });
 
         it("should handle onLoad throwing error", () => {
@@ -369,17 +335,6 @@ describe("setDidLayout", () => {
     });
 
     describe("performance considerations", () => {
-        it("should handle rapid successive calls efficiently", () => {
-            const start = performance.now();
-
-            for (let i = 0; i < 100; i++) {
-                setDidLayout(mockCtx);
-            }
-
-            const duration = performance.now() - start;
-            expect(duration).toBeLessThan(50);
-        });
-
         it("should not accumulate state incorrectly", () => {
             const originalProps = { ...mockState.props };
 

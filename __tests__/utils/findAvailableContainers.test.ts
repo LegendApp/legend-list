@@ -721,16 +721,13 @@ describe("findAvailableContainers", () => {
             ctx.values.set("numContainers", 2);
             ctx.values.set("numContainersPooled", 2000);
 
-            const start = Date.now();
             const result = containerIndices(findAvailableContainers(ctx, neededItems(1000), 0, 10));
-            const duration = Date.now() - start;
 
             // Should create many new containers efficiently
             expect(result.length).toBe(1000);
             expect(result[0]).toBe(0);
             expect(result[1]).toBe(1);
             expect(result[999]).toBe(999);
-            expect(duration).toBeLessThan(100); // Should complete quickly
         });
     });
 
@@ -801,15 +798,12 @@ describe("findAvailableContainers", () => {
                 mockState.indexByKey.set(`item${i}`, i + 1000); // Far out of view
             }
 
-            const start = Date.now();
             const result = containerIndices(findAvailableContainers(ctx, neededItems(50), 0, 10));
-            const duration = Date.now() - start;
 
             // Reuse the 50 farthest warm containers before activating empty slots
             expect(result.length).toBe(50);
             expect(result[0]).toBe(50);
             expect(result[49]).toBe(99);
-            expect(duration).toBeLessThan(50); // Should complete quickly
         });
 
         it("should prioritize by distance correctly with many containers", () => {

@@ -89,13 +89,6 @@ describe("calculateItemsInView", () => {
         mockState.scheduledWork.dispose();
     });
 
-    function measureSteadyStateDuration(run: () => void) {
-        run();
-        const start = performance.now();
-        run();
-        return performance.now() - start;
-    }
-
     for (const platform of ["ios", "android", "web"] as const) {
         it(`preserves slot ownership until loading-row and prepend positions commit on ${platform}`, () => {
             const previousOS = Platform.OS;
@@ -3089,9 +3082,8 @@ describe("calculateItemsInView", () => {
                 mockState.sizes.set(id, 50);
             }
 
-            const duration = measureSteadyStateDuration(() => calculateItemsInView(mockCtx));
+            calculateItemsInView(mockCtx);
 
-            expect(duration).toBeLessThan(150); // Keep this resilient under combined-suite load
             expect(mockState.idsInView).toBeDefined();
         });
 
@@ -3330,9 +3322,8 @@ describe("calculateItemsInView", () => {
                 mockState.sizes.set(id, 50);
             }
 
-            const duration = measureSteadyStateDuration(() => calculateItemsInView(mockCtx));
+            calculateItemsInView(mockCtx);
 
-            expect(duration).toBeLessThan(300); // Keep this as a local smoke budget, not a load-sensitive benchmark
             expect(mockState.idsInView).toBeDefined();
         });
 

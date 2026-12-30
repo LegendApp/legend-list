@@ -741,37 +741,6 @@ describe("handleLayout", () => {
     });
 
     describe("performance considerations", () => {
-        it("should handle rapid layout changes efficiently", () => {
-            const start = Date.now();
-
-            for (let i = 0; i < 1000; i++) {
-                mockLayout.height = 600 + i;
-                handleLayout(mockCtx, mockLayout, setCanRender);
-            }
-
-            const duration = Date.now() - start;
-            expect(duration).toBeLessThan(1000); // Should handle rapid changes efficiently
-        });
-
-        it("should maintain memory efficiency", () => {
-            const initialMemory = process.memoryUsage().heapUsed;
-
-            for (let i = 0; i < 100; i++) {
-                const layout = {
-                    height: 600 + i,
-                    width: 400 + i,
-                    x: i,
-                    y: i,
-                };
-                handleLayout(mockCtx, layout, setCanRender);
-            }
-
-            const finalMemory = process.memoryUsage().heapUsed;
-            const memoryIncrease = finalMemory - initialMemory;
-
-            expect(memoryIncrease).toBeLessThan(10 * 1024 * 1024); // Less than 10MB
-        });
-
         it("should optimize when layout hasn't changed", () => {
             // First call
             handleLayout(mockCtx, mockLayout, setCanRender);

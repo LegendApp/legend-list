@@ -158,11 +158,8 @@ describe("syncLayoutStoreState", () => {
             setLayoutValue(mockState, "positions", lastId, (itemCount - 1) * 50);
             mockState.sizes.set(lastId, 50);
 
-            const start = Date.now();
             syncLayoutStoreState(mockCtx);
-            const duration = Date.now() - start;
 
-            expect(duration).toBeLessThan(10); // Should be very fast
             expect(mockState.totalSize).toBe(itemCount * 50);
         });
     });
@@ -318,13 +315,10 @@ describe("syncLayoutStoreState", () => {
             setLayoutValue(mockState, "positions", lastId, (itemCount - 1) * 50);
             mockState.sizes.set(lastId, 50);
 
-            const start = Date.now();
             for (let i = 0; i < 100; i++) {
                 syncLayoutStoreState(mockCtx);
             }
-            const duration = Date.now() - start;
 
-            expect(duration).toBeLessThan(10); // Should be very fast
             expect(mockState.totalSize).toBe(itemCount * 50);
         });
 

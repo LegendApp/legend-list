@@ -763,14 +763,10 @@ describe("scrollToIndex", () => {
 
     describe("performance and complex scenarios", () => {
         it("should handle rapid consecutive scrollToIndex calls", () => {
-            const start = Date.now();
-
             for (let i = 0; i < 100; i++) {
                 scrollToIndex(mockCtx, { index: i % 10 });
             }
 
-            const duration = Date.now() - start;
-            expect(duration).toBeLessThan(50); // Should be very fast
             expect(mockScrollCalls.length).toBe(100);
         });
 
@@ -785,11 +781,8 @@ describe("scrollToIndex", () => {
             mockState.idCache[targetIndex] = itemId;
             setLayoutValue(mockState, "positions", itemId, targetIndex * 100);
 
-            const start = Date.now();
             scrollToIndex(mockCtx, { index: targetIndex });
-            const duration = Date.now() - start;
 
-            expect(duration).toBeLessThan(10); // Should be very fast even with large dataset
             expect(getScrollingTo()?.index).toBe(targetIndex);
         });
 

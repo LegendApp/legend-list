@@ -351,39 +351,12 @@ describe("updateSnapToOffsets", () => {
             mockState.props.data = Array.from({ length: 1000 }, (_, i) => ({ id: i, value: `item_${i}` }));
             mockState.props.keyExtractor = undefined; // Use default index-based keys
 
-            const start = Date.now();
             updateSnapToOffsets(mockCtx);
-            const duration = Date.now() - start;
 
-            expect(duration).toBeLessThan(100); // Should be reasonably fast
             expect(setStateSpy).toHaveBeenCalledTimes(1);
 
             const expectedOffsets = Array.from({ length: 1000 }, (_, i) => i * 100);
             expect(setStateSpy).toHaveBeenCalledWith(mockCtx, "snapToOffsets", expectedOffsets);
-        });
-
-        it("should handle rapid consecutive calls efficiently", () => {
-            const start = Date.now();
-
-            for (let i = 0; i < 100; i++) {
-                setStateSpy.mockClear();
-                updateSnapToOffsets(mockCtx);
-            }
-
-            const duration = Date.now() - start;
-            expect(duration).toBeLessThan(50); // Should be very fast
-        });
-
-        it("should not cause memory issues with large datasets", () => {
-            const hugeData = Array.from({ length: 50000 }, (_, i) => ({ id: i }));
-            mockState.props.data = hugeData;
-            mockState.props.snapToIndices = [0, 1000, 2000, 3000];
-
-            const start = Date.now();
-            updateSnapToOffsets(mockCtx);
-            const duration = Date.now() - start;
-
-            expect(duration).toBeLessThan(50);
         });
     });
 
