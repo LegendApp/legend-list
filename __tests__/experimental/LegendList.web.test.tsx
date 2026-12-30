@@ -560,6 +560,39 @@ function installObserver() {
     };
 }
 
+// Delivers a resize to whichever observers watch the node, as the browser does after layout.
+function installManualObserver() {
+    const restore = installObserver();
+    const active = new Map<object, Map<object, (entries: unknown[]) => void>>();
+    class Observer {
+        constructor(private callback: (entries: unknown[]) => void) {}
+        observe(node: object) {
+            if (!active.has(node)) active.set(node, new Map());
+            active.get(node)!.set(this, this.callback);
+        }
+        unobserve(node: object) {
+            active.get(node)?.delete(this);
+        }
+        disconnect() {
+            for (const observers of active.values()) observers.delete(this);
+        }
+    }
+    Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: Observer });
+    return {
+        resize(target: object, height: number, border = height) {
+            const entry = {
+                borderBoxSize: [{ blockSize: border, inlineSize: 320 }],
+                contentRect: { height, width: 320 },
+                target,
+            };
+            act(() => {
+                for (const callback of [...(active.get(target)?.values() ?? [])]) callback([entry]);
+            });
+        },
+        restore,
+    };
+}
+
 function countWebRenders(extra: Record<string, unknown>) {
     const restore = installObserver();
     const host = Object.assign(new EventTarget(), {
@@ -944,6 +977,176 @@ test("reports each new content size once, to the latest callback", () => {
         act(() => tree?.unmount());
         if (descriptor) Object.defineProperty(globalThis, "ResizeObserver", descriptor);
         else Reflect.deleteProperty(globalThis, "ResizeObserver");
+    }
+});
+
+test("writes React Native axis shorthands out per side in every web style", () => {
+    const restore = installObserver();
+    const host = Object.assign(new EventTarget(), {
+        clientHeight: 200,
+        getBoundingClientRect: () => ({ height: 0, width: 0 }),
+        getClientRects: () => [],
+        scrollTop: 0,
+        style: {},
+    });
+    const content = mockListContent();
+    // Styles shared with React Native. The public web types only know CSS.
+    const List = LegendList as unknown as React.ComponentType<Record<string, unknown>>;
+    const ref = React.createRef<Handle>();
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <List
+                    contentContainerStyle={[
+                        { paddingLeft: 8, paddingVertical: 30 },
+                        { padding: 4, paddingHorizontal: 24 },
+                    ]}
+                    data={[1, 2, 3]}
+                    getFixedItemSize={() => 50}
+                    id="host"
+                    ListFooterComponent={<i />}
+                    ListFooterComponentStyle={{
+                        margin: 2,
+                        marginBlock: 3,
+                        marginHorizontal: 5,
+                        marginVertical: 4,
+                        paddingVertical: 6,
+                    }}
+                    ListHeaderComponent={<b />}
+                    ListHeaderComponentStyle={[{ paddingHorizontal: "5%" }]}
+                    ref={ref}
+                    renderItem={() => null}
+                    style={{ marginHorizontal: 16, marginTop: 2, marginVertical: null, padding: 1 }}
+                />,
+                {
+                    createNodeMock: (element) =>
+                        element.props.className?.startsWith("legend-list-content-container") ? content : host,
+                },
+            );
+        });
+        const styles = [
+            tree.root.findByProps({ id: "host", tabIndex: 0 }),
+            tree.root.findByProps({ className: "legend-list-content-container" }),
+            tree.root.findByType("b").parent!,
+            tree.root.findByType("i").parent!,
+        ].map((node) => node.props.style);
+        expect(styles[0]).toMatchObject({
+            marginLeft: 16,
+            marginRight: 16,
+            marginTop: 2,
+            paddingBottom: 1,
+            paddingLeft: 1,
+        });
+        // The list applies the padding along the scroll axis itself.
+        expect(styles[1]).toMatchObject({ paddingBottom: 0, paddingLeft: 8, paddingRight: 24, paddingTop: 0 });
+        expect(ref.current!.getState().contentLength).toBe(30 + 150 + 30);
+        expect(styles[2]).toMatchObject({ paddingLeft: "5%", paddingRight: "5%" });
+        expect(styles[3]).toMatchObject({ marginBlock: 3, marginLeft: 5, marginRight: 5, paddingTop: 6 });
+        expect(styles[3]).not.toHaveProperty("marginTop");
+        // React writes only the properties that change, so a value for all four sides could later replace these.
+        for (const style of styles) {
+            expect(style).not.toHaveProperty("margin");
+            expect(style).not.toHaveProperty("padding");
+        }
+        for (const style of styles)
+            expect(Object.keys(style).filter((name) => /[ng](Horizontal|Vertical)$/.test(name) && style[name])).toEqual(
+                [],
+            );
+    } finally {
+        act(() => tree?.unmount());
+        restore();
+    }
+});
+
+test("content padding along the scroll axis stays with the list when it changes", () => {
+    const restore = installObserver();
+    const host = Object.assign(new EventTarget(), { clientHeight: 200, scrollTop: 0 });
+    const content = mockListContent();
+    const ref = React.createRef<Handle>();
+    const list = (size: number, data: number[]) => (
+        <LegendList
+            contentContainerStyle={{ padding: size, paddingLeft: 8 }}
+            data={data}
+            getFixedItemSize={() => 50}
+            ListEmptyComponent={<i />}
+            ref={ref}
+            renderItem={() => null}
+        />
+    );
+    let tree!: ReactTestRenderer;
+    const padding = () =>
+        Object.fromEntries(
+            Object.entries(
+                tree.root.findByProps({ className: "legend-list-content-container" }).props.style as object,
+            ).filter(([name]) => name.startsWith("padding")),
+        );
+    try {
+        act(() => {
+            tree = TestRenderer.create(list(24, [1, 2, 3, 4, 5]), {
+                createNodeMock: (element) =>
+                    element.props.className?.startsWith("legend-list-content-container") ? content : host,
+            });
+        });
+        // React writes only the changed properties, so a changed `padding` would undo an unchanged zero.
+        const axis = { paddingBlock: 0, paddingBottom: 0, paddingTop: 0 };
+        expect(padding()).toEqual({ ...axis, paddingLeft: 8, paddingRight: 24 });
+        act(() => tree.update(list(30, [1, 2, 3, 4, 5])));
+        expect(padding()).toEqual({ ...axis, paddingLeft: 8, paddingRight: 30 });
+        expect(ref.current!.getState().contentLength).toBe(30 + 250 + 30);
+        // Nothing is positioned in an empty list, so CSS applies all of it.
+        act(() => tree.update(list(30, [])));
+        expect(padding()).toEqual({ paddingBottom: 30, paddingLeft: 8, paddingRight: 30, paddingTop: 30 });
+    } finally {
+        act(() => tree?.unmount());
+        restore();
+    }
+});
+
+test("the first row starts below a header's own padding", () => {
+    const observer = installManualObserver();
+    const node = () => ({
+        clientHeight: 200,
+        getBoundingClientRect: () => ({ height: 34, width: 320 }),
+        getClientRects: () => [{}],
+        scrollTop: 0,
+    });
+    const host = Object.assign(new EventTarget(), node());
+    const header = node();
+    const content = mockListContent();
+    const ref = React.createRef<Handle>();
+    let tree!: ReactTestRenderer;
+    try {
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    data={[1, 2, 3]}
+                    getFixedItemSize={() => 50}
+                    id="host"
+                    ListHeaderComponent={<b />}
+                    ListHeaderComponentStyle={{ paddingBottom: 12, paddingTop: 12 }}
+                    ref={ref}
+                    renderItem={() => null}
+                />,
+                {
+                    createNodeMock: (element) =>
+                        element.props.className?.startsWith("legend-list-content-container")
+                            ? content
+                            : element.props.id === "host"
+                              ? host
+                              : header,
+                },
+            );
+        });
+        const length = () => ref.current!.getState().contentLength;
+        expect(length()).toBe(34 + 150);
+        observer.resize(header, 10, 34);
+        expect(length()).toBe(34 + 150);
+        observer.resize(header, 10, 50);
+        expect(length()).toBe(50 + 150);
+    } finally {
+        act(() => tree?.unmount());
+        observer.restore();
     }
 });
 
