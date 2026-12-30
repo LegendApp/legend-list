@@ -55,7 +55,16 @@ export function setHeaderSize(ctx: StateContext, size: number) {
     }
 
     state.didMeasureHeader = true;
-    if (didChange) checkThresholds(ctx);
+    if (didChange) {
+        if (
+            state.didContainersLayout &&
+            state.scrollLength > 0 &&
+            Math.abs(size - previousHeaderSize) > SCROLL_ADJUST_EPSILON
+        ) {
+            state.triggerCalculateItemsInView?.();
+        }
+        checkThresholds(ctx);
+    }
 }
 
 export function setFooterSize(ctx: StateContext, size: number) {
