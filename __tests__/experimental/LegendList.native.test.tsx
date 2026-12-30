@@ -1710,7 +1710,9 @@ test.each(["onScrollBeginDrag", "onScrollToTop"])("cancels a queued iOS end anim
     }
 });
 
-test("uses the last momentum offset before following growth that arrived mid-flick", () => {
+test.each(["ios", "android"])("%s follows mid-flick growth once even if momentum ends twice", (os) => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: os });
     const clock = installFakeClock();
     let callbacks = 0;
     const list = motionList({ onScroll: () => callbacks++ });
@@ -1725,11 +1727,13 @@ test("uses the last momentum offset before following growth that arrived mid-fli
         expect(list.ref.current!.getState().scroll).toBe(680);
         expect(callbacks).toBe(1);
         expect(list.writes).toEqual([]);
+        list.run("onMomentumScrollEnd", 680);
         act(() => clock.advance(50));
         expect(list.writes).toEqual([850]);
     } finally {
         list.unmount();
         clock.restore();
+        Object.assign(Platform, { OS: system });
     }
 });
 
