@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 import "../setup";
 
 import * as calculateItemsInViewModule from "@/core/calculateItemsInView";
+import { setContainerLayoutBaseline } from "@/core/containerLayoutBaseline";
 import { updateItemSizes } from "@/core/updateItemSizes";
 import { normalizeMaintainVisibleContentPosition } from "@/utils/normalizeMaintainVisibleContentPosition";
 import { createMockContext } from "../__mocks__/createMockContext";
@@ -13,6 +14,69 @@ afterEach(() => {
 });
 
 describe("createResizeObserver web", () => {
+    it("requests confirmation only for changed parent measurements, even if the box returns to its last delivery", async () => {
+        const element = {} as HTMLElement;
+        let delivered: number | undefined;
+        let notify!: ResizeObserverCallback;
+        const observe = mock();
+        globalThis.ResizeObserver = class {
+            constructor(callback: ResizeObserverCallback) {
+                notify = callback;
+            }
+            observe = observe;
+            unobserve() {
+                delivered = undefined;
+            }
+        } as unknown as typeof ResizeObserver;
+        const { createResizeObserver } = await import("@/hooks/createResizeObserver?web-confirm-size");
+        const nextFrame = (height: number) => {
+            if (delivered === height) return;
+            delivered = height;
+            notify(
+                [{ contentRect: { height, width: 320 }, target: element } as ResizeObserverEntry],
+                {} as ResizeObserver,
+            );
+        };
+        const heights: number[] = [];
+        const stop = createResizeObserver(element, (entry) => heights.push(entry.contentRect.height));
+        setContainerLayoutBaseline(element, { height: 40, width: 320 });
+        nextFrame(40);
+        setContainerLayoutBaseline(element, { height: 40, width: 320 });
+        nextFrame(40);
+        expect(observe).toHaveBeenCalledTimes(1);
+        expect(heights).toEqual([40]);
+        setContainerLayoutBaseline(element, { height: 80, width: 320 });
+        nextFrame(40);
+        expect(heights).toEqual([40, 40]);
+        expect(observe).toHaveBeenLastCalledWith(element, { box: "border-box" });
+        stop();
+        setContainerLayoutBaseline(element, { height: 90, width: 320 });
+        expect(observe).toHaveBeenCalledTimes(2);
+    });
+
+    it("does not deliver the previous subscription's event to a new owner", async () => {
+        let notify!: ResizeObserverCallback;
+        globalThis.ResizeObserver = class {
+            constructor(callback: ResizeObserverCallback) {
+                notify = callback;
+            }
+            observe = mock();
+            unobserve = mock();
+        } as unknown as typeof ResizeObserver;
+        const { createResizeObserver } = await import("@/hooks/createResizeObserver?web-replaced-box");
+        const element = {} as HTMLElement;
+        const replacement = mock();
+        const stop = createResizeObserver(element, () => {
+            stop();
+            createResizeObserver(element, replacement);
+        });
+        const deliver = () => notify([{ target: element } as ResizeObserverEntry], {} as ResizeObserver);
+        deliver();
+        expect(replacement).not.toHaveBeenCalled();
+        deliver();
+        expect(replacement).toHaveBeenCalledTimes(1);
+    });
+
     it("applies every entry from one observer delivery in one size batch", async () => {
         let deliver: ResizeObserverCallback | undefined;
         const observeMock = mock();

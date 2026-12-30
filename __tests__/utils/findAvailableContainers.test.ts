@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+import { getContainerSlot } from "../../src/core/containerItemMetadata";
 import "../setup"; // Import global test setup
 
 import { Platform } from "@/platform/Platform";
@@ -15,7 +16,7 @@ describe("findAvailableContainers", () => {
     const containerIndices = (allocations: ReturnType<typeof findAvailableContainers>) =>
         allocations.map((allocation) => allocation.containerIndex);
     const setContainerItemType = (containerIndex: number, itemType: string) => {
-        mockState.containerItemMetadata.set(containerIndex, {
+        getContainerSlot(mockState, containerIndex).item = {
             data: [],
             dataChangeEpoch: 0,
             getFixedItemSize: undefined,
@@ -23,21 +24,33 @@ describe("findAvailableContainers", () => {
             itemData: undefined,
             itemIndex: -1,
             itemType,
-        });
+        };
     };
 
+    function assignment(containerIndex: number, itemIndex: number, itemType: string) {
+        return {
+            containerIndex,
+            data: mockState.props.data,
+            dataChangeEpoch: mockState.dataChangeEpoch,
+            dataSource: mockState.props.dataSource,
+            getItemType: mockState.props.getItemType,
+            itemData: { id: itemIndex },
+            itemIndex,
+            itemType,
+        };
+    }
+
     beforeEach(() => {
-        ctx = createMockContext();
-        mockState = {
-            containerItemMetadata: new Map(),
-            indexByKey: new Map(),
-            props: {
-                data: [],
-                stickyHeaderIndicesSet: new Set(),
+        ctx = createMockContext(
+            {},
+            {
+                props: {
+                    data: Array.from({ length: 100 }, (_, id) => ({ id })),
+                    stickyHeaderIndicesSet: new Set(),
+                },
             },
-            stickyContainerPool: new Set(),
-        } as unknown as InternalState;
-        ctx.state = mockState;
+        );
+        mockState = ctx.state;
     });
 
     it("resolves types once from current data and preserves type normalization", () => {
@@ -51,13 +64,35 @@ describe("findAvailableContainers", () => {
         };
 
         const requests = [2, 0, 3, 1];
-        const allocations = findAvailableContainers(ctx, requests, 0, 3, []);
+        const allocations = findAvailableContainers(ctx, requests, 0, 3);
 
         expect(calls).toEqual(requests.map((index) => [data[index], index]));
         expect(allocations.map((allocation) => allocation.itemType)).toEqual(["photo", "", "", "0"]);
 
         mockState.props.getItemType = undefined;
-        expect(findAvailableContainers(ctx, [0], 0, 3, [])[0].itemType).toBeUndefined();
+        expect(findAvailableContainers(ctx, [0], 0, 3)[0].itemType).toBeUndefined();
+    });
+
+    it("examines each candidate type at most once when a whole viewport changes type", () => {
+        const count = 96;
+        const requests = neededItems(count);
+        ctx.values.set("numContainers", count);
+        mockState.props.getItemType = () => "photo";
+        let reads = 0;
+        for (const slot of requests) {
+            setContainerItemType(slot, "text");
+            Object.defineProperty(getContainerSlot(mockState, slot).item!, "itemType", {
+                get() {
+                    reads++;
+                    return "text";
+                },
+            });
+        }
+
+        const allocations = findAvailableContainers(ctx, requests, 0, count - 1);
+
+        expect(containerIndices(allocations)).toEqual(requests);
+        expect(reads).toBeLessThanOrEqual(count);
     });
 
     describe("directional assignment", () => {
@@ -68,7 +103,7 @@ describe("findAvailableContainers", () => {
                 mockState.stickyContainerPool = new Set([1, 3]);
                 const requests = [9, 10, 11, 12, 13];
 
-                const allocations = findAvailableContainers(ctx, requests, 10, 12, [], undefined, reverse);
+                const allocations = findAvailableContainers(ctx, requests, 10, 12, undefined, undefined, reverse);
 
                 expect(allocations.map((allocation) => allocation.itemIndex)).toEqual(requests);
                 const bySlot = [...allocations].sort((a, b) => a.containerIndex - b.containerIndex);
@@ -99,7 +134,7 @@ describe("findAvailableContainers", () => {
                 ]);
 
                 mockState.props.getItemType = (_item, index) => types.get(index);
-                const allocations = findAvailableContainers(ctx, requests, 23, 27, [], undefined, reverse);
+                const allocations = findAvailableContainers(ctx, requests, 23, 27, undefined, undefined, reverse);
 
                 expect(requests).toEqual(originalRequests);
                 expect(allocations.map((allocation) => allocation.itemIndex)).toEqual(originalRequests);
@@ -117,7 +152,7 @@ describe("findAvailableContainers", () => {
                     ctx.values.set(`containerItemKey${slot}`, `old-${slot}`);
                     mockState.indexByKey.set(`old-${slot}`, index);
                 }
-                const pendingRemoval: number[] = [];
+                const pendingRemoval = new Set<number>();
                 const allocations = findAvailableContainers(
                     ctx,
                     [10, 11, 12],
@@ -138,7 +173,7 @@ describe("findAvailableContainers", () => {
                     [100, 101, 102, 0, 200],
                     100,
                     102,
-                    [],
+                    undefined,
                     undefined,
                     reverse,
                 );
@@ -163,7 +198,7 @@ describe("findAvailableContainers", () => {
                     [13, "header"],
                     [14, "photo"],
                 ]);
-                const pendingRemoval = [1, 3];
+                const pendingRemoval = new Set([1, 3]);
                 mockState.props.getItemType = (_item, index) => types.get(index);
                 const allocations = findAvailableContainers(
                     ctx,
@@ -186,12 +221,12 @@ describe("findAvailableContainers", () => {
                         allocation.itemType === "header",
                     );
                     if (allocation.containerIndex < 5) {
-                        expect(mockState.containerItemMetadata.get(allocation.containerIndex)?.itemType).toBe(
+                        expect(mockState.containerSlots[allocation.containerIndex]?.item?.itemType).toBe(
                             allocation.itemType,
                         );
                     }
                 }
-                expect(pendingRemoval).toEqual([]);
+                expect([...pendingRemoval]).toEqual([]);
                 expect(new Set(containerIndices(allocations)).size).toBe(6);
             });
         }
@@ -210,7 +245,7 @@ describe("findAvailableContainers", () => {
                 setContainerItemType(0, "row");
                 setContainerItemType(1, "row");
             }
-            const result = findAvailableContainers(ctx, [4], 1, 4, []);
+            const result = findAvailableContainers(ctx, [4], 1, 4);
             expect(result[0].containerIndex).toBe(0);
         });
     }
@@ -223,7 +258,7 @@ describe("findAvailableContainers", () => {
         mockState.indexByKey.set("item2", 2);
         mockState.props.recycleItems = false;
 
-        const result = findAvailableContainers(ctx, [4], 1, 4, []);
+        const result = findAvailableContainers(ctx, [4], 1, 4);
 
         expect(result[0].containerIndex).toBe(2);
     });
@@ -238,7 +273,7 @@ describe("findAvailableContainers", () => {
             ctx.values.set("containerItemKey3", "item3");
             ctx.values.set("containerItemKey4", "item4");
 
-            const result = containerIndices(findAvailableContainers(ctx, neededItems(2), 0, 10, []));
+            const result = containerIndices(findAvailableContainers(ctx, neededItems(2), 0, 10));
 
             expect(result).toEqual([0, 1]);
         });
@@ -249,11 +284,11 @@ describe("findAvailableContainers", () => {
             ctx.values.set("containerItemKey1", "item1");
             ctx.values.set("containerItemKey2", "item2");
 
-            const pendingRemoval = [1];
+            const pendingRemoval = new Set([1]);
             const result = containerIndices(findAvailableContainers(ctx, neededItems(1), 0, 10, pendingRemoval));
 
             expect(result).toEqual([1]);
-            expect(pendingRemoval).toEqual([]); // Should be modified in place
+            expect([...pendingRemoval]).toEqual([]); // Should be modified in place
         });
 
         it("should leave unused pending removals untouched", () => {
@@ -262,11 +297,11 @@ describe("findAvailableContainers", () => {
             ctx.values.set("containerItemKey1", "item1");
             ctx.values.set("containerItemKey2", "item2");
 
-            const pendingRemoval = [1, 2];
+            const pendingRemoval = new Set([1, 2]);
             const result = containerIndices(findAvailableContainers(ctx, neededItems(1), 0, 10, pendingRemoval));
 
             expect(result).toEqual([1]);
-            expect(pendingRemoval).toEqual([2]);
+            expect([...pendingRemoval]).toEqual([2]);
         });
 
         it("does not reuse a selected pending-removal container again as out of view", () => {
@@ -278,11 +313,11 @@ describe("findAvailableContainers", () => {
             mockState.indexByKey.set("item0", 0);
             mockState.indexByKey.set("item1", 15);
 
-            const pendingRemoval = [0];
+            const pendingRemoval = new Set([0]);
             const result = containerIndices(findAvailableContainers(ctx, neededItems(2), 10, 20, pendingRemoval));
 
             expect(result).toEqual([0, 2]);
-            expect(pendingRemoval).toEqual([]);
+            expect([...pendingRemoval]).toEqual([]);
         });
     });
 
@@ -298,7 +333,7 @@ describe("findAvailableContainers", () => {
             mockState.indexByKey.set("item15", 15);
 
             // Buffered range is 5-10, so items 0 and 1 are out of view (before), item15 is out of view (after)
-            const result = containerIndices(findAvailableContainers(ctx, neededItems(2), 5, 10, []));
+            const result = containerIndices(findAvailableContainers(ctx, neededItems(2), 5, 10));
 
             // Should return containers 0 and 2 (items furthest from buffered range)
             expect(result.sort()).toEqual([0, 2]);
@@ -317,7 +352,7 @@ describe("findAvailableContainers", () => {
             mockState.indexByKey.set("item20", 20);
 
             // Buffered range is 5-10, need only 2 containers
-            const result = containerIndices(findAvailableContainers(ctx, neededItems(2), 5, 10, []));
+            const result = containerIndices(findAvailableContainers(ctx, neededItems(2), 5, 10));
 
             // Should return containers with furthest distances (item20: distance 10, then item0 or item15: distance 5)
             expect(result.length).toBe(2);
@@ -335,7 +370,7 @@ describe("findAvailableContainers", () => {
             mockState.indexByKey.set("item1", 1);
             mockState.indexByKey.set("item20", 20);
 
-            const result = findAvailableContainers(ctx, neededItems(2), 5, 10, [], new Set(["item0", "item1"]));
+            const result = findAvailableContainers(ctx, neededItems(2), 5, 10, undefined, new Set(["item0", "item1"]));
             const resultIndices = containerIndices(result);
 
             expect(resultIndices).not.toContain(0);
@@ -363,12 +398,12 @@ describe("findAvailableContainers", () => {
                     },
                 } as unknown as StateContext["viewRefs"] extends Map<number, infer Ref> ? Ref : never);
             }
-            const reused = (pendingRemoval: number[] = []) =>
+            const reused = (pendingRemoval?: Set<number>) =>
                 containerIndices(findAvailableContainers(ctx, [5], 5, 10, pendingRemoval));
 
             // The focused row is the farthest candidate, so it is reused once it is no longer protected.
             expect(reused()).toEqual([0]);
-            expect(reused([2])).toEqual([2]);
+            expect(reused(new Set([2]))).toEqual([2]);
 
             root.activeElement = outside;
             expect(reused()).toEqual([2]);
@@ -395,7 +430,7 @@ describe("findAvailableContainers", () => {
 
             // Buffered range is 4-8, both items are in view, need 3 containers total
             // Since no containers are available from existing pool, should create 3 new ones
-            const result = containerIndices(findAvailableContainers(ctx, neededItems(3), 4, 8, []));
+            const result = containerIndices(findAvailableContainers(ctx, neededItems(3), 4, 8));
 
             expect(result).toEqual([2, 3, 4]); // Creates new container indices 2, 3, 4
         });
@@ -410,7 +445,7 @@ describe("findAvailableContainers", () => {
             mockState.indexByKey.set("item1", 1);
             mockState.props.stickyHeaderIndicesSet = new Set([5]);
 
-            const result = containerIndices(findAvailableContainers(ctx, [5, 6, 7], 0, 10, []));
+            const result = containerIndices(findAvailableContainers(ctx, [5, 6, 7], 0, 10));
 
             expect(result).toEqual([2, 3, 4]);
             expect(new Set(result).size).toBe(result.length);
@@ -432,12 +467,9 @@ describe("findAvailableContainers", () => {
                 [5, "header"],
             ]);
             mockState.props.getItemType = (_item, index) => itemTypes.get(index);
-            const result = findAvailableContainers(ctx, [2, 5], 0, 10, []);
+            const result = findAvailableContainers(ctx, [2, 5], 0, 10);
 
-            expect(result).toEqual([
-                { containerIndex: 1, itemIndex: 2, itemType: "row" },
-                { containerIndex: 0, itemIndex: 5, itemType: "header" },
-            ]);
+            expect(result).toEqual([assignment(1, 2, "row"), assignment(0, 5, "header")]);
         });
 
         it("creates a new sticky container when sticky pool types do not match", () => {
@@ -452,9 +484,9 @@ describe("findAvailableContainers", () => {
             setContainerItemType(1, "row");
 
             mockState.props.getItemType = () => "header";
-            const result = findAvailableContainers(ctx, [5], 0, 10, []);
+            const result = findAvailableContainers(ctx, [5], 0, 10);
 
-            expect(result).toEqual([{ containerIndex: 2, itemIndex: 5, itemType: "header" }]);
+            expect(result).toEqual([assignment(2, 5, "header")]);
             expect(mockState.stickyContainerPool.has(0)).toBe(true);
             expect(mockState.stickyContainerPool.has(2)).toBe(true);
         });
@@ -468,7 +500,7 @@ describe("findAvailableContainers", () => {
             mockState.props.stickyHeaderIndicesSet = new Set([5]);
             mockState.stickyContainerPool = new Set([1]);
 
-            const result = findAvailableContainers(ctx, [2, 5, 6], 0, 10, []);
+            const result = findAvailableContainers(ctx, [2, 5, 6], 0, 10);
 
             expect(result.map((allocation) => allocation.itemIndex)).toEqual([2, 5, 6]);
             expect(result.map((allocation) => allocation.containerIndex)).toEqual([0, 1, 2]);
@@ -486,9 +518,9 @@ describe("findAvailableContainers", () => {
             setContainerItemType(1, "footer");
 
             mockState.props.getItemType = () => "row";
-            const result = findAvailableContainers(ctx, [10], 8, 12, []);
+            const result = findAvailableContainers(ctx, [10], 8, 12);
 
-            expect(result).toEqual([{ containerIndex: 0, itemIndex: 10, itemType: "row" }]);
+            expect(result).toEqual([assignment(0, 10, "row")]);
         });
 
         it("retypes the farthest inactive container", () => {
@@ -505,9 +537,9 @@ describe("findAvailableContainers", () => {
             setContainerItemType(2, "footer");
 
             mockState.props.getItemType = () => "row";
-            const result = findAvailableContainers(ctx, [11], 8, 12, []);
+            const result = findAvailableContainers(ctx, [11], 8, 12);
 
-            expect(result).toEqual([{ containerIndex: 0, itemIndex: 11, itemType: "row" }]);
+            expect(result).toEqual([assignment(0, 11, "row")]);
         });
 
         it("retypes a pending-removal container before an assigned inactive container", () => {
@@ -520,12 +552,12 @@ describe("findAvailableContainers", () => {
             setContainerItemType(0, "header");
             setContainerItemType(1, "footer");
 
-            const pendingRemoval = [1];
+            const pendingRemoval = new Set([1]);
             mockState.props.getItemType = () => "row";
             const result = findAvailableContainers(ctx, [11], 8, 12, pendingRemoval);
 
-            expect(result).toEqual([{ containerIndex: 1, itemIndex: 11, itemType: "row" }]);
-            expect(pendingRemoval).toEqual([]);
+            expect(result).toEqual([assignment(1, 11, "row")]);
+            expect([...pendingRemoval]).toEqual([]);
         });
 
         it("does not retype active or protected containers", () => {
@@ -542,9 +574,9 @@ describe("findAvailableContainers", () => {
             setContainerItemType(2, "footer");
 
             mockState.props.getItemType = () => "row";
-            const result = findAvailableContainers(ctx, [11], 8, 12, [], new Set(["protected-item"]));
+            const result = findAvailableContainers(ctx, [11], 8, 12, undefined, new Set(["protected-item"]));
 
-            expect(result).toEqual([{ containerIndex: 2, itemIndex: 11, itemType: "row" }]);
+            expect(result).toEqual([assignment(2, 11, "row")]);
         });
 
         it("grows when every existing container is active", () => {
@@ -558,9 +590,9 @@ describe("findAvailableContainers", () => {
             setContainerItemType(1, "footer");
 
             mockState.props.getItemType = () => "row";
-            const result = findAvailableContainers(ctx, [12], 8, 12, []);
+            const result = findAvailableContainers(ctx, [12], 8, 12);
 
-            expect(result).toEqual([{ containerIndex: 2, itemIndex: 12, itemType: "row" }]);
+            expect(result).toEqual([assignment(2, 12, "row")]);
         });
 
         it("reuses existing containers across sequential long-tail item types", () => {
@@ -576,7 +608,7 @@ describe("findAvailableContainers", () => {
             for (let itemIndex = 0; itemIndex < 20; itemIndex++) {
                 const itemType = `type-${itemIndex}`;
                 mockState.props.getItemType = () => itemType;
-                const result = findAvailableContainers(ctx, [itemIndex], itemIndex, itemIndex, []);
+                const result = findAvailableContainers(ctx, [itemIndex], itemIndex, itemIndex);
                 const allocation = result[0];
                 const oldKey = ctx.values.get(`containerItemKey${allocation.containerIndex}`);
                 const nextKey = `item-${itemIndex}`;
@@ -604,12 +636,9 @@ describe("findAvailableContainers", () => {
                 [11, "footer"],
             ]);
             mockState.props.getItemType = (_item, index) => itemTypes.get(index);
-            const result = findAvailableContainers(ctx, [10, 11], 8, 12, []);
+            const result = findAvailableContainers(ctx, [10, 11], 8, 12);
 
-            expect(result).toEqual([
-                { containerIndex: 1, itemIndex: 10, itemType: "row" },
-                { containerIndex: 0, itemIndex: 11, itemType: "footer" },
-            ]);
+            expect(result).toEqual([assignment(1, 10, "row"), assignment(0, 11, "footer")]);
         });
     });
 
@@ -624,28 +653,35 @@ describe("findAvailableContainers", () => {
             mockState.indexByKey.set("item0", 0);
             mockState.indexByKey.set("item15", 15);
 
-            const result = containerIndices(findAvailableContainers(ctx, neededItems(5), 5, 10, []));
+            const result = containerIndices(findAvailableContainers(ctx, neededItems(5), 5, 10));
 
             // Should get: unallocated (0), out of view (1, 2), new containers (3, 4)
             expect(result).toEqual([0, 1, 2, 3, 4]);
         });
 
-        it("should create new containers instead of reusing assigned ones during recycled layout animation", () => {
-            ctx.values.set("numContainers", 3);
-            ctx.values.set("numContainersPooled", 10);
-            ctx.values.set("containerItemKey0", undefined); // unallocated
-            ctx.values.set("containerItemKey1", "item0"); // out of view (before)
-            ctx.values.set("containerItemKey2", "item15"); // out of view (after)
+        it.each([
+            { animated: true, expected: [0, 3, 4] },
+            { animated: false, expected: [0, 1, 2] },
+        ])(
+            "avoids assigned container reuse only during active layout animation (animated=$animated)",
+            ({ animated, expected }) => {
+                ctx.values.set("numContainers", 3);
+                ctx.values.set("numContainersPooled", 10);
+                ctx.values.set("containerItemKey0", undefined); // unallocated
+                ctx.values.set("containerItemKey1", "item0"); // out of view (before)
+                ctx.values.set("containerItemKey2", "item15"); // out of view (after)
 
-            mockState.indexByKey.set("item0", 0);
-            mockState.indexByKey.set("item15", 15);
-            mockState.props.recycleItems = true;
-            mockState.props.positionComponentInternal = () => null;
+                mockState.indexByKey.set("item0", 0);
+                mockState.indexByKey.set("item15", 15);
+                mockState.props.recycleItems = true;
+                mockState.props.positionComponentInternal = () => null;
+                mockState.props.hasItemLayoutAnimationInternal = animated;
 
-            const result = containerIndices(findAvailableContainers(ctx, neededItems(3), 5, 10, []));
+                const result = containerIndices(findAvailableContainers(ctx, neededItems(3), 5, 10));
 
-            expect(result).toEqual([0, 3, 4]);
-        });
+                expect(result).toEqual(expected);
+            },
+        );
     });
 
     describe("edge cases", () => {
@@ -653,7 +689,7 @@ describe("findAvailableContainers", () => {
             ctx.values.set("numContainers", 0);
             ctx.values.set("numContainersPooled", 10);
 
-            const result = containerIndices(findAvailableContainers(ctx, neededItems(2), 0, 10, []));
+            const result = containerIndices(findAvailableContainers(ctx, neededItems(2), 0, 10));
 
             expect(result).toEqual([0, 1]);
         });
@@ -662,7 +698,7 @@ describe("findAvailableContainers", () => {
             ctx.values.set("numContainers", 5);
             ctx.values.set("containerItemKey0", undefined);
 
-            const result = containerIndices(findAvailableContainers(ctx, [], 0, 10, []));
+            const result = containerIndices(findAvailableContainers(ctx, [], 0, 10));
 
             // The real function doesn't allocate when numNeeded=0
             expect(result).toEqual([]);
@@ -675,7 +711,7 @@ describe("findAvailableContainers", () => {
             mockState.indexByKey.set("item5", 5);
 
             // Invalid range: start > end
-            const result = containerIndices(findAvailableContainers(ctx, neededItems(1), 10, 5, []));
+            const result = containerIndices(findAvailableContainers(ctx, neededItems(1), 10, 5));
 
             // Should still work, treating all containers as out of view
             expect(result).toEqual([0]);
@@ -686,7 +722,7 @@ describe("findAvailableContainers", () => {
             ctx.values.set("numContainersPooled", 2000);
 
             const start = Date.now();
-            const result = containerIndices(findAvailableContainers(ctx, neededItems(1000), 0, 10, []));
+            const result = containerIndices(findAvailableContainers(ctx, neededItems(1000), 0, 10));
             const duration = Date.now() - start;
 
             // Should create many new containers efficiently
@@ -710,7 +746,7 @@ describe("findAvailableContainers", () => {
             mockState.indexByKey.set("nonexistent", 10);
             // Missing item1 in indexByKey
 
-            const result = containerIndices(findAvailableContainers(ctx, neededItems(2), 0, 8, []));
+            const result = containerIndices(findAvailableContainers(ctx, neededItems(2), 0, 8));
 
             // Container 0 is now out of view, container 1 has no indexByKey entry so is skipped
             // Function should return out of view container 0 + new container 2
@@ -718,23 +754,23 @@ describe("findAvailableContainers", () => {
             expect(result).toEqual([0, 2]);
         });
 
-        it("should handle corrupted pendingRemoval with duplicates", () => {
+        it("cancels each removal once when multiple policies retire the same slot", () => {
             ctx.values.set("numContainers", 2);
             ctx.values.set("containerItemKey0", "item0");
             ctx.values.set("containerItemKey1", "item1");
 
-            const pendingRemoval = [0, 0, 1, 1, 0]; // duplicates
+            const pendingRemoval = new Set([0, 0, 1, 1, 0]); // duplicates
             const result = containerIndices(findAvailableContainers(ctx, neededItems(2), 0, 10, pendingRemoval));
 
             expect(result).toEqual([0, 1]);
-            expect(pendingRemoval).toEqual([]);
+            expect([...pendingRemoval]).toEqual([]);
         });
 
         it("should handle missing container keys gracefully", () => {
             ctx.values.set("numContainers", 3);
             // Don't set containerItemKey values - they'll be undefined
 
-            const result = containerIndices(findAvailableContainers(ctx, neededItems(2), 0, 10, []));
+            const result = containerIndices(findAvailableContainers(ctx, neededItems(2), 0, 10));
 
             // Should treat all as unallocated and return first 2
             expect(result).toEqual([0, 1]);
@@ -746,7 +782,7 @@ describe("findAvailableContainers", () => {
 
             mockState.indexByKey.set("item0", Number.MAX_SAFE_INTEGER);
 
-            const result = containerIndices(findAvailableContainers(ctx, neededItems(1), 0, 10, []));
+            const result = containerIndices(findAvailableContainers(ctx, neededItems(1), 0, 10));
 
             // Should handle extremely large distance without overflow
             expect(result).toEqual([0]);
@@ -766,7 +802,7 @@ describe("findAvailableContainers", () => {
             }
 
             const start = Date.now();
-            const result = containerIndices(findAvailableContainers(ctx, neededItems(50), 0, 10, []));
+            const result = containerIndices(findAvailableContainers(ctx, neededItems(50), 0, 10));
             const duration = Date.now() - start;
 
             // Reuse the 50 farthest warm containers before activating empty slots
@@ -785,7 +821,7 @@ describe("findAvailableContainers", () => {
                 mockState.indexByKey.set(`item${i}`, i * 10); // Distances: 0, 10, 20, ...
             }
 
-            const result = containerIndices(findAvailableContainers(ctx, neededItems(5), 500, 510, []));
+            const result = containerIndices(findAvailableContainers(ctx, neededItems(5), 500, 510));
 
             // Should pick containers furthest from range 500-510
             expect(result.length).toBe(5);

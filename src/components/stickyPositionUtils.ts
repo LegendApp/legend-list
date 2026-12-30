@@ -1,16 +1,19 @@
-import type { InternalState } from "@/types.internal";
+import { getLayoutOffset, getLayoutSize } from "@/core/layoutAccessors";
+import { getStickyHeaderPosition } from "@/core/stickyHeaders";
+import type { StateContext } from "@/state/state";
 
-export function getStickyPushLimit(state: InternalState, index: number, itemKey: string | undefined) {
+export function getStickyPushLimit(ctx: StateContext, index: number, itemKey: string | undefined) {
+    const state = ctx.state;
     if (!itemKey) {
         return undefined;
     }
 
-    const currentSize = state.sizes.get(itemKey);
+    const currentSize = getLayoutSize(ctx, index);
     if (!(currentSize && currentSize > 0)) {
         return undefined;
     }
 
-    const stickyIndexInArray = state.props.stickyHeaderIndicesArr.indexOf(index);
+    const stickyIndexInArray = getStickyHeaderPosition(state, index);
     if (stickyIndexInArray === -1) {
         return undefined;
     }
@@ -20,7 +23,7 @@ export function getStickyPushLimit(state: InternalState, index: number, itemKey:
         return undefined;
     }
 
-    const nextStickyPosition = state.positions[nextStickyIndex];
+    const nextStickyPosition = getLayoutOffset(ctx, nextStickyIndex);
     if (nextStickyPosition === undefined) {
         return undefined;
     }

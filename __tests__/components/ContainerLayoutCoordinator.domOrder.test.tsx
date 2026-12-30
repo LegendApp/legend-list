@@ -1,5 +1,7 @@
 import type * as React from "react";
 
+import { Signal } from "@/state/Signal";
+import * as slotSignal from "@/state/slotSignals";
 import { afterEach, expect, it } from "bun:test";
 import "../setup";
 
@@ -46,8 +48,7 @@ function setup(count: number, platform: typeof Platform.OS = "web") {
         isConnected: true,
         moveBefore: move,
     } as unknown as HTMLDivElement;
-    const indices = () =>
-        Array.from(parent.children, (element) => peek$(ctx!, `containerItemIndex${ids.get(element)}`));
+    const indices = () => Array.from(parent.children, (element) => peek$(ctx!, slotSignal.index(ids.get(element))));
     const isSorted = () => indices().every((index, i, all) => i === 0 || all[i - 1]! < index!);
 
     function Probe() {
@@ -56,7 +57,13 @@ function setup(count: number, platform: typeof Platform.OS = "web") {
             ctx = Object.assign(
                 context,
                 createMockContext(
-                    { headerSize: 0, numColumns: 1, numContainers: 20, stylePaddingTop: 0, totalSize: count * 50 },
+                    {
+                        headerSize: 0,
+                        [Signal.numColumns]: 1,
+                        numContainers: 20,
+                        [Signal.stylePaddingTop]: 0,
+                        totalSize: count * 50,
+                    },
                     {
                         didContainersLayout: true,
                         props: {

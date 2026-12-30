@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { describe, expect, it } from "bun:test";
 import "../setup";
 
@@ -12,7 +13,7 @@ describe("LegendList initial scroll thresholds", () => {
             {
                 footerSize: 0,
                 headerSize: 0,
-                stylePaddingTop: 0,
+                [Signal.stylePaddingTop]: 0,
                 totalSize: 1000,
             },
             {

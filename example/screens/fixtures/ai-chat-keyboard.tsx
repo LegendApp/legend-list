@@ -207,8 +207,8 @@ const AILegendListChat = () => {
     const [liftBehavior, setLiftBehavior] = useState<LiftBehavior>("whenAtEnd");
     const [anchorAtStartIndex, setAnchorAtStartIndex] = useState<number | undefined>(undefined);
     const listRef = useRef<LegendListRef>(null);
-    const inputRef = useRef<TextInput>(null);
-    const composerRef = useRef<View>(null);
+    const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+    const composerRef = useRef<React.ComponentRef<typeof View>>(null);
     const activeTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
     const insets = useSafeAreaInsets();
 

@@ -38,13 +38,13 @@ const styles = StyleSheet.create({
         width: 138,
     },
     posterFallback: {
-        ...StyleSheet.absoluteFillObject,
+        ...StyleSheet.absoluteFill,
     },
     posterImage: {
-        ...StyleSheet.absoluteFillObject,
+        ...StyleSheet.absoluteFill,
     },
     posterOverlay: {
-        ...StyleSheet.absoluteFillObject,
+        ...StyleSheet.absoluteFill,
     },
     posterSubtitle: {
         color: "#F9FAFB",

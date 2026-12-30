@@ -1,15 +1,20 @@
+import { Signal } from "@/state/Signal";
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
+import { syncLayoutStoreStructure } from "../../src/core/layoutStoreLifecycle";
 import "../setup";
 
 import { calculateItemsInView } from "../../src/core/calculateItemsInView";
-import { checkFinishedScroll, getCurrentTargetOffset } from "../../src/core/checkFinishedScroll";
+import {
+    checkFinishedScroll,
+    getCurrentTargetOffset,
+    reissueClampedNativeEndScroll,
+} from "../../src/core/checkFinishedScroll";
 import { getScrollRangeEnd } from "../../src/core/clampScrollOffset";
-import { reissueClampedNativeEndScroll } from "../../src/core/doMaintainScrollAtEnd";
 import * as platformScroll from "../../src/core/doScrollTo";
 import { doScrollTo as doNativeScrollTo } from "../../src/core/doScrollTo.native";
 import { handleLayout } from "../../src/core/handleLayout";
 import { onScroll } from "../../src/core/onScroll";
-import { getScrollRequestTracker } from "../../src/core/scrollRequestTracker";
+import { runScrollIfIdle } from "../../src/core/scrollRequestTracker";
 import { scrollToEnd } from "../../src/core/scrollToEnd";
 import { updateItemSizesBatch } from "../../src/core/updateItemSizes";
 import { Platform } from "../../src/platform/Platform";
@@ -46,7 +51,7 @@ describe.each(["ios", "android"] as const)("end following across a viewport resi
             {
                 isFollowingEnd: true,
                 isWithinMaintainScrollAtEndThreshold: true,
-                numColumns: 1,
+                [Signal.numColumns]: 1,
                 numContainers: 20,
                 numContainersPooled: 20,
                 readyToRender: true,
@@ -58,7 +63,7 @@ describe.each(["ios", "android"] as const)("end following across a viewport resi
                 hasScrolled: true,
                 idCache: data.map((item) => item.id),
                 indexByKey: new Map(data.map((item, index) => [item.id, index])),
-                initialScrollSession: undefined,
+                initialScroll: undefined,
                 lastLayout: { height: 400, width: 300, x: 0, y: 0 },
                 otherAxisSize: 300,
                 positions: data.map((_, index) => index * 100),
@@ -198,7 +203,7 @@ describe.each(["ios", "android"] as const)("first estimated end landing (%s)", (
         const dispatch = spyOn(platformScroll, "doScrollTo").mockImplementation(doNativeScrollTo);
         const data = Array.from({ length: 20 }, (_, index) => ({ id: String(index) }));
         const ctx = createMockContext(
-            { numColumns: 1, totalSize: 2100 },
+            { [Signal.numColumns]: 1, totalSize: 2100 },
             {
                 didContainersLayout: true,
                 didFinishInitialScroll: true,
@@ -206,7 +211,6 @@ describe.each(["ios", "android"] as const)("first estimated end landing (%s)", (
                 indexByKey: new Map(data.map((item, index) => [item.id, index])),
                 lastLayout: { height: 400, width: 300, x: 0, y: 0 },
                 lastNativeScroll: 100,
-                positions: data.map((_, index) => index * 100),
                 props: { data, estimatedItemSize: 100, keyExtractor: (item: { id: string }) => item.id },
                 scroll: 100,
                 scrollLength: 400,
@@ -214,6 +218,7 @@ describe.each(["ios", "android"] as const)("first estimated end landing (%s)", (
                 sizesKnown: new Map(data.map((item, index) => [item.id, index === 19 ? 200 : 100])),
             },
         );
+        syncLayoutStoreStructure(ctx);
         cleanups.push(() => {
             ctx.state.scheduledWork.dispose();
             dispatch.mockRestore();
@@ -279,7 +284,13 @@ describe.each(["ios", "android"] as const)("first estimated end landing (%s)", (
         const dispatch = spyOn(platformScroll, "doScrollTo").mockImplementation(doNativeScrollTo);
         const data = Array.from({ length: 20 }, (_, index) => ({ id: String(index) }));
         const ctx = createMockContext(
-            { numColumns: 1, numContainers: 20, numContainersPooled: 20, readyToRender: true, totalSize: 2000 },
+            {
+                [Signal.numColumns]: 1,
+                numContainers: 20,
+                numContainersPooled: 20,
+                readyToRender: true,
+                totalSize: 2000,
+            },
             {
                 didContainersLayout: true,
                 didFinishInitialScroll: true,
@@ -326,7 +337,7 @@ describe.each(["ios", "android"] as const)("first estimated end landing (%s)", (
         } as never;
         calculateItemsInView(ctx);
         let resolved = false;
-        const promise = getScrollRequestTracker(ctx).runNowIfIdle(() => scrollToEnd(ctx, { animated }));
+        const promise = runScrollIfIdle(ctx, () => scrollToEnd(ctx, { animated }));
         void promise.then(() => {
             resolved = true;
         });
@@ -405,9 +416,9 @@ describe.each(["ios", "android"] as const)("superseded instant end request (%s)"
             ctx.state.lastNativeScroll = 0;
             if (replacement === "visible region") {
                 void handle.scrollIndexIntoView({ animated: false, index: 2 });
-                expect(ctx.scrollRequestTracker?.isWaitingToRun()).toBe(false);
+                expect(!!ctx.state.scrollRequest?.waiting).toBe(false);
                 expect(ctx.state.scrollingTo).toBeUndefined();
-                expect(ctx.state.pendingScrollResolve).toBeUndefined();
+                expect(ctx.state.scrollRequest).toBeUndefined();
                 expect(ctx.state.scroll).toBe(0);
                 reissueClampedNativeEndScroll(ctx);
                 clock.tick(32);
@@ -415,14 +426,14 @@ describe.each(["ios", "android"] as const)("superseded instant end request (%s)"
             } else {
                 ctx.state.didDataChange = true;
                 void handle.scrollToIndex({ animated: false, index: 2 });
-                expect(ctx.scrollRequestTracker?.isWaitingToRun()).toBe(true);
+                expect(!!ctx.state.scrollRequest?.waiting).toBe(true);
                 // Content mounts while the replacement is waiting; it belongs to the new request.
                 reissueClampedNativeEndScroll(ctx);
                 expect(calls).toHaveLength(1);
                 ctx.state.didDataChange = false;
                 clock.tick(16);
                 clock.tick(16);
-                expect(ctx.scrollRequestTracker?.isWaitingToRun()).toBe(false);
+                expect(!!ctx.state.scrollRequest?.waiting).toBe(false);
                 expect(calls.at(-1)).toBe(200);
             }
         },
