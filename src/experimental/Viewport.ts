@@ -6,7 +6,7 @@ import { getOptions } from "./getOptions";
 import { isNative, isWeb } from "./host";
 import { abs, finite, max, min } from "./math";
 import type { LayoutProps } from "./useViewport";
-import { differs } from "./validation";
+import { diagnostics, differs } from "./validation";
 import {
     applyShift,
     applyWindow,
@@ -546,6 +546,13 @@ export class Viewport<T> {
         // Inline span callbacks can change identity without changing the grid.
         const preserve = !repacked || (!resized && !dimensionsChanged && store.sameSpans(previous));
         let anchor = store.reconcile(previous, candidates, shift, preserve && !(source && reset));
+        if (diagnostics && before)
+            diagnostics.rebuild(
+                this,
+                before,
+                !reused && !reset && !dimensionsChanged && !resized ? store.length : 0,
+                preserve ? previous.samples : 0,
+            );
         // A batch can remove a held key and insert it elsewhere.
         if (!anchor && held && edited) {
             const index = store.index(held.key);

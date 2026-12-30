@@ -69,7 +69,7 @@ export class Geometry<T> {
     // Sizes by item. One column shares the row blocks.
     private cells = this.blocks;
 
-    private samples = 0;
+    samples = 0;
     private byKey?: Map<string, number>;
     private readonly packing?: PackedRows;
     readonly gap: number;

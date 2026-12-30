@@ -67,8 +67,8 @@ const webEntryPoints: Record<string, string> = {
 
 const nativeEntryPoints = {
     animated: "src/integrations/animated.tsx",
-    masonry: "src/experimental/masonry.ts",
     keyboard: "src/integrations/keyboard.tsx",
+    masonry: "src/experimental/masonry.ts",
     "react-native": "src/experimental/react-native.ts",
     reanimated: "src/integrations/reanimated.tsx",
     "section-list": "src/section-list/index.ts",
@@ -91,23 +91,25 @@ const dtsConfigs: Options[] = Object.entries(dtsEntryPoints).map(([name, entry])
 }));
 
 export default defineConfig([
-    {
-        clean: true,
-        define: { __DEV__: "false" },
-        dts: false,
-        entry: webEntryPoints,
-        esbuildOptions(options) {
-            Object.assign(options, experimentalProperties);
-            options.mangleCache = { ...mangleCache };
-        },
-        esbuildPlugins: [...specializePlatform(true)!, guard(false)],
-        external,
-        format: ["cjs", "esm"],
-        silent: true,
-        splitting: false,
-        target: "es2020",
-        treeshake: true,
-    },
+    ...[false, true].map(
+        (development): Options => ({
+            clean: !development,
+            define: { __DEV__: String(development) },
+            dts: false,
+            entry: development ? { "react.development": webEntryPoints.react } : webEntryPoints,
+            esbuildOptions(options) {
+                Object.assign(options, experimentalProperties);
+                options.mangleCache = { ...mangleCache };
+            },
+            esbuildPlugins: [...specializePlatform(true)!, guard(false)],
+            external,
+            format: ["cjs", "esm"],
+            silent: true,
+            splitting: false,
+            target: "es2020",
+            treeshake: true,
+        }),
+    ),
     {
         clean: false,
         dts: false,
