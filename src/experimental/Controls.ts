@@ -394,10 +394,7 @@ export class Controls<T> {
         const { view: v, props: p } = this;
         const { geometry: g, height, scroll, frame } = v;
         const host = this.host?.current;
-        const relative =
-            isNative || !(p.useWindowScroll || ("scrollElement" in p && p.scrollElement))
-                ? undefined
-                : host?.getRawScrollOffset?.();
+        const relative = isNative ? undefined : this.events.relativeOffset?.();
         const physical = isNative || !host?.getRawScrollOffset ? host?.getCurrentScrollOffset?.() : undefined;
         const observed = finite(physical) ? physical : (this.observed ?? scroll);
         return {

@@ -433,6 +433,8 @@ interface LegendListSpecificProps<ItemT, TItemType extends string | undefined> {
     /**
      * Force RTL mode for this list instance.
      * When undefined, uses React Native's global I18nManager.isRTL.
+     * On web, a horizontal list without it follows the direction of its scroller. With `scrollElement`
+     * or `useWindowScroll` it always does.
      * @default undefined
      */
     rtl?: boolean;

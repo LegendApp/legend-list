@@ -27,6 +27,7 @@ const { outputFiles } = await esbuild.build({
         const shared = { keyExtractor: (item) => String(item.id), renderItem: ({ item }) => <Row item={item} /> };
         const style = { height: 400, width: 300 };
         window.ref = React.createRef();
+        window.scroller = React.createRef();
         window.scrolls = 0;
         window.render = (name) => {
             if (name === "content") root.render(<LegendList {...shared} key={name} data={rows(4, () => 40)} estimatedItemSize={40} style={{ maxHeight: 400, width: 300 }} />);
@@ -36,6 +37,22 @@ const { outputFiles } = await esbuild.build({
                 root.render(<div dir={name === "space rtl" ? "rtl" : undefined} key={name}><LegendList {...shared} ref={ref} data={rows(10, () => 200)} estimatedItemSize={200} horizontal={horizontal}
                     anchoredEndSpace={{ anchorIndex: 9 }} rtl={name === "space rtl"} renderItem={({ item }) => <div data-row={item.id} style={{ height: 200, width: 200 }} />}
                     style={{ boxSizing: "border-box", display: "flex", flexDirection: horizontal ? "row" : "column", height: 400, padding: 20, width: 600 }} /></div>);
+            }
+            if (name.startsWith("direction")) {
+                const [, page, prop, owner] = name.split(" ");
+                // The window follows the body. The other direction on the root element must not matter.
+                document.body.dir = page;
+                document.documentElement.dir = page === "rtl" ? "ltr" : "rtl";
+                window.scrollTo(0, 0);
+                const App = () => {
+                    const [outer, setOuter] = React.useState(null);
+                    const list = <LegendList {...shared} ref={ref} refScrollView={scroller} data={rows(20, () => 200)} estimatedItemSize={200} horizontal
+                        ItemSeparatorComponent={() => <div data-separator style={{ height: 200, width: 0 }} />} stickyHeaderIndices={[0]}
+                        rtl={{ none: undefined, off: false, on: true }[prop]} renderItem={({ item }) => <div data-row={item.id} style={{ height: 200, width: 200 }} />}
+                        scrollElement={owner === "element" ? outer : undefined} style={{ height: 200 }} useWindowScroll={owner === "window"} />;
+                    return owner === "element" ? <div ref={setOuter} style={{ overflow: "auto" }}>{outer && list}</div> : list;
+                };
+                root.render(<App key={name} />);
             }
             if (name === "shadows") root.render(<LegendList {...shared} key={name} data={rows(4, () => 40)} estimatedItemSize={40} style={style}
                 renderItem={({ item }) => item.id === 1 ? <div data-row={1} style={{ boxShadow: "0 0 0 10px rgb(255, 0, 0)", height: 40, margin: "0 20px" }} /> : <Row item={item} />} />);
@@ -189,7 +206,7 @@ async function check(label, run) {
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     try {
-        await page.setContent("<style>body{margin:0}</style><main></main>");
+        await page.setContent("<!doctype html><style>body{margin:0}</style><main></main>");
         await page.addScriptTag({ content: outputFiles[0].text });
         await run(page);
         assert.deepEqual(errors, []);
@@ -292,6 +309,42 @@ for (const [name, size] of [["vertical", 400], ["horizontal", 600], ["rtl", 600]
         // Nine rows before the anchor, then a full viewport. The host's own padding can add to it.
         assert.ok(range >= 9 * 200 + size && range <= 9 * 200 + size + 40, `range ${range}`);
         assert.ok(offset >= 0 && offset <= 20, `offset ${offset}`);
+    });
+for (const owner of ["own", "element", "window"])
+    await check(`horizontal rows start at the edge their scroller starts from (${owner})`, async (page) => {
+        for (const dir of ["ltr", "rtl"])
+            for (const prop of ["none", "off", "on"]) {
+                // The list sets the direction of its own scroller. Another scroller keeps its own.
+                const reversed = owner === "own" && prop !== "none" ? prop === "on" : dir === "rtl";
+                await page.evaluate((name) => render(name), `direction ${dir} ${prop} ${owner}`);
+                await settle(page);
+                // Distance from the edge the scroller starts at, and the reported scroll position.
+                const read = (id) =>
+                    page.evaluate(
+                        ([id, reversed]) => {
+                            const row = document.querySelector(`[data-row="${id}"]`)?.getBoundingClientRect();
+                            const edge = document.documentElement.clientWidth;
+                            // Adding zero turns -0 into 0.
+                            return [row && (reversed ? edge - row.right : row.left), ref.current.getState().scroll + 0];
+                        },
+                        [id, reversed],
+                    );
+                assert.deepEqual(await read(0), [0, 0], `${dir} ${prop}`);
+                // The separator follows its row.
+                const separator = await page.evaluate((reversed) => {
+                    const row = document.querySelector('[data-row="0"]');
+                    const next = row.parentElement.querySelector("[data-separator]").getBoundingClientRect();
+                    const box = row.getBoundingClientRect();
+                    return reversed ? box.left - next.right : next.left - box.right;
+                }, reversed);
+                assert.equal(separator, 0, `${dir} ${prop}`);
+                await page.evaluate(() => ref.current.scrollToIndex({ animated: false, index: 8 }));
+                await settle(page);
+                assert.deepEqual(await read(8), [0, 1600], `${dir} ${prop}`);
+                await page.evaluate(() => scroller.current.scrollToEnd({ animated: false }));
+                await settle(page);
+                assert.deepEqual((await read(19))[1], 4000 - page.viewportSize().width, `${dir} ${prop}`);
+            }
     });
 await check("a row's shadow shows past the edges of its box", async (page) => {
     await page.evaluate(() => render("shadows"));

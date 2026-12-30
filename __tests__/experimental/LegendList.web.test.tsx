@@ -1625,6 +1625,56 @@ test("previous rows on web match the shared map for windows, gaps and either dir
                 }
 });
 
+test("a list without a document leaves scrolling to the window", () => {
+    // The first render of a server and of hydration. React keeps server styles that do not match.
+    expect(typeof document).toBe("undefined");
+    class Observer {
+        disconnect() {}
+        observe() {}
+    }
+    const globals = {
+        getComputedStyle: () => ({ direction: "rtl" }),
+        ResizeObserver: Observer,
+        window: new EventTarget(),
+    };
+    const previous = Object.keys(globals).map(
+        (name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const,
+    );
+    for (const [name, value] of Object.entries(globals))
+        Object.defineProperty(globalThis, name, { configurable: true, value, writable: true });
+    const host = Object.assign(new EventTarget(), { firstElementChild: mockListContent() });
+    const read = (useWindowScroll: boolean) => {
+        let tree!: ReactTestRenderer;
+        act(() => {
+            tree = TestRenderer.create(
+                <LegendList
+                    data={[1]}
+                    estimatedItemSize={50}
+                    horizontal
+                    keyExtractor={String}
+                    renderItem={() => null}
+                    rtl
+                    style={{ direction: "ltr" }}
+                    useWindowScroll={useWindowScroll}
+                />,
+                { createNodeMock: mockNodes(host) },
+            );
+        });
+        const { style, tabIndex } = tree.root.findAllByType("div")[0].props;
+        act(() => tree.unmount());
+        return [style.direction, style.overflowX, tabIndex];
+    };
+    try {
+        expect(read(true)).toEqual(["rtl", "visible", undefined]);
+        expect(read(false)).toEqual(["ltr", "auto", 0]);
+    } finally {
+        for (const [name, descriptor] of previous) {
+            if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+            else Reflect.deleteProperty(globalThis, name);
+        }
+    }
+});
+
 test("replacing every mounted key reads each previous row a bounded number of times", () => {
     let reads = 0;
     const rows = Array.from(
