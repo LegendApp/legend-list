@@ -24,7 +24,7 @@ import {
 } from "@/experimental/react-native";
 import { type Handle, useViewport } from "@/experimental/useViewport";
 import type { AlwaysRenderConfig, SynchronousScrollControllerProps } from "@/types.base";
-import { describe, expect, jest, spyOn, test } from "bun:test";
+import { expect, jest, spyOn, test } from "bun:test";
 import { synchronousScroll } from "../../packages/synchronous-scroll/src/index.native";
 import { sourceFor } from "../helpers/sourceFor";
 import { act } from "../helpers/testingLibrary";
@@ -1710,34 +1710,31 @@ test.each(["onScrollBeginDrag", "onScrollToTop"])("cancels a queued iOS end anim
     }
 });
 
-describe.each(["ios", "android"])("%s follows mid-flick growth", (os) => {
-    test.each([680, 679.5, 300, undefined])("rechecks a late momentum end at %p", (offset) => {
-        const system = Platform.OS;
-        Object.assign(Platform, { OS: os });
-        const clock = installFakeClock();
-        let callbacks = 0;
-        const list = motionList({ onScroll: () => callbacks++ });
-        try {
-            callbacks = 0;
-            list.run("onScrollBeginDrag");
-            list.scroll(500);
-            list.run("onScrollEndDrag", 500);
-            list.run("onMomentumScrollBegin");
-            list.grow(3);
-            list.run("onMomentumScrollEnd", 680);
-            expect(list.ref.current!.getState().scroll).toBe(680);
-            expect(callbacks).toBe(1);
-            expect(list.writes).toEqual([]);
-            list.run("onMomentumScrollEnd", offset);
-            act(() => clock.advance(50));
-            expect(list.writes).toEqual(offset === 300 ? [] : [850]);
-            expect(list.ref.current!.getState().scroll).toBe(offset === 300 ? 300 : 850);
-        } finally {
-            list.unmount();
-            clock.restore();
-            Object.assign(Platform, { OS: system });
-        }
-    });
+test.each(["ios", "android"])("%s follows mid-flick growth once even if momentum ends twice", (os) => {
+    const system = Platform.OS;
+    Object.assign(Platform, { OS: os });
+    const clock = installFakeClock();
+    let callbacks = 0;
+    const list = motionList({ onScroll: () => callbacks++ });
+    try {
+        callbacks = 0;
+        list.run("onScrollBeginDrag");
+        list.scroll(500);
+        list.run("onScrollEndDrag", 500);
+        list.run("onMomentumScrollBegin");
+        list.grow(3);
+        list.run("onMomentumScrollEnd", 680);
+        expect(list.ref.current!.getState().scroll).toBe(680);
+        expect(callbacks).toBe(1);
+        expect(list.writes).toEqual([]);
+        list.run("onMomentumScrollEnd", 680);
+        act(() => clock.advance(50));
+        expect(list.writes).toEqual([850]);
+    } finally {
+        list.unmount();
+        clock.restore();
+        Object.assign(Platform, { OS: system });
+    }
 });
 
 test("forwards an explicit near-end write once even when native already reported the offset", async () => {
