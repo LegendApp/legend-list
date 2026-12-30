@@ -1,4 +1,4 @@
-import { ScheduledWork } from "@/core/ScheduledWork";
+import { ScheduledWork, WorkKey } from "@/core/ScheduledWork";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 
 describe("ScheduledWork", () => {
@@ -49,15 +49,15 @@ describe("ScheduledWork", () => {
         globalThis.queueMicrotask = (callback) => microtasks.push(callback);
 
         try {
-            scheduledWork.microtask(() => calls.push("first"), "alignItemsAtEndPaddingFallback");
-            scheduledWork.microtask(() => calls.push("second"), "alignItemsAtEndPaddingFallback");
+            scheduledWork.microtask(() => calls.push("first"), WorkKey.alignItemsAtEndPaddingFallback);
+            scheduledWork.microtask(() => calls.push("second"), WorkKey.alignItemsAtEndPaddingFallback);
 
             expect(microtasks).toHaveLength(1);
-            expect(scheduledWork.has("alignItemsAtEndPaddingFallback")).toBe(true);
+            expect(scheduledWork.has(WorkKey.alignItemsAtEndPaddingFallback)).toBe(true);
             microtasks[0]();
 
             expect(calls).toEqual(["second"]);
-            expect(scheduledWork.has("alignItemsAtEndPaddingFallback")).toBe(false);
+            expect(scheduledWork.has(WorkKey.alignItemsAtEndPaddingFallback)).toBe(false);
         } finally {
             globalThis.queueMicrotask = originalQueueMicrotask;
         }
@@ -65,7 +65,7 @@ describe("ScheduledWork", () => {
 
     it("suppresses a queued microtask after disposal", async () => {
         const calls: string[] = [];
-        scheduledWork.microtask(() => calls.push("microtask"), "alignItemsAtEndPaddingFallback");
+        scheduledWork.microtask(() => calls.push("microtask"), WorkKey.alignItemsAtEndPaddingFallback);
         scheduledWork.dispose();
         await Promise.resolve();
 
@@ -74,17 +74,17 @@ describe("ScheduledWork", () => {
 
     it("replaces named timeouts and forgets completed work", () => {
         const calls: string[] = [];
-        scheduledWork.timeout(() => calls.push("first"), 10, "adaptiveRender");
+        scheduledWork.timeout(() => calls.push("first"), 10, WorkKey.adaptiveRender);
         const staleCallback = Array.from(timeouts.values())[0]!;
-        scheduledWork.timeout(() => calls.push("second"), 10, "adaptiveRender");
+        scheduledWork.timeout(() => calls.push("second"), 10, WorkKey.adaptiveRender);
 
         expect(timeouts.size).toBe(1);
-        expect(scheduledWork.has("adaptiveRender")).toBe(true);
+        expect(scheduledWork.has(WorkKey.adaptiveRender)).toBe(true);
         staleCallback();
         Array.from(timeouts.values())[0]();
 
         expect(calls).toEqual(["second"]);
-        expect(scheduledWork.has("adaptiveRender")).toBe(false);
+        expect(scheduledWork.has(WorkKey.adaptiveRender)).toBe(false);
     });
 
     it("tracks concurrent anonymous timeouts independently", () => {
@@ -103,27 +103,27 @@ describe("ScheduledWork", () => {
 
     it("replaces named frames", () => {
         const calls: string[] = [];
-        scheduledWork.frame(() => calls.push("first"), "mvcpRecalculate");
+        scheduledWork.frame(() => calls.push("first"), WorkKey.mvcpRecalculate);
         const staleCallback = Array.from(frames.values())[0]!;
-        scheduledWork.frame(() => calls.push("second"), "mvcpRecalculate");
+        scheduledWork.frame(() => calls.push("second"), WorkKey.mvcpRecalculate);
 
         expect(frames.size).toBe(1);
         staleCallback(0);
         Array.from(frames.values())[0](0);
 
         expect(calls).toEqual(["second"]);
-        expect(scheduledWork.has("mvcpRecalculate")).toBe(false);
+        expect(scheduledWork.has(WorkKey.mvcpRecalculate)).toBe(false);
     });
 
     it("registers arbitrary cleanup with the same replacement lifecycle", () => {
         const calls: string[] = [];
-        scheduledWork.register("platformScrollCompletion", () => calls.push("first"));
-        scheduledWork.register("platformScrollCompletion", () => calls.push("second"));
+        scheduledWork.register(WorkKey.platformScrollCompletion, () => calls.push("first"));
+        scheduledWork.register(WorkKey.platformScrollCompletion, () => calls.push("second"));
 
-        scheduledWork.cancel("platformScrollCompletion");
+        scheduledWork.cancel(WorkKey.platformScrollCompletion);
 
         expect(calls).toEqual(["first", "second"]);
-        expect(scheduledWork.has("platformScrollCompletion")).toBe(false);
+        expect(scheduledWork.has(WorkKey.platformScrollCompletion)).toBe(false);
     });
 
     it("cancels native work without rebinding the global timer receiver", () => {
@@ -146,11 +146,11 @@ describe("ScheduledWork", () => {
             frames.delete(handle);
         } as typeof cancelAnimationFrame;
 
-        scheduledWork.timeout(() => {}, 10, "adaptiveRender");
-        scheduledWork.frame(() => {}, "mvcpRecalculate");
+        scheduledWork.timeout(() => {}, 10, WorkKey.adaptiveRender);
+        scheduledWork.frame(() => {}, WorkKey.mvcpRecalculate);
 
-        expect(() => scheduledWork.cancel("adaptiveRender")).not.toThrow();
-        expect(() => scheduledWork.cancel("mvcpRecalculate")).not.toThrow();
+        expect(() => scheduledWork.cancel(WorkKey.adaptiveRender)).not.toThrow();
+        expect(() => scheduledWork.cancel(WorkKey.mvcpRecalculate)).not.toThrow();
 
         expect(receivers).toEqual([undefined, undefined]);
         expect(timeouts.size).toBe(0);
@@ -160,12 +160,12 @@ describe("ScheduledWork", () => {
     it("cancels every kind of pending work on dispose", () => {
         const calls: string[] = [];
         scheduledWork.timeout(() => calls.push("anonymous timeout"), 10);
-        scheduledWork.timeout(() => calls.push("named timeout"), 10, "adaptiveRender");
-        scheduledWork.frame(() => calls.push("frame"), "mvcpRecalculate");
+        scheduledWork.timeout(() => calls.push("named timeout"), 10, WorkKey.adaptiveRender);
+        scheduledWork.frame(() => calls.push("frame"), WorkKey.mvcpRecalculate);
         const lateTimeouts = Array.from(timeouts.values());
         const lateFrames = Array.from(frames.values());
         const cleanupCalls: string[] = [];
-        scheduledWork.register("platformScrollCompletion", () => cleanupCalls.push("cleanup"));
+        scheduledWork.register(WorkKey.platformScrollCompletion, () => cleanupCalls.push("cleanup"));
 
         scheduledWork.dispose();
         for (const callback of lateTimeouts) {
@@ -178,8 +178,8 @@ describe("ScheduledWork", () => {
         expect(timeouts.size).toBe(0);
         expect(frames.size).toBe(0);
         expect(calls).toEqual([]);
-        expect(scheduledWork.has("adaptiveRender")).toBe(false);
-        expect(scheduledWork.has("mvcpRecalculate")).toBe(false);
+        expect(scheduledWork.has(WorkKey.adaptiveRender)).toBe(false);
+        expect(scheduledWork.has(WorkKey.mvcpRecalculate)).toBe(false);
         expect(cleanupCalls).toEqual(["cleanup"]);
     });
 });

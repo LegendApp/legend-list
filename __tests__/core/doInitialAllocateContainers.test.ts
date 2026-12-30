@@ -1,6 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import * as slotSignal from "@/state/slotSignals";
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import "../setup"; // Import global test setup
 
+import * as calculateItemsInViewModule from "../../src/core/calculateItemsInView";
 import { doInitialAllocateContainers } from "../../src/core/doInitialAllocateContainers";
 import type { StateContext } from "../../src/state/state";
 import type { InternalState } from "../../src/types.internal";
@@ -225,7 +227,7 @@ describe("doInitialAllocateContainers", () => {
 
             const numContainers = mockCtx.values.get("numContainers");
             for (let i = 0; i < numContainers; i++) {
-                expect(mockCtx.values.get(`containerColumn${i}`)).toBe(-1);
+                expect(mockCtx.values.get(slotSignal.column(i))).toBe(-1);
             }
         });
 
@@ -239,7 +241,33 @@ describe("doInitialAllocateContainers", () => {
             expect(numPooled).toBeGreaterThanOrEqual(numContainers);
         });
 
-        it("caps initial spare containers for large active windows", () => {
+        it("uses the full draw distance for slots but only the capped distance for active rows", () => {
+            mockState.props.data = Array.from({ length: 100 }, (_, id) => ({ id }));
+            mockState.props.drawDistance = 500;
+            mockState.props.estimatedItemSize = 72;
+            mockState.scrollLength = 600;
+
+            doInitialAllocateContainers(mockCtx);
+
+            expect(mockCtx.values.get("numContainers")).toBe(10);
+            expect(mockCtx.values.get("numContainersPooled")).toBe(28);
+        });
+
+        it("includes columns and row gaps in both window estimates", () => {
+            mockState.props.data = Array.from({ length: 100 }, (_, id) => ({ id }));
+            mockState.props.drawDistance = 250;
+            mockState.props.estimatedItemSize = 90;
+            mockState.props.numColumns = 2;
+            mockState.scrollLength = 600;
+            mockCtx.scrollAxisGap = 10;
+
+            doInitialAllocateContainers(mockCtx);
+
+            expect(mockCtx.values.get("numContainers")).toBe(14);
+            expect(mockCtx.values.get("numContainersPooled")).toBe(27);
+        });
+
+        it("reserves 20 percent for a large window with zero draw distance", () => {
             mockState.props.data = Array.from({ length: 1_000 }, (_, id) => ({ id }));
             mockState.props.estimatedItemSize = 100;
             mockState.props.drawDistance = 0;
@@ -248,11 +276,55 @@ describe("doInitialAllocateContainers", () => {
             doInitialAllocateContainers(mockCtx);
 
             expect(mockCtx.values.get("numContainers")).toBe(80);
-            expect(mockCtx.values.get("numContainersPooled")).toBe(144);
+            expect(mockCtx.values.get("numContainersPooled")).toBe(96);
         });
     });
 
     describe("calculateItemsInView integration", () => {
+        it("runs initial allocation as an initial layout pass instead of a data-change pass", () => {
+            mockState.lastLayout = { height: 500, width: 300, x: 0, y: 0 };
+            const calculateItemsInViewSpy = spyOn(
+                calculateItemsInViewModule,
+                "calculateItemsInView",
+            ).mockImplementation(() => undefined);
+
+            try {
+                doInitialAllocateContainers(mockCtx);
+
+                expect(calculateItemsInViewSpy).toHaveBeenCalledWith(mockCtx, {
+                    initialLayout: true,
+                });
+                expect(calculateItemsInViewSpy.mock.calls[0][1]).not.toHaveProperty("dataChanged");
+            } finally {
+                calculateItemsInViewSpy.mockRestore();
+            }
+        });
+
+        it("defers initial-scroll allocation as an initial layout pass instead of a data-change pass", () => {
+            mockState.initialScroll = { index: 2, viewOffset: 0 };
+            mockState.lastLayout = { height: 500, width: 300, x: 0, y: 0 };
+            const calculateItemsInViewSpy = spyOn(
+                calculateItemsInViewModule,
+                "calculateItemsInView",
+            ).mockImplementation(() => undefined);
+
+            try {
+                doInitialAllocateContainers(mockCtx);
+
+                expect(calculateItemsInViewSpy).not.toHaveBeenCalled();
+                expect(rafCallbacks).toHaveLength(1);
+
+                rafCallbacks[0](Date.now());
+
+                expect(calculateItemsInViewSpy).toHaveBeenCalledWith(mockCtx, {
+                    initialLayout: true,
+                });
+                expect(calculateItemsInViewSpy.mock.calls[0][1]).not.toHaveProperty("dataChanged");
+            } finally {
+                calculateItemsInViewSpy.mockRestore();
+            }
+        });
+
         it("should handle different initialScroll configurations", () => {
             // Test with no initialScroll
             mockState.initialScroll = undefined;
@@ -266,9 +338,6 @@ describe("doInitialAllocateContainers", () => {
             mockState.initialScroll = { index: 10, viewOffset: 100 };
             doInitialAllocateContainers(mockCtx);
             expect(mockCtx.values.get("numContainers")).toBeGreaterThan(0);
-
-            // Note: calculateItemsInView behavior depends on IsNewArchitecture
-            // which we cannot easily mock, so we just verify allocation succeeds
         });
 
         it("should handle initialScroll = 0 as falsy", () => {
@@ -410,9 +479,6 @@ describe("doInitialAllocateContainers", () => {
             doInitialAllocateContainers(mockCtx);
 
             expect(mockCtx.values.get("numContainers")).toBeGreaterThan(0);
-
-            // RAF behavior depends on IsNewArchitecture
-            // We verify that the function completes without errors
         });
 
         it("should properly initialize containers", () => {
@@ -424,7 +490,7 @@ describe("doInitialAllocateContainers", () => {
             // Verify all containers are properly initialized
             for (let i = 0; i < numContainers; i++) {
                 expect(mockCtx.values.get(`containerPosition${i}`)).toBe(-10000000);
-                expect(mockCtx.values.get(`containerColumn${i}`)).toBe(-1);
+                expect(mockCtx.values.get(slotSignal.column(i))).toBe(-1);
             }
         });
     });
@@ -467,4 +533,31 @@ describe("doInitialAllocateContainers", () => {
             expect(numContainers).toBeGreaterThan(0);
         });
     });
+});
+
+it("bounds initial allocation for an all-zero fixed-size sample", () => {
+    const ctx = createMockContext(
+        {},
+        {
+            props: {
+                data: Array.from({ length: 1000 }, (_, index) => index),
+                estimatedItemSize: 100,
+                getFixedItemSize: () => 0,
+            },
+            scrollLength: 500,
+        },
+    );
+    let writes = 0;
+    const set = ctx.values.set.bind(ctx.values);
+    const spy = spyOn(ctx.values, "set").mockImplementation((key, value) => {
+        if (++writes > 100) throw new Error("unbounded allocation");
+        return set(key, value);
+    });
+    try {
+        expect(doInitialAllocateContainers(ctx)).toBe(true);
+        expect(ctx.values.get("numContainers")).toBe(6);
+    } finally {
+        spy.mockRestore();
+        ctx.state.scheduledWork.dispose();
+    }
 });

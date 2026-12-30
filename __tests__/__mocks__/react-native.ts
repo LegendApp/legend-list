@@ -70,6 +70,9 @@ class AnimatedValue<T = number> {
         this._value = value;
     }
     // minimal accessor for tests
+    stopAnimation(callback?: (value: T) => void) {
+        callback?.(this._value);
+    }
     getValue(): T {
         return this._value;
     }
@@ -84,6 +87,9 @@ const AnimatedScrollView = createHostComponent("AnimatedScrollView");
 const AnimatedView = createHostComponent("AnimatedView");
 
 export const Animated = {
+    attachNativeEvent(_view: unknown, _eventName: string, _mapping: unknown[]) {
+        return { detach() {} };
+    },
     // In tests we simply return the passed component without wrapping
     createAnimatedComponent<T extends AnyFunction>(Component: T): T {
         return Component;
@@ -118,4 +124,24 @@ export type ScrollView = any; // for type-only imports
 export const AccessibilityInfo = {
     addEventListener: (_event: string, _callback: (enabled: boolean) => void) => ({ remove: () => {} }),
     isScreenReaderEnabled: () => Promise.resolve(false),
+};
+
+export function codegenNativeComponent(name: string) {
+    return createHostComponent(name);
+}
+
+export function findNodeHandle(view: { tag: number } | null) {
+    return view?.tag ?? null;
+}
+
+export const UIManager = {
+    hasViewManagerConfig: (name: string) => name === "LegendListRowBlock",
+};
+
+export const NativeComponentRegistry = {
+    get(name: string, config: () => { uiViewClassName: string; validAttributes: Record<string, boolean> }) {
+        const { uiViewClassName, validAttributes } = config();
+        if (uiViewClassName !== name || !validAttributes.blockOffset) throw new Error("Invalid row block config");
+        return createHostComponent(name);
+    },
 };

@@ -1,3 +1,4 @@
+import { WorkKey } from "@/core/ScheduledWork";
 import { beforeEach, describe, expect, it, spyOn } from "bun:test";
 import "../setup"; // Import global test setup
 
@@ -5,10 +6,11 @@ import { Platform } from "@/platform/Platform";
 import { prepareMVCP } from "../../src/core/mvcp";
 import type { StateContext } from "../../src/state/state";
 import type { InternalState } from "../../src/types.internal";
+import { normalizeMaintainScrollAtEnd } from "../../src/utils/normalizeMaintainScrollAtEnd";
 import { normalizeMaintainVisibleContentPosition } from "../../src/utils/normalizeMaintainVisibleContentPosition";
 import * as requestAdjustModule from "../../src/utils/requestAdjust";
 import { createMockContext } from "../__mocks__/createMockContext";
-import { setLayoutValue } from "../helpers/layoutArrays";
+import { getLayoutOffsets, getLayoutValue, setLayoutValue, setLayoutValues } from "../helpers/layoutStore";
 
 describe("prepareMVCP", () => {
     let mockCtx: StateContext;
@@ -81,6 +83,7 @@ describe("prepareMVCP", () => {
         );
 
         mockState = mockCtx.state;
+        setLayoutValues(mockState, "positions", positions);
 
         // Spy on requestAdjust function and reset it
         if (requestAdjustSpy) {
@@ -117,7 +120,7 @@ describe("prepareMVCP", () => {
 
             expect(requestAdjustSpy).toHaveBeenCalledWith(mockCtx, 50, "item-size");
             expect(mockState.ignoreScrollFromMVCP).toBeUndefined();
-            expect(mockState.scheduledWork.has("ignoreScrollFromMVCP")).toBe(false);
+            expect(mockState.scheduledWork.has(WorkKey.clearMVCPScrollIgnore)).toBe(false);
         });
 
         it("should preserve suppression for MVCP adjustments from other triggers", () => {
@@ -129,8 +132,8 @@ describe("prepareMVCP", () => {
 
             expect(requestAdjustSpy).toHaveBeenCalledWith(mockCtx, 50, undefined);
             expect(mockState.ignoreScrollFromMVCP).toEqual({ lt: 25 });
-            expect(mockState.scheduledWork.has("ignoreScrollFromMVCP")).toBe(true);
-            mockState.scheduledWork.cancel("ignoreScrollFromMVCP");
+            expect(mockState.scheduledWork.has(WorkKey.clearMVCPScrollIgnore)).toBe(true);
+            mockState.scheduledWork.cancel(WorkKey.clearMVCPScrollIgnore);
         });
 
         it("should suppress stale native scroll events for data MVCP", () => {
@@ -142,8 +145,8 @@ describe("prepareMVCP", () => {
 
             expect(requestAdjustSpy).toHaveBeenCalledWith(mockCtx, 50, "data");
             expect(mockState.ignoreScrollFromMVCP).toEqual({ lt: 25 });
-            expect(mockState.scheduledWork.has("ignoreScrollFromMVCP")).toBe(true);
-            mockState.scheduledWork.cancel("ignoreScrollFromMVCP");
+            expect(mockState.scheduledWork.has(WorkKey.clearMVCPScrollIgnore)).toBe(true);
+            mockState.scheduledWork.cancel(WorkKey.clearMVCPScrollIgnore);
         });
 
         it("should not adjust while an animated maintainScrollAtEnd is holding the end", () => {
@@ -277,6 +280,183 @@ describe("prepareMVCP", () => {
             expect(requestAdjustSpy).toHaveBeenCalledWith(mockCtx, 50, undefined);
         });
 
+        describe("instant end following on a data change", () => {
+            const followEnd = (platform: "ios" | "android" | "web") => {
+                Platform.OS = platform;
+                mockState.props.maintainVisibleContentPosition = normalizeMaintainVisibleContentPosition(true);
+                mockState.props.maintainScrollAtEnd = normalizeMaintainScrollAtEnd(true);
+                mockCtx.values.set("isFollowingEnd", true);
+                mockState.previousData = mockState.props.data;
+                mockState.totalSize = 730;
+                mockState.scroll = mockState.scrollPending = 230;
+            };
+            const trimFront = (delta: number) => {
+                mockState.props.data = mockState.props.data.slice(1);
+                mockState.idCache.shift();
+                mockState.indexByKey.clear();
+                mockState.idCache.forEach((id, index) => mockState.indexByKey.set(id, index));
+                setLayoutValues(mockState, "positions", getLayoutOffsets(mockState).slice(1));
+                for (let i = 0; i < getLayoutOffsets(mockState).length; i++)
+                    setLayoutValue(mockState, "positions", i, getLayoutValue(mockState, "positions", i)! - 100);
+                mockState.totalSize += delta;
+            };
+
+            for (const platform of ["ios", "android", "web"] as const) {
+                it(`keeps a shrinking end without a backward anchor adjustment (${platform})`, () => {
+                    followEnd(platform);
+                    const restore = expectAdjustFunction(prepareMVCP(mockCtx, true));
+                    trimFront(-20);
+                    restore();
+
+                    expect(mockState.scroll).toBe(210);
+                    expect(mockState.scrollPending).toBe(210);
+                    expect(mockState.pendingNativeMVCPAdjust).toBeUndefined();
+                    expect(requestAdjustSpy).not.toHaveBeenCalled();
+                });
+
+                it(`targets the growing end instead of the trimmed row anchor (${platform})`, () => {
+                    followEnd(platform);
+                    const restore = expectAdjustFunction(prepareMVCP(mockCtx, true));
+                    trimFront(80);
+                    restore();
+
+                    expect(mockState.scroll).toBe(310);
+                    expect(mockState.pendingNativeMVCPAdjust).toBeUndefined();
+                    expect(requestAdjustSpy).toHaveBeenCalledWith(mockCtx, 80, "data");
+                });
+
+                for (const reason of ["disabled", "append-only", "reading older content"] as const) {
+                    it(`preserves the row anchor when data following is ${reason} (${platform})`, () => {
+                        followEnd(platform);
+                        if (reason === "reading older content") {
+                            mockCtx.values.set("isFollowingEnd", false);
+                        } else {
+                            mockState.props.maintainScrollAtEnd!.onDataChange =
+                                reason === "disabled" ? false : "append";
+                        }
+                        const restore = expectAdjustFunction(prepareMVCP(mockCtx, true));
+                        trimFront(80);
+                        restore();
+
+                        if (platform === "web") {
+                            expect(mockState.scroll).toBe(130);
+                            expect(requestAdjustSpy).toHaveBeenCalledWith(mockCtx, -100, "data");
+                        } else {
+                            expect(mockState.pendingNativeMVCPAdjust?.amount).toBe(-100);
+                            expect(requestAdjustSpy).not.toHaveBeenCalled();
+                        }
+                    });
+                }
+            }
+        });
+
+        describe("instant end following on a size-only change", () => {
+            // Content is 730 tall in a 500 viewport, so the end is 230. item-1 is the MVCP anchor
+            // and item-3 sits below it, so resizing item-3 leaves the anchor diff at 0.
+            const followEnd = () => {
+                mockState.props.maintainScrollAtEnd = normalizeMaintainScrollAtEnd(true);
+                mockCtx.values.set("isFollowingEnd", true);
+                mockState.totalSize = 730;
+                mockState.scroll = mockState.scrollPending = 230;
+            };
+            const resizeItem3 = (delta: number) => {
+                setLayoutValue(mockState, "positions", "item-4", 550 + delta);
+                mockState.totalSize = 730 + delta;
+            };
+
+            for (const platform of ["ios", "web"] as const) {
+                for (const source of ["item-size", "layout"] as const) {
+                    it(`lands growth at the end in the same pass (${source}, ${platform})`, () => {
+                        Platform.OS = platform;
+                        followEnd();
+                        const restore = expectAdjustFunction(prepareMVCP(mockCtx, false, source));
+                        resizeItem3(80);
+                        restore();
+
+                        expect(requestAdjustSpy).toHaveBeenCalledTimes(1);
+                        expect(requestAdjustSpy).toHaveBeenCalledWith(mockCtx, 80, source);
+                    });
+                }
+
+                it(`keeps a shrink at the new end without a scroll command (${platform})`, () => {
+                    Platform.OS = platform;
+                    followEnd();
+                    const restore = expectAdjustFunction(prepareMVCP(mockCtx, false, "item-size"));
+                    resizeItem3(-80);
+                    restore();
+
+                    expect(mockState.scroll).toBe(150);
+                    expect(mockState.scrollPending).toBe(150);
+                    expect(requestAdjustSpy).not.toHaveBeenCalled();
+                });
+            }
+
+            const cases: [string, () => void, ("item-size" | "layout")?][] = [
+                ["following was interrupted", () => mockCtx.interruptUserScroll!()],
+                [
+                    "item layout following is off",
+                    () => {
+                        mockState.props.maintainScrollAtEnd!.onItemLayout = false;
+                    },
+                ],
+                [
+                    "layout following is off",
+                    () => {
+                        mockState.props.maintainScrollAtEnd!.onLayout = false;
+                    },
+                    "layout",
+                ],
+                [
+                    "following is animated",
+                    () => {
+                        mockState.props.maintainScrollAtEnd!.animated = true;
+                    },
+                ],
+                [
+                    "following is paused",
+                    () => {
+                        mockState.props.maintainScrollAtEnd = undefined;
+                    },
+                ],
+                [
+                    "the reader is dragging",
+                    () => {
+                        mockState.isDragging = true;
+                    },
+                ],
+                [
+                    "an explicit anchor is set",
+                    () => {
+                        mockState.visibleContentAnchor = { key: "item-1", offset: 130 };
+                    },
+                ],
+            ];
+            for (const [name, setup, source = "item-size"] of cases) {
+                it(`keeps the normal anchor when ${name}`, () => {
+                    followEnd();
+                    setup();
+                    const restore = prepareMVCP(mockCtx, false, source);
+                    resizeItem3(80);
+                    restore?.();
+
+                    expect(requestAdjustSpy).not.toHaveBeenCalled();
+                    expect(mockState.scroll).toBe(230);
+                });
+            }
+
+            it("leaves a pending native MVCP adjust to finish on its own", () => {
+                followEnd();
+                mockState.pendingNativeMVCPAdjust = {
+                    amount: -40,
+                    furthestProgressTowardAmount: 0,
+                    manualApplied: 0,
+                    startScroll: 230,
+                };
+
+                expect(prepareMVCP(mockCtx, false, "item-size")).toBeUndefined();
+            });
+        });
+
         it("should not adjust during regular scroll when maintainVisibleContentPosition is false", () => {
             mockState.props.maintainVisibleContentPosition = normalizeMaintainVisibleContentPosition(false);
 
@@ -368,9 +548,7 @@ describe("prepareMVCP", () => {
         it("skips web dataChanged adjustments while a scrollToEnd is pending", () => {
             withWebPlatform(() => {
                 mockState.props.maintainVisibleContentPosition = normalizeMaintainVisibleContentPosition(true);
-                mockState.pendingScrollToEnd = {
-                    token: 1,
-                };
+                mockState.scrollRequest = { pendingEnd: () => {}, resolve: () => {}, waiting: true };
                 mockState.mvcpAnchorLock = {
                     expiresAt: Date.now() + 500,
                     id: "item-1",
@@ -390,9 +568,7 @@ describe("prepareMVCP", () => {
 
         it("keeps native dataChanged adjustments while a scrollToEnd is pending", () => {
             mockState.props.maintainVisibleContentPosition = normalizeMaintainVisibleContentPosition(true);
-            mockState.pendingScrollToEnd = {
-                token: 1,
-            };
+            mockState.scrollRequest = { pendingEnd: () => {}, resolve: () => {}, waiting: true };
 
             const adjustFunction = expectAdjustFunction(prepareMVCP(mockCtx, true));
 
@@ -407,7 +583,7 @@ describe("prepareMVCP", () => {
             mockState.scroll = 420;
             mockState.scrollLength = 500;
             mockState.idsInView = ["item-1", "item-2"];
-            mockState.positions = [0, 300, 450];
+            setLayoutValues(mockState, "positions", [0, 300, 450]);
             mockState.sizes = new Map([
                 ["item-0", 300],
                 ["item-1", 150],
@@ -426,8 +602,7 @@ describe("prepareMVCP", () => {
             mockState.indexByKey.clear();
             mockState.indexByKey.set("item-1", 0);
             mockState.indexByKey.set("item-2", 1);
-            mockState.positions.length = 0;
-            mockState.positions.push(0, 150);
+            setLayoutValues(mockState, "positions", [0, 150]);
             mockCtx.values.set("totalSize", 700);
 
             adjustFunction();
@@ -449,7 +624,7 @@ describe("prepareMVCP", () => {
             mockState.scroll = 420;
             mockState.scrollLength = 500;
             mockState.idsInView = ["item-1", "item-2"];
-            mockState.positions = [0, 300, 450];
+            setLayoutValues(mockState, "positions", [0, 300, 450]);
             mockState.sizes = new Map([
                 ["item-0", 300],
                 ["item-1", 150],
@@ -468,8 +643,7 @@ describe("prepareMVCP", () => {
             mockState.indexByKey.clear();
             mockState.indexByKey.set("item-1", 0);
             mockState.indexByKey.set("item-2", 1);
-            mockState.positions.length = 0;
-            mockState.positions.push(0, 150);
+            setLayoutValues(mockState, "positions", [0, 150]);
             mockCtx.values.set("totalSize", 700);
 
             adjustFunction();
@@ -575,7 +749,7 @@ describe("prepareMVCP", () => {
                 mockState.scroll = 680;
                 mockState.scrollLength = 250;
                 mockState.idsInView = ["item-3", "item-4", "item-5"];
-                mockState.positions = [0, 300, 450, 650, 750, 930];
+                setLayoutValues(mockState, "positions", [0, 300, 450, 650, 750, 930]);
                 mockState.sizes = new Map([
                     ["item-0", 300],
                     ["item-1", 150],
@@ -601,8 +775,7 @@ describe("prepareMVCP", () => {
                 mockState.indexByKey.set("item-3", 2);
                 mockState.indexByKey.set("item-4", 3);
                 mockState.indexByKey.set("item-5", 4);
-                mockState.positions.length = 0;
-                mockState.positions.push(0, 150, 350, 450, 630);
+                setLayoutValues(mockState, "positions", [0, 150, 350, 450, 630]);
 
                 adjustFunction();
 
@@ -634,7 +807,7 @@ describe("prepareMVCP", () => {
             });
             mockState.scroll = 250;
             mockState.scrollLength = 300;
-            mockState.positions = [0, 100, 900, 1000, 1100];
+            setLayoutValues(mockState, "positions", [0, 100, 900, 1000, 1100]);
             mockState.sizes = new Map([
                 ["item-0", 100],
                 ["item-1", 800],
@@ -844,7 +1017,7 @@ describe("prepareMVCP", () => {
             const adjustFunction = expectAdjustFunction(prepareMVCP(mockCtx));
 
             // Remove the position after preparation
-            mockState.positions[1] = undefined;
+            setLayoutValue(mockState, "positions", 1, undefined);
 
             adjustFunction();
 
@@ -887,7 +1060,7 @@ describe("prepareMVCP", () => {
         });
 
         it("should handle corrupted positions map", () => {
-            mockState.positions = [];
+            setLayoutValues(mockState, "positions", []);
 
             const adjustFunction = expectAdjustFunction(prepareMVCP(mockCtx));
 
@@ -987,8 +1160,8 @@ describe("prepareMVCP", () => {
                 const adjust = expectAdjustFunction(prepareMVCP(mockCtx, true));
 
                 mockState.indexByKey.delete("item-1");
-                mockState.positions[1] = undefined;
-                mockState.positions[2] = 260;
+                setLayoutValue(mockState, "positions", 1, undefined);
+                setLayoutValue(mockState, "positions", 2, 260);
 
                 adjust();
 
@@ -1102,7 +1275,7 @@ describe("prepareMVCP", () => {
             }
 
             mockState.indexByKey = largeIndexByKey;
-            mockState.positions = largePositions;
+            setLayoutValues(mockState, "positions", largePositions);
             mockState.idsInView = largeIdsInView;
 
             const start = performance.now();
@@ -1161,6 +1334,126 @@ describe("prepareMVCP", () => {
             adjustFunction();
 
             expect(requestAdjustSpy).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("lists read from the bottom", () => {
+        const readFromBottom = () => {
+            mockState.props.alignItemsAtEnd = true;
+            mockState.props.maintainScrollAtEnd = normalizeMaintainScrollAtEnd(true);
+        };
+
+        it("keeps the last visible item in place when older rows load", () => {
+            withWebPlatform(() => {
+                readFromBottom();
+                mockState.props.maintainVisibleContentPosition = normalizeMaintainVisibleContentPosition({
+                    data: true,
+                });
+
+                const adjustFunction = expectAdjustFunction(prepareMVCP(mockCtx, true));
+
+                // Older rows load above and the first visible row loses its header, so the rows move by
+                // different amounts. The last visible row decides the adjustment.
+                setLayoutValue(mockState, "positions", "item-1", 300);
+                setLayoutValue(mockState, "positions", "item-2", 420);
+
+                adjustFunction();
+
+                expect(requestAdjustSpy).toHaveBeenCalledWith(mockCtx, 170, "data");
+            });
+        });
+
+        it("keeps the last visible item in place when older rows load during momentum", () => {
+            readFromBottom();
+            mockState.props.maintainVisibleContentPosition = normalizeMaintainVisibleContentPosition({ data: true });
+            mockState.isMomentumScrolling = true;
+            mockState.scroll = 180;
+
+            const adjustFunction = expectAdjustFunction(prepareMVCP(mockCtx, true));
+
+            setLayoutValue(mockState, "positions", "item-1", 300);
+            setLayoutValue(mockState, "positions", "item-2", 420);
+
+            adjustFunction();
+
+            expect(requestAdjustSpy).toHaveBeenCalledWith(mockCtx, 170, "data");
+        });
+
+        it("keeps the existing data anchor during a native offset request", () => {
+            readFromBottom();
+            mockState.props.maintainVisibleContentPosition = normalizeMaintainVisibleContentPosition({ data: true });
+            mockState.dataSourceChange = {
+                anchors: new Map([
+                    ["item-1", 100],
+                    ["item-2", 250],
+                ]),
+                batches: [],
+            };
+            setScrollingTo({ animated: true, offset: 180 });
+            const adjust = expectAdjustFunction(prepareMVCP(mockCtx, true, undefined, 1));
+
+            setLayoutValue(mockState, "positions", "item-1", 300);
+            setLayoutValue(mockState, "positions", "item-2", 420);
+            adjust();
+
+            expect(requestAdjustSpy).toHaveBeenCalledWith(mockCtx, 170, "data");
+        });
+
+        it("keeps the last visible item in place when a visible row resizes while idle", () => {
+            readFromBottom();
+            setScrollingTo(undefined);
+            mockState.idsInView = ["item-2", "item-3"];
+
+            const adjustFunction = expectAdjustFunction(prepareMVCP(mockCtx));
+
+            // item-2 shrinks, so only the item below it moves
+            setLayoutValue(mockState, "positions", "item-3", 400);
+
+            adjustFunction();
+
+            expect(requestAdjustSpy).toHaveBeenCalledWith(mockCtx, -50, undefined);
+        });
+
+        it("keeps the last visible item in place when a visible row resizes during momentum", () => {
+            readFromBottom();
+            setScrollingTo(undefined);
+            mockState.idsInView = ["item-2", "item-3"];
+            mockState.isMomentumScrolling = true;
+
+            const adjustFunction = expectAdjustFunction(prepareMVCP(mockCtx, undefined, "item-size"));
+
+            setLayoutValue(mockState, "positions", "item-3", 400);
+
+            adjustFunction();
+
+            expect(requestAdjustSpy).toHaveBeenCalledWith(mockCtx, -50, "item-size");
+        });
+
+        it("keeps the first visible item in place unless the list is aligned to and kept at its end", () => {
+            setScrollingTo(undefined);
+            mockState.idsInView = ["item-2", "item-3"];
+            for (const configure of [
+                () => {},
+                () => {
+                    mockState.props.alignItemsAtEnd = true;
+                },
+                () => {
+                    mockState.props.maintainScrollAtEnd = normalizeMaintainScrollAtEnd(true);
+                },
+            ]) {
+                mockState.props.alignItemsAtEnd = false;
+                mockState.props.maintainScrollAtEnd = undefined;
+                configure();
+                requestAdjustSpy.mockClear();
+
+                const adjustFunction = expectAdjustFunction(prepareMVCP(mockCtx));
+                setLayoutValue(mockState, "positions", "item-3", 400);
+                adjustFunction();
+                setLayoutValue(mockState, "positions", "item-3", 450);
+
+                // item-2 stays in place, so the shrink moves only the rows below it
+                expect(requestAdjustSpy).not.toHaveBeenCalled();
+            }
         });
     });
 });

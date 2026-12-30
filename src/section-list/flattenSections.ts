@@ -1,5 +1,7 @@
 import type * as React from "react";
-import type { SectionListData } from "react-native";
+import type { SectionBase } from "react-native";
+
+type SectionListData<ItemT, SectionT> = SectionBase<ItemT, SectionT> & SectionT;
 
 export type SectionListSeparatorProps<ItemT, SectionT> = {
     leadingItem?: ItemT;

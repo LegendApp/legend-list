@@ -1,3 +1,5 @@
+import { WorkKey } from "@/core/ScheduledWork";
+import { Signal } from "@/state/Signal";
 import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 import "../setup";
 
@@ -18,9 +20,8 @@ import { finishScrollTo } from "../../src/core/finishScrollTo";
 import { dispatchInitialScroll } from "../../src/core/initialScroll";
 import { handleInitialScrollDataChange } from "../../src/core/initialScrollLifecycle";
 import { resetLayoutCachesForDataChange } from "../../src/core/resetLayoutCachesForDataChange";
-import { getScrollRequestTracker } from "../../src/core/scrollRequestTracker";
+import { dispatchScrollRequest, runScrollIfIdle, startScrollRequest } from "../../src/core/scrollRequestTracker";
 import { scrollToEnd } from "../../src/core/scrollToEnd";
-import { updateItemPositions } from "../../src/core/updateItemPositions";
 import { updateItemSizes, updateOneItemSize } from "../../src/core/updateItemSizes";
 import { updateScroll } from "../../src/core/updateScroll";
 import { armUserScrollSettle } from "../../src/core/userMomentum";
@@ -28,6 +29,7 @@ import { Platform } from "../../src/platform/Platform";
 import { checkAtBottom } from "../../src/utils/checkAtBottom";
 import { createImperativeHandle } from "../../src/utils/createImperativeHandle";
 import { createMockContext } from "../__mocks__/createMockContext";
+import { rebuildTestLayout, setLayoutValue } from "../helpers/layoutStore";
 import { installFakeClock } from "../helpers/webScrollHarness";
 
 const originalRAF = globalThis.requestAnimationFrame;
@@ -137,7 +139,7 @@ describe("end follow intent", () => {
         handle.reportContentInsetForScrollInternal!({ bottom: 40 });
         expect(ctx.state.contentInsetOverride?.bottom).toBe(40);
         expect(maintain).not.toHaveBeenCalled();
-        expect(ctx.state.scheduledWork.has("maintainScrollAtEnd")).toBe(false);
+        expect(ctx.state.scheduledWork.has(WorkKey.maintainScrollAtEnd)).toBe(false);
         expect(ctx.state.scroll).toBe(300);
         expect(ctx.state.scrollPending).toBe(300);
         ctx.state.scheduledWork.dispose();
@@ -179,9 +181,9 @@ describe("end follow intent", () => {
         const promise = handle.scrollToIndex({ animated: true, index: 0 });
         handle.cancelScroll();
         await promise;
-        expect(ctx.state.scheduledWork.has("imperativeScrollReady")).toBe(false);
+        expect(ctx.state.scheduledWork.has(WorkKey.imperativeScrollReady)).toBe(false);
         expect(ctx.state.scrollingTo).toBeUndefined();
-        expect(ctx.state.pendingScrollResolve).toBeUndefined();
+        expect(ctx.state.scrollRequest).toBeUndefined();
         expect(handle.getState().scroll).toBe(73);
         expect(scrollTo).not.toHaveBeenCalled();
     });
@@ -190,7 +192,7 @@ describe("end follow intent", () => {
 describe("canonical scroll geometry", () => {
     it("captures the observed keyed reading position while the rendered range is stale", () => {
         const ctx = createMockContext(
-            { headerSize: 20, stylePaddingTop: 10 },
+            { headerSize: 20, [Signal.stylePaddingTop]: 10 },
             {
                 didFinishInitialScroll: true,
                 positions: [0, 100, 200],
@@ -369,21 +371,19 @@ describe("scroll ownership boundaries", () => {
         const ctx = createMockContext({}, { props: { data: ["a"] } });
         const pendingEndMeasurements = new Set(["a"]);
         Object.assign(ctx.state, { pendingEndMeasurements });
-        const tracker = getScrollRequestTracker(ctx);
-        await tracker.runNowIfIdle(() => false);
+        await runScrollIfIdle(ctx, () => false);
         expect(ctx.state.pendingEndMeasurements).toBe(pendingEndMeasurements);
-        tracker.start(() => {});
+        startScrollRequest(ctx, () => {});
         expect(ctx.state.pendingEndMeasurements).toBeUndefined();
     });
 
     for (const isDragging of [false, true]) {
         it(`marks scrolling active from request start until it settles (dragging: ${isDragging})`, () => {
             const ctx = createMockContext({}, { isDragging, props: { data: ["a"] } });
-            const tracker = getScrollRequestTracker(ctx);
             const resolve = mock(() => {});
-            const token = tracker.start(resolve);
+            const request = startScrollRequest(ctx, resolve);
             expect(ctx.values.get("isScrollActive")).toBe(true);
-            tracker.runNow(token, resolve, () => {
+            dispatchScrollRequest(ctx, request, () => {
                 ctx.state.scrollingTo = { animated: false, offset: 100 };
                 return true;
             });
@@ -460,7 +460,7 @@ describe("keyed navigation through layout changes", () => {
             };
             let observed = 0;
             const ctx = createMockContext(
-                { numColumns: 1, numContainers: 10, readyToRender: true },
+                { [Signal.numColumns]: 1, numContainers: 10, readyToRender: true },
                 {
                     didContainersLayout: true,
                     didFinishInitialScroll: true,
@@ -483,7 +483,7 @@ describe("keyed navigation through layout changes", () => {
                 },
             );
             try {
-                updateItemPositions(ctx, true);
+                rebuildTestLayout(ctx);
                 const promise = createImperativeHandle(ctx).scrollToKey({
                     animated: !mvcp && platform !== "web",
                     key: "item-50",
@@ -551,7 +551,7 @@ describe("keyed navigation through layout changes", () => {
                 scrollLength: 100,
             },
         );
-        updateItemPositions(ctx, true);
+        rebuildTestLayout(ctx);
         const promise = createImperativeHandle(ctx).scrollToKey({
             animated: false,
             key: "target",
@@ -567,7 +567,7 @@ describe("keyed navigation through layout changes", () => {
             expect(scrollTo).not.toHaveBeenCalled();
             ctx.state.props.data = ["p", "q", "a", "target", "c"];
             resetLayoutCachesForDataChange(ctx.state);
-            updateItemPositions(ctx, true);
+            rebuildTestLayout(ctx);
             ctx.state.didDataChange = false;
             frames.shift()?.(0);
             frames.shift()?.(16);
@@ -592,13 +592,12 @@ describe("keyed navigation through layout changes", () => {
                 didStartFreshData: true,
                 initialScrollAtEnd: false,
                 latestInitialScroll: undefined,
-                latestInitialScrollSessionKind: "bootstrap",
                 stylePaddingEnd: 0,
                 useBootstrapInitialScroll: false,
             });
             expect(await promise).toBeUndefined();
-            expect(ctx.state.pendingScrollResolve).toBeUndefined();
-            expect(ctx.state.scheduledWork.has("imperativeScrollReady")).toBe(false);
+            expect(ctx.state.scrollRequest).toBeUndefined();
+            expect(ctx.state.scheduledWork.has(WorkKey.imperativeScrollReady)).toBe(false);
             frames.shift()?.(0);
             expect(scrollTo).not.toHaveBeenCalled();
             expect(ctx.state.scrollingTo).toBeUndefined();
@@ -661,9 +660,9 @@ describe("end maintenance request ownership", () => {
                 totalSize: 300,
             },
         );
-        updateItemPositions(ctx, true);
+        rebuildTestLayout(ctx);
         ctx.scrollToEnd = (options) => scrollToEnd(ctx, options);
-        ctx.state.triggerCalculateItemsInView = () => updateItemPositions(ctx, false);
+        ctx.state.triggerCalculateItemsInView = () => rebuildTestLayout(ctx);
         finishInitialScroll(ctx, { preserveTarget: true });
         return { ctx, frames, observed: () => observed };
     }
@@ -675,7 +674,7 @@ describe("end maintenance request ownership", () => {
             ctx.state.didFinishInitialScroll = false;
             ctx.values.set("readyToRender", false);
             ctx.values.set("isFollowingEnd", false);
-            ctx.state.initialScrollSession = { kind: "bootstrap", previousDataLength: 3 };
+            ctx.state.initialScroll = { ...ctx.state.initialScrollAnchor, kind: "index" };
 
             try {
                 dispatchInitialScroll(ctx, {
@@ -705,8 +704,7 @@ describe("end maintenance request ownership", () => {
                         didDataChange: true,
                         didStartFreshData: true,
                         initialScrollAtEnd: false,
-                        latestInitialScroll: { contentOffset: 0, index: 0 },
-                        latestInitialScrollSessionKind: "offset",
+                        latestInitialScroll: { contentOffset: 0, index: 0, kind: "offset" },
                         stylePaddingEnd: 0,
                         useBootstrapInitialScroll: false,
                     });
@@ -750,7 +748,11 @@ describe("end maintenance request ownership", () => {
             const { ctx } = setupMeasuredEnd();
             Platform.OS = platform;
             ctx.state.didFinishInitialScroll = false;
-            ctx.state.initialScrollSession = { completion: {}, kind: "bootstrap", previousDataLength: 3 };
+            ctx.state.initialScroll = {
+                ...ctx.state.initialScroll,
+                completion: {},
+                kind: "index",
+            };
             ctx.values.set("isFollowingEnd", false);
             try {
                 follow.doMaintainScrollAtEnd(ctx, { immediate: true });
@@ -768,18 +770,16 @@ describe("end maintenance request ownership", () => {
         ctx.state.didFinishInitialScroll = false;
         ctx.state.endFollowInterrupted = false;
         ctx.values.set("isFollowingEnd", false);
-        ctx.state.initialScrollSession = {
+        ctx.state.initialScroll = {
+            ...ctx.state.initialScroll,
             bootstrap: { mountFrameCount: 0, passCount: 0, scroll: 200, seedContentOffset: 200 },
-            kind: "bootstrap",
-            previousDataLength: 3,
+            kind: "index",
         };
         try {
             updateItemSizes(ctx, { itemKey: "tail", size: { height: 122, width: 200 } });
             expect(ctx.state.pendingMaintainScrollAtEnd).toBe(false);
             updateScroll(ctx, 180, true, { fromNativeScrollEvent: true });
-            expect(
-                ctx.state.initialScrollSession?.kind === "bootstrap" && ctx.state.initialScrollSession.bootstrap,
-            ).toBeDefined();
+            expect(ctx.state.initialScroll?.kind === "index" && ctx.state.initialScroll.bootstrap).toBeDefined();
             expect(ctx.state.endFollowInterrupted).toBe(false);
             expect(ctx.state.didFinishInitialScroll).toBe(false);
         } finally {
@@ -792,7 +792,7 @@ describe("end maintenance request ownership", () => {
         ctx.state.props.maintainScrollAtEnd = false;
         ctx.state.endBuffered = 2;
         ctx.values.set("numContainers", 3);
-        ctx.values.set("numColumns", 1);
+        ctx.values.set(Signal.numColumns, 1);
         ctx.state.userScrollAnchorReset = { keys: new Set(["unmeasured-reader"]) };
         const ref = createImperativeHandle(ctx);
         const request =
@@ -814,14 +814,12 @@ describe("end maintenance request ownership", () => {
         const { ctx, frames, observed } = setupMeasuredEnd();
         const data = ctx.state.props.data;
         try {
-            const earlierRequest = getScrollRequestTracker(ctx).runNowIfIdle(() =>
-                scrollToEnd(ctx, { animated: false }),
-            );
-            const earlierResolve = ctx.state.pendingScrollResolve;
+            const earlierRequest = runScrollIfIdle(ctx, () => scrollToEnd(ctx, { animated: false }));
+            const earlierResolve = ctx.state.scrollRequest?.resolve;
             updateItemSizes(ctx, { itemKey: "tail", size: { height: 104, width: 200 } });
             await Promise.resolve();
             expect(ctx.state.pendingMaintainScrollAtEnd).toBe(false);
-            expect(ctx.state.pendingScrollResolve).toBe(earlierResolve);
+            expect(ctx.state.scrollRequest?.resolve).toBe(earlierResolve);
             expect(observed()).toBe(204);
             finishScrollTo(ctx);
             await earlierRequest;
@@ -849,9 +847,7 @@ describe("end maintenance request ownership", () => {
             updateOneItemSize(ctx, "tail", { height: 104, width: 200 });
             follow.doMaintainScrollAtEnd(ctx);
             expect(ctx.state.maintainingScrollAtEnd).toBe("pending-instant");
-            const earlierRequest = getScrollRequestTracker(ctx).runNowIfIdle(() =>
-                scrollToEnd(ctx, { animated: false }),
-            );
+            const earlierRequest = runScrollIfIdle(ctx, () => scrollToEnd(ctx, { animated: false }));
             // The queued maintenance frame yields to the explicit end request.
             for (let count = 0; ctx.state.maintainingScrollAtEnd && count < 10; count++) frames.shift()?.(count * 16);
             expect(ctx.state.pendingMaintainScrollAtEnd).toBe(true);
@@ -890,10 +886,9 @@ describe("end follow rearm after settling", () => {
     }
 
     function settleExplicitScroll(ctx: ReturnType<typeof setupAtEnd>, offset: number) {
-        const tracker = getScrollRequestTracker(ctx);
         const resolve = mock(() => {});
-        const token = tracker.start(resolve);
-        tracker.runNow(token, resolve, () => {
+        const request = startScrollRequest(ctx, resolve);
+        dispatchScrollRequest(ctx, request, () => {
             ctx.state.scrollingTo = { animated: false, offset };
             return true;
         });
@@ -908,11 +903,11 @@ describe("end follow rearm after settling", () => {
         globalThis.requestAnimationFrame = (callback) => frames.push(callback);
         Object.assign(ctx.state, {
             indexByKey: new Map([["row", 0]]),
-            positions: [0],
             props: { ...ctx.state.props, keyExtractor: (item: string) => item },
             sizes: new Map([["row", 1000]]),
             sizesKnown: new Map([["row", 1000]]),
         });
+        setLayoutValue(ctx.state, "positions", 0, 0);
         try {
             const handle = createImperativeHandle(ctx);
             await handle.scrollIndexIntoView({ index: 0 });
@@ -1025,12 +1020,12 @@ describe("end follow rearm after settling", () => {
             globalThis.requestAnimationFrame = (callback) => frames.push(callback);
             Object.assign(ctx.state, {
                 indexByKey: new Map([["row", 0]]),
-                positions: [0],
                 props: { ...ctx.state.props, keyExtractor: (item: string) => item },
                 refScroller: { current: { getScrollableNode: () => null, scrollTo: () => {} } },
                 sizes: new Map([["row", 1000]]),
                 sizesKnown: new Map([["row", 1000]]),
             });
+            setLayoutValue(ctx.state, "positions", 0, 0);
             const handle = createImperativeHandle(ctx);
             const request =
                 method === "scrollToIndex"

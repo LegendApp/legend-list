@@ -1,16 +1,20 @@
 import { EDGE_POSITION_EPSILON } from "@/constants";
 import { updateAdaptiveRender } from "@/core/adaptiveRender";
 import { interruptMaintainScrollAtEnd } from "@/core/finishMaintainScrollAtEnd";
+import { getIssuedOffset } from "@/core/getCurrentTargetOffset";
+import { getDataKey } from "@/core/IndexedData";
+import { getLayoutOffset } from "@/core/layoutAccessors";
 import { resolvePendingNativeMVCPAdjust } from "@/core/mvcp";
+import { WorkKey } from "@/core/ScheduledWork";
 import { flushSync } from "@/platform/flushSync";
 import { Platform } from "@/platform/Platform";
 import { getContentSize } from "@/state/getContentSize";
 import { peek$, type StateContext, set$ } from "@/state/state";
 import { checkThresholds } from "@/utils/checkThresholds";
-import { beginReachedEdgeUserScroll } from "@/utils/edgeReachedGate";
+import { beginReachedEdgeUserScroll, getDistanceFromStart, takeStartEdgeSeekAllowance } from "@/utils/edgeReachedGate";
 import type { DrawDistanceMode } from "@/utils/getEffectiveDrawDistance";
-import { scheduleFullDrawDistancePrewarm } from "@/utils/getEffectiveDrawDistance";
-import { getScrollVelocity } from "@/utils/getScrollVelocity";
+import { resumeJumpBuffer, scheduleFullDrawDistancePrewarm } from "@/utils/getEffectiveDrawDistance";
+import { getScrollVelocity, recordNativeScroll } from "@/utils/getScrollVelocity";
 import { hasActiveInitialScroll } from "@/utils/hasActiveInitialScroll";
 import { isInMVCPActiveMode } from "@/utils/isInMVCPActiveMode";
 
@@ -26,14 +30,23 @@ export function isWebScrollAwayFromEnd(
     const { state } = ctx;
     const { scrollingTo } = state;
     return (
-        Platform.OS === "web" &&
+        Platform.isWeb &&
         newScroll < previousComparableScroll - 1 &&
         !state.pendingNativeMVCPAdjust &&
         (!scrollingTo ||
             ((scrollingTo.isInitialScroll || scrollingTo.isScrollToEnd) &&
-                newScroll < (scrollingTo.targetOffset ?? scrollingTo.offset) - 1)) &&
+                newScroll < getIssuedOffset(scrollingTo) - 1)) &&
         ((!hasActiveInitialScroll(state) && !scrollingTo) || newScroll < (previousNativeScroll ?? newScroll) - 1)
     );
+}
+
+// A measurement or programmatic write can observe browser movement before its scroll event.
+export function interruptIfScrolledAway(ctx: StateContext, observed: number, maximum: number | undefined) {
+    const { scroll, lastNativeScroll } = ctx.state;
+    const comparable = Math.min(scroll, lastNativeScroll ?? observed, maximum ?? scroll);
+    if (!isWebScrollAwayFromEnd(ctx, observed, comparable, lastNativeScroll)) return false;
+    ctx.interruptUserScroll!();
+    return true;
 }
 
 export function updateScroll(
@@ -41,9 +54,14 @@ export function updateScroll(
     newScroll: number,
     forceUpdate?: boolean,
     options?: {
+        fromLayoutClamp?: boolean;
         fromNativeScrollEvent?: boolean;
         markHasScrolled?: boolean;
+        preparingIndex?: boolean;
         nativeGeometryChanged?: boolean;
+        nativeGeometryKeepsVelocity?: boolean;
+        canRebaseVelocity?: boolean;
+        nativeTimestamp?: number;
         previousNativeScroll?: number;
     },
 ) {
@@ -55,13 +73,38 @@ export function updateScroll(
         state.hasScrolled = true;
     }
     const currentTime = Date.now();
-    state.lastBatchingAction = currentTime;
 
     const adjust = scrollAdjustHandler.getAdjust();
     const adjustChanged =
         lastScrollAdjustForHistory !== undefined && Math.abs(adjust - lastScrollAdjustForHistory) > 0.1;
 
-    if (adjustChanged || options?.nativeGeometryChanged) {
+    let resetVelocity = adjustChanged || (options?.nativeGeometryChanged && !options.nativeGeometryKeepsVelocity);
+    let adjustmentEcho = false;
+    const measured = state.itemSizeAdjustForHistory;
+    if (!Platform.isWeb && measured !== undefined) {
+        state.itemSizeAdjustForHistory = undefined;
+        if (
+            adjustChanged &&
+            options?.canRebaseVelocity &&
+            options.previousNativeScroll !== undefined &&
+            !scrollingTo &&
+            !state.pendingNativeMVCPAdjust &&
+            !ignoreScrollFromMVCP &&
+            (state.isDragging || state.isMomentumScrolling) &&
+            Math.abs(adjust - lastScrollAdjustForHistory - measured) < 0.1
+        ) {
+            const delta = newScroll - options.previousNativeScroll;
+            const motion = delta - measured;
+            // A correction alone translates the history without advancing its clock. A combined
+            // event is usable only if subtracting the correction cannot reverse its direction.
+            adjustmentEcho = Math.abs(motion) <= 1 && delta !== 0;
+            if (adjustmentEcho || delta * motion > 0) {
+                for (const sample of scrollHistory) sample.scroll += adjustmentEcho ? delta : measured;
+                resetVelocity = false;
+            }
+        }
+    }
+    if (resetVelocity) {
         scrollHistory.length = 0;
     }
     if (options?.nativeGeometryChanged) {
@@ -70,18 +113,13 @@ export function updateScroll(
 
     state.lastScrollAdjustForHistory = adjust;
 
-    // Don't add to the history if it's initial scroll event otherwise invalid velocity will be calculated
-    // Don't add to the history if we are scrolling to an offset
-    if (scrollingTo === undefined && !(scrollHistory.length === 0 && newScroll === state.scroll)) {
-        if (!adjustChanged && !options?.nativeGeometryChanged) {
-            // Skip history samples while scrollAdjust is changing since those jumps are synthetic
-            scrollHistory.push({ scroll: newScroll, time: currentTime });
-        }
-    }
-
-    // Keep only last 5 entries
-    if (scrollHistory.length > 5) {
-        scrollHistory.shift();
+    if (
+        !resetVelocity &&
+        !adjustmentEcho &&
+        scrollingTo === undefined &&
+        !(scrollHistory.length === 0 && newScroll === state.scroll)
+    ) {
+        recordNativeScroll(state, newScroll, currentTime, options?.nativeTimestamp);
     }
 
     // Ignore scroll events that are closer to the previous scroll position than the target position after MVCP
@@ -97,33 +135,33 @@ export function updateScroll(
     }
 
     // Update current scroll state
-    state.scrollPrev = prevScroll;
-    state.scrollPrevTime = state.scrollTime;
     state.scroll = newScroll;
     state.scrollTime = currentTime;
 
     // Only backward web scroll events need to distinguish a clamp from user scrolling.
     const previousComparableScroll =
-        Platform.OS === "web" && options?.fromNativeScrollEvent && newScroll < prevScroll
+        Platform.isWeb && options?.fromNativeScrollEvent && newScroll < prevScroll
             ? Math.min(prevScroll, state.refScroller.current?.getMaxScrollOffset?.() ?? prevScroll)
             : prevScroll;
     const scrollDelta = Math.abs(newScroll - prevScroll);
+    if (scrollDelta > 1) resumeJumpBuffer(state);
     const isUserScrollEvent =
         !!options?.fromNativeScrollEvent &&
         scrollDelta > 0.1 &&
-        (Platform.OS !== "web" ||
-            (!hasActiveInitialScroll(state) && Math.abs(newScroll - previousComparableScroll) > 0.1)) &&
+        (!Platform.isWeb || (!hasActiveInitialScroll(state) && Math.abs(newScroll - previousComparableScroll) > 0.1)) &&
         !adjustChanged &&
         scrollingTo === undefined &&
         !state.pendingNativeMVCPAdjust;
     if (isUserScrollEvent && !options?.nativeGeometryChanged) {
         // Geometry corrections do not indicate a new user direction.
         // The first sample after a pause has zero velocity, but a fresh direction.
-        state.scrollBufferDirection = newScroll > prevScroll ? 1 : -1;
+        const direction = newScroll > prevScroll ? 1 : -1;
+        if (!Platform.isWeb && direction !== state.scrollBufferDirection) state.lastFastFlingAt = undefined;
+        state.scrollBufferDirection = direction;
     }
     const didCancelMaintainScrollAtEnd =
         !!(state.maintainingScrollAtEnd || state.pendingMaintainScrollAtEnd || peek$(ctx, "isFollowingEnd")) &&
-        (Platform.OS === "web"
+        (Platform.isWeb
             ? !!options?.fromNativeScrollEvent &&
               isWebScrollAwayFromEnd(ctx, newScroll, previousComparableScroll, options.previousNativeScroll)
             : isUserScrollEvent &&
@@ -138,7 +176,7 @@ export function updateScroll(
                       (state.props.maintainScrollAtEndThreshold ?? 0) * state.scrollLength,
                   ));
     if (didCancelMaintainScrollAtEnd) {
-        if (Platform.OS === "web") {
+        if (Platform.isWeb) {
             ctx.interruptUserScroll!();
         } else {
             // Native-ref and custom scroller commands have no list owner.
@@ -158,55 +196,128 @@ export function updateScroll(
             if (state.props.maintainScrollAtEnd) set$(ctx, "isFollowingEnd", true);
         }
     }
-    const allowedEdge = isUserScrollEvent ? beginReachedEdgeUserScroll(ctx, newScroll - prevScroll) : undefined;
-    const didResolvePendingNativeMVCPAdjust = resolvePendingNativeMVCPAdjust(ctx, newScroll);
+    const pendingStartEdgeSeek = state.pendingStartEdgeSeek;
+    let allowedEdge: ReturnType<typeof takeStartEdgeSeekAllowance>;
+    if (options?.fromNativeScrollEvent && pendingStartEdgeSeek) {
+        // After fallback these echoes still belong to the seek, including unchanged offsets from before landing.
+        pendingStartEdgeSeek.observedOffset = newScroll;
+        allowedEdge = takeStartEdgeSeekAllowance(ctx);
+    } else if (isUserScrollEvent) {
+        allowedEdge = beginReachedEdgeUserScroll(ctx, newScroll - prevScroll);
+    }
+    const didResolvePendingNativeMVCPAdjust = !Platform.isWeb && resolvePendingNativeMVCPAdjust(ctx, newScroll);
     const scrollLength = state.scrollLength;
+    // A fast native fling can travel more than a viewport between JS events.
     const isLargeUserScrollJump =
-        scrollLength > 0 && scrollingTo === undefined && scrollDelta > scrollLength && !state.pendingNativeMVCPAdjust;
-    const scrollVelocity = getScrollVelocity(state);
-    updateAdaptiveRender(ctx, scrollVelocity, { forceLight: isLargeUserScrollJump });
-    const lastCalculated = state.scrollLastCalculate;
-    // During MVCP stabilization we cannot rely on the normal scroll delta threshold.
-    const useAggressiveItemRecalculation = isInMVCPActiveMode(state);
-
+        scrollLength > 0 &&
+        scrollingTo === undefined &&
+        scrollDelta > scrollLength * (Platform.isWeb ? 1 : 2) &&
+        !state.pendingNativeMVCPAdjust;
+    // A distant scrollbar jump must not project its velocity into the next viewport.
+    if (!Platform.isWeb && state.synchronousScrollActive && isLargeUserScrollJump) scrollHistory.length = 0;
+    // A single pixel can change the rendered rows, sticky header or visible fraction.
+    // The range cache owns the boundary checks, including sticky geometry on a repeated offset.
     const shouldUpdate =
-        useAggressiveItemRecalculation ||
+        isInMVCPActiveMode(state) ||
+        state.scroll !== state.scrollLastCalculate ||
+        !!state.stickyScrollRange ||
+        state.props.stickyHeaderIndicesArr.length > 0 ||
         didResolvePendingNativeMVCPAdjust ||
         didCancelMaintainScrollAtEnd ||
         allowedEdge !== undefined ||
         options?.nativeGeometryChanged ||
-        forceUpdate ||
-        lastCalculated === undefined ||
-        Math.abs(state.scroll - lastCalculated) > 2;
+        forceUpdate;
+    // Velocity feeds only the range recalculation and adaptive render; skip it on events that use neither.
+    const scrollVelocity = shouldUpdate || state.props.adaptiveRender ? getScrollVelocity(state) : 0;
+    if (
+        !Platform.isWeb &&
+        Math.abs(scrollVelocity) > 8 &&
+        Platform.OS === "ios" &&
+        !state.synchronousScrollActive &&
+        isUserScrollEvent &&
+        !options?.nativeGeometryChanged &&
+        !isLargeUserScrollJump &&
+        (state.isDragging || state.isMomentumScrolling) &&
+        state.didFullDrawDistancePrewarm &&
+        state.didFinishInitialScroll
+    ) {
+        state.lastFastFlingAt = currentTime;
+    }
+    updateAdaptiveRender(ctx, scrollVelocity, { forceLight: isLargeUserScrollJump });
 
     if (shouldUpdate) {
         state.scrollLastCalculate = state.scroll;
         state.ignoreScrollFromMVCPIgnored = false;
-        state.lastScrollDelta = scrollDelta;
-
         // Use velocity to predict scroll position
         const runCalculateItems = () => {
             const calculateItemsParams: {
                 doMVCP: boolean;
+                preparingIndex?: boolean;
+                estimateByType?: boolean;
                 drawDistanceMode?: DrawDistanceMode;
+                observeOnly?: boolean;
+                nativeStartEdgeJump?: boolean;
                 scrollVelocity: number;
             } = {
                 doMVCP: scrollingTo !== undefined,
                 scrollVelocity,
             };
+            if (isUserScrollEvent && !isLargeUserScrollJump && state.props.getItemType) {
+                calculateItemsParams.estimateByType = true;
+            }
+            if (
+                state.observeNativeWindow &&
+                options?.fromNativeScrollEvent &&
+                !options.nativeGeometryChanged &&
+                !isLargeUserScrollJump &&
+                !scrollingTo &&
+                !state.pendingNativeMVCPAdjust &&
+                !state.scrollPreparation &&
+                !forceUpdate
+            )
+                calculateItemsParams.observeOnly = true;
+            if (options?.preparingIndex) calculateItemsParams.preparingIndex = true;
             if (isLargeUserScrollJump) {
                 calculateItemsParams.drawDistanceMode = "visible-first";
+                const previousNativeScroll = options?.previousNativeScroll;
+                if (
+                    isUserScrollEvent &&
+                    !Platform.isWeb &&
+                    state.didFinishInitialScroll &&
+                    !state.props.hasExternalScroll &&
+                    !options?.nativeGeometryChanged &&
+                    !ignoreScrollFromMVCP &&
+                    !pendingStartEdgeSeek &&
+                    (!state.didDataChange || state.layoutDataChangeEpoch === state.dataChangeEpoch) &&
+                    previousNativeScroll !== undefined &&
+                    previousNativeScroll - newScroll > scrollLength &&
+                    Math.abs(getDistanceFromStart(ctx, newScroll)) <= EDGE_POSITION_EPSILON &&
+                    getDistanceFromStart(ctx, previousNativeScroll) > EDGE_POSITION_EPSILON
+                ) {
+                    calculateItemsParams.nativeStartEdgeJump = true;
+                    const firstPosition = getLayoutOffset(ctx, 0);
+                    if (state.props.maintainVisibleContentPosition.size && firstPosition !== undefined) {
+                        // Keep the start through measurements before falling back to the visible anchor on prepend.
+                        state.visibleContentAnchor = {
+                            key: getDataKey(state, 0),
+                            offset: newScroll - firstPosition,
+                            sizeOnly: true,
+                        };
+                    }
+                }
             }
             state.triggerCalculateItemsInView?.(calculateItemsParams);
             checkThresholds(ctx, allowedEdge);
         };
 
         if (isLargeUserScrollJump) {
+            if (!Platform.isWeb) state.lastFastFlingAt = undefined;
             state.mvcpAnchorLock = undefined;
             state.pendingNativeMVCPAdjust = undefined;
             state.userScrollAnchorReset = { keys: new Set() };
-            state.scheduledWork.cancel("mvcpRecalculate");
-            flushSync(runCalculateItems);
+            state.scheduledWork.cancel(WorkKey.mvcpRecalculate);
+            if (options?.fromLayoutClamp) runCalculateItems();
+            else flushSync(runCalculateItems);
             scheduleFullDrawDistancePrewarm(ctx);
         } else {
             runCalculateItems();
@@ -223,9 +334,8 @@ export function updateScroll(
         }
 
         state.dataChangeNeedsScrollUpdate = false;
-        state.lastScrollDelta = 0;
     } else {
-        // Small scroll deltas can cross the end tolerance without recalculating items.
+        // The content extent can change at the same offset.
         checkThresholds(ctx, allowedEdge);
     }
 }

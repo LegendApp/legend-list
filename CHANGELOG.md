@@ -1,3 +1,129 @@
+## Unreleased
+
+- Fix: A web list that scrolls just before Suspense or `Activity` hides it no longer comes back blank. #649
+- Fix: On web, `paddingHorizontal`, `paddingVertical`, `marginHorizontal` and `marginVertical` now work in the list, content, header and footer styles. #629 #632
+- Fix: Web lists place the first row below padding set on the header itself, and keep the right content padding when it changes after mount. #632
+- Fix: `onContentSizeChange` now runs on web, with the first content size and then each change. #662 #667
+- Fix: On web, React Native-only props such as `keyboardShouldPersistTaps` and `bounces` no longer reach the DOM, so React stops warning about them. #521 #576 #627 #628
+- Perf: Chats use nearby measured rows to estimate the opening layout, reducing the effect of a single unusually tall message.
+- Perf: The synchronous scroll adapter 0.2.4 paces precise macOS wheel input and recognizes a zero offset when opening at the last item. Rebuild the native app after updating the adapter.
+- Feat: On React Native, set `clipItemOverflow` to `true` or pass a per-item function to clip content to row bounds. Clipping is off by default.
+- Fix: Android lists retry the opening scroll when the first write is dropped, including horizontal RTL lists starting at index zero.
+- Feat: Use `MasonryList` from `@legendapp/list/masonry` on React Native or `@legendapp/list/masonry-react` on web for variable-height cards and responsive columns.
+- Perf: Native lists can update visible rows without rendering the entire scroll container.
+- Perf: Lists that start empty render the first screen before preparing extra rows when data arrives.
+- Fix: Chats keep their position more reliably when rows resize or the list opens at the end. On Android, jumping near the start while older messages load no longer leaves a gap or shifts the messages.
+- Perf: Vertical Android lists with `initialScrollAtEnd` show their last rows as soon as they are measured when using the default scroll view or `KeyboardAwareLegendList` with `contentInsetEndAdjustment`.
+- Perf: Vertical native lists with `initialScrollAtEnd` mount rows upward from the last one before they show, so rows taller than `estimatedItemSize` open without laying out rows far above the screen.
+- Fix: On Android, a list that opens at the end stays there when a row above changes height or new items arrive just after it shows.
+- Fix: On these lists, `showImmediately` with `initialScrollAtEnd` no longer shows rows at estimated positions before the list reaches its end.
+- Fix: On Android, a list that opens at the end no longer stops short of it when measuring the rows above first shrinks and then grows the content.
+- Fix: On Android, a list with `initialScrollAtEnd` that mounts before its data opens at the end without a blank screen.
+- Fix: The synchronous scroll adapter 0.2.2 keeps Android flings more consistent as rows mount. Update the adapter and rebuild the native app if you use synchronous scrolling.
+- Fix: On iOS, a list with a top `contentInset` opens below the inset, as in v3, instead of under it. It stays there when the inset changes, for example when a header reports its height after the first render.
+- Fix: On iOS, a chat that starts empty below a top inset follows its first messages.
+- Fix: Jumping to an offset lands there even if the rows it shows turn out taller or shorter than estimated.
+- Fix: On iOS, far jumps in regular and masonry lists stay at the requested offset or item when the rows above them measure.
+- Fix: On iOS with the synchronous scroll adapter, far jumps no longer flash an empty frame before they land, and landing near the start calls `onStartReached`.
+- Fix: On iOS, an instant jump that interrupts an animated scroll keeps its rows mounted and reports a steady position while the animation's last events arrive.
+- Fix: On Android, animated scrolls across a long list no longer show blank areas. On iOS and Android they land on the same item if older items load on the way, and reaching the start calls `onStartReached`.
+- Fix: On iOS and Android, a fling in a list with an end inset, such as a chat with a composer, keeps its position tracked when rows above it resize or older items load.
+- Fix: On Android, `KeyboardAwareLegendList` stays at its end when rows change while the keyboard closes, for example after a message is sent.
+- Fix: Native lists stop reporting that they follow the end once an animated scroll leaves it.
+- Fix: On native, an animated scroll to the end no longer stops short when `maintainScrollAtEnd` is set and the content grows during each step.
+- Fix: On iOS and Android, a list with `maintainScrollAtEnd` no longer rests short of its end when rows change before native applies a scroll.
+- Fix: On iOS, a short jump or a drag between jumps no longer makes the next jump finish early.
+- Fix: With `itemLayoutAnimation`, rows keep their own heights after an item is inserted above them.
+- Fix: The synchronous scroll adapter 0.2.3 keeps pending Android jumps when content shrinks and waits for overlapping rows to settle before scrolling on iOS. Rebuild the native app after updating the adapter.
+- Fix: On Android, an end-aligned list with a fractional footer height no longer lays out every frame. #548 #550
+- Fix: On iOS, `contentInsetAdjustmentBehavior` reaches the native scroll view again. It still defaults to `"never"`.
+- Fix: Touches beside a sticky header on native reach the rows underneath.
+- Fix: Rows on screen stay in place when `getFixedItemSize` or `extraData` changes the heights above them. Lists with a `dataSource` no longer shift when a parent renders again with an inline `getFixedItemSize`.
+- Fix: On iOS, scroll methods can reach the start under a translucent bar when the scroll view sets `scrollToOverflowEnabled` and UIKit adds the inset. See [native top insets](README.md#native-scroll-offsets-and-top-insets).
+- Fix: On iOS, a pinned sticky header stays at the top after an instant scroll made in the same commit that changes row heights.
+- Fix: On Android, an instant scroll made in the same commit that shifts the rows on screen lands on its target, for example a jump sent with a prepend.
+- Fix: On native, columns with a gap fit inside the content container's side padding instead of running past the edge. `paddingStart` and `paddingEnd` count as padding too, including in a horizontal list's length.
+- Fix: End-aligned web lists keep rows visible during large scroll steps.
+- Fix: On web, a list sized by its content, such as one with `maxHeight`, shows its rows again.
+- Fix: On web, in a list whose content is longer than its own scroll area, a row or header that changes height moves the rows below it in the same frame, and a tall row that mounts above the screen no longer covers it for a frame.
+- Fix: On web, a footer that changes together with the rows no longer leaves the list short of its end for a frame.
+- Fix: On web, rows no longer clip shadows, focus rings and other content drawn outside their box.
+- Fix: On web, a new `onScroll` callback during a scroll event no longer loses the event.
+- Fix: On web, rows kept with `alwaysRender` stay in item order in the document.
+- Fix: On web, `maintainScrollAtEnd: { animated: true }` slides to a message that arrives above a typing indicator instead of jumping, and `isFollowingEnd` stays true during the slide.
+- Fix: On web, a scrollbar jump to the end of a list that loads pages with `onEndReached` loads one page and keeps its position, instead of loading every page.
+- Feat: The optional synchronous scroll adapter now includes an Expo config plugin that registers the Android scroll manager during prebuild.
+- Fix: Retain index-keyed measurements across array edits and preserve existing public wrapper and handwritten-ref types.
+- Fix: Clamp invalid fixed sizes and measurements to zero and fall back to 100 for invalid estimates, with a development warning instead of propagating NaN or negative geometry.
+- Breaking: Replace `KeyboardAvoidingLegendList` from `@legendapp/list/keyboard-legacy` with `KeyboardAwareLegendList` from `@legendapp/list/keyboard`.
+- Breaking: `getState().listen` no longer exposes `lastPositionUpdate`, `numContainers` or `numContainersPooled`. `lastItemKeys` remains available.
+- Breaking: `useRecyclingEffect` now runs on mount and accepts React effect dependencies. Pass `[]` for mount and key changes. Without dependencies it runs after every render. See [recycling examples](docs/v4-migration.md#migrating-userecyclingeffect).
+- Breaking: Viewability now honors `waitForInteraction` and visibility hooks replay after subscription. Invalid `numColumns` values fall back to 1.
+- Breaking: `sizeAtIndex` can return `undefined` until a size is known. Key lookups can find unrendered items and may require a linear scan. A missing `scrollToKey` target resolves without scrolling on the next list commit.
+- Breaking: Sparse layout uses a shared estimate for unknown rows. Distant offsets, total size and snap points can change as rows resolve. An array jump with `getFixedItemSize` can resolve the entire prefix through the target. See the [v4 migration guide](docs/v4-migration.md).
+- Feat: Use [`createDataSource` or `useDataSource`](docs/data-source.md) for indexed storage and incremental edits.
+
+## 3.10.0
+
+- Feat: Set `maintainVisibleContentPosition.anchor` to `"start"` or `"end"` to keep the first or last visible item in place independently of whether the list follows the end. #597
+- Fix: Hidden or detached web lists keep their measured row sizes when data changes, preventing runaway rendering in hidden tabs. #559
+- Fix: On iOS and Android, fractional scroll adjustments keep rows aligned more precisely on long lists. #602
+- Fix: On native, visible rows stay in place when a header above the viewport resizes, including when the list shrinks near the end. #607
+- Fix: On iOS Safari, scroll corrections keep the visible row in place when older messages load or rows resize, though loading older messages can stop an active drag or fling. #636 #642
+- Fix: Lists with fixed row sizes no longer warn about inaccurate estimates when all newly requested rows have known sizes.
+- Perf: When `dataKey` changes, the list reuses spare rows and waits for the new rows to render before expanding the scroll buffer.
+
+## 3.9.4
+
+- Perf: On web, lists sharing a scroll element or the window no longer mount extra rows when other content, including another list, sits above them.
+
+## 3.9.3
+
+- Perf: With `showImmediately` enabled and the list layout already known, visible rows mount in the same commit that removes the empty loader when data first arrives or refills the list.
+
+## 3.9.2
+
+- Fix: On web, items no longer jump for a frame when a scroll event repositions them before a pending size correction is applied. #596
+- Fix: New data that arrives right after a large scroll jump keeps the visible items in place instead of pushing them for a frame. #598
+- Fix: On native, `initialScrollIndex` lands on its target without a visible jump on mount when item sizes miss their estimate, with no added mount delay. #600
+- Fix: Lists using both `alignItemsAtEnd` and `maintainScrollAtEnd` keep the last visible row in place when rows resize or data changes, so loading older messages no longer moves the newest ones. #597
+- Fix: Rows stay mounted when `itemLayoutAnimation` is turned off and on again. Lists that never use it keep the plain position view.
+- Fix: On native, `scrollToOffset` reports the correct first visible row when called after the list shrinks, even if a scroll correction is still pending.
+- Fix: Throttled `onScroll` callbacks drop pending events when throttling is turned off or the list unmounts.
+- Perf: Scrolling does less work per event. Edge checks are skipped while the list is far from both edges, including after a drag, adaptive render and velocity work is skipped when unused, and the `onScroll` throttle keeps one timer per window instead of resetting it on every event.
+- Perf: `AnimatedLegendList` skips JS throttling for native Reanimated scroll worklets and avoids an extra list render when the ref attaches.
+- Perf: Scroll range passes can skip unchanged containers, notify each container subscriber once per pass, and reuse the settle timer across scroll events.
+- Perf: Row positions stay current when a row's first measurement matches its estimate, and measured sizes round to the nearest eighth of a point instead of down, so rows no longer shift 0.125 pt in an extra reposition pass.
+- Perf: Lists with a large draw distance show the first rows before mounting spare containers and widening the range over several frames.
+- Perf: On Fabric, lists without `anchoredEndSpace` update the content size and row positions in the same commit.
+
+## 3.9.1
+
+- Perf: Lists wait until after first paint to widen the initial render range, so first rows render as fast as before while fast scrolls still find rows ready.
+
+## 3.9.0
+
+- Feat: `showImmediately` renders rows on the first commit from an estimated viewport, before layout. It is opt-in; wrong size estimates or an initial scroll target can shift the first frame.
+- Fix: On web, lists following the end stay at the end while rows are measured, including after a large content shrink.
+- Fix: Changing `numColumns` takes effect when the list renders again before layout, as in Strict Mode.
+
+## 3.8.0
+
+- Feat: `maintainVisibleContentPosition.autoscrollToTopThreshold` animates the list to the start after a prepend when the previous offset is at or within the threshold.
+- Fix: In `KeyboardAwareLegendList`, collapsing or deleting a row no longer drops the anchored message or detaches the footer from the rows while the list shrinks, with the keyboard open or closed. #595
+- Fix: Capped chats that trim old rows from the front keep following the end as new rows arrive. #462
+
+## 3.7.3
+
+- Fix: scrollToOffset and scrollToIndex land at their target even when rows above are measured during the scroll.
+- Fix: Pinned sticky headers report their pinned position to measure() after scrolling stops.
+- Fix: While following the end on native, a row re-measure or a taller viewport now lands at the new end in the same pass instead of a frame later.
+- Fix: Ignore NaN item measurements from Fabric measure(), which could loop until "Maximum update depth exceeded".
+- Fix: On web, rows inside a CSS-transformed (scaled) ancestor are measured at their layout size, so they no longer keep a scaled size and leave gaps.
+- Fix: With minimumViewTime, a row becomes viewable only after it has stayed visible for the full time itself. Leaving resets its dwell, and a callback or config replaced during a pending dwell takes effect without another scroll.
+- Fix: On web, pressing Home keeps the list at the top when rows are measured during or after the browser's scroll.
+- Fix: Native sticky headers no longer add a JS listener to the scroll value, whose removal could race iOS native cleanup when sticky headers, data or the list unmount.
+
 ## 3.7.2
 
 - Fix: Preserve web row order and focus, and keep pinned rows updated.

@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { afterEach, describe, expect, it } from "bun:test";
 import "../setup";
 
@@ -85,7 +86,7 @@ describe("reached edge gate", () => {
     it("retries the end only on a new gesture", () => {
         const calls: number[] = [];
         const ctx = createMockContext(
-            { footerSize: 0, headerSize: 0, stylePaddingTop: 0, totalSize: 1000 },
+            { footerSize: 0, headerSize: 0, [Signal.stylePaddingTop]: 0, totalSize: 1000 },
             {
                 isEndReached: false,
                 props: {
@@ -156,7 +157,7 @@ describe("reached edge gate", () => {
     it("clears the gate after leaving both hysteresis regions", () => {
         const calls: number[] = [];
         const ctx = createMockContext(
-            { footerSize: 0, headerSize: 0, stylePaddingTop: 0, totalSize: 1000 },
+            { footerSize: 0, headerSize: 0, [Signal.stylePaddingTop]: 0, totalSize: 1000 },
             {
                 isEndReached: false,
                 props: {
@@ -185,7 +186,7 @@ describe("reached edge gate", () => {
         const startCalls: number[] = [];
         const endCalls: number[] = [];
         const ctx = createMockContext(
-            { footerSize: 0, headerSize: 0, stylePaddingTop: 0, totalSize: 100 },
+            { footerSize: 0, headerSize: 0, [Signal.stylePaddingTop]: 0, totalSize: 100 },
             {
                 isEndReached: false,
                 isStartReached: false,

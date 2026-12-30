@@ -1,12 +1,13 @@
 import * as React from "react";
 
+import * as slotSignal from "@/state/slotSignals";
 import { describe, expect, it } from "bun:test";
 import "../setup";
 
+import { syncLayoutStoreStructure } from "../../src/core/layoutStoreLifecycle";
 import { updateItemSizes } from "../../src/core/updateItemSizes";
 import { type StateContext, StateProvider, useStateContext } from "../../src/state/state";
 import { createMockState } from "../__mocks__/createMockState";
-import { setLayoutValue } from "../helpers/layoutArrays";
 import TestRenderer, { act } from "../helpers/testRenderer";
 
 let currentCtx: StateContext | undefined;
@@ -24,7 +25,7 @@ function StateSetup({
     ctx.values.set("containerPosition0", 32);
     ctx.values.set("activeStickyIndex", activeStickyIndex);
     if (itemIndex !== undefined) {
-        ctx.values.set("containerItemIndex0", itemIndex);
+        ctx.values.set(slotSignal.index(0), itemIndex);
     }
     return children;
 }
@@ -63,12 +64,12 @@ function ReplacementMeasurementSetup({ children }: { children: React.ReactNode }
             state.sizes.set(itemKey, 100);
             state.sizesKnown.set(itemKey, 100);
             state.containerItemKeys.set(itemKey, index);
-            setLayoutValue(state, "positions", itemKey, index * 100);
             ctx.values.set(`containerItemKey${index}`, itemKey);
             ctx.values.set(`containerPosition${index}`, index * 100);
         }
 
         ctx.state = state;
+        syncLayoutStoreStructure(ctx);
         ctx.values.set("numContainers", data.length);
         ctx.values.set("numContainersPooled", data.length);
         ctx.values.set("otherAxisSize", 400);
@@ -109,7 +110,7 @@ describe("PositionView (web)", () => {
         const div = renderer!.root.findByType("div");
         expect(div.props["data-index"]).toBeUndefined();
         expect(div.props.style).toMatchObject({
-            contain: "paint layout style",
+            contain: "layout style",
             top: 32,
             width: 100,
         });
@@ -193,7 +194,7 @@ describe("PositionView (web)", () => {
 
             const div = renderer!.root.findByType("div");
             expect(div.props.style).toMatchObject({
-                contain: "paint layout style",
+                contain: "layout style",
                 display: "flex",
                 flexDirection: "column",
                 top: 32,
@@ -241,7 +242,7 @@ describe("PositionView (web)", () => {
         const div = renderer!.root.findByType("div");
         expect(div.props["data-index"]).toBeUndefined();
         expect(div.props.style).toMatchObject({
-            contain: "paint layout style",
+            contain: "layout style",
             position: "sticky",
             top: 10,
             width: 100,

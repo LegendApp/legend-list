@@ -1,3 +1,4 @@
+import { WorkKey } from "@/core/ScheduledWork";
 import { afterEach, beforeEach, describe, expect, it, jest, mock, spyOn } from "bun:test";
 import "../setup";
 
@@ -10,6 +11,7 @@ import * as webScrollUtils from "../../src/components/webScrollUtils";
 import * as cancellationModule from "../../src/core/cancelScroll";
 import { clearWarnDevOnceForTests } from "../../src/utils/helpers";
 import { createMockContext } from "../__mocks__/createMockContext";
+import { createMockState } from "../__mocks__/createMockState";
 import TestRenderer, { act } from "../helpers/testRenderer";
 
 type ScrollListener = (_event: Event) => void;
@@ -32,6 +34,7 @@ let ownerScroll = 0;
 let maxOffset = 0;
 let ownsInput = true;
 let borderWidth = 0;
+let contentSize = { height: 0, width: 0 };
 const originalGetComputedStyle = globalThis.getComputedStyle;
 beforeEach(() => {
     globalThis.getComputedStyle = (() => ({
@@ -58,25 +61,13 @@ const scrollableNode = {
 };
 const mockCtx = {
     listeners: new Map(),
-    state: {
-        anchoredEndSpaceSize: undefined as number | undefined,
-        dataChangeNeedsScrollUpdate: false,
-        didFinishInitialScroll: true,
-        initialScroll: undefined as Record<string, unknown> | undefined,
-        initialScrollSession: undefined as { kind?: string } | undefined,
-        mvcpAnchorLock: undefined as { expiresAt: number } | undefined,
-        props: {
-            anchoredEndSpace: undefined as { anchorIndex: number } | undefined,
-            contentInsetEndAdjustment: undefined as number | undefined,
-        },
-        scrollingTo: undefined as { animated?: boolean } | undefined,
-    },
+    state: createMockState({ didFinishInitialScroll: true }),
     values: new Map(),
 } as any;
 
 function registerWebScrollMocks() {
     mock.module("@/state/state", () => ({
-        useArr$: () => [mockCtx.state.anchoredEndSpaceSize],
+        useSelector$: (key: string) => mockCtx.values.get(key),
         useStateContext: () => mockCtx,
     }));
 
@@ -96,7 +87,7 @@ function registerWebScrollMocks() {
 
     mock.module("../../src/components/webScrollUtils", () => ({
         clampOffset: (offset: number) => Math.max(0, Math.min(1000, offset)),
-        getContentSize: () => ({ height: 0, width: 0 }),
+        getContentSize: () => contentSize,
         getElementScrollPosition: () => ({ left: listPosition, top: listPosition }),
         getLayoutMeasurement: () => ({ height: 0, width: 0 }),
         getLayoutRectangle: () => ({ height: 0, width: 0, x: 0, y: 0 }),
@@ -156,18 +147,18 @@ function resetMocks() {
     mockCtx.state.props.rtl = false;
     mockCtx.state.horizontalRTLScrollType = undefined;
     mockCtx.state.lastLayout = undefined;
-    mockCtx.state.anchoredEndSpaceSize = undefined;
+    mockCtx.state.scheduledWork.dispose();
     mockCtx.state.dataChangeNeedsScrollUpdate = false;
     mockCtx.state.didFinishInitialScroll = true;
     mockCtx.state.initialScroll = undefined;
-    mockCtx.state.initialScrollSession = undefined;
+    mockCtx.state.initialScrollAnchor = undefined;
     mockCtx.state.mvcpAnchorLock = undefined;
     mockCtx.state.props.anchoredEndSpace = undefined;
     mockCtx.state.props.contentInsetEndAdjustment = undefined;
     mockCtx.state.scrollingTo = undefined;
     mockCtx.state.maintainingScrollAtEnd = undefined;
     mockCtx.state.pendingMaintainScrollAtEnd = false;
-    mockCtx.state.pendingScrollResolve = undefined;
+    mockCtx.state.scrollRequest = undefined;
     mockCtx.state.endFollowInterrupted = false;
 }
 
@@ -290,7 +281,7 @@ describe("ListComponentScrollView (web)", () => {
                 });
                 if (scenario === "nested wheel begins during navigation") {
                     mockCtx.state.scrollingTo = { index: 80 };
-                    mockCtx.state.pendingScrollResolve = mock();
+                    mockCtx.state.scrollRequest = { resolve: mock() };
                     ownsInput = false;
                     wheel(40, 0);
                     expect(interrupt).not.toHaveBeenCalled();
@@ -305,7 +296,7 @@ describe("ListComponentScrollView (web)", () => {
                     clock.mockReturnValue(1090);
                     wheel(30, scenario === "nested wheel continuation" ? 96 : 16);
                     mockCtx.state.scrollingTo = { index: 80 };
-                    mockCtx.state.pendingScrollResolve = mock();
+                    mockCtx.state.scrollRequest = { resolve: mock() };
                     ownsInput = true;
                     clock.mockReturnValue(1200);
                     wheel(22, scenario === "nested wheel continuation" ? 160 : 32);
@@ -313,10 +304,10 @@ describe("ListComponentScrollView (web)", () => {
                     expect(onUserScroll).toHaveBeenCalledTimes(1);
                 } else if (scenario === "touch hold") {
                     mockCtx.state.scrollingTo = { index: 80 };
-                    mockCtx.state.pendingScrollResolve = mock();
+                    mockCtx.state.scrollRequest = { resolve: mock() };
                     interrupt.mockImplementation(() => {
                         mockCtx.state.scrollingTo = undefined;
-                        mockCtx.state.pendingScrollResolve = undefined;
+                        mockCtx.state.scrollRequest = undefined;
                         return false;
                     });
                     send("touchstart", { touches: [{ clientY: 80 }] });
@@ -340,7 +331,7 @@ describe("ListComponentScrollView (web)", () => {
                     expect(onUserScroll).toHaveBeenCalledTimes(1);
                 } else if (scenario === "automatic end without promise" || scenario === "queued without interruption") {
                     if (scenario.startsWith("automatic")) mockCtx.state.scrollingTo = { isScrollToEnd: true };
-                    else mockCtx.state.pendingScrollResolve = mock();
+                    else mockCtx.state.scrollRequest = { resolve: mock() };
                     wheel(40, 0);
                     expect(interrupt).not.toHaveBeenCalled();
                     expect(onUserScroll).toHaveBeenCalledTimes(1);
@@ -424,7 +415,7 @@ describe("ListComponentScrollView (web)", () => {
             ownerScroll = 500;
             mockCtx.state.props.horizontal = horizontal;
             mockCtx.state.scrollingTo = { animated: true, index: 80 };
-            mockCtx.state.pendingScrollResolve = mock();
+            mockCtx.state.scrollRequest = { resolve: mock() };
             const onUserScroll = mock();
             mockCtx.state.props.onUserScroll = onUserScroll;
             const interrupt = spyOn(cancellationModule, "interruptUserScroll").mockImplementation(() => false);
@@ -473,7 +464,7 @@ describe("ListComponentScrollView (web)", () => {
             scrollableNode.clientLeft = 15;
             mockCtx.state.props.rtl = true;
             mockCtx.state.scrollingTo = { animated: true, index: 80 };
-            mockCtx.state.pendingScrollResolve = mock();
+            mockCtx.state.scrollRequest = { resolve: mock() };
             const onUserScroll = mock();
             mockCtx.state.props.onUserScroll = onUserScroll;
             const interrupt = spyOn(cancellationModule, "interruptUserScroll").mockImplementation(() => false);
@@ -510,7 +501,7 @@ describe("ListComponentScrollView (web)", () => {
             const horizontal = scenario === "horizontal gutter";
             mockCtx.state.props.horizontal = horizontal;
             mockCtx.state.scrollingTo = { animated: true, index: 80 };
-            mockCtx.state.pendingScrollResolve = mock();
+            mockCtx.state.scrollRequest = { resolve: mock() };
             const onUserScroll = mock();
             mockCtx.state.props.onUserScroll = onUserScroll;
             const interrupt = spyOn(cancellationModule, "interruptUserScroll").mockImplementation(() => false);
@@ -909,6 +900,158 @@ describe("ListComponentScrollView (web)", () => {
         }
     }
 
+    it("reports each content size change once through onContentSizeChange", async () => {
+        resetMocks();
+        const { ListComponentScrollView } = await import(
+            "../../src/components/ListComponentScrollView?web-content-size-change"
+        );
+        const originalResizeObserver = globalThis.ResizeObserver;
+        const observers = new Set<{ deliver: () => void; target?: unknown }>();
+        let created = 0;
+        globalThis.ResizeObserver = class {
+            entry: { deliver: () => void; target?: unknown };
+            constructor(callback: () => void) {
+                created++;
+                this.entry = { deliver: callback };
+            }
+            observe(target: unknown) {
+                this.entry.target = target;
+                observers.add(this.entry);
+            }
+            disconnect() {
+                observers.delete(this.entry);
+            }
+        } as unknown as typeof ResizeObserver;
+        const resizeContent = (width: number, height: number) => {
+            contentSize = { height, width };
+            act(() => {
+                for (const { deliver } of observers) deliver();
+            });
+        };
+        const first = mock((_width: number, _height: number) => {});
+        const second = mock((_width: number, _height: number) => {});
+        const element = (onContentSizeChange?: (width: number, height: number) => void) => (
+            <ListComponentScrollView
+                contentContainerClassName="content"
+                onContentSizeChange={onContentSizeChange}
+                onLayout={() => {}}
+                style={{}}
+            >
+                <div />
+            </ListComponentScrollView>
+        );
+        let renderer: TestRenderer.ReactTestRenderer | undefined;
+        try {
+            act(() => {
+                renderer = TestRenderer.create(element(first), {
+                    createNodeMock: ({ props }) => ({ className: (props as { className?: string }).className }),
+                });
+            });
+            // React would warn about an unknown event handler if the callback reached the DOM element.
+            expect(renderer!.root.findAllByType("div")[0]!.props).not.toHaveProperty("onContentSizeChange");
+            expect([...observers].map(({ target }) => (target as HTMLElement).className)).toEqual([
+                expect.stringContaining("content"),
+            ]);
+
+            resizeContent(300, 2000);
+            resizeContent(300, 2000);
+            expect(first.mock.calls).toEqual([[300, 2000]]);
+
+            // An inline callback changes on every render. That must not re-observe or repeat a reported size.
+            act(() => renderer!.update(element(second)));
+            expect(created).toBe(1);
+            resizeContent(300, 2000);
+            expect(second).not.toHaveBeenCalled();
+            resizeContent(300, 2040);
+            resizeContent(280, 2040);
+            expect(second.mock.calls).toEqual([
+                [300, 2040],
+                [280, 2040],
+            ]);
+            expect(first).toHaveBeenCalledTimes(1);
+
+            act(() => renderer!.update(element()));
+            expect(observers.size).toBe(0);
+        } finally {
+            act(() => renderer?.unmount());
+            globalThis.ResizeObserver = originalResizeObserver;
+            contentSize = { height: 0, width: 0 };
+        }
+    });
+
+    it("observes the content children of a horizontal list, because they overflow the content element", async () => {
+        resetMocks();
+        const { ListComponentScrollView } = await import(
+            "../../src/components/ListComponentScrollView?web-horizontal-content-size-change"
+        );
+        const originalResizeObserver = globalThis.ResizeObserver;
+        const originalMutationObserver = globalThis.MutationObserver;
+        const observed = new Set<unknown>();
+        let deliverResize = () => {};
+        let deliverMutation: (() => void) | undefined;
+        globalThis.ResizeObserver = class {
+            constructor(callback: () => void) {
+                deliverResize = callback;
+            }
+            observe(target: unknown) {
+                observed.add(target);
+            }
+            disconnect() {
+                observed.clear();
+            }
+        } as unknown as typeof ResizeObserver;
+        globalThis.MutationObserver = class {
+            constructor(callback: () => void) {
+                deliverMutation = callback;
+            }
+            observe() {}
+            disconnect() {
+                deliverMutation = undefined;
+            }
+        } as unknown as typeof MutationObserver;
+        const strip = {};
+        const footer = {};
+        const content = { children: [strip], className: "content" };
+        const onContentSizeChange = mock((_width: number, _height: number) => {});
+        let renderer: TestRenderer.ReactTestRenderer | undefined;
+        try {
+            act(() => {
+                renderer = TestRenderer.create(
+                    <ListComponentScrollView
+                        contentContainerClassName="content"
+                        horizontal
+                        onContentSizeChange={onContentSizeChange}
+                        onLayout={() => {}}
+                        style={{}}
+                    >
+                        <div />
+                    </ListComponentScrollView>,
+                    {
+                        createNodeMock: ({ props }) =>
+                            (props as { className?: string }).className?.includes("content") ? content : {},
+                    },
+                );
+            });
+            expect([...observed]).toEqual([content, strip]);
+
+            contentSize = { height: 240, width: 2700 };
+            act(() => deliverResize());
+            expect(onContentSizeChange.mock.calls).toEqual([[2700, 240]]);
+
+            content.children.push(footer);
+            act(() => deliverMutation?.());
+            expect(observed.has(footer)).toBe(true);
+
+            act(() => renderer!.unmount());
+            expect(observed.size).toBe(0);
+            expect(deliverMutation).toBeUndefined();
+        } finally {
+            globalThis.ResizeObserver = originalResizeObserver;
+            globalThis.MutationObserver = originalMutationObserver;
+            contentSize = { height: 0, width: 0 };
+        }
+    });
+
     it("interrupts end following only for a wheel gesture away from the end and cleans up the listener", async () => {
         resetMocks();
         const interrupt = spyOn(cancellationModule, "interruptUserScroll").mockImplementation(() => false);
@@ -1077,7 +1220,7 @@ describe("ListComponentScrollView (web)", () => {
             expect(addEventListener.mock.calls.filter(([type]) => type === "wheel").at(-1)?.[2]).toEqual({
                 passive: false,
             });
-            mockCtx.state.pendingScrollResolve = undefined;
+            mockCtx.state.scrollRequest = undefined;
             bubble?.(nextEvent as any);
             expect(interrupt).toHaveBeenCalledWith(mockCtx, -40, 600);
             expect(event.preventDefault).toHaveBeenCalledTimes(1);
@@ -1125,7 +1268,7 @@ describe("ListComponentScrollView (web)", () => {
         maxOffset = 1000;
         ownerScroll = 800;
         mockCtx.state.scrollingTo = { animated: true, index: 50 };
-        mockCtx.state.pendingScrollResolve = mock(() => {});
+        mockCtx.state.scrollRequest = { resolve: mock(() => {}) };
         const onUserScroll = mock(() => {});
         mockCtx.state.props.onUserScroll = onUserScroll;
         const interrupt = spyOn(cancellationModule, "interruptUserScroll").mockImplementation(() => false);
@@ -1161,7 +1304,7 @@ describe("ListComponentScrollView (web)", () => {
             maxOffset = 1000;
             ownerScroll = 800;
             mockCtx.state.scrollingTo = { animated: true, index: 50 };
-            mockCtx.state.pendingScrollResolve = mock(() => {});
+            mockCtx.state.scrollRequest = { resolve: mock(() => {}) };
             const interrupt = spyOn(cancellationModule, "interruptUserScroll").mockImplementation(() => false);
             const { ListComponentScrollView } = await import(
                 "../../src/components/ListComponentScrollView?web-active-input-filters"
@@ -1266,7 +1409,7 @@ describe("ListComponentScrollView (web)", () => {
                 maxOffset = 1000;
                 ownerScroll = 800;
                 mockCtx.state.endFollowInterrupted = true;
-                if (queued) mockCtx.state.pendingScrollResolve = mock(() => {});
+                if (queued) mockCtx.state.scrollRequest = { resolve: mock(() => {}) };
                 else mockCtx.state.scrollingTo = { animated: true, index: 5 };
                 const interrupt = spyOn(cancellationModule, "interruptUserScroll").mockImplementation(() => false);
                 const { ListComponentScrollView } = await import(
@@ -1318,7 +1461,7 @@ describe("ListComponentScrollView (web)", () => {
         maxOffset = 1000;
         ownerScroll = 800;
         mockCtx.state.scrollingTo = { animated: true, isScrollToEnd: true };
-        mockCtx.state.pendingScrollResolve = mock(() => {});
+        mockCtx.state.scrollRequest = { resolve: mock(() => {}) };
         mockCtx.state.maintainingScrollAtEnd = "animated";
         const interrupt = spyOn(cancellationModule, "interruptUserScroll").mockImplementation(() => false);
         const { ListComponentScrollView } = await import(
@@ -1350,6 +1493,50 @@ describe("ListComponentScrollView (web)", () => {
             interrupt.mockRestore();
         }
     });
+
+    it.each([false, true])(
+        "releases initial alignment on wheel intent on either axis (horizontal=%s)",
+        async (horizontal) => {
+            resetMocks();
+            maxOffset = 1000;
+            ownerScroll = 640;
+            const cancelWork = spyOn(mockCtx.state.scheduledWork, "cancel");
+            const { ListComponentScrollView } = await import(
+                "../../src/components/ListComponentScrollView?initial-wheel-cancel"
+            );
+            let renderer: TestRenderer.ReactTestRenderer | undefined;
+            try {
+                act(() => {
+                    renderer = TestRenderer.create(
+                        <ListComponentScrollView horizontal={horizontal} onLayout={() => {}} style={{}} useWindowScroll>
+                            <div />
+                        </ListComponentScrollView>,
+                    );
+                });
+                const wheel = scrollListeners.get("wheel")!;
+                const event = {
+                    ctrlKey: false,
+                    defaultPrevented: false,
+                    deltaX: horizontal ? -20 : 0,
+                    deltaY: horizontal ? 0 : -20,
+                };
+                for (const lastRequestOffset of [undefined, 600]) {
+                    const anchor = { contentOffset: 640, lastRequestOffset };
+                    mockCtx.state.initialScrollAnchor = anchor;
+                    wheel({ ...event, ctrlKey: true } as WheelEvent);
+                    wheel({ ...event, defaultPrevented: true } as WheelEvent);
+                    expect(mockCtx.state.initialScrollAnchor).toBe(anchor);
+                    wheel(event as WheelEvent);
+                    expect(mockCtx.state.initialScrollAnchor).toBeUndefined();
+                    expect(cancelWork).toHaveBeenCalledWith(WorkKey.initialScrollAlignment);
+                }
+            } finally {
+                cancelWork.mockRestore();
+                act(() => renderer?.unmount());
+            }
+            expect(scrollListeners.has("wheel")).toBe(false);
+        },
+    );
 
     it("keeps RAF coalescing during steady-state user scrolling", async () => {
         resetMocks();
@@ -1540,7 +1727,7 @@ describe("ListComponentScrollView (web)", () => {
         resetMocks();
         mockCtx.state.didFinishInitialScroll = false;
         mockCtx.state.initialScroll = {};
-        mockCtx.state.initialScrollSession = { kind: "bootstrap" };
+        mockCtx.state.initialScroll = { ...mockCtx.state.initialScroll, kind: "index" };
         const { ListComponentScrollView } = await import(
             "../../src/components/ListComponentScrollView?web-scroll-initial-scroll"
         );
@@ -1576,7 +1763,7 @@ describe("ListComponentScrollView (web)", () => {
             resetMocks();
             mockCtx.state.didFinishInitialScroll = false;
             mockCtx.state.initialScroll = { index: 2, preserveForBottomPadding: true, viewPosition: 1 };
-            mockCtx.state.initialScrollSession = { kind: "bootstrap" };
+            mockCtx.state.initialScroll = { ...mockCtx.state.initialScroll, kind: "index" };
             mockCtx.state.scroll = 800;
             mockCtx.state.pendingMaintainScrollAtEnd = true;
             mockCtx.state.scrollingTo = hasActiveTarget ? { isInitialScroll: true } : undefined;
@@ -1669,6 +1856,64 @@ describe("ListComponentScrollView (web)", () => {
             expect(divs).toHaveLength(3);
             expect(divs[0]?.props.className).toBeUndefined();
             expect(divs[1]?.props.className).toBe("legend-list-content-container p-4");
+        } finally {
+            act(() => {
+                renderer?.unmount();
+            });
+        }
+    });
+
+    it("renders testID as data-testid on the scroll element", async () => {
+        resetMocks();
+        const { ListComponentScrollView } = await import(
+            "../../src/components/ListComponentScrollView?web-scroll-test-id"
+        );
+        let renderer: TestRenderer.ReactTestRenderer | undefined;
+
+        try {
+            act(() => {
+                renderer = TestRenderer.create(
+                    <ListComponentScrollView onLayout={() => {}} onScroll={() => {}} style={{}} testID="my-list">
+                        <div />
+                    </ListComponentScrollView>,
+                );
+            });
+
+            const divs = renderer!.root.findAllByType("div");
+            expect(divs[0]?.props["data-testid"]).toBe("my-list");
+            expect(divs[0]?.props.testID).toBeUndefined();
+        } finally {
+            act(() => {
+                renderer?.unmount();
+            });
+        }
+    });
+
+    it("does not pass the native-only scrollsToTop and keyboardShouldPersistTaps to the scroll element", async () => {
+        resetMocks();
+        const { ListComponentScrollView } = await import(
+            "../../src/components/ListComponentScrollView?web-scroll-native-only-props"
+        );
+        let renderer: TestRenderer.ReactTestRenderer | undefined;
+
+        try {
+            act(() => {
+                renderer = TestRenderer.create(
+                    <ListComponentScrollView
+                        keyboardShouldPersistTaps="handled"
+                        onLayout={() => {}}
+                        onScroll={() => {}}
+                        scrollsToTop={false}
+                        style={{}}
+                    >
+                        <div />
+                    </ListComponentScrollView>,
+                );
+            });
+
+            const divs = renderer!.root.findAllByType("div");
+            expect(divs[0]?.props).not.toHaveProperty("scrollsToTop");
+            expect(divs[0]?.props).not.toHaveProperty("keyboardShouldPersistTaps");
         } finally {
             act(() => {
                 renderer?.unmount();
@@ -1783,6 +2028,54 @@ describe("ListComponentScrollView (web)", () => {
             expect(warnSpy).not.toHaveBeenCalled();
         } finally {
             console.warn = originalWarn;
+            act(() => {
+                renderer?.unmount();
+            });
+        }
+    });
+
+    it("does not forward React Native-only scroll view props to the DOM element", async () => {
+        resetMocks();
+        const { ListComponentScrollView } = await import(
+            "../../src/components/ListComponentScrollView?web-scroll-native-only-props"
+        );
+        const nativeOnlyProps = {
+            alwaysBounceVertical: false,
+            automaticallyAdjustsScrollIndicatorInsets: false,
+            contentInsetAdjustmentBehavior: "never",
+            keyboardDismissMode: "on-drag",
+            keyboardShouldPersistTaps: "handled",
+            nestedScrollEnabled: true,
+            onContentSizeChange: () => {},
+            overScrollMode: "never",
+        };
+        let renderer: TestRenderer.ReactTestRenderer | undefined;
+
+        try {
+            act(() => {
+                renderer = TestRenderer.create(
+                    <ListComponentScrollView
+                        aria-label="feed"
+                        data-testid="list"
+                        id="list-id"
+                        onLayout={() => {}}
+                        onScroll={() => {}}
+                        style={{}}
+                        {...(nativeOnlyProps as object)}
+                    >
+                        <div />
+                    </ListComponentScrollView>,
+                );
+            });
+
+            const scrollProps = renderer!.root.findAllByType("div")[0]!.props;
+            for (const name of Object.keys(nativeOnlyProps)) {
+                expect(scrollProps).not.toHaveProperty(name);
+            }
+            expect(scrollProps["aria-label"]).toBe("feed");
+            expect(scrollProps["data-testid"]).toBe("list");
+            expect(scrollProps.id).toBe("list-id");
+        } finally {
             act(() => {
                 renderer?.unmount();
             });
@@ -2165,7 +2458,7 @@ describe("ListComponentScrollView (web)", () => {
 
     it("does not double count anchored end space that already renders into the DOM", async () => {
         resetMocks();
-        mockCtx.state.anchoredEndSpaceSize = 24;
+        mockCtx.values.set("anchoredEndSpaceSize", 24);
         mockCtx.state.props.anchoredEndSpace = { anchorIndex: 0 };
         mockCtx.state.props.contentInsetEndAdjustment = 40;
         const { ListComponentScrollView } = await import(
@@ -2296,7 +2589,7 @@ it("protects explicit navigation from an existing wheel stream, but accepts a fr
         wheel(40);
         wheel(30);
         mockCtx.state.scrollingTo = { animated: true, offset: 900 };
-        mockCtx.state.pendingScrollResolve = () => {};
+        mockCtx.state.scrollRequest = { resolve: () => {} };
         wheel(22);
         wheel(16);
         wheel(11, true);

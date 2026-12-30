@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Dimensions, KeyboardAvoidingView, Platform, StyleSheet, Text, View } from "react-native";
 
 import { LegendList } from "@legendapp/list/react-native";
-import { useHeaderHeight } from "@react-navigation/elements";
+import { useHeaderHeight } from "expo-router/react-navigation";
 
 type Message = {
     id: string;
