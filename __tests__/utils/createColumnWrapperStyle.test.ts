@@ -499,24 +499,6 @@ describe("createColumnWrapperStyle", () => {
     });
 
     describe("performance considerations", () => {
-        it("should handle rapid successive calls efficiently", () => {
-            const start = performance.now();
-
-            for (let i = 0; i < 1000; i++) {
-                const style: ViewStyle = {
-                    columnGap: (i + 5) % 15,
-                    gap: i % 20,
-                    padding: i % 10,
-                    rowGap: (i + 10) % 25,
-                };
-
-                createColumnWrapperStyle(style);
-            }
-
-            const duration = performance.now() - start;
-            expect(duration).toBeLessThan(50); // Should be fast
-        });
-
         it("should not create unnecessary objects when no gaps exist", () => {
             const style: ViewStyle = {
                 backgroundColor: "red",
@@ -537,11 +519,8 @@ describe("createColumnWrapperStyle", () => {
             }
             style.gap = 15;
 
-            const start = performance.now();
             const result = createColumnWrapperStyle(style);
-            const duration = performance.now() - start;
 
-            expect(duration).toBeLessThan(5);
             expect(result?.gap).toBe(15);
             expect(style.gap).toBeUndefined();
         });

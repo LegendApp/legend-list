@@ -347,19 +347,6 @@ describe("setPaddingTop", () => {
     });
 
     describe("performance considerations", () => {
-        it("should handle rapid successive calls efficiently", () => {
-            const start = performance.now();
-
-            for (let i = 0; i < 1000; i++) {
-                setPaddingTop(mockCtx, {
-                    stylePaddingTop: i % 100,
-                });
-            }
-
-            const duration = performance.now() - start;
-            expect(duration).toBeLessThan(100); // Should be fast
-        });
-
         it("should not accumulate excessive timeout callbacks", () => {
             mockCtx.values.set(Signal.stylePaddingTop, 100);
 

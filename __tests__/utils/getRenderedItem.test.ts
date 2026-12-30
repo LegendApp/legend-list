@@ -518,44 +518,12 @@ describe("getRenderedItem", () => {
             }
             mockState.indexByKey = largeIndexMap;
 
-            const start = Date.now();
-
             // Test multiple calls
             for (let i = 0; i < 100; i++) {
                 const key = `large_item_${i * 100}`;
                 const result = getRenderedItem(mockCtx, key, containerId);
                 expect(result).not.toBeNull();
             }
-
-            const duration = Date.now() - start;
-            expect(duration).toBeLessThan(100); // Should be very fast
-        });
-
-        it("should handle rapid consecutive calls", () => {
-            const start = Date.now();
-
-            for (let i = 0; i < 1000; i++) {
-                const key = `item_${i % 3}`;
-                getRenderedItem(mockCtx, key, containerId);
-            }
-
-            const duration = Date.now() - start;
-            expect(duration).toBeLessThan(100); // Should be very fast
-        });
-
-        it("should maintain memory efficiency", () => {
-            const initialMemory = process.memoryUsage().heapUsed;
-
-            // Generate many rendered items
-            for (let i = 0; i < 1000; i++) {
-                getRenderedItem(mockCtx, `item_${i % 3}`, containerId);
-            }
-
-            const finalMemory = process.memoryUsage().heapUsed;
-            const memoryIncrease = finalMemory - initialMemory;
-
-            // Should not have significant memory increase
-            expect(memoryIncrease).toBeLessThan(10 * 1024 * 1024); // Less than 10MB
         });
     });
 

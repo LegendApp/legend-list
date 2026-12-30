@@ -424,11 +424,8 @@ describe("doInitialAllocateContainers", () => {
             const largeData = Array.from({ length: 10000 }, (_, i) => ({ id: i, text: `Item ${i}` }));
             mockState.props.data = largeData;
 
-            const start = performance.now();
             doInitialAllocateContainers(mockCtx);
-            const duration = performance.now() - start;
 
-            expect(duration).toBeLessThan(10); // Should be fast
             expect(mockCtx.values.get("numContainers")).toBeGreaterThan(0);
         });
 

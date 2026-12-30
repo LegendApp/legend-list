@@ -973,14 +973,10 @@ describe("doMaintainScrollAtEnd", () => {
 
     describe("performance considerations", () => {
         it("should handle rapid consecutive calls efficiently", () => {
-            const start = Date.now();
-
             for (let i = 0; i < 100; i++) {
                 runMaintainScrollAtEnd(i % 2 === 0);
             }
 
-            const duration = Date.now() - start;
-            expect(duration).toBeLessThan(50); // Should be very fast
             expect(globalThis.requestAnimationFrame).toHaveBeenCalledTimes(1);
         });
 

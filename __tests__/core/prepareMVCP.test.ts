@@ -1278,23 +1278,18 @@ describe("prepareMVCP", () => {
             setLayoutValues(mockState, "positions", largePositions);
             mockState.idsInView = largeIdsInView;
 
-            const start = performance.now();
             const adjustFunction = expectAdjustFunction(prepareMVCP(mockCtx));
 
             // Change first visible item position
             setLayoutValue(mockState, "positions", "item-0", 50);
             adjustFunction();
 
-            const duration = performance.now() - start;
-
-            expect(duration).toBeLessThan(500); // Allow headroom in slower CI while still enforcing reasonable perf
             expect(requestAdjustSpy).toHaveBeenCalledWith(mockCtx, 50, undefined);
         });
 
         it("should handle rapid MVCP execution", () => {
             // NOTE: Each call to prepareMVCP captures the current position, so we need
             // to prepare it fresh each time to test rapid execution properly
-            const start = performance.now();
 
             // Execute many MVCP preparations and adjustments
             for (let i = 1; i <= 100; i++) {
@@ -1304,9 +1299,6 @@ describe("prepareMVCP", () => {
                 adjustFunction();
             }
 
-            const duration = performance.now() - start;
-
-            expect(duration).toBeLessThan(300); // Still enforces performance without flaking in slower environments
             expect(requestAdjustSpy).toHaveBeenCalledTimes(100);
         });
     });

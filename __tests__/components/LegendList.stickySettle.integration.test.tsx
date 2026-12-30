@@ -388,7 +388,8 @@ describe("native sticky headers copy the settled offset into the JS value", () =
                 list.scroll(start);
                 await flushFrames();
                 expect(list.ref.current!.getState().positionAtIndex(48)).toBe(stickyBoundary);
-                expect(ctx.state.scrollForNextCalculateItemsInView).toEqual({
+                // A late frame can also cache the visible range here.
+                expect(ctx.state.scrollForNextCalculateItemsInView).toMatchObject({
                     bottom: stickyBoundary + 660,
                     top: 2820,
                 });

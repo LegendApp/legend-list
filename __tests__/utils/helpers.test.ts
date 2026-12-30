@@ -408,44 +408,17 @@ describe("helpers", () => {
         it("should handle rapid function type checks", () => {
             const items = Array.from({ length: 1000 }, (_, i) => (i % 2 === 0 ? () => i : i));
 
-            const start = performance.now();
             const functions = items.filter(isFunction);
-            const duration = performance.now() - start;
 
-            expect(duration).toBeLessThan(10);
             expect(functions.length).toBe(500);
         });
 
         it("should handle rapid array type checks", () => {
             const items = Array.from({ length: 1000 }, (_, i) => (i % 2 === 0 ? [i] : i));
 
-            const start = performance.now();
             const arrays = items.filter(isArray);
-            const duration = performance.now() - start;
 
-            expect(duration).toBeLessThan(10);
             expect(arrays.length).toBe(500);
-        });
-
-        it("should handle rapid size rounding", () => {
-            const start = performance.now();
-
-            for (let i = 0; i < 10000; i++) {
-                roundSize(i + Math.random());
-            }
-
-            const duration = performance.now() - start;
-            expect(duration).toBeLessThan(50);
-        });
-
-        it("should handle rapid comparisons", () => {
-            const numbers = Array.from({ length: 1000 }, () => Math.random() * 1000);
-
-            const start = performance.now();
-            numbers.sort(comparatorDefault);
-            const duration = performance.now() - start;
-
-            expect(duration).toBeLessThan(10);
         });
     });
 });

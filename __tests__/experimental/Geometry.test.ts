@@ -162,7 +162,8 @@ test("resolving a long fixed prefix whose deviations cancel stays fast and exact
     const started = performance.now();
     alternating.resolveRows(80_000);
     alternating.resolveRows(95_600);
-    expect(performance.now() - started).toBeLessThan(250);
+    // About 5 ms. Deleting cancelled sums made it take over 2 seconds.
+    expect(performance.now() - started).toBeLessThan(1000);
     expect(alternating.offset(95_601)).toBe(95_601 * 50 - 10);
 
     // Outliers, collapsed and variable rows keep exact offsets.

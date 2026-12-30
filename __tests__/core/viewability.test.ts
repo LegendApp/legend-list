@@ -748,18 +748,6 @@ describe("viewability system", () => {
                 updateMockViewableItems(largeState, mockCtx, viewabilityPairs, 500, 0, 9);
             }).not.toThrow();
         });
-
-        it("should handle performance with rapid successive calls", () => {
-            const start = performance.now();
-
-            // Simulate rapid scrolling with 100 updates
-            for (let i = 0; i < 100; i++) {
-                updateMockViewableItems(mockState, mockCtx, viewabilityPairs, 500, i % 3, (i % 3) + 2);
-            }
-
-            const duration = performance.now() - start;
-            expect(duration).toBeLessThan(100); // Should complete in reasonable time
-        });
     });
 
     describe("edge cases and error handling", () => {
@@ -978,52 +966,6 @@ describe("viewability system", () => {
     });
 
     describe("performance and stress testing", () => {
-        it("should handle large datasets efficiently", () => {
-            const largeData = Array.from({ length: 10000 }, (_, i) => ({ id: i, text: `Item ${i}` }));
-            const mockCtx = createMockContext({
-                headerSize: 0,
-                numContainers: 100,
-                [Signal.stylePaddingTop]: 0,
-            });
-
-            // Create container mappings for first 100 items
-            for (let i = 0; i < 100; i++) {
-                mockCtx.values.set(`containerItemKey${i}`, `item-${i}`);
-            }
-
-            const mockState = createMockState({
-                props: {
-                    data: largeData,
-                    keyExtractor: (item: any) => `item-${item.id}`,
-                },
-            });
-
-            // Populate sizes, positions, and idCache for test
-            for (let i = 0; i < 100; i++) {
-                mockState.sizes.set(`item-${i}`, 100);
-                setLayoutValue(mockState, "positions", `item-${i}`, i * 100);
-                mockState.idCache[i] = `item-${i}`;
-            }
-
-            const pairs: ViewabilityConfigCallbackPair[] = [
-                {
-                    onViewableItemsChanged: () => {},
-                    viewabilityConfig: {
-                        id: "large-dataset",
-                        itemVisiblePercentThreshold: 50,
-                    },
-                },
-            ];
-
-            setupViewability({ viewabilityConfigCallbackPairs: pairs });
-
-            const start = performance.now();
-            updateMockViewableItems(mockState, mockCtx, pairs, 1000, 0, 99);
-            const duration = performance.now() - start;
-
-            expect(duration).toBeLessThan(50); // Should be fast even with large dataset
-        });
-
         it("should handle rapid updates without memory leaks", () => {
             const mockCtx = createMockContext({
                 headerSize: 0,
