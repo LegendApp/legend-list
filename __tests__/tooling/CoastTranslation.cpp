@@ -62,6 +62,36 @@ static void testRowCoverage() {
     assert(coversRows({{0, 99, 0, 1}, {100, 200, 1, 2}}, 50, 150, 0, true));
 }
 
+static void testAnimatedJumpResize() {
+    using legendlist::coversRows;
+    std::vector<legendlist::Row> rows;
+    auto append = [&](long i) { rows.push_back({72.0 + i * 72, 144.0 + i * 72, i, i}); };
+    for (long i = 0; i <= 24; ++i) append(i);
+
+    // The toolbar collapses between the instant jump and the first animated step.
+    constexpr double start = 3024 - 3 * 600;
+    assert(coversRows(rows, start, start + 600, 0, false));
+    assert(!coversRows(rows, start, start + 664, 0, false));
+    assert(!coversRows(rows, 1232, 1232 + 664, 0, false));
+    using legendlist::resizedJumpStart;
+    // The real mounted edge is one point beyond the nominal fixed row.
+    rows.back().end = 1873;
+    assert(resizedJumpStart(rows, start, 600, 664, 3) == 1209);
+    assert(resizedJumpStart(rows, start, 600, 600, 3) == start);
+    assert(resizedJumpStart(rows, start, 600, 640, 3) == start);
+    assert(resizedJumpStart(rows, start, 600, 580, 3) == start);
+    rows.back().end = 1872.9;
+    assert(resizedJumpStart(rows, start, 600, 664, 2) == 1208.5);
+    rows.back().end = 1872;
+    // A distant retained row cannot bridge a gap at the new top.
+    auto sparse = rows;
+    sparse.erase(sparse.begin() + 15);
+    assert(resizedJumpStart(sparse, start, 600, 664, 3) == start);
+    append(25);
+    assert(resizedJumpStart(rows, start, 600, 664, 3) == start);
+    assert(coversRows(rows, 1232, 1232 + 664, 0, false));
+}
+
 static void testInitialPlacement() {
     using legendlist::atInitialTarget;
     using legendlist::initialTarget;
@@ -79,6 +109,7 @@ static void testInitialPlacement() {
 }
 
 int main() {
+    testAnimatedJumpResize();
     testInitialPlacement();
     testRecycledRowOrder();
     testRowCoverage();

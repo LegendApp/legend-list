@@ -11,6 +11,8 @@ const RUNTIME_ENTRY_FILES = [
     output("react-native.mjs"),
     output("react-native.web.js"),
     output("react-native.web.mjs"),
+    output("react.development.js"),
+    output("react.development.mjs"),
     output("react.js"),
     output("react.mjs"),
 ];
