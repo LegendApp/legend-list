@@ -128,10 +128,11 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     // A server render has no window to find, but its styles must match.
     const outside = useWindowScroll || !!owner;
     useLayoutEffect(() => {
+        if (!h) return;
         // The window takes its direction from the body, even when the root element has another.
-        const scroller = (owner && useWindowScroll ? document.body : owner) ?? host.current!;
-        if (h) setReversed(getComputedStyle(scroller).direction === "rtl");
-    }, [owner, h, useWindowScroll, props.rtl, props.dir, outer?.direction]);
+        const scroller = owner && owner === document.scrollingElement ? document.body : (owner ?? host.current!);
+        setReversed(getComputedStyle(scroller).direction === "rtl");
+    }, [owner, h, props.rtl, props.dir, outer?.direction]);
     const field = h ? "scrollLeft" : "scrollTop";
     const local = useCallback(() => {
         const node = host.current!;
