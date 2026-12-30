@@ -406,7 +406,11 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 // Rows reached by jumping to the end were positioned from estimates. Keep the
                 // end, not the first visible row, while they measure.
                 if (jump && offset >= end - 1 && !v.request)
-                    v.landing = input.endLanding = { expires: timestamp() + 1000, target: { end: true } };
+                    v.landing = input.endLanding = {
+                        expires: timestamp() + 1000,
+                        jump: true,
+                        target: { end: true },
+                    };
                 clearTimeout(input.refill);
                 // A measurement correction would cancel the browser's Home/End animation.
                 v.fling = true;
