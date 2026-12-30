@@ -45,7 +45,7 @@
 - Fix: On native, columns with a gap fit inside the content container's side padding instead of running past the edge. `paddingStart` and `paddingEnd` count as padding too, including in a horizontal list's length.
 - Fix: End-aligned web lists keep rows visible during large scroll steps.
 - Fix: On web, a list sized by its content, such as one with `maxHeight`, shows its rows again.
-- Fix: On web, in a list with its own scroll area, a row or header that changes height moves the rows below it in the same frame, and a tall row that mounts above the screen no longer covers it for a frame.
+- Fix: On web, in a list with a fixed height, or one that has reached its `maxHeight`, a row or header that changes height moves the rows below it in the same frame, and a tall row that mounts above the screen no longer covers it for a frame.
 - Fix: On web, a footer that changes together with the rows no longer leaves the list short of its end for a frame.
 - Fix: On web, a new `onScroll` callback during a scroll event no longer loses the event.
 - Fix: On web, rows kept with `alwaysRender` stay in item order in the document.

@@ -459,7 +459,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         hidden: false,
         layout: undefined as typeof v.inputs | undefined,
         measure(node: Element, size: number) {
-            this.extents.set(node, (node as HTMLElement)[h ? "offsetWidth" : "offsetHeight"]);
+            const { horizontal } = controls.props;
+            this.extents.set(node, (node as HTMLElement)[horizontal ? "offsetWidth" : "offsetHeight"]);
             if (node === header.current) setHeader(size);
             else if (node === footer.current) setFooter(size);
             else if (node === this.separator) setSeparator(size);
@@ -543,9 +544,10 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     changed ||= v.geometry.offset(row.index) + next > v.scroll - v.leading + 0.5;
             }
             // A host sized by its content would resize here too. The browser reports that as a loop error.
-            const { height } = v;
+            const { height, slack } = v;
             const { total } = v.frame;
-            const elastic = owner || (!v.slack && total > height - 1 && min(total, total + change) < height + 1);
+            const elastic =
+                owner || (total > height - 1 && (slack ? change > slack : min(total, total + change) < height + 1));
             return changed && !elastic;
         };
         const observer = new ResizeObserver((entries) => {

@@ -52,13 +52,23 @@ const { outputFiles } = await esbuild.build({
             }
             if (name === "tall") root.render(<LegendList {...shared} key={name} ref={ref} data={rows(60, () => 900)} estimatedItemSize={300} drawDistance={300} style={style} />);
             if (name === "mixed") root.render(<LegendList {...shared} key={name} ref={ref} data={rows(120, (id) => (id % 3 ? 30 : 700))} estimatedItemSize={100} drawDistance={200} style={style} />);
-            if (name.startsWith("header")) {
+            if (name === "header scaled") {
+                const Scaled = () => {
+                    const [size, grow] = React.useState(40);
+                    const [horizontal, turn] = React.useState(false);
+                    Object.assign(window, { grow, turn });
+                    return <div style={{ transform: "scale(0.99)" }}><LegendList {...shared} data={rows(60, () => 50)} estimatedItemSize={50} horizontal={horizontal}
+                        ListHeaderComponent={<div style={{ height: size, width: size }} />} style={style} /></div>;
+                };
+                root.render(<Scaled key={name} />);
+            }
+            if (name === "header") {
                 const Header = () => {
                     const [size, grow] = React.useState(40);
                     window.grow = grow;
                     return <div style={{ height: size }}>header</div>;
                 };
-                root.render(<div key={name} style={{ transform: name === "header" ? undefined : "scale(0.99)" }}><LegendList {...shared} ref={ref} data={rows(60, () => 50)} estimatedItemSize={50} ListHeaderComponent={Header} style={style} /></div>);
+                root.render(<LegendList {...shared} key={name} ref={ref} data={rows(60, () => 50)} estimatedItemSize={50} ListHeaderComponent={Header} style={style} />);
             }
             if (name === "shrink") {
                 const Shrink = ({ height, padding }) => {
@@ -264,6 +274,8 @@ await check("a header that grows moves the rows in the same frame", async (page)
 await check("a header in a slightly scaled parent settles", async (page) => {
     await page.evaluate(() => render("header scaled"));
     await settle(page);
+    await page.evaluate(() => turn(true));
+    await settle(page);
     const observed = await page.evaluate(async () => {
         grow(80);
         await new Promise((done) => setTimeout(done, 200));
@@ -324,7 +336,8 @@ await check("a row that grows in a content-sized list aligned to its end resizes
     await page.evaluate(() => render("aligned"));
     await settle(page);
     await page.evaluate(() => new ResizeObserver(() => {}).observe(document.querySelector("main")));
-    await steps(page, 20, "grow(50 + frame * 4)");
+    // A row that shrinks leaves space above the rows. The next size needs more than that.
+    await steps(page, 20, "grow(frame % 2 ? 30 : 50 + frame * 4)");
     await settle(page);
     assert.equal(await page.evaluate(() => document.querySelector("main").clientHeight), 280);
 });
