@@ -206,7 +206,7 @@ async function check(label, run) {
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     try {
-        await page.setContent("<style>body{margin:0}</style><main></main>");
+        await page.setContent("<!doctype html><style>body{margin:0}</style><main></main>");
         await page.addScriptTag({ content: outputFiles[0].text });
         await run(page);
         assert.deepEqual(errors, []);
