@@ -310,6 +310,8 @@ export class Viewport<T> {
     }
     content = 0;
     awaitingRows?: boolean;
+    // Empty space above rows that align to the end.
+    slack = 0;
     nativeInset?: number;
     // How far above zero the last scroll command asked to go, beyond any inset that native reports.
     overflow = 0;
@@ -337,9 +339,9 @@ export class Viewport<T> {
             outside = 0,
         } = this.inputs;
         const total = this.geometry.total + header + footer + insetStart + insetEnd + this.trailing;
-        const pad = alignItemsAtEnd ? max(0, this.height + this.minOffset - total - outside) : 0;
-        this.leading = header + insetStart + pad;
-        this.content = total + pad;
+        this.slack = alignItemsAtEnd ? max(0, this.height + this.minOffset - total - outside) : 0;
+        this.leading = header + insetStart + this.slack;
+        this.content = total + this.slack;
         return max(minimum, this.content) + outside;
     }
     remember() {

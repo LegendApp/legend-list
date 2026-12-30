@@ -44,6 +44,11 @@
 - Fix: On Android, an instant scroll made in the same commit that shifts the rows on screen lands on its target, for example a jump sent with a prepend.
 - Fix: On native, columns with a gap fit inside the content container's side padding instead of running past the edge. `paddingStart` and `paddingEnd` count as padding too, including in a horizontal list's length.
 - Fix: End-aligned web lists keep rows visible during large scroll steps.
+- Fix: On web, a list sized by its content, such as one with `maxHeight`, shows its rows again.
+- Fix: On web, in a list whose content is longer than its own scroll area, a row or header that changes height moves the rows below it in the same frame, and a tall row that mounts above the screen no longer covers it for a frame.
+- Fix: On web, a footer that changes together with the rows no longer leaves the list short of its end for a frame.
+- Fix: On web, a new `onScroll` callback during a scroll event no longer loses the event.
+- Fix: On web, rows kept with `alwaysRender` stay in item order in the document.
 - Fix: On web, `maintainScrollAtEnd: { animated: true }` slides to a message that arrives above a typing indicator instead of jumping, and `isFollowingEnd` stays true during the slide.
 - Fix: On web, a scrollbar jump to the end of a list that loads pages with `onEndReached` loads one page and keeps its position, instead of loading every page.
 - Feat: The optional synchronous scroll adapter now includes an Expo config plugin that registers the Android scroll manager during prebuild.
