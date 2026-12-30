@@ -219,9 +219,11 @@ test.each([true, false])("settles a footer when pixel snapping moves it (end-ali
                 />,
             );
         });
-        act(() =>
-            tree.root.findByType(ScrollView).props.onLayout({ nativeEvent: { layout: { height: 620.7, width: 350 } } }),
-        );
+        const resize = (height: number) =>
+            act(() =>
+                tree.root.findByType(ScrollView).props.onLayout({ nativeEvent: { layout: { height, width: 350 } } }),
+            );
+        resize(620.7);
         const wrapper = () => {
             let node = tree.root.findByType(Footer).parent!;
             while (!node.props.onLayout) node = node.parent!;
@@ -249,6 +251,17 @@ test.each([true, false])("settles a footer when pixel snapping moves it (end-ali
         expect(measure(large + 1)).toBeCloseTo((settled as number) - 1);
         expect(ref.current!.getState().contentLength).toBeCloseTo(620.7);
         expect(measure(5)).toBeCloseTo(620.7 - 5);
+
+        // The smaller reading would introduce alignment padding and move the footer again.
+        resize(150 + small + 0.1);
+        expect(measure(large)).toBe(150);
+        expect(measure(small)).toBe(150);
+
+        // Once the rows fill the viewport, resizing the footer cannot move its top.
+        resize(120);
+        expect(measure(large)).toBe(150);
+        expect(measure(small)).toBe(150);
+        expect(footerSize()).toBeCloseTo(small);
     } finally {
         act(() => tree?.unmount());
         PixelRatio.get = ratio;

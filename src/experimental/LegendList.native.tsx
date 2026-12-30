@@ -519,20 +519,28 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     };
     const ratio = ReactNative.PixelRatio.get();
     const epsilon = 1 / ratio + 0.01;
+    // Anchored space absorbs a shrink below the footer. Otherwise only a footer that
+    // fits in the remaining space can move when end alignment adds padding above the rows.
+    const visibleLength = viewport.height + viewport.minOffset - (viewport.inputs?.outside ?? 0);
+    const footerRoom =
+        props.alignItemsAtEnd && !viewport.space
+            ? max(0, visibleLength - viewport.content + (viewport.inputs?.footer ?? 0))
+            : 0;
     const [headerSize, footerSize] = useMemo(
         () =>
             [setHeader, setFooter].map((setSize) => {
-                // An end-aligned footer moves when its size changes, and a fractional size can snap one
-                // pixel smaller or larger depending on position. Keep the larger one so it settles.
-                const tolerance = props.alignItemsAtEnd && setSize === setFooter ? epsilon : 0;
-                const accept = (size: number) =>
-                    setSize((last) => (last! > size && last! - size <= tolerance ? last : size));
+                // A moving fractional footer can snap back and forth by one pixel.
+                const accept = (size: number) => {
+                    if (setSize === setFooter && size < footerRoom) {
+                        setSize((last) => (last! > size && last! - size <= epsilon ? last : size));
+                    } else setSize(size);
+                };
                 return {
                     onLayout: (event: LayoutChangeEvent) => accept(event.nativeEvent.layout[axis]),
                     ref: (node: NativeView | null) => measureNow(node, (width, height) => accept(h ? width : height)),
                 };
             }),
-        [h, epsilon, props.alignItemsAtEnd],
+        [h, epsilon, footerRoom],
     );
     const [placement] = useState(() => {
         const value =
