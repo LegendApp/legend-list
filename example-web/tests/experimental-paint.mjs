@@ -31,6 +31,12 @@ const { outputFiles } = await esbuild.build({
         window.render = (name) => {
             if (name === "content") root.render(<LegendList {...shared} key={name} data={rows(4, () => 40)} estimatedItemSize={40} style={{ maxHeight: 400, width: 300 }} />);
             if (name === "children") root.render(<LegendList key={name} estimatedItemSize={40} style={{ maxHeight: 400, width: 300 }}>{rows(4, () => 40).map((item) => <Row item={item} key={item.id} />)}</LegendList>);
+            if (name.startsWith("space")) {
+                const horizontal = name !== "space vertical";
+                root.render(<div dir={name === "space rtl" ? "rtl" : undefined} key={name}><LegendList {...shared} ref={ref} data={rows(10, () => 200)} estimatedItemSize={200} horizontal={horizontal}
+                    anchoredEndSpace={{ anchorIndex: 9 }} rtl={name === "space rtl"} renderItem={({ item }) => <div data-row={item.id} style={{ height: 200, width: 200 }} />}
+                    style={{ boxSizing: "border-box", display: "flex", flexDirection: horizontal ? "row" : "column", height: 400, padding: 20, width: 600 }} /></div>);
+            }
             if (name === "shadows") root.render(<LegendList {...shared} key={name} data={rows(4, () => 40)} estimatedItemSize={40} style={style}
                 renderItem={({ item }) => item.id === 1 ? <div data-row={1} style={{ boxShadow: "0 0 0 10px rgb(255, 0, 0)", height: 40, margin: "0 20px" }} /> : <Row item={item} />} />);
             if (name === "wrap") {
@@ -270,6 +276,23 @@ await check("a new row that starts on the first screen row never covers the next
     );
     assert.equal(result.overlap, 0);
 });
+for (const [name, size] of [["vertical", 400], ["horizontal", 600], ["rtl", 600]])
+    await check(`a flex host scrolls the anchored row to its start (${name})`, async (page) => {
+        await page.evaluate((value) => render("space " + value), name);
+        await settle(page);
+        await page.evaluate(() => ref.current.scrollToEnd({ animated: false }));
+        await settle(page);
+        const [range, offset] = await page.evaluate((value) => {
+            const node = ref.current.getScrollableNode();
+            const host = node.getBoundingClientRect();
+            const row = document.querySelector('[data-row="9"]').getBoundingClientRect();
+            if (value === "vertical") return [node.scrollHeight, row.top - host.top];
+            return [node.scrollWidth, value === "rtl" ? host.right - row.right : row.left - host.left];
+        }, name);
+        // Nine rows before the anchor, then a full viewport.
+        assert.ok(range >= 9 * 200 + size, `range ${range}`);
+        assert.ok(offset >= 0 && offset <= 20, `offset ${offset}`);
+    });
 await check("a row's shadow shows past the edges of its box", async (page) => {
     await page.evaluate(() => render("shadows"));
     await settle(page);
