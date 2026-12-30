@@ -6,10 +6,16 @@ import type { ContainerItemMetadata, InternalState } from "@/types.internal";
 import { roundSize } from "@/utils/helpers";
 
 const FLOATING_POINT_SLACK = 0.01;
+const ROUND_SIZE_HALF_STEP = 1 / 16;
 
 export function getMeasuredItemSize(size: number, known: number | undefined) {
     if (Platform.isWeb) return Math.round(size);
-    if (known !== undefined && Math.abs(size - known) <= 1 / PixelRatio.get() + FLOATING_POINT_SLACK) return known;
+    // Non-Android native sizes are rounded to 1/8 pt, so the stored baseline
+    // can differ from the previous raw measurement by up to 1/16 pt.
+    const roundingSlack = Platform.OS === "android" ? 0 : ROUND_SIZE_HALF_STEP;
+    if (known !== undefined && Math.abs(size - known) <= 1 / PixelRatio.get() + FLOATING_POINT_SLACK + roundingSlack) {
+        return known;
+    }
     // Rounding Android's measured pixels to eighths of a point can add
     // another pixel between adjacent rows at fractional densities.
     return Platform.OS === "android" ? size : roundSize(size);
