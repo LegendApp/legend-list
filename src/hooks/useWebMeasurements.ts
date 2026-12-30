@@ -29,6 +29,7 @@ export function useWebMeasurements<T>(
     local: () => number,
     scroll: () => void,
     viewportSize: (el: Element | null) => number,
+    readPadding: () => void,
 ) {
     const header = useRef<HTMLDivElement>(null);
     const footer = useRef<HTMLDivElement>(null);
@@ -77,6 +78,7 @@ export function useWebMeasurements<T>(
             else if (node === this.separator) setSeparator(size);
         },
         observer: undefined as ResizeObserver | undefined,
+        readPadding,
         revision: undefined as number | undefined,
         scroll,
         separator: null as Element | null,
@@ -87,6 +89,7 @@ export function useWebMeasurements<T>(
     const listener = useCallback(() => sizes.scroll(), []);
     useLayoutEffect(() => {
         sizes.scroll = scroll;
+        sizes.readPadding = readPadding;
         const target = useWindowScroll ? window : (owner ?? host.current);
         if (target === sizes.target) return;
         sizes.target?.removeEventListener("scroll", listener);
@@ -107,6 +110,7 @@ export function useWebMeasurements<T>(
         const node = host.current!;
         const target = owner ?? node;
         const measure = () => {
+            sizes.readPadding();
             const cross = h ? node.clientHeight : node.clientWidth;
             controls.fitCross(cross - padding);
             resize(viewportSize(target), cross);

@@ -4,7 +4,7 @@ import { flushSync } from "react-dom";
 import type { Controls } from "@/core/Controls";
 import { Commit, Line, Pool } from "@/core/slots";
 import { columnGap, type Row, type Target } from "@/core/Viewport";
-import { normalizeProps, sameValues } from "@/core/validation";
+import { differs, normalizeProps, sameValues } from "@/core/validation";
 import { scrollLookahead } from "@/core/window";
 import {
     useCallback,
@@ -55,6 +55,7 @@ type Props<T> = ListProps<T> &
         renderScrollComponent?: (props: ScrollHostProps) => React.ReactElement | null;
         positionComponentInternal?: PositionComponent;
     };
+type Sides = Record<"paddingBottom" | "paddingLeft" | "paddingRight" | "paddingTop", number>;
 type ScrollHostProps = Record<string, unknown> & {
     children: React.ReactNode;
     horizontal?: boolean;
@@ -78,7 +79,19 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const sign = h && rtl ? -1 : 1;
     const axis = h ? "width" : "height";
     const start = h ? (rtl ? "right" : "left") : "top";
-    const { before, after, padding } = contentPadding(content, h, rtl, content?.paddingInline, content?.paddingBlock);
+    // Only the browser knows the size of a class or of a CSS length such as "1rem".
+    const paddings = Object.entries(content ?? {}).filter(([name]) => name.startsWith("padding"));
+    const resolvesPadding =
+        !!props.contentContainerClassName ||
+        paddings.some(([name, value]) => typeof value === "string" || /(Block|Inline)(Start|End)$/.test(name));
+    const [resolved, setResolved] = useState<Sides>();
+    const { before, after, padding } = contentPadding(
+        resolvesPadding ? { ...content, ...resolved } : content,
+        h,
+        rtl,
+        content?.paddingInline,
+        content?.paddingBlock,
+    );
     // A custom host owns its scrolling, as in the references.
     const useWindowScroll = !custom && props.scrollElement === undefined && props.useWindowScroll;
     const owner = custom
@@ -423,6 +436,47 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             },
         });
     }, [local, onScroll]);
+    const readPadding = () => {
+        const node = layer.current;
+        if (!resolvesPadding || !node?.getClientRects().length) return;
+        const inline = node.style;
+        const { cssText, transition } = inline;
+        const assign = (names: readonly string[], value: string) => {
+            for (const name of names) inline[name as "padding"] = value;
+        };
+        // The rendered style has zeros along the scroll axis, which would hide the padding.
+        assign(["padding", "paddingBlock", "paddingInline"], "");
+        for (const [name, value] of paddings)
+            assign([name], typeof value === "number" ? `${value}px` : String(value ?? ""));
+        inline.transition = "none";
+        const computed = getComputedStyle(node);
+        const next = {} as Sides;
+        for (const side of ["paddingBottom", "paddingLeft", "paddingRight", "paddingTop"] as const)
+            next[side] = Number.parseFloat(computed[side]) || 0;
+        // An empty list leaves all of it to CSS.
+        if (!placeholder) {
+            inline.cssText = cssText;
+            // React writes only the properties that change, so a changed `padding` undoes an unchanged zero.
+            assign(
+                h ? ["paddingInline", "paddingLeft", "paddingRight"] : ["paddingBlock", "paddingBottom", "paddingTop"],
+                "0px",
+            );
+            // Apply the zeros before transitions are back, or a class with one would animate to them.
+            inline.transition = "none";
+            void computed.paddingTop;
+        }
+        inline.transition = transition;
+        if (
+            differs(contentPadding({ ...content, ...next }, h, rtl), { after, before, padding }, [
+                "after",
+                "before",
+                "padding",
+            ])
+        )
+            setResolved(next);
+    };
+    useLayoutEffect(readPadding, [props.contentContainerClassName, JSON.stringify(paddings), h, !placeholder]);
+    // A percentage or a responsive class can change with the size of the list.
     const { bind, ordered, header, footer } = useWebMeasurements(
         layout,
         props,
@@ -434,6 +488,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         local,
         scroll,
         viewportSize,
+        readPadding,
     );
     const hidden = !outside && !custom && !(h ? showX : showY);
     const indicator = hidden ? `legend-list-scrollbar-${h ? "x" : "y"}-hidden` : "";
