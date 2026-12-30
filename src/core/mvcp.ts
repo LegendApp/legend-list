@@ -250,6 +250,7 @@ export function prepareMVCP(
     const { props } = state;
     const {
         maintainVisibleContentPosition: {
+            anchor,
             autoscrollToTopThreshold,
             data: mvcpData,
             size: mvcpScroll,
@@ -257,7 +258,9 @@ export function prepareMVCP(
         },
     } = props;
     const isWeb = Platform.isWeb;
-    const prefersTrailingAnchor = props.alignItemsAtEnd && props.maintainScrollAtEnd;
+    const prefersTrailingAnchor = anchor
+        ? anchor === "end"
+        : Boolean(props.alignItemsAtEnd && props.maintainScrollAtEnd);
     const anchorsRetainedPrepend = !isWeb && prefersTrailingAnchor && !state.scrollingTo && prependedCount > 0;
     const anchorCandidateIds = prefersTrailingAnchor && !anchorsRetainedPrepend ? [...idsInView].reverse() : idsInView;
 
