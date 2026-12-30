@@ -792,8 +792,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             };
             const ready = !props.experimental_hideItemsUntilMeasured || !v.geometry.needsSize(row);
             const style: React.CSSProperties = {
-                // Limit repaints to each recycled row. As with PositionView, this clips row overflow.
-                contain: "paint layout style",
+                // Limit repaints to each recycled row. Paint containment would also clip its shadows and focus rings.
+                contain: "layout style",
                 willChange: !v.fling && !v.browserMotion ? "transform" : undefined,
                 ...position(base + row.top - origin.current),
                 ...column,
