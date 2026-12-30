@@ -45,6 +45,7 @@ const { outputFiles } = await esbuild.build({
                 const App = () => {
                     const [outer, setOuter] = React.useState(null);
                     const list = <LegendList {...shared} ref={ref} refScrollView={scroller} data={rows(20, () => 200)} estimatedItemSize={200} horizontal
+                        ItemSeparatorComponent={() => <div data-separator style={{ height: 200, width: 0 }} />} stickyHeaderIndices={[0]}
                         rtl={{ none: undefined, off: false, on: true }[prop]} renderItem={({ item }) => <div data-row={item.id} style={{ height: 200, width: 200 }} />}
                         scrollElement={owner === "element" ? outer : undefined} style={{ height: 200 }} useWindowScroll={owner === "window"} />;
                     return owner === "element" ? <div ref={setOuter} style={{ overflow: "auto" }}>{outer && list}</div> : list;
@@ -327,6 +328,14 @@ for (const owner of ["own", "element", "window"])
                         [id, reversed],
                     );
                 assert.deepEqual(await read(0), [0, 0], `${dir} ${prop}`);
+                // The separator follows its row.
+                const separator = await page.evaluate((reversed) => {
+                    const row = document.querySelector('[data-row="0"]');
+                    const next = row.parentElement.querySelector("[data-separator]").getBoundingClientRect();
+                    const box = row.getBoundingClientRect();
+                    return reversed ? box.left - next.right : next.left - box.right;
+                }, reversed);
+                assert.equal(separator, 0, `${dir} ${prop}`);
                 await page.evaluate(() => ref.current.scrollToIndex({ animated: false, index: 8 }));
                 await settle(page);
                 assert.deepEqual(await read(8), [0, 1600], `${dir} ${prop}`);
