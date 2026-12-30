@@ -1,3 +1,4 @@
+/** @jsxRuntime automatic */
 import * as React from "react";
 import type {
     LayoutChangeEvent,
@@ -9,7 +10,8 @@ import type {
 
 import type { SynchronousScrollAdapter, SynchronousScrollControllerProps } from "@/types.base";
 import type { Controls } from "./Controls";
-import { cancelFrame, timestamp as now } from "./clock";
+import { timestamp as now } from "./clock";
+import { listLength } from "./Geometry";
 import { abs, finite, max, min } from "./math";
 import { ReactNative } from "./nativeHost";
 import { acknowledge, expectOffset, nativeMotion } from "./nativeMotion";
@@ -17,7 +19,7 @@ import { type Pin, type StickyDriver, stickyShift, stickyTranslation, useNativeS
 import { Position, type PositionComponent } from "./Position.native";
 import { cloneElement, memo, useCallback, useLayoutEffect, useMemo, useReducer, useRef, useState } from "./reactHooks";
 import { Commit, Line, Pool, type Signal, useListener } from "./slots";
-import { endHeld, markerTranslation, nativeOffset, scrollTo } from "./window.native";
+import { markerTranslation, nativeOffset, scrollTo } from "./window.native";
 
 export { internal } from "./Position.native";
 
@@ -34,8 +36,11 @@ import {
     useScrollCallback,
     useViewport,
 } from "./useViewport";
-import { columnGap, type Frame, type Row, stickyTravel } from "./Viewport";
+import { bottomAlignedIndex, columnGap, type Frame, type Row, stickyTravel } from "./Viewport";
 import { normalizeProps, sameValues } from "./validation";
+
+// Keep Platform.OS visible to Metro in both CommonJS and ES modules.
+const Platform = ReactNative.Platform;
 
 type NativeWindow = Parameters<NonNullable<SynchronousScrollControllerProps["onWindow"]>>[0];
 
@@ -75,11 +80,9 @@ function position(h: boolean | undefined, offset: number): Mutable<ViewStyle> {
 type BlockView = React.ComponentType<React.ComponentPropsWithRef<typeof ReactNative.View> & { blockOffset: number }>;
 type MacNative = { NativeComponentRegistry: { get(name: string, config: () => object): BlockView } };
 let macRow: BlockView | false | undefined;
-function lineView(
-    props: React.ComponentProps<typeof ReactNative.View> & { style: Mutable<ViewStyle> },
-    ref: React.Ref<NativeView>,
-) {
-    const { style } = props;
+
+type LineProps = Omit<React.ComponentProps<typeof ReactNative.View>, "style"> & { style: Mutable<ViewStyle> };
+function lineView(props: LineProps, ref: React.Ref<NativeView>, style = props.style) {
     const top = style.top;
     if (finite(top) && top >= 2 ** 22) {
         const low = top % 2 ** 22;
@@ -88,7 +91,7 @@ function lineView(
             style.top = low;
             style.transform = [{ translateY: block }];
         }
-        if (ReactNative.Platform.OS === "macos") {
+        if (Platform.OS === "macos") {
             if (macRow === undefined) {
                 const name = "LegendListRowBlock";
                 // A Fabric-only view has no legacy view manager to supply its prop config.
@@ -102,11 +105,11 @@ function lineView(
             const Block = macRow;
             if (Block) {
                 style.top = low;
-                return <Block {...props} blockOffset={block} ref={ref} />;
+                return <Block {...props} blockOffset={block} ref={ref} style={style} />;
             }
         }
     }
-    return <ReactNative.View {...props} ref={ref} />;
+    return <ReactNative.View {...props} ref={ref} style={style} />;
 }
 
 type NativeProps<T> = Pick<ReturnType<typeof useViewport<T>>, "cell" | "controls"> & {
@@ -114,6 +117,7 @@ type NativeProps<T> = Pick<ReturnType<typeof useViewport<T>>, "cell" | "controls
     outer: number;
     rounding?: number;
     row: Row<T>;
+    clipItemOverflow?: Props<T>["clipItemOverflow"];
     top: number;
     attached: Set<number>;
     inferCross?: boolean;
@@ -139,28 +143,30 @@ type NativeProps<T> = Pick<ReturnType<typeof useViewport<T>>, "cell" | "controls
 // Moving an existing row only updates its host view. Keep the children and
 // measurement callback from the last content render.
 function PlacedView<T>({
+    attributes,
     signal,
     origin,
     outer,
     rounding,
     refView,
-    ...props
 }: {
+    attributes: LineProps;
     signal: Signal<T>;
     origin: number;
     outer: number;
     rounding?: number;
     refView: React.Ref<NativeView>;
-    style: ViewStyle;
-} & Omit<React.ComponentProps<typeof ReactNative.View>, "style">) {
+}) {
     const [top = 0, move] = useState(signal.top);
     // Setting an unchanged position on mount can cost a commit.
     useListener(signal, "move", move, () => signal.top !== top && move(signal.top));
     const fromEnd = top < 0;
     const y = origin + top + (fromEnd ? outer : 0);
     const offset = rounding ? Math.round(y * rounding) / rounding : y;
-    props.style = fromEnd ? { ...props.style, marginTop: offset, top: "100%" } : { ...props.style, top: offset };
-    return lineView(props, refView);
+    const style: ViewStyle = fromEnd
+        ? { ...attributes.style, marginTop: offset, top: "100%" }
+        : { ...attributes.style, top: offset };
+    return lineView(attributes, refView, style);
 }
 
 const NativeRow = memo(function RenderNativeRow<T>(props: NativeProps<T>) {
@@ -211,6 +217,7 @@ const NativeRow = memo(function RenderNativeRow<T>(props: NativeProps<T>) {
         return { pin, shift, translation: stickyTranslation(animated.offset, pin) };
     }, [animated, pinStart, travel, release, reverseOrigin]);
     useLayoutEffect(() => {
+        if (previous.current && curve && previous.current !== curve) animated!.refresh();
         previous.current = curve;
         if (signal) signal.pin = curve?.pin;
     }, [signal, curve]);
@@ -222,6 +229,10 @@ const NativeRow = memo(function RenderNativeRow<T>(props: NativeProps<T>) {
     if (inferCross) style[cross] = undefined;
     if (!ready) style.opacity = 0;
     if (sticky) style.zIndex = index + 1000;
+    const clip = props.clipItemOverflow;
+    if (clip && !sticky && !custom && row.item !== undefined && (clip === true || clip(row.item, index))) {
+        style.overflow = "hidden";
+    }
     const cell = props.cell(row, identity, props.separator);
     const children = backdrop ? (
         <>
@@ -298,7 +309,7 @@ const NativeRow = memo(function RenderNativeRow<T>(props: NativeProps<T>) {
     if (signal)
         return (
             <PlacedView
-                {...attributes}
+                attributes={attributes}
                 origin={top}
                 outer={outer}
                 refView={refView}
@@ -351,7 +362,7 @@ function MeasureRequests<T>({
 function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const ios = ReactNative.Platform.OS === "ios";
     const android = ReactNative.Platform.OS === "android";
-    const macos = ReactNative.Platform.OS === "macos";
+    const macos = Platform.OS === "macos";
     const normalized = normalizeProps(inputProps);
     const host = useRef<NativeScroller>(null);
     const { horizontal: h, ItemSeparatorComponent: Separator } = normalized;
@@ -379,15 +390,13 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         resized?: { expires: number; offset: number };
         timestamp?: number;
         confirm?: boolean;
-        mounted?: number;
         reach: number;
     }>(() => ({ reach: 0 }));
     const write = useCallback((offset: number, owner: Controls<T>) => {
+        // The reveal supplies this offset. A queued command could run again after the measured rows mount.
+        if (reservation?.pending) return expectOffset(owner, offset);
         if (ios && !owner.active) owner.view.held?.receipts?.record(hostPosition.offset);
         receipt.awaiting = true;
-        // The reveal mounts the offset. Android can run a command sent before the scroll view exists after that.
-        // Another offset, such as one that `onReady` asks for, still needs a command.
-        if (reserved.current && (owner.placing || offset === receipt.mounted)) return expectOffset(owner, offset);
         // Measurement can move the anchor again after UIKit has ended deceleration.
         receipt.correction =
             !owner.moving && (owner.active || owner.view.frame.correction === offset) ? offset : undefined;
@@ -410,30 +419,40 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const nativeWindow = !!Controller && distance > 0 && (ios || android);
     const [sampled, setSampled] = useState(false);
     const anchored = props.initialScrollAtEnd || props.initialScrollIndex != null;
-    // A custom scroll component can report an inset that moves the end, unless the list knows it up front.
-    const [reserves] = useState(
-        () =>
-            android &&
-            !h &&
-            !!props.initialScrollAtEnd &&
-            (!renderScrollComponent || props.pendingContentInsetEndInternal !== undefined),
-    );
-    const [visible, reveal] = useReducer(
+    const knownInset = props.initialContentInsetEndInternal !== undefined;
+    // Android clamps offsets to the previous height. Reserve space until reveal.
+    const [reservation] = useState(() => {
+        if (!android || h || (renderScrollComponent && !knownInset)) return;
+        const index = bottomAlignedIndex(props.initialScrollIndex);
+        if (
+            nativeWindow &&
+            !props.showImmediately &&
+            !props.anchoredEndSpace &&
+            index !== undefined &&
+            index === listLength(props) - 1
+        )
+            return { end: false, late: false, pending: true };
+        if (props.initialScrollAtEnd) return { end: true, late: false, pending: true };
+    });
+    const [revealed, reveal] = useReducer(
         () => true,
-        !!((props.showImmediately && !reserves) || (getFixedItemSize && !ios && !android) || !anchored),
+        !!((props.showImmediately && !reservation) || (getFixedItemSize && !ios && !android) || !anchored),
     );
+    // An empty host can show its placeholder before it has an offset to place.
+    const showingPlaceholder = reservation?.end && !revealed && !props.children && !listLength(props);
+    const visible = revealed || !!showingPlaceholder;
     const placing = ios && !visible;
-    // Android clamps an offset to the content height it already has, so the content stays tall until the
-    // measured rows, their height and their offset can arrive in one commit.
-    const reserving = reserves && !visible;
-    // The native controller mounts its own first window on iOS.
-    const fillsFromEnd = reserving || (placing && !h && !nativeWindow && !!props.initialScrollAtEnd);
+    const reserving = !!reservation && !visible;
+    // Android can clamp the reveal offset to the very first layout, before any rows exist.
+    const openingEstimate = reserving
+        ? Math.ceil(listLength(props) / (props.overrideItemLayout ? 1 : columns)) * (props.estimatedItemSize ?? 100)
+        : 0;
+    const fillsFromEnd =
+        (reserving && reservation.end) || (placing && !h && !nativeWindow && !!props.initialScrollAtEnd);
     // A measured opening can move away from the seed before iOS confirms its offset.
-    // Fixed Android openings also need scroll samples to confirm placement.
     const suppress =
         nativeWindow &&
-        !placing &&
-        (visible || !getFixedItemSize) &&
+        (visible || (!ios && !getFixedItemSize)) &&
         !sampled &&
         !renderScrollComponent &&
         !props.snapToIndices &&
@@ -465,8 +484,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         [],
     );
     // The anchor has to mount before an Android opening is revealed, which can come before the first onLayout.
-    const [forwarded, setForwarded] = useState<(() => boolean) | undefined>(() => (reserves ? readAnchor : undefined));
-    const nativeAnchor = wrapped ? forwarded : anchor;
+    const [forwarded, setForwarded] = useState(!!reservation);
+    const nativeAnchor = wrapped ? (forwarded ? readAnchor : undefined) : anchor;
     const opening = nativeWindow && ios ? adapter?.getOpening?.(props, placing, content?.minHeight) : undefined;
     const {
         adjustment,
@@ -510,9 +529,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         },
     );
     const checkAnchor = () => {
-        if (!wrapped) return;
-        const enabled = readAnchor();
-        setForwarded(() => (enabled ? readAnchor : undefined));
+        if (wrapped) setForwarded(readAnchor());
     };
     const ratio = ReactNative.PixelRatio.get();
     const epsilon = 1 / ratio + 0.01;
@@ -531,58 +548,56 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             }),
         [h, epsilon, props.alignItemsAtEnd],
     );
-    const [initial] = useState(() => {
+    const [placement] = useState(() => {
         const value =
             (anchored ? undefined : props.initialScrollOffset) ??
             (viewport.height && viewport.scroll ? nativeOffset(controls, viewport.scroll) : undefined) ??
             (ios && !h && !anchored && props.contentInset?.top && props.contentInset.top > 0
                 ? -props.contentInset.top
                 : undefined);
-        if (value !== undefined) return { x: 0, y: 0, [coordinate]: value };
+        const seed = value === undefined ? undefined : { x: 0, y: 0, [coordinate]: value };
+        return { offset: reservation ? undefined : seed, seed };
     });
     const onScroll = useScrollCallback(props.onScroll, props.scrollEventThrottle);
     const [coordinateEpoch, refreshCoordinates] = useReducer((n: number) => n + 1, 0);
     const generation = frame.generation;
-    // Mount the iOS offset with the measured rows. After reveal UIKit owns the offset.
-    // Android must receive a new offset on reveal even when the estimate was exact.
-    const placed = useRef(reserving ? undefined : initial);
-    const reserved = useRef(reserving);
-    const mountOffset =
-        reserved.current && visible
-            ? // Android cuts this offset down to a whole pixel, but rounds a scroll command to the nearest one.
-              { x: 0, y: (Math.round(viewport.scroll * ratio) + 0.25) / ratio }
-            : placing && !h && generation
-              ? { x: 0, y: viewport.scroll }
-              : placed.current;
-    if (reserved.current && visible) {
-        receipt.awaiting = true;
-        receipt.mounted = viewport.scroll;
+    // iOS tracks measurements until reveal. Android applies the offset once, on reveal.
+    let mountOffset = placement.offset;
+    if ((placing && !h && generation) || (reservation?.pending && revealed && !reservation.late)) {
+        // React Native truncates contentOffset but rounds scroll commands.
+        const y = reservation?.pending ? (Math.round(viewport.scroll * ratio) + 0.25) / ratio : viewport.scroll;
+        mountOffset = { x: 0, y };
     }
-    const motion = useMemo(() => nativeMotion(controls, !!h), [h]);
+    const motion = useMemo(() => nativeMotion(controls, !!h, reservation, write), [h]);
+    const waitingForRows = ready && reserving && viewport.needsRows(reservation.end);
     useLayoutEffect(() => {
         if (visible || !ready) return;
-        // Rows without a size would move the end again before Android has mounted the anchor that follows it.
-        if (reserving) return viewport.filling || viewport.needsRows(true) ? undefined : reveal();
-        // A followed end can still receive the old screen-sized offset after the host shrinks.
-        const retargeted = opening?.follow && props.initialScrollAtEnd && initial?.y !== viewport.scroll;
-        // Android can drop the first write while it mounts the content view, so fixed rows still wait.
-        const needsOffset = android && (viewport.scroll !== 0 || nativeOffset(controls, 0) !== 0);
-        if (!retargeted && !needsOffset && frame.rows.length && frame.rows.every((row) => row.fixed)) return reveal();
-        return motion.waitForInitial(reveal, initial?.[coordinate]);
-    }, [motion, visible, ready, reserving && frame]);
-    useLayoutEffect(() => {
-        if (!reserving || !ready) return;
-        // A detached row can miss its measurement. Release the reservation even if no more frames arrive.
-        const timeout = setTimeout(reveal, 450);
-        return () => clearTimeout(timeout);
-    }, [reserving, ready]);
-    useLayoutEffect(() => {
-        // A timed-out end fill still needs a normal window around the unmeasured row.
-        if (!fillsFromEnd && viewport.filling) {
-            viewport.filling = false;
-            publish(viewport.relayout());
+        const open = () => {
+            // A detached row can miss measurement. Fall back to the normal window on timeout.
+            if (viewport.fillsFromEnd && viewport.needsRows()) {
+                viewport.fillsFromEnd = false;
+                publish(viewport.relayout());
+            }
+            if (reservation?.late) {
+                // A mounted host clamps contentOffset before layout. Move its anchor with the rows.
+                hostPosition.offset = min(controls.observed ?? 0, max(0, viewport.endOffset));
+                viewport.shift += viewport.scroll - hostPosition.offset;
+                motion.mountedSize(0);
+                motion.write(viewport.scroll);
+            }
+            reveal();
+        };
+        if (reserving) {
+            if (!waitingForRows) return open();
+            const timer = setTimeout(open, 450);
+            return () => clearTimeout(timer);
         }
-    }, [fillsFromEnd]);
+        // A followed end can still receive the old screen-sized offset after the host shrinks.
+        const retargeted = opening?.follow && props.initialScrollAtEnd && placement.seed?.y !== viewport.scroll;
+        const needsReceipt = retargeted || (android && nativeOffset(controls, viewport.scroll) !== 0);
+        if (!needsReceipt && frame.rows.length && frame.rows.every((row) => row.fixed)) return reveal();
+        return motion.waitForInitial(open, placement.seed?.[coordinate]);
+    }, [motion, visible, ready, waitingForRows]);
     useLayoutEffect(motion.mount, [motion]);
 
     useLayoutEffect(() => {
@@ -656,7 +671,21 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 onScrollbarDrag(dragging: boolean) {
                     if (active) publish(viewport.update({ dragging, generation }));
                 },
-                onWindow(request: NativeWindow) {
+                onWindow(request: NativeWindow & { epoch?: number }) {
+                    if (Platform.OS === "macos") {
+                        // Refill at the last observed position before coasting, without confirming a new offset.
+                        if (
+                            !active ||
+                            controls.moving ||
+                            request.epoch !== generation ||
+                            abs(request.viewport - viewport.height) >= 1
+                        )
+                            return;
+                        const shown = viewport.frame;
+                        const next = viewport.update({ generation, window: undefined });
+                        if (next !== shown) publish(next);
+                        return;
+                    }
                     const { currentOffset } = request;
                     if (
                         !active ||
@@ -693,25 +722,18 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
 
     const { resolveScrollTagRef } = preparation;
     useLayoutEffect(() => {
-        placed.current = mountOffset;
-        if (reserving) viewport.nativeSize = reservedExtent(frame.total);
-        else if (reserved.current) viewport.openedAtEnd = viewport.atEnd;
-        reserved.current = reserving;
+        if (reserving) viewport.nativeSize = reservedExtent(frame.total || openingEstimate);
+        placement.offset = mountOffset;
+        if (showingPlaceholder) reservation.late = true;
+        if (revealed && reservation?.pending) {
+            if (reservation.end) viewport.openedAtEnd = viewport.atEnd;
+            receipt.awaiting = true;
+            reservation.pending = false;
+        }
         receipt.confirm = suppress;
         receipt.reach = windowDistance;
         resolveScrollTagRef.current?.();
     });
-
-    const followEnd = (shown: Frame<T>) => {
-        if (shown !== viewport.frame || !viewport.queuedEnd || endHeld(viewport)) return;
-        const ticket = requestAnimationFrame(() => {
-            if (!viewport.queuedEnd || endHeld(viewport)) return;
-            viewport.queuedEnd = false;
-            motion.toEnd(write);
-        });
-        return () => cancelFrame(ticket);
-    };
-    useLayoutEffect(() => (stream.ran !== frame ? followEnd(frame) : undefined), [frame]);
 
     // At large offsets Fabric subtracts rounded float coordinates to measure Android rows.
     const isDistant = () => android && viewport.scroll >= 2 ** 18;
@@ -825,7 +847,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const sticky = useNativeSticky(controls, host, coordinate, refreshCoordinates, Header);
     const Extent = !h && props.contentExtentComponentInternal;
     // Until the scroll view applies its inset, the layer owns the entire gap, including anchored blank space.
-    const pendingInset = props.pendingContentInsetEndInternal !== undefined;
+    const pendingInset = knownInset && controls.inset === undefined;
     const outer = () =>
         (viewport.inputs?.outside ?? 0) + (props.anchoredEndSpaceOwnerInternal === "scroll" ? viewport.trailing : 0);
     // The percentage resolves against the row layer. Insets outside it belong in the offset.
@@ -834,7 +856,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const rowOuter = props.alignItemsAtEnd && !pendingInset ? outer() : 0;
     const multi = columns > 1;
     const gap = columnGap(props.columnWrapperStyle);
-    const available = viewport.inputs?.cross ?? 0;
+    // Columns share the row layer, which is inside the content padding.
+    const available = max(0, (viewport.inputs?.cross ?? 0) - padding);
     const unit = (available + gap) / columns;
     const custom = props.positionComponentInternal;
     const epoch = custom ? adjustment(frame) : 0;
@@ -853,7 +876,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                             : undefined
                     }
                 >
-                    <Separator leadingItem={item} />
+                    {/* Retain createElement's defaultProps handling for user separators. */}
+                    {React.createElement(Separator, { leadingItem: item })}
                 </ReactNative.View>
             )),
         [Separator, axis],
@@ -880,6 +904,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     attached={attached}
                     backdrop={following === undefined ? undefined : props.stickyHeaderConfig?.backdropComponent}
                     cell={cell}
+                    clipItemOverflow={props.clipItemOverflow}
                     controls={controls}
                     custom={custom}
                     driver={driver}
@@ -921,6 +946,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             epoch,
             custom && controls.moving,
             cell,
+            props.clipItemOverflow,
             props.stickyHeaderConfig?.backdropComponent,
             props.stickyHeaderConfig?.offset,
             hideUntilMeasured,
@@ -961,10 +987,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const run = (next: Frame<T>) => {
         commit(next);
         resolveScrollTagRef.current?.();
-        const cancel = followEnd(next);
         committed.current = next;
         measure();
-        return cancel;
     };
     // Native coverage checks apply only to the virtualized rows.
     // The scroll extent also includes padding, headers, and footers.
@@ -994,7 +1018,11 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         <Commit frame={frame} outdated={outdated} run={run} same={same} stream={stream}>
             {(shown, hold) => {
                 const contentSize = max(0, shown.total - outer());
-                const extent = reserving ? reservedExtent(shown.total) : pendingInset ? shown.total : contentSize;
+                const extent = reserving
+                    ? reservedExtent(shown.total || openingEstimate)
+                    : pendingInset
+                      ? shown.total
+                      : contentSize;
                 const markRows = layerID && !h && extent !== viewport.geometry.total;
                 const rows = (
                     <ReactNative.View
@@ -1182,7 +1210,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             placeholder
                 ? props.alignItemsAtEnd && { flexGrow: 1 }
                 : h
-                  ? { paddingHorizontal: 0, paddingLeft: 0, paddingRight: 0 }
+                  ? { paddingEnd: 0, paddingHorizontal: 0, paddingLeft: 0, paddingRight: 0, paddingStart: 0 }
                   : { paddingBottom: 0, paddingTop: 0, paddingVertical: 0 },
         ],
         contentInsetAdjustmentBehavior: "never",
@@ -1229,8 +1257,10 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                       (!pendingOffset && staleOffset(contentSize?.height, raw)) ||
                       staleWidth(contentSize?.width) ||
                       oldWrite(raw)
-                  )
+                  ) {
+                      motion.confirmEnd(nativeOffset(controls, raw, contentSize?.width));
                       return onScroll?.(event);
+                  }
                   receipt.resized = undefined;
                   if (finite(timestamp)) receipt.timestamp = timestamp;
                   if (!h && !props.contentInset && !controls.inset) viewport.nativeInset = contentInset?.top;

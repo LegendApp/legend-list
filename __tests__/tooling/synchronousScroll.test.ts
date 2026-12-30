@@ -58,3 +58,15 @@ it.if(process.platform === "darwin")("keeps momentum across independently rounde
         rmSync(dir, { force: true, recursive: true });
     }
 });
+
+it.if(process.platform === "darwin")("paces only attached macOS lists and restores AppKit delivery", () => {
+    const dir = mkdtempSync(resolve(tmpdir(), "legend-list-wheels-"));
+    try {
+        const source = resolve(import.meta.dir, "WheelPacing.mm");
+        const test = resolve(dir, "WheelPacing");
+        execFileSync("xcrun", ["clang++", "-std=c++20", "-fobjc-arc", "-framework", "AppKit", source, "-o", test]);
+        execFileSync(test);
+    } finally {
+        rmSync(dir, { force: true, recursive: true });
+    }
+});

@@ -1,7 +1,7 @@
 import { observeDataSource } from "@/core/DataSourceObserver";
 import { DataSourceAdapter } from "@/core/IndexedData";
 import { createDataSource } from "@/data-source";
-import { Viewport } from "@/experimental/Viewport";
+import { type ListInputs, Viewport } from "@/experimental/Viewport";
 import type { DataSourceMutationBatch } from "@/types.base";
 import { expect, test } from "bun:test";
 import { sourceFor } from "../helpers/sourceFor";
@@ -563,6 +563,48 @@ test("rows deleted at the end do not move the list when the viewport shrinks lat
     expect(viewport.scroll).toBe(4600);
     render(fewer, 200);
     expect(viewport.scroll).toBe(4600);
+});
+
+test.each(["array", "source"])("refreshing fixed sizes keeps the rows on screen in place (%s)", (kind) => {
+    const length = 2_000;
+    // Tall section headers that the shared estimate does not describe.
+    const sizeAt = (row: number, line: number) => (row % 50 ? line : 120);
+    const data = Array.from({ length }, (_, i) => i);
+    const source = createDataSource({ getItem: (index) => index, getKey: String, getLength: () => length });
+    const viewport = new Viewport<number>();
+    const render = (line: number, extra: Partial<ListInputs<number>> = {}) =>
+        viewport.update({
+            height: 400,
+            inputs: {
+                ...(kind === "array" ? { data, keyExtractor: String } : { dataSource: source }),
+                estimatedItemSize: 20,
+                estimateFromRows: "visible",
+                extraData: line,
+                getFixedItemSize: (row) => sizeAt(row, line),
+                ...extra,
+            },
+        });
+    const visible = () => {
+        const top = viewport.scroll - viewport.leading;
+        const row = viewport.frame.rows.find(({ index }) => index === viewport.start)!;
+        return [row.index, Math.round((row.top - top) * 1000) / 1000];
+    };
+    render(20);
+    viewport.update({ target: { index: 1_010, viewOffset: 0 } });
+    expect(visible()).toEqual([1_010, 0]);
+    viewport.update({ observed: viewport.scroll + 5 });
+    expect(visible()).toEqual([1_010, -5]);
+    // A parent that renders again with an inline callback changes no size.
+    render(20);
+    render(20);
+    expect(visible()).toEqual([1_010, -5]);
+    // Every row grows, including the ones above the viewport.
+    render(27);
+    expect(visible()).toEqual([1_010, -5]);
+    // Turning size stabilization off keeps the raw offset.
+    const { scroll } = viewport;
+    render(20, { maintainVisibleContentPosition: { size: false } });
+    expect(viewport.scroll).toBe(scroll);
 });
 
 test("refreshing fixed sizes does not count as new data near the start", () => {

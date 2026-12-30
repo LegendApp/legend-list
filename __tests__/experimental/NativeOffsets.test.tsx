@@ -136,6 +136,66 @@ test("an iOS list at its start stays below its top inset", () => {
     }
 });
 
+test.each([true, false])(
+    "a new iOS chat follows its first reply below a top inset (opens at end: %s)",
+    (opensAtEnd) => {
+        const os = Platform.OS;
+        Object.assign(Platform, { OS: "ios" });
+        let host!: ScrollViewProps;
+        const writes: number[] = [];
+        const Host = React.forwardRef((props: ScrollViewProps, ref) => {
+            host = props;
+            React.useImperativeHandle(ref, () => ({ scrollTo: ({ y }: { y: number }) => writes.push(y) }));
+            return <View>{props.children}</View>;
+        });
+        const list = React.createRef<LegendListRef>();
+        const render = (count: number) => (
+            <LegendList
+                alignItemsAtEnd
+                contentInset={{ bottom: 0, left: 0, right: 0, top: 107 }}
+                data={Array.from({ length: count }, (_, i) => i)}
+                getFixedItemSize={() => 50}
+                initialScrollAtEnd={opensAtEnd}
+                keyExtractor={String}
+                maintainScrollAtEnd
+                maintainScrollAtEndThreshold={0}
+                ref={list}
+                renderItem={() => null}
+                renderScrollComponent={(props) => <Host {...props} />}
+            />
+        );
+        const layout = { height: 700, width: 350 };
+        const deliver = (y: number, height: number) =>
+            act(() =>
+                host.onScroll!({
+                    nativeEvent: {
+                        contentInset: { bottom: 0, left: 0, right: 0, top: 107 },
+                        contentOffset: { x: 0, y },
+                        contentSize: { height, width: 350 },
+                        layoutMeasurement: layout,
+                    },
+                } as never),
+            );
+        let tree!: ReactTestRenderer;
+        try {
+            act(() => {
+                tree = TestRenderer.create(render(0));
+            });
+            act(() => host.onLayout!({ nativeEvent: { layout } } as never));
+            // UIKit rests content that fits below the inset at the inset.
+            deliver(-107, 593);
+            expect(list.current!.getState().isAtEnd).toBe(true);
+            act(() => tree.update(render(5)));
+            expect(list.current!.getState().isAtEnd).toBe(true);
+            act(() => tree.update(render(30)));
+            expect(writes.at(-1)).toBe(800);
+        } finally {
+            act(() => tree?.unmount());
+            Object.assign(Platform, { OS: os });
+        }
+    },
+);
+
 test.each([true, false])("settles a footer when pixel snapping moves it (end-aligned: %s)", (alignItemsAtEnd) => {
     const os = Platform.OS;
     const ratio = PixelRatio.get;

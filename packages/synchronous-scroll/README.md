@@ -38,6 +38,20 @@ components must forward the list's children and scroll ref.
 
 The adapter uses ordinary scrolling when its native controller is unavailable.
 
+On macOS, the adapter paces precise vertical wheel input on standard Fabric
+scroll views while a synchronous list is attached. The first movement passes
+through immediately. If another arrives before AppKit proposes a position,
+the adapter queues it until the proposal or a one-refresh timeout. This
+reduces combined jumps and gives the list time to prepare the next rows.
+The adapter checks coverage before allowing the clip to move. On release,
+the experimental list refills around the last observed position.
+
+The adapter temporarily disables process-wide mouse coalescing during a
+paced gesture. It restores the previous setting when the gesture ends or
+times out. Detaching restores the scroll view's original class and the last
+detach removes the local wheel monitor. For a comparison, launch the app
+with `-LegendListDisablePacing 1` and restart without it to re-enable pacing.
+
 On macOS, installing the package also enables precise placement of distant
 vertical rows, even when synchronous scrolling is off. Rebuild both packages
 together. LegendList keeps the row and its children near zero in Yoga, then

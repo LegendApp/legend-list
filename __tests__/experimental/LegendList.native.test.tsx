@@ -252,6 +252,105 @@ test.each([false, true])("includes content gaps between rows only (horizontal: %
     }
 });
 
+test.each([
+    [{}, 400],
+    [{ padding: 16 }, 368],
+    [{ paddingHorizontal: 16 }, 368],
+    [{ padding: 4, paddingLeft: 10, paddingRight: 20 }, 370],
+    [{ paddingEnd: 20, paddingStart: 10 }, 370],
+    [{ paddingHorizontal: 16, paddingStart: 0 }, 384],
+])("columns with a gap fill the width inside the content padding %j", (content, width) => {
+    const header = <Text>header</Text>;
+    const footer = <Text>footer</Text>;
+    const list = (gap: object, rtl?: boolean) => (
+        <LegendList
+            columnWrapperStyle={gap}
+            contentContainerStyle={content}
+            data={[1, 2, 3, 4, 5, 6]}
+            getFixedItemSize={() => 50}
+            keyExtractor={String}
+            ListFooterComponent={footer}
+            ListHeaderComponent={header}
+            numColumns={3}
+            renderItem={({ item }) => <Text>{item}</Text>}
+            rtl={rtl}
+        />
+    );
+    let tree!: ReactTestRenderer;
+    // The style of the absolute view that the list wraps around this text.
+    const place = (child: unknown) => {
+        let node = tree.root.find((view) => view.type === Text && view.props.children === child).parent!;
+        while (StyleSheet.flatten(node.props.style)?.position !== "absolute") node = node.parent!;
+        return StyleSheet.flatten(node.props.style);
+    };
+    const check = (gap: number) => {
+        const column = (width - 2 * gap) / 3;
+        for (const [index, item] of [1, 2, 3].entries()) {
+            expect(place(item).start).toBeCloseTo(index * (column + gap), 5);
+            expect(place(item).width).toBeCloseTo(column, 5);
+        }
+        for (const edge of ["header", "footer"]) expect(place(edge).width).toBe("100%");
+    };
+    try {
+        act(() => {
+            tree = TestRenderer.create(list({ gap: 12 }));
+        });
+        act(() =>
+            tree.root.findByType(ScrollView).props.onLayout({ nativeEvent: { layout: { height: 400, width: 400 } } }),
+        );
+        check(12);
+        act(() => tree.update(list({ columnGap: 6, rowGap: 20 })));
+        check(6);
+        act(() => tree.update(list({ gap: 12 }, true)));
+        check(12);
+        // Without a gap the columns are shares of the padded row layer.
+        act(() => tree.update(list({ rowGap: 20 })));
+        expect(Number.parseFloat(place(3).width as string)).toBeCloseTo(100 / 3, 3);
+    } finally {
+        act(() => tree?.unmount());
+    }
+});
+
+test.each([false, true])("a horizontal list measures its start and end padding (rtl: %s)", (rtl) => {
+    const ref = React.createRef<Handle>();
+    const list = (content: object) => (
+        <LegendList
+            contentContainerStyle={content}
+            data={[1, 2, 3]}
+            estimatedListSize={{ height: 320, width: 100 }}
+            getFixedItemSize={() => 50}
+            horizontal
+            keyExtractor={String}
+            ListHeaderComponent={<Text>header</Text>}
+            ref={ref}
+            renderItem={() => null}
+            rtl={rtl}
+            showImmediately
+        />
+    );
+    let tree!: ReactTestRenderer;
+    const header = () => {
+        let node = tree.root.findByType(Text).parent!;
+        while (!node.props.style) node = node.parent!;
+        return StyleSheet.flatten(node.props.style).start;
+    };
+    try {
+        act(() => {
+            tree = TestRenderer.create(list({ [rtl ? "paddingRight" : "paddingLeft"]: 10, paddingHorizontal: 20 }));
+        });
+        expect(ref.current!.getState().contentLength).toBe(180);
+        expect(header()).toBe(10);
+        act(() => tree.update(list({ paddingEnd: 20, paddingHorizontal: 5, paddingStart: 10 })));
+        expect(ref.current!.getState().contentLength).toBe(180);
+        expect(header()).toBe(10);
+        // The list adds the padding to its own offsets, so the host must not apply it again.
+        const host = StyleSheet.flatten(tree.root.findByType(ScrollView).props.contentContainerStyle);
+        expect(host).toMatchObject({ paddingEnd: 0, paddingStart: 0 });
+    } finally {
+        act(() => tree?.unmount());
+    }
+});
+
 test("an absolute selection toolbar spans the content without contributing to its size", () => {
     const ref = React.createRef<Handle>();
     const toolbar = <View testID="toolbar" />;
@@ -1974,6 +2073,69 @@ test.each(["ios", "android"])("follows the end when native content length arrive
         list.scroll(800, 1100);
         act(() => clock.advance(600));
         expect(list.writes).toEqual(writes);
+    } finally {
+        list.unmount();
+        clock.restore();
+        Object.assign(Platform, { OS: saved });
+    }
+});
+
+test.each(["ios", "android"])("%s confirms a new end write, not the one before it", (os) => {
+    const saved = Platform.OS;
+    Object.assign(Platform, { OS: os });
+    const clock = installFakeClock();
+    const list = motionList({ getFixedItemSize: undefined });
+    const wait = (ms: number) => act(() => clock.advance(ms));
+    try {
+        list.extent(1000);
+        list.grow(4);
+        list.extent(1200);
+        wait(32);
+        // The report is 100 short of the end. Its check is due after the next write.
+        list.scroll(800, 1200);
+        wait(80);
+        act(() => list.ref.current!.setItemSize("23", { height: 65, width: 300 }));
+        list.extent(1215);
+        wait(48);
+        list.scroll(900, 1215);
+        wait(300);
+        expect(list.ref.current!.getState().scroll).toBe(915);
+        expect(list.writes.at(-1)).toBe(915);
+    } finally {
+        list.unmount();
+        clock.restore();
+        Object.assign(Platform, { OS: saved });
+    }
+});
+
+test("iOS keeps following the end when it reports an older offset before an end write lands", () => {
+    const saved = Platform.OS;
+    Object.assign(Platform, { OS: "ios" });
+    const clock = installFakeClock();
+    const list = motionList({ getFixedItemSize: undefined });
+    const resize = (index: number, height: number) =>
+        act(() => list.ref.current!.setItemSize(String(index), { height, width: 300 }));
+    try {
+        list.grow(4);
+        list.extent(1200);
+        expect(list.writes.at(-1)).toBe(900);
+        list.scroll(700, 1200);
+        resize(23, 150);
+        list.scroll(900, 1300);
+        act(() => clock.advance(200));
+        expect(list.writes.at(-1)).toBe(1000);
+        list.scroll(1000, 1300);
+        const writes = list.writes.length;
+        act(() => clock.advance(500));
+        expect(list.writes).toHaveLength(writes);
+        // The reader can still leave the end.
+        list.run("onScrollBeginDrag");
+        list.scroll(700, 1300);
+        list.run("onScrollEndDrag", 700);
+        act(() => clock.advance(500));
+        resize(23, 200);
+        act(() => clock.advance(500));
+        expect(list.writes).toHaveLength(writes);
     } finally {
         list.unmount();
         clock.restore();
@@ -4293,6 +4455,91 @@ test("an RTL list ignores a scroll event that still reports the width from befor
     }
 });
 
+test.each([
+    ["ios", true, -62],
+    ["ios", false, 0],
+    ["android", true, 0],
+] as const)("scrolls above zero only for an iOS host that allows overflow (%s, %s)", (os, allowed, top) => {
+    const previous = Platform.OS;
+    Platform.OS = os;
+    const clock = installFakeClock();
+    const ref = React.createRef<Handle>();
+    let tree: ReactTestRenderer | undefined;
+    let surface!: React.ComponentProps<typeof ScrollView>;
+    const writes: number[] = [];
+    // The wrapper lets UIKit add the safe area. Neither the list's props nor scroll events describe that inset.
+    const Host = React.forwardRef((props: React.ComponentProps<typeof ScrollView>, forwarded) => {
+        surface = props;
+        React.useImperativeHandle(forwarded, () => ({
+            getScrollResponder: () => ({ props: { ...props, scrollToOverflowEnabled: allowed } }),
+            scrollTo: ({ y }: { y: number }) => writes.push(y),
+        }));
+        return null;
+    });
+    const app = (count = 100) => (
+        <LegendList
+            data={Array.from({ length: count }, (_, i) => i)}
+            estimatedItemSize={50}
+            getFixedItemSize={() => 50}
+            initialScrollIndex={40}
+            ref={ref}
+            renderItem={() => null}
+            renderScrollComponent={(props) => <Host {...props} />}
+        />
+    );
+    const report = (y: number) =>
+        act(() =>
+            surface.onScroll!({
+                nativeEvent: {
+                    contentInset: { bottom: 0, left: 0, right: 0, top: 0 },
+                    contentOffset: { x: 0, y },
+                    contentSize: { height: 5000, width: 300 },
+                    layoutMeasurement: { height: 600, width: 300 },
+                },
+            } as never),
+        );
+    const run = (scroll: () => unknown) => {
+        writes.length = 0;
+        act(() => void scroll());
+        act(() => clock.advance(100));
+        const y = writes.at(-1)!;
+        report(y);
+        act(() => clock.advance(700));
+        return y;
+    };
+    const list = () => ref.current!;
+    try {
+        act(() => {
+            tree = TestRenderer.create(app());
+        });
+        act(() => surface.onLayout!({ nativeEvent: { layout: { height: 600, width: 300 } } } as never));
+        report(2000);
+        act(() => clock.advance(2500));
+        expect(run(() => list().scrollToOffset({ animated: false, offset: -62 }))).toBe(top);
+        expect(list().getState().scroll).toBe(top);
+        // A later render must not pull the list back to zero.
+        writes.length = 0;
+        act(() => tree!.update(app(101)));
+        act(() => clock.advance(100));
+        expect(writes).toEqual([]);
+        expect(list().getState().scroll).toBe(top);
+
+        expect(run(() => list().scrollToOffset({ animated: false, offset: 0 }))).toBe(0);
+        expect(run(() => list().scrollToOffset({ animated: true, offset: -62 }))).toBe(top);
+        run(() => list().scrollToIndex({ animated: false, index: 20 }));
+        expect(run(() => list().scrollToIndex({ animated: false, index: 0, viewOffset: 62 }))).toBe(top);
+        // Centering the first row asks for no space above it.
+        run(() => list().scrollToIndex({ animated: false, index: 20 }));
+        expect(run(() => list().scrollToIndex({ animated: false, index: 0, viewPosition: 0.5 }))).toBe(0);
+        run(() => list().scrollToIndex({ animated: false, index: 20 }));
+        expect(run(() => list().scrollToIndex({ animated: false, index: 0 }))).toBe(0);
+    } finally {
+        act(() => tree?.unmount());
+        clock.restore();
+        Platform.OS = previous;
+    }
+});
+
 test.each([false, true])(
     "a paged list keeps its item when a width change gives every row a new fixed size (rtl %p)",
     (rtl) => {
@@ -6095,3 +6342,98 @@ test.each(["before", "after"])(
         }
     },
 );
+
+test("leaves overflow visible by default and updates item clipping on reassignment", () => {
+    const data = [0, 1, 2];
+    const renderItem = ({ item }: { item: number }) => <Text>{String(item)}</Text>;
+    const keyExtractor = (_item: number, index: number) => String(index);
+    const getFixedItemSize = () => 50;
+    const list = (clipItemOverflow?: boolean | ((item: number, index: number) => boolean), items = data) => (
+        <LegendList
+            clipItemOverflow={clipItemOverflow}
+            data={items}
+            getFixedItemSize={getFixedItemSize}
+            keyExtractor={keyExtractor}
+            recycleItems
+            renderItem={renderItem}
+        />
+    );
+    let tree!: ReactTestRenderer;
+    const overflow = (item: number) => {
+        let node = tree.root.find((label) => label.type === Text && label.props.children === String(item)).parent!;
+        while (!node.props.style) node = node.parent!;
+        return StyleSheet.flatten(node.props.style).overflow;
+    };
+    try {
+        act(() => {
+            tree = TestRenderer.create(list());
+        });
+        act(() =>
+            tree.root.findByType(ScrollView).props.onLayout({ nativeEvent: { layout: { height: 200, width: 320 } } }),
+        );
+        expect(data.map(overflow)).toEqual([undefined, undefined, undefined]);
+        act(() => tree.update(list(true)));
+        expect(data.map(overflow)).toEqual(["hidden", "hidden", "hidden"]);
+        expect(tree.root.findByType(ScrollView).props).not.toHaveProperty("clipItemOverflow");
+        const shouldClip = (item: number, index: number) => item !== 1 && index !== 2;
+        act(() => tree.update(list(shouldClip)));
+        expect(data.map(overflow)).toEqual(["hidden", undefined, undefined]);
+        act(() => tree.update(list(shouldClip, [1, 0, 2])));
+        expect(data.map(overflow)).toEqual(["hidden", undefined, undefined]);
+        act(() => tree.update(list(false)));
+        expect(data.map(overflow)).toEqual([undefined, undefined, undefined]);
+    } finally {
+        act(() => tree?.unmount());
+    }
+});
+
+test.each([false, true])(
+    "macOS batches end growth until the next frame unless the reader scrolls away (%p)",
+    (leave) => {
+        const system = Platform.OS;
+        Object.assign(Platform, { OS: "macos" });
+        const clock = installFakeClock();
+        const list = motionList({ synchronous: { getController: () => () => null } });
+        try {
+            list.grow(1);
+            list.grow(3);
+            expect(list.writes).toEqual([]);
+            if (leave) list.scroll(450, 1150);
+            act(() => clock.advance(64));
+            expect(list.writes).toEqual(leave ? [] : [850]);
+            expect(list.ref.current!.getState().scroll).toBe(leave ? 450 : 850);
+        } finally {
+            list.unmount();
+            clock.restore();
+            Object.assign(Platform, { OS: system });
+        }
+    },
+);
+
+test.each(["ios", "android"])("%s stops correcting a missed end after one retry", (os) => {
+    const saved = Platform.OS;
+    Object.assign(Platform, { OS: os });
+    const clock = installFakeClock();
+    const now = spyOn(performance, "now").mockImplementation(() => clock.now);
+    const list = motionList({ getFixedItemSize: undefined });
+    try {
+        list.extent(1000);
+        list.grow(4);
+        list.extent(1200);
+        // A mounted write may still be unconfirmed after the mount fallback expires.
+        if (os === "android") act(() => clock.advance(520));
+        expect(list.writes).toEqual([900]);
+        list.scroll(750, 1200);
+        act(() => clock.advance(160));
+        expect(list.writes).toEqual([900, 900]);
+        const count = list.writes.length;
+        list.scroll(750, 1200);
+        act(() => clock.advance(500));
+        expect(list.writes).toHaveLength(count);
+    } finally {
+        list.unmount();
+        now.mockRestore();
+        clock.restore();
+        Object.assign(Platform, { OS: saved });
+    }
+});
