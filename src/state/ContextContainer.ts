@@ -1,97 +1,62 @@
 import {
     createContext,
-    type Dispatch,
     type SetStateAction,
     useCallback,
     useContext,
     useEffect,
     useLayoutEffect,
+    useMemo,
+    useReducer,
     useRef,
-    useState,
 } from "react";
 
-import { IsNewArchitecture } from "@/constants-platform";
-import { useInit } from "@/hooks/useInit";
-import { listen$, peek$, useArr$, useSelector$, useStateContext } from "@/state/state";
+import { devChecks } from "@/components/useDevChecks";
+import {
+    clearViewability,
+    hasViewabilityConsumers,
+    requestViewabilityRecalculation,
+    viewabilityKey,
+} from "@/core/viewability";
+import { useLatestRef } from "@/hooks/useLatestRef";
+import { Signal } from "@/state/Signal";
+import * as slotSignal from "@/state/slotSignals";
+import {
+    listen$,
+    peek$,
+    type StateContext,
+    subscribeToKey,
+    useArr$,
+    useSelector$,
+    useStateContext,
+} from "@/state/state";
 import type {
     AdaptiveRender,
     LegendListRecyclingState,
     ViewabilityAmountCallback,
     ViewabilityCallback,
+    ViewToken,
 } from "@/types.base";
-import { IS_DEV } from "@/utils/devEnvironment";
-import { isFunction, isNullOrUndefined, warnDevOnce } from "@/utils/helpers";
+import { isFunction, isNullOrUndefined } from "@/utils/helpers";
 
 export interface ContextContainerType {
     containerId: number;
     triggerLayout: () => void;
 }
 
-export const ContextContainer = createContext<ContextContainerType | null>(null);
+export const ContextContainer = /* @__PURE__ */ createContext<ContextContainerType | null>(null);
 const NO_CONTAINER_ID = -1;
 
 function useContextContainer(): ContextContainerType | null {
     return useContext(ContextContainer);
 }
 
-function useContainerItemSignals(containerContext: ContextContainerType | null) {
-    const containerId = containerContext?.containerId ?? NO_CONTAINER_ID;
-    const [itemKey, itemIndex, item] = useArr$([
-        `containerItemKey${containerId}`,
-        `containerItemIndex${containerId}`,
-        `containerItemData${containerId}`,
-    ]);
-
-    return {
-        hasItemInfo: !!containerContext && itemKey !== undefined && itemIndex !== undefined,
-        item,
-        itemIndex,
-        itemKey,
-    };
-}
-
-function scheduleViewabilityConfigWarning(
-    ctx: ReturnType<typeof useStateContext>,
-    hookName: "useViewability" | "useViewabilityAmount",
-    configId?: string,
-) {
-    let cancelled = false;
-
-    Promise.resolve().then(() => {
-        const viewabilityConfigCallbackPairs = ctx.state?.viewabilityConfigCallbackPairs;
-        if (!cancelled && ctx.state) {
-            if (!viewabilityConfigCallbackPairs?.length) {
-                warnDevOnce(
-                    `${hookName}-missing-viewability-config`,
-                    `${hookName} requires viewability to be configured on the owning LegendList. Add viewabilityConfig with a visibility threshold.`,
-                );
-            } else if (
-                hookName === "useViewability" &&
-                !viewabilityConfigCallbackPairs.some((pair) => pair.viewabilityConfig.id === (configId ?? ""))
-            ) {
-                const configDescription = configId ? ` for configId "${configId}"` : "";
-                warnDevOnce(
-                    `${hookName}-missing-viewability-config-${configId ?? "default"}`,
-                    `${hookName}${configDescription} requires a matching viewabilityConfig.id on the owning LegendList. Add an id to viewabilityConfig and pass the same id to useViewability.`,
-                );
-            }
-        }
-    });
-
-    return () => {
-        cancelled = true;
-    };
-}
-
 export function useAdaptiveRender(): AdaptiveRender {
-    const [mode] = useArr$(["adaptiveRender"]);
-    return mode;
+    return useSelector$("adaptiveRender");
 }
 
 export function useAdaptiveRenderChange(callback: (mode: AdaptiveRender) => void) {
     const ctx = useStateContext();
-    const callbackRef = useRef(callback);
-    callbackRef.current = callback;
+    const callbackRef = useLatestRef(callback);
 
     useLayoutEffect(() => {
         let mode = peek$(ctx, "adaptiveRender");
@@ -104,161 +69,121 @@ export function useAdaptiveRenderChange(callback: (mode: AdaptiveRender) => void
     }, [ctx]);
 }
 
-export function useViewability<ItemT = any>(callback: ViewabilityCallback<ItemT>, configId?: string) {
-    const ctx = useStateContext();
-    const containerContext = useContextContainer();
-
-    useInit(() => {
-        // Fail gracefully if used outside context
-        if (!containerContext) {
-            return;
-        }
-
-        const { containerId } = containerContext;
-        const key = containerId + (configId ?? "");
-        const value = ctx.mapViewabilityValues.get(key);
-        if (value) {
-            callback(value);
-        }
-    });
-
-    useEffect(() => {
-        // Fail gracefully if used outside context
-        if (!containerContext) {
-            return;
-        }
-
-        const { containerId } = containerContext;
-        const key = containerId + (configId ?? "");
-        ctx.mapViewabilityCallbacks.set(key, callback);
-        const cancelConfigWarning = IS_DEV
-            ? scheduleViewabilityConfigWarning(ctx, "useViewability", configId)
-            : undefined;
-
-        return () => {
-            cancelConfigWarning?.();
-            ctx.mapViewabilityCallbacks.delete(key);
-        };
-    }, [ctx, callback, configId, containerContext]);
+export function useViewability<ItemT = any>(callback: ViewabilityCallback<ItemT>, configId = "") {
+    useRowViewability(
+        callback,
+        (ctx, id, notify) => [
+            subscribeToKey(ctx.mapViewabilityCallbacks, viewabilityKey(id, configId), notify),
+            ctx.mapViewabilityConfigStates.get(configId)?.byContainer[id],
+        ],
+        configId,
+    );
 }
 
 export function useViewabilityAmount<ItemT = any>(callback: ViewabilityAmountCallback<ItemT>) {
+    useRowViewability(callback, (ctx, id, notify) => [
+        subscribeToKey(ctx.mapViewabilityAmountCallbacks, id, notify),
+        ctx.mapViewabilityAmountValues.get(id),
+    ]);
+}
+
+function useRowViewability<T extends ViewToken>(
+    callback: (value: T) => void,
+    listen: (ctx: StateContext, id: number, notify: (value: T) => void) => [() => void, T | undefined],
+    configId?: string,
+) {
     const ctx = useStateContext();
-    const containerContext = useContextContainer();
-
-    useInit(() => {
-        // Fail gracefully if used outside context
-        if (!containerContext) {
-            return;
-        }
-
-        const { containerId } = containerContext;
-        const value = ctx.mapViewabilityAmountValues.get(containerId);
-        if (value) {
-            callback(value);
-        }
-    });
-
+    const id = useContextContainer()?.containerId;
+    const callbackRef = useLatestRef(callback);
     useEffect(() => {
-        // Fail gracefully if used outside context
-        if (!containerContext) {
-            return;
-        }
-
-        const { containerId } = containerContext;
-        ctx.mapViewabilityAmountCallbacks.set(containerId, callback);
-        const cancelConfigWarning = IS_DEV ? scheduleViewabilityConfigWarning(ctx, "useViewabilityAmount") : undefined;
-
+        if (id === undefined) return;
+        const hadConsumers = hasViewabilityConsumers(ctx);
+        // A sibling may already have calculated visibility before this effect ran.
+        const [unsubscribe, value] = listen(ctx, id, (next) => callbackRef.current(next));
+        if (value && peek$(ctx, slotSignal.key(value.containerId)) === value.key) callbackRef.current(value);
+        const cancel = devChecks?.scheduleViewabilityConfigWarning(ctx, configId);
+        ctx.onRowObserversChanged?.();
+        if (!hadConsumers) requestViewabilityRecalculation(ctx);
         return () => {
-            cancelConfigWarning?.();
-            ctx.mapViewabilityAmountCallbacks.delete(containerId);
+            cancel?.();
+            unsubscribe();
+            ctx.onRowObserversChanged?.();
+            if (!hasViewabilityConsumers(ctx)) clearViewability(ctx);
         };
-    }, [ctx, callback, containerContext]);
+    }, [ctx, callbackRef, id, configId]);
 }
 
 export function useRecyclingEffect(effect: (info: LegendListRecyclingState<unknown>) => void | (() => void)) {
-    const containerContext = useContextContainer();
-    const { hasItemInfo, item, itemIndex, itemKey } = useContainerItemSignals(containerContext);
-    const prevInfo = useRef<{ index: number; item: unknown } | undefined>(undefined);
+    const container = useContextContainer();
+    const id = container?.containerId ?? NO_CONTAINER_ID;
+    const [key, index, item] = useArr$([slotSignal.key(id), slotSignal.index(id), slotSignal.data(id)]);
+    const ready = !!container && key !== undefined && index !== undefined;
+    const previous = useRef<{ key: string; index: number; item: unknown } | undefined>(undefined);
 
+    // Keep the cleanup for the lifetime of the assignment. Same-key moves
+    // still update the details passed to the next recycling callback.
     useEffect(() => {
-        if (!hasItemInfo) {
-            return;
+        const prev = previous.current;
+        if (ready && prev && prev.key !== key) {
+            return effect({ index, item, prevIndex: prev.index, prevItem: prev.item });
         }
-
-        let ret: void | (() => void);
-        if (prevInfo.current) {
-            ret = effect({
-                index: itemIndex,
-                item,
-                prevIndex: prevInfo.current.index,
-                prevItem: prevInfo.current.item,
-            });
-        }
-
-        prevInfo.current = {
-            index: itemIndex,
-            item,
-        };
-
-        return ret!;
-    }, [effect, hasItemInfo, itemIndex, item, itemKey]);
+    }, [ready, key]);
+    useEffect(() => {
+        previous.current = ready ? { index, item, key } : undefined;
+    }, [ready, key, index, item]);
 }
 
 export function useRecyclingState<ItemT>(valueOrFun: ((info: LegendListRecyclingState<ItemT>) => ItemT) | ItemT) {
     const containerContext = useContextContainer();
-    const { hasItemInfo, item, itemIndex, itemKey } = useContainerItemSignals(containerContext);
-    const computeValue = () => {
-        if (isFunction(valueOrFun)) {
-            const initializer = valueOrFun as (recyclingInfo: LegendListRecyclingState<ItemT>) => ItemT;
-            return hasItemInfo
-                ? initializer({
-                      index: itemIndex,
-                      item,
+    const ctx = useStateContext();
+    const id = containerContext?.containerId ?? NO_CONTAINER_ID;
+    const key = useSelector$(slotSignal.key(id));
+    // Only a change of key resets local state. Read the other signals on
+    // assignment and keep this instance distinct if the key later returns.
+    const owner = useMemo(() => {
+        if (!isFunction(valueOrFun)) return { value: valueOrFun };
+        const index = containerContext && key !== undefined ? peek$(ctx, slotSignal.index(id)) : undefined;
+        const value =
+            index === undefined
+                ? (valueOrFun as () => ItemT)()
+                : valueOrFun({
+                      index,
+                      item: peek$(ctx, slotSignal.data(id)),
                       prevIndex: undefined,
                       prevItem: undefined,
-                  })
-                : (initializer as () => ItemT)();
-        }
-        return valueOrFun;
-    };
+                  });
+        return { value: value as ItemT };
+    }, [ctx, id, key]);
 
-    const [stateValue, setStateValue] = useState<ItemT>(() => {
-        return computeValue();
-    });
-    const prevItemKeyRef = useRef<string | null>(hasItemInfo ? itemKey : null);
+    type Edit<T> = { owner: typeof owner; value: T };
+    const [edit, dispatch] = useReducer((prev: Edit<ItemT> | null, update: Edit<SetStateAction<ItemT>> | null) => {
+        if (!update) return null;
+        if (update.owner !== owner) return prev;
+        const current = prev?.owner === owner ? prev.value : owner.value;
+        const next = isFunction(update.value) ? update.value(current) : update.value;
+        return Object.is(current, next) ? prev : { owner, value: next as ItemT };
+    }, null);
 
-    // Reset state when the recycled item changes (synchronously to avoid extra renders)
-    if (hasItemInfo && prevItemKeyRef.current !== itemKey) {
-        prevItemKeyRef.current = itemKey;
-        setStateValue(computeValue());
-    }
-
+    // Only explicitly edited rows have state to release on recycling.
+    if (edit && edit.owner !== owner) dispatch(null);
     const triggerLayout = containerContext?.triggerLayout;
-    const setState: Dispatch<SetStateAction<ItemT>> = useCallback(
-        (newState: SetStateAction<ItemT>) => {
-            // Fail gracefully if used outside context
-            if (!triggerLayout) {
-                return;
+    const setState = useCallback(
+        (value: SetStateAction<ItemT>) => {
+            if (triggerLayout) {
+                dispatch({ owner, value });
+                triggerLayout();
             }
-
-            // Update state using setState
-            setStateValue((prevValue) => {
-                return isFunction(newState) ? (newState as (prevState: ItemT) => ItemT)(prevValue) : newState;
-            });
-            // Trigger container to re-render to update item size
-            triggerLayout();
         },
-        [triggerLayout],
+        [owner, triggerLayout],
     );
 
-    return [stateValue, setState] as const;
+    return [edit?.owner === owner ? edit.value : owner.value, setState] as const;
 }
 
 export function useIsLastItem(): boolean {
     const containerContext = useContextContainer();
     const containerId = containerContext?.containerId ?? NO_CONTAINER_ID;
-    const [itemKey] = useArr$([`containerItemKey${containerId}`]);
+    const itemKey = useSelector$(slotSignal.key(containerId));
 
     const isLast = useSelector$("lastItemKeys", (lastItemKeys) => {
         // Fail gracefully if used outside context
@@ -272,12 +197,12 @@ export function useIsLastItem(): boolean {
 }
 
 export function useListScrollSize(): { width: number; height: number } {
-    const [scrollSize] = useArr$(["scrollSize"]);
+    const scrollSize = useSelector$(Signal.scrollSize);
     return scrollSize;
 }
 
 const noop = () => {};
 export function useSyncLayout() {
     const containerContext = useContextContainer();
-    return IsNewArchitecture && containerContext ? containerContext.triggerLayout : noop;
+    return containerContext ? containerContext.triggerLayout : noop;
 }

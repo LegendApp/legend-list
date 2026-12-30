@@ -14,8 +14,8 @@ const dwellConfig = { itemVisiblePercentThreshold: 50, minimumViewTime: 1000 };
 function Probe() {
     const list = useRef<LegendListRef>(null);
     const [dwell, setDwell] = useState(false);
-    const input = useRef<TextInput>(null);
-    const scroller = useRef<View>(null);
+    const input = useRef<React.ComponentRef<typeof TextInput>>(null);
+    const scroller = useRef<React.ComponentRef<typeof View>>(null);
     const observed = useRef({ offset: 0, viewport: 0 });
     const viewable = useRef<number[]>([]);
     const keyboardHeight = useKeyboardState((state) => state.height);

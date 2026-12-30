@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { describe, expect, it } from "bun:test";
 import "../setup";
 
@@ -18,7 +19,7 @@ describe("content near or below viewport height", () => {
                     const ends: number[] = [];
                     const starts: number[] = [];
                     const ctx = createMockContext(
-                        { footerSize: 0, headerSize: 0, stylePaddingTop: 0, totalSize: height },
+                        { footerSize: 0, headerSize: 0, [Signal.stylePaddingTop]: 0, totalSize: height },
                         {
                             props: {
                                 data: [{ id: 1 }],

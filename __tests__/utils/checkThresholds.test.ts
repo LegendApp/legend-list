@@ -1,7 +1,9 @@
-import { describe, expect, it } from "bun:test";
+import { Signal } from "@/state/Signal";
+import { describe, expect, it, spyOn } from "bun:test";
 import "../setup";
 
 import { setFooterSize } from "../../src/core/updateContentMetrics";
+import * as getContentSizeModule from "../../src/state/getContentSize";
 import { checkThresholds } from "../../src/utils/checkThresholds";
 import { createImperativeHandle } from "../../src/utils/createImperativeHandle";
 import { beginReachedEdgeUserScroll, prepareReachedEdgeForNextUserScroll } from "../../src/utils/edgeReachedGate";
@@ -136,7 +138,7 @@ describe("checkThresholds", () => {
     it("does not let an absent start callback block scrolling into the end window", () => {
         const endCalls: number[] = [];
         const ctx = createMockContext(
-            { footerSize: 0, headerSize: 0, stylePaddingTop: 0, totalSize: 566 },
+            { footerSize: 0, headerSize: 0, [Signal.stylePaddingTop]: 0, totalSize: 566 },
             {
                 props: {
                     data: Array.from({ length: 15 }, (_, id) => ({ id })),
@@ -162,7 +164,7 @@ describe("checkThresholds", () => {
             const startCalls: number[] = [];
             const endCalls: number[] = [];
             const ctx = createMockContext(
-                { footerSize: 0, headerSize: 0, stylePaddingTop: 0, totalSize: 566 },
+                { footerSize: 0, headerSize: 0, [Signal.stylePaddingTop]: 0, totalSize: 566 },
                 {
                     isEndReached: false,
                     isStartReached: false,
@@ -195,7 +197,7 @@ describe("checkThresholds", () => {
         const startCalls: number[] = [];
         const endCalls: number[] = [];
         const ctx = createMockContext(
-            { footerSize: 0, headerSize: 0, stylePaddingTop: 0, totalSize: 3840 },
+            { footerSize: 0, headerSize: 0, [Signal.stylePaddingTop]: 0, totalSize: 3840 },
             {
                 isEndReached: false,
                 isStartReached: false,
@@ -353,5 +355,33 @@ describe("checkThresholds", () => {
         setFooterSize(ctx, 0);
         expect([startCalls, endCalls]).toEqual([2, 2]);
         ctx.state.scheduledWork.dispose();
+    });
+    it("skips the edge checks while scrolling far from both edges", () => {
+        const endCalls: number[] = [];
+        const ctx = createMockContext(
+            { totalSize: 10_000 },
+            {
+                props: {
+                    data: Array.from({ length: 100 }, (_, i) => ({ id: i })),
+                    onEndReached: ({ distanceFromEnd }) => endCalls.push(distanceFromEnd),
+                    onEndReachedThreshold: 0.5,
+                    onStartReached: () => {},
+                    onStartReachedThreshold: 0.5,
+                },
+                queuedInitialLayout: true,
+                scroll: 5000,
+                scrollLength: 800,
+            },
+        );
+        checkThresholds(ctx);
+        const contentSize = spyOn(getContentSizeModule, "getContentSize");
+        ctx.state.scroll = 5100;
+        checkThresholds(ctx);
+        expect(contentSize).toHaveBeenCalledTimes(1);
+        contentSize.mockRestore();
+
+        ctx.state.scroll = 10_000 - 800 - 100;
+        checkThresholds(ctx);
+        expect(endCalls).toEqual([100]);
     });
 });

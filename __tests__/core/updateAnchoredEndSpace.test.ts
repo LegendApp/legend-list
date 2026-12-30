@@ -1,16 +1,17 @@
+import { Signal } from "@/state/Signal";
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 import { getScrollRangeEnd } from "../../src/core/clampScrollOffset";
 import { getNativeScrollPoint } from "../../src/core/doScrollParams";
 import { onScroll } from "../../src/core/onScroll";
 import { maybeUpdateAnchoredEndSpace } from "../../src/core/updateAnchoredEndSpace";
 import { setContentInsetOverride, setFooterSize } from "../../src/core/updateContentMetrics";
-import { updateItemPositions } from "../../src/core/updateItemPositions";
 import { updateItemSizesBatch } from "../../src/core/updateItemSizes";
 import { Platform } from "../../src/platform/Platform";
 import { getContentInsetEnd } from "../../src/state/getContentInsetEnd";
 import { peek$, type StateContext, set$ } from "../../src/state/state";
 import type { InternalState } from "../../src/types";
 import { createMockContext } from "../__mocks__/createMockContext";
+import { getLayoutValue, rebuildTestLayout, setLayoutValues } from "../helpers/layoutStore";
 
 describe("updateAnchoredEndSpace", () => {
     let mockCtx: StateContext;
@@ -45,13 +46,13 @@ describe("updateAnchoredEndSpace", () => {
             mockState.props.anchoredEndSpace = { anchorIndex: 1, anchorOffset: offset };
             mockState.props.anchoredEndSpaceOwner = "list";
             mockState.props.contentInset = { bottom: 40, left: 0, right: 0, top: 0 };
-            mockState.positions = [0, 100, 220];
+            setLayoutValues(mockState, "positions", [0, 100, 220]);
             mockState.totalSize = 300;
             set$(mockCtx, "totalSize", 300);
 
             maybeUpdateAnchoredEndSpace(mockCtx);
 
-            expect(mockState.positions[1]! - getScrollRangeEnd(mockCtx)).toBe(offset);
+            expect(getLayoutValue(mockState, "positions", 1)! - getScrollRangeEnd(mockCtx)).toBe(offset);
             expect(maybeUpdateAnchoredEndSpace(mockCtx)).toBe(60 - offset);
         } finally {
             Platform.OS = previousPlatform;
@@ -70,7 +71,7 @@ describe("updateAnchoredEndSpace", () => {
             Platform.OS = platform;
             const onSizeChanged = mock();
             const ctx = createMockContext(
-                { numColumns: 1, otherAxisSize: 100, readyToRender: true },
+                { [Signal.numColumns]: 1, otherAxisSize: 100, readyToRender: true },
                 {
                     didContainersLayout: true,
                     didFinishInitialScroll: true,
@@ -91,7 +92,7 @@ describe("updateAnchoredEndSpace", () => {
                 },
             );
             try {
-                updateItemPositions(ctx, true);
+                rebuildTestLayout(ctx);
                 expect(maybeUpdateAnchoredEndSpace(ctx)).toBe(500);
                 expect(maybeUpdateAnchoredEndSpace(ctx)).toBe(500);
                 expect(onSizeChanged).toHaveBeenCalledTimes(1);
@@ -125,7 +126,7 @@ describe("updateAnchoredEndSpace", () => {
                 mockState.props.anchoredEndSpace = { anchorIndex: 1 };
                 mockState.props.anchoredEndSpaceOwner = "list";
                 if (source === "native observation") mockState.props.contentInset = undefined;
-                mockState.positions = [0, 100, 220];
+                setLayoutValues(mockState, "positions", [0, 100, 220]);
                 mockState.totalSize = 300;
                 mockState.scroll = mockState.scrollPending = 100;
                 set$(mockCtx, "totalSize", 300);
@@ -146,7 +147,7 @@ describe("updateAnchoredEndSpace", () => {
                 }
 
                 expect(peek$(mockCtx, "anchoredEndSpaceSize")).toBe(60);
-                expect(mockState.positions[1]! - getScrollRangeEnd(mockCtx)).toBe(0);
+                expect(getLayoutValue(mockState, "positions", 1)! - getScrollRangeEnd(mockCtx)).toBe(0);
                 expect(mockState.scroll).toBe(100);
             } finally {
                 Platform.OS = previousPlatform;
@@ -350,10 +351,10 @@ describe("updateAnchoredEndSpace", () => {
         mockState.props.anchoredEndSpace = { anchorIndex: 0 };
         mockState.totalSize = 100;
         mockState.sizesKnown.set("item_0", 100);
-        set$(mockCtx, "alignItemsAtEndPadding", 200);
+        set$(mockCtx, Signal.alignItemsAtEndPadding, 200);
 
         expect(maybeUpdateAnchoredEndSpace(mockCtx)).toBe(200);
-        expect(peek$(mockCtx, "alignItemsAtEndPadding")).toBe(0);
+        expect(peek$(mockCtx, Signal.alignItemsAtEndPadding)).toBe(0);
     });
 
     it("uses logical end padding for horizontal LTR and RTL lists", () => {
@@ -558,5 +559,41 @@ describe("updateAnchoredEndSpace", () => {
 
         expect(maybeUpdateAnchoredEndSpace(mockCtx)).toBe(164);
         expect(peek$(mockCtx, "anchoredEndSpaceSize")).toBe(164);
+    });
+
+    it("reuses source keys only until a change is pending", () => {
+        const keys = ["item_0", "item_1", "item_2"];
+        const getKey = mock((index: number) => keys[index]!);
+        mockState.props.anchoredEndSpace = { anchorIndex: 1 };
+        mockState.props.dataSource = {
+            getItem: () => undefined,
+            getKey,
+            getLength: () => keys.length,
+            getRevision: () => 0,
+            subscribe: () => () => {},
+        };
+        expect(maybeUpdateAnchoredEndSpace(mockCtx)).toBe(100);
+        getKey.mockClear();
+        mockState.props.anchoredEndSpace = { anchorIndex: 1, anchorOffset: 5 };
+        expect(maybeUpdateAnchoredEndSpace(mockCtx)).toBe(95);
+        expect(getKey.mock.calls).not.toContainEqual([2]);
+
+        keys[2] = "new";
+        mockState.sizesKnown.set("new", 20);
+        mockState.pendingDataSourceChange = { batches: null };
+        expect(maybeUpdateAnchoredEndSpace(mockCtx)).toBe(155);
+
+        mockState.pendingDataSourceChange = undefined;
+        mockState.didDataChange = true;
+        keys[2] = "item_2";
+        expect(maybeUpdateAnchoredEndSpace(mockCtx)).toBe(95);
+    });
+
+    it("sizes the tail from current keys while the id cache still holds a removed row", () => {
+        mockState.props.anchoredEndSpace = { anchorIndex: 1 };
+        mockState.idCache[2] = "removed";
+        mockState.sizesKnown.set("removed", 50);
+
+        expect(maybeUpdateAnchoredEndSpace(mockCtx)).toBe(100);
     });
 });

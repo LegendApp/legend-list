@@ -13,19 +13,22 @@ import {
     useRef,
 } from "react";
 
+import { devChecks } from "@/components/useDevChecks";
 import { interruptUserScroll } from "@/core/cancelScroll";
+import { clearInitialScrollAnchor } from "@/core/finishInitialScroll";
 import { rearmEndFollowIfSettled } from "@/core/finishMaintainScrollAtEnd";
+import { getDataLength } from "@/core/IndexedData";
 import {
     beginNativeScrollToStart,
     cancelNativeScrollToStart,
     hasNativeScrollToStart,
 } from "@/core/nativeScrollToStart";
+import { useLatestRef } from "@/hooks/useLatestRef";
 import type { LayoutRectangle, NativeSyntheticEvent } from "@/platform/platform-types";
 import { StyleSheet } from "@/platform/StyleSheet";
-import { listen$, peek$, useArr$, useStateContext } from "@/state/state";
-import { IS_DEV } from "@/utils/devEnvironment";
+import { listen$, peek$, useSelector$, useStateContext } from "@/state/state";
+import type { InternalState } from "@/types.internal";
 import { hasActiveInitialScroll } from "@/utils/hasActiveInitialScroll";
-import { warnDevOnce } from "@/utils/helpers";
 import { isInMVCPActiveMode } from "@/utils/isInMVCPActiveMode";
 import { getNativeHorizontalRTLScrollType, isHorizontalRTL, peekLogicalHorizontalOffset } from "@/utils/rtl";
 import { useRafCoalescer } from "@/utils/useRafCoalescer";
@@ -73,6 +76,7 @@ export interface ScrollViewMethods {
 }
 
 export interface ListComponentScrollViewProps {
+    listProps?: InternalState["props"];
     className?: string;
     contentContainerClassName?: string;
     horizontal?: boolean;
@@ -102,12 +106,76 @@ export interface ListComponentScrollViewProps {
     useWindowScroll?: boolean;
     scrollElement?: HTMLElement | null;
     onLayout: (event: LayoutChangeEvent) => void;
+    onContentSizeChange?: (width: number, height: number) => void;
 }
 
 interface ExtraPropsFromRN {
     contentInset?: { bottom?: number; left?: number; right?: number; top?: number };
     scrollEventThrottle?: number;
     ScrollComponent?: React.ComponentType<unknown>;
+    testID?: string;
+}
+
+// React Native ScrollView/View props that have no DOM equivalent. Code shared with native often passes them,
+// and forwarding them to the div makes React warn about unknown DOM props.
+const NATIVE_ONLY_SCROLL_VIEW_PROPS = new Set([
+    "alwaysBounceHorizontal",
+    "alwaysBounceVertical",
+    "automaticallyAdjustContentInsets",
+    "automaticallyAdjustKeyboardInsets",
+    "automaticallyAdjustsScrollIndicatorInsets",
+    "bounces",
+    "bouncesZoom",
+    "canCancelContentTouches",
+    "centerContent",
+    "collapsable",
+    "contentInsetAdjustmentBehavior",
+    "decelerationRate",
+    "directionalLockEnabled",
+    "disableIntervalMomentum",
+    "disableScrollViewPanResponder",
+    "endFillColor",
+    "fadingEdgeLength",
+    "indicatorStyle",
+    "invertStickyHeaders",
+    "keyboardDismissMode",
+    "keyboardShouldPersistTaps",
+    "maximumZoomScale",
+    "minimumZoomScale",
+    "needsOffscreenAlphaCompositing",
+    "nestedScrollEnabled",
+    "onContentSizeChange",
+    "onScrollBeginDrag",
+    "onScrollEndDrag",
+    "onScrollToTop",
+    "overScrollMode",
+    "pagingEnabled",
+    "persistentScrollbar",
+    "pinchGestureEnabled",
+    "removeClippedSubviews",
+    "renderToHardwareTextureAndroid",
+    "scrollIndicatorInsets",
+    "scrollPerfTag",
+    "scrollToOverflowEnabled",
+    "scrollsToTop",
+    "shouldRasterizeIOS",
+    "snapToAlignment",
+    "snapToEnd",
+    "snapToInterval",
+    "snapToStart",
+    "StickyHeaderComponent",
+    "stickyHeaderHiddenOnScroll",
+    "zoomScale",
+]);
+
+function omitNativeOnlyProps(props: Record<string, unknown>): Record<string, unknown> {
+    const domProps: Record<string, unknown> = {};
+    for (const key in props) {
+        if (!NATIVE_ONLY_SCROLL_VIEW_PROPS.has(key)) {
+            domProps[key] = props[key];
+        }
+    }
+    return domProps;
 }
 
 const SCROLLBAR_HIDDEN_STYLE_ID = "legend-list-scrollbar-axis-hidden-style";
@@ -155,7 +223,7 @@ function getSnapAnchorStyle(offset: number, horizontal: boolean): CSSProperties 
 }
 
 // biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
-export const ListComponentScrollView = forwardRef(function ListComponentScrollView(
+export const ListComponentScrollView = /* @__PURE__ */ forwardRef(function ListComponentScrollView(
     {
         children,
         style,
@@ -164,6 +232,7 @@ export const ListComponentScrollView = forwardRef(function ListComponentScrollVi
         horizontal = false,
         contentOffset,
         maintainVisibleContentPosition,
+        listProps,
         onScroll,
         onInternalScrollEnd,
         onMomentumScrollBegin: _onMomentumScrollBegin,
@@ -174,12 +243,13 @@ export const ListComponentScrollView = forwardRef(function ListComponentScrollVi
         useWindowScroll = false,
         scrollElement: externalScrollElement,
         onLayout,
+        onContentSizeChange,
         ...props
     }: ListComponentScrollViewProps,
     ref: React.Ref<HTMLDivElement>,
 ) {
     const ctx = useStateContext();
-    const [anchoredEndSpaceSize] = useArr$(["anchoredEndSpaceSize"]);
+    const anchoredEndSpaceSize = useSelector$("anchoredEndSpaceSize");
     const scrollRef = useRef<HTMLDivElement>(null);
     const contentRef = useRef<HTMLDivElement>(null);
     const externalTarget =
@@ -402,9 +472,9 @@ export const ListComponentScrollView = forwardRef(function ListComponentScrollVi
                 }
             }
             const shouldFlushImmediately =
-                !!state.scrollingTo ||
-                (!state.didFinishInitialScroll && !!(state.initialScrollSession || state.initialScroll)) ||
-                isInMVCPActiveMode(state);
+                !!state?.scrollingTo ||
+                (!!state?.initialScroll && !state.didFinishInitialScroll) ||
+                (!!state && isInMVCPActiveMode(state));
             if (shouldFlushImmediately) {
                 scrollEventCoalescer.flush();
             } else {
@@ -454,14 +524,13 @@ export const ListComponentScrollView = forwardRef(function ListComponentScrollVi
             const state = ctx.state;
             const initial = state.initialScroll;
             if (hasActiveInitialScroll(state)) {
-                return !(initial?.viewPosition === 1 && initial.index === state.props.data.length - 1);
+                return !(initial?.viewPosition === 1 && initial.index === getDataLength(state) - 1);
             }
             return !!(
                 (state.scrollingTo &&
                     !state.scrollingTo.isInitialScroll &&
-                    (!state.scrollingTo.isScrollToEnd ||
-                        (state.pendingScrollResolve && !state.maintainingScrollAtEnd))) ||
-                (state.endFollowInterrupted && state.pendingScrollResolve)
+                    (!state.scrollingTo.isScrollToEnd || (state.scrollRequest && !state.maintainingScrollAtEnd))) ||
+                (state.endFollowInterrupted && state.scrollRequest)
             );
         };
         const wheelAnimations = new WeakMap<Event, { explicit: boolean }>();
@@ -489,7 +558,8 @@ export const ListComponentScrollView = forwardRef(function ListComponentScrollVi
                 !state.maintainingScrollAtEnd &&
                 !state.pendingMaintainScrollAtEnd &&
                 !state.scrollingTo &&
-                !state.pendingScrollResolve &&
+                !state.scrollRequest &&
+                !state.initialScrollAnchor &&
                 !hasNativeScrollToStart(ctx) &&
                 !isScrollToStart &&
                 !hasActiveInitialScroll(state)
@@ -497,7 +567,13 @@ export const ListComponentScrollView = forwardRef(function ListComponentScrollVi
                 return false;
             }
             const explicit = captured?.explicit ?? isExplicitNavigation();
-            if (direction > 0 && !explicit && !hasNativeScrollToStart(ctx) && !(isNew && state.props.onUserScroll))
+            if (
+                direction > 0 &&
+                !explicit &&
+                !state.initialScrollAnchor &&
+                !hasNativeScrollToStart(ctx) &&
+                !(isNew && state.props.onUserScroll)
+            )
                 return false;
             const node = resolveScrollableNode(scrollRef.current, externalTarget);
             const maxOffset = getMaxScrollOffset();
@@ -513,6 +589,7 @@ export const ListComponentScrollView = forwardRef(function ListComponentScrollVi
                     if (isWheel && !wheelAccepted) wheelStartedNested = true;
                     return false;
                 }
+                if (state.initialScrollAnchor) clearInitialScrollAnchor(state);
                 // A wheel tail that predates a command keeps its gesture owner.
                 // Browsers disagree on whether a wheel that interrupts a smooth scroll still applies natively
                 // (Chromium drops it, WebKit and Firefox apply it), so the stop write applies it and the native
@@ -523,9 +600,7 @@ export const ListComponentScrollView = forwardRef(function ListComponentScrollVi
                     // A descendant may cancel the animation before bubbling. Preserve its wheel delta,
                     // but only after that descendant has had the opportunity to consume the event.
                     const cancelledAnimationOffset =
-                        captured && !state.scrollingTo && !ctx.scrollRequestTracker?.isWaitingToRun()
-                            ? offset
-                            : undefined;
+                        captured && !state.scrollingTo && !state.scrollRequest?.waiting ? offset : undefined;
                     const appliedDelta =
                         cancelledAnimationOffset === undefined
                             ? interruptUserScroll(ctx, delta)
@@ -711,6 +786,41 @@ export const ListComponentScrollView = forwardRef(function ListComponentScrollVi
         });
     }, [ctx, emitScroll, externalTarget, getRawScrollOffset, horizontal, isExternalScroll, onLayout]);
 
+    // The DOM has no content size event, so observe the content element. This observer is separate from the
+    // shared row observer because that one batches item size updates, which would still be pending in the callback.
+    const onContentSizeChangeRef = useLatestRef(onContentSizeChange);
+    const shouldReportContentSize = !!onContentSizeChange;
+    useLayoutEffect(() => {
+        const content = contentRef.current;
+        if (!shouldReportContentSize || !content) return;
+        let lastWidth: number | undefined;
+        let lastHeight: number | undefined;
+        const observer = new ResizeObserver(() => {
+            const { width, height } = getContentSize(content);
+            if (width !== lastWidth || height !== lastHeight) {
+                lastWidth = width;
+                lastHeight = height;
+                onContentSizeChangeRef.current?.(width, height);
+            }
+        });
+        observer.observe(content, { box: "border-box" });
+        if (!horizontal) return () => observer.disconnect();
+
+        // Horizontal children overflow the content element without resizing it, so observe them too.
+        const observeChildren = () => {
+            for (const child of Array.from(content.children)) {
+                observer.observe(child, { box: "border-box" });
+            }
+        };
+        observeChildren();
+        const childObserver = new MutationObserver(observeChildren);
+        childObserver.observe(content, { childList: true });
+        return () => {
+            childObserver.disconnect();
+            observer.disconnect();
+        };
+    }, [horizontal, shouldReportContentSize]);
+
     const hiddenScrollIndicatorClassName =
         !isExternalScroll &&
         (horizontal
@@ -742,8 +852,9 @@ export const ListComponentScrollView = forwardRef(function ListComponentScrollVi
             : {}),
     };
 
-    const contentInsetEndAdjustment = Math.max(0, ctx.state.props.contentInsetEndAdjustment ?? 0);
-    const anchoredEndInset = ctx.state.props.anchoredEndSpace && anchoredEndSpaceSize ? anchoredEndSpaceSize : 0;
+    const inputs = listProps ?? ctx.state.props;
+    const contentInsetEndAdjustment = Math.max(0, inputs.contentInsetEndAdjustment ?? 0);
+    const anchoredEndInset = inputs.anchoredEndSpace && anchoredEndSpaceSize ? anchoredEndSpaceSize : 0;
     const renderedContentInsetEndAdjustment = Math.max(0, contentInsetEndAdjustment - anchoredEndInset);
     const contentInsetEndAdjustmentSpacerStyle: CSSProperties | undefined = renderedContentInsetEndAdjustment
         ? horizontal
@@ -773,6 +884,7 @@ export const ListComponentScrollView = forwardRef(function ListComponentScrollVi
         ScrollComponent: _ScrollComponent,
         snapToOffsets,
         className: scrollViewClassNameProp,
+        testID,
         ...webProps
     } = props as ListComponentScrollViewProps & ExtraPropsFromRN & HTMLAttributes<HTMLDivElement>;
     const snapOffsets = !isExternalScroll ? getFiniteSnapOffsets(snapToOffsets) : [];
@@ -786,24 +898,15 @@ export const ListComponentScrollView = forwardRef(function ListComponentScrollVi
             : hiddenScrollIndicatorClassName
         : scrollViewClassNameProp;
 
-    if (IS_DEV) {
-        if (
-            /(?:^|\s)(?:[a-z0-9_-]+:)*gap(?:-[xy])?-(?:\[[^\]]+\]|[^\s]+)/.test(
-                `${contentContainerClassName ?? ""} ${scrollViewClassNameProp ?? ""}`,
-            )
-        ) {
-            warnDevOnce(
-                "className-gap",
-                "className/contentContainerClassName gap classes are not supported in LegendList because it needs to use exact values internally. Use contentContainerStyle={{ gap: ... }} or columnWrapperStyle instead.",
-            );
-        }
-    }
+    devChecks?.gapClasses(contentContainerClassName, scrollViewClassNameProp);
 
     return (
         <div
             className={scrollViewClassName}
+            data-testid={testID}
+            // React Native's testID, rendered as react-native-web renders it for every other element
             ref={scrollRef}
-            {...(webProps as HTMLAttributes<HTMLDivElement>)}
+            {...(omitNativeOnlyProps(webProps) as HTMLAttributes<HTMLDivElement>)}
             style={scrollViewStyle}
         >
             {refreshControl}
