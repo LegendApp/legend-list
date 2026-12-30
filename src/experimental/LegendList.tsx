@@ -61,8 +61,35 @@ const nativeOnly = new Set(
 );
 
 // React Native wrappers pass style arrays. The references flatten them on web too.
+function merge(style: unknown): Record<string, unknown> | undefined {
+    return Array.isArray(style) ? Object.assign({}, ...style.map(merge)) : (style as Record<string, unknown>);
+}
+
+// CSS has no axis shorthands, and React only writes the properties that change, so a changed value for all four sides
+// would replace any side next to it. Write each side out instead. As in React Native, a side wins over its axis, the
+// CSS logical name wins over the native one, and both win over the value for all four sides.
 function flat(style: unknown): React.CSSProperties | undefined {
-    return Array.isArray(style) ? Object.assign({}, ...style.map(flat)) : (style as React.CSSProperties | undefined);
+    let result = merge(style);
+    for (const box of ["padding", "margin"]) {
+        const every = typeof result?.[box] === "number" ? result[box] : undefined;
+        if ((result?.[`${box}Horizontal`] ?? result?.[`${box}Vertical`] ?? every) == null) continue;
+        const { [box]: all, [`${box}Horizontal`]: x, [`${box}Vertical`]: y, ...rest } = result!;
+        // A CSS string such as "0 auto" stays whole, before the sides that override it.
+        const edges: Record<string, unknown> = typeof all === "string" ? { [box]: all } : {};
+        for (const [logical, value, ...sides] of [
+            ["Inline", x ?? every, "Left", "Right"],
+            ["Block", y ?? every, "Top", "Bottom"],
+        ] as const) {
+            if (value == null || rest[box + logical] != null) continue;
+            for (const side of sides) {
+                if (rest[box + side] != null) continue;
+                delete rest[box + side]; // An undefined side would replace the value below.
+                edges[box + side] = value;
+            }
+        }
+        result = { ...edges, ...rest };
+    }
+    return result;
 }
 
 function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
@@ -453,7 +480,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                     } else if (!row.fixed) measurements.push([row, size]);
                     controls.growCross(entry.contentRect[h ? "height" : "width"]);
                 } else if (entry.target === node || entry.target === owner) measure();
-                else sizes.measure(entry.target, size);
+                else sizes.measure(entry.target, entry.borderBoxSize?.[0]?.[h ? "inlineSize" : "blockSize"] ?? size);
             }
             controls.measureRows(current, measurements);
         });
@@ -572,7 +599,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         const reflow = v.inputs?.layoutInternal && differs(sizes.layout, v.inputs, ["cross", "numColumns"]);
         const fresh: Row<T>[] = [];
         for (const [node, row] of cells) {
-            if (!previous.has(node)) observer.observe(node);
+            // The header, footer and separator can have their own padding.
+            if (!previous.has(node)) observer.observe(node, row ? undefined : { box: "border-box" });
             else if (!reflow) continue;
             if (row) fresh.push(row);
         }
@@ -717,7 +745,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 style={{
                     ...position(offset),
                     ...(placeholder && { position: "static" }),
-                    ...(look as React.CSSProperties),
+                    ...flat(look),
                 }}
             >
                 {component(child)}
@@ -742,7 +770,11 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 : frame.total,
         ...(controls.intrinsic && { [h ? "minHeight" : "minWidth"]: controls.intrinsic + padding }),
         position: "relative",
-        ...(!placeholder && { [h ? "paddingInline" : "paddingBlock"]: 0 }),
+        // The geometry includes the padding along the scroll axis, so only an empty list leaves it to CSS.
+        ...(!placeholder &&
+            (h
+                ? { paddingInline: 0, paddingLeft: 0, paddingRight: 0 }
+                : { paddingBlock: 0, paddingBottom: 0, paddingTop: 0 })),
     };
     // Absolute rows ignore the padding of their containing block. This box is in flow, so CSS insets
     // it across the axis and the rows, header and footer resolve against it.

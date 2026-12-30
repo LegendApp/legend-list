@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Fix: On web, `paddingHorizontal`, `paddingVertical`, `marginHorizontal` and `marginVertical` now work in the list, content, header and footer styles. #629 #632
+- Fix: Web lists place the first row below padding set on the header itself, and keep the right content padding when it changes after mount. #632
 - Fix: `onContentSizeChange` now runs on web, with the first content size and then each change. #662 #667
 - Fix: On web, React Native-only props such as `keyboardShouldPersistTaps` and `bounces` no longer reach the DOM, so React stops warning about them. #521 #576 #627 #628
 - Perf: Chats use nearby measured rows to estimate the opening layout, reducing the effect of a single unusually tall message.
