@@ -6,7 +6,7 @@ import { getOptions } from "./getOptions";
 import { isNative, isWeb } from "./host";
 import { abs, finite, max, min } from "./math";
 import type { LayoutProps } from "./useViewport";
-import { differs } from "./validation";
+import { diagnostics, differs } from "./validation";
 import {
     applyShift,
     applyWindow,
@@ -465,7 +465,7 @@ export class Viewport<T> {
             replaced ||
             differs(before, next, ["data", "dataVersion"]) ||
             listLength(next) !== previous.length;
-        if (structural || columnsChanged) this.lastItemKeys = undefined;
+        if (structural || columnsChanged || before.keyExtractor !== next.keyExtractor) this.lastItemKeys = undefined;
         this.revision = revision;
         this.inputs = next;
         const layout = next.layoutInternal;
@@ -545,15 +545,23 @@ export class Viewport<T> {
         const repacked = resized || layoutChanged;
         const operations = edit?.operations;
         const edited = length > 0 && !!operations?.every((op) => op.type !== "reset");
-        const reused = edited ? previous.edit(operations) : !repacked && previous.reuse(next);
+        const reused = edited ? previous.edit(operations) : !resized && !dimensionsChanged && previous.reuse(next);
         const store = reused ? previous : geometryFor(next, retainSample ? previous : undefined);
         store.sampled = retainSample;
         const shift = edited ? 0 : store.length - length;
         if (!replaced) store.inherit(previous, shift, edited);
         const receipts = layout?.restore(store, candidates, held, structural && !keepData, reflow && !this.deferred);
         // Inline span callbacks can change identity without changing the grid.
-        const preserve = !repacked || (!resized && !dimensionsChanged && store.sameSpans(previous));
+        const preserve = reused || !repacked || (!resized && !dimensionsChanged && store.sameSpans(previous));
         let anchor = store.reconcile(previous, candidates, shift, preserve && !(source && reset));
+        if (diagnostics && before)
+            diagnostics.rebuild(
+                this,
+                before,
+                !reset && !dimensionsChanged && !resized ? store.length : 0,
+                preserve ? previous.samples : 0,
+                reused,
+            );
         // A batch can remove a held key and insert it elsewhere.
         if (!anchor && held && edited) {
             const index = store.index(held.key);
