@@ -10,8 +10,7 @@ import { checkAllSizesKnown } from "@/utils/checkAllSizesKnown";
 import { checkThresholds } from "@/utils/checkThresholds";
 import { getId } from "@/utils/getId";
 import { getItemSize, type ResolvedItemSize } from "@/utils/getItemSize";
-import { roundSize } from "@/utils/helpers";
-import { isNativeLayoutNoise } from "@/utils/layoutMeasurement";
+import { isNativeLayoutNoise, roundMeasuredSize } from "@/utils/layoutMeasurement";
 
 export function runOrScheduleMVCPRecalculate(ctx: StateContext, isFollowingEnd?: boolean) {
     // Runs the MVCP recalculation pass after item-size changes.
@@ -251,7 +250,7 @@ function applyItemSize(
     const didMeasurePendingEnd = prevSizeKnown === undefined && !!state.pendingMaintainScrollAtEnd;
 
     const diff = updateOneItemSize(ctx, itemKey, sizeObj, resolvedMeasurementItem, false);
-    const size = roundSize(horizontal ? sizeObj.width : sizeObj.height);
+    const size = roundMeasuredSize(horizontal ? sizeObj.width : sizeObj.height);
 
     if (diff !== 0) {
         // Check if item is in view
@@ -346,7 +345,7 @@ export function updateOneItemSize(
     }
 
     // On web, prefer whole-pixel sizes to avoid cumulative subpixel gaps/overlaps with transforms
-    const size = Platform.OS === "web" ? Math.round(rawSize) : roundSize(rawSize);
+    const size = Platform.OS === "web" ? Math.round(rawSize) : roundMeasuredSize(rawSize);
     if (prevSizeKnown !== size && prevSize !== size) state.positionsAreCurrent = false;
     sizesKnown.set(itemKey, size);
 
