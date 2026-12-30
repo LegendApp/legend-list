@@ -21,8 +21,10 @@ import { OPTIMIZATION_HOME_ENTRIES, OPTIMIZATION_ROUTE_SLUG } from "~/screens/ex
 import { ProductShelfExample } from "~/screens/examples/ProductShelfExample";
 import { ReanimatedSharedValuesExample } from "~/screens/examples/ReanimatedSharedValuesExample";
 import { SectionedDirectoryExample } from "~/screens/examples/SectionedDirectoryExample";
+import { TranslucentChatExample } from "~/screens/examples/TranslucentChatExample";
 import { VideoFeedExample } from "~/screens/examples/VideoFeedExample";
 import { VisibilityExample } from "~/screens/examples/VisibilityExample";
+import { WeekendTrip } from "~/screens/examples/WeekendTrip";
 import AccurateScrollToFixture from "~/screens/fixtures/accurate-scrollto";
 import AccurateScrollTo2Fixture from "~/screens/fixtures/accurate-scrollto-2";
 import AccurateScrollToHugeFixture from "~/screens/fixtures/accurate-scrollto-huge";
@@ -52,6 +54,9 @@ import CountriesReorderFixture from "~/screens/fixtures/countries-reorder";
 import CountriesWithHeadersFixture from "~/screens/fixtures/countries-with-headers";
 import CountriesWithHeadersFixedFixture from "~/screens/fixtures/countries-with-headers-fixed";
 import CountriesWithHeadersStickyFixture from "~/screens/fixtures/countries-with-headers-sticky";
+import DataSourceChatFixture from "~/screens/fixtures/data-source-chat";
+import DataSourceGridFixture from "~/screens/fixtures/data-source-grid";
+import DataSourceMillionMarkdownFixture from "~/screens/fixtures/data-source-million-markdown";
 import EndAnchorResizeFixture from "~/screens/fixtures/end-anchor-resize";
 import ExtraDataFixture from "~/screens/fixtures/extra-data";
 import FilterElementsFixture from "~/screens/fixtures/filter-elements";
@@ -76,6 +81,8 @@ import ProductShelfFixture from "~/screens/fixtures/product-shelf";
 import RTLHorizontalFixture from "~/screens/fixtures/rtl-horizontal";
 import ScrollRegressionQaFixture from "~/screens/fixtures/scroll-regression-qa";
 import SectionListFixedSizeFixture from "~/screens/fixtures/section-list-fixed-size";
+import StatusBarFollowFixture from "~/screens/fixtures/status-bar-follow";
+import TopInsetFixture from "~/screens/fixtures/top-inset";
 import VideoFeedFixture from "~/screens/fixtures/video-feed";
 import AiChatFixture from "./fixtures/ai-chat";
 
@@ -118,14 +125,33 @@ const exampleComponents = {
     "video-feed": VideoFeedExample,
 } satisfies Record<ExampleSlug, ScreenComponent>;
 
-export const EXAMPLE_ROUTES: ExampleRouteDefinition[] = CURATED_EXAMPLES.map((example) => ({
-    component: exampleComponents[example.slug],
-    description: example.description,
-    group: example.group,
-    kind: "example",
-    slug: example.slug,
-    title: example.title,
-}));
+export const EXAMPLE_ROUTES: ExampleRouteDefinition[] = [
+    ...CURATED_EXAMPLES.map((example) => ({
+        component: exampleComponents[example.slug],
+        description: example.description,
+        group: example.group,
+        kind: "example" as const,
+        slug: example.slug,
+        title: example.title,
+    })),
+    {
+        component: WeekendTrip,
+        description: "Open 10,000 messages and compare regular and synchronous scrolling.",
+        group: "Messaging",
+        kind: "example",
+        slug: "weekend-trip",
+        title: "Weekend Trip",
+    },
+    {
+        component: TranslucentChatExample,
+        description:
+            "Streaming AI chat beneath a translucent header, with an overlay composer that follows the keyboard.",
+        group: "Messaging",
+        kind: "example",
+        slug: "translucent-chat",
+        title: "Translucent AI Chat",
+    },
+];
 
 const COMPARISON_ROUTE: RouteDefinition = {
     component: ComparisonsExample,
@@ -164,6 +190,25 @@ const DEBUGGING_ROUTE: RouteDefinition = {
 };
 
 export const FIXTURE_ROUTES: FixtureRouteDefinition[] = [
+    {
+        component: TopInsetFixture,
+        description:
+            "Checks index and region targets under a translucent header; add ?initial=1 for initialScrollIndex.",
+        groupKey: "scroll",
+        groupTitle: "Scroll & Position",
+        kind: "fixture",
+        slug: "top-inset",
+        title: "Top Inset",
+    },
+    {
+        component: StatusBarFollowFixture,
+        description: "Tests end-follow ownership after an iOS status-bar tap scrolls to the top.",
+        groupKey: "scroll",
+        groupTitle: "Scroll & Position",
+        kind: "fixture",
+        slug: "status-bar-follow",
+        title: "Status Bar Follow",
+    },
     {
         component: KeyboardViewabilityFixture,
         description: "Compares reported viewable rows with the area left visible above a real keyboard.",
@@ -355,6 +400,15 @@ export const FIXTURE_ROUTES: FixtureRouteDefinition[] = [
         title: "Chat Infinite",
     },
     {
+        component: DataSourceChatFixture,
+        description: "Exercises exact prepend and append mutations through an indexed chat source.",
+        groupKey: "chat",
+        groupTitle: "Chat & Keyboard",
+        kind: "fixture",
+        slug: "data-source-chat",
+        title: "Data Source Chat",
+    },
+    {
         component: ChatKeyboardFixture,
         description: "Checks chat input and keyboard avoidance together.",
         groupKey: "chat",
@@ -488,6 +542,24 @@ export const FIXTURE_ROUTES: FixtureRouteDefinition[] = [
         kind: "fixture",
         slug: "columns",
         title: "Columns",
+    },
+    {
+        component: DataSourceGridFixture,
+        description: "Exercises sparse regular-grid edits and explicit variable-span repacking.",
+        groupKey: "data",
+        groupTitle: "Data & Layout",
+        kind: "fixture",
+        slug: "data-source-grid",
+        title: "Data Source Grid",
+    },
+    {
+        component: DataSourceMillionMarkdownFixture,
+        description: "Navigates and edits a million logical markdown lines without constructing a full array.",
+        groupKey: "data",
+        groupTitle: "Data & Layout",
+        kind: "fixture",
+        slug: "data-source-million-markdown",
+        title: "Million-line Data Source",
     },
     {
         component: CardsColumnsFixture,

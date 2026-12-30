@@ -1,6 +1,8 @@
 import * as React from "react";
 import { Text } from "react-native";
 
+import { Signal } from "@/state/Signal";
+import * as slotSignal from "@/state/slotSignals";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import type { StateContext } from "../../src/state/state";
 import { useArr$ } from "../../src/state/state";
@@ -21,7 +23,7 @@ function IntegrationContainer({
     getRenderedItem: (key: string, containerId: number) => any;
     id: number;
 }) {
-    const [data, itemKey, extraData] = useArr$([`containerItemData${id}`, `containerItemKey${id}`, "extraData"]);
+    const [data, itemKey, extraData] = useArr$([slotSignal.data(id), `containerItemKey${id}`, Signal.extraData]);
     const renderedItemInfo = React.useMemo(
         () => (itemKey !== undefined ? getRenderedItem(itemKey, id) : null),
         [data, extraData, getRenderedItem, itemKey],
@@ -179,10 +181,10 @@ describe("LegendList data refresh integration", () => {
         await flushFrames(8);
 
         const state = await getStateFromRender(renderer);
-        const assignment = Array.from(state.containerItemMetadata.entries())[0];
-        expect(assignment).toBeDefined();
-
-        const [containerId, metadata] = assignment!;
+        const assignment = state.containerSlots.findIndex((slot) => !!slot?.item);
+        expect(assignment).toBeGreaterThanOrEqual(0);
+        const containerId = assignment;
+        const metadata = state.containerSlots[containerId].item!;
         state.dataChangeEpoch += 1;
         state.props.data = [{ id: "prepended", label: "Prepended" }, ...data];
 

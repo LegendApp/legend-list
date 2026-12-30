@@ -35,6 +35,16 @@ export const FIXTURE_SECTIONS: CatalogSection[] = [
                 title: "Recycled Image Priority",
             },
             {
+                description: "Exercises delayed data, footer growth, resize, and initial-scroll cancellation.",
+                slug: "initial-scroll-lifecycle",
+                title: "Initial Scroll Lifecycle",
+            },
+            {
+                description: "Exercises initial-scroll lifecycle and cancellation on the horizontal axis.",
+                slug: "initial-scroll-lifecycle-horizontal",
+                title: "Horizontal Initial Scroll Lifecycle",
+            },
+            {
                 description: "Verifies indexed scrollTo accuracy on variable-height content.",
                 slug: "accurate-scrollto",
                 title: "Accurate scrollTo",
@@ -108,6 +118,11 @@ export const FIXTURE_SECTIONS: CatalogSection[] = [
                 description: "Updates cell state in place to confirm recycle safety.",
                 slug: "mutable-cells",
                 title: "Mutable Cells",
+            },
+            {
+                description: "Measures rows inside a CSS-scaled ancestor by their layout size.",
+                slug: "scaled-container",
+                title: "Scaled Container",
             },
             {
                 description: "Regression surface for maintain-visible-content-position behavior.",

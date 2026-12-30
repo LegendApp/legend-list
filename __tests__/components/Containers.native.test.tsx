@@ -1,10 +1,12 @@
 import * as React from "react";
 
+import { Signal } from "@/state/Signal";
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 import "../setup";
 
 import { scheduleContainerLayout } from "@/core/scheduleContainerLayout";
 import { type StateContext, StateProvider, set$, useStateContext } from "@/state/state";
+import type { ContentExtentComponentInternalProps } from "@/types.internal";
 import { createMockState } from "../__mocks__/createMockState";
 import { act, render } from "../helpers/testingLibrary";
 
@@ -47,7 +49,7 @@ const Setup = ({
     ctx.state ??= createMockState();
     onContext?.(ctx);
     ctx.columnWrapperStyle = columnWrapperStyle;
-    ctx.values.set("numColumns", numColumns);
+    ctx.values.set(Signal.numColumns, numColumns);
     ctx.values.set("numContainersPooled", 1);
     ctx.values.set("otherAxisSize", otherAxisSize);
     ctx.values.set("readyToRender", readyToRender);
@@ -56,18 +58,6 @@ const Setup = ({
 };
 
 describe("Containers native", () => {
-    it("preserves the old-architecture update path in a fresh process", () => {
-        const proc = Bun.spawnSync(["bun", "test", "./__tests__/components/Containers.oldarch.cases.tsx"], {
-            cwd: process.cwd(),
-            stderr: "pipe",
-            stdout: "pipe",
-        });
-        expect({ exitCode: proc.exitCode, stderr: proc.stderr.toString() }).toEqual({
-            exitCode: 0,
-            stderr: expect.any(String),
-        });
-    });
-
     beforeEach(() => {
         measureCalls.length = 0;
         observeMeasurement = undefined;
@@ -76,7 +66,7 @@ describe("Containers native", () => {
     });
 
     for (const horizontal of [false, true]) {
-        it(`commits a shrinking content extent with Fabric row positions (horizontal: ${horizontal})`, async () => {
+        it(`commits a shrinking content extent with Fabric row positions and grows it at once (horizontal: ${horizontal})`, async () => {
             const { PositionView } = await import("@/components/PositionView");
             mock.module("@/components/Container", () => ({
                 Container: ({ id }: { id: number }) => {
@@ -99,7 +89,8 @@ describe("Containers native", () => {
             function GeometrySetup({ children }: { children: React.ReactNode }) {
                 ctx = useStateContext();
                 ctx.state = createMockState();
-                ctx.values.set("numColumns", 1);
+                ctx.state.props.anchoredEndSpace = { anchorIndex: 0 } as any;
+                ctx.values.set(Signal.numColumns, 1);
                 ctx.values.set("numContainersPooled", 1);
                 ctx.values.set("readyToRender", true);
                 ctx.values.set("totalSize", 1000);
@@ -121,10 +112,11 @@ describe("Containers native", () => {
             );
             const geometry = () => {
                 const tree = toJSON() as any;
-                const size = tree.props.style[horizontal ? "width" : "height"];
+                const axis = horizontal ? ["width", "minWidth"] : ["height", "minHeight"];
+                const sizes = axis.map((key) => tree.props.style[key] ?? 0);
                 return {
-                    // Animated updates change this value outside a React commit.
-                    extent: typeof size === "number" ? size : size.getValue(),
+                    // Animated updates change these values outside a React commit.
+                    extent: Math.max(...sizes.map((size) => (typeof size === "number" ? size : size.getValue()))),
                     rowPosition: tree.children[0].props.style[1][horizontal ? "left" : "top"],
                 };
             };
@@ -139,9 +131,142 @@ describe("Containers native", () => {
             });
             expect(beforeCommit).toEqual({ extent: 1000, rowPosition: 900 });
             expect(geometry()).toEqual({ extent: 700, rowPosition: 600 });
+            act(() => {
+                // The row grows back. End space outside the content (anchored end space)
+                // shrinks at once, so the extent must not wait for the commit either.
+                set$(ctx!, "containerPosition0", 900);
+                set$(ctx!, "totalSize", 1000);
+                beforeCommit = geometry();
+            });
+            expect(beforeCommit).toEqual({ extent: 1000, rowPosition: 600 });
+            expect(geometry()).toEqual({ extent: 1000, rowPosition: 900 });
             unmount();
         });
     }
+
+    it("keeps the Fabric content extent off the Animated path without anchored end space", async () => {
+        mock.module("@/components/Container", () => ({ Container: () => null }));
+        const { Containers } = await import("../../src/components/Containers.native?no-anchored-end-space");
+        let ctx: StateContext;
+        function GeometrySetup({ children }: { children: React.ReactNode }) {
+            ctx = useStateContext();
+            if (!ctx.state) {
+                ctx.state = createMockState();
+                ctx.values.set(Signal.numColumns, 1);
+                ctx.values.set("numContainersPooled", 1);
+                ctx.values.set("readyToRender", true);
+                ctx.values.set("totalSize", 1000);
+            }
+            return children;
+        }
+        const { toJSON, unmount } = render(
+            <StateProvider>
+                <GeometrySetup>
+                    <Containers
+                        freshDataTransitionEpoch={0}
+                        getRenderedItem={() => null}
+                        horizontal={false}
+                        recycleItems={false}
+                    />
+                </GeometrySetup>
+            </StateProvider>,
+        );
+        // An Animated height would make every size change an extra native commit outside React.
+        expect((toJSON() as any).props.style.height).toBe(1000);
+        act(() => set$(ctx!, "totalSize", 1200));
+        expect((toJSON() as any).props.style.height).toBe(1200);
+        unmount();
+    });
+
+    for (const horizontal of [false, true]) {
+        it(`${horizontal ? "does not wrap a horizontal layer in" : "hands the committed extent to"} an integration's content extent wrapper`, async () => {
+            const { Containers } = await import(
+                `../../src/components/Containers.native?content-extent-${horizontal ? "x" : "y"}`
+            );
+            const received: number[] = [];
+            function ContentExtent({ children, committedSize }: ContentExtentComponentInternalProps) {
+                received.push(committedSize);
+                return React.createElement("content-extent", null, children);
+            }
+            let ctx: StateContext;
+            function Content() {
+                ctx = useStateContext();
+                // Set up once, so a re-render doesn't reset totalSize after the test changes it.
+                if (!ctx.state) {
+                    ctx.state = createMockState({ props: { contentExtentComponentInternal: ContentExtent } as any });
+                    // The layer's end margin cancels the trailing gap, so the wrapper must include it.
+                    ctx.columnWrapperStyle = horizontal ? { columnGap: 12 } : { rowGap: 12 };
+                    ctx.values.set(Signal.numColumns, 1);
+                    ctx.values.set("numContainersPooled", 0);
+                    ctx.values.set("readyToRender", true);
+                    ctx.values.set("totalSize", 1000);
+                }
+                return (
+                    <Containers
+                        freshDataTransitionEpoch={0}
+                        getRenderedItem={() => null}
+                        horizontal={horizontal}
+                        recycleItems={false}
+                    />
+                );
+            }
+            const { toJSON, unmount } = render(
+                <StateProvider>
+                    <Content />
+                </StateProvider>,
+            );
+            const tree = toJSON() as any;
+            if (horizontal) {
+                // Only vertical lists are wrapped: the keyboard integration's end space is a bottom inset.
+                expect(tree.type).not.toBe("content-extent");
+                expect(tree.props.style.minWidth).toBe(1000);
+                expect(received).toHaveLength(0);
+            } else {
+                expect(tree.type).toBe("content-extent");
+                expect(tree.children[0].props.style.minHeight).toBe(1000);
+                expect(received.at(-1)).toBe(988);
+
+                // The wrapper only sees a shrink once React commits it with the row positions.
+                act(() => set$(ctx!, "totalSize", 700));
+                expect(received.at(-1)).toBe(688);
+            }
+            unmount();
+        });
+    }
+
+    it("commits Fabric content extent for every distinct total size", async () => {
+        const { Containers } = await import("../../src/components/Containers.native?extent-commit-count");
+        let ctx: StateContext;
+        let commits = 0;
+        function Content() {
+            ctx = useStateContext();
+            ctx.state = createMockState();
+            ctx.values.set("readyToRender", true);
+            ctx.values.set("numContainersPooled", 0);
+            ctx.values.set("totalSize", 1000);
+            return (
+                <Containers
+                    freshDataTransitionEpoch={0}
+                    getRenderedItem={() => null}
+                    horizontal={false}
+                    recycleItems={false}
+                />
+            );
+        }
+        const list = render(
+            <StateProvider>
+                <React.Profiler id="extent" onRender={() => commits++}>
+                    <Content />
+                </React.Profiler>
+            </StateProvider>,
+        );
+        expect(commits).toBe(1);
+        for (const size of [900, 800, 700]) act(() => set$(ctx!, "totalSize", size));
+        expect(commits).toBe(4);
+        act(() => set$(ctx!, "totalSize", 700));
+        expect(commits).toBe(4);
+        list.unmount();
+    });
 
     it("runs coordinated measurement after child layout effects", async () => {
         const { ContainerLayoutCoordinator } = await import("@/components/ContainerLayoutCoordinator");
@@ -354,51 +479,4 @@ describe("Containers native", () => {
         expect((toJSON() as any)?.props?.style).toBe(styleBefore);
         unmount();
     });
-
-    for (const horizontal of [false, true]) {
-        it(`renders the size component in place of the native layer (horizontal: ${horizontal})`, async () => {
-            const { Containers } = await import("@/components/Containers");
-            const sizeRenders: any[] = [];
-            const SizeComponent = (sizeProps: any) => {
-                sizeRenders.push(sizeProps);
-                return <>{sizeProps.children}</>;
-            };
-            let ctx: StateContext | undefined;
-
-            const { unmount } = render(
-                <StateProvider>
-                    <Setup
-                        columnWrapperStyle={{}}
-                        numColumns={1}
-                        onContext={(value) => {
-                            ctx = value;
-                            value.state.props.sizeComponentInternal = SizeComponent;
-                        }}
-                        readyToRender={false}
-                    >
-                        <Containers
-                            freshDataTransitionEpoch={0}
-                            getRenderedItem={() => null}
-                            horizontal={horizontal}
-                            recycleItems={false}
-                        />
-                    </Setup>
-                </StateProvider>,
-            );
-
-            const props = sizeRenders.at(-1);
-            expect(props.signalName).toBe("totalSize");
-            expect(props.horizontal).toBe(horizontal);
-            expect(props.pointerEvents).toBe("none");
-            expect(props.style).not.toHaveProperty(horizontal ? "width" : "height");
-            expect(props.style.opacity).toBe(0);
-
-            // The containers subtree, including its layout coordinator, mounts inside the size component.
-            act(() => {
-                scheduleContainerLayout(ctx!);
-            });
-            expect(measureCalls).toHaveLength(1);
-            unmount();
-        });
-    }
 });

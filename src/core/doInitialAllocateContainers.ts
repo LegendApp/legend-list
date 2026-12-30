@@ -1,6 +1,9 @@
 import { POSITION_OUT_OF_VIEW } from "@/constants";
-import { IsNewArchitecture } from "@/constants-platform";
 import { calculateItemsInView } from "@/core/calculateItemsInView";
+import { sampleFixedItemSizes } from "@/core/fixedLayoutMaterialization";
+import { getDataLength } from "@/core/IndexedData";
+import { syncLayoutStoreState } from "@/core/layoutStoreLifecycle";
+import * as slotSignal from "@/state/slotSignals";
 import { peek$, type StateContext, set$ } from "@/state/state";
 import { getInitialContainerPoolSize } from "@/utils/containerPool";
 import { getEffectiveDrawDistance } from "@/utils/getEffectiveDrawDistance";
@@ -10,55 +13,50 @@ export function doInitialAllocateContainers(ctx: StateContext): boolean | undefi
     const state = ctx.state;
     const {
         scrollLength,
-        props: { data, getFixedItemSize, getItemType, numColumns, estimatedItemSize },
+        props: { getFixedItemSize, numColumns, estimatedItemSize },
     } = state;
-    const drawDistance = getEffectiveDrawDistance(ctx);
+    const dataLength = getDataLength(state);
 
     const hasContainers = peek$(ctx, "numContainers");
 
-    if (scrollLength > 0 && data.length > 0 && !hasContainers) {
+    if (scrollLength > 0 && dataLength > 0 && !hasContainers) {
         let averageItemSize: number;
         if (getFixedItemSize) {
-            let totalSize = 0;
-            const num = Math.min(20, data.length);
-            for (let i = 0; i < num; i++) {
-                const item = data[i];
-                if (item !== undefined) {
-                    const itemType = getItemType?.(item, i) ?? "";
-                    totalSize += (getFixedItemSize(item, i, itemType) ?? estimatedItemSize)! + ctx.scrollAxisGap;
-                }
-            }
-            averageItemSize = totalSize / num;
+            averageItemSize = sampleFixedItemSizes(ctx);
+            if (!state.props.dataSource) syncLayoutStoreState(ctx);
         } else {
             averageItemSize = estimatedItemSize! + ctx.scrollAxisGap;
         }
-        const numContainers = Math.max(
-            1,
-            Math.ceil(((scrollLength + drawDistance * 2) / averageItemSize!) * numColumns),
-        );
+        // An all-zero fixed-size sample must not turn allocation into an infinite loop.
+        // Continue with a finite estimate until the visible range is measured.
+        if (!(averageItemSize > 0)) {
+            averageItemSize = (estimatedItemSize! > 0 ? estimatedItemSize! : 100) + ctx.scrollAxisGap;
+        }
+        const countForDistance = (distance: number) =>
+            Math.max(1, Math.ceil(((scrollLength + distance * 2) / averageItemSize) * numColumns));
+        const numContainers = countForDistance(getEffectiveDrawDistance(ctx));
+        const fullWindowCount = countForDistance(state.props.drawDistance);
 
         for (let i = 0; i < numContainers; i++) {
-            set$(ctx, `containerPosition${i}`, POSITION_OUT_OF_VIEW);
-            set$(ctx, `containerColumn${i}`, -1);
-            set$(ctx, `containerSpan${i}`, 1);
+            set$(ctx, slotSignal.position(i), POSITION_OUT_OF_VIEW);
+            set$(ctx, slotSignal.column(i), -1);
+            set$(ctx, slotSignal.span(i), 1);
         }
 
         set$(ctx, "numContainers", numContainers);
-        set$(ctx, "numContainersPooled", getInitialContainerPoolSize(data.length, numContainers));
+        set$(ctx, "numContainersPooled", getInitialContainerPoolSize(dataLength, numContainers, fullWindowCount));
 
-        if (!IsNewArchitecture || state.lastLayout) {
-            if (state.initialScroll) {
+        if (state.lastLayout || state.hasEstimatedInitialLayout) {
+            if (state.initialScroll && !state.hasEstimatedInitialLayout) {
                 requestAnimationFrame(() => {
                     // immediate render causes issues with initial index position
-                    calculateItemsInView(ctx, { dataChanged: true, doMVCP: true });
+                    calculateItemsInView(ctx, { initialLayout: true });
                 });
             } else {
-                // The first render already initialized keys and positions. Do not
-                // discard that work when layout first supplies a viewport, unless data
-                // or columns changed while allocation was waiting for layout.
-                const reuseInitialPositions =
-                    !state.didLoad && state.positionsAreCurrent && !state.didDataChange && !state.didColumnsChange;
-                calculateItemsInView(ctx, { dataChanged: !reuseInitialPositions, doMVCP: true });
+                calculateItemsInView(ctx, {
+                    ...((state.didDataChange || state.didColumnsChange) && { dataChanged: true }),
+                    initialLayout: true,
+                });
             }
         }
 

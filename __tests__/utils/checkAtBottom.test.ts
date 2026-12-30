@@ -1,14 +1,53 @@
+import { Signal } from "@/state/Signal";
 import { afterEach, describe, expect, it } from "bun:test";
 import "../setup";
 
 import { clampScrollOffset } from "../../src/core/clampScrollOffset";
+import { updateContentMetricsState } from "../../src/core/updateContentMetricsState";
 import { Platform } from "../../src/platform/Platform";
-import { listen$ } from "../../src/state/state";
 import { checkAtBottom } from "../../src/utils/checkAtBottom";
+import { normalizeMaintainScrollAtEnd } from "../../src/utils/normalizeMaintainScrollAtEnd";
 import { createMockContext } from "../__mocks__/createMockContext";
 import { createMockState } from "../__mocks__/createMockState";
 
 describe("checkAtBottom", () => {
+    for (const headerSize of [0, 8]) {
+        it(`ignores retained animated alignment padding when rows are cleared (header ${headerSize}px)`, () => {
+            let calls = 0;
+            const alignmentPadding = 680 - headerSize;
+            const ctx = createMockContext(
+                { [Signal.alignItemsAtEndPadding]: alignmentPadding, headerSize, totalSize: 120 },
+                {
+                    didContainersLayout: true,
+                    props: {
+                        alignItemsAtEndPaddingEnabled: true,
+                        data: [{ id: "a" }, { id: "b" }],
+                        maintainScrollAtEnd: normalizeMaintainScrollAtEnd({ animated: true }),
+                        onEndReached: () => calls++,
+                        onEndReachedThreshold: 0.5,
+                    },
+                    queuedInitialLayout: true,
+                    scroll: 0,
+                    scrollLength: 800,
+                },
+            );
+            try {
+                checkAtBottom(ctx);
+                expect(calls).toBe(1);
+                ctx.state.props.data = [];
+                ctx.state.totalSize = 0;
+                ctx.values.set("totalSize", 0);
+                updateContentMetricsState(ctx);
+                expect(ctx.values.get(Signal.alignItemsAtEndPadding)).toBe(alignmentPadding);
+                checkAtBottom(ctx);
+                checkAtBottom(ctx);
+                expect(calls).toBe(headerSize ? 2 : 1);
+            } finally {
+                ctx.state.scheduledWork.dispose();
+            }
+        });
+    }
+
     it.each([0, 0.5, 1, 1.01, 30])("uses the end-position epsilon for zero-threshold following at %ipx", (gap) => {
         const ctx = createMockContext(
             { totalSize: 1000 },
@@ -70,6 +109,35 @@ describe("checkAtBottom", () => {
             expect(ctx.values.get("isWithinMaintainScrollAtEndThreshold")).toBe(true);
         });
     }
+
+    it("measures the native end beyond minHeight and the bottom inset", () => {
+        const calls: number[] = [];
+        const ctx = createMockContext(
+            { totalSize: 350 },
+            {
+                props: {
+                    contentContainerMinSize: 861.667,
+                    contentInset: { bottom: 86, left: 0, right: 0, top: 116 },
+                    data: [{ id: 1 }],
+                    maintainScrollAtEndThreshold: 0,
+                    onEndReached: ({ distanceFromEnd }) => calls.push(distanceFromEnd),
+                    onEndReachedThreshold: 0.001,
+                },
+                queuedInitialLayout: true,
+                scroll: 0,
+                scrollLength: 874,
+            },
+        );
+        checkAtBottom(ctx);
+        expect(ctx.values.get("isAtEnd")).toBe(false);
+        expect(ctx.values.get("isWithinMaintainScrollAtEndThreshold")).toBe(false);
+        expect(calls).toEqual([]);
+        ctx.state.scroll = 861.667 + 86 - 874;
+        checkAtBottom(ctx);
+        expect(ctx.values.get("isAtEnd")).toBe(true);
+        expect(ctx.values.get("isWithinMaintainScrollAtEndThreshold")).toBe(true);
+        expect(calls).toEqual([0]);
+    });
 
     describe("platform-specific contentInset prop counting", () => {
         const originalPlatform = Platform.OS;
@@ -193,7 +261,7 @@ describe("checkAtBottom", () => {
     });
 
     it("does not fire on initial mount when content is shorter than the viewport", () => {
-        const ctx = createMockContext({ footerSize: 0, headerSize: 0, stylePaddingTop: 0, totalSize: 200 });
+        const ctx = createMockContext({ footerSize: 0, headerSize: 0, [Signal.stylePaddingTop]: 0, totalSize: 200 });
         const calls: Array<{ distanceFromEnd: number }> = [];
         const state = createMockState({
             initialScroll: { index: 0, viewOffset: 0 },
@@ -217,13 +285,14 @@ describe("checkAtBottom", () => {
     });
 
     it("allows end checks after initial scroll finished even if the target is preserved", () => {
-        const ctx = createMockContext({ footerSize: 0, headerSize: 0, stylePaddingTop: 0, totalSize: 1000 });
+        const ctx = createMockContext({ footerSize: 0, headerSize: 0, [Signal.stylePaddingTop]: 0, totalSize: 1000 });
         const calls: Array<{ distanceFromEnd: number }> = [];
         const state = createMockState({
             didFinishInitialScroll: true,
-            initialScroll: { index: 5, viewPosition: 1 },
+            initialScrollAnchor: { index: 5, viewPosition: 1 },
             isEndReached: null,
             props: {
+                data: [{ id: 1 }],
                 onEndReached: (payload) => calls.push(payload),
                 onEndReachedThreshold: 0.2,
             },
@@ -295,11 +364,12 @@ describe("checkAtBottom", () => {
     });
 
     it("fires after leaving and re-entering the threshold window", () => {
-        const ctx = createMockContext({ footerSize: 0, headerSize: 0, stylePaddingTop: 0, totalSize: 1000 });
+        const ctx = createMockContext({ footerSize: 0, headerSize: 0, [Signal.stylePaddingTop]: 0, totalSize: 1000 });
         const calls: Array<{ distanceFromEnd: number }> = [];
         const state = createMockState({
             isEndReached: null,
             props: {
+                data: [{ id: 1 }],
                 onEndReached: (payload) => calls.push(payload),
                 onEndReachedThreshold: 0.2, // threshold = 60
             },
@@ -327,19 +397,19 @@ describe("checkAtBottom", () => {
         expect(ctx.values.get("isNearEnd")).toBe(true);
         expect(ctx.values.get("isWithinMaintainScrollAtEndThreshold")).toBe(false);
         expect(state.endReachedSnapshot).toMatchObject({
-            atThreshold: false,
+            data: state.props.data,
             dataLength: state.props.data.length,
-            scrollPosition: 650,
         });
     });
 
     it("accounts for contentInset when calculating distance from end", () => {
-        const ctx = createMockContext({ footerSize: 0, headerSize: 0, stylePaddingTop: 0, totalSize: 1000 });
+        const ctx = createMockContext({ footerSize: 0, headerSize: 0, [Signal.stylePaddingTop]: 0, totalSize: 1000 });
         const calls: Array<{ distanceFromEnd: number }> = [];
         const state = createMockState({
             isEndReached: null,
             props: {
                 contentInset: { bottom: 100, left: 0, right: 0, top: 0 },
+                data: [{ id: 1 }],
                 onEndReached: (payload) => calls.push(payload),
                 onEndReachedThreshold: 0.2, // threshold = 60
             },
@@ -374,10 +444,11 @@ describe("checkAtBottom", () => {
     });
 
     it("resets after leaving hysteresis band", () => {
-        const ctx = createMockContext({ footerSize: 0, headerSize: 0, stylePaddingTop: 0, totalSize: 1000 });
+        const ctx = createMockContext({ footerSize: 0, headerSize: 0, [Signal.stylePaddingTop]: 0, totalSize: 1000 });
         const state = createMockState({
             isEndReached: null,
             props: {
+                data: [{ id: 1 }],
                 onEndReached: () => {},
                 onEndReachedThreshold: 0.2, // threshold = 60
             },
@@ -411,8 +482,8 @@ describe("checkAtBottom", () => {
         expect(ctx.values.get("isWithinMaintainScrollAtEndThreshold")).toBe(false);
     });
 
-    it("does not re-fire inside threshold when content/data changes", () => {
-        const ctx = createMockContext({ footerSize: 0, headerSize: 0, stylePaddingTop: 0, totalSize: 1000 });
+    it("fires again inside threshold only when the data length changes", () => {
+        const ctx = createMockContext({ footerSize: 0, headerSize: 0, [Signal.stylePaddingTop]: 0, totalSize: 1000 });
         const calls: Array<{ distanceFromEnd: number }> = [];
         const state = createMockState({
             isEndReached: null,
@@ -438,21 +509,24 @@ describe("checkAtBottom", () => {
         expect(calls).toEqual([{ distanceFromEnd: 50 }]);
         calls.length = 0;
 
-        // Change content size and data length inside window -> no re-fire
+        // A re-measure that changes content size alone inside the window does not re-fire
+        ctx.values.set("totalSize", 1200);
+        state.scroll = 850; // distanceFromEnd = 50
+        checkAtBottom(ctx);
+        expect(calls).toEqual([]);
+
+        // A data length change inside the window -> one new callback
         ctx.values.set("totalSize", 1400);
         state.props.data = [{ id: 1 }, { id: 2 }];
         state.scroll = 1100; // distanceFromEnd = 0 (inside)
         checkAtBottom(ctx);
 
-        expect(calls).toEqual([]);
-        expect(state.endReachedSnapshot).toMatchObject({
-            contentSize: 1400,
-            dataLength: 2,
-        });
+        expect(calls).toEqual([{ distanceFromEnd: 0 }]);
+        expect(state.endReachedSnapshot).toMatchObject({ data: state.props.data, dataLength: 2 });
     });
 
     it("does not re-fire inside threshold when a conditional footer is removed", () => {
-        const ctx = createMockContext({ footerSize: 40, headerSize: 0, stylePaddingTop: 0, totalSize: 1000 });
+        const ctx = createMockContext({ footerSize: 40, headerSize: 0, [Signal.stylePaddingTop]: 0, totalSize: 1000 });
         const calls: Array<{ distanceFromEnd: number }> = [];
         const state = createMockState({
             isEndReached: null,
@@ -481,22 +555,7 @@ describe("checkAtBottom", () => {
         checkAtBottom(ctx);
 
         expect(calls).toEqual([]);
-        expect(state.endReachedSnapshot).toMatchObject({
-            contentSize: 1000,
-            dataLength: 1,
-        });
-    });
-
-    it("publishes the end distance as a listenable signal", () => {
-        const ctx = createMockContext({ totalSize: 1000 });
-        ctx.state = createMockState({ queuedInitialLayout: true, scroll: 300, scrollLength: 200 });
-        const distances: number[] = [];
-        listen$(ctx, "distanceFromEnd", (distance) => distances.push(distance));
-
-        checkAtBottom(ctx);
-
-        expect(ctx.values.get("distanceFromEnd")).toBe(500);
-        expect(distances).toEqual([500]);
+        expect(state.endReachedSnapshot).toMatchObject({ data: state.props.data, dataLength: 1 });
     });
 
     it("keeps the maintain threshold active far from the end only while following", () => {

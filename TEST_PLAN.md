@@ -259,7 +259,7 @@ Phase 2 focuses on testing the remaining 25+ untested files containing 50+ indiv
 **Hooks to Test**:
 - `useViewability(callback, configId?)` - Viewability hook integration
 - `useViewabilityAmount(callback)` - Detailed viewability metrics
-- `useRecyclingEffect(effect)` - Container recycling lifecycle
+- `useRecyclingEffect(effect, deps?)` - Mount, dependency changes, row reassignment and cleanup
 - `useRecyclingState(valueOrFun)` - State preservation in recycled containers
 - `useIsLastItem()` - Last item detection
 - `useListScrollSize()` - Scroll container dimensions
@@ -345,7 +345,7 @@ Phase 2 focuses on testing the remaining 25+ untested files containing 50+ indiv
 ### 2.5 React Hooks Testing (Medium Priority)
 
 #### 2.5.1 Core Hooks
-**Files**: `src/hooks/useInit.ts`, `src/hooks/useCombinedRef.ts`, `src/hooks/useAnimatedValue.ts`  
+**Files**: `src/hooks/useInit.ts`, `src/hooks/useCombinedRef.ts`
 **Tests**: `__tests__/hooks/[filename].test.ts`  
 **Status**: 📋 PLANNED
 
@@ -356,9 +356,9 @@ Phase 2 focuses on testing the remaining 25+ untested files containing 50+ indiv
 - ✅ **Complexity**: Simple to Medium
 
 #### 2.5.2 Advanced Animation Hooks
-**File**: `src/hooks/useValue$.ts`  
-**Tests**: `__tests__/hooks/useValue$.test.ts`  
-**Status**: 📋 PLANNED
+**File**: `src/hooks/useAnimatedTotalSize.ts`
+**Tests**: `__tests__/hooks/useAnimatedTotalSize.test.tsx`
+**Status**: ✅ IMPLEMENTED
 
 **Coverage Requirements**:
 - ✅ State-to-animation bridge

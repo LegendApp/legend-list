@@ -22,7 +22,7 @@ interface LayoutViewProps extends Omit<LayoutViewPropsDOM, "refView" | "style"> 
 export const LayoutView = ({ onLayoutChange, refView, children, ...rest }: LayoutViewProps) => {
     const localRef = useRef<ScrollViewMethods | null>(null);
     const ref = refView ?? localRef;
-    useOnLayoutSync({ onLayoutChange, ref });
+    useOnLayoutSync({ measureOnChange: children, onLayoutChange, ref });
     return (
         <div {...(rest as LayoutViewPropsDOM)} ref={ref as RefObject<HTMLDivElement>}>
             {children}

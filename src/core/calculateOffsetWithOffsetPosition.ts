@@ -1,64 +1,44 @@
+import { getContentInsetTop } from "@/core/clampScrollOffset";
 import { getStartOffsetAdjustment } from "@/core/getStartOffsetAdjustment";
+import { getDataLength } from "@/core/IndexedData";
+import { getLayoutSize } from "@/core/layoutAccessors";
 import { getContentInsetEnd } from "@/state/getContentInsetEnd";
+import { getContentSize } from "@/state/getContentSize";
 import type { StateContext } from "@/state/state";
-import type { ScrollIndexWithOffsetPosition } from "@/types.base";
-import { getId } from "@/utils/getId";
-import { getItemSize } from "@/utils/getItemSize";
+import type { ScrollTarget } from "@/types.internal";
 
+// Initial positioning, explicit commands and anchor corrections share item alignment.
 export function getViewPositionOffset(
     availableSpace: number,
     viewPosition: number,
     viewPositionFallback?: "start" | "end",
 ) {
-    let alignment = viewPosition;
-    if (availableSpace < 0 && viewPositionFallback !== undefined) {
-        alignment = viewPositionFallback === "start" ? 0 : 1;
-    }
-    return -alignment * availableSpace;
+    if (availableSpace < 0 && viewPositionFallback) return viewPositionFallback === "start" ? 0 : -availableSpace;
+    return -viewPosition * availableSpace;
 }
 
 export function calculateOffsetWithOffsetPosition(
     ctx: StateContext,
-    offsetParam: number,
-    params: Partial<ScrollIndexWithOffsetPosition>,
+    offset: number,
+    params: Partial<ScrollTarget>,
+    index = params.index,
 ) {
-    const state = ctx.state;
-    const { index, viewOffset, viewPosition, viewPositionFallback } = params;
-    let offset = offsetParam;
-
-    if (viewOffset) {
-        offset -= viewOffset;
+    const { viewOffset = 0, viewPosition, viewPositionFallback } = params;
+    offset -= viewOffset;
+    // Absolute scroll and MVCP commands are already in native coordinates.
+    if (index === undefined) return offset;
+    const { state } = ctx;
+    const leading = getContentInsetTop(ctx);
+    offset += getStartOffsetAdjustment(ctx) - leading;
+    if (viewPosition !== undefined) {
+        const count = getDataLength(state);
+        if (!count) return offset;
+        const estimate = state.props.estimatedItemSize ?? 0;
+        const size =
+            index < 0 || index >= count ? estimate : (getLayoutSize(ctx, index) ?? estimate) - ctx.scrollAxisGap;
+        const space = state.scrollLength - leading - getContentInsetEnd(ctx) - Math.max(0, size);
+        offset += getViewPositionOffset(space, viewPosition, viewPositionFallback);
     }
-
-    // Header/footer adjustments are index-based. Absolute offsets (for scrollToOffset
-    // and MVCP/requestAdjust paths) should not be shifted by header/footer sizes.
-    if (index !== undefined) {
-        const startOffsetAdjustment = getStartOffsetAdjustment(ctx);
-        if (startOffsetAdjustment) {
-            offset += startOffsetAdjustment;
-        }
-    }
-
-    if (viewPosition !== undefined && index !== undefined) {
-        const dataLength = state.props.data.length;
-        if (dataLength === 0) {
-            return offset;
-        }
-        const isOutOfBounds = index < 0 || index >= dataLength;
-        const fallbackEstimatedSize = state.props.estimatedItemSize ?? 0;
-        const measuredItemSize = isOutOfBounds
-            ? fallbackEstimatedSize
-            : getItemSize(ctx, getId(state, index), index, state.props.data[index]!);
-        const itemSize = Math.max(0, measuredItemSize - (isOutOfBounds ? 0 : ctx.scrollAxisGap));
-        const trailingInset = getContentInsetEnd(ctx);
-
-        const availableSpace = state.scrollLength - trailingInset - itemSize;
-        offset += getViewPositionOffset(availableSpace, viewPosition, viewPositionFallback);
-
-        // Aligns the item itself. End-of-content targets carry padding and footer
-        // in viewOffset (see endOfContentTarget.ts); adding the footer here would
-        // count it twice and shift top/center alignment of the last item.
-    }
-
+    if (params.clampToContentContainerMinSize) offset += getContentSize(ctx) - getContentSize(ctx, false);
     return offset;
 }

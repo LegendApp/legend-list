@@ -1,262 +1,231 @@
-import { cancelImperativeScroll } from "@/core/cancelImperativeScroll";
-import { clampScrollOffset } from "@/core/clampScrollOffset";
+import { clampScrollOffset, getEndTargetOffset, isAtTargetPixel } from "@/core/clampScrollOffset";
 import { isEndOfContentTarget } from "@/core/endOfContentTarget";
-import { getScrollRequestTracker } from "@/core/scrollRequestTracker";
-import { getAlignItemsAtEndPadding } from "@/core/updateContentMetricsState";
-import { updateScroll } from "@/core/updateScroll";
+import { finishMaintainScrollAtEnd } from "@/core/finishMaintainScrollAtEnd";
+import { getDataLength } from "@/core/IndexedData";
+import { hasNativeScrollToStart } from "@/core/nativeScrollToStart";
+import { getObservedScrollOffset } from "@/core/observedScroll";
+import { WorkKey } from "@/core/ScheduledWork";
+import { canFollowEnd } from "@/core/scrollCorrection";
+import { runScrollIfIdle } from "@/core/scrollRequestTracker";
+import { interruptIfScrolledAway, updateScroll } from "@/core/updateScroll";
 import { Platform } from "@/platform/Platform";
 import { getContentSize } from "@/state/getContentSize";
 import { peek$, type StateContext, set$ } from "@/state/state";
 import { areKnownOrFixedItemSizesAvailable } from "@/utils/getItemSize";
-import { requestAdjust } from "@/utils/requestAdjust";
 
-export function interruptMaintainScrollAtEnd(ctx: StateContext, reason: "interrupted" | "superseded" = "interrupted") {
-    const { state } = ctx;
-    const maintaining = state.maintainingScrollAtEnd;
-    state.endFollowInterrupted = true;
-    set$(ctx, "isFollowingEnd", false);
-    const cancelActiveScroll = !!(
-        maintaining === "animated" ||
-        maintaining === "instant" ||
-        (maintaining && state.scrollingTo?.isScrollToEnd)
-    );
-    if (cancelActiveScroll) {
-        cancelImperativeScroll(state, reason);
-        set$(ctx, "isScrollActive", !!state.isDragging || !!state.isMomentumScrolling);
-    }
-    if (maintaining || state.pendingMaintainScrollAtEnd) {
-        finishMaintainScrollAtEnd(ctx);
-    }
-    return cancelActiveScroll;
-}
-
-// Once no reader anchor or scroll owns the position, settling within the threshold re-arms following.
-export function rearmEndFollowIfSettled(ctx: StateContext) {
-    const { state } = ctx;
-    if (
-        state.endFollowInterrupted &&
-        !state.visibleContentAnchor &&
-        !state.isDragging &&
-        !state.isMomentumScrolling &&
-        !state.scheduledWork.has("endFollowRearm") &&
-        !state.scrollingTo &&
-        !state.pendingScrollResolve &&
-        !ctx.scrollRequestTracker?.isWaitingToRun() &&
-        peek$(ctx, "isWithinMaintainScrollAtEndThreshold")
-    ) {
-        state.endFollowInterrupted = false;
-        // Retain settled intent if the next content measurement moves the end beyond the threshold.
-        if (state.props.maintainScrollAtEnd) set$(ctx, "isFollowingEnd", true);
-    }
-}
-
-export function finishMaintainScrollAtEnd(ctx: StateContext) {
-    const { state } = ctx;
-    const currentPadding = peek$(ctx, "alignItemsAtEndPadding") || 0;
-    const nextPadding = getAlignItemsAtEndPadding(ctx);
-    state.maintainingScrollAtEnd = undefined;
-    state.pendingMaintainScrollAtEnd = false;
-    if (currentPadding !== nextPadding) {
-        set$(ctx, "alignItemsAtEndPadding", nextPadding);
-        state.scrollForNextCalculateItemsInView = undefined;
-        state.triggerCalculateItemsInView?.({ forceFullItemPositions: true });
-        const nextScroll = clampScrollOffset(ctx, state.scroll + nextPadding - currentPadding);
-        // iOS clamps the native offset when the padding shrinks, before MVCP applies this adjustment.
-        const nativeScroll = Platform.OS === "ios" ? clampScrollOffset(ctx, state.scroll) : state.scroll;
-        state.scroll = nativeScroll;
-        requestAdjust(ctx, nextScroll - nativeScroll);
-    }
-}
-
-export function doMaintainScrollAtEnd(ctx: StateContext, options?: { immediate?: boolean }) {
+export function doMaintainScrollAtEnd(
+    ctx: StateContext,
+    options?: { immediate?: boolean; prepareOnly?: boolean; viewOffset?: number },
+) {
     const state = ctx.state;
-    let didMaintain = false;
+    if (state.isUnmounted) return false;
+    // Home already interrupted following. A measurement observing its next native
+    // frame must not infer a second interruption and release that browser owner.
+    if (Platform.isWeb && hasNativeScrollToStart(ctx)) return false;
+    if (
+        Platform.isWeb &&
+        interruptIfScrolledAway(ctx, getObservedScrollOffset(ctx), state.refScroller.current?.getMaxScrollOffset?.())
+    )
+        return false;
     // Measurements can arrive after drag start canceled the previous follow.
     // Suspend following during a drag or while a shared owner is scrolled outside this list.
     if (
         state.isDragging ||
-        (state.releasedFromUserDrag && (state.isMomentumScrolling || state.scheduledWork.has("endFollowRearm"))) ||
+        state.userScrollContentSize !== undefined ||
         state.refScroller.current?.isScrollInRange?.() === false
     ) {
-        if (state.releasedFromUserDrag) state.didDeferMaintainScrollAtEndForMomentum = true;
         finishMaintainScrollAtEnd(ctx);
-    } else {
-        const {
-            didContainersLayout,
-            didFinishInitialScroll,
-            pendingNativeMVCPAdjust,
-            props: { maintainScrollAtEnd },
-        } = state;
+        return false;
+    }
+    const {
+        didContainersLayout,
+        didFinishInitialScroll,
+        pendingNativeMVCPAdjust,
+        props: { maintainScrollAtEnd },
+    } = state;
+    const initialEndScrollOwnsViewport =
+        state.scrollingTo?.isInitialScroll ||
+        (Platform.isWeb &&
+            !didFinishInitialScroll &&
+            !state.scrollingTo &&
+            didContainersLayout &&
+            state.initialScroll &&
+            state.initialScroll.kind !== "offset" &&
+            !state.initialScroll.bootstrap &&
+            state.initialScroll.completion);
+    if (
+        initialEndScrollOwnsViewport &&
+        maintainScrollAtEnd &&
+        !state.endFollowInterrupted &&
+        !state.scrollRequest?.waiting &&
+        isEndOfContentTarget(state.initialScroll, getDataLength(state))
+    ) {
+        state.pendingMaintainScrollAtEnd = true;
+        return false;
+    }
+    // ResizeObserver runs after DOM layout and before paint. Instant web
+    // layout following can commit now; data changes still wait for RAF.
+    const immediate = options?.immediate && Platform.isWeb && !maintainScrollAtEnd?.animated;
+    const isWithinMaintainScrollAtEndThreshold = peek$(ctx, "isWithinMaintainScrollAtEndThreshold");
+    const isReplayingPendingMaintain = !!state.pendingMaintainScrollAtEnd;
+    // A waiting request owns the next target, even if scrollingTo still describes an older end scroll.
+    // A waiting scrollToEnd will calculate the latest end when it runs; only active end targets need replay.
+    const shouldMaintainScrollAtEnd = !!(
+        canFollowEnd(state) &&
+        (peek$(ctx, "isFollowingEnd") ||
+            isWithinMaintainScrollAtEndThreshold ||
+            isReplayingPendingMaintain ||
+            state.scrollingTo?.isScrollToEnd) &&
+        maintainScrollAtEnd
+    );
+
+    if (!shouldMaintainScrollAtEnd) {
+        if (pendingNativeMVCPAdjust) state.pendingMaintainScrollAtEnd = false;
+        else finishMaintainScrollAtEnd(ctx);
+        return false;
+    }
+    set$(ctx, "isFollowingEnd", true);
+
+    if (!state.scrollingTo || Platform.isWeb) {
+        const scroller = state.refScroller.current;
+        const nativeMax = scroller?.getMaxScrollOffset?.();
+        const observed = scroller?.getCurrentScrollOffset?.();
+        // Removing a footer can clamp the DOM before its ResizeObserver fires.
+        // Account for that layout movement now; its delayed scroll event must
+        // not look like the reader scrolled upward and cancel the queued follow.
         if (
-            Platform.OS === "web" &&
-            (!didFinishInitialScroll || state.scrollingTo?.isInitialScroll) &&
-            maintainScrollAtEnd &&
-            !state.endFollowInterrupted &&
-            !ctx.scrollRequestTracker?.isWaitingToRun() &&
-            (!state.scrollingTo || state.scrollingTo.isInitialScroll) &&
-            (state.scrollingTo?.isInitialScroll ||
-                (didContainersLayout &&
-                    state.initialScrollSession?.kind === "bootstrap" &&
-                    !state.initialScrollSession.bootstrap &&
-                    state.initialScrollSession.completion)) &&
-            isEndOfContentTarget(state.initialScroll, state.props.data.length)
+            nativeMax !== undefined &&
+            observed !== undefined &&
+            nativeMax < state.scroll - 1 &&
+            Math.abs(observed - nativeMax) <= 1
         ) {
             state.pendingMaintainScrollAtEnd = true;
-            return false;
-        }
-        // ResizeObserver runs after DOM layout and before paint. Instant web
-        // layout following can commit now; data changes still wait for RAF.
-        const immediate = options?.immediate && Platform.OS === "web" && !maintainScrollAtEnd?.animated;
-        const isWithinMaintainScrollAtEndThreshold = peek$(ctx, "isWithinMaintainScrollAtEndThreshold");
-        const isReplayingPendingMaintain = !!state.pendingMaintainScrollAtEnd;
-        // A waiting request owns the next target, even if scrollingTo still describes an older end scroll.
-        // A waiting scrollToEnd will calculate the latest end when it runs; only active end targets need replay.
-        const shouldMaintainScrollAtEnd = !!(
-            !ctx.scrollRequestTracker?.isWaitingToRun() &&
-            (!state.scrollingTo || state.scrollingTo.isScrollToEnd) &&
-            !state.endFollowInterrupted &&
-            (peek$(ctx, "isFollowingEnd") ||
-                isWithinMaintainScrollAtEndThreshold ||
-                isReplayingPendingMaintain ||
-                state.scrollingTo?.isScrollToEnd) &&
-            maintainScrollAtEnd &&
-            didFinishInitialScroll
-        );
-
-        if (shouldMaintainScrollAtEnd) {
-            set$(ctx, "isFollowingEnd", true);
-        }
-
-        if (shouldMaintainScrollAtEnd && !state.scrollingTo) {
-            const scroller = state.refScroller.current;
-            const nativeMax = scroller?.getMaxScrollOffset?.();
-            const observed = scroller?.getCurrentScrollOffset?.();
-            // Removing a footer can clamp the DOM before its ResizeObserver fires.
-            // Account for that layout movement now; its delayed scroll event must
-            // not look like the reader scrolled upward and cancel the queued follow.
-            if (
-                nativeMax !== undefined &&
-                observed !== undefined &&
-                nativeMax < state.scroll - 1 &&
-                Math.abs(observed - nativeMax) <= 1
-            ) {
-                state.pendingMaintainScrollAtEnd = true;
-                state.scrollPending = observed;
-                updateScroll(ctx, observed, true, { markHasScrolled: false });
-            }
-        }
-
-        const anchorIndex = state.props.anchoredEndSpace?.anchorIndex;
-        const dataLength = state.props.data.length;
-        if (
-            shouldMaintainScrollAtEnd &&
-            (!didContainersLayout ||
-                state.activeSizeAnimations?.size ||
-                // Wait for the anchored tail to be measured.
-                (anchorIndex !== undefined &&
-                    anchorIndex >= 0 &&
-                    anchorIndex < dataLength &&
-                    !areKnownOrFixedItemSizesAvailable(ctx, anchorIndex, dataLength - 1)))
-        ) {
-            state.pendingMaintainScrollAtEnd = true;
-        } else if (pendingNativeMVCPAdjust) {
-            // Native MVCP can still be finishing its own clamp after data changes. Defer the end-anchor scroll
-            // until that settles so maintainScrollAtEnd does not fight the platform's pending adjustment.
-            state.pendingMaintainScrollAtEnd = shouldMaintainScrollAtEnd;
-        } else if (shouldMaintainScrollAtEnd && (state.scrollingTo || state.pendingScrollResolve)) {
-            // A content change during scrollToEnd belongs to the same end-follow intent.
-            // Wait for the active request instead of letting runNowIfIdle discard it.
-            if (immediate && state.scrollingTo?.isScrollToEnd && !state.scrollingTo.animated) {
-                // Retarget the same end request without replacing its promise.
-                state.pendingMaintainScrollAtEnd = false;
-                ctx.scrollToEnd!({ animated: false });
-                didMaintain = true;
-            } else {
-                state.pendingMaintainScrollAtEnd = true;
-            }
-        } else if (shouldMaintainScrollAtEnd && didContainersLayout) {
-            // Run this only if scroll is at the bottom and after initial layout
-            state.pendingMaintainScrollAtEnd = false;
-            // Set scroll to the bottom of the list so that checkAtTop/checkAtBottom is correct
-            const contentSize = getContentSize(ctx);
-            if (contentSize < state.scrollLength) {
-                // If content fits within the viewport, we should be at scroll 0.
-                state.scroll = 0;
-            }
-
-            if (
-                !state.maintainingScrollAtEnd ||
-                (immediate &&
-                    (state.maintainingScrollAtEnd === "pending-instant" || state.maintainingScrollAtEnd === "instant"))
-            ) {
-                const pendingState = maintainScrollAtEnd.animated ? "pending-animated" : "pending-instant";
-                const activeState = maintainScrollAtEnd.animated ? "animated" : "instant";
-                const scrollAtRequest = state.scroll;
-                state.maintainingScrollAtEnd = pendingState;
-                const run = () => {
-                    if (state.maintainingScrollAtEnd === pendingState) {
-                        if (state.activeSizeAnimations?.size) {
-                            state.pendingMaintainScrollAtEnd = true;
-                            state.maintainingScrollAtEnd = undefined;
-                        } else if (
-                            state.isDragging ||
-                            (state.releasedFromUserDrag &&
-                                (state.isMomentumScrolling || state.scheduledWork.has("endFollowRearm"))) ||
-                            state.refScroller.current?.isScrollInRange?.() === false
-                        ) {
-                            if (state.releasedFromUserDrag) state.didDeferMaintainScrollAtEndForMomentum = true;
-                            finishMaintainScrollAtEnd(ctx);
-                        } else {
-                            const isStillWithinThreshold = peek$(ctx, "isWithinMaintainScrollAtEndThreshold");
-                            const didScrollSinceRequest = Platform.OS === "web" && state.scroll !== scrollAtRequest;
-                            // Layout and content changes can move the end beyond the threshold while this request is pending.
-                            // Native layout can also move the offset; its drag handler cancels actual user input.
-                            // On web, retain offset-based cancellation for scrollbar and keyboard scrolling.
-                            if (isReplayingPendingMaintain || isStillWithinThreshold || !didScrollSinceRequest) {
-                                if (state.scrollingTo || state.pendingScrollResolve) {
-                                    state.pendingMaintainScrollAtEnd = true;
-                                    state.maintainingScrollAtEnd = undefined;
-                                } else {
-                                    state.maintainingScrollAtEnd = activeState;
-                                    const scrollPromise = getScrollRequestTracker(ctx).runNowIfIdle(() =>
-                                        ctx.scrollToEnd!({ animated: maintainScrollAtEnd.animated }),
-                                    );
-
-                                    void scrollPromise.then(() => {
-                                        if (
-                                            state.maintainingScrollAtEnd === activeState &&
-                                            !state.scrollingTo &&
-                                            !state.pendingScrollResolve
-                                        ) {
-                                            if (state.pendingMaintainScrollAtEnd) {
-                                                state.maintainingScrollAtEnd = undefined;
-                                                doMaintainScrollAtEnd(ctx);
-                                            } else {
-                                                finishMaintainScrollAtEnd(ctx);
-                                            }
-                                        }
-                                    });
-                                }
-                            } else if (state.maintainingScrollAtEnd === pendingState) {
-                                finishMaintainScrollAtEnd(ctx);
-                            }
-                        }
-                    }
-                };
-                if (immediate) {
-                    run();
-                } else {
-                    requestAnimationFrame(run);
-                }
-            } else {
-                // Coalesce follow-up requests while the current maintain pass is still settling.
-                state.pendingMaintainScrollAtEnd = true;
-            }
-
-            didMaintain = true;
-        } else {
-            finishMaintainScrollAtEnd(ctx);
+            state.scrollPending = observed;
+            updateScroll(ctx, observed, true, { fromLayoutClamp: true, markHasScrolled: false });
         }
     }
-    return didMaintain;
+    if (options?.prepareOnly) return true;
+
+    const anchorIndex = state.props.anchoredEndSpace?.anchorIndex;
+    const dataLength = getDataLength(state);
+    if (
+        (!Platform.isWeb && state.scrollPreparation?.holdEnd) ||
+        !didContainersLayout ||
+        // Wait for the anchored tail to be measured.
+        (anchorIndex !== undefined &&
+            anchorIndex >= 0 &&
+            anchorIndex < dataLength &&
+            !areKnownOrFixedItemSizesAvailable(ctx, anchorIndex, dataLength - 1)) ||
+        // Native MVCP must finish its clamp before end following takes ownership.
+        pendingNativeMVCPAdjust
+    ) {
+        state.pendingMaintainScrollAtEnd = true;
+        return false;
+    }
+    if (state.scrollingTo || state.scrollRequest) {
+        // A content change during scrollToEnd belongs to the same end-follow intent.
+        // Wait for the active request instead of letting runNowIfIdle discard it.
+        // Native layout and item measurements retarget too: an instant end target that moved
+        // would otherwise wait for its completion fallback before following.
+        if (
+            options?.immediate &&
+            !maintainScrollAtEnd.animated &&
+            state.scrollingTo?.isScrollToEnd &&
+            !state.scrollingTo.animated
+        ) {
+            // Retarget the same end request without replacing its promise.
+            state.pendingMaintainScrollAtEnd = false;
+            ctx.scrollToEnd!({ animated: false, viewOffset: state.scrollingTo.viewOffset });
+            return true;
+        }
+        state.pendingMaintainScrollAtEnd = true;
+        return false;
+    }
+
+    state.pendingMaintainScrollAtEnd = false;
+    // Set scroll to the bottom of the list so that checkAtTop/checkAtBottom is correct
+    const contentSize = getContentSize(ctx);
+    if (contentSize < state.scrollLength) {
+        // Keep short content at its reachable end, including the negative iOS inset range.
+        state.scroll = clampScrollOffset(ctx, 0);
+    }
+
+    if (
+        !state.maintainingScrollAtEnd ||
+        (immediate &&
+            (state.maintainingScrollAtEnd === "pending-instant" || state.maintainingScrollAtEnd === "instant"))
+    ) {
+        const pendingState = maintainScrollAtEnd.animated ? "pending-animated" : "pending-instant";
+        const activeState = maintainScrollAtEnd.animated ? "animated" : "instant";
+        const scrollAtRequest = state.scroll;
+        state.maintainingScrollAtEnd = pendingState;
+        const run = () => {
+            if (state.maintainingScrollAtEnd !== pendingState) return;
+            if (
+                state.isDragging ||
+                state.userScrollContentSize !== undefined ||
+                state.refScroller.current?.isScrollInRange?.() === false ||
+                // Layout may move the end beyond the threshold. Only web offset changes
+                // cancel here; native user input is canceled by its drag handler.
+                (!isReplayingPendingMaintain &&
+                    !peek$(ctx, "isWithinMaintainScrollAtEndThreshold") &&
+                    Platform.isWeb &&
+                    state.scroll !== scrollAtRequest)
+            ) {
+                finishMaintainScrollAtEnd(ctx);
+            } else if (
+                (!Platform.isWeb && state.scrollPreparation?.holdEnd) ||
+                state.scrollingTo ||
+                state.scrollRequest
+            ) {
+                state.pendingMaintainScrollAtEnd = true;
+                state.maintainingScrollAtEnd = undefined;
+            } else if (
+                // Native MVCP applies its adjustment after layout. An absolute scroll to the
+                // same end in this frame would apply the data growth twice.
+                !Platform.isWeb &&
+                (state.ignoreScrollFromMVCP
+                    ? isAtTargetPixel(state, state.scroll, getEndTargetOffset(ctx, options?.viewOffset))
+                    : options?.viewOffset !== undefined &&
+                      state.lastNativeScroll !== undefined &&
+                      isAtTargetPixel(state, state.lastNativeScroll, getEndTargetOffset(ctx, options.viewOffset)))
+            ) {
+                finishMaintainScrollAtEnd(ctx);
+            } else {
+                state.maintainingScrollAtEnd = activeState;
+                const scrollPromise = runScrollIfIdle(ctx, () =>
+                    ctx.scrollToEnd!({ animated: maintainScrollAtEnd.animated, viewOffset: options?.viewOffset }),
+                );
+
+                void scrollPromise.then(() => {
+                    if (state.maintainingScrollAtEnd === activeState && !state.scrollingTo && !state.scrollRequest) {
+                        if (state.pendingMaintainScrollAtEnd) {
+                            state.maintainingScrollAtEnd = undefined;
+                            doMaintainScrollAtEnd(ctx);
+                        } else {
+                            finishMaintainScrollAtEnd(ctx);
+                        }
+                    }
+                });
+            }
+        };
+        if (immediate) {
+            run();
+        } else {
+            state.scheduledWork.frame(run, WorkKey.maintainScrollAtEnd);
+        }
+    } else if (
+        state.maintainingScrollAtEnd === "animated" ||
+        state.maintainingScrollAtEnd === "instant" ||
+        // Only scrollers without size events lack the Android extent check before dispatch.
+        (Platform.OS === "android" &&
+            state.androidContentSize === undefined &&
+            state.maintainingScrollAtEnd === "pending-instant")
+    ) {
+        // A queued frame already targets the latest end. Only work arriving
+        // after its command starts needs a follow-up pass.
+        state.pendingMaintainScrollAtEnd = true;
+    }
+
+    return true;
 }

@@ -1,12 +1,20 @@
 import { interruptUserScroll } from "@/core/cancelScroll";
+import { Signal } from "@/state/Signal";
 import { onScroll } from "../../src/core/onScroll";
 import { getContentSize } from "../../src/state/getContentSize";
 import type { StateContext } from "../../src/state/state";
 import type { LegendListRef } from "../../src/types";
 import { createImperativeHandle } from "../../src/utils/createImperativeHandle";
 import { createMockContext } from "../__mocks__/createMockContext";
+import { clearLayoutValues, getLayoutValue, setLayoutValue } from "./layoutStore";
 
 type Listener = (...args: any[]) => void;
+
+// The sticky layer holds the window while the inner layer offsets the rows.
+export function mockListContent(children: unknown[] = []) {
+    const node = (firstElementChild: unknown) => ({ firstElementChild, style: {} });
+    return node(node(node({ children })));
+}
 
 /** Deterministic timers and frames: each 16ms tick runs frames first, then due timers. */
 export function installFakeClock() {
@@ -87,12 +95,10 @@ export function installFakeClock() {
     };
 }
 
-export type FakeClock = ReturnType<typeof installFakeClock>;
-
 export interface WebScrollHarnessOptions {
     horizontal?: boolean;
     rtl?: boolean;
-    horizontalRTLScrollType?: "negative" | "inverted";
+    horizontalRTLScrollType?: "normal" | "negative" | "inverted";
     itemCount?: number;
     itemSize?: number | ((index: number) => number);
     scrollLength?: number;
@@ -117,7 +123,7 @@ export function createWebScrollHarness(options: WebScrollHarnessOptions = {}) {
     const clock = installFakeClock();
     const data = Array.from({ length: itemCount }, (_, index) => ({ id: index }));
     const ctx: StateContext = createMockContext(
-        { headerSize: 0, stylePaddingTop: 0 },
+        { headerSize: 0, [Signal.stylePaddingTop]: 0 },
         {
             horizontalRTLScrollType,
             props: { data, estimatedItemSize: 100, horizontal, rtl } as any,
@@ -131,12 +137,12 @@ export function createWebScrollHarness(options: WebScrollHarnessOptions = {}) {
         let position = 0;
         state.idCache.length = 0;
         state.indexByKey.clear();
-        state.positions.length = 0;
+        clearLayoutValues(state, "positions");
         for (let index = 0; index < state.props.data.length; index++) {
             const id = `item_${index}`;
             state.idCache[index] = id;
             state.indexByKey.set(id, index);
-            state.positions[index] = position;
+            setLayoutValue(state, "positions", index, position);
             state.sizes.set(id, sizes[index]!);
             state.sizesKnown.set(id, sizes[index]!);
             position += sizes[index]!;
@@ -171,21 +177,25 @@ export function createWebScrollHarness(options: WebScrollHarnessOptions = {}) {
     const hooks: { ignoreAnimatedScrolls: boolean; onScrollEvent?: (offset: number) => void } = {
         ignoreAnimatedScrolls: false,
     };
-    const getMaxOffset = () => Math.max(0, getContentSize(ctx) - state.scrollLength);
+    let committedContentSize: number | undefined;
+    const getMaxOffset = () => Math.max(0, (committedContentSize ?? getContentSize(ctx)) - state.scrollLength);
     const clamp = (value: number) => Math.max(0, Math.min(value, getMaxOffset()));
 
-    const toRaw = (logical: number) =>
-        !horizontal || !rtl ? logical : horizontalRTLScrollType === "negative" ? -logical : getMaxOffset() - logical;
-    const fromRaw = (raw: number) =>
-        !horizontal || !rtl ? raw : horizontalRTLScrollType === "negative" ? -raw : getMaxOffset() - raw;
+    // Each supported RTL conversion is its own inverse.
+    const convertOffset = (value: number) =>
+        !horizontal || !rtl || horizontalRTLScrollType === "normal"
+            ? value
+            : horizontalRTLScrollType === "negative"
+              ? -value
+              : getMaxOffset() - value;
 
     const emitScroll = () => {
         onScroll(ctx, {
             nativeEvent: {
-                contentOffset: { x: horizontal ? toRaw(offset) : 0, y: horizontal ? 0 : offset },
+                contentOffset: { x: horizontal ? convertOffset(offset) : 0, y: horizontal ? 0 : offset },
                 contentSize: {
-                    height: horizontal ? 400 : getContentSize(ctx),
-                    width: horizontal ? getContentSize(ctx) : 400,
+                    height: horizontal ? 400 : (committedContentSize ?? getContentSize(ctx)),
+                    width: horizontal ? (committedContentSize ?? getContentSize(ctx)) : 400,
                 },
                 layoutMeasurement: {
                     height: horizontal ? 400 : state.scrollLength,
@@ -198,13 +208,13 @@ export function createWebScrollHarness(options: WebScrollHarnessOptions = {}) {
     };
 
     const scroller = {
-        getCurrentScrollOffset: () => toRaw(offset),
+        getCurrentScrollOffset: () => convertOffset(offset),
         getMaxScrollOffset: getMaxOffset,
         getScrollableNode: () => ({}),
         getScrollEventTarget: () => eventTarget,
         scrollTo: ({ animated, x, y }: { animated?: boolean; x: number; y: number }) => {
             scrollToCalls.push({ animated: !!animated, y, ...(horizontal ? { x } : {}) });
-            const next = clamp(horizontal ? fromRaw(x) : y);
+            const next = clamp(horizontal ? convertOffset(x) : y);
             if (animated) {
                 if (!hooks.ignoreAnimatedScrolls) destination = next;
             } else {
@@ -220,6 +230,10 @@ export function createWebScrollHarness(options: WebScrollHarnessOptions = {}) {
     const ref: LegendListRef = createImperativeHandle(ctx);
 
     const browser = {
+        /** Commits DOM geometry independently of the modeled row measurements. */
+        commitContentSize(size: number) {
+            committedContentSize = size;
+        },
         /** Pending smooth-scroll destination, or undefined when the browser is idle. */
         get destination() {
             return destination;
@@ -238,7 +252,7 @@ export function createWebScrollHarness(options: WebScrollHarnessOptions = {}) {
             return offset;
         },
         get rawOffset() {
-            return toRaw(offset);
+            return convertOffset(offset);
         },
         /** Runs smooth scroll frames (with clock ticks) until the browser is idle. */
         runToEnd(px = 400) {
@@ -304,7 +318,7 @@ export function createWebScrollHarness(options: WebScrollHarnessOptions = {}) {
         },
         state,
         targetOffsetForIndex(index: number) {
-            return clamp(state.positions[index]!);
+            return clamp(getLayoutValue(state, "positions", index)!);
         },
     };
 }

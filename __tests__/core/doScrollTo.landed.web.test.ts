@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { getLayoutValue, rebuildTestLayout } from "../helpers/layoutStore";
 import "../setup";
 
 import { doMaintainScrollAtEnd } from "@/core/doMaintainScrollAtEnd";
 import { scrollToEnd } from "@/core/scrollToEnd";
 import { Platform } from "@/platform/Platform";
+import { prepareReachedEdgeForNextUserScroll } from "@/utils/edgeReachedGate";
+import { normalizeMaintainScrollAtEnd } from "@/utils/normalizeMaintainScrollAtEnd";
+import { normalizeMaintainVisibleContentPosition } from "@/utils/normalizeMaintainVisibleContentPosition";
 import {
     createWebScrollHarness,
     flushMicrotasks,
@@ -35,18 +39,16 @@ function stepUntil(h: WebScrollHarness, offset: number) {
     }
 }
 
-/** Offset that puts `index` at `viewPosition` within the viewport, clamped to the content. */
-function alignedOffset(h: WebScrollHarness, index: number, viewPosition = 0) {
+/** Offset that aligns the item's end with the viewport, clamped to the content. */
+function endAlignedOffset(h: WebScrollHarness, index: number) {
     const size = h.state.sizes.get(`item_${index}`)!;
-    return h.targetOffsetForIndex(index) === 0 && viewPosition === 0
-        ? 0
-        : Math.max(
-              0,
-              Math.min(
-                  h.state.positions[index]! - viewPosition * (h.state.scrollLength - size),
-                  h.ctx.state.totalSize - h.state.scrollLength,
-              ),
-          );
+    return Math.max(
+        0,
+        Math.min(
+            getLayoutValue(h.state, "positions", index)! - (h.state.scrollLength - size),
+            h.state.totalSize - h.state.scrollLength,
+        ),
+    );
 }
 
 beforeEach(() => {
@@ -58,7 +60,60 @@ afterEach(() => {
     harness = undefined;
 });
 
+it.each([false, true])(
+    "admits prepared start paging from the DOM read without a scroll callback (retry: %s)",
+    async (retry) => {
+        const h = setup();
+        const { state } = h;
+        let starts = 0;
+        let ends = 0;
+        state.queuedInitialLayout = true;
+        state.props.onStartReached = () => {
+            starts++;
+        };
+        state.props.onEndReached = () => {
+            ends++;
+        };
+        h.browser.moveTo(state.totalSize - state.scrollLength);
+        expect(ends).toBe(1);
+        expect(state.edgeReachedGate).toBe("closed");
+        prepareReachedEdgeForNextUserScroll(h.ctx);
+        expect(state.edgeReachedGate).toBe("prepared");
+
+        if (retry) {
+            const scroller = state.refScroller.current!;
+            const scrollTo = scroller.scrollTo.bind(scroller);
+            scroller.scrollTo = () => {
+                scroller.scrollTo = scrollTo;
+            };
+        }
+        h.ref.setScrollProcessingEnabled(false);
+        const scroll = trackScroll(h.ref.scrollToOffset({ animated: false, offset: 0 }));
+        expect(starts).toBe(0);
+        await runUntilResolved(h, scroll);
+        expect(scroll.resolved).toBe(true);
+        expect(state.lastNativeScroll).toBeGreaterThan(0);
+        expect(starts).toBe(1);
+        expect(ends).toBe(1);
+    },
+);
+
 describe("animated web scrolls resolve only once landed", () => {
+    for (const mvcp of [false, { size: false }] as const) {
+        it(`verifies an instant index target after measurement with MVCP ${JSON.stringify(mvcp)}`, async () => {
+            const h = setup();
+            h.state.props.maintainVisibleContentPosition = normalizeMaintainVisibleContentPosition(mvcp);
+            const result = trackScroll(h.ref.scrollToIndex({ animated: false, index: 50 }));
+            await flushMicrotasks();
+            h.measure({ 45: 400, 46: 400, 47: 400, 48: 400, 49: 400 });
+            await runUntilResolved(h, result);
+            expect(result.resolved).toBe(true);
+            expect(result.value).toBeUndefined();
+            expect(h.browser.offset).toBe(getLayoutValue(h.state, "positions", 50)!);
+            expect(h.browser.offset).toBe(6500);
+        });
+    }
+
     describe("late measurement", () => {
         it("does not resolve while passing a recomputed target on the way to the issued destination", async () => {
             const h = setup();
@@ -205,12 +260,12 @@ describe("animated web scrolls resolve only once landed", () => {
         it("tracks a variable-height target that measures late with viewPosition 1", async () => {
             const h = setup({ itemSize: (index) => 50 + (index % 5) * 30 });
             const scroll = trackScroll(h.ref.scrollToIndex({ animated: true, index: 40, viewPosition: 1 }));
-            const initialTarget = alignedOffset(h, 40, 1);
+            const initialTarget = endAlignedOffset(h, 40);
             expect(h.browser.destination).toBe(initialTarget);
 
             h.browser.step(600);
             h.measure({ 12: 400, 40: 320 });
-            const landed = alignedOffset(h, 40, 1);
+            const landed = endAlignedOffset(h, 40);
             expect(landed).not.toBe(initialTarget);
 
             await runUntilResolved(h, scroll);
@@ -261,6 +316,21 @@ describe("animated web scrolls resolve only once landed", () => {
             expect(h.browser.offset).toBe(10500);
         });
 
+        it("keeps an instant end request when a replacement temporarily shrinks the DOM", async () => {
+            const h = setup();
+            h.browser.moveTo(9500);
+            h.state.lastNativeScroll = 9500;
+            h.ctx.interruptUserScroll = () => h.browser.interruptByUser();
+            h.browser.commitContentSize(5000);
+            const scroll = trackScroll(h.ref.scrollToEnd({ animated: false }));
+            expect(h.browser.offset).toBe(4500);
+            h.browser.commitContentSize(10000);
+            doMaintainScrollAtEnd(h.ctx);
+            await runUntilResolved(h, scroll);
+            expect(scroll.resolved).toBe(true);
+            expect(h.browser.offset).toBe(9500);
+        });
+
         it("lands scrollToEnd on the grown end", async () => {
             const h = setup();
             const scroll = trackScroll(h.ref.scrollToEnd({ animated: true }));
@@ -286,6 +356,93 @@ describe("animated web scrolls resolve only once landed", () => {
             expect(scroll.value).toBeUndefined();
             expect(h.browser.offset).toBe(12000);
         });
+    });
+
+    for (const mode of ["vertical", "horizontal", "negative RTL", "inverted RTL"] as const) {
+        for (const committedSize of [10000, 10300, 9700]) {
+            it(`lands animated end following on committed DOM geometry (${mode}, ${committedSize})`, async () => {
+                const h = setup({
+                    horizontal: mode !== "vertical",
+                    horizontalRTLScrollType:
+                        mode === "negative RTL" ? "negative" : mode === "inverted RTL" ? "inverted" : undefined,
+                    rtl: mode.endsWith("RTL"),
+                });
+                h.state.props.maintainScrollAtEnd = normalizeMaintainScrollAtEnd({ animated: true });
+                h.state.didContainersLayout = true;
+                h.state.didFinishInitialScroll = true;
+                h.ctx.scrollToEnd = (options) => scrollToEnd(h.ctx, options);
+                h.browser.moveTo(9500);
+                h.ctx.values.set("isFollowingEnd", true);
+
+                // Matched geometry is the small-fixture case. Real content can commit
+                // beyond or below the modeled end while an animated follow is running.
+                expect(doMaintainScrollAtEnd(h.ctx)).toBe(true);
+                h.clock.tick();
+                h.browser.commitContentSize(committedSize);
+                for (let frame = 0; frame < 100; frame++) {
+                    h.browser.step(100);
+                    h.clock.tick();
+                    await flushMicrotasks();
+                }
+                expect(h.browser.offset).toBe(committedSize - h.state.scrollLength);
+                expect(h.ctx.values.get("isFollowingEnd")).toBe(true);
+                expect(h.state.scrollingTo).toBeUndefined();
+            });
+        }
+    }
+
+    it.each(["wheel", "touchstart"])("keeps %s interruption while committed end geometry grows", async (input) => {
+        const h = setup();
+        h.state.props.maintainScrollAtEnd = normalizeMaintainScrollAtEnd({ animated: true });
+        h.state.didContainersLayout = true;
+        h.state.didFinishInitialScroll = true;
+        h.ctx.scrollToEnd = (options) => scrollToEnd(h.ctx, options);
+        h.browser.moveTo(9500);
+        h.ctx.values.set("isFollowingEnd", true);
+        h.browser.commitContentSize(10300);
+        doMaintainScrollAtEnd(h.ctx);
+        h.clock.tick();
+        h.browser.step(100);
+        h.browser.interruptByUser(input);
+        const interruptedAt = h.browser.offset;
+        h.browser.commitContentSize(10600);
+        expect(doMaintainScrollAtEnd(h.ctx)).toBe(false);
+        h.clock.advance(1000);
+        await flushMicrotasks();
+        expect(h.browser.offset).toBe(interruptedAt);
+        expect(h.ctx.values.get("isFollowingEnd")).toBe(false);
+        expect(h.state.scrollingTo).toBeUndefined();
+    });
+
+    it("retries an instant request when DOM content catches up before verification", async () => {
+        const h = setup();
+        const scroller = h.state.refScroller.current!;
+        const originalScrollTo = scroller.scrollTo;
+        scroller.scrollTo = (options) => {
+            originalScrollTo({ ...options, y: Math.min(options.y!, 3000) });
+            scroller.scrollTo = originalScrollTo;
+        };
+        const scroll = trackScroll(h.ref.scrollToOffset({ animated: false, offset: 5000 }));
+        expect(h.browser.offset).toBe(3000);
+
+        await runUntilResolved(h, scroll);
+        expect(scroll.resolved).toBe(true);
+        expect(scroll.value).toBeUndefined();
+        expect(h.browser.offset).toBe(5000);
+        expect(h.scrollToCalls).toHaveLength(2);
+        expect(h.scrollToCalls[1]).toEqual({ animated: false, y: 5000 });
+    });
+
+    it("reports unreachable for a first instant request rejected by mandatory snapping", async () => {
+        const h = setup();
+        const scroller = h.state.refScroller.current!;
+        const originalScrollTo = scroller.scrollTo;
+        scroller.scrollTo = (options) => originalScrollTo({ ...options, y: Math.round(options.y! / 1000) * 1000 });
+        const scroll = trackScroll(h.ref.scrollToOffset({ animated: false, offset: 1050 }));
+        await runUntilResolved(h, scroll);
+        expect(scroll.resolved).toBe(true);
+        expect(scroll.value).toBeUndefined();
+        expect(h.browser.offset).toBe(1000);
     });
 
     describe("settling short of the target", () => {
@@ -345,6 +502,30 @@ describe("animated web scrolls resolve only once landed", () => {
     });
 
     describe("interruption and supersession", () => {
+        it("keeps the replacement animation when a custom scroller starts it during an instant write", async () => {
+            const h = setup();
+            const scroller = h.state.refScroller.current!;
+            const write = scroller.scrollTo.bind(scroller);
+            let replacement: Promise<void> | undefined;
+            scroller.scrollTo = (params) => {
+                scroller.scrollTo = write;
+                write(params);
+                replacement = h.ref.scrollToOffset({ animated: true, offset: 3000 });
+            };
+
+            const first = trackScroll(h.ref.scrollToOffset({ animated: false, offset: 500 }));
+            await flushMicrotasks();
+            expect(first.resolved).toBe(true);
+            expect(replacement).toBeDefined();
+            const second = trackScroll(replacement!);
+            h.clock.tick();
+            expect(h.scrollToCalls).toHaveLength(2);
+            await runUntilResolved(h, second);
+            expect(second.resolved).toBe(true);
+            expect(h.browser.offset).toBe(3000);
+            expect(h.scrollToCalls).toHaveLength(2);
+        });
+
         it("detects keyboard scrolling toward the target before any animation progress", async () => {
             const h = setup();
             const scroll = trackScroll(h.ref.scrollToIndex({ animated: true, index: 50 }));
@@ -355,7 +536,7 @@ describe("animated web scrolls resolve only once landed", () => {
             h.clock.advance(3000);
             await flushMicrotasks();
 
-            expect(scroll.value).toEqual({ reason: "interrupted" });
+            expect(scroll.value).toBeUndefined();
             expect(h.scrollToCalls).toHaveLength(2);
         });
 
@@ -372,7 +553,7 @@ describe("animated web scrolls resolve only once landed", () => {
 
             h.browser.interruptByUser("touchstart");
             await flushMicrotasks();
-            expect(scroll.value).toEqual({ reason: "interrupted" });
+            expect(scroll.value).toBeUndefined();
             expect(h.state.pendingMaintainScrollAtEnd).toBe(false);
             expect(h.state.maintainingScrollAtEnd).toBeUndefined();
             expect(h.state.endFollowInterrupted).toBe(true);
@@ -393,7 +574,7 @@ describe("animated web scrolls resolve only once landed", () => {
                 h.measure({ 30: 300 });
                 h.browser.interruptByUser(input);
                 await flushMicrotasks();
-                expect(scroll.value).toEqual({ reason: "interrupted" });
+                expect(scroll.value).toBeUndefined();
                 expect(h.state.scrollingTo).toBeUndefined();
 
                 h.clock.advance(3000);
@@ -417,7 +598,7 @@ describe("animated web scrolls resolve only once landed", () => {
             const replacement = trackScroll(h.ref.scrollToOffset({ animated: true, offset: 2000 }));
             h.clock.tick();
             await flushMicrotasks();
-            expect(first.value).toEqual({ reason: "superseded" });
+            expect(first.value).toBeUndefined();
             expect(replacement.resolved).toBe(false);
             h.state.didDataChange = false;
             await runUntilResolved(h, replacement);
@@ -465,7 +646,7 @@ describe("animated web scrolls resolve only once landed", () => {
             h.browser.step(100);
             h.browser.interruptByUser();
             await flushMicrotasks();
-            expect(scroll.value).toEqual({ reason: "interrupted" });
+            expect(scroll.value).toBeUndefined();
             h.clock.advance(3000);
             expect(h.scrollToCalls).toHaveLength(3);
         });
@@ -481,7 +662,7 @@ describe("animated web scrolls resolve only once landed", () => {
 
             const second = trackScroll(h.ref.scrollToIndex({ animated: true, index: 10 }));
             await flushMicrotasks();
-            expect(first.value).toEqual({ reason: "superseded" });
+            expect(first.value).toBeUndefined();
 
             await runUntilResolved(h, second);
             expect(second.value).toBeUndefined();
@@ -490,6 +671,20 @@ describe("animated web scrolls resolve only once landed", () => {
     });
 
     describe("data changes during the scroll", () => {
+        it("settles an active end target when its data becomes empty", async () => {
+            const h = setup();
+            const scroll = trackScroll(h.ref.scrollToEnd({ animated: true }));
+            h.browser.step(400);
+            h.setData(0);
+            rebuildTestLayout(h.ctx);
+
+            await runUntilResolved(h, scroll);
+
+            expect(scroll.resolved).toBe(true);
+            expect(scroll.value).toBeUndefined();
+            expect(h.state.scrollingTo).toBeUndefined();
+        });
+
         it("retries against the clamped index and preserves alignment after data shrinks", async () => {
             const h = setup();
             const scroll = trackScroll(h.ref.scrollToIndex({ animated: true, index: 50, viewOffset: 600 }));
@@ -778,7 +973,7 @@ for (const mode of ["vertical LTR", "horizontal LTR", "negative RTL", "inverted 
             const scroll = trackScroll(h.ref.scrollToOffset({ animated: true, offset: 1250 }));
             await runUntilResolved(h, scroll);
             expect(scroll.resolved).toBe(true);
-            expect(scroll.value).toEqual({ reason: "superseded" });
+            expect(scroll.value).toBeUndefined();
             expect(h.browser.offset).toBe(1000);
             expect(h.scrollToCalls).toHaveLength(3);
             h.clock.advance(5000);
@@ -794,7 +989,7 @@ for (const mode of ["vertical LTR", "horizontal LTR", "negative RTL", "inverted 
                 h.browser.interruptByUser(input);
                 await flushMicrotasks();
                 expect(scroll.resolved).toBe(true);
-                expect(scroll.value).toEqual({ reason: "interrupted" });
+                expect(scroll.value).toBeUndefined();
                 expect(h.browser.offset).toBe(1000);
                 expect(h.state.scrollingTo).toBeUndefined();
             });

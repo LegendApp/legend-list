@@ -1,12 +1,80 @@
+import { Signal } from "@/state/Signal";
+import * as slotSignal from "@/state/slotSignals";
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import "../setup"; // Import global test setup
 
+import { onScroll } from "../../src/core/onScroll";
+import { syncMountedContainer } from "../../src/core/syncMountedContainer";
+import { Platform } from "../../src/platform/Platform";
 import type { StateContext } from "../../src/state/state";
 import * as stateModule from "../../src/state/state";
 import type { InternalState } from "../../src/types.internal";
 import { updateSnapToOffsets } from "../../src/utils/updateSnapToOffsets";
 import { createMockContext } from "../__mocks__/createMockContext";
-import { setLayoutValue } from "../helpers/layoutArrays";
+import { getLayoutValue, rebuildTestLayout, setLayoutValue, setLayoutValues } from "../helpers/layoutStore";
+
+describe("native RTL snap minimums", () => {
+    it.each([
+        { expectedOffset: 151, expectedScroll: 249, inset: 86, itemSize: 95, platform: "ios" },
+        { expectedOffset: 65, expectedScroll: 335, inset: 0, itemSize: 95, platform: "ios" },
+        { expectedOffset: 65, expectedScroll: 335, inset: 86, itemSize: 95, platform: "android" },
+        { expectedOffset: 0, expectedScroll: 400, inset: 86, itemSize: 35, platform: "ios" },
+        { expectedOffset: 0, expectedScroll: 400, inset: 86, itemSize: 35, platform: "android" },
+    ] as const)(
+        "preserves baseline snap geometry on $platform with inset $inset and item size $itemSize",
+        ({ platform, inset, itemSize, expectedOffset, expectedScroll }) => {
+            const previousPlatform = Platform.OS;
+            Platform.OS = platform;
+            const ctx = createMockContext(
+                { [Signal.numColumns]: 1, otherAxisSize: 100, readyToRender: true },
+                {
+                    didContainersLayout: true,
+                    didFinishInitialScroll: true,
+                    horizontalRTLScrollType: "inverted",
+                    props: {
+                        contentContainerMinSize: 1000,
+                        contentInset: { bottom: 0, left: inset, right: 0, top: 0 },
+                        data: Array.from({ length: 10 }, (_, id) => ({ id: String(id) })),
+                        estimatedItemSize: itemSize,
+                        getFixedItemSize: () => itemSize,
+                        horizontal: true,
+                        keyExtractor: (item: { id: string }) => item.id,
+                        rtl: true,
+                        snapToIndices: [3],
+                    },
+                    queuedInitialLayout: true,
+                    scrollLength: 600,
+                },
+            );
+            try {
+                rebuildTestLayout(ctx);
+                expect(getLayoutValue(ctx.state, "positions", 3)).toBe(3 * itemSize);
+                ctx.values.set(slotSignal.data(0), ctx.state.props.data[3]);
+                syncMountedContainer(ctx, 0, 3);
+                const emitted = ctx.values.get("snapToOffsets") as number[];
+                const nativeOffset = Math.min(400, Math.max(0, emitted[0]));
+                // Per-list RTL still places this row layer at zero in an LTR native layout.
+                const rowStart = (ctx.values.get("containerPosition0") as number) - nativeOffset;
+                const visibleWidth = Math.max(0, Math.min(600, rowStart + itemSize) - Math.max(0, rowStart));
+                expect(visibleWidth).toBe(itemSize);
+                expect(emitted).toEqual([expectedOffset]);
+                onScroll(ctx, {
+                    nativeEvent: {
+                        contentInset: { bottom: 0, left: platform === "ios" ? inset : 0, right: 0, top: 0 },
+                        contentOffset: { x: nativeOffset, y: 0 },
+                        contentSize: { height: 100, width: 1000 },
+                        layoutMeasurement: { height: 100, width: 600 },
+                    },
+                } as any);
+                // Preserve baseline readback; logical index agreement alone cannot prove row visibility.
+                expect(ctx.state.scroll).toBe(expectedScroll);
+            } finally {
+                Platform.OS = previousPlatform;
+                ctx.state.scheduledWork.dispose();
+            }
+        },
+    );
+});
 
 describe("updateSnapToOffsets", () => {
     let mockCtx: StateContext;
@@ -20,27 +88,25 @@ describe("updateSnapToOffsets", () => {
         // Mock set$ using spyOn
         setDollarSpy = spyOn(stateModule, "set$").mockImplementation(setStateSpy);
 
-        // Create mock context
-        mockCtx = createMockContext();
-
-        // Create mock state
-        mockState = {
-            idCache: [],
-            positions: [0, 100, 250, 400, 600, 850],
-            props: {
-                data: [
-                    { id: "item1", name: "First" },
-                    { id: "item2", name: "Second" },
-                    { id: "item3", name: "Third" },
-                    { id: "item4", name: "Fourth" },
-                    { id: "item5", name: "Fifth" },
-                    { id: "item6", name: "Sixth" },
-                ],
-                keyExtractor: undefined, // Use index-based keys (default behavior)
-                snapToIndices: [0, 2, 4], // Snap to items 0, 2, and 4
+        mockCtx = createMockContext(
+            {},
+            {
+                props: {
+                    data: [
+                        { id: "item1", name: "First" },
+                        { id: "item2", name: "Second" },
+                        { id: "item3", name: "Third" },
+                        { id: "item4", name: "Fourth" },
+                        { id: "item5", name: "Fifth" },
+                        { id: "item6", name: "Sixth" },
+                    ],
+                    keyExtractor: undefined, // Use index-based keys (default behavior)
+                    snapToIndices: [0, 2, 4], // Snap to items 0, 2, and 4
+                },
             },
-        } as any;
-        mockCtx.state = mockState;
+        );
+        mockState = mockCtx.state;
+        setLayoutValues(mockState, "positions", [0, 100, 250, 400, 600, 850]);
     });
 
     afterEach(() => {
@@ -102,6 +168,41 @@ describe("updateSnapToOffsets", () => {
 
             expect(setStateSpy).toHaveBeenCalledWith(mockCtx, "snapToOffsets", [0, -250, -600]);
         });
+
+        it.each([
+            { expected: 0, header: 0, itemSize: 35, mode: "negative" },
+            { expected: 0, header: 0, itemSize: 35, mode: "normal" },
+            { expected: -285, header: 0, itemSize: 95, mode: "negative" },
+            { expected: 285, header: 0, itemSize: 95, mode: "normal" },
+            { expected: -105, header: 400, itemSize: 35, mode: "negative" },
+            { expected: 105, header: 400, itemSize: 35, mode: "normal" },
+        ] as const)(
+            "preserves web snap extent with $mode offsets, item size $itemSize and header $header",
+            ({ expected, header, itemSize, mode }) => {
+                const previousPlatform = Platform.OS;
+                Platform.OS = "web";
+                mockState.horizontalRTLScrollType = mode;
+                mockState.scrollLength = 600;
+                setLayoutValues(
+                    mockState,
+                    "positions",
+                    Array.from({ length: 10 }, (_, index) => index * itemSize),
+                );
+                mockState.props.data = Array.from({ length: 10 }, (_, index) => ({ id: `item_${index}` }));
+                mockState.props.snapToIndices = [3];
+                mockState.props.contentContainerMinSize = 1000;
+                mockState.props.contentInsetEndAdjustment = 86;
+                mockCtx.values.set("headerSize", header);
+                mockCtx.values.set("totalSize", itemSize * 10);
+                try {
+                    updateSnapToOffsets(mockCtx);
+
+                    expect(setStateSpy).toHaveBeenCalledWith(mockCtx, "snapToOffsets", [expected]);
+                } finally {
+                    Platform.OS = previousPlatform;
+                }
+            },
+        );
     });
 
     describe("position mapping", () => {
@@ -142,7 +243,7 @@ describe("updateSnapToOffsets", () => {
     describe("keyExtractor integration", () => {
         it("should work with custom keyExtractor", () => {
             mockState.props.keyExtractor = (item: any) => `custom_${item.id}`;
-            mockState.positions = [0, 150, 300];
+            setLayoutValues(mockState, "positions", [0, 150, 300]);
             mockState.props.snapToIndices = [0, 2];
 
             updateSnapToOffsets(mockCtx);
@@ -152,7 +253,7 @@ describe("updateSnapToOffsets", () => {
 
         it("should handle keyExtractor returning different types", () => {
             (mockState.props as any).keyExtractor = (_: any, index: number) => index; // Returns number
-            mockState.positions = [0, 120, 280] as any;
+            setLayoutValues(mockState, "positions", [0, 120, 280] as any);
             mockState.props.snapToIndices = [0, 1, 2];
 
             updateSnapToOffsets(mockCtx);
@@ -162,7 +263,7 @@ describe("updateSnapToOffsets", () => {
 
         it("should handle keyExtractor with complex logic", () => {
             mockState.props.keyExtractor = (item: any, index: number) => `${item.name}_${index}`;
-            mockState.positions = [0, 200, 400];
+            setLayoutValues(mockState, "positions", [0, 200, 400]);
             mockState.props.snapToIndices = [1, 2];
 
             updateSnapToOffsets(mockCtx);
@@ -185,12 +286,12 @@ describe("updateSnapToOffsets", () => {
             }).toThrow();
         });
 
-        it("should handle corrupted positions map", () => {
-            mockState.positions = null as any;
+        it("should handle cleared stored positions through estimated offsets", () => {
+            setLayoutValues(mockState, "positions", null as any);
 
             expect(() => {
                 updateSnapToOffsets(mockCtx);
-            }).toThrow();
+            }).not.toThrow();
         });
 
         it("should handle missing snapToIndices", () => {
@@ -245,7 +346,7 @@ describe("updateSnapToOffsets", () => {
             }
 
             mockState.props.snapToIndices = largeIndices;
-            mockState.positions = largePositions;
+            setLayoutValues(mockState, "positions", largePositions);
             // Add mock data array for getId function
             mockState.props.data = Array.from({ length: 1000 }, (_, i) => ({ id: i, value: `item_${i}` }));
             mockState.props.keyExtractor = undefined; // Use default index-based keys
@@ -290,11 +391,11 @@ describe("updateSnapToOffsets", () => {
         it("should handle pagination snap points", () => {
             // Snap to page boundaries
             mockState.props.snapToIndices = [0, 10, 20, 30]; // Page starts
-            mockState.positions = [];
-            mockState.positions[0] = 0;
-            mockState.positions[10] = 1000;
-            mockState.positions[20] = 2000;
-            mockState.positions[30] = 3000;
+            setLayoutValues(mockState, "positions", []);
+            setLayoutValue(mockState, "positions", 0, 0);
+            setLayoutValue(mockState, "positions", 10, 1000);
+            setLayoutValue(mockState, "positions", 20, 2000);
+            setLayoutValue(mockState, "positions", 30, 3000);
             // Ensure we have enough data for getId
             mockState.props.data = Array.from({ length: 35 }, (_, i) => ({ id: i, value: `item_${i}` }));
 
@@ -306,11 +407,11 @@ describe("updateSnapToOffsets", () => {
         it("should handle section headers snap", () => {
             // Snap to section headers
             mockState.props.snapToIndices = [0, 5, 12, 18]; // Section starts
-            mockState.positions = [];
-            mockState.positions[0] = 0; // Section A header
-            mockState.positions[5] = 500; // Section B header
-            mockState.positions[12] = 1200; // Section C header
-            mockState.positions[18] = 1800; // Section D header
+            setLayoutValues(mockState, "positions", []);
+            setLayoutValue(mockState, "positions", 0, 0); // Section A header
+            setLayoutValue(mockState, "positions", 5, 500); // Section B header
+            setLayoutValue(mockState, "positions", 12, 1200); // Section C header
+            setLayoutValue(mockState, "positions", 18, 1800); // Section D header
             // Ensure we have enough data for getId
             mockState.props.data = Array.from({ length: 25 }, (_, i) => ({ id: i, value: `item_${i}` }));
 
@@ -322,7 +423,7 @@ describe("updateSnapToOffsets", () => {
         it("should handle carousel item snap", () => {
             // Horizontal carousel with snap to each item
             mockState.props.snapToIndices = [0, 1, 2, 3, 4];
-            mockState.positions = [0, 300, 600, 900, 1200] as any;
+            setLayoutValues(mockState, "positions", [0, 300, 600, 900, 1200] as any);
             // Ensure we have enough data for getId
             mockState.props.data = Array.from({ length: 10 }, (_, i) => ({ id: i, value: `item_${i}` }));
 
@@ -334,11 +435,11 @@ describe("updateSnapToOffsets", () => {
         it("should handle staggered snap points", () => {
             // Non-uniform snap points
             mockState.props.snapToIndices = [0, 3, 7, 15];
-            mockState.positions = [];
-            mockState.positions[0] = 0;
-            mockState.positions[3] = 300;
-            mockState.positions[7] = 700;
-            mockState.positions[15] = 1500;
+            setLayoutValues(mockState, "positions", []);
+            setLayoutValue(mockState, "positions", 0, 0);
+            setLayoutValue(mockState, "positions", 3, 300);
+            setLayoutValue(mockState, "positions", 7, 700);
+            setLayoutValue(mockState, "positions", 15, 1500);
             // Ensure we have enough data for getId
             mockState.props.data = Array.from({ length: 20 }, (_, i) => ({ id: i, value: `item_${i}` }));
 
@@ -387,7 +488,7 @@ describe("updateSnapToOffsets", () => {
 
             // Items added/removed, indices may now point to different items
             setStateSpy.mockClear();
-            mockState.positions = [0, 80, 180, 320, 500, 720] as any;
+            setLayoutValues(mockState, "positions", [0, 80, 180, 320, 500, 720] as any);
 
             updateSnapToOffsets(mockCtx);
             expect(setStateSpy).toHaveBeenCalledWith(mockCtx, "snapToOffsets", [0, 180, 500]);
@@ -406,23 +507,23 @@ describe("updateSnapToOffsets", () => {
 
     describe("type handling", () => {
         it("should handle mixed position value types", () => {
-            mockState.positions = [0, undefined, "250", undefined, null] as any;
+            setLayoutValues(mockState, "positions", [0, undefined, "250", undefined, null] as any);
 
             updateSnapToOffsets(mockCtx);
 
-            expect(setStateSpy).toHaveBeenCalledWith(mockCtx, "snapToOffsets", [0, "250", null]);
+            expect(setStateSpy).toHaveBeenCalledWith(mockCtx, "snapToOffsets", [0, "250", 400]);
         });
 
         it("should handle undefined positions gracefully", () => {
-            mockState.positions = [0, undefined, undefined, undefined, 600] as any;
+            setLayoutValues(mockState, "positions", [0, undefined, undefined, undefined, 600] as any);
 
             updateSnapToOffsets(mockCtx);
 
-            expect(setStateSpy).toHaveBeenCalledWith(mockCtx, "snapToOffsets", [0, undefined, 600]);
+            expect(setStateSpy).toHaveBeenCalledWith(mockCtx, "snapToOffsets", [0, 200, 600]);
         });
 
         it("should preserve position value types", () => {
-            mockState.positions = [0.5, undefined, 250.75, undefined, 600] as any;
+            setLayoutValues(mockState, "positions", [0.5, undefined, 250.75, undefined, 600] as any);
 
             updateSnapToOffsets(mockCtx);
 
@@ -431,13 +532,12 @@ describe("updateSnapToOffsets", () => {
     });
 
     describe("array creation and memory", () => {
-        it("should create new array each time", () => {
+        it("reuses offsets for an unchanged layout", () => {
             updateSnapToOffsets(mockCtx);
             setStateSpy.mockClear();
             updateSnapToOffsets(mockCtx);
 
-            // Should be called twice with separate arrays
-            expect(setStateSpy).toHaveBeenCalledTimes(1);
+            expect(setStateSpy).not.toHaveBeenCalled();
         });
 
         it("should handle array pre-allocation correctly", () => {

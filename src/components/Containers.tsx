@@ -1,20 +1,23 @@
-// biome-ignore lint/style/useImportType: Leaving this out makes it crash in some environments
 import * as React from "react";
-import { useRef } from "react";
 
 import { ContainerLayoutCoordinator } from "@/components/ContainerLayoutCoordinator";
 import { ContainerSlot } from "@/components/ContainerSlot";
-import { useDOMOrder } from "@/hooks/useDOMOrder";
 import { useFreshDataTransitionVisibility } from "@/hooks/useFreshDataTransitionVisibility";
-import { useArr$, useStateContext } from "@/state/state";
+import { Signal } from "@/state/Signal";
+import { ContainerStyleContext, useArr$, useStateContext } from "@/state/state";
 import type { StickyHeaderConfig } from "@/types.base";
 import { type GetRenderedItem, typedMemo } from "@/types.internal";
-import { isHorizontalRTL } from "@/utils/rtl";
+import { hasActiveInitialScroll } from "@/utils/hasActiveInitialScroll";
+import { isHorizontalRTLProps } from "@/utils/rtl";
 
-interface ContainersProps<ItemT> {
+export interface ContainersProps<ItemT> {
+    contentRowGap?: number;
+    flowColumns?: number;
+    footer?: React.ReactNode;
     freshDataTransitionEpoch: number;
     horizontal: boolean;
     recycleItems: boolean;
+    renderRows?: boolean;
     ItemSeparatorComponent?: React.ComponentType<{ leadingItem: ItemT }>;
     getRenderedItem: GetRenderedItem;
     stickyHeaderConfig?: StickyHeaderConfig;
@@ -28,21 +31,21 @@ interface ContainersInnerProps {
 }
 
 // biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
-const ContainersInner = typedMemo(function ContainersInner({
+const ContainersInner = /* @__PURE__ */ typedMemo(function ContainersInner({
     freshDataTransitionEpoch,
     horizontal,
     numColumns,
     children,
 }: ContainersInnerProps) {
-    const ref = useRef<HTMLDivElement | null>(null);
     const ctx = useStateContext();
-    const columnWrapperStyle = ctx.columnWrapperStyle;
-    const isHorizontalRTLList = isHorizontalRTL(ctx.state);
+    const containerStyle = React.useContext(ContainerStyleContext);
+    const { columnWrapperStyle } = containerStyle ?? ctx;
+    const props = containerStyle ?? ctx.state.props;
+    const isHorizontalRTLList = isHorizontalRTLProps(props);
     const [otherAxisSize, readyToRender, totalSize] = useArr$(["otherAxisSize", "readyToRender", "totalSize"]);
-    const isVisible = useFreshDataTransitionVisibility(!!readyToRender, freshDataTransitionEpoch);
-
-    // Initialize DOM reordering hook - noop in react namtive
-    useDOMOrder(ref);
+    const showEstimatedItems = !!props.showImmediately && !hasActiveInitialScroll(ctx.state);
+    const canShowItems = !!readyToRender || showEstimatedItems;
+    const isVisible = useFreshDataTransitionVisibility(canShowItems, freshDataTransitionEpoch);
 
     const style: React.CSSProperties = horizontal
         ? {
@@ -55,18 +58,20 @@ const ContainersInner = typedMemo(function ContainersInner({
           }
         : { height: totalSize, minWidth: otherAxisSize, opacity: isVisible ? 1 : 0, position: "relative" };
 
-    if (!readyToRender) {
+    if (!canShowItems) {
         style.pointerEvents = "none";
     }
 
-    if (columnWrapperStyle && numColumns > 1) {
+    if (columnWrapperStyle) {
         // Extract gap properties from columnWrapperStyle if available
         const { columnGap, rowGap, gap } = columnWrapperStyle;
 
         const gapX = columnGap || gap || 0;
         const gapY = rowGap || gap || 0;
+        // As in Containers.native: every row pads its trailing side with the gap, so the main-axis margin
+        // cancels the last one for any number of columns; the cross-axis margin only matters with columns.
         if (horizontal) {
-            if (gapY) {
+            if (gapY && numColumns > 1) {
                 style.marginTop = style.marginBottom = -gapY / 2;
             }
             if (gapX) {
@@ -80,25 +85,26 @@ const ContainersInner = typedMemo(function ContainersInner({
     }
 
     return (
-        <div ref={ref} style={style}>
+        <div style={style}>
             <ContainerLayoutCoordinator>{children}</ContainerLayoutCoordinator>
         </div>
     );
 });
 
 // biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
-export const Containers = typedMemo(function Containers<ItemT>({
+export const Containers = /* @__PURE__ */ typedMemo(function Containers<ItemT>({
     freshDataTransitionEpoch,
     horizontal,
     recycleItems,
+    renderRows = true,
     ItemSeparatorComponent,
     getRenderedItem,
     stickyHeaderConfig,
 }: ContainersProps<ItemT>) {
-    const [numContainersPooled, numColumns] = useArr$(["numContainersPooled", "numColumns"]);
+    const [numContainersPooled, numColumns] = useArr$(["numContainersPooled", Signal.numColumns]);
 
     const containers: React.ReactNode[] = [];
-    for (let i = 0; i < numContainersPooled; i++) {
+    for (let i = 0; renderRows && i < numContainersPooled; i++) {
         containers.push(
             <ContainerSlot
                 getRenderedItem={getRenderedItem}

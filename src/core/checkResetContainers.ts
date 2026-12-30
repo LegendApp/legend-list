@@ -1,54 +1,54 @@
 import { calculateItemsInView } from "@/core/calculateItemsInView";
-import { invalidateFixedItemSizes } from "@/core/containerItemMetadata";
+import { clearItemSizeHistory } from "@/core/containerItemMetadata";
 import { doMaintainScrollAtEnd } from "@/core/doMaintainScrollAtEnd";
-import { scrollElementIntoView } from "@/core/scrollElementIntoView";
+import { shouldMaintainScrollAtEndOnDataChange } from "@/core/shouldMaintainScrollAtEndOnDataChange";
 import type { StateContext } from "@/state/state";
 import { checkThresholds } from "@/utils/checkThresholds";
 import { getId } from "@/utils/getId";
 
 interface CheckResetContainersOptions {
     didColumnsChange?: boolean;
+    refreshFixedSizes?: boolean;
 }
 
 export function checkResetContainers(
     ctx: StateContext,
     dataProp: readonly unknown[],
-    { didColumnsChange = false }: CheckResetContainersOptions = {},
+    { didColumnsChange = false, refreshFixedSizes }: CheckResetContainersOptions = {},
 ) {
     const state = ctx.state;
     const { previousData } = state;
     const { maintainScrollAtEnd } = state.props;
 
-    if (didColumnsChange) {
-        state.sizes.clear();
-        state.sizesKnown.clear();
-        invalidateFixedItemSizes(state);
-        for (const key in state.averageSizes) {
-            delete state.averageSizes[key];
-        }
-        state.positionRecalculationStartIndex = 0;
+    if (didColumnsChange && (!state.didDataChange || state.layoutDataChangeEpoch !== state.dataChangeEpoch)) {
+        clearItemSizeHistory(state);
         state.scrollForNextCalculateItemsInView = undefined;
     }
 
-    calculateItemsInView(ctx, { dataChanged: true, doMVCP: true });
-    if (state.scrollElementTarget)
-        state.scheduledWork.microtask(() => scrollElementIntoView(ctx, false), "scrollElementTarget");
+    if (state.props.maintainVisibleContentPosition.data) {
+        // New data is anchored below; a reset left over from an earlier scroll jump would let its rows move the view.
+        state.userScrollAnchorReset = undefined;
+    }
+    calculateItemsInView(ctx, {
+        dataChanged: true,
+        doMVCP: true,
+        ...(refreshFixedSizes && { refreshFixedSizes: true }),
+    });
 
-    const isAppend =
-        maintainScrollAtEnd?.onDataChange === "append" &&
-        !!previousData &&
-        dataProp.length > previousData.length &&
-        previousData.every((item, index) => {
-            const key = state.props.keyExtractor?.(item, index) ?? index;
-            return key === getId(state, index);
-        });
-    const shouldMaintainScrollAtEnd =
-        !didColumnsChange &&
-        maintainScrollAtEnd?.onDataChange &&
-        (maintainScrollAtEnd.onDataChange !== "append" || isAppend);
+    if (state.pendingEndMeasurements?.size) {
+        const removedMeasurements = new Set(state.pendingEndMeasurements);
+        for (let index = 0; index < dataProp.length && removedMeasurements.size; index++) {
+            removedMeasurements.delete(getId(state, index));
+        }
+        for (const key of removedMeasurements) {
+            state.pendingEndMeasurements.delete(key);
+        }
+    }
+
+    const shouldMaintainScrollAtEnd = shouldMaintainScrollAtEndOnDataChange(state, didColumnsChange);
     if (
         shouldMaintainScrollAtEnd &&
-        !maintainScrollAtEnd.onItemLayout &&
+        !maintainScrollAtEnd?.onItemLayout &&
         previousData &&
         dataProp.length > previousData.length
     ) {
@@ -60,11 +60,8 @@ export function checkResetContainers(
     }
 
     const didMaintainScrollAtEnd = shouldMaintainScrollAtEnd && doMaintainScrollAtEnd(ctx);
-
-    // Reset the endReached flag if new data has been added and we didn't
-    // just maintain the scroll at end
-    if (!didMaintainScrollAtEnd && previousData && dataProp.length > previousData.length) {
-        state.isEndReached = false;
+    if (!didMaintainScrollAtEnd && !state.pendingMaintainScrollAtEnd) {
+        state.pendingEndMeasurements = undefined;
     }
 
     if (!didMaintainScrollAtEnd) {
