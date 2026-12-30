@@ -249,7 +249,7 @@ bool hasPresentedOffset(UIScrollView *scroll, CGFloat y) {
 
 @interface LegendListSynchronousScroll : RCTViewComponentView <RCTMountingTransactionObserving, UIScrollViewDelegate>
 - (void)applyInteractiveOffset:(CGPoint)offset withSetter:(void (^)(void))setter;
-- (void)applyProgrammaticOffset:(void (^)(void))apply;
+- (void)applyProgrammaticOffsetFrom:(CGFloat)start withSetter:(void (^)(void))apply;
 @end
 
 namespace {
@@ -300,7 +300,10 @@ Class gatedScrollClass(Class base) {
             imp_implementationWithBlock(^(UIScrollView *scroll, CGPoint offset, BOOL animated) {
                 LegendListSynchronousScroll *controller = controllerForScroll(scroll);
                 if (controller) {
-                    [controller applyProgrammaticOffset:^{ setAnimated(scroll, animatedSelector, offset, animated); }];
+                    const CGFloat start = animated ? scroll.contentOffset.y : offset.y;
+                    [controller applyProgrammaticOffsetFrom:start withSetter:^{
+                        setAnimated(scroll, animatedSelector, offset, animated);
+                    }];
                 } else {
                     setAnimated(scroll, animatedSelector, offset, animated);
                 }
@@ -714,8 +717,13 @@ Class scrollClassPreservingKeyboard(Class current, Class from, Class to) {
     _limitCoastStep = NO;
 }
 
-- (void)applyProgrammaticOffset:(void (^)(void))apply {
+- (void)applyProgrammaticOffsetFrom:(CGFloat)start withSetter:(void (^)(void))apply {
     if (!_applyingOffset && (!_mounting || _sourceAnchor)) [self cancelMotion];
+    // A long animation jumps to its prepared start first. A header can collapse during
+    // that jump, so check coverage before UIKit resizes the viewport.
+    if (!_applyingOffset && !_mounting && !_hasCoveredViewport && [self hasCurrentScroll:_scroll]) {
+        _hasCoveredViewport = coversViewport([self rows], _scroll, start);
+    }
     BOOL wasApplying = _applyingOffset;
     _applyingOffset = YES;
     apply();
