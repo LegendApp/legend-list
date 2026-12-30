@@ -102,7 +102,7 @@ function inOrder<T>(rows: Row<T>[]) {
 function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const content = flat(inputProps.contentContainerStyle);
     const { props } = useContentGap(normalizeProps(inputProps), content);
-    const { horizontal: h, rtl, ItemSeparatorComponent: Separator } = props;
+    const { horizontal: h, ItemSeparatorComponent: Separator } = props;
     const outer = flat(props.style);
     const { showsHorizontalScrollIndicator: showX = true, showsVerticalScrollIndicator: showY = true } = props;
     const host = useRef<HTMLElement | null>(null);
@@ -111,7 +111,10 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const placement = props.positionComponentInternal;
     const header = useRef<HTMLDivElement>(null);
     const footer = useRef<HTMLDivElement>(null);
-    const [sign, setSign] = useState(1);
+    // Horizontal rows follow the direction of their scroller, which can belong to the page.
+    const [reversed, setReversed] = useState(!!props.rtl);
+    const rtl = h ? reversed : props.rtl;
+    const sign = h && rtl ? -1 : 1;
     const axis = h ? "width" : "height";
     const start = h ? (rtl ? "right" : "left") : "top";
     const { before, after, padding } = contentPadding(content, h, rtl, content?.paddingInline, content?.paddingBlock);
@@ -123,16 +126,17 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
           ? document.scrollingElement
           : props.scrollElement;
     useLayoutEffect(() => {
-        setSign(h && rtl && getComputedStyle(owner ?? host.current!).direction === "rtl" ? -1 : 1);
-    }, [owner, h, rtl, props.dir, outer?.direction]);
+        if (h) setReversed(getComputedStyle(owner ?? host.current!).direction === "rtl");
+    }, [owner, h, props.rtl, props.dir, outer?.direction]);
     const field = h ? "scrollLeft" : "scrollTop";
     const local = useCallback(() => {
         const node = host.current!;
         if (!owner) return node[field] * sign;
         const rect = node.getBoundingClientRect();
-        const edge = useWindowScroll
-            ? 0
-            : owner.getBoundingClientRect()[start] + (h ? owner.clientLeft : owner.clientTop);
+        const near = h ? "left" : "top";
+        const edge =
+            (useWindowScroll ? 0 : owner.getBoundingClientRect()[near] + owner[h ? "clientLeft" : "clientTop"]) +
+            (sign < 0 ? owner.clientWidth : 0);
         return (edge - rect[start]) * sign;
     }, [owner, field, start, sign, h, useWindowScroll]);
     const write = useCallback(
@@ -1005,6 +1009,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         </div>
     );
     const scrollStyle: React.CSSProperties = {
+        direction: h && !owner && props.rtl !== undefined ? (props.rtl ? "rtl" : "ltr") : undefined,
         ...outer,
         overflowAnchor: "none",
         scrollSnapType: props.snapToIndices ? (h ? "x mandatory" : "y mandatory") : undefined,

@@ -37,6 +37,19 @@ const { outputFiles } = await esbuild.build({
                     anchoredEndSpace={{ anchorIndex: 9 }} rtl={name === "space rtl"} renderItem={({ item }) => <div data-row={item.id} style={{ height: 200, width: 200 }} />}
                     style={{ boxSizing: "border-box", display: "flex", flexDirection: horizontal ? "row" : "column", height: 400, padding: 20, width: 600 }} /></div>);
             }
+            if (name.startsWith("direction")) {
+                const [, page, prop, owner] = name.split(" ");
+                document.documentElement.dir = page;
+                window.scrollTo(0, 0);
+                const App = () => {
+                    const [outer, setOuter] = React.useState(null);
+                    const list = <LegendList {...shared} ref={ref} data={rows(20, () => 200)} estimatedItemSize={200} horizontal
+                        rtl={{ none: undefined, off: false, on: true }[prop]} renderItem={({ item }) => <div data-row={item.id} style={{ height: 200, width: 200 }} />}
+                        scrollElement={owner === "element" ? outer : undefined} style={{ height: 200 }} useWindowScroll={owner === "window"} />;
+                    return owner === "element" ? <div ref={setOuter} style={{ overflow: "auto" }}>{outer && list}</div> : list;
+                };
+                root.render(<App key={name} />);
+            }
             if (name === "shadows") root.render(<LegendList {...shared} key={name} data={rows(4, () => 40)} estimatedItemSize={40} style={style}
                 renderItem={({ item }) => item.id === 1 ? <div data-row={1} style={{ boxShadow: "0 0 0 10px rgb(255, 0, 0)", height: 40, margin: "0 20px" }} /> : <Row item={item} />} />);
             if (name === "wrap") {
@@ -292,6 +305,31 @@ for (const [name, size] of [["vertical", 400], ["horizontal", 600], ["rtl", 600]
         // Nine rows before the anchor, then a full viewport. The host's own padding can add to it.
         assert.ok(range >= 9 * 200 + size && range <= 9 * 200 + size + 40, `range ${range}`);
         assert.ok(offset >= 0 && offset <= 20, `offset ${offset}`);
+    });
+for (const owner of ["own", "element", "window"])
+    await check(`horizontal rows start at the edge their scroller starts from (${owner})`, async (page) => {
+        for (const dir of ["ltr", "rtl"])
+            for (const prop of ["none", "off", "on"]) {
+                // The list sets the direction of its own scroller. Another scroller keeps its own.
+                const reversed = owner === "own" && prop !== "none" ? prop === "on" : dir === "rtl";
+                await page.evaluate((name) => render(name), `direction ${dir} ${prop} ${owner}`);
+                await settle(page);
+                // Distance from the edge the scroller starts at, and the reported scroll position.
+                const read = (id) =>
+                    page.evaluate(
+                        ([id, reversed]) => {
+                            const row = document.querySelector(`[data-row="${id}"]`)?.getBoundingClientRect();
+                            const edge = document.documentElement.clientWidth;
+                            // Adding zero turns -0 into 0.
+                            return [row && (reversed ? edge - row.right : row.left), ref.current.getState().scroll + 0];
+                        },
+                        [id, reversed],
+                    );
+                assert.deepEqual(await read(0), [0, 0], `${dir} ${prop}`);
+                await page.evaluate(() => ref.current.scrollToIndex({ animated: false, index: 8 }));
+                await settle(page);
+                assert.deepEqual(await read(8), [0, 1600], `${dir} ${prop}`);
+            }
     });
 await check("a row's shadow shows past the edges of its box", async (page) => {
     await page.evaluate(() => render("shadows"));
