@@ -878,6 +878,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         // Rows are absolute. Only the parts of an empty list take their size and place from these.
         display: h || props.alignItemsAtEnd ? "flex" : undefined,
         flexDirection: h ? undefined : "column",
+        // A flex host would shrink the content to its rows and drop the space after them.
+        flexShrink: 0,
         height: "100%",
         justifyContent: placeholder && props.alignItemsAtEnd ? "flex-end" : undefined,
         [h ? "minWidth" : "minHeight"]: "max-content",

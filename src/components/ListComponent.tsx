@@ -79,28 +79,20 @@ const CustomScrollComponent = /* @__PURE__ */ React.forwardRef<
 >(({ renderScrollComponent, ...props }, ref) => renderScrollComponent({ ...props, ref } as LooseScrollViewProps));
 
 // biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
-const AlignItemsAtEndSpacer = /* @__PURE__ */ typedMemo(function AlignItemsAtEndSpacer({
+const Spacer = /* @__PURE__ */ typedMemo(function Spacer({
     horizontal,
+    sizeKey,
 }: {
     horizontal: boolean;
+    sizeKey: typeof Signal.alignItemsAtEndPadding | "anchoredEndSpaceSize";
 }) {
-    const alignItemsAtEndPadding = useSelector$(Signal.alignItemsAtEndPadding) ?? 0;
+    const size = useSelector$(sizeKey) ?? 0;
 
-    if (alignItemsAtEndPadding <= 0) {
+    if (size <= 0) {
         return null;
     }
 
-    return (
-        <View
-            style={
-                horizontal
-                    ? { flexShrink: 0, width: alignItemsAtEndPadding }
-                    : { flexShrink: 0, height: alignItemsAtEndPadding }
-            }
-        >
-            {null}
-        </View>
-    );
+    return <View style={horizontal ? { flexShrink: 0, width: size } : { flexShrink: 0, height: size }}>{null}</View>;
 });
 
 // biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
@@ -146,8 +138,11 @@ export const ListComponent = /* @__PURE__ */ typedMemo(function ListComponent<It
     const { maintainVisibleContentPosition } = inputs;
     const [anchoredEndSpaceSize = 0, otherAxisSize = 0] = useArr$(["anchoredEndSpaceSize", "otherAxisSize"]);
     const shouldRenderAlignItemsAtEndSpacer = inputs.alignItemsAtEndPaddingEnabled;
+    const ownsAnchoredEndSpace = !!inputs.anchoredEndSpace && inputs.anchoredEndSpaceOwner === "list";
+    // Padding on a content container that overflows its scroller is not scrollable on web, so it needs an element
+    const shouldRenderAnchoredEndSpaceSpacer = ownsAnchoredEndSpace && Platform.isWeb;
     const shouldMaterializeAnchoredEndSpace =
-        !!inputs.anchoredEndSpace && inputs.anchoredEndSpaceOwner === "list" && anchoredEndSpaceSize > 0;
+        ownsAnchoredEndSpace && !shouldRenderAnchoredEndSpaceSpacer && anchoredEndSpaceSize > 0;
     let anchoredEndSpaceStyle: ViewStyle | undefined;
     if (shouldMaterializeAnchoredEndSpace) {
         const paddingEnd = horizontal ? (isHorizontalRTLProps(inputs) ? "Left" : "Right") : "Bottom";
@@ -266,7 +261,9 @@ export const ListComponent = /* @__PURE__ */ typedMemo(function ListComponent<It
                 </LayoutView>
             )}
             {ListEmptyComponent && getComponent(ListEmptyComponent)}
-            {shouldRenderAlignItemsAtEndSpacer && <AlignItemsAtEndSpacer horizontal={horizontal} />}
+            {shouldRenderAlignItemsAtEndSpacer && (
+                <Spacer horizontal={horizontal} sizeKey={Signal.alignItemsAtEndPadding} />
+            )}
 
             {(Platform.isWeb ? !ListEmptyComponent : renderRows || extentFooter) && (
                 <Containers
@@ -283,6 +280,7 @@ export const ListComponent = /* @__PURE__ */ typedMemo(function ListComponent<It
                 />
             )}
             {!extentFooter && footer}
+            {shouldRenderAnchoredEndSpaceSpacer && <Spacer horizontal={horizontal} sizeKey="anchoredEndSpaceSize" />}
             {/* Native gesture detectors require the scroll view to be the only host child. */}
             {Platform.isWeb ? <ScrollAdjust /> : scrollController}
         </SnapOrScroll>
