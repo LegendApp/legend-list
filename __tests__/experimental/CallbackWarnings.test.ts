@@ -84,3 +84,25 @@ test("a key change still replaces the visible identities when the data is unchan
         expect(messages).toHaveLength(1);
     });
 });
+
+test("an item type change alone skips measured keys on the same array", () => {
+    warnings((messages) => {
+        let keys = 0;
+        const props = {
+            ...base,
+            keyExtractor: (n: number) => {
+                keys++;
+                return String(n);
+            },
+        };
+        const { view, update } = list(props);
+        for (let i = 0; i < 600; i++) view.geometry.measure(i, 50, String(i));
+        for (const type of ["one", "two", "three"]) {
+            keys = 0;
+            update({ ...props, getItemType: () => type });
+            expect(keys).toBeLessThan(100);
+            expect(view.frame.rows[0].type).toBe(type);
+        }
+        expect(messages).toHaveLength(0);
+    });
+});

@@ -130,15 +130,11 @@ export const diagnostics = (
           rebuild<T>(view: Viewport<T>, before: ListInputs<T>, length: number, cached: number, reused: boolean) {
               const next = view.inputs;
               const packed = next.overrideItemLayout && (next.numColumns ?? 1) > 1 ? length : 0;
-              // Fixed sizes belong to positions. Changing only their keys can skip the cache entirely.
-              if (
-                  reused &&
-                  next.getFixedItemSize &&
-                  before.getFixedItemSize === next.getFixedItemSize &&
-                  before.getItemType === next.getItemType &&
-                  before.data === next.data
-              )
-                  cached = 0;
+              // With unchanged data, only callbacks that define the cached result require a scan.
+              const recheck = next.getFixedItemSize
+                  ? before.getFixedItemSize !== next.getFixedItemSize || before.getItemType !== next.getItemType
+                  : before.keyExtractor !== next.keyExtractor;
+              if (reused && before.data === next.data && !recheck) cached = 0;
               const count = Math.max(cached, packed);
               if (!length || count < 500) {
                   const state = rebuilds?.get(view);

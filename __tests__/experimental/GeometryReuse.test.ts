@@ -85,3 +85,63 @@ test("a copied array updates sparse fixed sizes without visiting the gap between
     expect(original.known(9800)).toBe(80);
     expect(reads).toBeLessThan(3000);
 });
+
+test.each([1, 2])("cloned objects only resize the changed fixed row in %i columns", (numColumns) => {
+    const rows = data.slice(0, 1000).map((id) => ({ height: 50, id }));
+    const v = new Viewport<(typeof rows)[number]>();
+    const props = {
+        data: rows,
+        estimatedItemSize: 50,
+        getFixedItemSize: (row: (typeof rows)[number]) => row.height,
+        keyExtractor: (row: (typeof rows)[number]) => String(row.id),
+        numColumns,
+    };
+    v.update({ height: 300, inputs: props });
+    const original = v.geometry;
+    original.resolveRows(799);
+    const total = original.total;
+    const cloned = rows.map((row) => ({ ...row }));
+    v.update({ height: 300, inputs: { ...props, data: cloned } });
+    expect(v.geometry).toBe(original);
+    expect(v.frame.rows[0].item).toBe(cloned[0]);
+    const changed = cloned.map((row) => ({ ...row, height: row.id === 612 ? 95 : 50 }));
+    v.update({ height: 300, inputs: { ...props, data: changed } });
+    expect(v.geometry).toBe(original);
+    expect(original.total).toBe(total + 45);
+    v.update({ height: 300, inputs: props });
+    expect(original.total).toBe(total);
+});
+
+test("a formerly fixed row becomes provisional until its new content measures", () => {
+    const props = {
+        ...base,
+        getFixedItemSize: (n: number) => (n < 0 ? undefined : 50),
+        keyExtractor: (_: number, i: number) => String(i),
+    };
+    const { v, update } = setup(props);
+    const edited = data.slice();
+    edited[2] = -1;
+    const frame = update({ ...props, data: edited });
+    expect(v.geometry.known(2)).toBeUndefined();
+    const row = frame.rows.find((r) => r.index === 2)!;
+    expect(row.fixed).toBe(false);
+    v.update({ frame, measurements: [[row, 91]] });
+    expect(v.geometry.known(2)).toBe(91);
+});
+
+test("large batches of real resizes leave the previous layout intact during reconciliation", () => {
+    const props = {
+        ...base,
+        getFixedItemSize: (n: number) => (n < 0 ? 80 : 50),
+        keyExtractor: (_: number, i: number) => String(i),
+    };
+    const { v, update, original } = setup(props);
+    original.resolveRows(999);
+    const edited = data.slice();
+    edited.fill(-1, 300, 500);
+    update({ ...props, data: edited });
+    expect(original.known(300)).toBe(50);
+    expect(v.geometry.known(300)).toBe(80);
+    expect(v.geometry.known(499)).toBe(80);
+    expect(v.positionAtIndex(500)).toBe(300 * 50 + 200 * 80);
+});

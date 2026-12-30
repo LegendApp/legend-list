@@ -18,6 +18,7 @@ export function inclusive(y: number) {
 type Edit = Exclude<DataSourceOperation, { type: "reset" }>;
 // Row numbers beyond the covered blocks use the estimate without allocating storage.
 const blockSize = 32;
+type Resize = { index: number; size: number | undefined };
 type Cell = { size: number; key?: string; time: number };
 
 // Blocks are ordered by their first row. sum/known describe this block; top/items
@@ -171,22 +172,42 @@ export class Geometry<T> {
                 if (normalizeSpan(layout.span, this.columns) !== packing.span[i]) return false;
             }
         }
-        if (size) {
-            const changed = fixed !== size || before.getItemType !== next.getItemType;
-            if (
-                (changed || data !== before.data) &&
-                this.each((i, cell) => {
-                    const item = data[i]!;
-                    if (!changed && before.data![i] === item) return false;
-                    return size(item, i, next.getItemType?.(item, i) ?? "") !== cell.size;
-                }, true)
-            )
-                return false;
-        } else if (key && this.each((i, cell) => key(data[i]!, i) !== cell.key, "blocks")) return false;
+        if (!this.checkCells(next, data)) return false;
         this.inputs = next;
         this.fixed = size;
         this.keys.clear();
         this.byKey = undefined;
+        return true;
+    }
+
+    // Check each cached result once. Collect resizes only for edits with stable callbacks,
+    // so a failed validation always leaves the old layout intact for reconciliation.
+    private checkCells(next: ListInputs<T>, data: readonly T[], changes?: Resize[]) {
+        const { inputs: before, cells } = this;
+        const prior = before.data!;
+        const { getFixedItemSize: size, getItemType: type, keyExtractor: key } = next;
+        const validate = size ? size !== this.fixed || type !== before.getItemType : key !== before.keyExtractor;
+        if ((!size && !key) || (!validate && prior === data)) return true;
+        const since = changes && size ? this.stale : -1;
+        for (let j = 0; j < cells.length; j++) {
+            const { start, rows, time } = cells[j];
+            if (time <= since) continue;
+            for (let i = start, end = start + rows.length; i < end; i++) {
+                if (!validate) {
+                    while (i < end && prior[i] === data[i]) i++;
+                    if (i === end) break;
+                }
+                const cell = rows[i - start];
+                if (!cell || cell.time <= since) continue;
+                const item = data[i]!;
+                if (size) {
+                    const height = size(item, i, type?.(item, i) ?? "");
+                    if (height === cell.size) continue;
+                    if (!changes || changes.length === requested) return false;
+                    changes.push({ index: i, size: height });
+                } else if (key!(item, i) !== cell.key) return false;
+            }
+        }
         return true;
     }
 
@@ -212,33 +233,14 @@ export class Geometry<T> {
         )
             return false;
         const shift = data.length - prior.length;
-        const changed: number[] = [];
+        const changed: Resize[] = [];
         let start = prior.length;
         if (fixed && shift) while (start && prior[start - 1] === data[start - 1 + shift]) start--;
         if (!start) {
             // Index-dependent sizes stay as hints until resolve() reads the latest item.
             this.stale++;
             this.prefix = 0;
-        } else if (!fixed) {
-            const key = next.keyExtractor;
-            if (key) {
-                const indices = this.ordered;
-                for (let j = 0; j < indices.length; j++) {
-                    const i = indices[j];
-                    if (prior[i] !== data[i] && key(data[i], i) !== this.raw(i)!.key) return false;
-                }
-            }
-        } else {
-            // Visit only populated blocks, including isolated rows after distant jumps.
-            const cells = this.cells;
-            for (let j = 0; j < cells.length; j++) {
-                const { start: first, rows, time } = cells[j];
-                if (time <= this.stale) continue;
-                for (let i = first, end = first + rows.length; i < end; i++)
-                    if (prior[i] !== data[i] && rows[i - first]?.time > this.stale && changed.push(i) > requested)
-                        return false;
-            }
-        }
+        } else if (!this.checkCells(next, data, changed)) return false;
         // Keys depend on both item and index. Pinned rows can have a key before they have a size.
         for (const index of this.keys.keys()) if (!Object.is(prior[index], data[index])) this.keys.delete(index);
         const last = this.count - 1;
@@ -249,9 +251,9 @@ export class Geometry<T> {
         // A new cell can make an incomplete last row taller.
         if (partial) this.fitRow(last);
         this.byKey = undefined;
-        for (const index of changed) {
-            this.guess(index, this.size(index));
-            this.resolve(index);
+        for (const { index, size } of changed) {
+            if (size === undefined) this.guess(index, this.size(index));
+            this.setFixed(index, size);
         }
         return true;
     }
@@ -384,10 +386,9 @@ export class Geometry<T> {
         return averages;
     }
     // Visit confirmed cells, or also provisional ones and those kept through an empty array.
-    protected each(visit: (i: number, cell: Cell) => boolean | void, all?: boolean | "blocks") {
+    protected each(visit: (i: number, cell: Cell) => boolean | void, all?: boolean) {
         // Visit keyed measurements in their original order. A mixed list also has unkeyed fixed heights.
-        // Validation can scan blocks in place without looking up each key's position.
-        const ordered = all === true && this.ordered.length;
+        const ordered = all && this.ordered.length;
         if (ordered) {
             if (this.ordered.some((i) => visit(i, this.raw(i)!))) return true;
             if (!this.fixed) return false;
@@ -637,6 +638,10 @@ export class Geometry<T> {
         item ??= this.item(index);
         if (this.inputs.dataSource && item === undefined) return false;
         const size = this.fixed(item!, index, type ?? this.inputs.getItemType?.(item!, index) ?? "");
+        return this.setFixed(index, size, filling);
+    }
+
+    private setFixed(index: number, size: number | undefined, filling?: boolean) {
         if (size === undefined) {
             this.variable ??= new Set();
             this.variable.add(index);
