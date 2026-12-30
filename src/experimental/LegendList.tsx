@@ -792,7 +792,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             };
             const ready = !props.experimental_hideItemsUntilMeasured || !v.geometry.needsSize(row);
             const style: React.CSSProperties = {
-                // Limit repaints to each recycled row. Paint containment would also clip its shadows and focus rings.
+                // Keep layout changes inside each row. Paint containment would clip its shadows and focus rings.
                 contain: "layout style",
                 willChange: !v.fling && !v.browserMotion ? "transform" : undefined,
                 ...position(base + row.top - origin.current),
