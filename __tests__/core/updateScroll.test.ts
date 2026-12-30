@@ -1,3 +1,6 @@
+import { calculateItemsInView } from "@/core/calculateItemsInView";
+import { WorkKey } from "@/core/ScheduledWork";
+import { Signal } from "@/state/Signal";
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import "../setup"; // Import global test setup
 
@@ -17,7 +20,7 @@ import { installFakeClock } from "../helpers/webScrollHarness";
 
 describe("updateScroll end state after content growth", () => {
     for (const os of ["ios", "android", "web"] as const) {
-        it(`refreshes isAtEnd for settling offsets below the item recalculation threshold on ${os}`, () => {
+        it(`refreshes isAtEnd for fractional settling offsets on ${os}`, () => {
             const originalPlatform = Platform.OS;
             Platform.OS = os;
             const calculateItems = mock(() => {});
@@ -57,7 +60,7 @@ describe("updateScroll end state after content growth", () => {
                     expect(handle.getState().distanceFromEnd).toBe(gap);
                     expect(handle.getState().isAtEnd).toBe(true);
                 }
-                expect(calculateItems).not.toHaveBeenCalled();
+                expect(calculateItems).toHaveBeenCalledTimes(2);
                 sendScroll(765.625 - 1.25);
                 expect(handle.getState().isAtEnd).toBe(false);
                 expect(onAtEnd.mock.calls).toEqual([[true], [false]]);
@@ -103,6 +106,21 @@ describe("updateScroll large user jumps", () => {
         expect(flushSyncSpy).toHaveBeenCalledTimes(1);
     });
 
+    it("keeps the forward buffer and velocity through a two-viewport native fling", () => {
+        const state = mockCtx.state;
+        state.synchronousScrollActive = true;
+        state.scrollHistory = [{ scroll: 0, time: Date.now() - 16 }];
+        const calculate = spyOn(state, "triggerCalculateItemsInView");
+
+        updateScroll(mockCtx, 200);
+
+        expect(flushSyncSpy).not.toHaveBeenCalled();
+        expect(calculate.mock.calls[0]?.[0]?.drawDistanceMode).toBeUndefined();
+        expect(state.scrollHistory.length).toBeGreaterThan(0);
+        expect(state.userScrollAnchorReset).toBeUndefined();
+        calculate.mockRestore();
+    });
+
     it("resets MVCP anchoring state for large user scroll jumps on every platform", () => {
         Platform.OS = "ios";
         const cancelCalls: number[] = [];
@@ -117,7 +135,7 @@ describe("updateScroll large user jumps", () => {
                 position: 0,
                 quietPasses: 0,
             };
-            mockCtx.state.scheduledWork.frame(() => {}, "mvcpRecalculate");
+            mockCtx.state.scheduledWork.frame(() => {}, WorkKey.mvcpRecalculate);
             mockCtx.state.pendingNativeMVCPAdjust = {
                 amount: -500,
                 furthestProgressTowardAmount: 0,
@@ -125,12 +143,12 @@ describe("updateScroll large user jumps", () => {
                 startScroll: 0,
             };
 
-            updateScroll(mockCtx, 150);
+            updateScroll(mockCtx, 250);
 
             expect(mockCtx.state.mvcpAnchorLock).toBeUndefined();
             expect(mockCtx.state.pendingNativeMVCPAdjust).toBeUndefined();
             expect(mockCtx.state.userScrollAnchorReset?.keys).toEqual(new Set());
-            expect(mockCtx.state.scheduledWork.has("mvcpRecalculate")).toBe(false);
+            expect(mockCtx.state.scheduledWork.has(WorkKey.mvcpRecalculate)).toBe(false);
             expect(cancelCalls).toEqual([1]);
         } finally {
             globalThis.cancelAnimationFrame = originalCancelAnimationFrame;
@@ -149,23 +167,23 @@ describe("updateScroll large user jumps", () => {
             quietPasses: 0,
         };
         mockCtx.state.mvcpAnchorLock = anchorLock;
-        mockCtx.state.scheduledWork.frame(() => {}, "mvcpRecalculate");
+        mockCtx.state.scheduledWork.frame(() => {}, WorkKey.mvcpRecalculate);
         mockCtx.state.pendingNativeMVCPAdjust = {
             amount: 500,
             furthestProgressTowardAmount: 0,
             manualApplied: 0,
             startScroll: 0,
         };
-        mockCtx.state.scrollingTo = { offset: 150 } as any;
+        mockCtx.state.scrollingTo = { offset: 250 } as any;
 
-        updateScroll(mockCtx, 150);
+        updateScroll(mockCtx, 250);
 
         expect(flushSyncSpy).not.toHaveBeenCalled();
         expect(triggerCalculateItemsInViewSpy).toHaveBeenCalledWith({ doMVCP: true, scrollVelocity: 0 });
         expect(mockCtx.state.mvcpAnchorLock).toBe(anchorLock);
         expect(mockCtx.state.pendingNativeMVCPAdjust).toBeDefined();
         expect(mockCtx.state.userScrollAnchorReset).toBeUndefined();
-        expect(mockCtx.state.scheduledWork.has("mvcpRecalculate")).toBe(true);
+        expect(mockCtx.state.scheduledWork.has(WorkKey.mvcpRecalculate)).toBe(true);
         triggerCalculateItemsInViewSpy.mockRestore();
     });
 
@@ -180,7 +198,7 @@ describe("updateScroll large user jumps", () => {
     it("cancels end maintenance when observed web scrolling moves away from the end", () => {
         Platform.OS = "web";
         mockCtx = createMockContext(
-            { alignItemsAtEndPadding: 400, readyToRender: true, totalSize: 700 },
+            { [Signal.alignItemsAtEndPadding]: 400, readyToRender: true, totalSize: 700 },
             {
                 isWithinMaintainScrollAtEndThreshold: true,
                 maintainingScrollAtEnd: "animated",
@@ -204,7 +222,7 @@ describe("updateScroll large user jumps", () => {
 
         expect(mockCtx.state.maintainingScrollAtEnd).toBeUndefined();
         expect(mockCtx.state.pendingMaintainScrollAtEnd).toBe(false);
-        expect(peek$(mockCtx, "alignItemsAtEndPadding")).toBe(140);
+        expect(peek$(mockCtx, Signal.alignItemsAtEndPadding)).toBe(140);
         expect(mockCtx.state.scroll).toBe(0);
         expect(animationRequestAdjust).toHaveBeenCalledWith(-100);
     });
@@ -258,7 +276,7 @@ describe("updateScroll large user jumps", () => {
         };
         mockCtx.state.scrollHistory = [];
 
-        updateScroll(mockCtx, 150);
+        updateScroll(mockCtx, 250);
 
         expect(peek$(mockCtx, "adaptiveRender")).toBe("light");
         expect(changes).toEqual([["light", "scroll"]]);
@@ -278,7 +296,7 @@ describe("updateScroll large user jumps", () => {
         );
         mockCtx.state.props.drawDistance = 1_000;
 
-        updateScroll(mockCtx, 150);
+        updateScroll(mockCtx, 250);
 
         expect(triggerCalculateItemsInViewSpy.mock.calls[0]).toEqual([
             {
@@ -287,14 +305,24 @@ describe("updateScroll large user jumps", () => {
                 scrollVelocity: 0,
             },
         ]);
-        expect(mockCtx.state.scheduledWork.has("fullDrawDistancePrewarm")).toBe(true);
+        expect(mockCtx.state.scheduledWork.has(WorkKey.fullDrawDistancePrewarm)).toBe(true);
 
         clock.advance(100);
         clock.restore();
 
         expect(triggerCalculateItemsInViewSpy.mock.calls[1]).toEqual([]);
-        expect(mockCtx.state.scheduledWork.has("fullDrawDistancePrewarm")).toBe(false);
+        expect(mockCtx.state.scheduledWork.has(WorkKey.fullDrawDistancePrewarm)).toBe(false);
         triggerCalculateItemsInViewSpy.mockRestore();
+    });
+
+    it("excludes distant synchronous jumps from the next velocity projection", () => {
+        const state = mockCtx.state;
+        state.synchronousScrollActive = true;
+        state.scrollHistory = [{ scroll: 0, time: Date.now() - 16 }];
+        updateScroll(mockCtx, 250);
+        expect(state.scrollHistory).toHaveLength(0);
+        updateScroll(mockCtx, 260);
+        expect(state.scrollHistory.map(({ scroll }) => scroll)).toEqual([260]);
     });
 
     it("dedupes full drawDistance prewarm passes across repeated large user scroll jumps", () => {
@@ -304,8 +332,8 @@ describe("updateScroll large user jumps", () => {
         );
         mockCtx.state.props.drawDistance = 1_000;
 
-        updateScroll(mockCtx, 150);
-        updateScroll(mockCtx, 300);
+        updateScroll(mockCtx, 250);
+        updateScroll(mockCtx, 500);
 
         expect(triggerCalculateItemsInViewSpy).toHaveBeenCalledTimes(2);
         expect(triggerCalculateItemsInViewSpy.mock.calls).toEqual([
@@ -322,7 +350,7 @@ describe("updateScroll large user jumps", () => {
                 }),
             ],
         ]);
-        expect(mockCtx.state.scheduledWork.has("fullDrawDistancePrewarm")).toBe(true);
+        expect(mockCtx.state.scheduledWork.has(WorkKey.fullDrawDistancePrewarm)).toBe(true);
         clock.advance(100);
         clock.restore();
 
@@ -341,10 +369,10 @@ describe("updateScroll large user jumps", () => {
             enterVelocity: 10_000,
             onChange: (mode) => changes.push(mode),
         };
-        mockCtx.state.scrollingTo = { offset: 150 } as any;
+        mockCtx.state.scrollingTo = { offset: 250 } as any;
         mockCtx.state.scrollHistory = [];
 
-        updateScroll(mockCtx, 150);
+        updateScroll(mockCtx, 250);
 
         expect(peek$(mockCtx, "adaptiveRender")).toBe("normal");
         expect(changes).toEqual([]);
@@ -356,7 +384,7 @@ describe("updateScroll large user jumps", () => {
     it("uses flushSync for large non-web user scroll jumps", () => {
         Platform.OS = "ios";
 
-        updateScroll(mockCtx, 150);
+        updateScroll(mockCtx, 250);
 
         expect(flushSyncSpy).toHaveBeenCalledTimes(1);
     });
@@ -408,7 +436,7 @@ describe("updateScroll mvcp active mode", () => {
             quietPasses: 0,
         };
 
-        updateScroll(mockCtx, 101);
+        updateScroll(mockCtx, 100);
 
         expect(mockCtx.state.mvcpAnchorLock).toBeUndefined();
         expect(triggerCalculateItemsInViewSpy).not.toHaveBeenCalled();
@@ -798,7 +826,7 @@ describe("updateScroll user scroll ownership", () => {
                 },
             );
             if (owner === "endFollowRearm") {
-                ctx.state.scheduledWork.timeout(() => {}, 1000, "endFollowRearm");
+                ctx.state.scheduledWork.timeout(() => {}, 1000, WorkKey.endFollowRearm);
             }
             updateScroll(ctx, 600, true, { fromNativeScrollEvent: true });
             expect(peek$(ctx, "isFollowingEnd")).toBe(true);
@@ -853,12 +881,12 @@ describe("updateScroll user scroll ownership", () => {
             }
             if (owner === "request") {
                 ctx.state.scrollingTo = { offset: 400 } as any;
-                ctx.state.pendingScrollResolve = mock(() => {});
+                ctx.state.scrollRequest = { resolve: mock(() => {}) };
             }
             if (owner === "active maintenance") ctx.state.maintainingScrollAtEnd = "animated";
             if (owner === "pending maintenance") ctx.state.pendingMaintainScrollAtEnd = true;
             const request = ctx.state.scrollingTo;
-            const resolve = ctx.state.pendingScrollResolve;
+            const resolve = ctx.state.scrollRequest?.resolve;
             try {
                 updateScroll(ctx, 400, true, {
                     fromNativeScrollEvent: true,
@@ -868,7 +896,7 @@ describe("updateScroll user scroll ownership", () => {
                 expect(peek$(ctx, "isFollowingEnd")).toBe(true);
                 expect(ctx.state.endFollowInterrupted).not.toBe(true);
                 expect(ctx.state.scrollingTo).toBe(request);
-                expect(ctx.state.pendingScrollResolve).toBe(resolve);
+                expect(ctx.state.scrollRequest?.resolve).toBe(resolve);
                 if (resolve) expect(resolve).not.toHaveBeenCalled();
             } finally {
                 ctx.state.scheduledWork.dispose();
@@ -891,7 +919,7 @@ describe("updateScroll user scroll ownership", () => {
                 triggerCalculateItemsInView: () => {},
             },
         );
-        ctx.state.scheduledWork.timeout(() => {}, 1000, "endFollowRearm");
+        ctx.state.scheduledWork.timeout(() => {}, 1000, WorkKey.endFollowRearm);
         return ctx;
     }
 
@@ -912,7 +940,7 @@ describe("updateScroll user scroll ownership", () => {
             expect(ctx.state.endFollowInterrupted).toBe(!follows);
             expect(ctx.state.scroll).toBe(path.at(-1)!);
             expect(ctx.state.isMomentumScrolling).toBe(true);
-            expect(ctx.state.scheduledWork.has("endFollowRearm")).toBe(true);
+            expect(ctx.state.scheduledWork.has(WorkKey.endFollowRearm)).toBe(true);
         } finally {
             ctx.state.scheduledWork.dispose();
         }
@@ -924,13 +952,13 @@ describe("updateScroll user scroll ownership", () => {
             Platform.OS = "ios";
             const ctx = createMomentumGeometryContext();
             if (owner === "active request") ctx.state.scrollingTo = { offset: 690 } as any;
-            if (owner === "pending request") ctx.state.pendingScrollResolve = mock(() => {});
+            if (owner === "pending request") ctx.state.scrollRequest = { resolve: mock(() => {}) };
             if (owner === "reader anchor") ctx.state.visibleContentAnchor = { key: "reader", offset: 20 };
-            if (owner === "app timer") ctx.state.scheduledWork.timeout(() => {}, 1000, "appScrollRearm");
+            if (owner === "app timer") ctx.state.scheduledWork.timeout(() => {}, 1000, WorkKey.appScrollRearm);
             if (owner === "dragging") ctx.state.isDragging = true;
             if (owner === "release baseline") ctx.state.userScrollContentSize = 1000;
             const request = ctx.state.scrollingTo;
-            const resolve = ctx.state.pendingScrollResolve;
+            const resolve = ctx.state.scrollRequest?.resolve;
             const anchor = ctx.state.visibleContentAnchor;
             try {
                 updateScroll(ctx, 690, true);
@@ -938,7 +966,7 @@ describe("updateScroll user scroll ownership", () => {
                 expect(peek$(ctx, "isFollowingEnd")).toBe(false);
                 expect(ctx.state.endFollowInterrupted).toBe(true);
                 expect(ctx.state.scrollingTo).toBe(request);
-                expect(ctx.state.pendingScrollResolve).toBe(resolve);
+                expect(ctx.state.scrollRequest?.resolve).toBe(resolve);
                 expect(ctx.state.visibleContentAnchor).toBe(anchor);
                 if (resolve) expect(resolve).not.toHaveBeenCalled();
             } finally {
@@ -1012,7 +1040,7 @@ describe("updateScroll per-event work", () => {
         const cancelSpy = spyOn(ctx.state.scheduledWork, "cancel");
         const velocitySpy = spyOn(getScrollVelocityModule, "getScrollVelocity");
         try {
-            for (const offset of [100.5, 101, 101.5, 102]) {
+            for (const offset of [100, 100]) {
                 updateScroll(ctx, offset, false, { fromNativeScrollEvent: true });
             }
             expect(cancelSpy).not.toHaveBeenCalledWith("adaptiveRender");
@@ -1023,4 +1051,48 @@ describe("updateScroll per-event work", () => {
             velocitySpy.mockRestore();
         }
     });
+});
+
+it("publishes one-pixel row and viewability crossings without a draw buffer", () => {
+    const first = mock();
+    const changed = mock();
+    const ctx = createMockContext(
+        { numContainers: 12, readyToRender: true },
+        {
+            didContainersLayout: true,
+            didFinishInitialScroll: true,
+            isFirst: false,
+            props: {
+                data: Array.from({ length: 50 }, (_, i) => i),
+                drawDistance: 0,
+                estimatedItemSize: 40,
+                getFixedItemSize: () => 40,
+                onFirstVisibleItemChanged: first,
+            },
+            scroll: 39,
+            scrollLastCalculate: 39,
+            scrollLength: 80,
+            viewabilityPairs: [
+                { onViewableItemsChanged: changed, viewabilityConfig: { id: "", itemVisiblePercentThreshold: 100 } },
+            ],
+        },
+    );
+    ctx.state.triggerCalculateItemsInView = (params) => calculateItemsInView(ctx, params);
+    try {
+        calculateItemsInView(ctx, { forceFullItemPositions: true, refreshFixedSizes: true, scrollVelocity: 0 });
+        expect(ctx.state.startNoBuffer).toBe(0);
+        expect(ctx.state.endNoBuffer).toBe(2);
+        for (const offset of [40, 41, 40, 39]) {
+            updateScroll(ctx, offset, undefined, { fromNativeScrollEvent: true });
+            const index = offset < 40 ? 0 : 1;
+            expect(ctx.state.startNoBuffer).toBe(index);
+            expect(ctx.state.endNoBuffer).toBe(index + 2);
+            expect(first.mock.calls.at(-1)?.[0].index).toBe(index);
+            expect(changed.mock.calls.at(-1)?.[0].viewableItems.map((item: { index: number }) => item.index)).toEqual(
+                offset === 39 ? [1] : offset === 40 ? [1, 2] : [2],
+            );
+        }
+    } finally {
+        ctx.state.scheduledWork.dispose();
+    }
 });

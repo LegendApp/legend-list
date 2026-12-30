@@ -1,47 +1,21 @@
-import { setSize } from "@/core/setSize";
+import { getDataItem } from "@/core/IndexedData";
+import { setLayoutStoreMeasuredSize } from "@/core/layoutStoreLifecycle";
 import type { StateContext } from "@/state/state";
-import { roundSize } from "@/utils/helpers";
+import { resolveFixedItemLayoutSize } from "@/utils/layoutMeasurement";
 import { getId } from "./getId";
 
-export interface ResolvedItemSize {
-    didResolveFixedItemSize?: boolean;
-    fixedItemSize?: number;
-    itemType?: string;
-}
-
-function getKnownOrFixedSize(
-    ctx: StateContext,
-    key: string | undefined,
-    index: number,
-    data: any,
-    resolved?: ResolvedItemSize,
-) {
+export function getKnownOrFixedItemSize(ctx: StateContext, index: number, key?: string) {
     const state = ctx.state;
-    const { getFixedItemSize, getItemType } = state.props;
-    let size = key ? state.sizesKnown.get(key) : undefined;
-
-    if (size === undefined && key && getFixedItemSize) {
-        const itemType = resolved?.itemType ?? (getItemType ? (getItemType(data, index) ?? "") : "");
-        const fixedSize = resolved?.didResolveFixedItemSize
-            ? resolved.fixedItemSize
-            : getFixedItemSize(data, index, itemType);
-        if (fixedSize !== undefined) {
-            size = fixedSize + ctx.scrollAxisGap;
-            state.positionsAreCurrent = false;
-            state.positionRecalculationStartIndex = Math.min(state.positionRecalculationStartIndex ?? index, index);
-            state.scrollForNextCalculateItemsInView = undefined;
-            state.sizesKnown.set(key, size);
-            state.fixedItemSizeKeys ??= new Set();
-            state.fixedItemSizeKeys.add(key);
-        }
+    // A source keeps its keys until it reports an edit. Arrays can change their key extractor separately.
+    if (key === undefined && state.props.dataSource && !state.pendingDataSourceChange && !state.didDataChange) {
+        key = state.idCache[index];
     }
-
+    key ??= getId(state, index);
+    const known = state.sizesKnown.get(key);
+    if (known !== undefined || !state.props.getFixedItemSize) return known;
+    const size = resolveFixedItemLayoutSize(ctx, index, getDataItem(state, index), key);
+    if (size !== undefined) setLayoutStoreMeasuredSize(ctx, index, size);
     return size;
-}
-
-export function getKnownOrFixedItemSize(ctx: StateContext, index: number) {
-    const key = getId(ctx.state, index);
-    return getKnownOrFixedSize(ctx, key, index, ctx.state.props.data[index]);
 }
 
 export function areKnownOrFixedItemSizesAvailable(ctx: StateContext, startIndex: number, endIndex: number) {
@@ -53,78 +27,15 @@ export function areKnownOrFixedItemSizesAvailable(ctx: StateContext, startIndex:
     return true;
 }
 
-export function getItemSize(
-    ctx: StateContext,
-    key: string,
-    index: number,
-    data: any,
-    useAverageSize?: boolean,
-    preferCachedSize?: boolean,
-    notifyTotalSize?: boolean,
-    resolved?: ResolvedItemSize,
-) {
-    const state = ctx.state;
-    const {
-        sizes,
-        averageSizes,
-        props: { estimatedItemSize, getItemType },
-        scrollingTo,
-    } = state;
-    const sizeKnown = state.sizesKnown.get(key);
-    if (sizeKnown !== undefined) {
-        return sizeKnown;
-    }
-
-    const renderedSize = sizes.get(key);
-    let size = getKnownOrFixedSize(ctx, key, index, data, resolved);
-    if (size !== undefined) {
-        setSize(ctx, key, size, notifyTotalSize);
-        return size;
-    }
-
-    // Some callers need the last rendered measurement to win over any average-based fallback.
-    if (preferCachedSize && renderedSize !== undefined) {
-        return renderedSize;
-    }
-
-    const itemType = resolved?.itemType ?? (getItemType ? (getItemType(data, index) ?? "") : "");
-
-    if (useAverageSize && !scrollingTo) {
-        // Use item type specific average if available
-        const averageSizeForType = averageSizes[itemType]?.avg;
-        if (averageSizeForType !== undefined) {
-            size = roundSize(averageSizeForType);
-        }
-    }
-
-    // Reuse a rendered measurement before falling back to scroll-scoped or estimated values.
-    if (size === undefined && renderedSize !== undefined) {
-        return renderedSize;
-    }
-
-    // While scrolling to a target, use the average snapshot captured at scroll start instead of the live average.
-    if (size === undefined && useAverageSize && scrollingTo) {
-        const averageSizeForType = scrollingTo.averageSizeSnapshot?.[itemType];
-        if (averageSizeForType !== undefined) {
-            size = roundSize(averageSizeForType);
-        }
-    }
-
-    // Last fallback: static estimatedItemSize prop.
-    if (size === undefined) {
-        size = estimatedItemSize! + ctx.scrollAxisGap;
-    }
-
-    setSize(ctx, key, size, notifyTotalSize);
-
-    return size;
-}
-
 export function getItemSizeAtIndex(ctx: StateContext, index: number | undefined) {
-    if (index === undefined || index < 0) {
-        return undefined;
-    }
-
-    const targetId = getId(ctx.state, index);
-    return getItemSize(ctx, targetId, index, ctx.state.props.data[index]);
+    if (index === undefined || index < 0) return;
+    const { state } = ctx;
+    const key = getId(state, index);
+    const { estimatedItemSize, getFixedItemSize } = state.props;
+    return (
+        state.sizesKnown.get(key) ??
+        (getFixedItemSize && resolveFixedItemLayoutSize(ctx, index, getDataItem(state, index), key)) ??
+        state.sizes.get(key) ??
+        (estimatedItemSize === undefined ? undefined : estimatedItemSize + ctx.scrollAxisGap)
+    );
 }

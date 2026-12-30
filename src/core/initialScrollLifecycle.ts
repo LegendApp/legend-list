@@ -1,15 +1,15 @@
 import {
     handleBootstrapInitialScrollDataChange,
-    schedulePreservedEndAnchorCorrection,
     startBootstrapInitialScrollOnMount,
 } from "@/core/bootstrapInitialScroll";
 import { cancelImperativeScroll, syncScrollActive } from "@/core/cancelImperativeScroll";
 import { checkFinishedScroll } from "@/core/checkFinishedScroll";
 import { clearPreservedInitialScrollTarget, finishInitialScroll } from "@/core/finishInitialScroll";
+import { getDataLength } from "@/core/IndexedData";
 import { advanceCurrentInitialScrollSession, setInitialScrollTarget } from "@/core/initialScroll";
-import { setInitialScrollSession } from "@/core/initialScrollSession";
-import { resetLayoutCachesForDataChange } from "@/core/resetLayoutCachesForDataChange";
-import { updateItemPositions } from "@/core/updateItemPositions";
+import { schedulePreservedEndAnchorCorrection } from "@/core/initialScrollAnchor";
+import { prepareFreshLayoutStore } from "@/core/prepareDataLayout";
+import { WorkKey } from "@/core/ScheduledWork";
 import { type StateContext, set$ } from "@/state/state";
 import { resetInitialRenderState, setInitialRenderState } from "@/utils/setInitialRenderState";
 
@@ -22,9 +22,9 @@ export function retargetActiveInitialScrollAtEnd(ctx: StateContext) {
 
     if (
         !initialScroll ||
-        state.initialScrollSession?.kind === "offset" ||
+        initialScroll.kind === "offset" ||
         initialScroll.viewPosition !== 1 ||
-        state.props.data.length === 0
+        getDataLength(state) === 0
     ) {
         return false;
     }
@@ -41,8 +41,8 @@ export function handleInitialScrollLayoutReady(ctx: StateContext) {
 
     // Perform a second pass on the next frame to settle with measured sizes.
     runScroll();
-    if (ctx.state.initialScrollSession?.kind !== "offset") {
-        requestAnimationFrame(runScroll);
+    if (ctx.state.initialScroll?.kind !== "offset") {
+        ctx.state.scheduledWork.frame(runScroll, WorkKey.initialScrollLayout);
     }
 
     checkFinishedScroll(ctx, { onlyIfAligned: true });
@@ -52,57 +52,21 @@ export function initializeInitialScrollOnMount(
     ctx: StateContext,
     options: {
         alwaysDispatchInitialScroll?: boolean;
-        dataLength: number;
         hasFooterComponent: boolean;
         initialContentOffset: number | undefined;
-        initialScrollAtEnd: boolean;
-        useBootstrapInitialScroll: boolean;
     },
 ) {
-    const {
-        alwaysDispatchInitialScroll,
-        dataLength,
-        hasFooterComponent,
-        initialContentOffset,
-        initialScrollAtEnd,
-        useBootstrapInitialScroll,
-    } = options;
-    const state = ctx.state;
-    const initialScroll = state.initialScroll;
-    const resolvedInitialContentOffset = initialContentOffset ?? 0;
-    const preserveForFooterLayout = useBootstrapInitialScroll && initialScrollAtEnd && hasFooterComponent;
-
-    if (
-        initialScroll &&
-        (initialScroll.contentOffset === undefined ||
-            (!!initialScroll.preserveForFooterLayout !== preserveForFooterLayout &&
-                state.initialScrollSession?.kind !== "offset"))
-    ) {
-        setInitialScrollTarget(ctx, {
-            ...initialScroll,
-            contentOffset: resolvedInitialContentOffset,
-            preserveForFooterLayout,
-        });
-    }
-
-    if (useBootstrapInitialScroll && initialScroll && state.initialScrollSession?.kind !== "offset") {
-        startBootstrapInitialScrollOnMount(ctx, {
-            initialScrollAtEnd,
-            target: state.initialScroll!,
-        });
-        return;
-    }
-
-    const hasPendingDataDependentInitialScroll =
-        !!initialScroll && dataLength === 0 && !(resolvedInitialContentOffset === 0 && !initialScrollAtEnd);
-    if (!alwaysDispatchInitialScroll && !resolvedInitialContentOffset && !hasPendingDataDependentInitialScroll) {
-        if (initialScroll && !initialScrollAtEnd) {
-            finishInitialScroll(ctx, {
-                resolvedOffset: resolvedInitialContentOffset,
-            });
-        } else {
-            setInitialRenderState(ctx, { didInitialScroll: true });
+    const target = ctx.state.initialScroll;
+    const offset = options.initialContentOffset ?? 0;
+    if (target && target.kind !== "offset") {
+        const preserveForFooterLayout = target.kind === "end" && options.hasFooterComponent;
+        if (target.contentOffset === undefined || !!target.preserveForFooterLayout !== preserveForFooterLayout) {
+            setInitialScrollTarget(ctx, { contentOffset: offset, index: target.index, preserveForFooterLayout });
         }
+        startBootstrapInitialScrollOnMount(ctx);
+    } else if (!options.alwaysDispatchInitialScroll && !offset) {
+        if (target) finishInitialScroll(ctx, { resolvedOffset: offset });
+        else setInitialRenderState(ctx, { didInitialScroll: true });
     }
 }
 
@@ -113,9 +77,7 @@ export function handleInitialScrollDataChange(
         didDataChange: boolean;
         didStartFreshData?: boolean;
         initialScrollAtEnd: boolean;
-        reusePositions?: boolean;
         latestInitialScroll: StateContext["state"]["initialScroll"];
-        latestInitialScrollSessionKind: "bootstrap" | "offset";
         stylePaddingEnd: number;
         useBootstrapInitialScroll: boolean;
     },
@@ -126,14 +88,11 @@ export function handleInitialScrollDataChange(
         didStartFreshData,
         initialScrollAtEnd,
         latestInitialScroll,
-        reusePositions,
-        latestInitialScrollSessionKind,
         stylePaddingEnd,
         useBootstrapInitialScroll,
     } = options;
     const state = ctx.state;
-    const previousInitialScrollDataLength = state.initialScrollSession?.previousDataLength ?? 0;
-    const shouldUseLatestInitialScroll = dataLength > 0 && (!state.hasHadNonEmptyData || didStartFreshData);
+    const replay = dataLength > 0 && (!state.hasHadNonEmptyData || !!didStartFreshData);
 
     if (didStartFreshData) {
         // The previous dataset's scroll must not block or finish the new bootstrap.
@@ -148,63 +107,29 @@ export function handleInitialScrollDataChange(
         state.pendingMaintainScrollAtEnd = false;
     }
 
-    if (dataLength > 0) {
+    if (replay) {
+        // A new dataset owns a new target. Only retargeting the same dataset may keep its measurements and retries.
         state.hasHadNonEmptyData = true;
+        state.scheduledWork.cancel(WorkKey.initialScrollFrame);
+        state.scheduledWork.cancel(WorkKey.initialScrollLayout);
+        clearPreservedInitialScrollTarget(state);
+        state.initialScroll = latestInitialScroll;
+        if (!state.props.dataSource) prepareFreshLayoutStore(ctx);
     }
-
-    if (shouldUseLatestInitialScroll) {
-        if (latestInitialScroll) {
-            setInitialScrollTarget(ctx, latestInitialScroll);
-            setInitialScrollSession(state, {
-                kind: latestInitialScrollSessionKind,
-                previousDataLength: previousInitialScrollDataLength,
-            });
-        } else {
-            clearPreservedInitialScrollTarget(state);
-        }
-    }
-
-    if (state.initialScrollSession) {
-        state.initialScrollSession.previousDataLength = dataLength;
-    }
-    setInitialScrollSession(state);
 
     if (useBootstrapInitialScroll) {
-        if (didStartFreshData && !state.didColumnsChange && !reusePositions) {
-            resetLayoutCachesForDataChange(state);
-            updateItemPositions(ctx, true);
-        }
         handleBootstrapInitialScrollDataChange(ctx, {
             dataLength,
             didDataChange,
             initialScrollAtEnd,
-            // A new dataset reuses the empty-to-non-empty bootstrap handoff.
-            previousDataLength: didStartFreshData ? 0 : previousInitialScrollDataLength,
+            replay,
             stylePaddingEnd,
         });
-        return;
+    } else if (replay && !didStartFreshData && state.initialScroll && state.queuedInitialLayout) {
+        if (state.didFinishInitialScroll) {
+            if (state.initialScroll.kind !== "offset") return;
+            resetInitialRenderState(ctx, { resetInitialScroll: true });
+        }
+        advanceCurrentInitialScrollSession(ctx);
     }
-
-    const shouldReplayFinishedOffsetInitialScroll =
-        previousInitialScrollDataLength === 0 &&
-        dataLength > 0 &&
-        !!state.initialScroll &&
-        ctx.state.initialScrollSession?.kind === "offset" &&
-        !!state.didFinishInitialScroll;
-
-    if (
-        previousInitialScrollDataLength !== 0 ||
-        dataLength === 0 ||
-        !state.initialScroll ||
-        !state.queuedInitialLayout ||
-        (state.didFinishInitialScroll && !shouldReplayFinishedOffsetInitialScroll)
-    ) {
-        return;
-    }
-
-    if (shouldReplayFinishedOffsetInitialScroll) {
-        resetInitialRenderState(ctx, { resetInitialScroll: true });
-    }
-
-    advanceCurrentInitialScrollSession(ctx);
 }

@@ -1,3 +1,4 @@
+import * as slotSignal from "@/state/slotSignals";
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 import "../setup";
 
@@ -6,10 +7,8 @@ import { View } from "react-native";
 
 import { getStickyPushLimit } from "../../src/components/stickyPositionUtils";
 import { POSITION_OUT_OF_VIEW } from "../../src/constants";
-import { IsNewArchitecture } from "../../src/constants-platform";
 import { useCombinedRef } from "../../src/hooks/useCombinedRef";
 import { useLatestRef } from "../../src/hooks/useLatestRef";
-import { useStableRenderComponent } from "../../src/hooks/useStableRenderComponent";
 import { peek$, StateProvider, set$, useArr$, useStateContext } from "../../src/state/state";
 import { typedMemo } from "../../src/types.internal";
 import { getComponent } from "../../src/utils/getComponent";
@@ -75,19 +74,17 @@ const createReanimatedOverrides = () => {
     return shared;
 };
 
-function registerLegendListModuleMock(isNewArchitecture = IsNewArchitecture) {
+function registerLegendListModuleMock() {
     mock.module("@legendapp/list/react-native", () => ({
         internal: {
             getComponent,
             getStickyPushLimit,
-            IsNewArchitecture: isNewArchitecture,
             POSITION_OUT_OF_VIEW,
             peek$,
             typedMemo,
             useArr$,
             useCombinedRef,
             useLatestRef,
-            useStableRenderComponent,
             useStateContext,
         },
         LegendList: LegendListMock,
@@ -119,7 +116,7 @@ const PositionComponentHarness = React.memo(function RenderPositionComponent({
 
     React.useLayoutEffect(() => {
         set$(ctx, `containerItemKey${containerId}` as any, itemKey as any);
-        set$(ctx, `containerItemIndex${containerId}` as any, 0 as any);
+        set$(ctx, slotSignal.index(containerId) as any, 0 as any);
         set$(ctx, `containerPosition${containerId}` as any, position as any);
         if (layoutReady !== undefined) {
             set$(ctx, `containerLayoutReady${containerId}` as any, layoutReady as any);
@@ -163,51 +160,6 @@ function renderPositionList(
     );
 }
 
-function StickyPositionComponentHarness({
-    containerId,
-    index,
-    itemKey,
-    position,
-    PositionComponent,
-}: {
-    containerId: number;
-    index: number;
-    itemKey: string;
-    position: number;
-    PositionComponent: React.ComponentType<any>;
-}) {
-    const ctx = useStateContext();
-    const refView = React.useRef<any>(null);
-
-    if (!ctx.state) {
-        ctx.state = createMockState({
-            positions: [],
-            props: {
-                stickyHeaderIndicesArr: [index],
-            },
-        }) as any;
-    }
-
-    React.useLayoutEffect(() => {
-        ctx.state.positions[index] = position;
-        ctx.state.props.stickyHeaderIndicesArr = [index];
-        ctx.state.sizes.set(itemKey, 120);
-
-        set$(ctx, `containerItemKey${containerId}` as any, itemKey as any);
-        set$(ctx, `containerItemIndex${containerId}` as any, index as any);
-        set$(ctx, `containerPosition${containerId}` as any, position as any);
-        set$(ctx, "headerSize" as any, 0 as any);
-        set$(ctx, "stylePaddingTop" as any, 0 as any);
-        set$(ctx, "totalSize" as any, (position + 120) as any);
-    }, [containerId, ctx, index, itemKey, position]);
-
-    return (
-        <PositionComponent horizontal={false} id={containerId} onLayout={() => {}} refView={refView} style={{}}>
-            {null}
-        </PositionComponent>
-    );
-}
-
 describe("AnimatedLegendList itemLayoutAnimation integration", () => {
     beforeEach(() => {
         legendListPropsRenders = [];
@@ -234,7 +186,7 @@ describe("AnimatedLegendList itemLayoutAnimation integration", () => {
         const props = legendListPropsRenders.at(-1);
         expect(props.positionComponentInternal).toBeDefined();
         expect(typeof props.renderScrollComponent).toBe("function");
-        expect(typeof props.stickyPositionComponentInternal).toBe("function");
+        expect(props.stickyPositionComponentInternal).toBeUndefined();
     });
 
     it("adds no reanimated position view to rows of a list without itemLayoutAnimation", async () => {
@@ -446,11 +398,9 @@ describe("AnimatedLegendList itemLayoutAnimation integration", () => {
         expect(reanimatedViewRenders.at(-1)?.layout).toBe(transition);
     });
 
-    it("uses the reanimated scroll bridge on old architecture so animated contentContainerStyle reaches Reanimated.ScrollView", async () => {
-        registerLegendListModuleMock(false);
-
+    it("uses the reanimated scroll bridge so animated contentContainerStyle reaches Reanimated.ScrollView", async () => {
         const { AnimatedLegendList } = await import(
-            "../../src/integrations/reanimated?animated-content-container-old-arch"
+            "../../src/integrations/reanimated?animated-content-container-style"
         );
         const contentContainerStyle = { opacity: 0.5 } as any;
 
@@ -521,34 +471,36 @@ describe("AnimatedLegendList itemLayoutAnimation integration", () => {
         expect(reanimatedViewRenders.at(-1)?.pointerEvents).toBeUndefined();
     });
 
-    it("uses transform-based sticky styles for the reanimated sticky bridge", async () => {
-        const { AnimatedLegendList } = await import("../../src/integrations/reanimated?sticky-position-style");
+    it("preserves touch handlers and list props when forwarding sticky headers", async () => {
+        const { AnimatedLegendList } = await import("../../src/integrations/reanimated?sticky-pointer-events");
+        const onTouchEnd = mock();
+        let renderer!: TestRenderer.ReactTestRenderer;
+        let scrollRenderer!: TestRenderer.ReactTestRenderer;
 
         act(() => {
-            TestRenderer.create(
-                <AnimatedLegendList data={[{ id: "a" }]} estimatedItemSize={10} renderItem={() => null} />,
+            renderer = TestRenderer.create(
+                <AnimatedLegendList
+                    data={positionTestData}
+                    pointerEvents="auto"
+                    renderItem={() => <View onTouchEnd={onTouchEnd} testID="sticky-child" />}
+                    stickyHeaderIndices={[0]}
+                />,
+            );
+        });
+        const listProps = legendListPropsRenders.at(-1);
+        act(() => {
+            scrollRenderer = TestRenderer.create(
+                listProps.renderScrollComponent({ pointerEvents: listProps.pointerEvents, ref: null }),
             );
         });
 
-        const props = legendListPropsRenders.at(-1);
-        const StickyPositionComponent = props.stickyPositionComponentInternal as React.ComponentType<any>;
+        expect(reanimatedScrollViewRenders.at(-1)?.pointerEvents).toBe("auto");
+        expect(listProps.stickyHeaderIndices).toEqual([0]);
+        expect(renderer.root.findByProps({ testID: "sticky-child" }).props.onTouchEnd).toBe(onTouchEnd);
 
         act(() => {
-            TestRenderer.create(
-                <StateProvider>
-                    <StickyPositionComponentHarness
-                        containerId={9}
-                        index={1}
-                        itemKey="header-1"
-                        PositionComponent={StickyPositionComponent}
-                        position={100}
-                    />
-                </StateProvider>,
-            );
+            renderer.unmount();
+            scrollRenderer.unmount();
         });
-
-        const style = reanimatedViewRenders.at(-1)?.style;
-        const flattenedStyle = Array.isArray(style) ? Object.assign({}, ...style.filter(Boolean)) : style;
-        expect(flattenedStyle?.transform).toEqual([{ translateY: 100 }]);
     });
 });

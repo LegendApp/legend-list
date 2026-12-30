@@ -3,7 +3,8 @@ import * as React from "react";
 
 import { POSITION_OUT_OF_VIEW } from "@/constants";
 import type { LayoutRectangle } from "@/platform/platform-types";
-import { useArr$ } from "@/state/state";
+import * as slotSignal from "@/state/slotSignals";
+import { useArr$, useSelector$ } from "@/state/state";
 import type { StickyHeaderConfig } from "@/types.base";
 import { typedMemo } from "@/types.internal";
 import { getComponent } from "@/utils/getComponent";
@@ -17,6 +18,7 @@ interface ExtraPropsFromRN {
 }
 
 interface PositionViewStateProps {
+    nativeID?: string;
     id: number;
     horizontal: boolean;
     style: CSSProperties;
@@ -38,14 +40,14 @@ const baseCss: CSSProperties = {
 };
 
 // biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
-const PositionViewState = typedMemo(function PositionViewState({
+const PositionViewState = /* @__PURE__ */ typedMemo(function PositionViewState({
     id,
     horizontal,
     style,
     refView,
     ...props
 }: PositionViewStateProps) {
-    const [position = POSITION_OUT_OF_VIEW] = useArr$([`containerPosition${id}`]);
+    const position = useSelector$(slotSignal.position(id)) ?? POSITION_OUT_OF_VIEW;
 
     // Merge to a single CSSProperties object and avoid RN-style transform arrays
     const composed: CSSProperties = isArray(style)
@@ -57,6 +59,7 @@ const PositionViewState = typedMemo(function PositionViewState({
 
     const {
         animatedScrollY: _animatedScrollY,
+        nativeID: _nativeID,
         onLayout: _onLayout,
         onLayoutChange: _onLayoutChange,
         stickyHeaderConfig: _stickyHeaderConfig,
@@ -67,12 +70,13 @@ const PositionViewState = typedMemo(function PositionViewState({
 });
 
 // biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
-export const PositionViewSticky = typedMemo(function PositionViewSticky({
+export const PositionViewSticky = /* @__PURE__ */ typedMemo(function PositionViewSticky({
     id,
     horizontal,
     style,
     refView,
     animatedScrollY: _animatedScrollY,
+    nativeID: _nativeID,
     stickyHeaderConfig,
     onLayout: _onLayout,
     onLayoutChange: _onLayoutChange,
@@ -85,14 +89,15 @@ export const PositionViewSticky = typedMemo(function PositionViewSticky({
     refView: React.RefObject<HTMLDivElement | null>;
     onLayoutChange?: (rectangle: LayoutRectangle, fromLayoutEffect: boolean) => void;
     animatedScrollY?: unknown;
+    nativeID?: string;
     stickyHeaderConfig?: StickyHeaderConfig;
     onLayout?: unknown;
     children: React.ReactNode;
 }) {
     const [position = POSITION_OUT_OF_VIEW, activeStickyIndex, itemIndex] = useArr$([
-        `containerPosition${id}`,
+        slotSignal.position(id),
         "activeStickyIndex",
-        `containerItemIndex${id}`,
+        slotSignal.index(id),
     ]);
 
     const composed = React.useMemo(

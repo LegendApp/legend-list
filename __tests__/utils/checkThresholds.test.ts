@@ -1,3 +1,4 @@
+import { Signal } from "@/state/Signal";
 import { describe, expect, it, spyOn } from "bun:test";
 import "../setup";
 
@@ -137,7 +138,7 @@ describe("checkThresholds", () => {
     it("does not let an absent start callback block scrolling into the end window", () => {
         const endCalls: number[] = [];
         const ctx = createMockContext(
-            { footerSize: 0, headerSize: 0, stylePaddingTop: 0, totalSize: 566 },
+            { footerSize: 0, headerSize: 0, [Signal.stylePaddingTop]: 0, totalSize: 566 },
             {
                 props: {
                     data: Array.from({ length: 15 }, (_, id) => ({ id })),
@@ -163,7 +164,7 @@ describe("checkThresholds", () => {
             const startCalls: number[] = [];
             const endCalls: number[] = [];
             const ctx = createMockContext(
-                { footerSize: 0, headerSize: 0, stylePaddingTop: 0, totalSize: 566 },
+                { footerSize: 0, headerSize: 0, [Signal.stylePaddingTop]: 0, totalSize: 566 },
                 {
                     isEndReached: false,
                     isStartReached: false,
@@ -196,7 +197,7 @@ describe("checkThresholds", () => {
         const startCalls: number[] = [];
         const endCalls: number[] = [];
         const ctx = createMockContext(
-            { footerSize: 0, headerSize: 0, stylePaddingTop: 0, totalSize: 3840 },
+            { footerSize: 0, headerSize: 0, [Signal.stylePaddingTop]: 0, totalSize: 3840 },
             {
                 isEndReached: false,
                 isStartReached: false,

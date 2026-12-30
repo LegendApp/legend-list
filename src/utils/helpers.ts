@@ -1,4 +1,5 @@
 import type { ViewStyle } from "@/platform/scrollview-types";
+import * as slotSignal from "@/state/slotSignals";
 import { peek$, type StateContext } from "@/state/state";
 import { IS_DEV } from "@/utils/devEnvironment";
 
@@ -51,7 +52,7 @@ export function findContainerId(ctx: StateContext, key: string) {
 
     const numContainers = peek$(ctx, "numContainers");
     for (let i = 0; i < numContainers; i++) {
-        const itemKey = peek$(ctx, `containerItemKey${i}`);
+        const itemKey = peek$(ctx, slotSignal.key(i));
         if (itemKey === key) {
             return i;
         }

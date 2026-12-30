@@ -4,21 +4,30 @@ import { mock } from "bun:test";
 
 const createSharedValue = <T>(initial: T) => {
     let current = initial;
+    const listeners = new Map<number, (value: T) => void>();
+    const write = (next: T) => {
+        current = next;
+        for (const listener of listeners.values()) listener(next);
+    };
     return {
-        addListener: () => {},
+        addListener: (id: number, listener: (value: T) => void) => {
+            listeners.set(id, listener);
+        },
         get: () => current,
         modify: (modifier?: (value: T) => T) => {
-            if (modifier) current = modifier(current);
+            if (modifier) write(modifier(current));
         },
-        removeListener: () => {},
+        removeListener: (id: number) => {
+            listeners.delete(id);
+        },
         set: (next: T | ((value: T) => T)) => {
-            current = typeof next === "function" ? (next as (value: T) => T)(current) : next;
+            write(typeof next === "function" ? (next as (value: T) => T)(current) : next);
         },
         get value() {
             return current;
         },
         set value(next: T) {
-            current = next;
+            write(next);
         },
     };
 };
@@ -26,6 +35,7 @@ const createSharedValue = <T>(initial: T) => {
 const defaults = {
     cancelAnimation: () => {},
     createAnimatedComponent: <T extends ComponentType<any>>(component: T): T => component,
+    executeOnUIRuntimeSync: (callback: (...args: any[]) => any) => callback,
     interpolate: (value: number) => value,
     isWorkletFunction: () => false,
     makeMutable: createSharedValue,

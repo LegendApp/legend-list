@@ -29,7 +29,7 @@ function RowView({ item }: { item: Row }) {
 // The raw ScrollView comparison helps distinguish UIKit/RN behavior from LegendList.
 export default function NativeContentShrink() {
     const list = useRef<LegendListRef>(null);
-    const raw = useRef<ScrollView>(null);
+    const raw = useRef<React.ComponentRef<typeof ScrollView>>(null);
     const [rawMode, setRawMode] = useState(false);
     const [compact, setCompact] = useState(false);
     const [mvcp, setMVCP] = useState(true);

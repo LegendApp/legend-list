@@ -1,6 +1,8 @@
 import * as React from "react";
 
+import { getWebAdjustRemainder, recordWebAdjust } from "@/core/observedScroll";
 import { useValueListener$ } from "@/hooks/useValueListener$";
+import { Signal } from "@/state/Signal";
 import { peek$, type StateContext, useStateContext } from "@/state/state";
 import { LEGEND_LIST_CONTENT_CONTAINER_CLASS } from "./webConstants";
 
@@ -58,8 +60,8 @@ export function ScrollAdjust() {
     }, []);
 
     const callback = React.useCallback(() => {
-        const scrollAdjust = peek$(ctx, "scrollAdjust");
-        const scrollAdjustUserOffset = peek$(ctx, "scrollAdjustUserOffset");
+        const scrollAdjust = peek$(ctx, Signal.scrollAdjust);
+        const scrollAdjustUserOffset = peek$(ctx, Signal.scrollAdjustUserOffset);
 
         const scrollOffset = (scrollAdjust || 0) + (scrollAdjustUserOffset || 0);
         // The signal delta tells us whether an adjustment request changed, but
@@ -79,8 +81,8 @@ export function ScrollAdjust() {
                 // An offscreen list must not pull a shared scroll owner back to itself.
                 const isOutsideList = scroller?.isScrollInRange?.() === false;
                 const userOffsetDelta = (scrollAdjustUserOffset || 0) - lastScrollAdjustUserOffsetRef.current;
-                const isRelative = ctx.state.scrollAdjustHandler.isRelativeWebAdjust?.(scrollAdjust || 0);
-                const remainder = isRelative ? ctx.state.scrollAdjustHandler.getWebAdjustRemainder(currentScroll) : 0;
+                const isRelative = ctx.state.scrollAdjustHandler.webAdjustSignal === (scrollAdjust || 0);
+                const remainder = isRelative ? getWebAdjustRemainder(ctx.state.scrollAdjustHandler, currentScroll) : 0;
                 const intendedScroll =
                     userOffsetDelta !== 0 || isRelative
                         ? currentScroll + signalScrollDelta + remainder
@@ -94,7 +96,7 @@ export function ScrollAdjust() {
                     const after =
                         (isExternal ? scroller?.getCurrentScrollOffset?.() : undefined) ??
                         (horizontal ? el.scrollLeft : el.scrollTop);
-                    ctx.state.scrollAdjustHandler.recordWebAdjust?.(intendedScroll, after);
+                    recordWebAdjust(ctx.state.scrollAdjustHandler, intendedScroll, after);
                 };
 
                 contentNodeRef.current = contentNode;
@@ -142,7 +144,7 @@ export function ScrollAdjust() {
                 } else if (isRelative && !isOutsideList) {
                     // A new correction can exactly consume old rounding credit
                     // without a DOM write. Do not carry that credit again.
-                    ctx.state.scrollAdjustHandler.recordWebAdjust(intendedScroll, currentScroll);
+                    recordWebAdjust(ctx.state.scrollAdjustHandler, intendedScroll, currentScroll);
                 }
             }
 
@@ -151,8 +153,8 @@ export function ScrollAdjust() {
         }
     }, [clearTemporaryScrollAdjust, ctx]);
 
-    useValueListener$("scrollAdjust", callback);
-    useValueListener$("scrollAdjustUserOffset", callback);
+    useValueListener$(Signal.scrollAdjust, callback);
+    useValueListener$(Signal.scrollAdjustUserOffset, callback);
 
     React.useLayoutEffect(() => {
         ctx.clearTemporaryScrollAdjust = clearTemporaryScrollAdjust;

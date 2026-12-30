@@ -1,32 +1,26 @@
 import * as React from "react";
 import { type ComponentProps, useCallback } from "react";
-import { type LayoutChangeEvent, type ScrollViewProps, type StyleProp, View, type ViewStyle } from "react-native";
-import Reanimated, {
-    type SharedValue,
-    useAnimatedRef,
-    useAnimatedStyle,
-    useScrollViewOffset,
-    useSharedValue,
-} from "react-native-reanimated";
+import {
+    Animated,
+    type LayoutChangeEvent,
+    Platform,
+    type ScrollViewProps,
+    type StyleProp,
+    type View,
+    type ViewStyle,
+} from "react-native";
+import Reanimated, { type SharedValue, useAnimatedRef, useScrollViewOffset } from "react-native-reanimated";
 
 import {
     internal,
     LegendList,
+    type LegendListDataSourceProps,
     type LegendListProps,
     type LegendListRef,
     type StickyHeaderConfig,
 } from "@legendapp/list/react-native";
 
-const {
-    POSITION_OUT_OF_VIEW,
-    IsNewArchitecture,
-    getStickyPushLimit,
-    typedMemo,
-    useArr$,
-    useCombinedRef,
-    useStableRenderComponent,
-    getComponent,
-} = internal;
+const { POSITION_OUT_OF_VIEW, typedMemo, useArr$, useCombinedRef } = internal;
 const { peek$, useStateContext } = internal;
 
 type KeysToOmit =
@@ -58,7 +52,7 @@ export interface AnimatedLegendListSharedValues {
     scrollOffset?: SharedValue<number>;
 }
 
-export interface AnimatedLegendListPropsBase<ItemT> extends Omit<PropsBase<ItemT>, KeysToOmit | "refScrollView"> {
+interface AnimatedLegendListAdditionalProps {
     animatedProps?: ComponentProps<typeof Reanimated.ScrollView>["animatedProps"];
     refScrollView?: React.Ref<AnimatedScrollView>;
     sharedValues?: AnimatedLegendListSharedValues;
@@ -69,7 +63,9 @@ export interface AnimatedLegendListPropsBase<ItemT> extends Omit<PropsBase<ItemT
     itemLayoutAnimation?: ReanimatedLayoutAnimation;
 }
 
-type OtherAnimatedLegendListProps<ItemT> = Pick<PropsBase<ItemT>, KeysToOmit>;
+export interface AnimatedLegendListPropsBase<ItemT>
+    extends Omit<PropsBase<ItemT>, KeysToOmit | "refScrollView">,
+        AnimatedLegendListAdditionalProps {}
 
 type ReanimatedScrollBridgeProps = ReanimatedScrollViewProps & {
     forwardedRef?: React.Ref<AnimatedScrollView>;
@@ -77,19 +73,16 @@ type ReanimatedScrollBridgeProps = ReanimatedScrollViewProps & {
     renderScrollComponent?: (props: ReanimatedScrollRenderProps) => React.ReactElement | null;
 };
 
-// Keeping the hook in an optional child makes tracking conditional without calling a
-// hook conditionally in ReanimatedScrollBridge. This avoids installing raw scroll-offset
-// tracking when neither a consumer-provided offset nor sticky positioning needs it.
-const ReanimatedScrollOffsetTracker = ({
-    animatedScrollRef,
-    scrollOffset,
-}: {
-    animatedScrollRef: ReturnType<typeof useAnimatedRef<AnimatedScrollView>>;
-    scrollOffset: SharedValue<number>;
-}) => {
-    useScrollViewOffset(animatedScrollRef, scrollOffset);
-    return null;
-};
+// Let RN own the scrolling surface and its sticky event together. Reanimated
+// still handles the caller's animated props and styles.
+const ScrollView =
+    Platform.OS === "android"
+        ? Reanimated.createAnimatedComponent<React.ComponentType<ScrollViewProps>>(Animated.ScrollView)
+        : Reanimated.ScrollView;
+
+function CustomScrollComponent({ renderScrollComponent, forwardedRef, ...props }: ReanimatedScrollBridgeProps) {
+    return renderScrollComponent!({ ...props, ref: forwardedRef, scrollEventThrottle: 1 });
+}
 
 const ReanimatedScrollBridge = typedMemo(function ReanimatedScrollBridgeComponent({
     forwardedRef,
@@ -101,114 +94,41 @@ const ReanimatedScrollBridge = typedMemo(function ReanimatedScrollBridgeComponen
 
     const combinedRef = useCombinedRef<AnimatedScrollView>(animatedScrollRef, forwardedRef);
 
-    const CustomScrollComponent = useStableRenderComponent<
-        ReanimatedScrollViewProps,
-        ReanimatedScrollRenderProps,
-        AnimatedScrollView
-    >(renderScrollComponent, (scrollViewProps: ReanimatedScrollViewProps, ref) => ({
-        ...scrollViewProps,
-        ref,
-        scrollEventThrottle: 1,
-    }));
-    const ScrollComponent = renderScrollComponent ? CustomScrollComponent : Reanimated.ScrollView;
+    // useScrollViewOffset keeps its first target. Remount just the tracker when it changes.
+    const ScrollOffsetTracker = React.useMemo(() => {
+        if (!scrollOffset) return;
+        return function TrackScrollOffset() {
+            useScrollViewOffset(animatedScrollRef, scrollOffset);
+            return null;
+        };
+    }, [animatedScrollRef, scrollOffset]);
 
     return (
         <>
-            {scrollOffset && (
-                <ReanimatedScrollOffsetTracker animatedScrollRef={animatedScrollRef} scrollOffset={scrollOffset} />
+            {ScrollOffsetTracker && <ScrollOffsetTracker />}
+            {renderScrollComponent ? (
+                <CustomScrollComponent
+                    {...props}
+                    forwardedRef={combinedRef}
+                    renderScrollComponent={renderScrollComponent}
+                />
+            ) : (
+                <ScrollView {...props} ref={combinedRef} />
             )}
-            <ScrollComponent {...props} ref={combinedRef} />
         </>
     );
 });
 
-interface ReanimatedPositionViewStickyProps {
-    id: number;
-    horizontal: boolean;
-    style: StyleProp<ViewStyle>;
-    refView: React.RefObject<View | null>;
-    onLayout: (event: LayoutChangeEvent) => void;
-    stickyHeaderConfig?: StickyHeaderConfig;
-    stickyScrollOffset: SharedValue<number>;
-    children: React.ReactNode;
-}
-
 interface PositionComponentInternalProps {
+    nativeID?: string;
     id: number;
     horizontal: boolean;
     style: StyleProp<ViewStyle>;
-    refView: React.RefObject<View | null>;
+    refView: React.RefObject<React.ComponentRef<typeof View> | null>;
     onLayout: (event: LayoutChangeEvent) => void;
     stickyHeaderConfig?: StickyHeaderConfig;
     children: React.ReactNode;
 }
-
-type StickyOverlayProps = {
-    stickyHeaderConfig?: StickyHeaderConfig;
-};
-
-const StickyOverlay = typedMemo(function StickyOverlayComponent({ stickyHeaderConfig }: StickyOverlayProps) {
-    if (!stickyHeaderConfig?.backdropComponent) {
-        return null;
-    }
-
-    return (
-        <View
-            style={{
-                inset: 0,
-                pointerEvents: "none",
-                position: "absolute",
-            }}
-        >
-            {getComponent(stickyHeaderConfig?.backdropComponent)}
-        </View>
-    );
-});
-
-const ReanimatedPositionViewSticky = typedMemo(function ReanimatedPositionViewStickyComponent(
-    props: ReanimatedPositionViewStickyProps,
-) {
-    const ctx = useStateContext();
-    const { id, horizontal, style, refView, stickyScrollOffset, stickyHeaderConfig, children, ...rest } = props;
-    const [position = POSITION_OUT_OF_VIEW, headerSize = 0, stylePaddingTop = 0, itemKey, itemIndex, _totalSize = 0] =
-        useArr$([
-            `containerPosition${id}`,
-            "headerSize",
-            "stylePaddingTop",
-            `containerItemKey${id}`,
-            `containerItemIndex${id}`,
-            "totalSize",
-        ]);
-    const pushLimit = React.useMemo(
-        () => getStickyPushLimit(ctx.state, itemIndex, itemKey),
-        [ctx.state, itemIndex, itemKey, _totalSize],
-    );
-
-    const stickyOffset = stickyHeaderConfig?.offset ?? 0;
-    const stickyStart = position + headerSize + stylePaddingTop - stickyOffset;
-
-    const stickyPositionStyle = useAnimatedStyle(() => {
-        const delta = Math.max(0, stickyScrollOffset.value - stickyStart);
-        const stickyPosition = position + delta;
-        const resolvedPosition = pushLimit !== undefined ? Math.min(stickyPosition, pushLimit) : stickyPosition;
-
-        return horizontal
-            ? { transform: [{ translateX: resolvedPosition }] }
-            : { transform: [{ translateY: resolvedPosition }] };
-    }, [horizontal, position, pushLimit, stickyStart]);
-
-    const viewStyle = React.useMemo(
-        () => [style, { zIndex: itemIndex + 1000 }, stickyPositionStyle],
-        [itemIndex, stickyPositionStyle, style],
-    );
-
-    return (
-        <Reanimated.View ref={refView} style={viewStyle} {...rest}>
-            <StickyOverlay stickyHeaderConfig={stickyHeaderConfig} />
-            {children}
-        </Reanimated.View>
-    );
-});
 
 const ReanimatedPositionView = typedMemo(function ReanimatedPositionViewComponent(
     props: PositionComponentInternalProps,
@@ -264,7 +184,10 @@ const ReanimatedPositionView = typedMemo(function ReanimatedPositionViewComponen
     );
 });
 
-interface LegendListForwardedRefProps<ItemT> extends AnimatedLegendListPropsBase<ItemT> {
+type LegendListForwardedRefProps<ItemT> = (
+    | AnimatedLegendListPropsBase<ItemT>
+    | Omit<AnimatedLegendListDataSourceProps<ItemT>, KeysToOmit>
+) & {
     /**
      * Internal bridge-only prop used to feed Reanimated animatedProps into LegendList's ScrollView.
      * Not part of the public AnimatedLegendList API.
@@ -272,18 +195,25 @@ interface LegendListForwardedRefProps<ItemT> extends AnimatedLegendListPropsBase
     animatedPropsInternal?: ComponentProps<typeof Reanimated.ScrollView>["animatedProps"];
     refLegendList: (r: LegendListRef | null) => void;
     /**
-     * Internal: comma-joined event props Reanimated replaced with its empty listener; see getWorkletEventNames.
+     * Internal: comma-joined event props Reanimated replaced with its empty listener.
      * A string keeps the memoized shell's props equal across renders.
      */
     workletEventNamesInternal?: string;
-}
+};
+
+type ScrollWorkletHandler = {
+    eventNames: string[];
+};
 
 // Reanimated registers native worklet event handlers on the scroll view and passes an empty listener
 // down in their place. LegendList would otherwise throttle that no-op on every scroll event.
-function getWorkletEventNames(props: Record<string, unknown>) {
+function useWorkletEventProps(
+    props: Record<string, unknown> & AnimatedLegendListAdditionalProps,
+    legendList: LegendListRef | null,
+) {
     const names: string[] = [];
     for (const key in props) {
-        const handler = (props[key] as { workletEventHandler?: { eventNames: string[] } } | null | undefined)
+        const handler = (props[key] as { workletEventHandler?: ScrollWorkletHandler } | null | undefined)
             ?.workletEventHandler;
         // Web handlers carry JS listeners, which LegendList must still receive.
         if (handler && !("listeners" in handler)) {
@@ -295,7 +225,15 @@ function getWorkletEventNames(props: Record<string, unknown>) {
             }
         }
     }
-    return names.length > 0 ? names.join(",") : undefined;
+    const offset = props.sharedValues?.scrollOffset;
+    React.useLayoutEffect(() => {
+        if (legendList && offset) setSharedValueValue(offset, legendList.getState().scroll);
+    }, [legendList, offset]);
+
+    return {
+        sharedValues: props.sharedValues,
+        workletEventNamesInternal: names.length > 0 ? names.join(",") : undefined,
+    };
 }
 
 function setSharedValueValue<T>(sharedValue: SharedValue<T> | undefined, value: T) {
@@ -320,14 +258,6 @@ function useAnimatedLegendListSharedValuesSync(
     legendList: LegendListRef | null,
     sharedValues: AnimatedLegendListSharedValues | undefined,
 ) {
-    const scrollOffset = sharedValues?.scrollOffset;
-    React.useEffect(() => {
-        if (legendList && scrollOffset) {
-            // Seed a new target once; subsequent offsets belong to native scroll tracking.
-            setSharedValueValue(scrollOffset, legendList.getState().scroll);
-        }
-    }, [legendList, scrollOffset]);
-
     React.useEffect(() => {
         if (!legendList || !sharedValues) {
             return;
@@ -396,10 +326,7 @@ const LegendListForwardedRef = typedMemo(
             delete (rest as Record<string, unknown>)[name];
         }
 
-        const internalScrollOffset = useSharedValue(0);
-        const scrollOffset = sharedValues?.scrollOffset ?? internalScrollOffset;
-        const trackedScrollOffset =
-            sharedValues?.scrollOffset !== undefined || rest.stickyHeaderIndices?.length ? scrollOffset : undefined;
+        const scrollOffset = sharedValues?.scrollOffset;
 
         const renderScrollComponentForBridge = React.useMemo<ReanimatedScrollBridgeProps["renderScrollComponent"]>(
             () =>
@@ -419,19 +346,11 @@ const LegendListForwardedRef = typedMemo(
                         {...restScrollViewProps}
                         forwardedRef={forwardedRef}
                         renderScrollComponent={renderScrollComponentForBridge}
-                        scrollOffset={trackedScrollOffset}
+                        scrollOffset={scrollOffset}
                     />
                 );
             },
-            [renderScrollComponentForBridge, trackedScrollOffset],
-        );
-
-        const stickyPositionComponentInternal = React.useMemo(
-            () =>
-                function StickyPositionComponent(stickyProps: PositionComponentInternalProps) {
-                    return <ReanimatedPositionViewSticky {...stickyProps} stickyScrollOffset={scrollOffset} />;
-                },
-            [scrollOffset],
+            [renderScrollComponentForBridge, scrollOffset],
         );
 
         // Lists that never animate item layout keep the plain position view. Once enabled, keep the
@@ -442,9 +361,9 @@ const LegendListForwardedRef = typedMemo(
         const legendListProps = {
             ...rest,
             hasItemLayoutAnimationInternal: !!itemLayoutAnimation,
+            nativeAnimatedScrollViewInternal: !renderScrollComponent,
             positionComponentInternal: hasUsedItemLayoutAnimationRef.current ? ReanimatedPositionView : undefined,
             renderScrollComponent: renderReanimatedScrollComponent,
-            ...(IsNewArchitecture ? { stickyPositionComponentInternal } : {}),
         };
 
         return (
@@ -457,12 +376,17 @@ const LegendListForwardedRef = typedMemo(
 
 const AnimatedLegendListComponent = Reanimated.createAnimatedComponent(LegendListForwardedRef);
 
-type AnimatedLegendListProps<ItemT> = Omit<AnimatedLegendListPropsBase<ItemT>, "refLegendList" | "ref"> &
-    OtherAnimatedLegendListProps<ItemT>;
+type AnimatedLegendListProps<ItemT> = Omit<PropsBase<ItemT>, "refScrollView"> & AnimatedLegendListAdditionalProps;
 
-type AnimatedLegendListDefinition = <ItemT>(
-    props: AnimatedLegendListProps<ItemT> & { ref?: React.Ref<LegendListRef> },
-) => React.ReactElement | null;
+export type AnimatedLegendListDataSourceProps<ItemT> = Omit<LegendListDataSourceProps<ItemT>, "refScrollView"> &
+    AnimatedLegendListAdditionalProps;
+
+type AnimatedLegendListDefinition = {
+    <ItemT>(
+        props: AnimatedLegendListDataSourceProps<ItemT> & React.RefAttributes<LegendListRef>,
+    ): React.ReactElement | null;
+    <ItemT>(props: AnimatedLegendListProps<ItemT> & React.RefAttributes<LegendListRef>): React.ReactElement | null;
+};
 
 type AnimatedLegendListComponentDefinition = <ItemT>(
     props: LegendListForwardedRefProps<ItemT> & { ref?: React.Ref<AnimatedScrollView> },
@@ -475,10 +399,10 @@ const AnimatedLegendListComponentTyped =
 const AnimatedLegendList = typedMemo(
     // biome-ignore lint/nursery/noShadow: const function name shadowing is intentional
     React.forwardRef(function AnimatedLegendList<ItemT>(
-        props: AnimatedLegendListProps<ItemT>,
+        props: AnimatedLegendListProps<ItemT> | AnimatedLegendListDataSourceProps<ItemT>,
         ref: React.Ref<LegendListRef>,
     ) {
-        const { refScrollView, ...rest } = props as AnimatedLegendListProps<ItemT>;
+        const { refScrollView, ...rest } = props;
         const { animatedProps, sharedValues } = props;
 
         const [legendList, setLegendList] = React.useState<LegendListRef | null>(null);
@@ -490,14 +414,13 @@ const AnimatedLegendList = typedMemo(
         );
         useAnimatedLegendListSharedValuesSync(legendList, sharedValues);
         const forwardedProps = {
-            ...(rest as Omit<
-                LegendListForwardedRefProps<ItemT>,
-                "animatedPropsInternal" | "refLegendList" | "workletEventNamesInternal"
-            >),
+            // Reanimated expands onScroll into placeholders. Apply explicit JS callbacks after it.
+            onScroll: rest.onScroll,
+            ...rest,
             animatedPropsInternal: animatedProps,
             refLegendList: combinedRef,
-            workletEventNamesInternal: getWorkletEventNames(rest),
-        };
+            ...useWorkletEventProps(rest, legendList),
+        } as LegendListForwardedRefProps<ItemT>;
 
         return <AnimatedLegendListComponentTyped {...forwardedProps} ref={refScrollView} />;
     }),

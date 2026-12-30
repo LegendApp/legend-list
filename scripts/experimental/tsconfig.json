@@ -1,0 +1,10 @@
+{
+    "extends": "../../tsconfig.package-types.json",
+    "compilerOptions": {
+        "paths": {
+            "@/*": ["../../src/*"],
+            "@legendapp/list/*": ["./dist/*"]
+        }
+    },
+    "include": ["../../__tests__/types/public*.types.tsx", "../../__tests__/experimental/collection.types.tsx"]
+}

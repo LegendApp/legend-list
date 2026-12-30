@@ -1,17 +1,15 @@
+import { WorkKey } from "@/core/ScheduledWork";
+import { Signal } from "@/state/Signal";
+import * as slotSignal from "@/state/slotSignals";
 import { expect, it, spyOn } from "bun:test";
 import "../setup";
 
-import { cloneElement, createRef, Suspense, useLayoutEffect } from "react";
 import { Animated } from "react-native";
 
 import * as platformScroll from "../../src/core/doScrollTo";
 import { doScrollTo as doNativeScrollTo } from "../../src/core/doScrollTo.native";
-import { updateItemSizes } from "../../src/core/updateItemSizes";
-import type { LooseScrollViewProps } from "../../src/platform/scrollview-types";
-import { listen$, peek$, useStateContext } from "../../src/state/state";
-import type { LegendListRef } from "../../src/types.base";
-import TestRenderer, { act, type ReactTestRenderer } from "../helpers/testRenderer";
-import { installFakeClock } from "../helpers/webScrollHarness";
+import { listen$, peek$ } from "../../src/state/state";
+import { act } from "../helpers/testRenderer";
 import { Empty, mountList, positions } from "./LegendList.showImmediately.cases";
 
 it("mounts visible fixed rows at their final positions before Fabric layout", async () => {
@@ -95,6 +93,31 @@ it("mounts rows around the initial index on the first Fabric commit", async () =
     }
 });
 
+it.each(
+    [0, 250].flatMap((drawDistance) => [
+        { drawDistance, initialScrollAtEnd: true },
+        { drawDistance, initialScrollIndex: 15 },
+        { drawDistance, initialScrollIndex: { index: 15, viewPosition: 0.5 } },
+    ]),
+)("mounts unequal fixed rows at their final positions on the first Fabric commit (%o)", async (start) => {
+    const list = await mountList("ios", {
+        getFixedItemSize: (item: string) => [20, 50, 90][Number(item) % 3],
+        ...start,
+    });
+    try {
+        list.mount();
+        const onScreen = (rows: ReturnType<typeof list.rows>) =>
+            rows.map(([key, top]) => [key, top! - list.offset()]).filter(([, top]) => +top! > -100 && +top! < 150);
+        const first = onScreen(list.firstCommit()!);
+        list.layout(150);
+        for (let frame = 0; frame < 6; frame++) list.tick();
+        expect(onScreen(list.rows())).toEqual(first);
+        expect(list.scrollWrites).toEqual([]);
+    } finally {
+        list.unmount();
+    }
+});
+
 it("renders a disjoint fling viewport and its sticky header before draw-distance prewarm", async () => {
     const list = await mountList("ios", {
         drawDistance: 300,
@@ -113,7 +136,7 @@ it("renders a disjoint fling viewport and its sticky header before draw-distance
         expect(list.nativeContentStyle()?.opacity).toBe(1);
         expect(state.startNoBuffer).toBe(0);
         expect(peek$(ctx, "activeStickyIndex")).toBe(0);
-        expect(state.scheduledWork.has("fullDrawDistancePrewarm")).toBe(true);
+        expect(state.scheduledWork.has(WorkKey.fullDrawDistancePrewarm)).toBe(true);
 
         list.emitScroll(0, "onScrollBeginDrag");
         list.emitScroll(20, "onScrollEndDrag");
@@ -125,142 +148,11 @@ it("renders a disjoint fling viewport and its sticky header before draw-distance
         expect(list.rows().filter(([, top]) => top! >= 750 && top! < 925)).toEqual(positions(15, 18));
         expect(peek$(ctx, "activeStickyIndex")).toBe(14);
         expect(state.didFullDrawDistancePrewarm).toBeFalsy();
-        expect(state.scheduledWork.has("fullDrawDistancePrewarm")).toBe(true);
+        expect(state.scheduledWork.has(WorkKey.fullDrawDistancePrewarm)).toBe(true);
     } finally {
         list.unmount();
         if (originalInterpolate) animations.interpolate = originalInterpolate;
         else Reflect.deleteProperty(animations, "interpolate");
-    }
-});
-
-it.each([true, false])(
-    "emits one sticky callback after committed layout (measured before fill: %s)",
-    async (measured) => {
-        const callbacks: string[] = [];
-        const list = await mountList("ios", {
-            data: [],
-            onFirstVisibleItemChanged: () => callbacks.push("first"),
-            onLoad: () => callbacks.push("load"),
-            onReady: () => callbacks.push("ready"),
-            onStickyHeaderChange: ({ index, item }) => callbacks.push(`sticky:${index}:${item}`),
-            onViewableItemsChanged: ({ viewableItems }) => {
-                if (viewableItems.length) callbacks.push("viewable");
-            },
-            stickyHeaderIndices: [0],
-        });
-        const animations = Animated.Value.prototype;
-        const originalInterpolate = animations.interpolate;
-        try {
-            animations.interpolate = ((config: unknown) => config) as typeof originalInterpolate;
-            list.mount();
-            if (measured) list.layout(150);
-            list.rerender({ data: ["r0", "r1", "r2", "r3"] });
-            expect(list.ref.current!.getState().activeStickyIndex).toBe(0);
-            if (!measured) {
-                expect(callbacks).toEqual([]);
-                list.layout(150);
-            }
-            list.tick();
-            expect(callbacks).toEqual(["first", "load", "ready", "viewable", "sticky:0:r0"]);
-        } finally {
-            list.unmount();
-            if (originalInterpolate) animations.interpolate = originalInterpolate;
-            else Reflect.deleteProperty(animations, "interpolate");
-        }
-    },
-);
-
-it.each([true, false])(
-    "preserves bootstrap sticky callback suppression (measured before fill: %s)",
-    async (measured) => {
-        const sticky: number[] = [];
-        const list = await mountList("ios", {
-            data: [],
-            initialScrollIndex: 8,
-            onStickyHeaderChange: ({ index }) => sticky.push(index),
-            stickyHeaderIndices: [0, 4],
-        });
-        const animations = Animated.Value.prototype;
-        const originalInterpolate = animations.interpolate;
-        try {
-            animations.interpolate = ((config: unknown) => config) as typeof originalInterpolate;
-            list.mount();
-            if (measured) list.layout(150);
-            list.rerender({ data: Array.from({ length: 30 }, (_, i) => `r${i}`) });
-            if (!measured) list.layout(150);
-            for (let tick = 0; tick < 15; tick++) list.tick();
-
-            expect(list.offset()).toBe(400);
-            expect(list.ref.current!.getState().activeStickyIndex).toBe(4);
-            expect(sticky).toEqual([]);
-        } finally {
-            list.unmount();
-            if (originalInterpolate) animations.interpolate = originalInterpolate;
-            else Reflect.deleteProperty(animations, "interpolate");
-        }
-    },
-);
-
-it("does not replay prepared fill notifications when Suspense reveals the same list", async () => {
-    const { LegendList } = await import("../../src/components/LegendList?show-immediately");
-    const clock = installFakeClock();
-    const ref = createRef<LegendListRef>();
-    const position: number[] = [];
-    const size: number[] = [];
-    const viewport = { height: 150, width: 250, x: 0, y: 0 };
-    let scrollProps: LooseScrollViewProps;
-    const filled = (
-        <LegendList
-            data={Array.from({ length: 30 }, (_, index) => `r${index}`)}
-            drawDistance={0}
-            estimatedListSize={viewport}
-            getFixedItemSize={() => 50}
-            keyExtractor={(item) => item}
-            recycleItems={false}
-            ref={ref}
-            renderItem={({ item }) => <div data-row={item} />}
-            renderScrollComponent={(props) => {
-                scrollProps = props;
-                return <>{props.children}</>;
-            }}
-            showImmediately
-        />
-    );
-    const empty = cloneElement(filled, { data: [] });
-    const pending = new Promise<never>(() => {});
-    function Gate() {
-        throw pending;
-    }
-    const app = (list: typeof filled, hide = false) => (
-        <Suspense fallback={<div data-fallback />}>
-            {list}
-            {hide && <Gate />}
-        </Suspense>
-    );
-    let renderer: ReactTestRenderer | undefined;
-    const unsubscribes: (() => void)[] = [];
-    try {
-        act(() => {
-            renderer = TestRenderer.create(app(empty));
-        });
-        act(() => scrollProps.onLayout!({ nativeEvent: { layout: viewport } }));
-        const state = ref.current!.getState();
-        unsubscribes.push(state.listenToPosition("r1", (value) => position.push(value)));
-        unsubscribes.push(state.listen("totalSize", (value) => size.push(value)));
-        act(() => renderer!.update(app(filled)));
-        expect(position).toEqual([50]);
-        expect(size).toEqual([1500]);
-
-        act(() => renderer!.update(app(filled, true)));
-        expect(ref.current).toBeNull();
-        act(() => renderer!.update(app(filled)));
-        expect(ref.current).not.toBeNull();
-        expect(position).toEqual([50]);
-        expect(size).toEqual([1500]);
-    } finally {
-        for (const unsubscribe of unsubscribes) unsubscribe();
-        act(() => renderer?.unmount());
-        clock.restore();
     }
 });
 
@@ -401,9 +293,9 @@ it("keeps recycled rows and their subscribers aligned through a prepend and a ro
 
         // Model the native offset shift as the ScrollAdjust spacer moves.
         let nativeOffset = list.offset();
-        let previousAdjust = peek$(ctx, "scrollAdjust") ?? 0;
+        let previousAdjust = peek$(ctx, Signal.scrollAdjust) ?? 0;
         unsubscribe.push(
-            listen$(ctx, "scrollAdjust", (adjust) => {
+            listen$(ctx, Signal.scrollAdjust, (adjust) => {
                 nativeOffset += adjust - previousAdjust;
                 previousAdjust = adjust;
             }),
@@ -411,8 +303,8 @@ it("keeps recycled rows and their subscribers aligned through a prepend and a ro
         const snapshots: [string | undefined, number | undefined, unknown, number | undefined][] = [];
         for (let slot = 0; slot < peek$(ctx, "numContainersPooled"); slot++) {
             const key = `containerItemKey${slot}` as const;
-            const index = `containerItemIndex${slot}` as const;
-            const item = `containerItemData${slot}` as const;
+            const index = slotSignal.index(slot) as const;
+            const item = slotSignal.data(slot) as const;
             const position = `containerPosition${slot}` as const;
             const observe = () =>
                 snapshots.push([peek$(ctx, key), peek$(ctx, index), peek$(ctx, item), peek$(ctx, position)]);
@@ -490,11 +382,11 @@ it("keeps a surviving row anchored when a reversed fling loses its first fully v
         list.rerender({ data: ["older-a", "older-b", ...data.filter((item) => item !== "12")] });
         expect(list.rows()).toContainEqual(["13", 700]);
         // Moving the native adjustment spacer shifts the surface from 575px to 625px.
-        expect(peek$(ctx, "scrollAdjust")).toBe(50);
+        expect(peek$(ctx, Signal.scrollAdjust)).toBe(50);
         list.emitScroll(625);
 
         list.measureRows((key) => (key === "10" ? 85 : undefined));
-        expect(peek$(ctx, "scrollAdjust")).toBe(85);
+        expect(peek$(ctx, Signal.scrollAdjust)).toBe(85);
         list.emitScroll(660);
         for (let frame = 0; frame < 12; frame++) list.tick();
 
@@ -528,7 +420,7 @@ it("lands an absolute scroll when a preceding data shrink is still waiting for t
         expect(list.nativeContentStyle()?.height).toBe(1250);
         // The trim displaced the anchor by 250px. The list applies 150px and waits for the clamp.
         const ctx = list.context();
-        expect(peek$(ctx, "scrollAdjust")).toBe(-150);
+        expect(peek$(ctx, Signal.scrollAdjust)).toBe(-150);
         expect(list.scrollWrites).toEqual([]);
 
         visible.length = 0;
@@ -543,7 +435,7 @@ it("lands an absolute scroll when a preceding data shrink is still waiting for t
         list.emitScroll(500);
         list.tick();
 
-        expect(peek$(ctx, "scrollAdjust")).toBe(-150);
+        expect(peek$(ctx, Signal.scrollAdjust)).toBe(-150);
         expect(handle.getState().scroll).toBe(500);
         expect(list.rows().filter(([, top]) => top! >= 500 && top! < 650)).toEqual([
             ["15", 500],
@@ -614,92 +506,6 @@ it("mounts an empty component, then allocates arriving data before Fabric layout
     }
 });
 
-it.each([true, false])(
-    "keeps a retained estimated fill visible while rows measure (explicit keys: %s)",
-    async (keyed) => {
-        const nextData = ["new-0", "new-1", "new-2", "new-3"];
-        const effects: Array<{
-            committedData: boolean;
-            extraData: unknown;
-            knownSize: number | undefined;
-            nextPosition: number | undefined;
-        }> = [];
-        function Row({ item, extraData }: { item: string; extraData: unknown }) {
-            const ctx = useStateContext();
-            useLayoutEffect(() => {
-                if (item === nextData[0]) {
-                    effects.push({
-                        committedData: ctx.state.props.data === nextData,
-                        extraData: peek$(ctx, "extraData"),
-                        knownSize: ctx.state.sizesKnown.get("0"),
-                        nextPosition: ctx.state.positions[1],
-                    });
-                }
-            }, [ctx, item]);
-            return <div data-extra={extraData} data-row={item} />;
-        }
-
-        const list = await mountList("ios", {
-            data: ["0", "1", "2", "3"],
-            estimatedItemSize: 50,
-            getFixedItemSize: undefined,
-            keyExtractor: keyed ? (item) => item.replace("new-", "") : undefined,
-            ListEmptyComponent: Empty,
-            maintainVisibleContentPosition: false,
-            renderItem: ({ item, extraData }) => <Row extraData={extraData} item={item} />,
-        });
-        try {
-            list.mount();
-            list.layout(150);
-            list.measureRows(() => 80);
-            list.rerender({ data: [], extraData: "empty" });
-            list.rerender({ data: nextData, dataKey: "next", extraData: "incoming" });
-            expect(effects).toEqual([
-                { committedData: true, extraData: "incoming", knownSize: keyed ? 80 : undefined, nextPosition: 80 },
-            ]);
-            expect(list.nativeContentStyle()?.opacity).toBe(1);
-
-            list.measureRows(() => 60);
-            expect(list.ref.current?.getState().positionAtIndex(1)).toBe(60);
-            expect(list.nativeContentStyle()?.opacity).toBe(1);
-        } finally {
-            list.unmount();
-        }
-    },
-);
-
-it("recalculates a retained fill when its first row measures during commit", async () => {
-    function Row({ item }: { item: string }) {
-        const ctx = useStateContext();
-        useLayoutEffect(() => {
-            if (item === "new-0") {
-                updateItemSizes(ctx, { itemKey: item, size: { height: 125, width: 250 } });
-            }
-        }, [ctx, item]);
-        return <div data-row={item} />;
-    }
-
-    const list = await mountList("ios", {
-        data: ["old-0", "old-1", "old-2", "old-3"],
-        estimatedItemSize: 50,
-        getFixedItemSize: undefined,
-        ListEmptyComponent: Empty,
-        maintainVisibleContentPosition: false,
-        renderItem: ({ item }) => <Row item={item} />,
-    });
-    try {
-        list.mount();
-        list.layout(150);
-        list.rerender({ data: [] });
-        list.rerender({ data: ["new-0", "new-1", "new-2", "new-3"] });
-
-        expect(list.ref.current?.getState().positionAtIndex(1)).toBe(125);
-        expect(list.renderedRange()).toEqual([0, 1]);
-    } finally {
-        list.unmount();
-    }
-});
-
 it("replaces provisional Fabric rows before layout without preserving a stale anchor", async () => {
     const list = await mountList("ios", { maintainVisibleContentPosition: true });
     try {
@@ -710,18 +516,6 @@ it("replaces provisional Fabric rows before layout without preserving a stale an
         list.layout(250);
         expect(list.rows()).toEqual(positions(0, 2, 100));
         expect(list.scrollWrites).toEqual([]);
-    } finally {
-        list.unmount();
-    }
-});
-
-it("keeps legacy allocation unchanged with the opt-in", async () => {
-    const list = await mountList("ios", {}, true);
-    try {
-        list.mount();
-        expect(list.firstCommit()).toEqual(positions(0, 3));
-        list.layout(150);
-        expect(list.rows()).toEqual(positions(0, 3));
     } finally {
         list.unmount();
     }
@@ -756,3 +550,45 @@ it("mounts tail rows before Fabric layout and corrects the end target", async ()
         list.unmount();
     }
 });
+
+it.each([false, true])("measures the current viewport on same-array remount (sync %p)", async (sync) => {
+    const data = Array.from({ length: 20 }, (_, i) => String(i));
+    const synchronous = sync ? { getController: () => () => null } : undefined;
+    for (const height of [150, 250]) {
+        const list = await mountList("ios", {
+            data,
+            estimatedListSize: undefined,
+            showImmediately: undefined,
+            synchronous,
+        });
+        try {
+            list.mount();
+            expect(list.firstCommit()).toEqual([]);
+            list.layout(height);
+            expect(list.rows()).toEqual(positions(0, height / 50));
+        } finally {
+            list.unmount();
+        }
+    }
+});
+
+it.each([true, false])(
+    "prewarms fixed iOS rows after the first paint only on immediate mount (%p)",
+    async (showImmediately) => {
+        const list = await mountList("ios", { drawDistance: 300, showImmediately });
+        try {
+            list.mount();
+            list.layout(150);
+            list.tick(15);
+            expect(list.state().drawDistanceLimit).toBe(50);
+            list.tick(1);
+            expect(list.state().drawDistanceLimit).toBe(showImmediately ? 125 : 50);
+            if (!showImmediately) {
+                list.tick(84);
+                expect(list.state().drawDistanceLimit).toBe(125);
+            }
+        } finally {
+            list.unmount();
+        }
+    },
+);

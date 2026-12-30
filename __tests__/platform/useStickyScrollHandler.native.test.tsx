@@ -4,6 +4,7 @@ import * as React from "react";
 import { Animated } from "react-native";
 
 import { describe, expect, it, mock, spyOn } from "bun:test";
+import { onScroll as handleScroll } from "../../src/core/onScroll";
 import type { LooseScrollView } from "../../src/platform/scrollview-types";
 import { useStickyScrollHandler } from "../../src/platform/useStickyScrollHandler.native";
 import { set$ } from "../../src/state/state";
@@ -13,9 +14,10 @@ import TestRenderer, { act } from "../helpers/testRenderer";
 function mountProbe(stableHandle = false) {
     const ctx = createMockContext();
     ctx.state.props.data = [0, 1, 2];
-    const onScroll = mock((_event: any) => {});
+    const onScroll = mock((event: any) => handleScroll(ctx, event));
     const forwardedRef = mock((_view: LooseScrollView | null) => {});
     const detachments: ReturnType<typeof mock>[] = [];
+    const bindingsAtLayout: number[] = [];
     const attach = spyOn(Animated, "attachNativeEvent").mockImplementation(() => {
         const detach = mock(() => {});
         detachments.push(detach);
@@ -46,7 +48,11 @@ function mountProbe(stableHandle = false) {
 
     type Props = { indices?: number[]; horizontal?: boolean };
     function Probe({ indices = [0], horizontal = false }: Props) {
+        ctx.state.props.horizontal = horizontal;
         result = useStickyScrollHandler(indices, horizontal, ctx, onScroll, forwardedRef);
+        React.useLayoutEffect(() => {
+            bindingsAtLayout.push(detachments.filter((detach) => !detach.mock.calls.length).length);
+        });
         return <CustomScroller forwarded={result.refScrollView} />;
     }
     let renderer: TestRenderer.ReactTestRenderer;
@@ -56,6 +62,7 @@ function mountProbe(stableHandle = false) {
     return {
         animatedEvent,
         attach,
+        bindingsAtLayout,
         ctx,
         detachments,
         forwardedRef,
@@ -72,6 +79,17 @@ function mountProbe(stableHandle = false) {
 }
 
 describe("useStickyScrollHandler.native", () => {
+    it("updates the native binding before a parent can start a scroll in layout", () => {
+        const probe = mountProbe();
+        try {
+            probe.update({ indices: [] });
+            probe.update({ indices: [1] });
+            expect(probe.bindingsAtLayout).toEqual([1, 0, 1]);
+        } finally {
+            probe.unmount();
+        }
+    });
+
     it("drives sticky transforms without observing the value and forwards scroll events", () => {
         const probe = mountProbe();
         try {
@@ -157,16 +175,15 @@ describe("useStickyScrollHandler.native", () => {
         }
     });
 
-    it("leaves invalid stickies and the Reanimated engine without a native attachment", () => {
+    it("attaches only when the list has a valid sticky header", () => {
         const probe = mountProbe();
         try {
             probe.update({ indices: [-1, 3] });
             expect(probe.detachments[0]).toHaveBeenCalledTimes(1);
             expect(probe.attach).toHaveBeenCalledTimes(1);
-            probe.ctx.state.props.stickyPositionComponentInternal = () => null;
-            probe.update({ indices: [0] });
-            expect(probe.attach).toHaveBeenCalledTimes(1);
             expect(probe.result.onScroll).toBe(probe.onScroll);
+            probe.update({ indices: [0] });
+            expect(probe.attach).toHaveBeenCalledTimes(2);
         } finally {
             probe.unmount();
         }

@@ -1,12 +1,15 @@
+import { WorkKey } from "@/core/ScheduledWork";
 import { Platform } from "@/platform/Platform";
+import { Signal } from "@/state/Signal";
+import * as slotSignal from "@/state/slotSignals";
 import { afterEach, beforeEach, describe, expect, it, jest, mock, spyOn } from "bun:test";
 import { calculateItemsInView } from "../../src/core/calculateItemsInView";
 import { interruptUserScroll } from "../../src/core/cancelScroll";
 import { checkResetContainers } from "../../src/core/checkResetContainers";
 import { finishScrollTo } from "../../src/core/finishScrollTo";
+import { setLayoutStoreMeasuredSize, syncLayoutStoreStructure } from "../../src/core/layoutStoreLifecycle";
 import * as mvcpModule from "../../src/core/mvcp";
 import { scrollTo } from "../../src/core/scrollTo";
-import * as updateItemPositionsModule from "../../src/core/updateItemPositions";
 import { updateScroll } from "../../src/core/updateScroll";
 import * as viewabilityModule from "../../src/core/viewability";
 import type { StateContext } from "../../src/state/state";
@@ -14,13 +17,18 @@ import type { InternalState } from "../../src/types.internal";
 import { getExpandedContainerPoolSize } from "../../src/utils/containerPool";
 import { getAlwaysRenderIndices } from "../../src/utils/getAlwaysRenderIndices";
 import { scheduleFullDrawDistancePrewarm } from "../../src/utils/getEffectiveDrawDistance";
-import { getId } from "../../src/utils/getId";
 import { getScrollVelocity } from "../../src/utils/getScrollVelocity";
 import { normalizeMaintainVisibleContentPosition } from "../../src/utils/normalizeMaintainVisibleContentPosition";
 import * as setDidLayoutModule from "../../src/utils/setDidLayout";
 import { resetInitialRenderState } from "../../src/utils/setInitialRenderState";
 import { createMockContext } from "../__mocks__/createMockContext";
-import { clearLayoutValues, countLayoutValues, setLayoutValue } from "../helpers/layoutArrays";
+import {
+    clearLayoutValues,
+    countLayoutValues,
+    getLayoutOffsets,
+    getLayoutValue,
+    setLayoutValue,
+} from "../helpers/layoutStore";
 import { installFakeClock } from "../helpers/webScrollHarness";
 
 describe("calculateItemsInView", () => {
@@ -66,9 +74,9 @@ describe("calculateItemsInView", () => {
         mockCtx = createMockContext(
             {
                 headerSize: 0,
-                numColumns: 1,
+                [Signal.numColumns]: 1,
                 numContainers: 10,
-                stylePaddingTop: 0,
+                [Signal.stylePaddingTop]: 0,
                 totalSize: 1000,
             },
             {},
@@ -96,6 +104,7 @@ describe("calculateItemsInView", () => {
                 const rows = Array.from({ length: 100 }, (_, i) => ({ id: `row-${i}` }));
                 mockState.props.data = rows;
                 mockState.props.keyExtractor = (item: { id: string }) => item.id;
+                mockState.props.estimatedItemSize = 50;
                 mockState.props.getFixedItemSize = () => 50;
                 mockState.props.drawDistance = 100;
                 mockState.props.recycleItems = true;
@@ -109,35 +118,28 @@ describe("calculateItemsInView", () => {
 
                 const slots = new Map(mockState.containerItemKeys);
                 const commitData = (data: typeof rows, expectedScroll: number) => {
-                    // LegendList refreshes key lookups during render so child measurements
-                    // see current indices; positions remain from the previous committed data.
+                    // The incoming array changes before the committed key index and geometry.
                     mockState.previousData = mockState.props.data;
-                    mockState.previousIndexByKey = mockState.indexByKey;
+                    mockState.dataChangeEpoch++;
                     mockState.props.data = data;
                     mockState.didDataChange = true;
-                    mockState.indexByKey = new Map();
-                    mockState.idCache.length = data.length;
-                    for (let i = 0; i < data.length; i++) {
-                        mockState.indexByKey.set(getId(mockState, i), i);
-                    }
-                    const positions = [...mockState.positions];
+                    const positions = [...getLayoutOffsets(mockState)];
                     const idsInView = [...mockState.idsInView];
 
                     // A child layout or queued scroll pass runs before the parent effect.
                     for (const doMVCP of [false, true]) {
                         calculateItemsInView(mockCtx, { doMVCP, scrollVelocity: 0 });
                         expect(mockState.containerItemKeys).toEqual(slots);
-                        expect(mockState.positions).toEqual(positions);
+                        expect(getLayoutOffsets(mockState)).toEqual(positions);
                         expect(mockState.idsInView).toEqual(idsInView);
                     }
 
                     checkResetContainers(mockCtx, data);
                     mockState.didDataChange = false;
-                    mockState.previousIndexByKey = undefined;
                     expect(mockState.scroll).toBe(expectedScroll);
                     for (const [key, slot] of slots) {
                         expect(mockState.containerItemKeys.get(key)).toBe(slot);
-                        expect(mockCtx.values.get(`containerItemIndex${slot}`)).toBe(
+                        expect(mockCtx.values.get(slotSignal.index(slot))).toBe(
                             data.findIndex((item) => item.id === key),
                         );
                     }
@@ -159,6 +161,7 @@ describe("calculateItemsInView", () => {
         const rows = Array.from({ length: 100 }, (_, i) => ({ id: `row-${i}` }));
         mockState.props.data = rows;
         mockState.props.keyExtractor = (item: { id: string }) => item.id;
+        mockState.props.estimatedItemSize = 50;
         mockState.props.getFixedItemSize = () => 50;
         mockState.props.drawDistance = 100;
         mockState.props.recycleItems = true;
@@ -170,21 +173,18 @@ describe("calculateItemsInView", () => {
         calculateItemsInView(mockCtx, { dataChanged: true, scrollVelocity: 0 });
 
         mockState.previousData = rows;
-        mockState.previousIndexByKey = mockState.indexByKey;
+        mockState.dataChangeEpoch++;
         mockState.props.data = [{ id: "older" }, ...rows];
         mockState.didDataChange = true;
-        mockState.indexByKey = new Map();
-        mockState.idCache.length = mockState.props.data.length;
-        for (let i = 0; i < mockState.props.data.length; i++) mockState.indexByKey.set(getId(mockState, i), i);
-        const positions = [...mockState.positions];
+        const positions = [...getLayoutOffsets(mockState)];
         mockState.scroll = 2500;
         calculateItemsInView(mockCtx, { scrollVelocity: 0 });
-        expect(mockState.positions).toEqual(positions);
+        expect(getLayoutOffsets(mockState)).toEqual(positions);
 
         // A suspended parent never runs its data-change effect in this turn.
         await Promise.resolve();
         expect(mockState.containerItemKeys.has("row-50")).toBe(true);
-        expect(mockState.previousIndexByKey).toBe(mockState.indexByKey);
+        expect(mockState.layoutDataChangeEpoch).toBe(mockState.dataChangeEpoch);
         const scroll = mockState.scroll;
         const slots = new Map(mockState.containerItemKeys);
 
@@ -197,6 +197,7 @@ describe("calculateItemsInView", () => {
     it("preserves newly appended slots if another pending render inserts before them", () => {
         const rows = Array.from({ length: 10 }, (_, i) => ({ id: `row-${i}` }));
         mockState.props.keyExtractor = (item: { id: string }) => item.id;
+        mockState.props.estimatedItemSize = 50;
         mockState.props.getFixedItemSize = () => 50;
         mockState.props.drawDistance = 0;
         mockState.props.recycleItems = true;
@@ -209,12 +210,9 @@ describe("calculateItemsInView", () => {
 
         const publishData = (data: typeof rows) => {
             mockState.previousData = mockState.props.data;
-            mockState.previousIndexByKey ??= mockState.indexByKey;
+            mockState.dataChangeEpoch++;
             mockState.props.data = data;
             mockState.didDataChange = true;
-            mockState.indexByKey = new Map();
-            mockState.idCache.length = data.length;
-            for (let i = 0; i < data.length; i++) mockState.indexByKey.set(getId(mockState, i), i);
         };
         mockState.props.data = rows;
         calculateItemsInView(mockCtx, { dataChanged: true, scrollVelocity: 0 });
@@ -244,7 +242,7 @@ describe("calculateItemsInView", () => {
         mockState.props.rtl = rtl;
         mockState.props.stylePaddingLeft = 30;
         mockState.props.stylePaddingRight = 70;
-        mockCtx.values.set("stylePaddingTop", 200);
+        mockCtx.values.set(Signal.stylePaddingTop, 200);
         mockCtx.values.set("headerSize", 133);
         mockState.scrollLength = 10;
         mockState.scroll = 133 + (rtl ? 70 : 30) + 100;
@@ -293,8 +291,8 @@ describe("calculateItemsInView", () => {
         setupFixedSizeItems(30, 10);
         mockState.scroll = 100.1;
         mockState.scrollLength = 10;
-        mockCtx.values.set("stylePaddingTop", 0.7);
-        mockCtx.values.set("scrollAdjustPending", 0.1);
+        mockCtx.values.set(Signal.stylePaddingTop, 0.7);
+        mockCtx.values.set(Signal.scrollAdjustPending, 0.1);
 
         calculateItemsInView(mockCtx, { scrollVelocity: 0 });
 
@@ -308,17 +306,17 @@ describe("calculateItemsInView", () => {
     it("retains the start-padding snapshot when layout changes padding before an MVCP update", () => {
         setupFixedSizeItems(30, 10);
         mockState.scrollLength = 10;
-        mockCtx.values.set("alignItemsAtEndPadding", 20);
+        mockCtx.values.set(Signal.alignItemsAtEndPadding, 20);
         // Updating the stale total size clears alignment padding during this pass.
         mockState.totalSize = 290;
         const prepareMVCPSpy = spyOn(mvcpModule, "prepareMVCP").mockImplementation(() => () => {
             mockState.scroll = 100;
-            mockCtx.values.set("scrollAdjustPending", 10);
+            mockCtx.values.set(Signal.scrollAdjustPending, 10);
         });
         try {
             calculateItemsInView(mockCtx, { doMVCP: true, scrollVelocity: 0 });
 
-            expect(mockCtx.values.get("alignItemsAtEndPadding")).toBe(0);
+            expect(mockCtx.values.get(Signal.alignItemsAtEndPadding)).toBe(0);
             expect(mockState.startNoBuffer).toBe(9);
             const slot = mockState.containerItemKeys.get("item_9")!;
             expect(slot).toBeDefined();
@@ -331,14 +329,14 @@ describe("calculateItemsInView", () => {
     it("applies a deferred item-size MVCP correction in the next pass that repositions items", () => {
         setupFixedSizeItems(30, 10);
         const deferredPass = mock(() => {});
-        mockState.scheduledWork.frame(deferredPass, "mvcpRecalculate");
+        mockState.scheduledWork.frame(deferredPass, WorkKey.mvcpRecalculate);
         const prepareMVCPSpy = spyOn(mvcpModule, "prepareMVCP").mockImplementation(() => undefined);
         try {
             // A scroll-driven pass runs before the deferred frame.
             calculateItemsInView(mockCtx, { scrollVelocity: 0 });
 
-            expect(prepareMVCPSpy).toHaveBeenCalledWith(mockCtx, undefined, "item-size");
-            expect(mockState.scheduledWork.has("mvcpRecalculate")).toBe(false);
+            expect(prepareMVCPSpy).toHaveBeenCalledWith(mockCtx, false, "item-size", 0);
+            expect(mockState.scheduledWork.has(WorkKey.mvcpRecalculate)).toBe(false);
         } finally {
             prepareMVCPSpy.mockRestore();
         }
@@ -440,7 +438,6 @@ describe("calculateItemsInView", () => {
         it("honors alwaysRender while the list is outside the viewport", () => {
             setupFixedSizeItems(100, 40);
             mockState.props.hasExternalScroll = true;
-            mockState.props.alwaysRenderIndicesArr = [5];
             mockState.props.alwaysRenderIndicesSet = new Set([5]);
             mockState.scrollLength = 640;
             mockState.scroll = -2000;
@@ -456,7 +453,7 @@ describe("calculateItemsInView", () => {
                 mockState.scrollLength = 640;
                 mockState.scroll = offset;
                 calculateItemsInView(mockCtx, { scrollVelocity: 0 });
-                const updatePositions = spyOn(updateItemPositionsModule, "updateItemPositions");
+                const updatePositions = spyOn(mockState.layout!, "findIndexRangeAtOffsets");
                 try {
                     mockState.scroll += 20;
                     calculateItemsInView(mockCtx, { scrollVelocity: 0 });
@@ -477,7 +474,7 @@ describe("calculateItemsInView", () => {
             mockState.props.hasExternalScroll = true;
             mockState.scrollLength = 640;
             const onViewableItemsChanged = mock();
-            mockState.viewabilityConfigCallbackPairs = [
+            mockState.viewabilityPairs = [
                 {
                     onViewableItemsChanged,
                     viewabilityConfig: { id: "external", itemVisiblePercentThreshold: 1 },
@@ -557,7 +554,6 @@ describe("calculateItemsInView", () => {
                     mockState.scrollLength = 300;
                     const pins = pinKind === "alwaysRender" ? [0, 90] : [0, 1];
                     if (pinKind === "alwaysRender") {
-                        mockState.props.alwaysRenderIndicesArr = pins;
                         mockState.props.alwaysRenderIndicesSet = new Set(pins);
                     } else {
                         mockState.scrollTargetPinnedRange = { end: 1, start: 0 };
@@ -573,7 +569,7 @@ describe("calculateItemsInView", () => {
                     ]);
                     for (const index of pins) {
                         const slot = mockState.containerItemKeys.get(`item_${index}`)!;
-                        expect(mockState.stickyContainerPool.has(slot)).toBe(true);
+                        expect(mockState.stickyContainerPool.has(slot)).toBe(false);
                     }
                 });
             }
@@ -582,8 +578,8 @@ describe("calculateItemsInView", () => {
         it("prioritizes the first upward movement after velocity history expires", () => {
             setupFixedSizeItems(100, 100);
             mockState.didFinishInitialScroll = true;
-            mockState.scroll = 4000;
-            mockState.scrollPrev = 4500;
+            mockState.scroll = 4500;
+            updateScroll(mockCtx, 4000, false, { fromNativeScrollEvent: true });
             mockState.hasScrolled = true;
             mockState.scrollLength = 300;
             calculateItemsInView(mockCtx, { scrollVelocity: 0 });
@@ -597,12 +593,17 @@ describe("calculateItemsInView", () => {
                 setupFixedSizeItems(100, 100);
                 mockState.didFinishInitialScroll = false;
                 mockState.scrollLength = 300;
-                mockState.initialScroll = { index: 97, viewPosition };
-                mockState.initialScrollSession = {
-                    bootstrap: { mountFrameCount: 0, passCount: 0, scroll: 9500, targetIndexSeed: 97 },
-                    kind: "bootstrap",
-                    previousDataLength: 0,
-                } as any;
+                mockState.initialScroll = {
+                    bootstrap: {
+                        mountFrameCount: 0,
+                        passCount: 0,
+                        scroll: 9500,
+                        seedContentOffset: 9500,
+                    },
+                    index: 97,
+                    kind: "index",
+                    viewPosition,
+                };
                 calculateItemsInView(mockCtx, { scrollVelocity: 0 });
                 const indices = getRenderedContainerKeys().map((key) => mockState.indexByKey.get(key)!);
                 expect(indices.length).toBeGreaterThanOrEqual(3);
@@ -767,6 +768,33 @@ describe("calculateItemsInView", () => {
             ]);
         });
 
+        it("uses viewabilityConfig.startOffset for the first visible item callback", () => {
+            const calls: Array<{ index: number; item: { id: number }; key: string }> = [];
+            mockState.props.onFirstVisibleItemChanged = (info) => calls.push(info);
+            mockState.props.viewabilityConfig = { startOffset: 50 };
+            setupFixedSizeItems(10, 50);
+            mockState.scroll = 50;
+            mockState.scrollLength = 100;
+
+            calculateItemsInView(mockCtx);
+
+            expect(mockState.startNoBuffer).toBe(1);
+            expect(calls).toEqual([{ index: 2, item: { id: 2 }, key: "item_2" }]);
+        });
+
+        it("does not treat contentInset as a viewability startOffset", () => {
+            const calls: Array<{ index: number; item: { id: number }; key: string }> = [];
+            mockState.props.onFirstVisibleItemChanged = (info) => calls.push(info);
+            mockState.props.contentInset = { bottom: 0, left: 0, right: 0, top: 50 };
+            setupFixedSizeItems(10, 50);
+            mockState.scroll = 50;
+            mockState.scrollLength = 100;
+
+            calculateItemsInView(mockCtx);
+
+            expect(calls).toEqual([{ index: 1, item: { id: 1 }, key: "item_1" }]);
+        });
+
         it("tracks replacement container keys after a web user scroll anchor reset", () => {
             const prevPlatform = Platform.OS;
             Platform.OS = "web";
@@ -796,10 +824,10 @@ describe("calculateItemsInView", () => {
                 expect(mockState.startNoBuffer).toBe(10);
                 expect(mockState.endNoBuffer).toBe(12);
                 expect(mockState.userScrollAnchorReset?.keys).toEqual(new Set(["item_10", "item_11", "item_12"]));
-                expect(mockCtx.values.get("containerLayoutEpoch")).toBe(1);
+                expect(mockCtx.values.get(Signal.containerLayoutEpoch)).toBe(1);
 
                 calculateItemsInView(mockCtx);
-                expect(mockCtx.values.get("containerLayoutEpoch")).toBe(1);
+                expect(mockCtx.values.get(Signal.containerLayoutEpoch)).toBe(1);
             } finally {
                 Platform.OS = prevPlatform;
             }
@@ -908,15 +936,14 @@ describe("calculateItemsInView", () => {
             mockState.props.data = Array.from({ length: 10 }, (_, i) => ({ id: i }));
             mockState.scroll = 0;
             mockState.scrollLength = 200;
-            mockState.initialScrollSession = {
+            mockState.initialScroll = {
+                ...mockState.initialScroll,
                 bootstrap: {
                     mountFrameCount: 0,
                     passCount: 0,
                     scroll: 250,
-                    targetIndexSeed: 5,
                 },
-                kind: "bootstrap",
-                previousDataLength: 0,
+                kind: "index",
             } as any;
 
             for (let i = 0; i < 10; i++) {
@@ -1153,7 +1180,7 @@ describe("calculateItemsInView", () => {
                 bottom: 900,
                 top: 300,
             });
-            expect(mockState.scheduledWork.has("renderRangeProjection")).toBe(true);
+            expect(mockState.scheduledWork.has(WorkKey.renderRangeProjection)).toBe(true);
         });
 
         it("redistributes buffered range backward while keeping total buffer size stable when scrolling up", () => {
@@ -1175,6 +1202,27 @@ describe("calculateItemsInView", () => {
             expect(mockState.idsInView).toEqual(["item_3", "item_4", "item_5", "item_6"]);
             expect(mockState.startBuffered).toBe(1);
             expect(mockState.endBuffered).toBe(6);
+        });
+
+        it("limits synchronous lookahead to the direction of travel and settles back to the usual range", () => {
+            setupFixedSizeItems(30, 100);
+            mockCtx.values.set("readyToRender", true);
+            mockState.props.drawDistance = 100;
+            mockState.scroll = 1000;
+            mockState.scrollLength = 300;
+            mockState.synchronousScrollActive = true;
+
+            calculateItemsInView(mockCtx, { scrollVelocity: 50 });
+            expect(mockState.startBuffered).toBe(10);
+            expect(mockState.endBuffered).toBe(17);
+            calculateItemsInView(mockCtx, { scrollVelocity: -50 });
+            expect(mockState.startBuffered).toBe(5);
+            expect(mockState.endBuffered).toBe(13);
+            // A cached range can retain spare rows until the next recalculation.
+            mockState.scrollForNextCalculateItemsInView = undefined;
+            calculateItemsInView(mockCtx, { scrollVelocity: 0 });
+            expect(mockState.startBuffered).toBe(8);
+            expect(mockState.endBuffered).toBe(13);
         });
 
         it("keeps one projection timer pending until scrolling settles", () => {
@@ -1208,7 +1256,7 @@ describe("calculateItemsInView", () => {
                 jest.advanceTimersByTime(1);
                 expect(recalculate).toHaveBeenCalledTimes(1);
                 expect(mockState.scrollHistory).toHaveLength(0);
-                expect(mockState.scheduledWork.has("renderRangeProjection")).toBe(false);
+                expect(mockState.scheduledWork.has(WorkKey.renderRangeProjection)).toBe(false);
             } finally {
                 mockState.scheduledWork.dispose();
                 setTimer.mockRestore();
@@ -1231,7 +1279,7 @@ describe("calculateItemsInView", () => {
 
                 // Settled history needs two samples for velocity, but the first
                 // real movement already tells us which way the buffer should face.
-                mockState.scheduledWork.cancel("renderRangeProjection");
+                mockState.scheduledWork.cancel(WorkKey.renderRangeProjection);
                 mockState.scrollHistory.length = 0;
                 updateScroll(mockCtx, 990, false, { fromNativeScrollEvent: true });
                 expect(getScrollVelocity(mockState)).toBe(0);
@@ -1283,7 +1331,7 @@ describe("calculateItemsInView", () => {
                     ];
                     resetInitialRenderState(mockCtx, { resetLayout: true });
                     mockCtx.values.set("readyToRender", true);
-                    expect(mockState.scheduledWork.has("renderRangeProjection")).toBe(false);
+                    expect(mockState.scheduledWork.has(WorkKey.renderRangeProjection)).toBe(false);
                     calculateItemsInView(mockCtx);
                     // A new dataset has no remembered direction: use initial placement.
                     expect([mockState.startBuffered, mockState.endBuffered]).toEqual([12, 28]);
@@ -1311,13 +1359,13 @@ describe("calculateItemsInView", () => {
             expect(mockState.endNoBuffer).toBe(6);
             expect(mockState.startBuffered).toBe(2);
             expect(mockState.endBuffered).toBe(6);
-            expect(mockState.scheduledWork.has("renderRangeProjection")).toBe(false);
+            expect(mockState.scheduledWork.has(WorkKey.renderRangeProjection)).toBe(false);
         });
     });
 
     describe("column layout support", () => {
         it("should adjust loop start for multi-column layouts", () => {
-            mockCtx.values.set("numColumns", 3);
+            mockCtx.values.set(Signal.numColumns, 3);
             mockState.props.data = Array.from({ length: 15 }, (_, i) => ({ id: i }));
 
             // Setup items in 3 columns
@@ -1355,8 +1403,6 @@ describe("calculateItemsInView", () => {
         });
 
         it("uses cached range while projecting when the projected bounds stay cached", () => {
-            const updateItemPositionsSpy = spyOn(updateItemPositionsModule, "updateItemPositions");
-
             try {
                 const now = Date.now();
                 setupFixedSizeItems(20, 100);
@@ -1375,14 +1421,67 @@ describe("calculateItemsInView", () => {
 
                 calculateItemsInView(mockCtx);
 
-                expect(updateItemPositionsSpy).not.toHaveBeenCalled();
                 expect(mockState.scrollForNextCalculateItemsInView).toEqual({
                     bottom: 1000,
                     top: -500,
                 });
             } finally {
-                updateItemPositionsSpy.mockRestore();
             }
+        });
+
+        it("reuses visible rows until a leading, trailing or anchor edge changes in either direction", () => {
+            setupFixedSizeItems(16, 100);
+            mockState.layout = undefined;
+            syncLayoutStoreStructure(mockCtx);
+            mockState.scrollLength = 175;
+            mockState.didContainersLayout = true;
+            mockState.props.drawDistance = 200;
+            mockState.scroll = 301;
+            calculateItemsInView(mockCtx);
+            mockState.scrollForNextCalculateItemsInView = { bottom: 1200, top: -100 };
+            const scan = spyOn(mockState.layout!, "forEachLayout");
+            const scroll = (offset: number) => {
+                mockState.scroll = offset;
+                calculateItemsInView(mockCtx, { scrollVelocity: 0 });
+                expect(mockState.startNoBuffer).toBe(Math.floor(offset / 100));
+                expect(mockState.firstFullyOnScreenIndex).toBe(Math.ceil((offset - 10) / 100));
+                expect(mockState.endNoBuffer).toBe(Math.floor((offset + 175) / 100));
+            };
+            try {
+                for (const y of [301, 303, 310]) scroll(y);
+                expect(scan).toHaveBeenCalledTimes(1);
+                for (const y of [311, 324, 325, 399, 400, 411, 410, 400, 399, 325, 324, 311, 310, 300, 299]) scroll(y);
+                mockState.props.viewabilityConfig = { startOffset: 50 };
+                const first = mock(() => {});
+                mockState.props.onFirstVisibleItemChanged = first;
+                scroll(298);
+                expect(first).toHaveBeenCalledWith(expect.objectContaining({ index: 3 }));
+            } finally {
+                scan.mockRestore();
+            }
+        });
+
+        it("rechecks a shorter grid cell after a resize even when the row height stays fixed", () => {
+            mockState.props.numColumns = 2;
+            mockCtx.values.set(Signal.numColumns, 2);
+            setupFixedSizeItems(20, 100);
+            mockState.layout = undefined;
+            syncLayoutStoreStructure(mockCtx);
+            mockState.props.getFixedItemSize = undefined;
+            mockState.scrollLength = 200;
+            mockState.scroll = 55;
+            mockState.didContainersLayout = true;
+            mockState.props.drawDistance = 200;
+            calculateItemsInView(mockCtx);
+            setLayoutStoreMeasuredSize(mockCtx, 0, 40);
+            mockState.scrollForNextCalculateItemsInView = { bottom: 900, top: -500 };
+            calculateItemsInView(mockCtx, { scrollVelocity: 0 });
+            expect(mockState.startNoBuffer).toBe(1);
+            setLayoutStoreMeasuredSize(mockCtx, 0, 80);
+            mockState.scroll = 57;
+            calculateItemsInView(mockCtx, { scrollVelocity: 0 });
+            expect(mockState.startNoBuffer).toBe(0);
+            expect(mockState.endNoBuffer).toBe(5);
         });
 
         it("keeps the reader anchor current inside a cached range while a streamed row grows", () => {
@@ -1410,7 +1509,7 @@ describe("calculateItemsInView", () => {
                 calculateItemsInView(mockCtx, { scrollVelocity: 0 });
                 for (let i = 0; i < 3; i++) {
                     const maintain = mvcpModule.prepareMVCP(mockCtx, false, "item-size")!;
-                    mockState.positions[2]! += 125;
+                    setLayoutValue(mockState, "positions", 2, getLayoutValue(mockState, "positions", 2)! + 125);
                     mockState.totalSize += 125;
                     mockCtx.values.set("totalSize", mockState.totalSize);
                     maintain();
@@ -1421,28 +1520,9 @@ describe("calculateItemsInView", () => {
             }
         });
 
-        it("uses provided scroll velocity for item position updates", () => {
-            const updateItemPositionsSpy = spyOn(updateItemPositionsModule, "updateItemPositions");
-
-            try {
-                setupFixedSizeItems(10, 100);
-
-                calculateItemsInView(mockCtx, { scrollVelocity: 2 });
-
-                expect(updateItemPositionsSpy).toHaveBeenCalledWith(
-                    mockCtx,
-                    undefined,
-                    expect.objectContaining({ scrollVelocity: 2 }),
-                );
-            } finally {
-                updateItemPositionsSpy.mockRestore();
-            }
-        });
-
         it("updates viewability without recalculating layout when within precomputed range", () => {
             const itemSize = 100;
             const viewabilityCalls: any[] = [];
-            const updateItemPositionsSpy = spyOn(updateItemPositionsModule, "updateItemPositions");
 
             try {
                 setupFixedSizeItems(10, itemSize);
@@ -1458,7 +1538,7 @@ describe("calculateItemsInView", () => {
                     bottom: 700,
                     top: 0,
                 };
-                mockState.viewabilityConfigCallbackPairs = [
+                mockState.viewabilityPairs = [
                     {
                         onViewableItemsChanged: (info) => viewabilityCalls.push(info),
                         viewabilityConfig: { id: "default", viewAreaCoveragePercentThreshold: 0 },
@@ -1469,12 +1549,11 @@ describe("calculateItemsInView", () => {
                     const id = `item_${i}`;
                     mockState.containerItemKeys.set(id, i);
                     mockCtx.values.set(`containerItemKey${i}`, id);
-                    mockCtx.values.set(`containerItemData${i}`, mockState.props.data[i]);
+                    mockCtx.values.set(slotSignal.data(i), mockState.props.data[i]);
                 }
 
                 calculateItemsInView(mockCtx);
 
-                expect(updateItemPositionsSpy).not.toHaveBeenCalled();
                 expect(mockState.startNoBuffer).toBe(2);
                 expect(mockState.endNoBuffer).toBe(4);
                 expect(mockState.idsInView).toEqual(["item_3", "item_4"]);
@@ -1483,13 +1562,11 @@ describe("calculateItemsInView", () => {
                 expect(mockState.startBuffered).toBe(0);
                 expect(mockState.endBuffered).toBe(5);
             } finally {
-                updateItemPositionsSpy.mockRestore();
             }
         });
 
         it("updates the first visible item callback from the cached range without viewability", () => {
             const firstVisibleCalls: Array<{ index: number; item: { id: number }; key: string }> = [];
-            const updateItemPositionsSpy = spyOn(updateItemPositionsModule, "updateItemPositions");
             const updateViewableItemsSpy = spyOn(viewabilityModule, "updateViewableItems");
 
             try {
@@ -1520,20 +1597,17 @@ describe("calculateItemsInView", () => {
                 }
 
                 calculateItemsInView(mockCtx);
-                updateItemPositionsSpy.mockClear();
                 updateViewableItemsSpy.mockClear();
 
                 mockState.scroll = 21;
                 calculateItemsInView(mockCtx);
 
-                expect(updateItemPositionsSpy).not.toHaveBeenCalled();
                 expect(updateViewableItemsSpy).not.toHaveBeenCalled();
                 expect(firstVisibleCalls).toEqual([
                     { index: 0, item: { id: 0 }, key: "item_0" },
                     { index: 1, item: { id: 1 }, key: "item_1" },
                 ]);
             } finally {
-                updateItemPositionsSpy.mockRestore();
                 updateViewableItemsSpy.mockRestore();
             }
         });
@@ -1554,17 +1628,16 @@ describe("calculateItemsInView", () => {
                 bottom: 700,
                 top: 0,
             };
-            mockState.viewabilityConfigCallbackPairs = [
+            mockState.viewabilityPairs = [
                 {
                     onViewableItemsChanged: mock(() => {}),
                     viewabilityConfig: { id: "default", viewAreaCoveragePercentThreshold: 0 },
                 },
             ];
             mockCtx.mapViewabilityConfigStates.set("default", {
+                byContainer: [],
                 end: 4,
                 endBuffered: 5,
-                previousEnd: 4,
-                previousStart: 2,
                 start: 2,
                 startBuffered: 0,
                 viewableItems: [2, 3, 4].map((index) => ({
@@ -1580,7 +1653,7 @@ describe("calculateItemsInView", () => {
                 const id = `item_${i}`;
                 mockState.containerItemKeys.set(id, i);
                 mockCtx.values.set(`containerItemKey${i}`, id);
-                mockCtx.values.set(`containerItemData${i}`, mockState.props.data[i]);
+                mockCtx.values.set(slotSignal.data(i), mockState.props.data[i]);
             }
 
             mockCtx.mapViewabilityAmountValues.set(2, {
@@ -1595,11 +1668,11 @@ describe("calculateItemsInView", () => {
                 size: itemSize,
                 sizeVisible: 50,
             });
-            mockCtx.mapViewabilityAmountCallbacks.set(2, (value) => amountCalls.push(value));
+            mockCtx.mapViewabilityAmountCallbacks.set(2, new Set([(value) => amountCalls.push(value)]));
 
             calculateItemsInView(mockCtx);
 
-            expect(mockState.viewabilityConfigCallbackPairs[0].onViewableItemsChanged).not.toHaveBeenCalled();
+            expect(mockState.viewabilityPairs[0].onViewableItemsChanged).not.toHaveBeenCalled();
             expect(amountCalls).toHaveLength(1);
             expect(amountCalls[0]).toMatchObject({
                 index: 2,
@@ -1609,7 +1682,7 @@ describe("calculateItemsInView", () => {
             });
         });
 
-        it("clears stale viewability amount values during a cached range pass", () => {
+        it("keeps viewability amount values when the layout store supplies the cached range", () => {
             setupFixedSizeItems(5, 100);
             mockState.props.drawDistance = 100;
             mockState.scroll = 0;
@@ -1622,7 +1695,7 @@ describe("calculateItemsInView", () => {
                 bottom: 1000,
                 top: -100,
             };
-            mockState.viewabilityConfigCallbackPairs = [
+            mockState.viewabilityPairs = [
                 {
                     onViewableItemsChanged: mock(() => {}),
                     viewabilityConfig: { id: "default", viewAreaCoveragePercentThreshold: 0 },
@@ -1633,7 +1706,7 @@ describe("calculateItemsInView", () => {
                 const id = `item_${i}`;
                 mockState.containerItemKeys.set(id, i);
                 mockCtx.values.set(`containerItemKey${i}`, id);
-                mockCtx.values.set(`containerItemData${i}`, mockState.props.data[i]);
+                mockCtx.values.set(slotSignal.data(i), mockState.props.data[i]);
             }
 
             clearLayoutValues(mockState, "positions");
@@ -1654,8 +1727,12 @@ describe("calculateItemsInView", () => {
 
             calculateItemsInView(mockCtx);
 
-            expect(mockCtx.mapViewabilityAmountValues.has(1)).toBe(false);
-            expect(mockState.idsInView).toEqual(["item_0"]);
+            expect(mockCtx.mapViewabilityAmountValues.has(1)).toBe(true);
+            expect(mockState.idsInView).toEqual(["item_0", "item_1", "item_2"]);
+            const ids = mockState.idsInView;
+            mockState.scroll = 1;
+            calculateItemsInView(mockCtx, { scrollVelocity: 0 });
+            expect(mockState.idsInView).toBe(ids);
         });
 
         it("clears visible ids on a cached range hit when no buffered item intersects the viewport", () => {
@@ -1672,7 +1749,7 @@ describe("calculateItemsInView", () => {
                 bottom: 2000,
                 top: 0,
             };
-            mockState.viewabilityConfigCallbackPairs = [
+            mockState.viewabilityPairs = [
                 {
                     onViewableItemsChanged: mock(() => {}),
                     viewabilityConfig: { id: "default", viewAreaCoveragePercentThreshold: 0 },
@@ -1684,22 +1761,7 @@ describe("calculateItemsInView", () => {
             expect(mockState.startNoBuffer).toBeNull();
             expect(mockState.endNoBuffer).toBeNull();
             expect(mockState.idsInView).toEqual([]);
-            expect(mockState.viewabilityConfigCallbackPairs[0].onViewableItemsChanged).not.toHaveBeenCalled();
-        });
-
-        it("should not skip calculation from stale precomputed range when optimization is disabled", () => {
-            setupFixedSizeItems(20, 50);
-            mockState.enableScrollForNextCalculateItemsInView = false;
-            mockState.scrollForNextCalculateItemsInView = {
-                bottom: 2000,
-                top: -500,
-            };
-            mockState.scroll = 100;
-            mockState.endBuffered = 3;
-
-            calculateItemsInView(mockCtx);
-
-            expect(mockState.endBuffered).toBe(19);
+            expect(mockState.viewabilityPairs[0].onViewableItemsChanged).not.toHaveBeenCalled();
         });
 
         it("should calculate when outside precomputed range", () => {
@@ -1756,6 +1818,7 @@ describe("calculateItemsInView", () => {
 
         it("uses the adjusted MVCP scroll for the visible range after a prepend", () => {
             const itemSize = 60;
+            mockState.props.estimatedItemSize = itemSize;
             const prependCount = 42;
             const previousItems = Array.from({ length: 12 }, (_, i) => ({ id: `old-${i}` }));
             const prependedItems = Array.from({ length: prependCount }, (_, i) => ({ id: `new-${i}` }));
@@ -1765,7 +1828,8 @@ describe("calculateItemsInView", () => {
             mockCtx.values.set("readyToRender", true);
             mockCtx.values.set("totalSize", previousItems.length * itemSize);
             mockState.didContainersLayout = true;
-            mockState.props.data = nextItems;
+            mockState.props.data = previousItems;
+            mockState.previousData = previousItems;
             mockState.props.drawDistance = 0;
             mockState.props.keyExtractor = (item: { id: string }) => item.id;
             mockState.props.maintainVisibleContentPosition = normalizeMaintainVisibleContentPosition(true);
@@ -1778,17 +1842,20 @@ describe("calculateItemsInView", () => {
                 const id = previousItems[i].id;
                 mockState.idCache[i] = id;
                 mockState.indexByKey.set(id, i);
-                setLayoutValue(mockState, "positions", id, i * itemSize);
                 mockState.sizes.set(id, itemSize);
+                mockState.sizesKnown.set(id, itemSize);
                 if (i < 11) {
                     mockState.containerItemKeys.set(id, i);
                     mockCtx.values.set(`containerItemKey${i}`, id);
-                    mockCtx.values.set(`containerItemData${i}`, previousItems[i]);
+                    mockCtx.values.set(slotSignal.data(i), previousItems[i]);
                 }
             }
             for (const item of prependedItems) {
                 mockState.sizes.set(item.id, itemSize);
+                mockState.sizesKnown.set(item.id, itemSize);
             }
+            syncLayoutStoreStructure(mockCtx);
+            mockState.props.data = nextItems;
 
             calculateItemsInView(mockCtx, { dataChanged: true, doMVCP: true });
 
@@ -1824,6 +1891,7 @@ describe("calculateItemsInView", () => {
             mockCtx.values.set("totalSize", previousItems.length * itemSize);
             mockState.didContainersLayout = true;
             mockState.didFinishInitialScroll = true;
+            mockState.previousData = previousItems;
             mockState.initialScroll = {
                 index: nextItems.length - 1,
                 viewOffset: 0,
@@ -1849,7 +1917,7 @@ describe("calculateItemsInView", () => {
                 const id = previousItems[i].id;
                 mockState.containerItemKeys.set(id, i - 10);
                 mockCtx.values.set(`containerItemKey${i - 10}`, id);
-                mockCtx.values.set(`containerItemData${i - 10}`, previousItems[i]);
+                mockCtx.values.set(slotSignal.data(i - 10), previousItems[i]);
             }
             for (const item of prependedItems) {
                 mockState.sizes.set(item.id, itemSize);
@@ -1865,6 +1933,7 @@ describe("calculateItemsInView", () => {
 
         it("does not preserve MVCP containers rejected by shouldRestorePosition", () => {
             const itemSize = 60;
+            mockState.props.estimatedItemSize = itemSize;
             const prependCount = 42;
             const previousItems = Array.from({ length: 12 }, (_, i) => ({ id: `old-${i}` }));
             const prependedItems = Array.from({ length: prependCount }, (_, i) => ({ id: `new-${i}` }));
@@ -1874,6 +1943,7 @@ describe("calculateItemsInView", () => {
             mockCtx.values.set("readyToRender", true);
             mockCtx.values.set("totalSize", previousItems.length * itemSize);
             mockState.didContainersLayout = true;
+            mockState.previousData = previousItems;
             mockState.props.data = nextItems;
             mockState.props.drawDistance = 0;
             mockState.props.keyExtractor = (item: { id: string }) => item.id;
@@ -1895,7 +1965,7 @@ describe("calculateItemsInView", () => {
                 if (i < 11) {
                     mockState.containerItemKeys.set(id, i);
                     mockCtx.values.set(`containerItemKey${i}`, id);
-                    mockCtx.values.set(`containerItemData${i}`, previousItems[i]);
+                    mockCtx.values.set(slotSignal.data(i), previousItems[i]);
                 }
             }
             for (const item of prependedItems) {
@@ -1911,6 +1981,7 @@ describe("calculateItemsInView", () => {
 
         it("publishes viewability from the adjusted range when MVCP adjusts a prepend", () => {
             const itemSize = 60;
+            mockState.props.estimatedItemSize = itemSize;
             const prependCount = 42;
             const previousItems = Array.from({ length: 12 }, (_, i) => ({ id: `old-${i}` }));
             const prependedItems = Array.from({ length: prependCount }, (_, i) => ({ id: `new-${i}` }));
@@ -1923,6 +1994,7 @@ describe("calculateItemsInView", () => {
                 mockCtx.values.set("readyToRender", true);
                 mockCtx.values.set("totalSize", previousItems.length * itemSize);
                 mockState.didContainersLayout = true;
+                mockState.previousData = previousItems;
                 mockState.props.data = nextItems;
                 mockState.props.drawDistance = 0;
                 mockState.props.keyExtractor = (item: { id: string }) => item.id;
@@ -1931,7 +2003,7 @@ describe("calculateItemsInView", () => {
                 mockState.scrollLength = 600;
                 mockState.idsInView = previousItems.slice(0, 11).map((item) => item.id);
                 mockState.scrollAdjustHandler.requestAdjust = mock(() => {});
-                mockState.viewabilityConfigCallbackPairs = [
+                mockState.viewabilityPairs = [
                     {
                         onViewableItemsChanged: (info) => viewabilityCalls.push(info),
                         viewabilityConfig: { id: "default", viewAreaCoveragePercentThreshold: 0 },
@@ -1947,7 +2019,7 @@ describe("calculateItemsInView", () => {
                     if (i < 11) {
                         mockState.containerItemKeys.set(id, i);
                         mockCtx.values.set(`containerItemKey${i}`, id);
-                        mockCtx.values.set(`containerItemData${i}`, previousItems[i]);
+                        mockCtx.values.set(slotSignal.data(i), previousItems[i]);
                     }
                 }
                 for (const item of prependedItems) {
@@ -1957,7 +2029,7 @@ describe("calculateItemsInView", () => {
                 calculateItemsInView(mockCtx, { dataChanged: true, doMVCP: true });
 
                 expect(updateViewableItemsSpy).toHaveBeenCalledTimes(1);
-                expect(updateViewableItemsSpy.mock.calls[0].slice(3)).toEqual([600, 41, 51, 41, 51]);
+                expect(updateViewableItemsSpy.mock.calls[0].slice(2, 7)).toEqual([600, 41, 51, 41, 51]);
                 expect(viewabilityCalls).toHaveLength(1);
                 expect(viewabilityCalls[0]).toMatchObject({
                     end: 51,
@@ -1986,6 +2058,7 @@ describe("calculateItemsInView", () => {
 
         it("does not report stale prepend viewability after preserving existing visible items", () => {
             const itemSize = 60;
+            mockState.props.estimatedItemSize = itemSize;
             const prependCount = 42;
             const previousItems = Array.from({ length: 12 }, (_, i) => ({ id: `old-${i}` }));
             const prependedItems = Array.from({ length: prependCount }, (_, i) => ({ id: `new-${i}` }));
@@ -2003,7 +2076,7 @@ describe("calculateItemsInView", () => {
             mockState.scroll = -4;
             mockState.scrollLength = 600;
             mockState.scrollAdjustHandler.requestAdjust = mock(() => {});
-            mockState.viewabilityConfigCallbackPairs = [
+            mockState.viewabilityPairs = [
                 {
                     onViewableItemsChanged: (info) => viewabilityCalls.push(info),
                     viewabilityConfig: { id: "default", viewAreaCoveragePercentThreshold: 0 },
@@ -2019,7 +2092,7 @@ describe("calculateItemsInView", () => {
                 if (i < 11) {
                     mockState.containerItemKeys.set(id, i);
                     mockCtx.values.set(`containerItemKey${i}`, id);
-                    mockCtx.values.set(`containerItemData${i}`, previousItems[i]);
+                    mockCtx.values.set(slotSignal.data(i), previousItems[i]);
                 }
             }
 
@@ -2038,6 +2111,7 @@ describe("calculateItemsInView", () => {
             ]);
 
             viewabilityCalls.length = 0;
+            mockState.previousData = previousItems;
             mockState.props.data = nextItems;
             mockState.idsInView = previousItems.slice(0, 11).map((item) => item.id);
             for (const item of prependedItems) {
@@ -2171,10 +2245,15 @@ describe("calculateItemsInView", () => {
                 const id = `item_${i}`;
                 mockState.idCache[i] = id;
                 mockState.indexByKey.set(id, i);
-                setLayoutValue(mockState, "positions", id, i * 100);
                 mockState.sizes.set(id, 100);
-                mockState.sizesKnown.set(id, i < 10 ? 50 : 100);
+                mockState.sizesKnown.set(id, 100);
             }
+            syncLayoutStoreStructure(mockCtx);
+            const adjust = mvcpModule.prepareMVCP(mockCtx);
+            for (let i = 0; i < 10; i++) {
+                setLayoutStoreMeasuredSize(mockCtx, i, 50);
+            }
+            adjust?.();
 
             calculateItemsInView(mockCtx, { doMVCP: true, forceFullItemPositions: true });
 
@@ -2210,13 +2289,15 @@ describe("calculateItemsInView", () => {
                 const id = `item_${i}`;
                 mockState.idCache[i] = id;
                 mockState.indexByKey.set(id, i);
-                setLayoutValue(mockState, "positions", id, i * 100);
                 mockState.sizes.set(id, 100);
                 mockState.sizesKnown.set(id, 100);
             }
 
-            mockState.sizesKnown.set("item_0", 150);
-            mockState.sizesKnown.set("item_1", 150);
+            syncLayoutStoreStructure(mockCtx);
+            const adjust = mvcpModule.prepareMVCP(mockCtx);
+            setLayoutStoreMeasuredSize(mockCtx, 0, 150);
+            setLayoutStoreMeasuredSize(mockCtx, 1, 150);
+            adjust?.();
 
             calculateItemsInView(mockCtx, { doMVCP: true, forceFullItemPositions: true });
 
@@ -2226,7 +2307,288 @@ describe("calculateItemsInView", () => {
             expect(mockState.idsInView).toEqual(["item_2", "item_3", "item_4", "item_5"]);
         });
 
-        it("completes a full position update after optimized scrolling finishes", () => {
+        it("publishes container indexes after MVCP moves beyond the materialized range", () => {
+            const itemCount = 100;
+            mockState.props.data = Array.from({ length: itemCount }, (_, i) => ({ id: i }));
+            mockState.props.drawDistance = 0;
+            mockState.props.estimatedItemSize = 100;
+            mockState.props.maintainVisibleContentPosition = normalizeMaintainVisibleContentPosition(true);
+            mockState.scroll = 0;
+            mockState.scrollLength = 300;
+            mockState.scrollingTo = {
+                animated: false,
+                index: 50,
+                itemSize: 100,
+                offset: 5000,
+                viewPosition: 0,
+            };
+            mockCtx.values.set("numContainers", 10);
+            mockCtx.values.set("totalSize", itemCount * 100);
+            mockState.totalSize = itemCount * 100;
+            syncLayoutStoreStructure(mockCtx);
+
+            const prepareMVCPSpy = spyOn(mvcpModule, "prepareMVCP").mockImplementation(() => () => {
+                mockState.scroll = 5000;
+            });
+            let indexWhenContainerKeyPublished: number | undefined;
+            for (let containerIndex = 0; containerIndex < 10; containerIndex++) {
+                mockCtx.listeners.set(
+                    `containerItemKey${containerIndex}`,
+                    new Set([
+                        (itemKey) => {
+                            if (itemKey === "item_50") {
+                                indexWhenContainerKeyPublished = mockState.indexByKey.get(itemKey);
+                            }
+                        },
+                    ]),
+                );
+            }
+
+            try {
+                calculateItemsInView(mockCtx, { doMVCP: true });
+
+                expect(indexWhenContainerKeyPublished).toBe(50);
+            } finally {
+                prepareMVCPSpy.mockRestore();
+            }
+        });
+
+        it("reconciles only the buffered range on first mount when the prefix layout store is active", () => {
+            const itemCount = 10000;
+            mockState.isFirst = true;
+            mockState.props.data = Array.from({ length: itemCount }, (_, index) => ({ value: index }));
+            mockState.props.estimatedItemSize = 100;
+            mockState.scroll = 0;
+            mockState.scrollLength = 300;
+            mockState.props.drawDistance = 100;
+            mockCtx.values.set("numContainers", 10);
+            syncLayoutStoreStructure(mockCtx);
+
+            try {
+                calculateItemsInView(mockCtx, { dataChanged: true });
+
+                expect(countLayoutValues(mockState, "positions")).toBe(0);
+                expect(mockState.layout?.getOffset(0)).toBe(0);
+                expect(mockState.layout?.getOffset(3)).toBe(300);
+                expect(mockState.containerItemKeys.has("item_20")).toBe(false);
+                expect(mockState.totalSize).toBe(1000000);
+            } finally {
+            }
+        });
+
+        it("does not run a full position update on first mount when snap indices use the prefix layout store", () => {
+            const itemCount = 10000;
+            mockState.isFirst = true;
+            mockState.props.data = Array.from({ length: itemCount }, (_, index) => ({ value: index }));
+            mockState.props.estimatedItemSize = 100;
+            mockState.props.snapToIndices = [0, 20];
+            mockState.scroll = 0;
+            mockState.scrollLength = 300;
+            mockState.props.drawDistance = 100;
+            mockCtx.values.set("numContainers", 10);
+            syncLayoutStoreStructure(mockCtx);
+
+            try {
+                calculateItemsInView(mockCtx, { dataChanged: true });
+
+                expect(countLayoutValues(mockState, "positions")).toBe(0);
+                expect(mockState.containerItemKeys.has("item_20")).toBe(false);
+                expect(mockCtx.values.get("snapToOffsets")).toEqual([0, 2000]);
+            } finally {
+            }
+        });
+
+        it("positions off-buffer always-render indices when the prefix layout store skips full positions", () => {
+            const itemCount = 10000;
+            mockState.isFirst = true;
+            mockState.props.data = Array.from({ length: itemCount }, (_, index) => ({ value: index }));
+            mockState.props.estimatedItemSize = 100;
+            mockState.props.alwaysRenderIndicesSet = new Set([50]);
+            mockState.scroll = 0;
+            mockState.scrollLength = 300;
+            mockState.props.drawDistance = 100;
+            mockCtx.values.set("numContainers", 10);
+            syncLayoutStoreStructure(mockCtx);
+
+            try {
+                calculateItemsInView(mockCtx, { dataChanged: true });
+
+                const containerIndex = mockState.containerItemKeys.get("item_50");
+                expect(countLayoutValues(mockState, "positions")).toBe(0);
+                expect(mockState.indexByKey.get("item_50")).toBe(50);
+                expect(containerIndex).toBeDefined();
+                expect(mockCtx.values.get(`containerPosition${containerIndex}`)).toBe(5000);
+            } finally {
+            }
+        });
+
+        it("positions off-buffer scroll-target pinned ranges when the prefix layout store skips full positions", () => {
+            const itemCount = 10000;
+            mockState.isFirst = true;
+            mockState.props.data = Array.from({ length: itemCount }, (_, index) => ({ value: index }));
+            mockState.props.estimatedItemSize = 100;
+            mockState.scrollTargetPinnedRange = { end: 52, start: 50 };
+            mockState.scroll = 0;
+            mockState.scrollLength = 300;
+            mockState.props.drawDistance = 100;
+            mockCtx.values.set("numContainers", 10);
+            syncLayoutStoreStructure(mockCtx);
+
+            try {
+                calculateItemsInView(mockCtx, { dataChanged: true });
+
+                expect(countLayoutValues(mockState, "positions")).toBe(0);
+                for (let index = 50; index <= 52; index++) {
+                    const itemKey = `item_${index}`;
+                    const containerIndex = mockState.containerItemKeys.get(itemKey);
+                    expect(mockState.indexByKey.get(itemKey)).toBe(index);
+                    expect(containerIndex).toBeDefined();
+                    expect(mockCtx.values.get(`containerPosition${containerIndex}`)).toBe(index * 100);
+                }
+            } finally {
+            }
+        });
+
+        it("positions off-buffer active sticky items when the prefix layout store skips full positions", () => {
+            const itemCount = 10000;
+            mockState.isFirst = true;
+            mockState.props.data = Array.from({ length: itemCount }, (_, index) => ({ value: index }));
+            mockState.props.estimatedItemSize = 100;
+            mockState.props.stickyHeaderIndicesArr = [0];
+            mockState.props.stickyHeaderIndicesSet = new Set([0]);
+            mockState.scroll = 500;
+            mockState.scrollLength = 300;
+            mockState.props.drawDistance = 100;
+            mockCtx.values.set("numContainers", 10);
+            syncLayoutStoreStructure(mockCtx);
+
+            try {
+                calculateItemsInView(mockCtx, { dataChanged: true });
+
+                const containerIndex = mockState.containerItemKeys.get("item_0");
+                expect(countLayoutValues(mockState, "positions")).toBe(0);
+                expect(mockState.indexByKey.get("item_0")).toBe(0);
+                expect(containerIndex).toBeDefined();
+                expect(mockCtx.values.get(`containerPosition${containerIndex}`)).toBe(0);
+            } finally {
+            }
+        });
+
+        it("calculates the initial prefix window without data-change work or full item iteration", () => {
+            const itemCount = 86000;
+            const keyExtractor = mock((_item: { value: number }, index: number) => `item_${index}`);
+            mockState.isFirst = true;
+            mockState.props.data = Array.from({ length: itemCount }, (_, index) => ({ value: index }));
+            mockState.props.estimatedItemSize = 100;
+            mockState.props.keyExtractor = keyExtractor;
+            mockState.scroll = 0;
+            mockState.scrollLength = 300;
+            mockState.props.drawDistance = 100;
+            mockCtx.values.set("numContainers", 10);
+            syncLayoutStoreStructure(mockCtx);
+
+            const prepareMVCPSpy = spyOn(mvcpModule, "prepareMVCP");
+
+            try {
+                calculateItemsInView(mockCtx, { initialLayout: true });
+
+                expect(prepareMVCPSpy).not.toHaveBeenCalled();
+                expect(countLayoutValues(mockState, "positions")).toBe(0);
+                expect(mockState.totalSize).toBe(8600000);
+                expect(mockState.startNoBuffer).toBe(0);
+                expect(mockState.endNoBuffer).toBe(3);
+                expect(mockState.startBuffered).toBe(0);
+                expect(mockState.endBuffered).toBe(3);
+                expect(mockState.idsInView).toEqual(["item_0", "item_1", "item_2", "item_3"]);
+                expect(mockState.containerItemKeys.size).toBe(4);
+                expect(mockState.idCache[1000]).toBeUndefined();
+                expect(keyExtractor.mock.calls.length).toBeLessThan(50);
+            } finally {
+                prepareMVCPSpy.mockRestore();
+            }
+        });
+
+        it("does not run a full position update on first mount with internal position components and listeners", () => {
+            const itemCount = 10000;
+            const positionUpdates: number[] = [];
+            mockState.isFirst = true;
+            mockState.props.data = Array.from({ length: itemCount }, (_, index) => ({ value: index }));
+            mockState.props.estimatedItemSize = 100;
+            mockState.props.positionComponentInternal = () => null;
+            mockState.scroll = 0;
+            mockState.scrollLength = 300;
+            mockState.props.drawDistance = 100;
+            mockCtx.positionListeners.set(
+                "item_3",
+                new Set([
+                    (position) => {
+                        positionUpdates.push(position);
+                    },
+                ]),
+            );
+            mockCtx.values.set("numContainers", 10);
+            syncLayoutStoreStructure(mockCtx);
+
+            try {
+                calculateItemsInView(mockCtx, { dataChanged: true });
+
+                expect(countLayoutValues(mockState, "positions")).toBe(0);
+                expect(mockState.layout?.getOffset(3)).toBe(300);
+                expect(mockState.containerItemKeys.has("item_20")).toBe(false);
+                expect(positionUpdates).toEqual([300]);
+            } finally {
+            }
+        });
+
+        it("reconciles only the buffered prefix range after an index 0 size change", () => {
+            const itemCount = 10000;
+            mockState.props.data = Array.from({ length: itemCount }, (_, index) => ({ value: index }));
+            mockState.props.estimatedItemSize = 100;
+            mockState.scroll = 0;
+            mockState.scrollLength = 300;
+            mockState.props.drawDistance = 100;
+            mockCtx.values.set("numContainers", 10);
+            const store = syncLayoutStoreStructure(mockCtx)!;
+            setLayoutStoreMeasuredSize(mockCtx, 0, 150);
+            mockState.minIndexSizeChanged = 0;
+
+            try {
+                calculateItemsInView(mockCtx);
+
+                expect(countLayoutValues(mockState, "positions")).toBe(0);
+                expect(store.getOffset(0)).toBe(0);
+                expect(store.getOffset(1)).toBe(150);
+                expect(mockState.containerItemKeys.has("item_20")).toBe(false);
+                expect(store.getOffset(20)).toBe(2050);
+            } finally {
+            }
+        });
+
+        it("does not run a full position update after an index 0 size change when snap indices use the prefix layout store", () => {
+            const itemCount = 10000;
+            mockState.props.data = Array.from({ length: itemCount }, (_, index) => ({ value: index }));
+            mockState.props.estimatedItemSize = 100;
+            mockState.props.snapToIndices = [0, 1, 20];
+            mockState.scroll = 0;
+            mockState.scrollLength = 300;
+            mockState.props.drawDistance = 100;
+            mockCtx.values.set("numContainers", 10);
+            const store = syncLayoutStoreStructure(mockCtx)!;
+            setLayoutStoreMeasuredSize(mockCtx, 0, 150);
+            mockState.minIndexSizeChanged = 0;
+
+            try {
+                calculateItemsInView(mockCtx);
+
+                expect(countLayoutValues(mockState, "positions")).toBe(0);
+                expect(mockState.containerItemKeys.has("item_20")).toBe(false);
+                expect(store.getOffset(20)).toBe(2050);
+                expect(mockCtx.values.get("snapToOffsets")).toEqual([0, 150, 2050]);
+            } finally {
+            }
+        });
+
+        it("keeps layout store offsets after optimized scrolling finishes", () => {
             const itemCount = 50;
             mockState.props.data = Array.from({ length: itemCount }, (_, index) => ({ value: index }));
             mockState.scrollLength = 600;
@@ -2251,12 +2613,13 @@ describe("calculateItemsInView", () => {
 
             calculateItemsInView(mockCtx);
 
-            const initialPositions = countLayoutValues(mockState.positions);
+            const initialPositions = countLayoutValues(mockState, "positions");
 
             finishScrollTo(mockCtx);
 
-            expect(countLayoutValues(mockState.positions)).toBe(itemCount);
-            expect(countLayoutValues(mockState.positions)).toBeGreaterThanOrEqual(initialPositions);
+            expect(countLayoutValues(mockState, "positions")).toBe(initialPositions);
+            expect(mockState.layout?.length).toBe(itemCount);
+            expect(mockState.layout?.getOffset(49)).toBe(5880);
         });
 
         it("does not take the cached-range early return while bootstrap scroll is active", () => {
@@ -2267,15 +2630,14 @@ describe("calculateItemsInView", () => {
                 bottom: 1000,
                 top: -500,
             };
-            mockState.initialScrollSession = {
+            mockState.initialScroll = {
+                ...mockState.initialScroll,
                 bootstrap: {
                     mountFrameCount: 0,
                     passCount: 0,
                     scroll: 250,
-                    targetIndexSeed: 5,
                 },
-                kind: "bootstrap",
-                previousDataLength: 0,
+                kind: "index",
             } as any;
 
             for (let i = 0; i < 10; i++) {
@@ -2305,17 +2667,16 @@ describe("calculateItemsInView", () => {
             };
             mockState.scrollLength = 200;
             mockState.queuedInitialLayout = false;
-            mockState.initialScrollSession = {
+            mockState.initialScroll = {
+                ...mockState.initialScroll,
                 bootstrap: {
                     mountFrameCount: 0,
                     passCount: 0,
                     scroll: 250,
-                    targetIndexSeed: 5,
                 },
-                kind: "bootstrap",
-                previousDataLength: 0,
+                kind: "index",
             } as any;
-            mockState.viewabilityConfigCallbackPairs = [{ onViewableItemsChanged: () => {}, viewabilityConfig: {} }];
+            mockState.viewabilityPairs = [{ onViewableItemsChanged: () => {}, viewabilityConfig: {} }];
 
             for (let i = 0; i < 10; i++) {
                 const id = `item_${i}`;
@@ -2458,29 +2819,22 @@ describe("calculateItemsInView", () => {
     });
 
     describe("sticky recycling", () => {
-        it("releases containers when their items are no longer sticky", () => {
-            mockState.props.data = Array.from({ length: 3 }, (_, i) => ({ id: i }));
-            mockState.props.stickyHeaderIndicesArr = [1];
-            mockState.props.stickyHeaderIndicesSet = new Set<number>([1]);
-
-            for (let i = 0; i < 3; i++) {
-                const id = `item_${i}`;
-                mockState.idCache[i] = id;
-                mockState.indexByKey.set(id, i);
-                setLayoutValue(mockState, "positions", id, i * 100);
-                mockState.sizes.set(id, 100);
-            }
-
-            mockCtx.values.set("numContainers", 3);
-            mockCtx.values.set("containerItemKey0", "item_0");
-            mockCtx.values.set("containerSticky0", true);
-
-            mockState.stickyContainerPool = new Set([0]);
-
+        it("reclassifies a pinned slot when the header indices change without a data change", () => {
+            setupFixedSizeItems(60, 100);
+            mockState.props.alwaysRenderIndicesSet = new Set([0]);
+            mockState.props.stickyHeaderIndicesArr = [0];
+            mockState.props.stickyHeaderIndicesSet = new Set([0]);
             calculateItemsInView(mockCtx);
+            const slot = mockState.containerItemKeys.get("item_0")!;
+            expect(mockState.stickyContainerPool.has(slot)).toBe(true);
 
-            expect(mockState.stickyContainerPool.has(0)).toBe(false);
-            expect(mockCtx.values.get("containerSticky0")).toBe(false);
+            mockState.props.stickyHeaderIndicesArr = [1];
+            mockState.props.stickyHeaderIndicesSet = new Set([1]);
+            mockState.scroll = 3000;
+            calculateItemsInView(mockCtx);
+            expect(mockState.containerItemKeys.get("item_0")).toBe(slot);
+            expect(mockState.stickyContainerPool.has(slot)).toBe(false);
+            expect(mockState.stickyContainerPool.has(mockState.containerItemKeys.get("item_1")!)).toBe(true);
         });
 
         it("keeps current and adjacent sticky containers while recycling distant sticky containers", () => {
@@ -2502,15 +2856,13 @@ describe("calculateItemsInView", () => {
                 const id = `item_${itemIndex}`;
                 mockState.containerItemKeys.set(id, containerIndex);
                 mockCtx.values.set(`containerItemKey${containerIndex}`, id);
-                mockCtx.values.set(`containerItemData${containerIndex}`, mockState.props.data[itemIndex]);
-                mockCtx.values.set(`containerSticky${containerIndex}`, true);
+                mockCtx.values.set(slotSignal.data(containerIndex), mockState.props.data[itemIndex]);
             }
 
             calculateItemsInView(mockCtx);
 
-            expect(mockState.stickyContainerPool.has(0)).toBe(false);
+            expect(mockCtx.values.get("containerItemKey0")).toBeUndefined();
             expect(mockState.containerItemKeys.has("item_0")).toBe(false);
-            expect(mockCtx.values.get("containerSticky0")).toBe(false);
             expect(mockState.stickyContainerPool.has(1)).toBe(true);
             expect(mockState.stickyContainerPool.has(2)).toBe(true);
             expect(mockState.stickyContainerPool.has(3)).toBe(true);
@@ -2545,9 +2897,7 @@ describe("calculateItemsInView", () => {
         it("keeps top and bottom ranges mounted across scroll", () => {
             setupList(60, 10);
             const alwaysRender = { bottom: 2, top: 2 };
-            mockState.props.alwaysRender = alwaysRender;
-            const indices = getAlwaysRenderIndices(alwaysRender, mockState.props.data, mockState.props.keyExtractor!);
-            mockState.props.alwaysRenderIndicesArr = indices;
+            const indices = getAlwaysRenderIndices(alwaysRender, mockState.indexedData);
             mockState.props.alwaysRenderIndicesSet = new Set(indices);
 
             mockState.scroll = 0;
@@ -2569,9 +2919,7 @@ describe("calculateItemsInView", () => {
                 indices: [5, 12, 39, 999],
                 keys: ["item_7", "missing_key"],
             };
-            mockState.props.alwaysRender = alwaysRender;
-            const indices = getAlwaysRenderIndices(alwaysRender, mockState.props.data, mockState.props.keyExtractor!);
-            mockState.props.alwaysRenderIndicesArr = indices;
+            const indices = getAlwaysRenderIndices(alwaysRender, mockState.indexedData);
             mockState.props.alwaysRenderIndicesSet = new Set(indices);
 
             mockState.scroll = 0;
@@ -2589,12 +2937,10 @@ describe("calculateItemsInView", () => {
             setupList(60, 10);
             mockState.props.anchoredEndSpace = { anchorIndex: 58 };
             const indices = getAlwaysRenderIndices(
-                mockState.props.alwaysRender,
-                mockState.props.data,
-                mockState.props.keyExtractor!,
+                undefined,
+                mockState.indexedData,
                 mockState.props.anchoredEndSpace.anchorIndex,
             );
-            mockState.props.alwaysRenderIndicesArr = indices;
             mockState.props.alwaysRenderIndicesSet = new Set(indices);
 
             mockState.scroll = 0;
@@ -2630,7 +2976,7 @@ describe("calculateItemsInView", () => {
             mockState.sizes.clear();
 
             for (let i = 0; i < 60; i++) {
-                mockState.positions[i] = i * 10;
+                setLayoutValue(mockState, "positions", i, i * 10);
                 mockState.sizes.set(i as any, 10);
             }
 
@@ -2655,12 +3001,7 @@ describe("calculateItemsInView", () => {
             const pinnedContainers = pinnedContainerKeys.map((key) => mockState.containerItemKeys.get(key));
 
             expect(pinnedContainers.every((containerIndex) => containerIndex !== undefined)).toBe(true);
-            expect(
-                pinnedContainers.every(
-                    (containerIndex) =>
-                        containerIndex !== undefined && mockState.stickyContainerPool.has(containerIndex),
-                ),
-            ).toBe(true);
+            expect(mockState.stickyContainerPool.size).toBe(0);
 
             mockState.scroll = 500;
             calculateItemsInView(mockCtx);
@@ -2668,9 +3009,7 @@ describe("calculateItemsInView", () => {
             for (const [index, key] of pinnedContainerKeys.entries()) {
                 const containerIndex = pinnedContainers[index];
                 expect(mockState.containerItemKeys.get(key)).toBe(containerIndex);
-                expect(containerIndex === undefined ? false : mockState.stickyContainerPool.has(containerIndex)).toBe(
-                    true,
-                );
+                expect(mockCtx.values.get(`containerItemKey${containerIndex}`)).toBe(key);
             }
             expect(mockState.containerItemKeys.has("item_50")).toBe(true);
 
@@ -2826,6 +3165,7 @@ describe("calculateItemsInView", () => {
             const onStickyHeaderChange = mock();
             setupStickyScenario();
             mockState.props.onStickyHeaderChange = onStickyHeaderChange;
+            mockState.scrollLength = 150;
             mockCtx.values.set("activeStickyIndex", 0);
             mockState.scroll = 150; // Should activate sticky index 1
 
@@ -2843,6 +3183,8 @@ describe("calculateItemsInView", () => {
             setupStickyScenario();
             mockState.props.onStickyHeaderChange = onStickyHeaderChange;
             mockState.props.drawDistance = 50;
+            mockState.scrollLength = 150;
+            mockState.totalSize = 300;
             mockState.scrollForNextCalculateItemsInView = {
                 bottom: 2000,
                 top: -1000,
@@ -2905,7 +3247,7 @@ describe("calculateItemsInView", () => {
                 { id: "section-b:item" },
             ];
             mockState.props.drawDistance = 0;
-            mockState.props.getFixedItemSize = () => 50;
+            mockState.props.estimatedItemSize = 50;
             mockState.props.keyExtractor = (item: { id: string }) => item.id;
             mockState.props.onStickyHeaderChange = onStickyHeaderChange;
             mockState.props.stickyHeaderIndicesArr = [0, 2];
@@ -2917,8 +3259,6 @@ describe("calculateItemsInView", () => {
             mockCtx.values.set("totalSize", 200);
             mockState.totalSize = 200;
 
-            mockState.positions = [0, 80, 160, 210];
-
             calculateItemsInView(mockCtx, { dataChanged: true });
 
             expect(mockCtx.values.get("activeStickyIndex")).toBe(2);
@@ -2929,44 +3269,26 @@ describe("calculateItemsInView", () => {
         });
     });
 
-    describe("positionRecalculationStartIndex optimization", () => {
+    describe("measured sparse geometry", () => {
         it("recomputes the complete affected suffix when a size changes during scrolling", () => {
             setupFixedSizeItems(100, 50);
             mockState.props.getFixedItemSize = undefined;
-            mockState.positionRecalculationStartIndex = 10;
             mockState.sizes.set("item_10", 1000);
             mockState.sizesKnown.set("item_10", 1000);
+            mockState.layout = undefined;
+            syncLayoutStoreStructure(mockCtx);
+            mockState.layout!.setMeasuredSize(10, 1000);
 
             calculateItemsInView(mockCtx, { scrollVelocity: 2 });
 
-            expect(mockState.positions[10]).toBe(500);
-            expect(mockState.positions[11]).toBe(1500);
-            expect(mockState.positions[99]).toBe(5900);
+            expect(mockState.layout!.getOffset(10)).toBe(500);
+            expect(mockState.layout!.getOffset(11)).toBe(1500);
+            expect(mockState.layout!.getOffset(99)).toBe(5900);
             for (let index = 1; index < mockState.props.data.length; index++) {
                 const previousKey = mockState.idCache[index - 1];
-                const previousEnd = mockState.positions[index - 1] + mockState.sizes.get(previousKey)!;
-                expect(mockState.positions[index]).toBe(previousEnd);
+                const previousEnd = mockState.layout!.getOffset(index - 1) + mockState.sizes.get(previousKey)!;
+                expect(mockState.layout!.getOffset(index)).toBe(previousEnd);
             }
-        });
-
-        it("should use positionRecalculationStartIndex to optimize loop start", () => {
-            mockState.props.data = Array.from({ length: 100 }, (_, i) => ({ id: i }));
-            mockState.positionRecalculationStartIndex = 50;
-            mockState.startBufferedId = "item_80";
-            mockState.indexByKey.set("item_80", 80);
-
-            for (let i = 0; i < 100; i++) {
-                const id = `item_${i}`;
-                mockState.idCache[i] = id;
-                mockState.indexByKey.set(id, i);
-                setLayoutValue(mockState, "positions", id, i * 50);
-                mockState.sizes.set(id, 50);
-            }
-
-            calculateItemsInView(mockCtx);
-
-            expect(mockState.idsInView).toBeDefined();
-            expect(mockState.positionRecalculationStartIndex).toBeUndefined(); // Should be cleared
         });
     });
 
