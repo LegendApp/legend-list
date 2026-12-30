@@ -3,7 +3,7 @@ import { Button, StyleSheet, Text, TextInput, View } from "react-native";
 import { KeyboardGestureArea, KeyboardProvider, KeyboardStickyView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { KeyboardAvoidingLegendList } from "@legendapp/list/keyboard-legacy";
+import { KeyboardAwareLegendList } from "@legendapp/list/keyboard";
 
 type Message = {
     id: string;
@@ -2306,17 +2306,17 @@ const ChatKeyboardBig = () => {
         <KeyboardProvider>
             <View style={[styles.container, { paddingBottom: insets.bottom, paddingTop: insets.top }]}>
                 <KeyboardGestureArea interpolator="ios" offset={60} style={styles.container}>
-                    <KeyboardAvoidingLegendList
+                    <KeyboardAwareLegendList
                         alignItemsAtEnd
                         contentContainerStyle={styles.contentContainer}
                         data={messages}
                         estimatedItemSize={80}
                         initialScrollAtEnd
                         keyExtractor={(item) => item.id}
+                        keyboardOffset={insets.bottom}
                         maintainScrollAtEnd
                         maintainVisibleContentPosition
                         renderItem={(props) => <ChatMessage {...props} />}
-                        safeAreaInsetBottom={insets.bottom}
                         style={styles.list}
                     />
                 </KeyboardGestureArea>

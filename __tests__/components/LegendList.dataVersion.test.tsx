@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
+import { beforeEach, describe, expect, it, mock } from "bun:test";
 import "../setup";
 
 import type React from "react";
@@ -12,8 +12,6 @@ import type { ScrollAdjustHandler } from "../../src/core/ScrollAdjustHandler";
 import type { StateContext } from "../../src/state/state";
 
 const handlerInstances: ScrollAdjustHandler[] = [];
-let dateNowSpy: ReturnType<typeof spyOn> | undefined;
-let nowValue = 0;
 
 function registerLegendListDataVersionMocks() {
     mock.module("@/components/ListComponent", () => ({
@@ -86,14 +84,6 @@ beforeEach(() => {
     registerLegendListDataVersionMocks();
     handlerInstances.length = 0;
     lastListProps = undefined;
-    nowValue = 1000;
-    dateNowSpy?.mockRestore?.();
-    dateNowSpy = spyOn(Date, "now").mockImplementation(() => ++nowValue);
-});
-
-afterEach(() => {
-    dateNowSpy?.mockRestore?.();
-    dateNowSpy = undefined;
 });
 
 describe("LegendList dataVersion behavior", () => {
@@ -117,7 +107,7 @@ describe("LegendList dataVersion behavior", () => {
         });
         const state = await getStateFromRender(renderer);
         const initialVersion = state.props.dataVersion;
-        const initialLastBatching = state.lastBatchingAction;
+        const epoch = state.dataChangeEpoch;
 
         expect(initialVersion).toBe(0);
 
@@ -137,7 +127,7 @@ describe("LegendList dataVersion behavior", () => {
         await flushAsync();
 
         expect(state.props.dataVersion).toBe(1);
-        expect(state.lastBatchingAction).toBeGreaterThan(initialLastBatching);
+        expect(state.dataChangeEpoch).toBe(epoch + 1);
 
         await cleanupRenderer(renderer);
     });
@@ -162,7 +152,7 @@ describe("LegendList dataVersion behavior", () => {
         });
         const state = await getStateFromRender(renderer);
         const initialVersion = state.props.dataVersion;
-        const initialLastBatching = state.lastBatchingAction;
+        const epoch = state.dataChangeEpoch;
 
         expect(initialVersion).toBe(2);
 
@@ -182,7 +172,7 @@ describe("LegendList dataVersion behavior", () => {
         await flushAsync();
 
         expect(state.props.dataVersion).toBe(initialVersion);
-        expect(state.lastBatchingAction).toBe(initialLastBatching);
+        expect(state.dataChangeEpoch).toBe(epoch);
 
         await cleanupRenderer(renderer);
     });
@@ -205,7 +195,6 @@ describe("LegendList dataVersion behavior", () => {
             lastListProps?.onLayout?.(layoutEvent as any);
         });
         const state = await getStateFromRender(renderer);
-        const initialLastBatching = state.lastBatchingAction;
         const initialDataChangeEpoch = state.dataChangeEpoch;
 
         const nextData = [{ id: "item-1", label: "Beta" }];
@@ -222,7 +211,6 @@ describe("LegendList dataVersion behavior", () => {
         });
         await flushAsync();
 
-        expect(state.lastBatchingAction).toBeGreaterThan(initialLastBatching);
         expect(state.dataChangeEpoch).toBe(initialDataChangeEpoch + 1);
 
         await cleanupRenderer(renderer);
@@ -247,7 +235,6 @@ describe("LegendList dataVersion behavior", () => {
             lastListProps?.onLayout?.(layoutEvent as any);
         });
         const state = await getStateFromRender(renderer);
-        const initialLastBatching = state.lastBatchingAction;
         const initialDataChangeEpoch = state.dataChangeEpoch;
 
         await act(async () => {
@@ -263,7 +250,6 @@ describe("LegendList dataVersion behavior", () => {
         });
         await flushAsync();
 
-        expect(state.lastBatchingAction).toBe(initialLastBatching);
         expect(state.dataChangeEpoch).toBe(initialDataChangeEpoch);
 
         await cleanupRenderer(renderer);
@@ -327,7 +313,6 @@ describe("LegendList dataVersion behavior", () => {
             lastListProps?.onLayout?.(layoutEvent as any);
         });
         const state = await getStateFromRender(renderer);
-        const initialLastBatching = state.lastBatchingAction;
         const initialDataChangeEpoch = state.dataChangeEpoch;
 
         await act(async () => {
@@ -342,7 +327,6 @@ describe("LegendList dataVersion behavior", () => {
         });
         await flushAsync();
 
-        expect(state.lastBatchingAction).toBeGreaterThan(initialLastBatching);
         expect(state.dataChangeEpoch).toBe(initialDataChangeEpoch + 1);
 
         await cleanupRenderer(renderer);
@@ -365,7 +349,6 @@ describe("LegendList dataVersion behavior", () => {
             lastListProps?.onLayout?.(layoutEvent as any);
         });
         const state = await getStateFromRender(renderer);
-        const initialLastBatching = state.lastBatchingAction;
         const initialDataChangeEpoch = state.dataChangeEpoch;
 
         await act(async () => {
@@ -379,7 +362,6 @@ describe("LegendList dataVersion behavior", () => {
         });
         await flushAsync();
 
-        expect(state.lastBatchingAction).toBeGreaterThan(initialLastBatching);
         expect(state.dataChangeEpoch).toBe(initialDataChangeEpoch + 1);
 
         await cleanupRenderer(renderer);
@@ -403,7 +385,6 @@ describe("LegendList dataVersion behavior", () => {
             lastListProps?.onLayout?.(layoutEvent as any);
         });
         const state = await getStateFromRender(renderer);
-        const initialLastBatching = state.lastBatchingAction;
         const initialDataChangeEpoch = state.dataChangeEpoch;
 
         await act(async () => {
@@ -417,7 +398,6 @@ describe("LegendList dataVersion behavior", () => {
         });
         await flushAsync();
 
-        expect(state.lastBatchingAction).toBe(initialLastBatching);
         expect(state.dataChangeEpoch).toBe(initialDataChangeEpoch);
 
         await cleanupRenderer(renderer);

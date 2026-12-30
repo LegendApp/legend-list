@@ -1,17 +1,18 @@
+import { WorkKey } from "@/core/ScheduledWork";
+import { Signal } from "@/state/Signal";
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
+import { getLayoutValue } from "../helpers/layoutStore";
 import "../setup";
 
 import { checkLayoutInvariants } from "../../examples-shared/layoutInvariants";
-import {
-    handleBootstrapInitialScrollLayoutChange,
-    schedulePreservedEndAnchorCorrection,
-} from "../../src/core/bootstrapInitialScroll";
+import { handleBootstrapInitialScrollLayoutChange } from "../../src/core/bootstrapInitialScroll";
 import { calculateItemsInView } from "../../src/core/calculateItemsInView";
 import { calculateOffsetWithOffsetPosition } from "../../src/core/calculateOffsetWithOffsetPosition";
 import { doMaintainScrollAtEnd } from "../../src/core/doMaintainScrollAtEnd";
 import { clearPreservedInitialScrollTarget } from "../../src/core/finishInitialScroll";
 import { handleLayout } from "../../src/core/handleLayout";
 import { resolveInitialScrollOffset } from "../../src/core/initialScroll";
+import { schedulePreservedEndAnchorCorrection } from "../../src/core/initialScrollAnchor";
 import { scrollToEnd } from "../../src/core/scrollToEnd";
 import { Platform } from "../../src/platform/Platform";
 import { getContentSize } from "../../src/state/getContentSize";
@@ -45,14 +46,14 @@ describe.each(["web", "ios", "android"] as const)("end anchoring across a late v
                 didFinishInitialScroll: true,
                 idCache: data.map((item) => item.id),
                 indexByKey: new Map(data.map((item, index) => [item.id, index])),
-                initialScroll: {
+                initialScroll: undefined,
+                initialScrollAnchor: {
                     index: 7,
                     preserveForBottomPadding: true,
                     preserveForFooterLayout: true,
                     viewOffset: -footer - padding,
                     viewPosition: 1,
                 },
-                initialScrollSession: undefined,
                 lastLayout: { height: horizontal ? 300 : 400, width: horizontal ? 400 : 300, x: 0, y: 0 },
                 otherAxisSize: 300,
                 positions: data.map((_, index) => index * 100),
@@ -118,7 +119,7 @@ describe.each(["web", "ios", "android"] as const)("end anchoring across a late v
                 it(`counts footer/padding once: horizontal=${horizontal}, footer=${footer}, padding=${padding}`, () => {
                     const { ctx } = setup(footer, horizontal, padding);
                     const end = getContentSize(ctx) - ctx.state.scrollLength;
-                    expect(resolveInitialScrollOffset(ctx, ctx.state.initialScroll!)).toBe(end);
+                    expect(resolveInitialScrollOffset(ctx, ctx.state.initialScrollAnchor!)).toBe(end);
                     scrollToEnd(ctx, { animated: false });
                     expect(ctx.state.scrollingTo?.targetOffset).toBe(end);
                 });
@@ -159,6 +160,27 @@ describe.each(["web", "ios", "android"] as const)("end anchoring across a late v
         expect(scrollTo).not.toHaveBeenCalled();
     });
 
+    it.skipIf(platform !== "ios")("does not pull a native scroll back to the initial end during preparation", () => {
+        const { ctx, scrollTo } = setup(0);
+        ctx.state.scrollLength -= 56;
+        expect(schedulePreservedEndAnchorCorrection(ctx)).toBe(true);
+        ctx.state.scrollPreparation = {
+            animated: true,
+            destination: 0,
+            generation: ctx.state.dataChangeEpoch,
+            holdEnd: false,
+            release: () => {},
+            source: 400,
+        };
+        flushFrame();
+        expect(scrollTo).not.toHaveBeenCalled();
+        expect(schedulePreservedEndAnchorCorrection(ctx)).toBe(false);
+        ctx.state.scrollPreparation = undefined;
+        expect(schedulePreservedEndAnchorCorrection(ctx)).toBe(true);
+        flushFrame();
+        expect(scrollTo).toHaveBeenCalledTimes(1);
+    });
+
     it("lets active end maintenance own the correction", () => {
         const { ctx, scrollTo } = setup(0);
         ctx.state.scrollLength -= 56;
@@ -176,7 +198,7 @@ describe.each(["web", "ios", "android"] as const)("end anchoring across a late v
             ctx.state.scrollLength -= 56;
             if (owner === "drag") ctx.state.isDragging = true;
             if (owner === "explicit") ctx.state.scrollingTo = { animated: true, index: 2, offset: 200 };
-            if (owner === "promise") ctx.state.pendingScrollResolve = () => {};
+            if (owner === "promise") ctx.state.scrollRequest = { resolve: () => {} };
             if (owner === "maintenance") ctx.state.maintainingScrollAtEnd = "pending-instant";
             schedulePreservedEndAnchorCorrection(ctx);
             flushFrame();
@@ -225,7 +247,7 @@ describe.each(["web", "ios", "android"] as const)("end anchoring across a late v
         state.props.maintainScrollAtEnd = undefined;
         state.props.maintainVisibleContentPosition = { data: false, size: false };
         state.props.drawDistance = 0;
-        values.set("numColumns", 1);
+        values.set(Signal.numColumns, 1);
         values.set("numContainers", 8);
         values.set("numContainersPooled", 8);
         state.triggerCalculateItemsInView = () => calculateItemsInView(ctx);
@@ -264,7 +286,8 @@ describe.each(["web", "ios", "android"] as const)("end anchoring across a late v
             if (queued) schedulePreservedEndAnchorCorrection(ctx);
 
             state.props.data = state.props.data.slice(0, -2);
-            state.idCache.length = state.positions.length = state.props.data.length;
+            state.idCache.length = state.props.data.length;
+            state.layout!.resize(state.props.data.length);
             state.totalSize = 600;
             values.set("totalSize", 600);
             state.scroll = state.lastNativeScroll = 200;
@@ -273,7 +296,7 @@ describe.each(["web", "ios", "android"] as const)("end anchoring across a late v
             values.set("numContainers", 4);
             for (let id = 0; id < 4; id++) {
                 values.set(`containerItemKey${id}`, state.idCache[id + 2]);
-                values.set(`containerPosition${id}`, state.positions[id + 2]);
+                values.set(`containerPosition${id}`, getLayoutValue(state, "positions", id + 2));
             }
             expect(checkLayoutInvariants(ctx, { scrollOffset: observed() })).toEqual([]);
             if (!queued) schedulePreservedEndAnchorCorrection(ctx);
@@ -286,7 +309,7 @@ describe.each(["web", "ios", "android"] as const)("end anchoring across a late v
                 expect(state.scroll).toBe(200);
             }
             expect(scrollTo).not.toHaveBeenCalled();
-            expect(state.preservedEndAnchorCorrection).toBeUndefined();
+            expect(state.scheduledWork.has(WorkKey.initialScrollAlignment)).toBe(false);
         });
     }
 
@@ -309,14 +332,14 @@ describe.each(["web", "ios", "android"] as const)("end anchoring across a late v
         () => {
             const { ctx, observed } = setup();
             resize(ctx);
-            const resolve = ctx.state.pendingScrollResolve;
+            const resolve = ctx.state.scrollRequest?.resolve;
             expect(resolve).toBeDefined();
             resize(ctx, 280);
             expect(observed()).toBe(536);
-            expect(ctx.state.pendingScrollResolve).toBe(resolve);
+            expect(ctx.state.scrollRequest?.resolve).toBe(resolve);
             resize(ctx, 380);
             expect(observed()).toBe(436);
-            expect(ctx.state.pendingScrollResolve).toBe(resolve);
+            expect(ctx.state.scrollRequest?.resolve).toBe(resolve);
             flushFrame();
             expect(observed()).toBe(436);
         },
@@ -354,7 +377,7 @@ describe.each(["web", "ios", "android"] as const)("end anchoring across a late v
             ctx.state.lastLayout!.height = 1000;
             ctx.state.scroll = 0;
             ctx.state.lastNativeScroll = 0;
-            ctx.values.set("alignItemsAtEndPadding", 184);
+            ctx.values.set(Signal.alignItemsAtEndPadding, 184);
             setObserved(0);
             resize(ctx, length);
             if (platform !== "web") flushFrame();

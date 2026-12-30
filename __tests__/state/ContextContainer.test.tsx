@@ -1,9 +1,12 @@
+import { Signal } from "@/state/Signal";
+import * as slotSignal from "@/state/slotSignals";
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 import "../setup";
 
 import { memo, type ReactNode, useEffect, useMemo } from "react";
 import { Text } from "react-native";
 
+import { clearViewabilityAmount, hasViewabilityConsumers, publishViewabilityToken } from "../../src/core/viewability";
 import {
     ContextContainer,
     type ContextContainerType,
@@ -55,10 +58,18 @@ function SignalBackedContainerProvider({ children, signals }: { children: ReactN
     );
 
     ctx.values.set(`containerItemKey${containerId}`, itemKey);
-    ctx.values.set(`containerItemIndex${containerId}`, index);
-    ctx.values.set(`containerItemData${containerId}`, value);
+    ctx.values.set(slotSignal.index(containerId), index);
+    ctx.values.set(slotSignal.data(containerId), value);
 
     return <ContextContainer.Provider value={providerValue}>{children}</ContextContainer.Provider>;
+}
+
+function withContainer(row: ReactNode, signals: ContainerSignals) {
+    return (
+        <StateProvider>
+            <SignalBackedContainerProvider signals={signals}>{row}</SignalBackedContainerProvider>
+        </StateProvider>
+    );
 }
 
 function ViewabilityStateProvider({
@@ -69,9 +80,9 @@ function ViewabilityStateProvider({
     pairs: ViewabilityConfigCallbackPairs<any> | undefined;
 }) {
     const ctx = useStateContext();
-    ctx.state ??= { viewabilityConfigCallbackPairs: undefined } as any;
+    ctx.state ??= { viewabilityPairs: undefined } as any;
     useEffect(() => {
-        ctx.state.viewabilityConfigCallbackPairs = pairs;
+        ctx.state.viewabilityPairs = pairs;
     }, [ctx, pairs]);
     return children;
 }
@@ -118,6 +129,38 @@ describe("ContextContainer hooks", () => {
     });
 
     describe("useArr$", () => {
+        it("keeps NaN snapshots stable and preserves previously returned values", async () => {
+            let ctx: ReturnType<typeof useStateContext>;
+            const snapshots: unknown[][] = [];
+            const Probe = () => {
+                ctx = useStateContext();
+                const values = useArr$(["containerItemKey0", Signal.extraData, slotSignal.index(0)]);
+                snapshots.push(values);
+                if (snapshots.length > 5) throw new Error("Repeated renders for unchanged values");
+                return null;
+            };
+            const screen = render(
+                <StateProvider>
+                    <Probe />
+                </StateProvider>,
+            );
+            await flushAsync();
+            act(() => set$(ctx, Signal.extraData, Number.NaN));
+            await flushAsync();
+            const first = snapshots.at(-1);
+            screen.rerender(
+                <StateProvider>
+                    <Probe />
+                </StateProvider>,
+            );
+            expect(snapshots.at(-1)).toBe(first);
+            act(() => set$(ctx, slotSignal.index(0), 3));
+            await flushAsync();
+
+            expect(first).toEqual([undefined, Number.NaN, undefined]);
+            expect(snapshots.at(-1)).toEqual([undefined, Number.NaN, 3]);
+        });
+
         it("should keep inline signal arrays stable when signal names do not change", async () => {
             let capturedCtx: ReturnType<typeof useStateContext> | undefined;
             let renders = 0;
@@ -289,6 +332,138 @@ describe("ContextContainer hooks", () => {
             expect(consoleWarnSpy).not.toHaveBeenCalled();
         });
 
+        it("keeps both row subscriptions live until each child unmounts", async () => {
+            const signals = createContainerSignals();
+            let ctx!: ReturnType<typeof useStateContext>;
+            const events: string[] = [];
+            function Observer({ name }: { name: string }) {
+                ctx = useStateContext();
+                useViewability(() => events.push(name));
+                useViewabilityAmount(() => events.push(`${name}-amount`));
+                return null;
+            }
+            const row = (second: boolean) =>
+                withContainer(
+                    <>
+                        <Observer name="first" />
+                        {second && <Observer name="second" />}
+                    </>,
+                    signals,
+                );
+            const screen = render(row(true));
+            await flushAsync();
+            const token = { containerId: 0, index: 0, isViewable: true, item: signals.value, key: signals.itemKey };
+            const publish = () => {
+                publishViewabilityToken(ctx, "", token);
+                clearViewabilityAmount(ctx, {
+                    ...token,
+                    percentOfScroller: 20,
+                    percentVisible: 100,
+                    scrollSize: 200,
+                    size: 40,
+                    sizeVisible: 40,
+                });
+            };
+            publish();
+            screen.rerender(row(false));
+            await flushAsync();
+            publish();
+            screen.unmount();
+            publish();
+            expect(events).toEqual(["first", "second", "first-amount", "second-amount", "first", "first-amount"]);
+            expect(hasViewabilityConsumers(ctx)).toBe(false);
+        });
+
+        it("keeps numeric config ids distinct across containers", async () => {
+            let ctx!: ReturnType<typeof useStateContext>;
+            const events: string[] = [];
+            function Row({ id }: { id: string }) {
+                ctx = useStateContext();
+                useViewability((token) => events.push(`${id}-${token.key}`), id);
+                return null;
+            }
+            const screen = render(
+                <StateProvider>
+                    <SignalBackedContainerProvider signals={createContainerSignals({ containerId: 1, itemKey: "a" })}>
+                        <Row id="23" />
+                    </SignalBackedContainerProvider>
+                    <SignalBackedContainerProvider signals={createContainerSignals({ containerId: 12, itemKey: "b" })}>
+                        <Row id="3" />
+                    </SignalBackedContainerProvider>
+                </StateProvider>,
+            );
+            await flushAsync();
+            publishViewabilityToken(ctx, "23", { containerId: 1, index: 0, isViewable: true, item: "a", key: "a" });
+            publishViewabilityToken(ctx, "3", { containerId: 12, index: 1, isViewable: true, item: "b", key: "b" });
+            screen.unmount();
+            expect(events).toEqual(["23-a", "3-b"]);
+        });
+
+        it("never replays a previous occupant's item or amount on mount", async () => {
+            const signals = createContainerSignals();
+            const onVisible = mock(() => {});
+            function Observer() {
+                const ctx = useStateContext();
+                const previous = {
+                    containerId: signals.containerId,
+                    index: 1,
+                    isViewable: true,
+                    item: "old",
+                    key: "old",
+                };
+                ctx.mapViewabilityConfigStates.set("", {
+                    byContainer: [previous],
+                    end: 1,
+                    endBuffered: 1,
+                    start: 1,
+                    startBuffered: 1,
+                    viewableItems: [previous],
+                });
+                ctx.mapViewabilityAmountValues.set(signals.containerId, {
+                    ...previous,
+                    percentOfScroller: 20,
+                    percentVisible: 100,
+                    scrollSize: 200,
+                    size: 40,
+                    sizeVisible: 40,
+                });
+                useViewability(onVisible);
+                useViewabilityAmount(onVisible);
+                return null;
+            }
+            const screen = render(withContainer(<Observer />, signals));
+            await flushAsync();
+            screen.unmount();
+            expect(onVisible).not.toHaveBeenCalled();
+        });
+
+        it("should request a calculation when the first viewability consumer mounts", async () => {
+            const contextValue = createContainerSignals();
+            let calculations = 0;
+
+            const TestComponent = () => {
+                const ctx = useStateContext();
+                ctx.state = {
+                    scrollForNextCalculateItemsInView: { bottom: 100, top: 0 },
+                    triggerCalculateItemsInView: () => calculations++,
+                    viewabilityPairs: [],
+                } as any;
+                useViewability(() => {});
+                return <Text>Test</Text>;
+            };
+
+            render(
+                <StateProvider>
+                    <ContextContainer.Provider value={contextValue}>
+                        <TestComponent />
+                    </ContextContainer.Provider>
+                </StateProvider>,
+            );
+            await flushAsync();
+
+            expect(calculations).toBe(1);
+        });
+
         it("should register callback when used inside context", async () => {
             const callback = (token: ViewToken) => {
                 expect(token).toBeDefined();
@@ -304,20 +479,14 @@ describe("ContextContainer hooks", () => {
                 return <Text>Test</Text>;
             };
 
-            const { unmount } = render(
-                <StateProvider>
-                    <SignalBackedContainerProvider signals={signals}>
-                        <TestComponent />
-                    </SignalBackedContainerProvider>
-                </StateProvider>,
-            );
+            const { unmount } = render(withContainer(<TestComponent />, signals));
 
             await flushAsync();
 
             // Verify callback was registered
-            const key = `${signals.containerId}`;
+            const key = `${signals.containerId}:`;
             expect(capturedCtx.mapViewabilityCallbacks.has(key)).toBe(true);
-            expect(capturedCtx.mapViewabilityCallbacks.get(key)).toBe(callback);
+            expect(capturedCtx.mapViewabilityCallbacks.get(key)?.size).toBe(1);
 
             unmount();
         });
@@ -356,17 +525,11 @@ describe("ContextContainer hooks", () => {
                 return <Text>Test</Text>;
             };
 
-            const { unmount } = render(
-                <StateProvider>
-                    <SignalBackedContainerProvider signals={signals}>
-                        <TestComponent />
-                    </SignalBackedContainerProvider>
-                </StateProvider>,
-            );
+            const { unmount } = render(withContainer(<TestComponent />, signals));
 
             await flushAsync();
 
-            const key = signals.containerId + configId;
+            const key = `${signals.containerId}:${configId}`;
             expect(capturedCtx.mapViewabilityCallbacks.has(key)).toBe(true);
 
             unmount();
@@ -375,6 +538,7 @@ describe("ContextContainer hooks", () => {
         it("should call callback with initial value if available", async () => {
             const signals = createContainerSignals();
             const mockToken: ViewToken = {
+                containerId: signals.containerId,
                 index: 0,
                 isViewable: true,
                 item: { id: 0, text: "Item 0" },
@@ -394,18 +558,19 @@ describe("ContextContainer hooks", () => {
                 const ctx = useStateContext();
                 _capturedCtx = ctx;
                 // Set initial value before hook runs
-                ctx.mapViewabilityValues.set(`${signals.containerId}`, mockToken);
+                ctx.mapViewabilityConfigStates.set("", {
+                    byContainer: [mockToken],
+                    end: 0,
+                    endBuffered: 0,
+                    start: 0,
+                    startBuffered: 0,
+                    viewableItems: [mockToken],
+                });
                 useViewability(callback);
                 return <Text>Test</Text>;
             };
 
-            const { unmount } = render(
-                <StateProvider>
-                    <SignalBackedContainerProvider signals={signals}>
-                        <TestComponent />
-                    </SignalBackedContainerProvider>
-                </StateProvider>,
-            );
+            const { unmount } = render(withContainer(<TestComponent />, signals));
 
             await flushAsync();
 
@@ -433,19 +598,13 @@ describe("ContextContainer hooks", () => {
                 return <Text>Test</Text>;
             };
 
-            const { unmount } = render(
-                <StateProvider>
-                    <SignalBackedContainerProvider signals={signals}>
-                        <TestComponent />
-                    </SignalBackedContainerProvider>
-                </StateProvider>,
-            );
+            const { unmount } = render(withContainer(<TestComponent />, signals));
 
             await flushAsync();
 
             // Verify callback was registered
             expect(capturedCtx.mapViewabilityAmountCallbacks.has(signals.containerId)).toBe(true);
-            expect(capturedCtx.mapViewabilityAmountCallbacks.get(signals.containerId)).toBe(callback);
+            expect(capturedCtx.mapViewabilityAmountCallbacks.get(signals.containerId)?.size).toBe(1);
 
             unmount();
         });
@@ -504,13 +663,7 @@ describe("ContextContainer hooks", () => {
                 return <Text>Test</Text>;
             };
 
-            const { unmount } = render(
-                <StateProvider>
-                    <SignalBackedContainerProvider signals={signals}>
-                        <TestComponent />
-                    </SignalBackedContainerProvider>
-                </StateProvider>,
-            );
+            const { unmount } = render(withContainer(<TestComponent />, signals));
 
             await flushAsync();
 
@@ -523,6 +676,34 @@ describe("ContextContainer hooks", () => {
     });
 
     describe("useRecyclingEffect", () => {
+        it("runs and cleans up inline effects only on reassignment, with the latest committed item", async () => {
+            const events: string[] = [];
+            const Row = () => {
+                useRecyclingEffect(({ prevItem, prevIndex, item, index }) => {
+                    events.push(`${prevItem}@${prevIndex} -> ${item}@${index}`);
+                    return () => {
+                        events.push(`cleanup ${item}`);
+                    };
+                });
+                return null;
+            };
+            const row = (itemKey: string, index: number, value: string) =>
+                withContainer(<Row />, createContainerSignals({ index, itemKey, value }));
+            const screen = render(row("a", 0, "A"));
+            screen.rerender(row("a", 0, "A"));
+            screen.rerender(row("a", 4, "A2"));
+            await flushAsync();
+            expect(events).toEqual([]);
+            screen.rerender(row("b", 1, "B"));
+            screen.rerender(row("b", 2, "B2"));
+            await flushAsync();
+            expect(events).toEqual(["A2@4 -> B@1"]);
+            screen.rerender(row("c", 3, "C"));
+            screen.unmount();
+            await flushAsync();
+            expect(events).toEqual(["A2@4 -> B@1", "cleanup B", "B2@2 -> C@3", "cleanup C"]);
+        });
+
         it("should work when used inside context", async () => {
             const effectCalls: any[] = [];
 
@@ -541,13 +722,7 @@ describe("ContextContainer hooks", () => {
                 return <Text>Test</Text>;
             };
 
-            const { unmount } = render(
-                <StateProvider>
-                    <SignalBackedContainerProvider signals={signals}>
-                        <TestComponent />
-                    </SignalBackedContainerProvider>
-                </StateProvider>,
-            );
+            const { unmount } = render(withContainer(<TestComponent />, signals));
 
             await flushAsync();
 
@@ -589,8 +764,8 @@ describe("ContextContainer hooks", () => {
                 );
 
                 ctx.values.set(`containerItemKey${signals.containerId}`, signals.itemKey);
-                ctx.values.set(`containerItemIndex${signals.containerId}`, signals.index);
-                ctx.values.set(`containerItemData${signals.containerId}`, signals.value);
+                ctx.values.set(slotSignal.index(signals.containerId), signals.index);
+                ctx.values.set(slotSignal.data(signals.containerId), signals.value);
 
                 return (
                     <ContextContainer.Provider value={providerValue}>
@@ -613,8 +788,8 @@ describe("ContextContainer hooks", () => {
 
             await act(async () => {
                 set$(capturedCtx!, `containerItemKey${signals.containerId}`, "item-1");
-                set$(capturedCtx!, `containerItemIndex${signals.containerId}`, 1);
-                set$(capturedCtx!, `containerItemData${signals.containerId}`, { id: 1, text: "Item 1" });
+                set$(capturedCtx!, slotSignal.index(signals.containerId), 1);
+                set$(capturedCtx!, slotSignal.data(signals.containerId), { id: 1, text: "Item 1" });
             });
             await flushAsync();
 
@@ -669,13 +844,7 @@ describe("ContextContainer hooks", () => {
                 return <Text>{String(state)}</Text>;
             };
 
-            const { unmount } = render(
-                <StateProvider>
-                    <SignalBackedContainerProvider signals={signals}>
-                        <TestComponent />
-                    </SignalBackedContainerProvider>
-                </StateProvider>,
-            );
+            const { unmount } = render(withContainer(<TestComponent />, signals));
 
             expect(capturedState).toBe("initial");
 
@@ -697,13 +866,7 @@ describe("ContextContainer hooks", () => {
                 return <Text>{String(state)}</Text>;
             };
 
-            const { unmount } = render(
-                <StateProvider>
-                    <SignalBackedContainerProvider signals={signals}>
-                        <TestComponent />
-                    </SignalBackedContainerProvider>
-                </StateProvider>,
-            );
+            const { unmount } = render(withContainer(<TestComponent />, signals));
 
             expect(capturedState).toBe("computed-0");
 
@@ -732,13 +895,7 @@ describe("ContextContainer hooks", () => {
                 return <Text>{String(state)}</Text>;
             };
 
-            const { unmount } = render(
-                <StateProvider>
-                    <SignalBackedContainerProvider signals={signals}>
-                        <TestComponent />
-                    </SignalBackedContainerProvider>
-                </StateProvider>,
-            );
+            const { unmount } = render(withContainer(<TestComponent />, signals));
 
             expect(capturedState).toBe("initial");
 
@@ -752,6 +909,45 @@ describe("ContextContainer hooks", () => {
             expect(triggerLayoutCalled).toBe(true);
 
             unmount();
+        });
+
+        it("never exposes the previous row to a render and skips retries on unedited rows", () => {
+            const seen: number[] = [];
+            const Row = () => {
+                const [value] = useRecyclingState(({ item }) => item.id);
+                seen.push(value);
+                return null;
+            };
+            const renderRow = (id: number) =>
+                withContainer(<Row />, createContainerSignals({ index: id, itemKey: String(id), value: { id } }));
+            const screen = render(renderRow(1));
+            screen.rerender(renderRow(2));
+            screen.rerender(renderRow(1));
+            expect(seen).toEqual([1, 2, 1]);
+        });
+
+        it("ignores late edits from a recycled row, even when its key returns", () => {
+            let edit!: (value: number | ((previous: number) => number)) => void;
+            let current = 0;
+            const Row = () => {
+                [current, edit] = useRecyclingState(10);
+                return null;
+            };
+            const renderRow = (itemKey: string) => withContainer(<Row />, createContainerSignals({ itemKey }));
+            const screen = render(renderRow("a"));
+            const stale = edit;
+            act(() => edit(11));
+            screen.rerender(renderRow("b"));
+            expect(current).toBe(10);
+            act(() => {
+                edit((value) => value + 1);
+                edit((value) => value * 2);
+                stale(99);
+            });
+            expect(current).toBe(22);
+            screen.rerender(renderRow("a"));
+            act(() => stale(99));
+            expect(current).toBe(10);
         });
 
         it("should reset state when itemKey changes", () => {
@@ -771,13 +967,7 @@ describe("ContextContainer hooks", () => {
                 return <Text>{String(state)}</Text>;
             };
 
-            const { rerender, unmount } = render(
-                <StateProvider>
-                    <SignalBackedContainerProvider signals={signals1}>
-                        <TestComponent />
-                    </SignalBackedContainerProvider>
-                </StateProvider>,
-            );
+            const { rerender, unmount } = render(withContainer(<TestComponent />, signals1));
 
             // Update state
             act(() => {
@@ -793,13 +983,7 @@ describe("ContextContainer hooks", () => {
             });
 
             act(() => {
-                rerender(
-                    <StateProvider>
-                        <SignalBackedContainerProvider signals={signals2}>
-                            <TestComponent />
-                        </SignalBackedContainerProvider>
-                    </StateProvider>,
-                );
+                rerender(withContainer(<TestComponent />, signals2));
             });
 
             // State should reset to initial value
@@ -842,8 +1026,8 @@ describe("ContextContainer hooks", () => {
                 );
 
                 ctx.values.set(`containerItemKey${signals.containerId}`, signals.itemKey);
-                ctx.values.set(`containerItemIndex${signals.containerId}`, signals.index);
-                ctx.values.set(`containerItemData${signals.containerId}`, signals.value);
+                ctx.values.set(slotSignal.index(signals.containerId), signals.index);
+                ctx.values.set(slotSignal.data(signals.containerId), signals.value);
 
                 return (
                     <ContextContainer.Provider value={providerValue}>
@@ -871,8 +1055,8 @@ describe("ContextContainer hooks", () => {
 
             act(() => {
                 set$(capturedCtx!, `containerItemKey${signals.containerId}`, "item-1");
-                set$(capturedCtx!, `containerItemIndex${signals.containerId}`, 1);
-                set$(capturedCtx!, `containerItemData${signals.containerId}`, { id: 1, text: "Item 1" });
+                set$(capturedCtx!, slotSignal.index(signals.containerId), 1);
+                set$(capturedCtx!, slotSignal.data(signals.containerId), { id: 1, text: "Item 1" });
             });
 
             expect(capturedState).toBe("computed-1-1");
@@ -897,13 +1081,7 @@ describe("ContextContainer hooks", () => {
                 return <Text>{String(state)}</Text>;
             };
 
-            const { unmount } = render(
-                <StateProvider>
-                    <SignalBackedContainerProvider signals={signals}>
-                        <TestComponent />
-                    </SignalBackedContainerProvider>
-                </StateProvider>,
-            );
+            const { unmount } = render(withContainer(<TestComponent />, signals));
 
             expect(capturedState).toBe("computed-0-0");
 
@@ -914,8 +1092,8 @@ describe("ContextContainer hooks", () => {
             expect(capturedState).toBe("updated");
 
             act(() => {
-                set$(capturedCtx!, `containerItemIndex${signals.containerId}`, 1);
-                set$(capturedCtx!, `containerItemData${signals.containerId}`, { id: 1, text: "Item 1" });
+                set$(capturedCtx!, slotSignal.index(signals.containerId), 1);
+                set$(capturedCtx!, slotSignal.data(signals.containerId), { id: 1, text: "Item 1" });
             });
 
             expect(capturedState).toBe("updated");
@@ -998,8 +1176,8 @@ describe("ContextContainer hooks", () => {
 
             act(() => {
                 set$(capturedCtx!, "containerItemKey0", "item-1");
-                set$(capturedCtx!, "containerItemIndex0", 1);
-                set$(capturedCtx!, "containerItemData0", { id: 1, text: "Item 1" });
+                set$(capturedCtx!, slotSignal.index(0), 1);
+                set$(capturedCtx!, slotSignal.data(0), { id: 1, text: "Item 1" });
             });
 
             expect(renders).toBe(1);
@@ -1027,13 +1205,7 @@ describe("ContextContainer hooks", () => {
                 return <Text>{String(isLast)}</Text>;
             };
 
-            const { unmount } = render(
-                <StateProvider>
-                    <SignalBackedContainerProvider signals={signals}>
-                        <TestComponent />
-                    </SignalBackedContainerProvider>
-                </StateProvider>,
-            );
+            const { unmount } = render(withContainer(<TestComponent />, signals));
 
             await flushAsync();
 
@@ -1060,13 +1232,7 @@ describe("ContextContainer hooks", () => {
                 return <Text>{String(isLast)}</Text>;
             };
 
-            const { unmount } = render(
-                <StateProvider>
-                    <SignalBackedContainerProvider signals={signals}>
-                        <TestComponent />
-                    </SignalBackedContainerProvider>
-                </StateProvider>,
-            );
+            const { unmount } = render(withContainer(<TestComponent />, signals));
 
             await flushAsync();
 
@@ -1110,8 +1276,8 @@ describe("ContextContainer hooks", () => {
             expect(renders).toBe(1);
 
             act(() => {
-                set$(capturedCtx!, `containerItemIndex${signals.containerId}`, 1);
-                set$(capturedCtx!, `containerItemData${signals.containerId}`, { id: 1, text: "Item 1" });
+                set$(capturedCtx!, slotSignal.index(signals.containerId), 1);
+                set$(capturedCtx!, slotSignal.data(signals.containerId), { id: 1, text: "Item 1" });
             });
 
             expect(capturedIsLast).toBe(false);
@@ -1163,7 +1329,7 @@ describe("ContextContainer hooks", () => {
             const TestComponent = () => {
                 const ctx = useStateContext();
                 // Set scrollSize before hook runs
-                ctx.values.set("scrollSize", { height: 800, width: 400 });
+                ctx.values.set(Signal.scrollSize, { height: 800, width: 400 });
                 const size = useListScrollSize();
                 capturedSize = size;
                 return <Text>{String(size.width)}</Text>;
@@ -1189,7 +1355,7 @@ describe("ContextContainer hooks", () => {
             const TestComponent = () => {
                 const ctx = useStateContext();
                 // Set scrollSize before hook runs
-                ctx.values.set("scrollSize", { height: 600, width: 300 });
+                ctx.values.set(Signal.scrollSize, { height: 600, width: 300 });
                 const size = useListScrollSize();
                 capturedSize = size;
                 return <Text>{String(size.width)}</Text>;
@@ -1211,7 +1377,6 @@ describe("ContextContainer hooks", () => {
 
     describe("useSyncLayout", () => {
         it("should return triggerLayout function when used inside context (new architecture)", async () => {
-            // IsNewArchitecture is set to true in setup.ts via global.nativeFabricUIManager
             let triggerLayoutCalled = false;
             const signals = createContainerSignals({
                 triggerLayout: () => {
@@ -1227,13 +1392,7 @@ describe("ContextContainer hooks", () => {
                 return <Text>Test</Text>;
             };
 
-            const { unmount } = render(
-                <StateProvider>
-                    <SignalBackedContainerProvider signals={signals}>
-                        <TestComponent />
-                    </SignalBackedContainerProvider>
-                </StateProvider>,
-            );
+            const { unmount } = render(withContainer(<TestComponent />, signals));
 
             await flushAsync();
 
@@ -1250,7 +1409,6 @@ describe("ContextContainer hooks", () => {
         });
 
         it("should return noop when used outside context (new architecture)", async () => {
-            // IsNewArchitecture is set to true in setup.ts
             let capturedSyncLayout: any;
 
             const TestComponent = () => {

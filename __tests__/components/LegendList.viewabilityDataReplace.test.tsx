@@ -3,9 +3,9 @@ import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, jest } from "bun:test";
 import "../setup";
 
-import { LegendList } from "../../src/components/LegendList";
 import { Platform } from "../../src/platform/Platform";
 import type { OnViewableItemsChangedInfo, ViewToken } from "../../src/types.base";
+import { listImplementations, type SharedLegendList } from "../helpers/sharedListHarness";
 import { act, render } from "../helpers/testingLibrary";
 
 // Replays a recorded app failure: 100 rows of 120 px in a 600 px viewport. While a
@@ -46,7 +46,12 @@ const Surface = React.forwardRef(function ReplaceSurface(props: any, ref: React.
     return <>{props.children}</>;
 });
 
-async function run(keyMode: KeyMode, minimumViewTime: number, mutate: (data: Row[]) => Row[]) {
+async function run(
+    LegendList: SharedLegendList,
+    keyMode: KeyMode,
+    minimumViewTime: number,
+    mutate: (data: Row[]) => Row[],
+) {
     let data = base;
     const reports: { at: number; data: Row[]; info: OnViewableItemsChangedInfo<Row> }[] = [];
     const ref = React.createRef<any>();
@@ -138,37 +143,41 @@ const mutations: Record<string, (data: Row[]) => Row[]> = {
     "replace visible items": (data) => data.map((item, i) => (i >= 25 && i < 30 ? { id: `swap-${i}` } : item)),
 };
 
-describe("viewability across data replacement during a pending report", () => {
-    beforeEach(() => {
-        jest.useFakeTimers();
-    });
-    afterEach(() => {
-        Platform.OS = "ios";
-        jest.useRealTimers();
-    });
+describe.each(listImplementations)(
+    "$name list viewability across data replacement during a pending report",
+    ({ name: runtime, LegendList }) => {
+        beforeEach(() => {
+            jest.useFakeTimers();
+        });
+        afterEach(() => {
+            Platform.OS = "ios";
+            jest.useRealTimers();
+        });
 
-    it("reports the recorded repro from one data snapshot after a full dwell", async () => {
-        const result = await run("id", 250, (data) => data.slice(3));
-        expect(result.wrong).toEqual([]);
-        expect(result.early).toEqual([]);
-        expect(result.last).toEqual(["row-28", "row-29", "row-30", "row-31", "row-32"]);
-    });
+        it("reports the recorded repro from one data snapshot after a full dwell", async () => {
+            const result = await run(LegendList, "id", 250, (data) => data.slice(3));
+            expect(result.wrong).toEqual([]);
+            expect(result.early).toEqual([]);
+            expect(result.last).toEqual(["row-28", "row-29", "row-30", "row-31", "row-32"]);
+        });
 
-    for (const os of ["ios", "android", "web"] as const) {
-        for (const minimumViewTime of [0, 250]) {
-            for (const keyMode of ["id", "index", "none"] as const) {
-                for (const [name, mutate] of Object.entries(mutations)) {
-                    it(`${name} (${os}, keys=${keyMode}, minimumViewTime=${minimumViewTime})`, async () => {
-                        Platform.OS = os;
-                        const result = await run(keyMode, minimumViewTime, mutate);
-                        expect(result.wrong).toEqual([]);
-                        expect(result.early).toEqual([]);
-                        // Without a keyExtractor a data change drops all layout; a real scroll view
-                        // clamps to the emptied content, which this surface does not model.
-                        if (keyMode !== "none") expect(result.last).toEqual(result.expected);
-                    });
+        for (const os of ["ios", "android", "web"] as const) {
+            if (runtime === "independent" && os === "web") continue; // This entry is native-only.
+            for (const minimumViewTime of [0, 250]) {
+                for (const keyMode of ["id", "index", "none"] as const) {
+                    for (const [name, mutate] of Object.entries(mutations)) {
+                        it(`${name} (${os}, keys=${keyMode}, minimumViewTime=${minimumViewTime})`, async () => {
+                            Platform.OS = os;
+                            const result = await run(LegendList, keyMode, minimumViewTime, mutate);
+                            expect(result.wrong).toEqual([]);
+                            expect(result.early).toEqual([]);
+                            // Without a keyExtractor a data change drops all layout; a real scroll view
+                            // clamps to the emptied content, which this surface does not model.
+                            if (keyMode !== "none") expect(result.last).toEqual(result.expected);
+                        });
+                    }
                 }
             }
         }
-    }
-});
+    },
+);
