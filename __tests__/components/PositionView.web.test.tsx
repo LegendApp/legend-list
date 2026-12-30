@@ -109,7 +109,7 @@ describe("PositionView (web)", () => {
         const div = renderer!.root.findByType("div");
         expect(div.props["data-index"]).toBeUndefined();
         expect(div.props.style).toMatchObject({
-            contain: "paint layout style",
+            contain: "layout style",
             top: 32,
             width: 100,
         });
@@ -193,7 +193,7 @@ describe("PositionView (web)", () => {
 
             const div = renderer!.root.findByType("div");
             expect(div.props.style).toMatchObject({
-                contain: "paint layout style",
+                contain: "layout style",
                 display: "flex",
                 flexDirection: "column",
                 top: 32,
@@ -241,7 +241,7 @@ describe("PositionView (web)", () => {
         const div = renderer!.root.findByType("div");
         expect(div.props["data-index"]).toBeUndefined();
         expect(div.props.style).toMatchObject({
-            contain: "paint layout style",
+            contain: "layout style",
             position: "sticky",
             top: 10,
             width: 100,
@@ -327,6 +327,45 @@ describe("PositionView (web)", () => {
             pointerEvents: "none",
             position: "absolute",
         });
+
+        act(() => {
+            renderer?.unmount();
+        });
+    });
+
+    it("sizes horizontal web containers by content without overriding explicit widths", async () => {
+        const refView = React.createRef<HTMLDivElement>();
+        const { PositionView, PositionViewSticky } = await import(
+            "../../src/components/PositionView?web-horizontal-width"
+        );
+        let renderer: TestRenderer.ReactTestRenderer | undefined;
+
+        act(() => {
+            renderer = TestRenderer.create(
+                <StateProvider>
+                    <StateSetup activeStickyIndex={1} itemIndex={1}>
+                        <PositionView horizontal id={0} refView={refView} style={{}}>
+                            <span>item</span>
+                        </PositionView>
+                        <PositionView horizontal id={0} refView={refView} style={{ width: 120 }}>
+                            <span>fixed</span>
+                        </PositionView>
+                        <PositionViewSticky horizontal id={0} refView={refView} style={{}}>
+                            <span>sticky</span>
+                        </PositionViewSticky>
+                        <PositionViewSticky horizontal id={0} refView={refView} style={{ width: 140 }}>
+                            <span>sticky-fixed</span>
+                        </PositionViewSticky>
+                    </StateSetup>
+                </StateProvider>,
+            );
+        });
+
+        const divs = renderer!.root.findAllByType("div");
+        expect(divs[0].props.style).toMatchObject({ left: 32, width: "max-content" });
+        expect(divs[1].props.style).toMatchObject({ left: 32, width: 120 });
+        expect(divs[2].props.style).toMatchObject({ left: 0, width: "max-content" });
+        expect(divs[3].props.style).toMatchObject({ left: 0, width: 140 });
 
         act(() => {
             renderer?.unmount();
