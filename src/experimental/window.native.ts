@@ -30,7 +30,7 @@ export function scrollTo<T>(controls: Controls<T>, offset: number, animated = fa
 
 export type WindowUpdate =
     | { generation: number; dragging: boolean }
-    | { generation: number; window: NativeSample; confirm?: boolean }
+    | { generation: number; window: NativeSample | undefined; confirm?: boolean }
     | {
           generation: number;
           prepare: number | null;

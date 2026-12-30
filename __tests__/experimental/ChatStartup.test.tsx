@@ -107,6 +107,7 @@ test("seeds only supported vertical end openings", () => {
     expect(canSeed({ ...props, anchoredEndSpace: {} })).toBe(false);
     expect(canSeed({ ...props, ListHeaderComponentStyle: { top: 2 } })).toBe(false);
     expect(canSeed({ data: rows, initialScrollIndex: { index: last - 1, viewPosition: 1 } })).toBe(false);
+    expect(canSeed({ data: rows, initialScrollIndex: { index: last, viewOffset: 0, viewPosition: 1 } })).toBe(true);
     expect(canSeed({ data: rows, initialScrollIndex: { index: last, viewOffset: 1, viewPosition: 1 } })).toBe(false);
     expect(canSeed({ data: rows, initialScrollIndex: { index: last, viewPosition: 1 } })).toBe(true);
 });
@@ -121,16 +122,22 @@ test("reports Android readiness when recycled rows match their estimates", () =>
 test("waits for Android placement when only the sticky date pills have fixed sizes", () =>
     openChat("android", 53, false, fixedSize));
 
+test("widening the synchronous Android chat buffer needs no further scroll", () =>
+    openChat("android", last, false, fixedSize, "android"));
+
 async function openChat(
     os: "ios" | "android",
     target: number,
     exact = false,
     getFixedItemSize = os === "ios" ? fixedSize : undefined,
-    synchronous?: "confirm" | "seed" | "retry" | "source",
+    synchronous?: "confirm" | "seed" | "retry" | "source" | "android",
     estimatedItemSize?: number,
 ) {
     const seed = synchronous === "seed" || synchronous === "retry" || synchronous === "source";
-    const data = synchronous === "source" ? { dataSource: chatSource() } : { data: rows, keyExtractor: keyOf };
+    const data =
+        synchronous === "source" || synchronous === "android"
+            ? { dataSource: chatSource() }
+            : { data: rows, keyExtractor: keyOf };
     const rowHeight = (index: number) => (exact ? 100 : rows[index].height);
     let controller!: SynchronousScrollControllerProps;
     function Controller(props: SynchronousScrollControllerProps) {
@@ -276,7 +283,7 @@ async function openChat(
             tree = TestRenderer.create(app(exact ? LOADED_DRAW : INITIAL_DRAW));
         });
         if (os === "ios") expect(mountOffset).toBeGreaterThan(0);
-        if (synchronous) expect(controller.initialPlacement?.pending).toBe(false);
+        if (synchronous && os === "ios") expect(controller.initialPlacement?.pending).toBe(false);
         await act(async () => surface.onLayout({ nativeEvent: { layout: { height: VIEWPORT, width: WIDTH } } }));
         for (let frame = 0; frame < 8; frame++) await nativeFrame();
         const state = ref.current!.getState();
@@ -315,6 +322,7 @@ async function openChat(
         // Opening on estimates can briefly include extra rows before the first measurements land.
         expect(rendered.length - drawn.length).toBeLessThanOrEqual(4);
         expect(batches).toBeLessThanOrEqual(seed ? 3 : 2);
+        if (synchronous && synchronous !== "confirm") expect(writes.length).toBe(loads[0]);
         expect(writes.length).toBeLessThanOrEqual(1 + batches);
         expect(new Set(writes).size).toBe(writes.length);
     } finally {

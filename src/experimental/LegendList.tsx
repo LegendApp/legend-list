@@ -37,6 +37,7 @@ type Props<T> = ListProps<T> &
         onScroll?: import("@/types.web").LegendListProps<T>["onScroll"];
         scrollEventThrottle?: number;
         onLayout?: (event: { nativeEvent: { layout: DOMRect } }) => void;
+        onContentSizeChange?: (width: number, height: number) => void;
         scrollEnabled?: boolean;
         showsHorizontalScrollIndicator?: boolean;
         showsVerticalScrollIndicator?: boolean;
@@ -52,9 +53,43 @@ type ScrollHostProps = Record<string, unknown> & {
     style?: React.CSSProperties;
 };
 
+// React Native props without a DOM equivalent. React warns about each one that reaches a div, even when undefined.
+const nativeOnly = new Set(
+    "alwaysBounceHorizontal alwaysBounceVertical automaticallyAdjustContentInsets automaticallyAdjustKeyboardInsets automaticallyAdjustsScrollIndicatorInsets bounces bouncesZoom canCancelContentTouches centerContent collapsable contentInset contentInsetAdjustmentBehavior contentOffset decelerationRate directionalLockEnabled disableIntervalMomentum disableScrollViewPanResponder endFillColor fadingEdgeLength horizontal indicatorStyle invertStickyHeaders keyboardDismissMode keyboardShouldPersistTaps maximumZoomScale minimumZoomScale nativeID needsOffscreenAlphaCompositing nestedScrollEnabled onContentSizeChange onMomentumScrollBegin onMomentumScrollEnd onScrollBeginDrag onScrollEndDrag onScrollToTop overScrollMode pagingEnabled persistentScrollbar pinchGestureEnabled refreshControl removeClippedSubviews renderToHardwareTextureAndroid scrollEnabled scrollEventThrottle scrollIndicatorInsets scrollPerfTag scrollsToTop scrollToOverflowEnabled shouldRasterizeIOS showsHorizontalScrollIndicator showsVerticalScrollIndicator snapToAlignment snapToEnd snapToInterval snapToOffsets snapToStart StickyHeaderComponent stickyHeaderHiddenOnScroll testID zoomScale".split(
+        " ",
+    ),
+);
+
 // React Native wrappers pass style arrays. The references flatten them on web too.
+function merge(style: unknown): Record<string, unknown> | undefined {
+    return Array.isArray(style) ? Object.assign({}, ...style.map(merge)) : (style as Record<string, unknown>);
+}
+
+// CSS has no axis shorthands, and React only writes the properties that change, so a changed value for all four sides
+// would replace any side next to it. Write each side out instead. As in React Native, a side wins over its axis, the
+// CSS logical name wins over the native one, and both win over the value for all four sides.
 function flat(style: unknown): React.CSSProperties | undefined {
-    return Array.isArray(style) ? Object.assign({}, ...style.map(flat)) : (style as React.CSSProperties | undefined);
+    let result = merge(style);
+    for (const box of ["padding", "margin"]) {
+        const every = typeof result?.[box] === "number" ? result[box] : undefined;
+        if ((result?.[`${box}Horizontal`] ?? result?.[`${box}Vertical`] ?? every) == null) continue;
+        const { [box]: all, [`${box}Horizontal`]: x, [`${box}Vertical`]: y, ...rest } = result!;
+        // A CSS string such as "0 auto" stays whole, before the sides that override it.
+        const edges: Record<string, unknown> = typeof all === "string" ? { [box]: all } : {};
+        for (const [logical, value, ...sides] of [
+            ["Inline", x ?? every, "Left", "Right"],
+            ["Block", y ?? every, "Top", "Bottom"],
+        ] as const) {
+            if (value == null || rest[box + logical] != null) continue;
+            for (const side of sides) {
+                if (rest[box + side] != null) continue;
+                delete rest[box + side]; // An undefined side would replace the value below.
+                edges[box + side] = value;
+            }
+        }
+        result = { ...edges, ...rest };
+    }
+    return result;
 }
 
 function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
@@ -405,6 +440,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const [sizes] = useState(() => ({
         cells: new Map<Element, Row<T> | null>(),
         frame: undefined as Frame<T> | undefined,
+        hidden: false,
         layout: undefined as typeof v.inputs | undefined,
         measure(node: Element, size: number) {
             if (node === header.current) setHeader(size);
@@ -415,6 +451,13 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         revision: undefined as number | undefined,
         separator: null as Element | null,
     }));
+    // Only hiding or unmounting the list runs this.
+    useLayoutEffect(
+        () => () => {
+            sizes.hidden = true;
+        },
+        [],
+    );
     useLayoutEffect(() => {
         if (!custom && props.scrollElement === null) return;
         const node = host.current!;
@@ -427,6 +470,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         };
         measure();
         const observer = new ResizeObserver((entries) => {
+            let revealed = false;
             // Scrolling or an animation can advance before every observer delivery. The mounted
             // rows still describe the same content while the inputs and revision are unchanged.
             const current = v.frame;
@@ -444,10 +488,18 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                         sizes.cells.delete(entry.target);
                     } else if (!row.fixed) measurements.push([row, size]);
                     controls.growCross(entry.contentRect[h ? "height" : "width"]);
-                } else if (entry.target === node || entry.target === owner) measure();
-                else sizes.measure(entry.target, size);
+                } else if (entry.target === node || entry.target === owner) {
+                    measure();
+                    revealed = sizes.hidden;
+                    sizes.hidden = false;
+                } else sizes.measure(entry.target, entry.borderBoxSize?.[0]?.[h ? "inlineSize" : "blockSize"] ?? size);
             }
             controls.measureRows(current, measurements);
+            // React removes the scroll listener while Suspense or Activity hides the list, so it can miss the last
+            // offset. This runs before paint, once the list has a layout box again. A shared owner has its own check.
+            if (!revealed || owner || controls.moving) return;
+            const offset = local();
+            if (offset !== v.scroll && abs(offset - hostPosition.offset) >= 0.5) flushSync(() => observe(offset));
         });
         sizes.observer = observer;
         observer.observe(node);
@@ -482,6 +534,31 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
             controls.events.relativeOffset = undefined;
         };
     }, [scroll]);
+
+    // The DOM has no content size event. A custom host receives the callback and reports for itself.
+    const { onContentSizeChange } = props;
+    const contentSize = useRef<{ height?: number; width?: number; report: typeof onContentSizeChange }>({
+        report: undefined,
+    }).current;
+    useLayoutEffect(() => {
+        contentSize.report = onContentSizeChange;
+    });
+    const reportsSize = !custom && !!onContentSizeChange;
+    useLayoutEffect(() => {
+        if (!reportsSize) return;
+        const node = layer.current!;
+        const observer = new ResizeObserver(() => {
+            // A hidden list has no size to report.
+            if (!node.getClientRects().length) return;
+            const { offsetHeight: height, offsetWidth: width } = node;
+            if (height === contentSize.height && width === contentSize.width) return;
+            contentSize.height = height;
+            contentSize.width = width;
+            contentSize.report?.(width, height);
+        });
+        observer.observe(node, { box: "border-box" });
+        return () => observer.disconnect();
+    }, [reportsSize]);
 
     // Custom hosts may consume onScroll themselves, so read the DOM event directly.
     useLayoutEffect(() => {
@@ -539,7 +616,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         const reflow = v.inputs?.layoutInternal && differs(sizes.layout, v.inputs, ["cross", "numColumns"]);
         const fresh: Row<T>[] = [];
         for (const [node, row] of cells) {
-            if (!previous.has(node)) observer.observe(node);
+            // The header, footer and separator can have their own padding.
+            if (!previous.has(node)) observer.observe(node, row ? undefined : { box: "border-box" });
             else if (!reflow) continue;
             if (row) fresh.push(row);
         }
@@ -572,17 +650,9 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         style.textContent = `.${indicator}::-webkit-scrollbar:${h ? "horizontal" : "vertical"}{display:none}`;
         document.head.appendChild(style);
     }, [indicator]);
-    // React leaves out undefined attributes. These have no DOM equivalent.
-    const attributes = {
-        ...hostProps(props),
-        contentInset: undefined,
-        horizontal: undefined,
-        scrollEnabled: undefined,
-        scrollEventThrottle: undefined,
-        showsHorizontalScrollIndicator: undefined,
-        showsVerticalScrollIndicator: undefined,
-        testID: undefined,
-    };
+    const attributes = hostProps(props);
+    // A custom host can be a React Native scroll view, so only the list's own div drops these.
+    if (!custom) for (const name in attributes) if (nativeOnly.has(name)) delete attributes[name];
     const position = (offset: number): React.CSSProperties => ({
         position: "absolute",
         [start]: offset,
@@ -692,7 +762,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 style={{
                     ...position(offset),
                     ...(placeholder && { position: "static" }),
-                    ...(look as React.CSSProperties),
+                    ...flat(look),
                 }}
             >
                 {component(child)}
@@ -717,7 +787,11 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                 : frame.total,
         ...(controls.intrinsic && { [h ? "minHeight" : "minWidth"]: controls.intrinsic + padding }),
         position: "relative",
-        ...(!placeholder && { [h ? "paddingInline" : "paddingBlock"]: 0 }),
+        // The geometry includes the padding along the scroll axis, so only an empty list leaves it to CSS.
+        ...(!placeholder &&
+            (h
+                ? { paddingInline: 0, paddingLeft: 0, paddingRight: 0 }
+                : { paddingBlock: 0, paddingBottom: 0, paddingTop: 0 })),
     };
     // Absolute rows ignore the padding of their containing block. This box is in flow, so CSS insets
     // it across the axis and the rows, header and footer resolve against it.

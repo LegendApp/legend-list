@@ -19,7 +19,15 @@ const ease = (t: number) => (1 - Math.cos(Math.PI * t)) / 2;
 // from rest and stop at the content's current end, and rows measure a frame after they render.
 // React Native reports the end of a momentum scroll whenever a glide lands or Android cancels it.
 // iOS also reports one after every instant write, and nothing at all for a command to the current offset.
-function chat(os: "android" | "ios", fixed: boolean, animated = true, step = 16, keep = true, estimate = 60) {
+function chat(
+    os: "android" | "ios",
+    fixed: boolean,
+    animated = true,
+    step = 16,
+    keep = true,
+    estimate = 60,
+    near = 0.1,
+) {
     const saved = Platform.OS;
     Object.assign(Platform, { OS: os });
     const clock = installFakeClock();
@@ -42,6 +50,8 @@ function chat(os: "android" | "ios", fixed: boolean, animated = true, step = 16,
     let paused = false;
     let marked = 0;
     let mounting = false;
+    let afterCommit: (() => void) | undefined;
+    let late = 0;
     let seen: { key: string; offset: number } | undefined;
     const queue: (() => void)[] = [];
     let ends = 1;
@@ -85,6 +95,7 @@ function chat(os: "android" | "ios", fixed: boolean, animated = true, step = 16,
     function App() {
         const [data, set] = React.useState(rows);
         setRows = set;
+        React.useLayoutEffect(() => afterCommit?.(), [data]);
         return (
             <LegendList
                 data={data}
@@ -98,7 +109,7 @@ function chat(os: "android" | "ios", fixed: boolean, animated = true, step = 16,
                 onEndReached={() => {
                     reached.push(rows.length);
                 }}
-                onEndReachedThreshold={0.1}
+                onEndReachedThreshold={near}
                 onStartReached={() => {
                     started.push(rows.length);
                 }}
@@ -187,6 +198,9 @@ function chat(os: "android" | "ios", fixed: boolean, animated = true, step = 16,
     };
     // Fabric keeps the list's marker in place, so the offset moves whenever the marker does.
     const shift = (anchored = true) => {
+        // Android can mount a commit after the next frame's JavaScript.
+        if (late && late--) return;
+        mounting = false;
         const at = marker();
         const moved = at - marked;
         marked = at;
@@ -210,13 +224,15 @@ function chat(os: "android" | "ios", fixed: boolean, animated = true, step = 16,
     reversed = false;
     started.length = 0;
     return {
-        change(edit: (current: Item[]) => Item[], anchored = true) {
+        change(edit: (current: Item[]) => Item[], anchored = true, committed?: () => void, delay = 0) {
             rows = edit(rows);
+            late = delay;
+            afterCommit = committed;
             // New rows are measured in the layout effects of their own commit.
             mounting = true;
             act(() => setRows(rows));
+            afterCommit = undefined;
             measure();
-            mounting = false;
             shift(anchored);
             // Android clamps the offset in the layout that shrinks the content.
             const limit = ref.current!.getState().contentLength - H;
@@ -970,6 +986,28 @@ test.each(platforms)("a drag ends a glide to the top that a loading page moved o
     }
 });
 
+test.each([
+    ["ios", 0],
+    ["android", 0],
+    ["android", 3],
+] as const)("an instant scroll sent with a prepend lands on its row on %s (mounted %i steps late)", (os, late) => {
+    const host = chat(os, true);
+    try {
+        act(() => void host.ref.current!.scrollToIndex({ animated: false, index: 100 }));
+        host.settle();
+        host.change(
+            (rows) => [{ id: 900 }, { id: 901 }, ...rows],
+            true,
+            () => void host.ref.current!.scrollToIndex({ animated: false, index: 52 }),
+            late,
+        );
+        host.settle();
+        expect(host.place("1050")).toBe(0);
+    } finally {
+        host.restore();
+    }
+});
+
 test.each(platforms)("an animated scroll corrects a target that moved by 1.5 points on %s", (os) => {
     const host = chat(os, false, true, 16, false);
     try {
@@ -1144,7 +1182,7 @@ test.each(
 });
 
 // Right-to-left hosts measure from the far edge, so an offset only makes sense with the width it was sent with.
-function rtlChat() {
+function rtlChat(page = 50) {
     const saved = Platform.OS;
     Object.assign(Platform, { OS: "android" });
     const clock = installFakeClock();
@@ -1165,7 +1203,7 @@ function rtlChat() {
         return (
             <LegendList
                 data={data}
-                getFixedItemSize={() => 50}
+                getFixedItemSize={() => page}
                 horizontal
                 initialScrollAtEnd
                 keyExtractor={String}
@@ -1191,8 +1229,8 @@ function rtlChat() {
     });
     act(() => surface.onLayout({ nativeEvent: { layout } }));
     const send = (name: string, value: unknown) => act(() => surface[name](value));
-    send("onContentSizeChange", 5000);
-    send("onScroll", event(4500, 5000));
+    send("onContentSizeChange", 100 * page);
+    send("onScroll", event(100 * page - H, 100 * page));
     act(() => clock.tick(1000));
     commands.length = 0;
     return {
@@ -1210,26 +1248,47 @@ function rtlChat() {
     };
 }
 
-test.each(["onScrollEndDrag", "onMomentumScrollEnd"])(
-    "%s keeps a right-to-left reader in place while rows mount",
-    (name) => {
-        const host = rtlChat();
-        try {
-            host.send("onScrollBeginDrag", host.event(4500, 5000));
-            host.send("onScroll", host.event(4000, 5000));
-            if (name === "onMomentumScrollEnd") {
-                host.send("onScrollEndDrag", host.event(4000, 5000));
-                host.send("onMomentumScrollBegin", host.event(4000, 5000));
-            }
-            // Two rows commit before the ending reported with the old width arrives.
-            host.append(102);
-            host.send(name, host.event(3990, 5000));
-            expect(host.ref.current!.getState().scroll).toBe(3990);
-        } finally {
-            host.restore();
+test.each([
+    ["onScrollEndDrag", "old"],
+    ["onScrollEndDrag", "new"],
+    ["onMomentumScrollEnd", "old"],
+    ["onMomentumScrollEnd", "new"],
+])("%s keeps a right-to-left reader in place while rows mount (%s offset)", (name, offset) => {
+    const host = rtlChat();
+    try {
+        host.send("onScrollBeginDrag", host.event(4500, 5000));
+        host.send("onScroll", host.event(4000, 5000));
+        if (name === "onMomentumScrollEnd") {
+            host.send("onScrollEndDrag", host.event(4000, 5000));
+            host.send("onMomentumScrollBegin", host.event(4000, 5000));
         }
-    },
-);
+        // Two rows commit before the ending reported with the old width arrives.
+        host.append(102);
+        // The host can already be at the offset written for the two rows, which added 100 points at the native start.
+        host.send(name, host.event(offset === "new" ? 3900 : 3940, 5000));
+        expect(host.ref.current!.getState().scroll).toBe(offset === "new" ? 4000 : 3940);
+    } finally {
+        host.restore();
+    }
+});
+
+test("an ending on a very long right-to-left list allows for the rounding of its offset", () => {
+    const host = rtlChat(350_000);
+    try {
+        host.send("onScrollBeginDrag", host.event(9002, 35_000_000));
+        host.send("onScroll", host.event(9002, 35_000_000));
+        const { scroll } = host.ref.current!.getState();
+        host.append(101);
+        const ending = host.event(scroll - 350_000, 35_000_000);
+        const { contentOffset } = ending.nativeEvent;
+        contentOffset.x = Math.fround(contentOffset.x);
+        expect(contentOffset.x).not.toBe(35_350_000 - H - scroll);
+        host.send("onScrollEndDrag", ending);
+        expect(host.ref.current!.getState().scroll).toBe(scroll);
+    } finally {
+        host.restore();
+    }
+});
 
 test("an ending without coordinates finishes a right-to-left scroll once", () => {
     const host = rtlChat();
@@ -1571,3 +1630,66 @@ test.each(platforms)("the first rows a data source adds right after opening anim
         host.restore();
     }
 });
+
+test.each(["android", "ios"] as const)(
+    "an animated scroll to the end follows a chat that grows during each glide on %s",
+    async (os) => {
+        const host = chat(os, false, false);
+        try {
+            host.drag(-600);
+            host.settle();
+            host.commands.length = 0;
+            let resolved = -1;
+            act(
+                () =>
+                    void host.ref.current!.scrollToEnd({ animated: true }).then(() => {
+                        resolved = host.commands.length;
+                    }),
+            );
+            for (let i = 0; i < 240; i++) {
+                if (i % 8 === 0) host.change((rows) => [...rows, { id: 5000 + i }]);
+                host.frame();
+                await act(async () => {});
+            }
+            host.settle();
+            expect(host.gap()).toBe(0);
+            expect(host.ref.current!.getState().isFollowingEnd).toBe(true);
+            // The glides stay bounded. Then the list follows its end as usual.
+            expect(resolved).toBeGreaterThan(0);
+            expect(host.commands.filter((command) => command.animated).length).toBeLessThanOrEqual(4);
+        } finally {
+            host.restore();
+        }
+    },
+);
+
+test.each(["android", "ios"] as const)(
+    "a cancel at the end of an animated scroll stops a growing chat from following on %s",
+    (os) => {
+        const host = chat(os, false, false, 16, true, 60, 5);
+        const { ref } = host;
+        try {
+            host.drag(-600);
+            host.settle();
+            host.commands.length = 0;
+            // The list calls onEndReached as it finishes its last glide.
+            let armed = false;
+            const { push } = host.reached;
+            host.reached.push = (length) => {
+                if (armed) ref.current!.cancelScroll();
+                return push.call(host.reached, length);
+            };
+            act(() => void ref.current!.scrollToEnd({ animated: true }));
+            for (let i = 0; i < 240; i++) {
+                armed = host.commands.length === 3;
+                if (i % 8 === 0) host.change((rows) => [...rows, { id: 5000 + i }]);
+                host.frame();
+            }
+            host.settle();
+            expect(host.commands.length).toBe(3);
+            expect(ref.current!.getState().isFollowingEnd).toBe(false);
+        } finally {
+            host.restore();
+        }
+    },
+);
