@@ -289,8 +289,8 @@ for (const [name, size] of [["vertical", 400], ["horizontal", 600], ["rtl", 600]
             if (value === "vertical") return [node.scrollHeight, row.top - host.top];
             return [node.scrollWidth, value === "rtl" ? host.right - row.right : row.left - host.left];
         }, name);
-        // Nine rows before the anchor, then a full viewport.
-        assert.ok(range >= 9 * 200 + size, `range ${range}`);
+        // Nine rows before the anchor, then a full viewport. The host's own padding can add to it.
+        assert.ok(range >= 9 * 200 + size && range <= 9 * 200 + size + 40, `range ${range}`);
         assert.ok(offset >= 0 && offset <= 20, `offset ${offset}`);
     });
 await check("a row's shadow shows past the edges of its box", async (page) => {
