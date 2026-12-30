@@ -500,6 +500,71 @@ test("Markdown-style edits keep measurements, the anchor and pinned blocks", () 
     detach();
 });
 
+test("the last fixed row stays in place when its size changes before the viewport", () => {
+    const viewport = new Viewport<number>();
+    const data = Array.from({ length: 40 }, (_, i) => i);
+    const render = (size: number, height: number, footer = 0) =>
+        viewport.update({
+            height,
+            inputs: {
+                data,
+                estimatedItemSize: size,
+                footer,
+                getFixedItemSize: () => size,
+                keyExtractor: String,
+                maintainVisibleContentPosition: true,
+            },
+        });
+    render(300, 300);
+    viewport.update({ observed: 39 * 300 });
+    render(180, 300);
+    // The old viewport cannot reach the row yet.
+    expect(viewport.scroll).toBe(6900);
+    // Android reports the clamp rounded to a pixel.
+    viewport.update({ observed: 6900.19 });
+    render(180, 180);
+    expect(viewport.scroll).toBe(39 * 180);
+    // Only the host's new size continues the resize, not a footer that makes more room.
+    render(300, 300);
+    viewport.update({ observed: 39 * 300 });
+    render(180, 300);
+    render(180, 300, 200);
+    expect(viewport.scroll).toBe(6900);
+    // Neither does it after the reader has moved, even back to the same offset.
+    viewport.update({ observed: 6500 });
+    viewport.update({ observed: 6900 });
+    render(180, 170, 200);
+    expect(viewport.scroll).toBe(6900);
+    // Once placed, the end follows the viewport as usual.
+    viewport.update({ observed: 6000 });
+    render(180, 170);
+    expect(viewport.scroll).toBe(6000);
+});
+
+test("rows deleted at the end do not move the list when the viewport shrinks later", () => {
+    const viewport = new Viewport<number>();
+    const all = Array.from({ length: 100 }, (_, i) => i);
+    const fewer = all.slice(0, 98);
+    const getFixedItemSize = () => 50;
+    const render = (data: number[], height: number) =>
+        viewport.update({
+            height,
+            inputs: {
+                data,
+                estimatedItemSize: 50,
+                getFixedItemSize,
+                keyExtractor: String,
+                maintainVisibleContentPosition: { data: true },
+            },
+        });
+    render(all, 300);
+    viewport.update({ observed: 4700 });
+    render(fewer, 300);
+    expect(viewport.scroll).toBe(4600);
+    render(fewer, 200);
+    expect(viewport.scroll).toBe(4600);
+});
+
 test.each(["array", "source"])("refreshing fixed sizes keeps the rows on screen in place (%s)", (kind) => {
     const length = 2_000;
     // Tall section headers that the shared estimate does not describe.

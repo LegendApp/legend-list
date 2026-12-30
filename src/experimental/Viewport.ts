@@ -271,6 +271,9 @@ export class Viewport<T> {
     startBuffered = 0;
     endBuffered = -1;
     held?: HeldAnchor;
+    // Smaller rows can commit before the host shrinks, when its old size still ends the list too early to keep the
+    // visible row in place. Finish once the host reports its new size, unless the list scrolls first.
+    cut?: { expires: number; index: number; scroll: number; within: number };
     leading = 0;
     space = 0;
     spaceReady?: boolean;
@@ -755,6 +758,7 @@ export class Viewport<T> {
         }
         const measured = "measurements" in change ? change : undefined;
         const observed = "observed" in change ? change : undefined;
+        if ("target" in change || (observed && abs(observed.observed - this.scroll) >= 1)) this.cut = undefined;
         const layout = input ?? measured;
         const refill = input && !input.edit && input.inputs === this.inputs;
         if (isNative && !observed && !measured) this.lastStep = this.stride = 0;
@@ -771,6 +775,7 @@ export class Viewport<T> {
         let offset = incoming;
         let restored: number | undefined;
         let target = this.request;
+        let sameData = false;
         // A window can arrive between a data change or scroll event and measurement of its new rows.
         const hostUpdate = isNative && "generation" in change;
         const windowUpdate = hostUpdate && "window" in change && !("prepare" in change);
@@ -791,11 +796,20 @@ export class Viewport<T> {
                 this.intent = this.deferred = this.beforeShift = this.animate = this.landing = this.held = undefined;
                 offset = priorStart;
             }
+            const { cut, generation } = this;
+            const hostResized = input.height !== this.height;
             this.height = input.height;
             const anchor = this.applyData(next, replaced, input.edit);
-            if (anchor) {
-                restored = anchor.index;
-                offset += this.geometry.offset(anchor.index) - anchor.prior.top;
+            sameData = generation === this.generation;
+            if (hostResized || !sameData) this.cut = undefined;
+            const resume =
+                hostResized && sameData && !!cut && abs(cut.scroll - incoming) < 1 && timestamp() < cut.expires;
+            if (resume || anchor) {
+                restored = resume ? cut.index : anchor!.index;
+                const y = this.geometry.offset(restored);
+                if (resume) offset = y + cut.within;
+                // Subtract first, so a row that did not move leaves the offset exactly as it was.
+                else offset += y - anchor!.prior.top;
                 if (offset !== incoming) this.aimed = false;
                 // A prepend moves the requested window with the rows while the gesture is active.
                 if (isNative && this.sample && this.deferred) {
@@ -945,6 +959,13 @@ export class Viewport<T> {
             this.scroll = max(minOffset, min(offset, limit));
             const revision = store.revision;
             const anchor = restored !== undefined && !target ? store.offset(restored) : undefined;
+            if (sameData && anchor !== undefined && offset > this.scroll)
+                this.cut = {
+                    expires: timestamp() + 500,
+                    index: restored!,
+                    scroll: this.scroll,
+                    within: offset - anchor,
+                };
             const frame = this.publish(
                 extent,
                 end,
@@ -1055,6 +1076,7 @@ export class Viewport<T> {
             return false;
         // A delayed measurement above the reused window still needs native compensation.
         this.overlap = -1;
+        this.cut = undefined;
         this.scroll = offset;
         if (!observed) this.intent = inputs.maintainScrollAtEnd && total - offset - height <= 1 ? true : undefined;
         return true;

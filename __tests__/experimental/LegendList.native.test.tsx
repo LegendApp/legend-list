@@ -4541,6 +4541,69 @@ test.each([
 });
 
 test.each([false, true])(
+    "a paged list keeps its item when a width change gives every row a new fixed size (rtl %p)",
+    (rtl) => {
+        const previous = Platform.OS;
+        Platform.OS = "android";
+        const clock = installFakeClock();
+        const ref = React.createRef<Handle>();
+        let tree: ReactTestRenderer | undefined;
+        let surface!: React.ComponentProps<typeof ScrollView>;
+        const writes: number[] = [];
+        const Host = React.forwardRef((props: React.ComponentProps<typeof ScrollView>, forwarded) => {
+            surface = props;
+            React.useImperativeHandle(forwarded, () => ({ scrollTo: ({ x }: { x: number }) => writes.push(x) }));
+            return null;
+        });
+        const data = Array.from({ length: 40 }, (_, i) => i);
+        // A foldable, split view or rotation changes the list width, and with it every page.
+        const app = (width: number) => (
+            <LegendList
+                data={data}
+                getFixedItemSize={() => width}
+                horizontal
+                keyExtractor={String}
+                ref={ref}
+                renderItem={() => null}
+                renderScrollComponent={(props) => <Host {...props} />}
+                rtl={rtl}
+            />
+        );
+        try {
+            act(() => {
+                tree = TestRenderer.create(app(300));
+            });
+            act(() => surface.onLayout!({ nativeEvent: { layout: { height: 600, width: 300 } } } as never));
+            act(() => {
+                void ref.current!.scrollToIndex({ animated: false, index: 10 });
+            });
+            // The host confirms the landing, and the reader stays on the page for a while.
+            const native = rtl ? 12000 - 300 - 3000 : 3000;
+            act(() =>
+                surface.onScroll!({
+                    nativeEvent: {
+                        contentOffset: { x: native },
+                        contentSize: { width: 12000 },
+                        layoutMeasurement: { width: 300 },
+                    },
+                } as never),
+            );
+            act(() => clock.advance(3000));
+            expect(ref.current!.getState().scroll).toBe(3000);
+            act(() => tree!.update(app(180)));
+            act(() => surface.onLayout!({ nativeEvent: { layout: { height: 600, width: 180 } } } as never));
+            act(() => clock.advance(100));
+            // Item 10 again: 10 × 180 from the start, or measured from the far end of 40 × 180 when inverted.
+            expect(writes.at(-1)).toBe(rtl ? 40 * 180 - 180 - 1800 : 1800);
+        } finally {
+            act(() => tree?.unmount());
+            clock.restore();
+            Platform.OS = previous;
+        }
+    },
+);
+
+test.each([false, true])(
     "retries row measurements after a hidden page swaps its data (horizontal %s)",
     (horizontal) => {
         let hidden = false;
@@ -6124,6 +6187,161 @@ test.each([3, 20])("opens Android RTL at index zero with %i rows", (count) => {
         Object.assign(Platform, { OS: system });
     }
 });
+
+test("Android widens the last page without treating the clamp to its old end as a scroll", () => {
+    const previous = Platform.OS;
+    Platform.OS = "android";
+    const clock = installFakeClock();
+    const ref = React.createRef<Handle>();
+    let tree: ReactTestRenderer | undefined;
+    let surface!: React.ComponentProps<typeof ScrollView>;
+    const writes: number[] = [];
+    const Host = React.forwardRef((props: React.ComponentProps<typeof ScrollView>, forwarded) => {
+        surface = props;
+        React.useImperativeHandle(forwarded, () => ({ scrollTo: ({ x }: { x: number }) => writes.push(x) }));
+        return null;
+    });
+    const data = Array.from({ length: 40 }, (_, i) => i);
+    const app = (width: number) => (
+        <LegendList
+            data={data}
+            getFixedItemSize={() => width}
+            horizontal
+            keyExtractor={String}
+            ref={ref}
+            renderItem={() => null}
+            renderScrollComponent={(props) => <Host {...props} />}
+        />
+    );
+    const extent = (width: number) => act(() => surface.onContentSizeChange!(width, 600));
+    const layout = (width: number) =>
+        act(() => surface.onLayout!({ nativeEvent: { layout: { height: 600, width } } } as never));
+    const scroll = (x: number, content: number, width: number) =>
+        act(() =>
+            surface.onScroll!({
+                nativeEvent: {
+                    contentOffset: { x },
+                    contentSize: { width: content },
+                    layoutMeasurement: { width },
+                },
+            } as never),
+        );
+    try {
+        act(() => {
+            tree = TestRenderer.create(app(180));
+        });
+        layout(180);
+        extent(7200);
+        scroll(39 * 180, 7200, 180);
+        act(() => tree!.update(app(300)));
+        layout(300);
+        // The wider host mounts before its content, so Android moves back to the old end.
+        scroll(7200 - 300, 7200, 300);
+        expect(ref.current!.getState().scroll).toBe(39 * 300);
+        extent(12000);
+        act(() => clock.advance(32));
+        expect(writes.at(-1)).toBe(39 * 300);
+        scroll(39 * 300, 12000, 300);
+        // A reader without a drag can reach the new end before the next write goes out.
+        act(() => tree!.update(app(180)));
+        layout(180);
+        scroll(38 * 180, 7200, 180);
+        extent(7200);
+        act(() => tree!.update(app(300)));
+        layout(300);
+        extent(12000);
+        scroll(39 * 300, 12000, 300);
+        expect(ref.current!.getState().scroll).toBe(39 * 300);
+    } finally {
+        act(() => tree?.unmount());
+        clock.restore();
+        Platform.OS = previous;
+    }
+});
+
+test.each(["before", "after"])(
+    "a resized iOS RTL list ignores its write for the old width (%s its commit)",
+    (order) => {
+        const previous = Platform.OS;
+        Platform.OS = "ios";
+        let time = 0;
+        const now = spyOn(performance, "now").mockImplementation(() => time);
+        const ref = React.createRef<Handle>();
+        let tree: ReactTestRenderer | undefined;
+        let surface!: React.ComponentProps<typeof ScrollView>;
+        const writes: number[] = [];
+        const Host = React.forwardRef((props: React.ComponentProps<typeof ScrollView>, forwarded) => {
+            surface = props;
+            React.useImperativeHandle(forwarded, () => ({ scrollTo: ({ x }: { x: number }) => writes.push(x) }));
+            return null;
+        });
+        const data = Array.from({ length: 40 }, (_, i) => i);
+        const app = (width: number) => (
+            <LegendList
+                data={data}
+                getFixedItemSize={() => width}
+                horizontal
+                keyExtractor={String}
+                ref={ref}
+                renderItem={() => null}
+                renderScrollComponent={(props) => <Host {...props} />}
+                rtl
+            />
+        );
+        const layout = (width: number) =>
+            surface.onLayout!({ nativeEvent: { layout: { height: 600, width } } } as never);
+        const scroll = (x: number, page: number) =>
+            surface.onScroll!({
+                nativeEvent: {
+                    contentOffset: { x },
+                    contentSize: { width: 40 * page },
+                    layoutMeasurement: { width: page },
+                },
+            } as never);
+        try {
+            act(() => {
+                tree = TestRenderer.create(app(300));
+            });
+            act(() => layout(300));
+            act(() => scroll(12000 - 300 - 3000, 300));
+            expect(ref.current!.getState().scroll).toBe(3000);
+            // The new pages commit before the host reports its new width, so this write still uses the old one.
+            act(() => tree!.update(app(180)));
+            const stale = 7200 - 300 - 1800;
+            expect(writes.at(-1)).toBe(stale);
+            if (order === "before")
+                act(() => {
+                    layout(180);
+                    scroll(stale, 180);
+                });
+            else {
+                act(() => layout(180));
+                act(() => scroll(stale, 180));
+            }
+            // UIKit can deliver no event for the corrected write.
+            expect(writes.at(-1)).toBe(7200 - 180 - 1800);
+            expect(ref.current!.getState().scroll).toBe(1800);
+            // UIKit also reports an ending for each write.
+            act(() =>
+                surface.onMomentumScrollEnd!({
+                    nativeEvent: { contentOffset: { x: stale }, contentSize: { width: 7200 } },
+                } as never),
+            );
+            expect(ref.current!.getState().scroll).toBe(1800);
+            expect(ref.current!.getState().distanceFromEnd).toBe(7200 - 180 - 1800);
+            // A later scroll to the same offset is the reader's.
+            time = 600;
+            act(() => scroll(stale, 180));
+            expect(ref.current!.getState().scroll).toBe(1920);
+            act(() => scroll(7200 - 180 - 1980, 180));
+            expect(ref.current!.getState().scroll).toBe(1980);
+        } finally {
+            act(() => tree?.unmount());
+            now.mockRestore();
+            Platform.OS = previous;
+        }
+    },
+);
 
 test("leaves overflow visible by default and updates item clipping on reassignment", () => {
     const data = [0, 1, 2];

@@ -606,11 +606,15 @@ export function nativeMotion<T>(
                 if (aligning && atEnd && v.inputs?.ios && !horizontal && abs(content - v.frame.total) >= 1) return true;
             }
             if (v.jump?.waiting) return true;
-            // A receipt for the write before the waiting one must not replace its destination.
+            // A receipt for the write before the waiting one must not replace its destination. Neither must Android
+            // clamping to the end of the content that is still mounted.
+            const content = e.contentSize?.[axis];
             if (
                 android &&
                 unmountedOffset !== undefined &&
-                (abs(y - sent) < 1 || (v.endWrite && distance >= 1)) &&
+                (abs(y - sent) < 1 ||
+                    (v.endWrite && distance >= 1) ||
+                    (abs(y + e.layoutMeasurement?.[axis] - content) < 1 && content < unmountedOffset + v.height - 1)) &&
                 idle
             )
                 return true;

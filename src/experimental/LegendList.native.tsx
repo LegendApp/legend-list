@@ -10,6 +10,7 @@ import type {
 
 import type { SynchronousScrollAdapter, SynchronousScrollControllerProps } from "@/types.base";
 import type { Controls } from "./Controls";
+import { timestamp as now } from "./clock";
 import { listLength } from "./Geometry";
 import { abs, finite, max, min } from "./math";
 import { ReactNative } from "./nativeHost";
@@ -386,6 +387,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         awaiting?: boolean;
         correction?: number;
         momentum?: boolean;
+        resized?: { expires: number; offset: number };
         timestamp?: number;
         confirm?: boolean;
         reach: number;
@@ -818,6 +820,8 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         (width: number, height: number) => {
             const cross = h ? height : width;
             controls.fitCross(cross - padding);
+            if (viewport.inputs?.inverted && viewport.height && (h ? width : height) !== viewport.height)
+                receipt.resized = { expires: now() + 500, offset: nativeOffset(controls, viewport.scroll) };
             // The two edges of a recycled row can round in opposite directions.
             resize(
                 h ? width : height,
@@ -1123,6 +1127,15 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
         // Masonry is vertical, so its correction receipts are already in host coordinates.
         return !controls.active && !controls.moving && viewport.held?.receipts?.stale(offset, scroll, epsilon);
     };
+    // The offset of an inverted host depends on its size. After a resize it can still report a write
+    // made for the old size, which is not a scroll.
+    const oldWrite = (raw: number) =>
+        !!receipt.resized &&
+        now() < receipt.resized.expires &&
+        !controls.active &&
+        !controls.moving &&
+        abs(raw - receipt.resized.offset) <= epsilon &&
+        abs(nativeOffset(controls, raw) - viewport.scroll) > epsilon;
     // Native stores long widths and offsets as 32-bit floats.
     const rounding = () => 1 + viewport.frame.total / 2 ** 23;
     // An inverted host measures from the far end, so an offset read against an old width is a wrong item.
@@ -1132,7 +1145,7 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
     const finish = (event: NativeSyntheticEvent<NativeScrollEvent> | undefined, moving: unknown) => {
         const native = event?.nativeEvent;
         const raw = native?.contentOffset?.[coordinate] as number;
-        if (staleOffset(native?.contentSize?.height, raw)) return viewport.scroll;
+        if (staleOffset(native?.contentSize?.height, raw) || oldWrite(raw)) return viewport.scroll;
         let value = nativeOffset(controls, raw, native?.contentSize?.width);
         if (!finite(value)) return;
         // An ending can pair the offset just written to an inverted host with its old width.
@@ -1242,11 +1255,13 @@ function List<T>(inputProps: Props<T>, ref: React.ForwardedRef<Handle>) {
                   if (
                       (timestamp && timestamp < (receipt.timestamp ?? 0)) ||
                       (!pendingOffset && staleOffset(contentSize?.height, raw)) ||
-                      staleWidth(contentSize?.width)
+                      staleWidth(contentSize?.width) ||
+                      oldWrite(raw)
                   ) {
                       motion.confirmEnd(nativeOffset(controls, raw, contentSize?.width));
                       return onScroll?.(event);
                   }
+                  receipt.resized = undefined;
                   if (finite(timestamp)) receipt.timestamp = timestamp;
                   if (!h && !props.contentInset && !controls.inset) viewport.nativeInset = contentInset?.top;
                   if (h && rtl && raw < 0 && !ios && !controls.reversed) {
