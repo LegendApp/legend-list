@@ -623,17 +623,19 @@ export function useViewport<T>(
         [cellData, owner, renderNext],
     );
     useImperativeHandle(props.refScrollView, () => host.current, [host]);
+    const count = listLength({ data, dataSource });
     return {
         adjustment,
         cell,
         commit,
         controls,
+        count,
         frame,
         hostPosition,
         observe,
         outdated,
         // Without rows, the header, empty component and footer flow one after another.
-        placeholder: !listLength({ data, dataSource }) && component(props.ListEmptyComponent),
+        placeholder: !count && component(props.ListEmptyComponent),
         provide: (children: React.ReactNode) => createElement(Context.Provider, { value: owner }, children),
         publish,
         // Zero is a measured edge. An estimate cannot authorize the opening reveal.

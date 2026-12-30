@@ -30,15 +30,35 @@ const { outputFiles } = await esbuild.build({
         window.scrolls = 0;
         window.render = (name) => {
             if (name === "content") root.render(<LegendList {...shared} key={name} data={rows(4, () => 40)} estimatedItemSize={40} style={{ maxHeight: 400, width: 300 }} />);
+            if (name === "children") root.render(<LegendList key={name} estimatedItemSize={40} style={{ maxHeight: 400, width: 300 }}>{rows(4, () => 40).map((item) => <Row item={item} key={item.id} />)}</LegendList>);
+            if (name === "report" || name === "throws") {
+                window.calls = 0;
+                const Report = () => {
+                    const [size, grow] = React.useState(50);
+                    window.grow = grow;
+                    return <LegendList {...shared} ref={ref} data={rows(60, (id) => (id === 2 ? size : 50))} estimatedItemSize={50} style={style}
+                        onContentSizeChange={(_, height) => { window.reported = height; }}
+                        onItemSizeChanged={name === "throws" ? ({ size }) => { if (size === 90) { window.calls++; throw Error("callback"); } } : undefined} />;
+                };
+                root.render(<Report key={name} />);
+            }
+            if (name === "aligned") {
+                const Aligned = () => {
+                    const [size, grow] = React.useState(50);
+                    window.grow = grow;
+                    return <LegendList {...shared} data={rows(4, (id) => (id === 3 ? size : 50))} alignItemsAtEnd estimatedItemSize={50} style={{ maxHeight: 400, width: 300 }} />;
+                };
+                root.render(<Aligned key={name} />);
+            }
             if (name === "tall") root.render(<LegendList {...shared} key={name} ref={ref} data={rows(60, () => 900)} estimatedItemSize={300} drawDistance={300} style={style} />);
             if (name === "mixed") root.render(<LegendList {...shared} key={name} ref={ref} data={rows(120, (id) => (id % 3 ? 30 : 700))} estimatedItemSize={100} drawDistance={200} style={style} />);
-            if (name === "header") {
+            if (name.startsWith("header")) {
                 const Header = () => {
                     const [size, grow] = React.useState(40);
                     window.grow = grow;
                     return <div style={{ height: size }}>header</div>;
                 };
-                root.render(<LegendList {...shared} key={name} ref={ref} data={rows(60, () => 50)} estimatedItemSize={50} ListHeaderComponent={Header} style={style} />);
+                root.render(<div key={name} style={{ transform: name === "header" ? undefined : "scale(0.99)" }}><LegendList {...shared} ref={ref} data={rows(60, () => 50)} estimatedItemSize={50} ListHeaderComponent={Header} style={style} /></div>);
             }
             if (name === "shrink") {
                 const Shrink = ({ height, padding }) => {
@@ -164,6 +184,12 @@ await check("a list sized by its content shows its rows", async (page) => {
     const rows = await page.$$eval("[data-row]", (nodes) => nodes.map((node) => node.getBoundingClientRect().top));
     assert.deepEqual(rows, [0, 40, 80, 120]);
 });
+await check("a list sized by its content shows rows passed as children", async (page) => {
+    await page.evaluate(() => render("children"));
+    await settle(page);
+    assert.equal(await page.evaluate(() => document.querySelector("main > div").clientHeight), 160);
+    assert.equal(await page.$$eval("[data-row]", (nodes) => nodes.length), 4);
+});
 await check("a tall row that mounts above the screen never covers it", async (page) => {
     await page.evaluate(() => render("tall"));
     await settle(page);
@@ -235,6 +261,23 @@ await check("a header that grows moves the rows in the same frame", async (page)
     );
     assert.equal(result.header, 0);
 });
+await check("a header in a slightly scaled parent settles", async (page) => {
+    await page.evaluate(() => render("header scaled"));
+    await settle(page);
+    const observed = await page.evaluate(async () => {
+        grow(80);
+        await new Promise((done) => setTimeout(done, 200));
+        const { observe } = ResizeObserver.prototype;
+        let count = 0;
+        ResizeObserver.prototype.observe = function (...args) {
+            count++;
+            return observe.apply(this, args);
+        };
+        await new Promise((done) => setTimeout(done, 200));
+        return count;
+    });
+    assert.equal(observed, 0);
+});
 await check("a row that shrinks mounts new rows without a loop error", async (page) => {
     await page.evaluate(() => render("shrink"));
     await settle(page);
@@ -269,6 +312,32 @@ await check("a row that grows on every frame, as in a streaming chat, raises no 
     assert.equal(await page.evaluate(() => ref.current.getState().isAtEnd), true);
     const result = await page.evaluate(() => watch(60, (frame) => grow(300 + frame * 4)));
     assert.deepEqual(result, { header: 0, off: 0, overlap: 0 });
+});
+await check("a row that grows reports the content size without a loop error", async (page) => {
+    await page.evaluate(() => render("report"));
+    await settle(page);
+    await steps(page, 20, "grow(50 + frame * 4)");
+    await settle(page);
+    assert.equal(await page.evaluate(() => window.reported), 60 * 50 + 80);
+});
+await check("a row that grows in a content-sized list aligned to its end resizes the parent without a loop error", async (page) => {
+    await page.evaluate(() => render("aligned"));
+    await settle(page);
+    await page.evaluate(() => new ResizeObserver(() => {}).observe(document.querySelector("main")));
+    await steps(page, 20, "grow(50 + frame * 4)");
+    await settle(page);
+    assert.equal(await page.evaluate(() => document.querySelector("main").clientHeight), 280);
+});
+await check("an error in onItemSizeChanged does not repeat", async (page) => {
+    await page.evaluate(() => {
+        // The callback's own error is expected.
+        window.addEventListener("error", (event) => { if (event.message.includes("callback")) event.preventDefault(); });
+        render("throws");
+    });
+    await settle(page);
+    await page.evaluate(() => grow(90));
+    await settle(page);
+    assert.equal(await page.evaluate(() => window.calls), 1);
 });
 await check("a list hears scrolls after its custom host remounts", async (page) => {
     await page.evaluate(() => render("remount"));
